@@ -3376,6 +3376,7 @@
     "xop.deleteWebhooks": "מחיקת Webhook",
     "xop.validateWebhooks": "אימות Webhook",
     "xfull.extra_permission": "נדרשת הרשאת X נוספת שההתחברות עדיין לא מבקשת.",
+    "goal.eta_left": "נותרו בערך {time}",
     "goal.state_queued": "בתור",
     "goal.state_planning": "מתוכנן",
     "goal.state_running": "פועל",
@@ -6024,7 +6025,7 @@
     "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
     "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
   },
-  "source_catalog_sha256": "eaed643b265c7462b0a887b801cf0adc1d392a021059cd6076655c15e9a45ee2",
+  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
