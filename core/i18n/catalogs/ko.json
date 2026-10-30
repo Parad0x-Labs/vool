@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "웹훅 삭제",
     "xop.validateWebhooks": "웹훅 검증",
     "xfull.extra_permission": "로그인할 때 아직 요청하지 않는 추가 X 권한이 필요합니다.",
+    "goal.eta_left": "약 {time} 남음",
     "goal.state_queued": "대기 중",
     "goal.state_planning": "계획 중",
     "goal.state_running": "실행 중",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "열기",
     "chat.link_check.title": "열기 전에 이 주소를 확인하세요"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

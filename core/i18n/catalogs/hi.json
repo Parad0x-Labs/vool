@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "वेबहुक हटाएँ",
     "xop.validateWebhooks": "वेबहुक सत्यापित करें",
     "xfull.extra_permission": "इसके लिए एक अतिरिक्त X अनुमति चाहिए, जो साइन-इन अभी नहीं माँगता।",
+    "goal.eta_left": "लगभग {time} बाकी",
     "goal.state_queued": "कतार में",
     "goal.state_planning": "योजना बन रही है",
     "goal.state_running": "चल रहा है",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "खोलें",
     "chat.link_check.title": "खोलने से पहले यह पता जाँचें"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

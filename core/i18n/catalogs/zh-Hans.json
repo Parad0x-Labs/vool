@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "删除 Webhook",
     "xop.validateWebhooks": "验证 Webhook",
     "xfull.extra_permission": "需要一项登录时尚未请求的额外 X 权限。",
+    "goal.eta_left": "大约还剩 {time}",
     "goal.state_queued": "排队中",
     "goal.state_planning": "规划中",
     "goal.state_running": "运行中",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "打开",
     "chat.link_check.title": "打开前请检查此地址"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

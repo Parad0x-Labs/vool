@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Xóa webhook",
     "xop.validateWebhooks": "Xác thực webhook",
     "xfull.extra_permission": "Cần thêm một quyền X mà bước đăng nhập chưa yêu cầu.",
+    "goal.eta_left": "Còn khoảng {time}",
     "goal.state_queued": "Đang chờ",
     "goal.state_planning": "Đang lập kế hoạch",
     "goal.state_running": "Đang chạy",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Mở",
     "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

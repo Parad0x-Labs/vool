@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Eliminar el webhook",
     "xop.validateWebhooks": "Validar el webhook",
     "xfull.extra_permission": "Necesita un permiso adicional de X que el inicio de sesión aún no solicita.",
+    "goal.eta_left": "Quedan unos {time}",
     "goal.state_queued": "En cola",
     "goal.state_planning": "Planificando",
     "goal.state_running": "En curso",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Abrir",
     "chat.link_check.title": "Comprueba esta dirección antes de abrirla"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Ištrinti webhook",
     "xop.validateWebhooks": "Patikrinti webhook",
     "xfull.extra_permission": "Reikia papildomo X leidimo, kurio prisijungimas dar neprašo.",
+    "goal.eta_left": "Liko apie {time}",
     "goal.state_queued": "Eilėje",
     "goal.state_planning": "Planuojama",
     "goal.state_running": "Vykdoma",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Atidaryti",
     "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "3dc457ff3cc27a35b1ccc6eede2067ff236b365dff7066dab9824d61ded3c250",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
