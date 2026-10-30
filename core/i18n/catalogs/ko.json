@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "웹훅 삭제",
     "xop.validateWebhooks": "웹훅 검증",
     "xfull.extra_permission": "로그인할 때 아직 요청하지 않는 추가 X 권한이 필요합니다.",
+    "goal.eta_left": "약 {time} 남음",
     "goal.state_queued": "대기 중",
     "goal.state_planning": "계획 중",
     "goal.state_running": "실행 중",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "테니스 일정, 실시간 점수, 랭킹. 유료 요금제.",
     "connections.provider.datagolf.what": "골프 랭킹, 예측, 통계. 유료 요금제."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "删除 Webhook",
     "xop.validateWebhooks": "验证 Webhook",
     "xfull.extra_permission": "需要一项登录时尚未请求的额外 X 权限。",
+    "goal.eta_left": "大约还剩 {time}",
     "goal.state_queued": "排队中",
     "goal.state_planning": "规划中",
     "goal.state_running": "运行中",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
     "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

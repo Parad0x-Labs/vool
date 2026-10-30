@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Xóa webhook",
     "xop.validateWebhooks": "Xác thực webhook",
     "xfull.extra_permission": "Cần thêm một quyền X mà bước đăng nhập chưa yêu cầu.",
+    "goal.eta_left": "Còn khoảng {time}",
     "goal.state_queued": "Đang chờ",
     "goal.state_planning": "Đang lập kế hoạch",
     "goal.state_running": "Đang chạy",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
     "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "حذف Webhook",
     "xop.validateWebhooks": "التحقق من Webhook",
     "xfull.extra_permission": "تحتاج إلى إذن إضافي من X لا يطلبه تسجيل الدخول بعد.",
+    "goal.eta_left": "متبقٍ حوالي {time}",
     "goal.state_queued": "في قائمة الانتظار",
     "goal.state_planning": "جارٍ التخطيط",
     "goal.state_running": "قيد التنفيذ",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
     "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

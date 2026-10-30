@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Ištrinti webhook",
     "xop.validateWebhooks": "Patikrinti webhook",
     "xfull.extra_permission": "Reikia papildomo X leidimo, kurio prisijungimas dar neprašo.",
+    "goal.eta_left": "Liko apie {time}",
     "goal.state_queued": "Eilėje",
     "goal.state_planning": "Planuojama",
     "goal.state_running": "Vykdoma",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
     "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

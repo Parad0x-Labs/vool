@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Webhook löschen",
     "xop.validateWebhooks": "Webhook prüfen",
     "xfull.extra_permission": "Benötigt eine zusätzliche X-Berechtigung, die bei der Anmeldung noch nicht angefragt wird.",
+    "goal.eta_left": "Noch etwa {time}",
     "goal.state_queued": "In Warteschlange",
     "goal.state_planning": "Planung",
     "goal.state_running": "Läuft",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Tennis-Spielpläne, Live-Ergebnisse und Ranglisten. Kostenpflichtiger Tarif.",
     "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

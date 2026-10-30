@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Webhookを削除",
     "xop.validateWebhooks": "Webhookを検証",
     "xfull.extra_permission": "ログイン時にまだ求めていない、Xの追加の権限が必要です。",
+    "goal.eta_left": "残り約{time}",
     "goal.state_queued": "待機中",
     "goal.state_planning": "計画中",
     "goal.state_running": "実行中",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "テニスの日程、ライブスコア、ランキング。有料プラン。",
     "connections.provider.datagolf.what": "ゴルフのランキング、予測、統計。有料プラン。"
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "82fd9514582849fe86d8ea637e88a4cb793f07b09d24bd4c144c60d02f965186",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
