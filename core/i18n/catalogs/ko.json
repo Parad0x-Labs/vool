@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "웹훅 삭제",
     "xop.validateWebhooks": "웹훅 검증",
     "xfull.extra_permission": "로그인할 때 아직 요청하지 않는 추가 X 권한이 필요합니다.",
+    "goal.eta_left": "약 {time} 남음",
     "goal.state_queued": "대기 중",
     "goal.state_planning": "계획 중",
     "goal.state_running": "실행 중",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "플러그인 폴더가 {seconds}초 안에 응답하지 않았습니다({folder}). 앱은 플러그인 없이 실행 중입니다. macOS가 VOOL의 이 폴더 접근 여부를 묻고 있다면 응답한 다음 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다.",
     "plugins.storage.failed": "플러그인 폴더를 읽을 수 없습니다({folder}: {detail}). 앱은 플러그인 없이 실행 중입니다. 폴더를 읽을 수 있게 되면 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Supprimer le webhook",
     "xop.validateWebhooks": "Valider le webhook",
     "xfull.extra_permission": "Nécessite une autorisation X supplémentaire que la connexion ne demande pas encore.",
+    "goal.eta_left": "Encore environ {time}",
     "goal.state_queued": "En attente",
     "goal.state_planning": "Planification",
     "goal.state_running": "En cours",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Le dossier des plugins n’a pas répondu en {seconds} s ({folder}) ; l’app fonctionne sans plugins. Si macOS demande si VOOL peut accéder à ce dossier, répondez, puis choisissez « Relancer l’analyse ». Rien n’a été désactivé ni modifié.",
     "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

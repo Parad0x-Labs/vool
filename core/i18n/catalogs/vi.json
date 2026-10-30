@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Xóa webhook",
     "xop.validateWebhooks": "Xác thực webhook",
     "xfull.extra_permission": "Cần thêm một quyền X mà bước đăng nhập chưa yêu cầu.",
+    "goal.eta_left": "Còn khoảng {time}",
     "goal.state_queued": "Đang chờ",
     "goal.state_planning": "Đang lập kế hoạch",
     "goal.state_running": "Đang chạy",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Thư mục plugin không phản hồi trong {seconds} giây ({folder}); ứng dụng đang chạy không có plugin. Nếu macOS hỏi VOOL có được truy cập thư mục này không, hãy trả lời, rồi chọn \"Quét lại\". Không có gì bị tắt hay thay đổi.",
     "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

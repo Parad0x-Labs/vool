@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "מחיקת Webhook",
     "xop.validateWebhooks": "אימות Webhook",
     "xfull.extra_permission": "נדרשת הרשאת X נוספת שההתחברות עדיין לא מבקשת.",
+    "goal.eta_left": "נותרו בערך {time}",
     "goal.state_queued": "בתור",
     "goal.state_planning": "מתוכנן",
     "goal.state_running": "פועל",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "תיקיית התוספים לא ענתה תוך {seconds} שנ׳ ({folder}); היישום פועל בלי תוספים. אם macOS שואל אם VOOL רשאי לגשת לתיקייה הזו, ענו ואז בחרו „סריקה חוזרת”. שום דבר לא הושבת או שונה.",
     "plugins.storage.failed": "לא ניתן היה לקרוא את תיקיית התוספים ({folder}: {detail}); היישום פועל בלי תוספים. בחרו „סריקה חוזרת” כשהתיקייה תהיה קריאה. שום דבר לא הושבת או שונה."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

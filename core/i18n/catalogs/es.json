@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Eliminar el webhook",
     "xop.validateWebhooks": "Validar el webhook",
     "xfull.extra_permission": "Necesita un permiso adicional de X que el inicio de sesión aún no solicita.",
+    "goal.eta_left": "Quedan unos {time}",
     "goal.state_queued": "En cola",
     "goal.state_planning": "Planificando",
     "goal.state_running": "En curso",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "La carpeta de complementos no respondió en {seconds} s ({folder}); la app funciona sin complementos. Si macOS pregunta si VOOL puede acceder a esta carpeta, responde y luego elige «Volver a buscar». No se desactivó ni se cambió nada.",
     "plugins.storage.failed": "No se pudo leer la carpeta de complementos ({folder}: {detail}); la app funciona sin complementos. Elige «Volver a buscar» cuando la carpeta se pueda leer. No se desactivó ni se cambió nada."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

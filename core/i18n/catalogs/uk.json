@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Видалити вебхук",
     "xop.validateWebhooks": "Перевірити вебхук",
     "xfull.extra_permission": "Потрібен додатковий дозвіл X, якого вхід поки не запитує.",
+    "goal.eta_left": "Залишилося близько {time}",
     "goal.state_queued": "У черзі",
     "goal.state_planning": "Планування",
     "goal.state_running": "Виконується",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Тека плагінів не відповіла за {seconds} с ({folder}); застосунок працює без плагінів. Якщо macOS питає, чи може VOOL відкрити цю теку, дайте відповідь, потім виберіть «Перевірити знову». Нічого не вимкнено й не змінено.",
     "plugins.storage.failed": "Не вдалося прочитати теку плагінів ({folder}: {detail}); застосунок працює без плагінів. Виберіть «Перевірити знову», коли теку можна буде прочитати. Нічого не вимкнено й не змінено."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

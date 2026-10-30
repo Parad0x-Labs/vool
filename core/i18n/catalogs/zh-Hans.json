@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "删除 Webhook",
     "xop.validateWebhooks": "验证 Webhook",
     "xfull.extra_permission": "需要一项登录时尚未请求的额外 X 权限。",
+    "goal.eta_left": "大约还剩 {time}",
     "goal.state_queued": "排队中",
     "goal.state_planning": "规划中",
     "goal.state_running": "运行中",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "插件文件夹在 {seconds} 秒内没有响应（{folder}）；应用正在无插件状态下运行。如果 macOS 在询问是否允许 VOOL 访问此文件夹，请先回答，然后选择“重新扫描”。没有停用或更改任何内容。",
     "plugins.storage.failed": "无法读取插件文件夹（{folder}: {detail}）；应用正在无插件状态下运行。文件夹可读后请选择“重新扫描”。没有停用或更改任何内容。"
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

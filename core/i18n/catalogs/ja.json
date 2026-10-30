@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Webhookを削除",
     "xop.validateWebhooks": "Webhookを検証",
     "xfull.extra_permission": "ログイン時にまだ求めていない、Xの追加の権限が必要です。",
+    "goal.eta_left": "残り約{time}",
     "goal.state_queued": "待機中",
     "goal.state_planning": "計画中",
     "goal.state_running": "実行中",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "プラグインフォルダーが {seconds} 秒以内に応答しませんでした（{folder}）。プラグインなしで動作しています。VOOLがこのフォルダーにアクセスしてよいかmacOSが尋ねている場合は回答してから、「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。",
     "plugins.storage.failed": "プラグインフォルダーを読み取れませんでした（{folder}: {detail}）。プラグインなしで動作しています。フォルダーが読み取れるようになったら「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。"
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3373,6 +3373,7 @@
     "xop.deleteWebhooks": "Ištrinti webhook",
     "xop.validateWebhooks": "Patikrinti webhook",
     "xfull.extra_permission": "Reikia papildomo X leidimo, kurio prisijungimas dar neprašo.",
+    "goal.eta_left": "Liko apie {time}",
     "goal.state_queued": "Eilėje",
     "goal.state_planning": "Planuojama",
     "goal.state_running": "Vykdoma",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Papildinių aplankas neatsakė per {seconds} s ({folder}); programa veikia be papildinių. Jei macOS klausia, ar VOOL gali pasiekti šį aplanką, atsakykite, tada pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista.",
     "plugins.storage.failed": "Nepavyko perskaityti papildinių aplanko ({folder}: {detail}); programa veikia be papildinių. Kai aplanką bus galima perskaityti, pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "72ba8d21454cc6647109403c4fbfd950f5415a6bfaae1d8fcc111cf9aaf19784",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
