@@ -967,6 +967,17 @@ def _ollama_tag_payload(*, capability_snapshot: dict[str, Any], model_name: str,
     return {"models": models}
 
 
+def _registered_local_server_models() -> list[dict[str, Any]]:
+    """Models added from other model apps on this computer; an unreadable store lists none."""
+    try:
+        from core.local_model_servers import registered_server_models
+
+        return registered_server_models()
+    except Exception:
+        logging.getLogger("vool.api").exception("local server models could not be read")
+        return []
+
+
 def _openai_models_payload(*, capability_snapshot: dict[str, Any], model_name: str) -> dict[str, Any]:
     data = []
     for entry in _runtime_model_catalog(capability_snapshot=capability_snapshot, default_model_name=model_name):
@@ -2454,6 +2465,9 @@ def _dispatch_get(
                 200,
                 {
                     "models": models,
+                    # Models added from other model apps on this computer (LM Studio, llama.cpp, ...):
+                    # read from the stored lanes only. Nothing is probed by reading this page.
+                    "servers": [] if policy.local_models_disabled else _registered_local_server_models(),
                     "local_models_disabled": bool(policy.local_models_disabled),
                     "apple_silicon_notice": apple_silicon_build_notice(),
                     "recommended": recommended,
@@ -5053,6 +5067,110 @@ def _dispatch_post_inner(
                 json_response(409, {"error": "downloads go only to an Ollama on this computer"}), runtime
             )
         return apply_runtime_headers(json_response(202, start_recommended_pull(model_name)), runtime)
+
+    if normalized_path in {"/api/models/local/servers/find", "/api/models/local/servers/add"}:
+        # Other model apps on this computer (LM Studio, llama.cpp's server, vLLM, Jan, KoboldCpp,
+        # text-generation-webui, or any OpenAI-compatible server). `find` probes the usual ports on
+        # 127.0.0.1, or one typed address, only because the person pressed the button; `add`
+        # re-reads that server's own list and registers one model through
+        # `register_local_server_model`. The model still has to pass the tool check
+        # (`/api/model-tool-certification/run`) before it may write an answer. Same guard suite as
+        # the Ollama door: JSON only, same origin, this computer's own session.
+        from core.web.api.runtime import host_header_allowed
+
+        def _srv_header(name: str) -> str:
+            for key, value in (headers or {}).items():
+                if str(key).lower() == name:
+                    return str(value or "")
+            return ""
+
+        ctype = _srv_header("content-type").lower()
+        if ctype and "json" not in ctype:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        origin = _srv_header("origin").strip()
+        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(
+                json_response(403, {"error": "local servers can only be added from your own local session"}),
+                runtime,
+            )
+        from core.local_model_policy import resolve_local_model_policy
+
+        if resolve_local_model_policy().local_models_disabled:
+            return apply_runtime_headers(
+                json_response(409, {"error": "local models are disabled by policy on this runtime"}), runtime
+            )
+        from core import local_model_servers as _servers
+
+        own_port: int | None = None
+        with contextlib.suppress(ValueError, IndexError):
+            _host_value = _srv_header("host").strip()
+            if _host_value and not _host_value.endswith("]") and ":" in _host_value:
+                own_port = int(_host_value.rsplit(":", 1)[1])
+        if normalized_path == "/api/models/local/servers/find":
+            unknown = set(body.keys()) - {"address"}
+            if unknown:
+                return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+            address = str(body.get("address") or "").strip()
+            if not address:
+                found = _servers.find_local_servers(own_port=own_port)
+                return apply_runtime_headers(
+                    json_response(200, {"ok": True, "servers": [probe.to_dict() for probe in found]}), runtime
+                )
+            try:
+                probe = _servers.check_address(address, own_port=own_port)
+            except _servers.AddressRefused as refused:
+                return apply_runtime_headers(json_response(200, {"ok": True, "refused": refused.code, "servers": []}), runtime)
+            return apply_runtime_headers(json_response(200, {"ok": True, "servers": [probe.to_dict()]}), runtime)
+        unknown = set(body.keys()) - {"base_url", "model_name"}
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        model_name = str(body.get("model_name") or "").strip()
+        try:
+            base_url = _servers.normalize_address(str(body.get("base_url") or ""))
+        except _servers.AddressRefused as refused:
+            return apply_runtime_headers(json_response(400, {"error": "address refused", "refused": refused.code}), runtime)
+        if not model_name:
+            return apply_runtime_headers(json_response(400, {"error": "model_name is required"}), runtime)
+        # The server's own list right now, not the page's memory of it: a model must be served to be added.
+        probe = _servers.probe_server(base_url)
+        if probe.status != "found" or model_name not in probe.models:
+            return apply_runtime_headers(
+                json_response(404, {"error": "model is not served there", "status": probe.status, "model_name": model_name}),
+                runtime,
+            )
+        from core.model_registry import ModelRegistry
+        from core.runtime_provider_defaults import register_local_server_model
+
+        manifest = register_local_server_model(
+            ModelRegistry(),
+            base_url=base_url,
+            model_name=model_name,
+            kind=probe.kind,
+            context_window=probe.context_windows.get(model_name, 0),
+        )
+        if manifest is None:
+            return apply_runtime_headers(
+                json_response(500, {"error": "registration did not persist", "model_name": model_name}), runtime
+            )
+        with contextlib.suppress(Exception):
+            from core.local_model_presence import reset_cache
+
+            reset_cache()
+        return apply_runtime_headers(
+            json_response(
+                200,
+                {
+                    "ok": True,
+                    "provider_name": manifest.provider_name,
+                    "provider_id": manifest.provider_id,
+                    "model_name": manifest.model_name,
+                    "certification_url": "/api/model-tool-certification/run",
+                },
+            ),
+            runtime,
+        )
 
     if normalized_path == "/api/models/local/register":
         # The write side of the local-model door: register ONE installed Ollama model as a lane

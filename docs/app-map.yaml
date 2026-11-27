@@ -201,6 +201,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Bundled models register at boot.
+  - id: local-model-servers
+    title: Find and add models from other model apps on this computer (LM Studio, llama.cpp, any OpenAI-compatible server)
+    area: chat-models
+    ui: [local_models]
+    wired: ["/api/models/local/servers/find", "/api/models/local/servers/add"]
+    default: []
+    tests: [tests/test_local_model_servers.py]
+    label: TESTED
+    target_release: unknown
+    note: Looks only on this computer and only when Find local servers is pressed; an added model passes the tool check before it answers.
   - id: certify-local-model
     title: Certify a local model for tool use
     area: chat-models

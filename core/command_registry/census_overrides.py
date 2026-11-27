@@ -403,6 +403,8 @@ _EXTERNAL: dict[str, str] = {
     "http:POST:/api/addons": "add-on lane operator surface family (review/install/risk acceptance, plugin and scan consent; its own loopback and approval gates)",
     "http:POST:/api/models/local/register": "model registry operator action (local model registration)",
     "http:POST:/api/models/local/pull": "model registry operator action (recommended local model download)",
+    "http:POST:/api/models/local/servers/find": "model registry operator action (find model apps on this computer's loopback ports, on request)",
+    "http:POST:/api/models/local/servers/add": "model registry operator action (add one model a local model app serves)",
     "http:POST:/api/plugins/rescan": "plugin catalog operator action (rescan)",
     "http:GET:/api/intake/quarantine/list": "intake lane read feed (quarantine list)",
     "http:GET:/api/bug-report/destination": "bug-report lane read feed (destination state)",

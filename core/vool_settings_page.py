@@ -4556,7 +4556,9 @@ function widgetLocalModels(stack) {
     ? LM('result.ready', '{model} is ready. VOOL will answer with it on this computer.', { model: plainLocalModelName(o.model) })
     : o.kind === 'not_suitable'
       ? LM('result.not_suitable', '{model} can’t use VOOL’s tools well enough, so VOOL won’t answer with it.', { model: plainLocalModelName(o.model) })
-      : LM('result.unfinished', 'VOOL couldn’t finish checking {model}. Make sure Ollama is open, then try again. A slow computer may need a second try.', { model: plainLocalModelName(o.model) });
+      : o.server
+        ? LM('result.unfinished_server', 'VOOL couldn’t finish checking {model}. Make sure {server} is open and its server is on, then try again.', { model: plainLocalModelName(o.model), server: o.server })
+        : LM('result.unfinished', 'VOOL couldn’t finish checking {model}. Make sure Ollama is open, then try again. A slow computer may need a second try.', { model: plainLocalModelName(o.model) });
   const announce = (text) => { const live = document.getElementById('live'); if (live) live.textContent = text; };
   const pollPull = async () => {
     if (!pull || !body.isConnected) return;
@@ -4658,6 +4660,143 @@ function widgetLocalModels(stack) {
     }
     return wrap;
   };
+  /* --- Other model apps on this computer: LM Studio, llama.cpp's server and other OpenAI-compatible
+     servers. Nothing is probed by opening this page: VOOL looks only when the person presses
+     Find local servers or checks a typed address (POST /api/models/local/servers/find), and only on
+     this computer. An added model (POST /api/models/local/servers/add) runs the same check as an
+     Ollama model before VOOL answers with it. */
+  let srvBusy = '', srvFound = null, srvNote = null, srvAddress = '';
+  const serverName = (s) => (s && s.name) || LM('servers.generic', 'Model app at {address}', { address: (s && s.address) || '' });
+  const noteText = (n) => {
+    const p = { address: n.address || '', server: n.server || '' };
+    switch (n.kind) {
+      case 'none_found': return LM('servers.note.none_found', 'No model app answered on this computer. Open LM Studio or another model app, turn on its server, then press Find local servers again.');
+      case 'not_answering': return LM('servers.note.not_answering', 'Nothing answered at {address}. Check that the app is open and its server is on.', p);
+      case 'not_a_model_server': return LM('servers.note.not_a_model_server', 'The program at {address} isn’t a model server VOOL can use.', p);
+      case 'needs_key': return LM('servers.note.needs_key', 'The app at {address} asks for a key. VOOL can’t use a model app that needs a key yet.', p);
+      case 'no_models': return LM('servers.note.no_models', '{server} is on, but no model is loaded in it. Load a model there, then try again.', p);
+      case 'only_non_chat': return LM('servers.note.only_non_chat', '{server} has no model that can chat, only models for other jobs. Load a chat model there, then try again.', p);
+      case 'is_ollama': return LM('servers.note.is_ollama', 'That’s Ollama. Its models are listed above.');
+      case 'is_vool': return LM('servers.note.is_vool', 'That’s VOOL itself, not a model app.');
+      case 'other_computer': return LM('servers.note.other_computer', 'VOOL can add model apps on this computer only. One on another computer can’t be checked yet.');
+      case 'not_local': return LM('servers.note.not_local', 'That address isn’t on this computer, so VOOL won’t contact it.');
+      case 'bad_address': return LM('servers.note.bad_address', 'That doesn’t look like an address. Try one like 127.0.0.1:1234.');
+      case 'gone': return LM('servers.note.gone', '{server} no longer serves that model. Press Find local servers again.', p);
+      default: return T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.");
+    }
+  };
+  const findServers = async (address) => {
+    if (srvBusy) return;
+    srvBusy = 'find'; srvNote = null; render();
+    try {
+      const r = await fetch('/api/models/local/servers/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(address ? { address } : {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) { console.warn('local server search refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+      srvFound = Array.isArray(j.servers) ? j.servers : [];
+      if (j.refused) { srvNote = { kind: String(j.refused) }; srvFound = []; }
+      else if (address && srvFound.length && srvFound[0].status !== 'found' && srvFound[0].status !== 'no_models' && srvFound[0].status !== 'only_non_chat') {
+        srvNote = { kind: String(srvFound[0].status), address: srvFound[0].address }; srvFound = [];
+      } else if (!srvFound.length) srvNote = { kind: 'none_found' };
+    } catch (e) { srvFound = null; srvNote = { kind: 'failed' }; }
+    srvBusy = ''; render();
+    if (srvNote) announce(noteText(srvNote));
+  };
+  const checkServerModel = async (row, server) => {
+    /* row: { provider_name?, model_name, base_url? }. Adds it when it is not added yet, then runs the check. */
+    if (srvBusy || busy) return;
+    srvBusy = (row.provider_name || row.base_url || '') + '|' + row.model_name; outcome = null; render();
+    let kind = 'check_unfinished', provider = row.provider_name || '';
+    try {
+      if (!provider) {
+        const r = await fetch('/api/models/local/servers/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_url: row.base_url, model_name: row.model_name }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 404) { srvBusy = ''; srvNote = { kind: 'gone', server }; render(); announce(noteText(srvNote)); return; }
+        if (!r.ok || j.ok === false) { console.warn('local server model not added:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+        provider = String(j.provider_name || '');
+      }
+      const c = await post('/api/model-tool-certification/run', { provider_name: provider, model_name: row.model_name, timeout_seconds: 150 });
+      kind = String(c.readiness || 'check_unfinished');
+    } catch (e) { kind = 'check_unfinished'; }
+    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider };
+    await load(); render();
+    announce(outcomeText(outcome));
+  };
+  const serversSection = () => {
+    const wrap = el('div', 'stack local-servers');
+    wrap.appendChild(el('div', 'profile-value', LM('servers.title', 'Other model apps on this computer')));
+    wrap.appendChild(el('div', 'subtle', LM('servers.help', 'LM Studio, llama.cpp and similar apps can serve models to VOOL. VOOL looks only on this computer, and only when you press the button.')));
+    const added = (data && Array.isArray(data.servers)) ? data.servers : [];
+    for (const m of added) {
+      const rowEl = el('div', 'stack profile-item');
+      const head = el('div', 'inline');
+      const key = m.provider_name + '|' + m.model_name;
+      const working = srvBusy === key;
+      const readiness = working ? 'checking' : String(m.readiness || 'not_checked');
+      head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
+      head.appendChild(el('span', 'subtle', serverName(m)));
+      head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
+      if (readiness !== 'ready' && readiness !== 'not_suitable' && !working) {
+        const again = readiness === 'check_unfinished' || readiness === 'checking';
+        const b = el('button', again ? 'btn' : 'btn primary', again ? LM('try_again', 'Try again') : LM('use', 'Use this model')); b.type = 'button';
+        b.disabled = !!(busy || srvBusy);
+        b.addEventListener('click', () => checkServerModel(m, serverName(m)));
+        head.appendChild(b);
+      }
+      rowEl.appendChild(head);
+      const exact = el('details', 'model-exact'); exact.appendChild(el('summary', 'subtle', T('settings.models.exact_name', 'Exact name')));
+      exact.appendChild(el('code', 'subtle', m.model_name)); rowEl.appendChild(exact);
+      if (working) rowEl.appendChild(el('div', 'state loading', LM('checking_note', 'Checking {model}. This can take a minute or two.', { model: plainLocalModelName(m.model_name) })));
+      if (outcome && outcome.provider === m.provider_name && outcome.model === m.model_name && !working) {
+        rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
+      }
+      wrap.appendChild(rowEl);
+    }
+    const line = el('div', 'inline');
+    const find = el('button', 'btn', LM('servers.find', 'Find local servers')); find.type = 'button';
+    find.disabled = !!(srvBusy || busy);
+    find.addEventListener('click', () => findServers(''));
+    line.appendChild(find);
+    wrap.appendChild(line);
+    const addrLine = el('div', 'inline');
+    const lab = el('label', 'subtle', LM('servers.address_label', 'Or type its address')); lab.htmlFor = 'localServerAddress';
+    const inp = el('input', 'inp'); inp.id = 'localServerAddress'; inp.type = 'text'; inp.autocomplete = 'off'; inp.spellcheck = false;
+    inp.maxLength = 200; inp.placeholder = '127.0.0.1:1234'; inp.value = srvAddress;
+    inp.addEventListener('input', () => { srvAddress = inp.value; });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); findServers(inp.value.trim()); } });
+    const chk = el('button', 'btn', LM('servers.check', 'Check this address')); chk.type = 'button';
+    chk.disabled = !!(srvBusy || busy);
+    chk.addEventListener('click', () => { if (inp.value.trim()) findServers(inp.value.trim()); });
+    addrLine.appendChild(lab); addrLine.appendChild(inp); addrLine.appendChild(chk);
+    wrap.appendChild(addrLine);
+    if (srvBusy === 'find') wrap.appendChild(el('div', 'state loading', LM('servers.finding', 'Looking for model apps on this computer…')));
+    if (srvNote) wrap.appendChild(el('div', srvNote.kind === 'none_found' ? 'subtle' : 'state failed', noteText(srvNote)));
+    for (const s of (srvFound || [])) {
+      const block = el('div', 'stack profile-item');
+      const head = el('div', 'inline');
+      head.appendChild(el('span', 'profile-value', serverName(s)));
+      if (s.name) head.appendChild(el('span', 'subtle', s.address));
+      block.appendChild(head);
+      if (s.status !== 'found') block.appendChild(el('div', 'subtle', noteText({ kind: s.status, address: s.address, server: serverName(s) })));
+      for (const model of (s.models || [])) {
+        const have = added.find(x => x.model_name === model && x.address === s.address);
+        if (have) continue;   /* already listed above, with its own state */
+        const mrow = el('div', 'inline');
+        mrow.appendChild(el('span', null, plainLocalModelName(model)));
+        const key = s.base_url + '|' + model;
+        if (srvBusy === key) mrow.appendChild(el('span', 'state loading', LM('servers.adding_note', 'Adding {model} and checking it. This can take a minute or two.', { model: plainLocalModelName(model) })));
+        else {
+          const b = el('button', 'btn primary', LM('servers.add', 'Add')); b.type = 'button';
+          b.disabled = !!(srvBusy || busy);
+          b.setAttribute('aria-label', LM('servers.add_named', 'Add {model}', { model: plainLocalModelName(model) }));
+          b.addEventListener('click', () => checkServerModel({ base_url: s.base_url, model_name: model }, serverName(s)));
+          mrow.appendChild(b);
+        }
+        block.appendChild(mrow);
+      }
+      wrap.appendChild(block);
+    }
+    return wrap;
+  };
   const render = () => {
     body.textContent = '';
     if (!data) {
@@ -4671,9 +4810,10 @@ function widgetLocalModels(stack) {
     if (data.apple_silicon_notice) body.appendChild(el('div', 'state failed', T('settings.local_models.apple_silicon_notice', data.apple_silicon_notice)));
     const models = data.models || [];
     if (!models.length) {
-      body.appendChild(el('div', 'empty', T('settings.models.local_empty', 'No local model yet. A local model runs privately on this computer; once one is installed, it appears here.')));
+      if (!(Array.isArray(data.servers) && data.servers.length)) body.appendChild(el('div', 'empty', T('settings.models.local_empty', 'No local model yet. A local model runs privately on this computer; once one is installed, it appears here.')));
       body.appendChild(ways(models, false));
       findModels();
+      body.appendChild(serversSection());
       return;
     }
     for (const m of models) {
@@ -4712,6 +4852,7 @@ function widgetLocalModels(stack) {
     if (pull || (outcome && outcome.kind !== 'ready') || (!anyReady && models.some(m => m.readiness === 'not_suitable'))) body.appendChild(ways(models, anyReady && !(outcome && outcome.kind !== 'ready')));
     else if (anyReady && (recMissing || bigMissing || fastMissing)) body.appendChild(ways(models, true));
     findModels();
+    body.appendChild(serversSection());
     body.appendChild(el('div', 'subtle', LM('footer', 'VOOL checks a model on this computer before it answers with it. The check never leaves your computer.')));
   };
   /* "Find local models": the same fit-aware picker first-run setup shows (core/local_model_picker_fragment.py),

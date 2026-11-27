@@ -764,6 +764,89 @@ def register_installed_local_model(
     return registry.get_manifest("ollama-local", clean)
 
 
+_LOCAL_SERVER_CONTEXT_WINDOW = 8192
+
+
+def register_local_server_model(
+    registry: ModelRegistry,
+    *,
+    base_url: str,
+    model_name: str,
+    kind: str = "",
+    context_window: int = 0,
+) -> ModelProviderManifest | None:
+    """Register ONE model served by another model app on this computer (LM Studio, llama.cpp, ...).
+
+    The door behind Settings -> Local models -> Find local servers (`/api/models/local/servers/add`).
+    The lane has the same shape as the env-configured llama.cpp / vLLM / MLX lanes above (the
+    generic OpenAI-compatible adapter, `/chat/completions`, `/models` health), so presence, Local
+    Only and the tool check read it exactly like those. Two differences, both deliberate:
+
+    * `chat_selection_only`: the person picked this model; the ranked model choice
+      (`model_selection_policy`) never routes an Auto turn's answer to it on its own. Once it passes
+      the tool check it is a ready local model, and the clean loop's Auto pick
+      (`core.clean_loop.brain.resolve_local_manifest`) reads every ready local lane, so it can be the
+      local model Auto's judgements use when no other local model is ready.
+    * loopback only: the caller has already refused any other address, and this factory refuses it
+      again, because the tool check can measure a loopback endpoint only.
+
+    Registering is not certifying: the model may not write a final answer until it passes
+    `POST /api/model-tool-certification/run`.
+    """
+    from core.local_model_policy import is_local_http_base_url
+    from core.local_model_servers import provider_name_for
+
+    clean_base = str(base_url or "").strip().rstrip("/")
+    clean_model = str(model_name or "").strip()
+    if not clean_base or not clean_model or not is_local_http_base_url(clean_base):
+        return None
+    provider_name = provider_name_for(clean_base)
+    window = int(context_window or 0) or _LOCAL_SERVER_CONTEXT_WINDOW
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(clean_base)
+    host = str(parts.hostname or "")
+    address = f"[{host}]:{parts.port}" if ":" in host else f"{host}:{parts.port}"
+    manifest = ModelProviderManifest(
+        provider_name=provider_name,
+        model_name=clean_model,
+        source_type="http",
+        adapter_type="openai_compatible",
+        license_name="User-managed",
+        license_reference="user-managed",
+        license_url_or_reference="user-managed",
+        weight_location="external",
+        runtime_dependency=str(kind or "openai-compatible-local-server"),
+        notes="A model served by another model app on this computer, added from Settings.",
+        capabilities=list(_LOCAL_RUNTIME_LANE_CAPS),
+        runtime_config={
+            "base_url": clean_base,
+            "api_path": "/chat/completions",
+            "health_path": "/models",
+            "timeout_seconds": 180,
+            "health_timeout_seconds": 10,
+            "temperature": 0.4,
+            "supports_json_mode": False,
+            "context_window": window,
+        },
+        metadata={
+            "runtime_family": "openai-compatible",
+            "confidence_baseline": 0.7,
+            "orchestration_role": "drone",
+            "deployment_class": "local",
+            "cost_class": "free_local",
+            "context_window": window,
+            "tool_support": ["structured_json"],
+            "max_safe_concurrency": 1,
+            "chat_selection_only": True,
+            "local_server": {"kind": str(kind or ""), "address": address},
+        },
+        enabled=True,
+    )
+    registry.register_manifest(manifest)
+    return registry.get_manifest(provider_name, clean_model)
+
+
 def adopt_installed_local_pick(
     model_name: str,
     *,

@@ -11982,7 +11982,8 @@ function paintAutoLastAnswer() {
   }
   document.querySelectorAll('#modelPop .pop-item.local-dyn[data-model]').forEach((row) => {
     const h = row.querySelector('.pi-hint');
-    if (h) h.textContent = localRowHint(row.getAttribute('data-model'), row.classList.contains('is-loaded'));
+    const server = row.getAttribute('data-server') || '';
+    if (h) h.textContent = (server ? server + ' · ' : '') + localRowHint(row.getAttribute('data-model'), row.classList.contains('is-loaded'));
   });
   paintAutoPill();
 }
@@ -12558,10 +12559,11 @@ function makeLocalRow(m) {
   it.setAttribute('role', 'menuitemradio');
   it.setAttribute('aria-checked', modelValue === m.id ? 'true' : 'false');
   it.setAttribute('data-model', m.id);
+  if (m.server) it.setAttribute('data-server', m.server);   // the model app that serves it (LM Studio, ...)
   const chk = document.createElement('span'); chk.className = 'pi-check'; chk.textContent = modelValue === m.id ? '✓' : '';
   const body = document.createElement('span'); body.className = 'pi-body'; body.textContent = m.name;
   // A model the local server holds in memory now is the one running: its row says so (`ollama ps`).
-  const hint = document.createElement('span'); hint.className = 'pi-hint'; hint.textContent = localRowHint(m.id, !!m.loaded);
+  const hint = document.createElement('span'); hint.className = 'pi-hint'; hint.textContent = (m.server ? m.server + ' · ' : '') + localRowHint(m.id, !!m.loaded);
   body.appendChild(hint);
   // A model bigger than this computer runs smoothly says so before it is picked, and once more when
   // it is (the server's lag reason: core/local_model_fit.py, the router's own fit gate).
@@ -12597,6 +12599,9 @@ async function renderLocalModels() {
   let installed = new Set();
   let loadedNow = new Set();
   const lagBy = Object.create(null);
+  // Models added in Settings from other model apps on this computer (LM Studio, llama.cpp, ...).
+  // Each is pinned by its lane id, so two apps serving the same model name stay two rows.
+  let serverRows = [];
   try {
     const r2 = await fetch('/api/models/local');
     const inv = r2.ok ? await r2.json() : null;
@@ -12607,7 +12612,13 @@ async function renderLocalModels() {
       if (bare && m.loaded === true) loadedNow.add(bare);
       if (bare && m.lag) lagBy[bare] = String(m.lag);
     });
-  } catch (e) { installed = new Set(); loadedNow = new Set(); }
+    (inv && Array.isArray(inv.servers) ? inv.servers : []).forEach((m) => {
+      const id = m && String(m.provider_id || '').trim();
+      const name = m && String(m.model_name || '').trim();
+      if (!id || !name) return;
+      serverRows.push({ id, name, server: String(m.name || '') || pageTF('header.run_local_server', 'Model app at {address}', { address: String(m.address || '') }) });
+    });
+  } catch (e) { installed = new Set(); loadedNow = new Set(); serverRows = []; }
   const synthetic = (m) => m && m.digest === 'vool-runtime' && !Number(m.size || 0);
   const names = (data && Array.isArray(data.models)) ? data.models.map((m) => {
     const n = m && (m.name || m.model);
@@ -12618,6 +12629,7 @@ async function renderLocalModels() {
   installed.forEach((n) => names.push(n));
   const rows = localModelRows(names);
   rows.forEach((m) => { m.loaded = loadedNow.has(m.id); m.lag = lagBy[m.id] || ''; });
+  serverRows.forEach((m) => rows.push(m));
   refreshAutoLocalModel();
   localModelIds = new Set(rows.map((m) => m.id));
   try { localStorage.setItem('vool_local_models', JSON.stringify([...localModelIds])); } catch (e) {}
