@@ -392,42 +392,70 @@ def _world(monkeypatch, verdict: str, asked: list):
     monkeypatch.setattr("core.intent_arbiter.arbitrate_world_follow_up", judge)
 
 
+def _papers(monkeypatch, verdict: str, asked: list):
+    def judge(question, **_k):
+        asked.append(question)
+        return verdict
+    monkeypatch.setattr("core.intent_arbiter.arbitrate_own_papers_ask", judge)
+
+
 @pytest.mark.parametrize("ask", [
-    "when should the fireplace guy return?",                # House/chimney-sweep.txt: "next visit due April"
+    "when should the fireplace guy return?",                   # House/chimney-sweep.txt: "next visit due April"
     "what are we paying to have the shrubs by the road cut?",  # Garden/hedge-quote.md: "laurel ... 145 EUR"
 ])
-def test_a_find_dropped_as_an_answer_about_the_owners_life_is_this_loops(home, monkeypatch, ask):
+def test_a_question_no_judge_claimed_that_the_owners_papers_answer_is_this_loops(home, monkeypatch, ask):
     asked: list = []
-    _world(monkeypatch, "no", asked)
-    monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
+    _papers(monkeypatch, "yes", asked)
     decision = _decide(ask, home)
     assert decision.admit and decision.by_judgement and decision.by_meaning, decision
     assert asked == [ask]
 
 
-def test_a_find_dropped_as_a_question_about_the_world_stays_out(home, monkeypatch):
-    ask = "when should the moon be full again?"
-    _world(monkeypatch, "yes", [])
+def test_a_find_dropped_as_something_to_be_told_is_asked_the_same(home, monkeypatch):
+    ask = "when should the fireplace guy return?"
+    asked: list = []
+    _papers(monkeypatch, "yes", asked)
     monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
+    assert _decide(ask, home).by_judgement
+    assert asked == [ask]
+
+
+@pytest.mark.parametrize("ask", ["when should the moon be full again?", "hey, how is your week going?"])
+def test_a_question_about_the_world_or_small_talk_stays_out(home, monkeypatch, ask):
+    _papers(monkeypatch, "no", [])
     assert _decide(ask, home).reason == "not_about_own_files"
 
 
-def test_a_question_nothing_picked_asks_no_further_judge(home, monkeypatch):
+def test_no_judgement_leaves_the_turn_as_it_was(home, monkeypatch):
+    _papers(monkeypatch, None, [])
+    assert _decide("when should the fireplace guy return?", home).reason == "not_about_own_files"
+
+
+def test_what_is_no_question_asks_no_further_judge(home, monkeypatch):
     asked: list = []
-    _world(monkeypatch, "no", asked)
-    assert _decide("what is a good name for a goldfish?", home).reason == "not_about_own_files"
+    _papers(monkeypatch, "yes", asked)
+    assert not _decide("the fireplace guy is lovely", home).admit
     assert asked == []
 
 
-def test_a_dropped_find_with_no_documents_kept_is_not_admitted(tmp_path, monkeypatch):
+def test_a_keep_asks_no_further_judge(home, monkeypatch):
+    ask = "when should the fireplace guy return?"
+    asked: list = []
+    _papers(monkeypatch, "yes", asked)
+    monkeypatch.setattr(plugin_ask, "judged_memory_ask", lambda text: "keep" if text == ask else "")
+    _decide(ask, home)
+    assert asked == []
+
+
+def test_a_question_with_no_documents_kept_asks_no_further_judge(tmp_path, monkeypatch):
     empty = tmp_path / "empty"
     (empty / "Documents").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(empty))
     monkeypatch.setattr("core.runtime_execution_tools._readable_machine_roots", lambda: (empty / "Documents",))
-    ask = "when should the fireplace guy return?"
-    _world(monkeypatch, "no", [])
-    monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
-    assert _decide(ask, empty).reason == "not_about_own_files"
+    asked: list = []
+    _papers(monkeypatch, "yes", asked)
+    assert _decide("when should the fireplace guy return?", empty).reason == "not_about_own_files"
+    assert asked == []
 
 
 def _calendar(monkeypatch, ask: str, readable: bool):
@@ -479,3 +507,53 @@ def test_a_reminder_order_beside_a_calendar_that_cannot_run_stays_the_reminders(
     _world(monkeypatch, "no", [])
     _calendar(monkeypatch, ask, readable=False)
     assert not _decide(ask, home).admit
+
+
+# iMac gate72 on 5a77c9176: a short message soon after a files turn was its follow-up by time and length alone, so
+# "how short-sighted is my left eye?" was answered from the dentist note before it and "hey, how's your day going?"
+# with the heating bill the turn before had read.
+
+
+def _continues(monkeypatch, verdict, asked: list):
+    def judge(message, earlier, **_k):
+        asked.append((earlier, message))
+        return verdict
+    monkeypatch.setattr("core.intent_arbiter.arbitrate_continues_ask", judge)
+
+
+@pytest.mark.parametrize(("message", "verdict", "follows"), [
+    ("and until when does that price hold?", "yes", True),
+    ("hey, how is your week going?", "no", False),
+    ("how far is the moon from here?", "no", False),
+    ("and until when does that price hold?", None, True),  # nothing judged it: by time and length, as before
+])
+def test_a_message_after_a_files_turn_follows_it_only_if_it_continues_it(monkeypatch, message, verdict, follows):
+    session = f"s-continues-{abs(hash((message, verdict))) % 10**8}"
+    asked: list = []
+    _continues(monkeypatch, verdict, asked)
+    route.note_clean_turn(session, "what will it cost to tidy the bushes by the road")
+    assert route._is_follow_up(message, session, OWNER) is follows
+    assert asked == [("what will it cost to tidy the bushes by the road", message)]
+    assert route._is_follow_up(message, session) is follows  # read back without the context, no second judgement
+    assert len(asked) == 1
+
+
+def test_a_message_of_its_own_carries_no_evidence_from_the_turn_before(monkeypatch):
+    from core.clean_loop import hook
+
+    session = "s-continues-evidence"
+    _continues(monkeypatch, "no", [])
+    route.note_clean_turn(session, "when do I have to get my teeth looked at?")
+    hook._remember_evidence(session, "Documents/Health/dentist.md: Check-up booked: Wednesday 16 December")
+    assert hook._prior_evidence(session, "how short-sighted is my left eye?", owner_local=True,
+                                source_context=dict(OWNER)) == ""
+    _continues(monkeypatch, "yes", [])
+    assert hook._prior_evidence(session, "and who is the dentist?", owner_local=True, source_context=dict(OWNER))
+
+
+def test_a_turn_noted_with_no_ask_asks_no_judge(monkeypatch):
+    asked: list = []
+    _continues(monkeypatch, "no", asked)
+    route.note_clean_turn("s-continues-bare")
+    assert route._is_follow_up("and the other one?", "s-continues-bare", OWNER)
+    assert asked == []

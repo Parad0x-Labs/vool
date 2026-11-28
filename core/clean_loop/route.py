@@ -212,6 +212,10 @@ _FOLLOW_UP_WORDS = 14
 _FOLLOW_UP_TTL_S = 900.0
 _RECENT: OrderedDict[str, float] = OrderedDict()
 _RECENT_LOCK = threading.Lock()
+#: The owner's ask of each session's last loop turn, and what the judge read of a message after it:
+#: (session, earlier ask, message) -> "yes" (it continues that ask) / "no" (a matter of its own) / None.
+_RECENT_ASK: dict[str, str] = {}
+_CONTINUES: OrderedDict[tuple[str, str, str], str | None] = OrderedDict()
 
 
 @dataclass(frozen=True)
@@ -543,15 +547,21 @@ def own_content_words(text: str) -> set[str]:
     return ask_words(value)
 
 
-def note_clean_turn(session_id: str) -> None:
-    """Remember that this session's last turn ran here, so a short follow-up stays on the same path."""
+def note_clean_turn(session_id: str, ask: str = "") -> None:
+    """Remember that this session's last turn ran here, and what the owner asked in it, so a short follow-up stays on
+    the same path."""
     if not session_id:
         return
     with _RECENT_LOCK:
         _RECENT[session_id] = time.monotonic()
         _RECENT.move_to_end(session_id)
+        if str(ask or "").strip():
+            _RECENT_ASK[session_id] = " ".join(str(ask).split())[:400]
+        else:
+            _RECENT_ASK.pop(session_id, None)
         while len(_RECENT) > 256:
-            _RECENT.popitem(last=False)
+            gone, _at = _RECENT.popitem(last=False)
+            _RECENT_ASK.pop(gone, None)
 
 
 def forget_clean_turn(session_id: str) -> None:
@@ -560,7 +570,42 @@ def forget_clean_turn(session_id: str) -> None:
         _RECENT.pop(session_id, None)
 
 
-def _is_follow_up(text: str, session_id: str) -> bool:
+def _continues_the_last_ask(text: str, session_id: str, source_context: Mapping[str, Any] | None) -> str | None:
+    """What the judge read of a short message right after a loop turn: "yes" when it asks more about that turn's ask,
+    "no" when it is a matter of its own (a new question, small talk), None when nothing judged it. Asked once per
+    message (core.intent_arbiter.arbitrate_continues_ask, any language); only with the turn's context, read back from
+    the cache without it."""
+    with _RECENT_LOCK:
+        earlier = _RECENT_ASK.get(session_id, "")
+    value = " ".join(str(text or "").split())
+    if not earlier or value == earlier:
+        return None
+    key = (session_id, earlier, value)
+    with _RECENT_LOCK:
+        if key in _CONTINUES:
+            return _CONTINUES[key]
+    if source_context is None:
+        return None
+    try:
+        from core.intent_arbiter import arbitrate_continues_ask
+
+        verdict = arbitrate_continues_ask(value, earlier, chat_id=str(session_id or ""),
+                                          source_context=dict(source_context or {}) or None)
+    except Exception:
+        verdict = None
+    with _RECENT_LOCK:
+        _CONTINUES[key] = verdict
+        while len(_CONTINUES) > 256:
+            _CONTINUES.popitem(last=False)
+    return verdict
+
+
+def _is_follow_up(text: str, session_id: str, source_context: Mapping[str, Any] | None = None) -> bool:
+    """Whether a message continues this session's last loop turn: short, soon after it, no approval and no ask for
+    another tool, and not read by the judge as a matter of its own. By time and length alone, a question of its own
+    and small talk were run through the files with the last turn's evidence: iMac gate72 on 5a77c9176 answered "how
+    short-sighted is my left eye?" from the dentist note before it, and "hey, how's your day going?" with the heating
+    bill the turn before had read."""
     value = str(text or "")
     if not session_id or len(value.split()) > _FOLLOW_UP_WORDS or _APPROVAL_RE.search(value):
         return False
@@ -577,7 +622,9 @@ def _is_follow_up(text: str, session_id: str) -> bool:
         return False
     with _RECENT_LOCK:
         seen = _RECENT.get(session_id)
-    return seen is not None and time.monotonic() - seen < _FOLLOW_UP_TTL_S
+    if seen is None or time.monotonic() - seen >= _FOLLOW_UP_TTL_S:
+        return False
+    return _continues_the_last_ask(value, session_id, source_context) != "no"
 
 
 #: The turn judge's built-in choices this loop answers itself: a file looked for or read on this computer.
@@ -975,25 +1022,32 @@ def _pick_can_run(pick: str, web_runs: bool, text: str = "") -> bool:
     return True
 
 
-def _a_dropped_find_about_the_owners_life(
+def _a_question_the_owners_papers_may_answer(
     text: str, judged: frozenset[str], session_id: str, source_context: Mapping[str, Any] | None,
     documents_kept: Callable[[], bool] | None,
 ) -> bool:
-    """A question the turn's judge first picked Find for, dropped by Find's own yes/no as something to be told, that the
-    world-or-own-life judge reads as about the owner's own life, while the owner keeps documents. Find's yes/no tells a
-    file to show from an answer to give; a fact the owner's own papers hold is an answer too, and was then answered
-    from nothing (iMac gate71 on b8194f74d: the cost of new windows for the house, with the glazier's quote in
-    Documents/Home, got "let me know what type of panes"). Judges' readings only; no word of the ask is matched."""
-    if "find" in judged or not is_question(text):
+    """A question no tool and no memory reading claimed that the judge reads as answered by a paper the owner keeps
+    (core.intent_arbiter.arbitrate_own_papers_ask, any language), while the owner keeps documents. The judges read a
+    question about the owner's own home, money or plans as plain chat when it names no file, no memory and no tool,
+    or when Find's own yes/no dropped the pick as something to be told: iMac gate71 and gate72 (b8194f74d, 5a77c9176)
+    answered the cost of a window or roof job with general advice while the quote sat in Documents/Home. Asked only
+    after the cheap reads; no word of the ask is matched."""
+    if judged or documents_kept is None or not is_question(text):
         return False
     try:
-        from core.plugin_ask import first_picks
+        from core.plugin_ask import judged_memory_ask
 
-        if "find" not in first_picks(text):
+        if judged_memory_ask(text) in {"keep", "forget"}:
             return False
+        if not documents_kept():
+            return False
+        from core.intent_arbiter import arbitrate_own_papers_ask
+
+        return arbitrate_own_papers_ask(
+            text, chat_id=str(session_id or ""), source_context=dict(source_context or {}) or None
+        ) == "yes"
     except Exception:
         return False
-    return _a_lookup_about_the_owners_life(text, session_id, source_context, documents_kept)
 
 
 def _judged_a_file_the_owner_keeps(judged: frozenset[str], documents_kept: Callable[[], bool] | None) -> bool:
@@ -1252,7 +1306,7 @@ def decide(
     elif not (
         asks_about_own_files_or_computer(text)
         or is_privacy_ask(text)
-        or _is_follow_up(text, session_id)
+        or _is_follow_up(text, session_id, source_context)
         or names_owner_file(text, file_words)
     ):
         # Last, and only for the owner's own turn: words the owner's documents hold (bounded,
@@ -1266,7 +1320,7 @@ def decide(
             # it, before memory's "not saved", which still answers when the search finds nothing.
             by_judgement = by_documents = _judged_a_file_the_owner_keeps(judged, documents_kept) or (
                 _a_recall_the_documents_may_hold(text, session_id, source_context, documents_kept)
-            ) or _a_dropped_find_about_the_owners_life(text, judged, session_id, source_context, documents_kept)
+            ) or _a_question_the_owners_papers_may_answer(text, judged, session_id, source_context, documents_kept)
         if not by_documents:
             return RouteDecision(False, "not_about_own_files")
     if not _NAMES_FILES_RE.search(str(text or "")) and _saved_list_answers(text, session_id, source_context):
@@ -1283,7 +1337,7 @@ def decide(
         not points_at_files(text)
         and not asks_about_own_files_or_computer(text)
         and not is_privacy_ask(text)
-        and not _is_follow_up(text, session_id)
+        and not _is_follow_up(text, session_id, source_context)
         and not by_documents
         and _saved_fact_holds_file_words(text, session_id, source_context, file_words)
     ):

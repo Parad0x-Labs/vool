@@ -2236,6 +2236,102 @@ def arbitrate_world_follow_up(
     )
 
 
+def _own_papers_ask_prompt(question: str) -> str:
+    """Whether a question that no tool and no memory reading claimed may be answered by a paper the person keeps.
+
+    The judges read a question about the person's own home, money or plans as plain chat when it names no file, no
+    memory and no tool: on the iMac (gate72 on 5a77c9176, qwen3:8b) the cost of a repair the person's own estimate
+    gives was answered with general advice, and the estimate was never opened. Such a paper rarely shares a word
+    with the question."""
+    flat = " ".join(str(question or "").split())[:400].replace('"', "'")
+    return "\n".join([
+        "A person asks their assistant a question. Could the answer be a fact written in a paper or file the person",
+        "keeps: a quote, a bill, a booking, a policy, a letter, a statement, a timetable, a report or another record",
+        "of their own? Any language, any words. Such a paper rarely uses the words of the question.",
+        "yes = it asks about the person's own life (their home, family, pets, money, plans, appointments, vehicles,",
+        "health) for something such a paper would state: an amount, a date, a time, a name, a number, a term.",
+        "no = general knowledge or the world, advice or how-to, small talk, an opinion, a question about the",
+        "assistant, or something worked out from the question's own words.",
+        "",
+        'Question: "what did the electrician quote us for the sockets?" -> {"answer": "yes"}',
+        'Question: "kada baigiasi mūsų buto nuomos sutartis?" -> {"answer": "yes"}',
+        'Question: "how much is our monthly gym fee?" -> {"answer": "yes"}',
+        'Question: "what is the tallest mountain in Africa?" -> {"answer": "no"}',
+        'Question: "how do I unclog a sink?" -> {"answer": "no"}',
+        'Question: "how are you today?" -> {"answer": "no"}',
+        'Question: "if I save 50 a week, how much is that in a year?" -> {"answer": "no"}',
+        "",
+        f'Question: "{flat}" ->',
+        'Reply with ONLY the JSON object: {"answer": "yes"} or {"answer": "no"}',
+    ])
+
+
+def arbitrate_own_papers_ask(
+    question: str,
+    *,
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` when a question no lane claimed may be answered by a paper the person keeps, ``"no"`` when it is
+    about the world, advice or small talk, None when nothing judged it (core.clean_loop.route)."""
+    if not str(question or "").strip():
+        return None
+    prompt = _own_papers_ask_prompt(question)
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(prompt, source_context)
+    return arbitrate_followup(
+        "", "", "", chat_id=chat_id, source_context=source_context, prompt=prompt,
+        operation="own_papers_ask_arbitration", model=model, runner_role="general", call_role=_judgement_role(),
+    )
+
+
+def _continues_ask_prompt(message: str, earlier: str) -> str:
+    """Whether a short message right after a question about the person's own files asks more about that question.
+
+    By time and length alone such a message was taken as a follow-up and answered from the earlier question's file:
+    on the iMac (gate72 on 5a77c9176, qwen3:8b) a question of its own about an eye test got the dentist note before
+    it, and small talk got the heating bill."""
+    flat = " ".join(str(message or "").split())[:300].replace('"', "'")
+    before = " ".join(str(earlier or "").split())[:300].replace('"', "'")
+    return "\n".join([
+        "A person asked their assistant something, then wrote a new message. Does the new message continue the",
+        "earlier one: does it ask more about the same thing (it points back at it, or only makes sense with it)?",
+        "A new question of its own, another matter, small talk or a greeting is no. Any language.",
+        "",
+        'Earlier: "what does the plumber\'s invoice say?" New: "and when is it due?" -> {"answer": "yes"}',
+        'Earlier: "how much was our electricity bill?" New: "is that more than last time?" -> {"answer": "yes"}',
+        'Earlier: "kiek kainavo šildymas?" New: "o kada reikia sumokėti?" -> {"answer": "yes"}',
+        'Earlier: "how much was our electricity bill?" New: "what is the capital of Peru?" -> {"answer": "no"}',
+        'Earlier: "where is my lease?" New: "thanks! how are you?" -> {"answer": "no"}',
+        'Earlier: "where is my lease?" New: "how tall is my son now?" -> {"answer": "no"}',
+        "",
+        f'Earlier: "{before}" New: "{flat}" ->',
+        'Reply with ONLY the JSON object: {"answer": "yes"} or {"answer": "no"}',
+    ])
+
+
+def arbitrate_continues_ask(
+    message: str,
+    earlier: str,
+    *,
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` when a message asks more about the person's earlier question, ``"no"`` when it is a matter of its
+    own, None when nothing judged it (core.clean_loop.route)."""
+    if not str(message or "").strip() or not str(earlier or "").strip():
+        return None
+    prompt = _continues_ask_prompt(message, earlier)
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(prompt, source_context)
+    return arbitrate_followup(
+        "", "", "", chat_id=chat_id, source_context=source_context, prompt=prompt,
+        operation="continues_ask_arbitration", model=model, runner_role="general", call_role=_judgement_role(),
+    )
+
+
 def _self_contained_ask_prompt(question: str) -> str:
     """Whether a question gives, in its own words, everything it needs to be answered.
 

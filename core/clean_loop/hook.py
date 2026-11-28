@@ -35,8 +35,8 @@ _EVIDENCE: dict[str, tuple[float, str]] = {}
 _EVIDENCE_LOCK = threading.Lock()
 
 
-def _prior_evidence(session_id: str, text: str, *, owner_local: bool) -> str:
-    if not session_id or not owner_local or not route._is_follow_up(text, session_id):
+def _prior_evidence(session_id: str, text: str, *, owner_local: bool, source_context: dict[str, Any] | None = None) -> str:
+    if not session_id or not owner_local or not route._is_follow_up(text, session_id, source_context):
         return ""
     now = time.monotonic()
     with _EVIDENCE_LOCK:
@@ -135,6 +135,27 @@ def _record_observations(context: dict[str, Any], receipts: list[dict[str, Any]]
         record_typed_observations(context, entries=rows)
     except Exception:
         return
+
+
+def _record_on_ledger(context: dict[str, Any], receipts: list[dict[str, Any]]) -> None:
+    """Each tool that ran, and what each read returned, on this turn's own ledger, as the runtime's tool executor
+    records them. The transport finalizes with its own copy of the context, and the claim gates find the turn's tool
+    runs only through the ledger stamp (core.web.api.runtime): iMac gate72 on 5a77c9176 read the owner's dentist
+    note ("Check-up and clean booked: Wednesday 16 December 2026 at 08:40"), the answer said it back, and the
+    action-claim gate, which saw no run at all, replaced it with "No calendar is configured"."""
+    try:
+        from core.turn_model_call_ledger import record_tool_execution, record_tool_result
+    except Exception:
+        return
+    for receipt in receipts:
+        execution = receipt.get("execution") or {}
+        name = str(receipt.get("tool_name") or "").strip()
+        if not name or not execution.get("executed"):
+            continue
+        record_tool_execution(context, name)
+        preview = str(receipt.get("response_preview") or "")
+        if execution.get("ok") and preview.strip():
+            record_tool_result(context, name, preview)
 
 
 def _recorded_folder_label(ctx: ToolContext) -> str:
@@ -451,10 +472,10 @@ def maybe_answer(
         return None
     context = source_context if isinstance(source_context, dict) else {}
     context_block = route._owner_context_blocks(context, session_id)
-    if browser_turn or context_block or not route._is_follow_up(text, session_id):
+    if browser_turn or context_block or not route._is_follow_up(text, session_id, context):
         _clear_evidence(session_id)
     prior_evidence = _prior_evidence(
-        session_id, text, owner_local=not browser_turn and not context_block
+        session_id, text, owner_local=not browser_turn and not context_block, source_context=context
     )
     settled = _settle_change(
         agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
@@ -523,7 +544,7 @@ def maybe_answer(
     needs_web = front_door_needs_web(effective_input or text, context)
     # A follow-up only when the previous loop turn left evidence (a follow-up to a found-nothing turn has nothing
     # to follow up on) (the front door's fresh-ask reading does not override that: it misreads elliptical follow-ups).
-    follow_up = bool(prior_evidence) or route._is_follow_up(text, session_id)
+    follow_up = bool(prior_evidence) or route._is_follow_up(text, session_id, context)
     # The owner moved the last ask to a folder of their own ("no thanks, try documents instead"): what the loop finds
     # there, or that it finds nothing there, is the answer. Handed on, the turn met a notes-only lane that cannot see
     # files and said "no notes mention ... documents" (Chat R8 C6 on f50e52eb).
@@ -548,7 +569,7 @@ def maybe_answer(
     exact = _exact_read_first(agent, effective_input or text, session_id=session_id, context=context)
     if exact is not None:
         context["clean_local_loop_route"] = "exact_read_lane"
-        route.note_clean_turn(session_id)
+        route.note_clean_turn(session_id, text)
         return exact
     from core.clean_loop.brain import make_brain, model_label
     ctx = route_ctx
@@ -739,6 +760,7 @@ def maybe_answer(
             recorded["path"] = folder_label
         context["_conversation_kind_listing"] = {**dict(context.get("_conversation_kind_listing") or {}), **recorded}
     _record_observations(context, ctx.receipts)
+    _record_on_ledger(context, ctx.receipts)
     trace = {**loop_result.trace(), "provider_id": provider_id, "model_id": model_id}
     context["tool_receipts"] = list(context.get("tool_receipts") or []) + ctx.receipts
     context[REASON] = trace
@@ -770,7 +792,7 @@ def maybe_answer(
 
         changes.remember_pending(session_id, ctx.plans[-1])
     if productive or evidence or loop_result.proposals:
-        route.note_clean_turn(session_id)
+        route.note_clean_turn(session_id, text)
     else:
         route.forget_clean_turn(session_id)
     return result
@@ -810,6 +832,7 @@ def _boundary_stopped(
     if stop.kind != "DisclosurePreviewNeeded" or not stop.message:
         return None
     _record_observations(context, ctx.receipts)
+    _record_on_ledger(context, ctx.receipts)
     context["tool_receipts"] = list(context.get("tool_receipts") or []) + ctx.receipts
     _emit_tool_events(agent, context, ctx.receipts)
     result = agent._fast_path_result(
@@ -971,7 +994,7 @@ def _settled(
     )
     result["tool_receipts"] = list(receipts)
     result[REASON] = {"lane": REASON, "settled": how, "model_calls": 0}
-    route.note_clean_turn(session_id)
+    route.note_clean_turn(session_id, effective_input)
     return result
 
 

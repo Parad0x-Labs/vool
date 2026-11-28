@@ -55,3 +55,57 @@ def test_what_the_document_never_said_is_still_a_claim(reply, fresh_turns) -> No
                                     tool="machine.read_file", returned=DOCUMENT)
     assert record.get("publication") == "action_claims_corrected", (reply, record)
     assert reply not in published
+
+
+# iMac gate72 on 5a77c9176 (packaged, qwen3:8b): the loop read Documents/Health/dentist.md through its document pick
+# and said it back ("Your dentist appointment is booked for Wednesday, 16 December 2026."). The transport finalizes
+# with its own copy of the context, which carries only the turn's ledger stamp; the loop's reads were never on that
+# ledger, so the gate saw no run at all and published "No calendar is configured" in place of the date.
+DENTIST = ("Local file `~/Documents/Health/dentist.md`:\n1: # Smilecare Dental\n"
+           "2: Check-up and clean booked: Wednesday 16 December 2026 at 08:40\n3: Dr Alvarez, room 3")
+
+
+def _loop_turn_then_gate(reply: str, request_id: str, *, recorded: bool):
+    from core.action_claim_gate import gate_action_claims
+    from core.clean_loop.hook import _record_on_ledger
+    from core.grounding_lifecycle import record_model_authorship, register_required
+    from core.semantic.semantic_admissions import bound_request_context
+    from core.turn_model_call_ledger import begin_turn, carry_turn_ledger
+
+    receipts = [{"tool_name": "machine.read_file", "lane": "clean_local_loop", "response_preview": DENTIST,
+                 "execution": {"executed": True, "ok": True, "status": "executed"}}]
+    with bound_request_context(request_id):
+        runtime_context = {"session_id": "s-dentist", "request_id": request_id, "turn_id": request_id}
+        register_required(runtime_context, request_text="when do I have to get my teeth looked at?",
+                          reason_codes=("test",))
+        record_model_authorship(runtime_context)
+        begin_turn(runtime_context)
+        runtime_context["tool_receipts"] = receipts
+        if recorded:
+            _record_on_ledger(runtime_context, receipts)
+        transport_context = {"session_id": "s-dentist"}
+        carry_turn_ledger(runtime_context, transport_context)
+        return gate_action_claims(reply, turn_id=request_id, source_context=transport_context,
+                                  connected=lambda _n: False)
+
+
+@pytest.mark.parametrize("reply", [
+    "Your dentist appointment is booked for Wednesday, 16 December 2026.",
+    "Your check-up with Dr Alvarez is booked for Wednesday 16 December 2026 at 08:40.",
+])
+def test_a_loop_read_reaches_the_gate_through_the_turns_ledger(reply, fresh_turns) -> None:
+    published, record = _loop_turn_then_gate(reply, f"req:dentist:{len(reply)}", recorded=True)
+    assert published == reply, record
+
+
+def test_a_reply_the_loop_read_never_showed_is_still_a_claim(fresh_turns) -> None:
+    reply = "Your dentist appointment is booked for Thursday 17 December 2026 at 09:00."
+    published, record = _loop_turn_then_gate(reply, "req:dentist-new", recorded=True)
+    assert record.get("publication") == "action_claims_corrected", record
+
+
+def test_without_the_ledger_the_gate_sees_no_read(fresh_turns) -> None:
+    # The failure gate72 measured, kept as the reason the loop puts its reads on the ledger.
+    reply = "Your dentist appointment is booked for Wednesday, 16 December 2026."
+    published, record = _loop_turn_then_gate(reply, "req:dentist-none", recorded=False)
+    assert published != reply, record
