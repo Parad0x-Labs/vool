@@ -91,3 +91,62 @@ def test_a_find_pick_on_a_follow_up_to_a_recall_of_a_told_fact_is_that_recall(te
 def test_a_find_after_anything_else_keeps_its_find(previous_recall, names, find_follow_up):
     find_follow_up(previous_recall=previous_recall, names=names)
     assert plugin_ask._memory_kind_confirmed("and where?", ("find",), dict(CONTEXT), "chat") == ("find",)
+
+
+# iMac gate74 on 5a4a0546a (qwen3:8b): "how much is the rent for our flat?" right after "and how often should it get
+# water?" about a basil plant, with "water the plants" pending, was read beside that ask, named the reminder, and
+# ended a reminders turn; the lease in Documents was never read.
+
+PLANT = "and how often should my cactus get a drink?"
+PLANT_CONTEXT = {"conversation_history": [{"role": "user", "content": PLANT}, {"role": "assistant", "content": "Every 2 weeks."}]}
+
+
+@pytest.fixture
+def after_a_plant_ask(monkeypatch):
+    def setup():
+        seen: list[str] = []
+        monkeypatch.setattr(intent_arbiter, "arbitrate_memory_kind", lambda *_a, **_k: "recall")
+        monkeypatch.setattr(intent_arbiter, "arbitrate_reminder_ask", lambda *_a, **_k: "no")
+        monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact", lambda *_a, **_k: "no")
+        monkeypatch.setattr(intent_arbiter, "arbitrate_forget_order", lambda *_a, **_k: "no")
+        monkeypatch.setattr(plugin_ask, "_has_pending_reminders", lambda: True)
+        monkeypatch.setattr(plugin_ask, "_judged_a_clock_ask", lambda _t: False)
+
+        def names(text, _ctx, _sid):
+            seen.append(text)
+            return "reminder" if PLANT in text else ""
+
+        monkeypatch.setattr(plugin_ask, "_recall_names", names)
+        return seen
+
+    return setup
+
+
+def _with_verdict(monkeypatch, verdict):
+    calls: list = []
+
+    def continues(message, earlier, **_k):
+        calls.append((earlier, message))
+        return verdict
+
+    monkeypatch.setattr(intent_arbiter, "arbitrate_continues_ask", continues)
+    return calls
+
+
+@pytest.mark.parametrize("text", ["how much is the lease on our apartment?", "kiek mokame už butą per mėnesį?"])
+def test_a_new_question_is_not_read_beside_the_ask_before_it(text, after_a_plant_ask, monkeypatch):
+    seen = after_a_plant_ask()
+    calls = _with_verdict(monkeypatch, "no")
+    got = plugin_ask._memory_kind_confirmed(text, (), dict(PLANT_CONTEXT), "chat")
+    assert got == ("memory_recall",), got
+    assert seen == [text]
+    assert calls == [(PLANT, text)]
+
+
+@pytest.mark.parametrize("verdict", ["yes", None])
+def test_a_follow_up_or_no_judgement_is_read_beside_it_as_before(verdict, after_a_plant_ask, monkeypatch):
+    seen = after_a_plant_ask()
+    _with_verdict(monkeypatch, verdict)
+    got = plugin_ask._memory_kind_confirmed("and in summer?", (), dict(PLANT_CONTEXT), "chat")
+    assert got == ("reminders",), got
+    assert seen == ["and in summer?", f"{PLANT}\nand in summer?"]

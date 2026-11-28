@@ -503,6 +503,35 @@ def test_no_calendar_chosen_reads_as_nothing_to_read(monkeypatch):
     assert calendar_agenda.calendar_readable(get_connection_fn=lambda: sqlite3.connect(":memory:")) is False
 
 
+# iMac gate74 on 5a4a0546a: "when is my next appointment about my vision?" was seated Show agenda by its words alone (no
+# judge picked anything) and answered "No calendar is connected yet" beside the eye-clinic booking in Documents.
+
+
+def _agenda_words(monkeypatch, readable: bool):
+    monkeypatch.setattr(plugin_ask, "judged_builtins", lambda text: ())
+    monkeypatch.setattr("core.operator.calendar_agenda.calendar_readable", lambda **_k: readable)
+
+
+def test_an_agenda_question_by_its_words_with_no_calendar_is_the_owners_papers(home, monkeypatch):
+    ask = "when is my next appointment about the cat?"  # Desktop/img2231.pdf, a vet's scan
+    _papers(monkeypatch, "yes", [])
+    _agenda_words(monkeypatch, readable=False)
+    decision = _decide(ask, home)
+    assert decision.admit, decision
+
+
+def test_an_agenda_question_by_its_words_with_a_calendar_is_the_calendars(home, monkeypatch):
+    _papers(monkeypatch, "yes", [])
+    _agenda_words(monkeypatch, readable=True)
+    assert _decide("when is my next appointment about the cat?", home).reason == "operator_turn"
+
+
+def test_an_agenda_question_the_papers_do_not_hold_is_left_to_the_calendar_lane(home, monkeypatch):
+    _papers(monkeypatch, "no", [])
+    _agenda_words(monkeypatch, readable=False)
+    assert not _decide("what's on my schedule next week?", home).admit
+
+
 def test_a_reminder_order_beside_a_calendar_that_cannot_run_stays_the_reminders(home, monkeypatch):
     ask = "remind me tomorrow at 8 to ring the vet, ok?"
     _world(monkeypatch, "no", [])

@@ -2240,6 +2240,16 @@ class OpenAICompatibleAdapter(ModelAdapter):
             dialect = "openai"
             api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
             endpoint = f"{base_url}{api_path}"
+            # A thinking model reasons before it answers on this door too, and an OpenAI-compatible
+            # server (LM Studio, llama.cpp's server, Ollama's /v1) has no standard switch to stop it,
+            # so the reasoning is paid for on top of the answer's budget, as the native branch
+            # above and the chat lane (`_cloud_tool_output_budget`) already do. iMac gate74 on
+            # 5a4a0546a: qwen3:8b served at 127.0.0.1:1234 spent the continuation's 160 tokens
+            # reasoning (finish_reason "length"), lost the sealed result, and was refused as
+            # "wrong_continuation" -- a model that answers fine with room. A non-thinking model
+            # stops at its answer; the budget is only a ceiling.
+            window = int(self.manifest.runtime_config.get("context_window") or 0)
+            max_tokens = self._thinking_aware_output_budget(max_tokens, context_window=window)
             payload = {
                 "model": self.manifest.model_name,
                 "messages": safe_messages,

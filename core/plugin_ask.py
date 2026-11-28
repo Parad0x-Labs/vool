@@ -609,7 +609,29 @@ def _recall_names_beside_the_last_ask(text: str, source_context: dict[str, Any],
     if named:
         return named
     previous = _previous_request(text, source_context if isinstance(source_context, dict) else {})
-    return _recall_names(f"{previous}\n{text}", source_context, session_id) if previous else ""
+    if not previous or _asks_a_matter_of_its_own(text, previous, source_context, session_id):
+        # A new question is read by itself: beside the ask before it, its subject is that ask's. iMac gate74 on
+        # 5a4a0546a: "how much is the rent for our flat?" right after "and how often should it get water?" (a basil
+        # plant), with "water the plants" pending, was named the reminder, ended a reminders turn, and the lease in
+        # Documents was never read.
+        return ""
+    return _recall_names(f"{previous}\n{text}", source_context, session_id)
+
+
+def _asks_a_matter_of_its_own(text: str, previous: str, source_context: dict[str, Any], session_id: str) -> bool:
+    """Whether the continues judge read the message as a matter of its own rather than more about the person's ask
+    before it (core.intent_arbiter.arbitrate_continues_ask, any language). No judgement reads as a follow-up, as
+    before."""
+    try:
+        from core import intent_arbiter
+
+        verdict = intent_arbiter.arbitrate_continues_ask(
+            text, previous, chat_id=str(session_id or ""),
+            source_context=dict(source_context) if isinstance(source_context, dict) and source_context else None,
+        )
+    except Exception:
+        verdict = None
+    return verdict == "no"
 
 
 def _follows_a_recall(text: str, source_context: dict[str, Any]) -> bool:

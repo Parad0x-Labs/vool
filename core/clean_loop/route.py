@@ -1282,8 +1282,12 @@ def decide(
     web_runs = _web_runs(source_context)
     unrunnable_lookup = ""
     other = judged - _JUDGED_CHOICES_THIS_LOOP_SERVES
+    # A calendar read that cannot run seats no operator turn, whoever proposed it: the judge's Calendar pick or the
+    # words' own agenda reading (iMac gate74 on 5a4a0546a: "when is my next appointment about my vision?" was seated
+    # Show agenda by its words alone, no judge picked anything, and it got "No calendar is connected yet" beside the
+    # eye-clinic booking in Documents). A question only: an order puts an event on it, the calendar lane's own turn.
     cannot_run: frozenset[str] = frozenset()
-    if "calendar" in other and not _pick_can_run("calendar", web_runs, text):
+    if not _pick_can_run("calendar", web_runs, text):
         cannot_run = _CALENDAR_READS
     if other and all(not _pick_can_run(pick, web_runs, text) for pick in other):
         # Every tool the judge picked cannot run here: the web while it is off, a mail search with no mail account
