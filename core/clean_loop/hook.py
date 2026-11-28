@@ -621,7 +621,15 @@ def maybe_answer(
             not any(loop_result.steps[i].get("tool") == "read_file" for i in productive_steps(loop_result))
             and not any(_STAGED_READ.search(str(name)) for name in getattr(loop_result, "staged_tools", None) or [])
         )
-        eligible = decision.by_meaning and loop_result.stopped == "answered" and not loop_result.proposals
+        # A turn admitted by a file's name answers from that file's lines just the same when the model never opens
+        # it (iMac gate75 on a06575674, on llama.cpp's server: "how much was our last gas bill?" found "Gas bill
+        # October 2026", the head line of Documents/Home/gas-bill.txt, and answered that the file gives no amount; it
+        # says 71.60 EUR two lines down). Found but not opened, it chooses by meaning too.
+        found_unopened = not read_nothing and opened_nothing and any(
+            loop_result.steps[i].get("tool") == "find" for i in productive_steps(loop_result)
+        )
+        eligible = (decision.by_meaning or found_unopened) and loop_result.stopped == "answered" and (
+            not loop_result.proposals)
         fresh = not follow_up or route.stands_alone(text)
         # A reply that states a number nothing it was shown holds made it up (gate70 on 591cb3fde: "the yearly fee
         # for the growing patch is 150.00 EUR" beside a plot rent of 42 EUR), and a reply that gives nothing of what

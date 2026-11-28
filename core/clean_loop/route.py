@@ -1012,17 +1012,31 @@ def _pick_can_run(pick: str, web_runs: bool, text: str = "") -> bool:
             return bool(_email_lane_available("read"))
         except Exception:
             return True
-    if pick == "contacts" and is_question(text):
+    if pick == "contacts" and asks(text):
         # A question the Contacts tools answer only from saved contacts: with none saved, they could only say so.
         return _contacts_saved()
-    if pick == "calendar" and is_question(text):
-        try:
-            from core.operator.calendar_agenda import calendar_readable
-
-            return calendar_readable()
-        except Exception:
-            return True
+    if pick == "calendar" and asks(text):
+        return _calendar_readable()
     return True
+
+
+def _calendar_readable() -> bool:
+    """Whether a calendar is chosen to read; a fault reads as yes (the calendar lane then decides, as before)."""
+    try:
+        from core.operator.calendar_agenda import calendar_readable
+
+        return calendar_readable()
+    except Exception:
+        return True
+
+
+def asks(text: str) -> bool:
+    """A message shaped as a question to be answered: a wh- or auxiliary-led question (`is_question`), or one that
+    ends on a question mark in any language ("do I have anything booked for my eyes coming up?", "ar turiu ką nors
+    užsirašęs?"). Only for choosing which reader answers; the write, run and red gates keep `is_question`, under which
+    "can you upload my cv?" stays an order."""
+    value = str(text or "").strip()
+    return is_question(value) or value.endswith(("?", "\uff1f", "\u061f"))
 
 
 def _contacts_saved() -> bool:
@@ -1045,7 +1059,7 @@ def _a_question_the_owners_papers_may_answer(
     or when Find's own yes/no dropped the pick as something to be told: iMac gate71 and gate72 (b8194f74d, 5a77c9176)
     answered the cost of a window or roof job with general advice while the quote sat in Documents/Home. Asked only
     after the cheap reads; no word of the ask is matched."""
-    if judged or documents_kept is None or not is_question(text):
+    if judged or documents_kept is None or not asks(text):
         return False
     try:
         from core.plugin_ask import judged_memory_ask
@@ -1287,7 +1301,11 @@ def decide(
     # Show agenda by its words alone, no judge picked anything, and it got "No calendar is connected yet" beside the
     # eye-clinic booking in Documents). A question only: an order puts an event on it, the calendar lane's own turn.
     cannot_run: frozenset[str] = frozenset()
-    if not _pick_can_run("calendar", web_runs, text):
+    if not _calendar_readable():
+        # The reads are told apart from an order by the seats themselves (Show agenda, Check availability against
+        # Propose event), never by the sentence's form: iMac gate75 on a06575674, "do I have anything booked for my
+        # eyes coming up?" is no wh- question, so it kept its Check availability seat and got "No calendar is
+        # connected yet" beside the eye-clinic booking.
         cannot_run = _CALENDAR_READS
     if other and all(not _pick_can_run(pick, web_runs, text) for pick in other):
         # Every tool the judge picked cannot run here: the web while it is off, a mail search with no mail account

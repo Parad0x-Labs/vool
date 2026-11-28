@@ -633,12 +633,20 @@ def _parse_when_expression(
             # the person has not slept yet. Read either way, one of them sets the thing a whole day off, so the
             # person is asked, with both dates named (owner decision 2026-11-23, tracker row 105).
             same_day, next_day = zone_now.date(), zone_now.date() + timedelta(days=1)
+            # The answer is offered as the whole request again with the day named, never a fragment: a reply of
+            # "the 30th" alone reaches the next turn with nothing of the order it answers (iMac gate75 on
+            # a06575674: it was kept as a memory fact and no reminder was set). Either line reads back here as
+            # one complete, unambiguous request.
+            def _with_day(day: Any) -> str:
+                said = " ".join((text[: day_match.start()] + f"on {_spoken_date(day)}" + text[day_match.end():]).split())
+                return said.replace("on on ", "on ")
+
             return WhenResolution(
                 ok=False, tz_name=tz_name,
                 problem=(
                     f"It's just after midnight, so \"tomorrow\" could mean {_spoken_date(same_day)} or "
-                    f"{_spoken_date(next_day)}. Which day do you mean? Say \"today\" for {_spoken_date(same_day)}, or "
-                    f"\"the {_ordinal(next_day.day)}\" for {_spoken_date(next_day)}."
+                    f"{_spoken_date(next_day)}. Which day do you mean? Send one of these: \"{_with_day(same_day)}\" or "
+                    f"\"{_with_day(next_day)}\"."
                 ),
                 details={"ambiguous_dates": [same_day.isoformat(), next_day.isoformat()]},
             )

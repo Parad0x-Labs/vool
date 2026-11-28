@@ -532,6 +532,32 @@ def test_an_agenda_question_the_papers_do_not_hold_is_left_to_the_calendar_lane(
     assert not _decide("what's on my schedule next week?", home).admit
 
 
+# iMac gate75 on a06575674: "do I have anything booked for my eyes coming up?" is no wh- question; it kept its Check
+# availability seat and got "No calendar is connected yet" beside the eye-clinic booking.
+
+
+@pytest.mark.parametrize("ask", [
+    "do I have anything booked for the cat coming up?",
+    "can you check whether the cat has a visit soon?",
+])
+def test_a_yes_no_agenda_question_with_no_calendar_is_the_owners_papers(home, monkeypatch, ask):
+    _papers(monkeypatch, "yes", [])
+    _agenda_words(monkeypatch, readable=False)
+    assert _decide(ask, home).admit
+
+
+def test_a_yes_no_agenda_question_with_a_calendar_is_the_calendars(home, monkeypatch):
+    _papers(monkeypatch, "yes", [])
+    _agenda_words(monkeypatch, readable=True)
+    assert not _decide("do I have anything booked for the cat coming up?", home).admit
+
+
+def test_an_order_for_the_calendar_by_its_words_stays_the_calendars_with_none_chosen(home, monkeypatch):
+    _papers(monkeypatch, "yes", [])
+    _agenda_words(monkeypatch, readable=False)
+    assert not _decide("put the cat's checkup on my calendar for Friday at 10", home).admit
+
+
 def test_a_reminder_order_beside_a_calendar_that_cannot_run_stays_the_reminders(home, monkeypatch):
     ask = "remind me tomorrow at 8 to ring the vet, ok?"
     _world(monkeypatch, "no", [])
@@ -676,3 +702,36 @@ def test_a_question_the_owners_chats_answer_is_memorys_not_the_papers(home, monk
                         lambda text, **_k: text == ask)
     assert _decide(ask, home).reason == "not_about_own_files"
     assert asked == []
+
+
+def test_a_turn_admitted_by_a_files_name_that_only_found_it_reads_it(home, monkeypatch):
+    # iMac gate75 on a06575674 (llama.cpp's server): "how much was our last gas bill?" found the bill's head line and
+    # answered that the file gives no amount; the amount sat two lines down, never opened.
+    import dataclasses
+
+    ask = "how much is the council levy each month?"
+    real_decide = route.decide
+    # Admitted by the file's own name, as the gas bill was, not by the judges' reading of its meaning.
+    monkeypatch.setattr(route, "decide", lambda *a, **k: dataclasses.replace(
+        real_decide(*a, **k), by_documents=True, by_meaning=False, by_judgement=False))
+    seen: list = []
+
+    def brain(messages):
+        seen.append(messages)
+        last = messages[-1]["content"]
+        if messages[0]["content"].startswith("You choose which of the owner's own documents"):
+            for line in last.splitlines():
+                number, _, rest = line.partition(". ")
+                if number.isdigit() and "council-2026" in rest:
+                    return json.dumps({"documents": [int(number)]})
+            return '{"documents": []}'
+        if "monthly 118.30 EUR" in last:
+            return '{"answer": "The council levy is 118.30 EUR a month."}'
+        if not any("Council levy statement" in m["content"] for m in messages[1:]):
+            return '{"tool": "find", "query": "council levy"}'
+        return '{"answer": "The file Council levy statement 2026 does not include the amount."}'
+
+    result, context = _hook_turn(monkeypatch, home, ask, brain, judged=(), session="s-hook-named-found",
+                                 answers=lambda *_a, **_k: True)
+    assert result is not None and "118.30" in result["response"], (result, context.get("clean_local_loop_route"))
+    assert any(r.get("tool_name") == "machine.read_file" for r in result["tool_receipts"])

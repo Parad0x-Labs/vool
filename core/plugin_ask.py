@@ -536,10 +536,18 @@ def _memory_kind_confirmed(
         # neither is the reminder question asked ("zeig mir meine Erinnerungen"), as for a forget reading ("lösche
         # meine Erinnerung"). iMac gate56 on 3382964ea: with a vet reminder pending, "when is the boiler service?"
         # (saved) was read as a reminder ask by the reminder question and ended at an agenda approval card.
-        named_kind = "" if "forget" in named else _recall_names_beside_the_last_ask(text, source_context, session_id)
+        named_kind, alone = ("", True) if "forget" in named else _recall_names_and_how(text, source_context, session_id)
         if named_kind:
             _log.info("memory kind judged: the recall judge named a %s", named_kind)
             about_a_reminder = named_kind == "reminder"
+            if about_a_reminder and alone and asked("reminder", intent_arbiter.arbitrate_reminder_ask) != "yes":
+                # The recall judge picks from a list, and with nothing in it that answers the question it can still
+                # pick the reminder: iMac gate75 on a06575674, "when does our lease run out?" with "take the bins
+                # out" pending was named the reminder, ended a reminders turn, and the lease in Documents was never
+                # read. A reminder named from the message alone stands only when the reminder question reads it as
+                # about a reminder too; a follow-up named one beside its ask, which the continues judge settled.
+                _log.info("memory kind judged: the reminder question did not confirm the reminder named")
+                about_a_reminder = False
         else:
             about_a_reminder = asked("reminder", intent_arbiter.arbitrate_reminder_ask) == "yes"
         if about_a_reminder:
@@ -605,17 +613,22 @@ def _recall_names(text: str, source_context: dict[str, Any], session_id: str) ->
 def _recall_names_beside_the_last_ask(text: str, source_context: dict[str, Any], session_id: str) -> str:
     """`_recall_names` of the message, and when it names nothing, of the person's message before it and this one
     together: a follow-up ("and at what time again?") names its subject only through the ask it follows."""
+    return _recall_names_and_how(text, source_context, session_id)[0]
+
+
+def _recall_names_and_how(text: str, source_context: dict[str, Any], session_id: str) -> tuple[str, bool]:
+    """`_recall_names_beside_the_last_ask`, and whether the message alone named it (False: read beside its ask)."""
     named = _recall_names(text, source_context, session_id)
     if named:
-        return named
+        return named, True
     previous = _previous_request(text, source_context if isinstance(source_context, dict) else {})
     if not previous or _asks_a_matter_of_its_own(text, previous, source_context, session_id):
         # A new question is read by itself: beside the ask before it, its subject is that ask's. iMac gate74 on
         # 5a4a0546a: "how much is the rent for our flat?" right after "and how often should it get water?" (a basil
         # plant), with "water the plants" pending, was named the reminder, ended a reminders turn, and the lease in
         # Documents was never read.
-        return ""
-    return _recall_names(f"{previous}\n{text}", source_context, session_id)
+        return "", True
+    return _recall_names(f"{previous}\n{text}", source_context, session_id), False
 
 
 def _asks_a_matter_of_its_own(text: str, previous: str, source_context: dict[str, Any], session_id: str) -> bool:

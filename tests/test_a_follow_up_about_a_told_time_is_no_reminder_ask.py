@@ -150,3 +150,22 @@ def test_a_follow_up_or_no_judgement_is_read_beside_it_as_before(verdict, after_
     got = plugin_ask._memory_kind_confirmed("and in summer?", (), dict(PLANT_CONTEXT), "chat")
     assert got == ("reminders",), got
     assert seen == ["and in summer?", f"{PLANT}\nand in summer?"]
+
+
+# iMac gate75 on a06575674 (qwen3:8b): "when does our lease run out?" with "take the bins out" pending was named the
+# reminder by the recall judge on its own, ended a reminders turn, and the lease in Documents was never read.
+
+
+@pytest.mark.parametrize(("reminder_question", "expected"), [("no", ("memory_recall",)), (None, ("memory_recall",)),
+                                                             ("yes", ("reminders",))])
+def test_a_reminder_named_from_the_message_alone_needs_the_reminder_questions_yes(reminder_question, expected,
+                                                                                 monkeypatch):
+    monkeypatch.setattr(intent_arbiter, "arbitrate_memory_kind", lambda *_a, **_k: "recall")
+    monkeypatch.setattr(intent_arbiter, "arbitrate_reminder_ask", lambda *_a, **_k: reminder_question)
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact", lambda *_a, **_k: "no")
+    monkeypatch.setattr(intent_arbiter, "arbitrate_forget_order", lambda *_a, **_k: "no")
+    monkeypatch.setattr(plugin_ask, "_has_pending_reminders", lambda: True)
+    monkeypatch.setattr(plugin_ask, "_judged_a_clock_ask", lambda _t: False)
+    monkeypatch.setattr(plugin_ask, "_recall_names", lambda *_a: "reminder")
+    got = plugin_ask._memory_kind_confirmed("when does our tenancy end?", (), {}, "chat")
+    assert got == expected, got
