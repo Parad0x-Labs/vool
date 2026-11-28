@@ -242,7 +242,8 @@ class _Agent:
         return {"response": kwargs["response"], "route_reason": kwargs["reason"], "route_skips": []}
 
 
-def _hook_turn(monkeypatch, home, text: str, brain, *, judged=("find",), local=True, session="s-hook-meaning"):
+def _hook_turn(monkeypatch, home, text: str, brain, *, judged=("find",), local=True, session="s-hook-meaning",
+               answers=None):
     from core.clean_loop import brain as brain_module
     from core.clean_loop import hook
 
@@ -252,7 +253,7 @@ def _hook_turn(monkeypatch, home, text: str, brain, *, judged=("find",), local=T
     monkeypatch.setattr(brain_module, "model_label", lambda manifest: ("ollama-local", "qwen3:8b"))
     monkeypatch.setattr(brain_module, "make_brain", lambda router, manifest, ctx: brain)
     monkeypatch.setattr(plugin_ask, "judged_builtins", lambda asked: judged if asked == text else ())
-    monkeypatch.setattr(hook, "_reply_answers", lambda question, answer, **_k: "145" in answer)
+    monkeypatch.setattr(hook, "_reply_answers", answers or (lambda question, answer, **_k: "145" in answer))
     _indexed(ToolContext(home=home, source_context=dict(OWNER)))
     context = dict(OWNER)
     return hook.maybe_answer(_Agent(), text=text, effective_input=text, session_id=session,
@@ -556,4 +557,93 @@ def test_a_turn_noted_with_no_ask_asks_no_judge(monkeypatch):
     _continues(monkeypatch, "no", asked)
     route.note_clean_turn("s-continues-bare")
     assert route._is_follow_up("and the other one?", "s-continues-bare", OWNER)
+    assert asked == []
+
+
+def test_the_own_papers_question_is_asked_while_the_breaker_is_open(monkeypatch):
+    # iMac gate73 on 9cd9f2095: the turn's first judgement took 8.8 s while qwen3:8b loaded; this one, unasked, came
+    # back within 130 ms and the fence quote was never read.
+    from core import intent_arbiter
+
+    seen: dict = {}
+
+    def followup(*_a, **kwargs):
+        seen.update(kwargs)
+        return "yes"
+
+    monkeypatch.setattr(intent_arbiter, "_judge_model_for", lambda _c: "qwen3:8b")
+    monkeypatch.setattr(intent_arbiter, "arbitrate_followup", followup)
+    assert intent_arbiter.arbitrate_own_papers_ask("what will the fence cost us?") == "yes"
+    assert seen.get("patient") is True and seen.get("operation") == "own_papers_ask_arbitration"
+
+
+# iMac gate73 on 9cd9f2095: "when do we leave the dog with the sitters and when do we collect her?" was picked Calendar
+# and Contacts with no calendar chosen and no contact saved, and was a contacts turn: the kennel booking in Documents
+# was never searched and the reply was "I have not done that".
+
+
+def _contacts_and_calendar(monkeypatch, ask: str, *, contacts_saved: bool):
+    monkeypatch.setattr(plugin_ask, "judged_builtins", lambda text: ("calendar", "contacts") if text == ask else ())
+    monkeypatch.setattr("core.operator.calendar_agenda.calendar_readable", lambda **_k: False)
+    monkeypatch.setattr(route, "_contacts_saved", lambda: contacts_saved)
+
+
+def test_a_contacts_question_with_no_contact_saved_is_the_documents(home, monkeypatch):
+    ask = "when does the cat go to the cattery and when do we fetch him?"
+    _contacts_and_calendar(monkeypatch, ask, contacts_saved=False)
+    _world(monkeypatch, None, [])
+    _papers(monkeypatch, "yes", [])
+    decision = _decide(ask, home)
+    assert decision.admit and decision.by_judgement, decision
+
+
+def test_a_contacts_question_with_contacts_saved_is_the_contacts_lanes(home, monkeypatch):
+    ask = "when does the cat go to the cattery and when do we fetch him?"
+    _contacts_and_calendar(monkeypatch, ask, contacts_saved=True)
+    _papers(monkeypatch, "yes", [])
+    assert _decide(ask, home).reason == "contacts_turn"
+
+
+def test_a_contacts_question_the_papers_do_not_answer_keeps_its_lane(home, monkeypatch):
+    ask = "what is Ruta's phone number?"
+    _contacts_and_calendar(monkeypatch, ask, contacts_saved=False)
+    _world(monkeypatch, None, [])
+    _papers(monkeypatch, "no", [])
+    assert not _decide(ask, home).admit
+
+
+def test_an_answer_built_on_a_finds_lines_alone_chooses_by_meaning(home, monkeypatch):
+    # iMac gate73 on 9cd9f2095: a find matched a decoy's line ("Next hearing test: September 2027") and the loop answered
+    # with it, never opening the inspection certificate; the reply judge read that as an answer.
+    seen: list = []
+
+    def brain(messages):
+        seen.append(messages)
+        last = messages[-1]["content"]
+        if messages[0]["content"].startswith("You choose which of the owner's own documents"):
+            for line in last.splitlines():
+                number, _, rest = line.partition(". ")
+                if number.isdigit() and "hedge-quote" in rest:
+                    return json.dumps({"documents": [int(number)]})
+            return '{"documents": []}'
+        if "Trimming the laurel along the lane: 145 EUR" in last:
+            return '{"answer": "Greenline quoted 145 EUR to trim the laurel."}'
+        if not any("monthly" in m["content"] for m in messages[1:]):
+            return '{"tool": "find", "query": "monthly"}'
+        return '{"answer": "It will cost 118.30 EUR."}'
+
+    result, context = _hook_turn(monkeypatch, home, "what will it cost to tidy the bushes by the road?", brain,
+                                 session="s-hook-find-only", answers=lambda *_a, **_k: True)
+    assert result is not None and "145 EUR" in result["response"], (result, context.get("clean_local_loop_route"))
+
+
+def test_a_question_the_owners_chats_answer_is_memorys_not_the_papers(home, monkeypatch):
+    # iMac gate73 on 9cd9f2095: "how much does the gardener cost?" with "our gardener Mr Novak charges 18 euros an
+    # hour" kept was admitted on the papers question, the files found nothing and the saved fact was never asked.
+    ask = "what does the window cleaner charge?"
+    asked: list = []
+    _papers(monkeypatch, "yes", asked)
+    monkeypatch.setattr("core.agent_runtime.cross_chat_recall.short_question_the_owner_answered",
+                        lambda text, **_k: text == ask)
+    assert _decide(ask, home).reason == "not_about_own_files"
     assert asked == []

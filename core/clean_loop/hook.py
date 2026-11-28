@@ -137,6 +137,10 @@ def _record_observations(context: dict[str, Any], receipts: list[dict[str, Any]]
         return
 
 
+#: A pre-step's staged tool that opened a document (a names map or a listing opens none).
+_STAGED_READ = re.compile(r"(?:^|[._])(?:read_file|extract_text)$")
+
+
 def _record_on_ledger(context: dict[str, Any], receipts: list[dict[str, Any]]) -> None:
     """Each tool that ran, and what each read returned, on this turn's own ledger, as the runtime's tool executor
     records them. The transport finalizes with its own copy of the context, and the claim gates find the turn's tool
@@ -609,6 +613,14 @@ def maybe_answer(
             prior_evidence=prior_evidence,
         )
         read_nothing = not productive_steps(loop_result)
+        # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
+        # decoy as easily as on the document asked about (iMac gate73 on 9cd9f2095: "by when must the family car pass
+        # its next roadworthy test?" found "Next hearing test: September 2027" in a hearing scan and answered with it;
+        # the inspection certificate was never opened). Such a turn chooses by meaning too.
+        opened_nothing = read_nothing or (
+            not any(loop_result.steps[i].get("tool") == "read_file" for i in productive_steps(loop_result))
+            and not any(_STAGED_READ.search(str(name)) for name in getattr(loop_result, "staged_tools", None) or [])
+        )
         eligible = decision.by_meaning and loop_result.stopped == "answered" and not loop_result.proposals
         fresh = not follow_up or route.stands_alone(text)
         # A reply that states a number nothing it was shown holds made it up (gate70 on 591cb3fde: "the yearly fee
@@ -618,7 +630,7 @@ def maybe_answer(
             _states_unseen_numbers(loop_result.answer, [*loop_result.seen, prior_evidence, loop_ask])
             or found_nothing(text, loop_result.answer, judged)
         )
-        if eligible and (read_nothing or missed) and (fresh or (bool(prior_evidence) and missed)):
+        if eligible and (opened_nothing or missed) and (fresh or (bool(prior_evidence) and missed)):
             # A question about the owner's own things that names no file, and the loop read nothing for it or said
             # it was not there: the small model answered "I don't have access" without opening anything, searched its
             # own words and stopped (iMac gate69 on 9d3c1de06), or read only a decoy that shared a word and said "not

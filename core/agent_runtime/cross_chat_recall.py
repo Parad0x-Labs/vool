@@ -1411,6 +1411,12 @@ _EXPLICIT_RECALL_RE = re.compile(
 )
 
 
+def short_question_the_owner_answered(text: str, *, session_id: str, source_context: dict[str, Any] | None) -> bool:
+    """Whether a short question is one the owner's saved facts or own chat statements answer, by this lane's reading
+    (`_short_question_the_owner_answered`). For the lanes ahead of memory. Reads only."""
+    return _short_question_the_owner_answered(" ".join(str(text or "").split()), session_id, source_context)
+
+
 def _short_question_the_owner_answered(text: str, session_id: str, source_context: dict[str, Any] | None) -> bool:
     words = re.findall(r"[\w'-]+", text)
     if not text.endswith("?") or not _QUESTION_HEAD_RE.match(text) or len(words) > 8:

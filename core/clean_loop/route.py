@@ -1012,6 +1012,9 @@ def _pick_can_run(pick: str, web_runs: bool, text: str = "") -> bool:
             return bool(_email_lane_available("read"))
         except Exception:
             return True
+    if pick == "contacts" and is_question(text):
+        # A question the Contacts tools answer only from saved contacts: with none saved, they could only say so.
+        return _contacts_saved()
     if pick == "calendar" and is_question(text):
         try:
             from core.operator.calendar_agenda import calendar_readable
@@ -1020,6 +1023,16 @@ def _pick_can_run(pick: str, web_runs: bool, text: str = "") -> bool:
         except Exception:
             return True
     return True
+
+
+def _contacts_saved() -> bool:
+    """Whether the owner keeps any contact; a store fault reads as yes (the Contacts tools then decide, as before)."""
+    try:
+        from core.contacts.store import active_contacts
+
+        return bool(active_contacts())
+    except Exception:
+        return True
 
 
 def _a_question_the_owners_papers_may_answer(
@@ -1039,15 +1052,26 @@ def _a_question_the_owners_papers_may_answer(
 
         if judged_memory_ask(text) in {"keep", "forget"}:
             return False
+        from core.agent_runtime.cross_chat_recall import short_question_the_owner_answered
+
+        if short_question_the_owner_answered(text, session_id=session_id, source_context=dict(source_context or {})):
+            # What the owner told VOOL answers it, in other words than its own ("how much does the gardener cost?"
+            # with "our gardener Mr Novak charges 18 euros an hour" kept): memory's, not the files' (iMac gate73 on
+            # 9cd9f2095: admitted here, the files found nothing and the saved fact was never asked).
+            return False
         if not documents_kept():
             return False
         from core.intent_arbiter import arbitrate_own_papers_ask
 
-        return arbitrate_own_papers_ask(
+        verdict = arbitrate_own_papers_ask(
             text, chat_id=str(session_id or ""), source_context=dict(source_context or {}) or None
-        ) == "yes"
+        )
     except Exception:
         return False
+    import logging
+
+    logging.getLogger(__name__).info("clean loop own papers judged: %s", verdict or "none")
+    return verdict == "yes"
 
 
 def _judged_a_file_the_owner_keeps(judged: frozenset[str], documents_kept: Callable[[], bool] | None) -> bool:
@@ -1232,6 +1256,12 @@ def decide(
     if _asks_about_this_chat(text, session_id):
         return RouteDecision(False, "same_chat_recall")
     owned = _vool_lane_owns(text)
+    if owned == "contacts_turn" and "contacts" in _judged_tools(text) and not _pick_can_run("contacts", True, text):
+        # Only the judge's Contacts pick made it a contacts turn, and with no contact saved that lane could only say so:
+        # a question of the owner's own the files may answer (iMac gate73 on 9cd9f2095: "when do we leave the dog with
+        # the sitters and when do we collect her?" beside the kennel booking was a contacts turn and never searched).
+        # It is weighed below as a lookup that cannot run.
+        owned = ""
     if owned:
         # The database tools are a plugin too: a question about the person's own databases keeps its own reason.
         if owned == "plugin_turn" and _database_work_owns(text, dict(source_context or {})):
@@ -1300,7 +1330,9 @@ def decide(
         if not by_documents:
             by_judgement = by_documents = _judged_a_file_the_owner_keeps(judged, documents_kept) or (
                 _a_recall_the_documents_may_hold(text, session_id, source_context, documents_kept)
-            ) or _a_lookup_about_the_owners_life(text, session_id, source_context, documents_kept)
+            ) or _a_lookup_about_the_owners_life(text, session_id, source_context, documents_kept) or (
+                _a_question_the_owners_papers_may_answer(text, frozenset(), session_id, source_context, documents_kept)
+            )
         if not by_documents:
             return RouteDecision(False, unrunnable_lookup)
     elif not (

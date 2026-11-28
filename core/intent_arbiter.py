@@ -2283,6 +2283,10 @@ def arbitrate_own_papers_ask(
     return arbitrate_followup(
         "", "", "", chat_id=chat_id, source_context=source_context, prompt=prompt,
         operation="own_papers_ask_arbitration", model=model, runner_role="general", call_role=_judgement_role(),
+        # Asked even while the model's breaker is open, like the tool ask: without it a question about the owner's own
+        # papers is answered from nothing. On the iMac (gate73 on 9cd9f2095) the turn's first judgement took 8.8 s
+        # while the model loaded, and this one came back unasked within 130 ms.
+        patient=True,
     )
 
 
