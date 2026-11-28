@@ -214,8 +214,8 @@ def test_a_typed_address_on_this_computer_becomes_its_api_root(typed: str, base:
 @pytest.mark.parametrize(
     ("typed", "code"),
     [
-        ("192.168.1.20:1234", "other_computer"),
-        ("10.0.0.5:8080", "other_computer"),
+        ("169.254.10.20:1234", "other_computer"),
+        ("169.254.0.5:8080", "other_computer"),
         ("example.com:1234", "not_local"),
         ("8.8.8.8:1234", "not_local"),
         ("127.0.0.1.example.com:1234", "not_local"),
@@ -338,10 +338,10 @@ def test_find_route_answers_found_servers_and_refusals(monkeypatch, stand_in, cl
     typed = _post("/api/models/local/servers/find", {"address": f"localhost:{stand_in.port}"})
     assert _json(typed)["servers"][0]["status"] == "found"
 
-    lan = _post("/api/models/local/servers/find", {"address": "192.168.1.20:1234"})
+    lan = _post("/api/models/local/servers/find", {"address": "169.254.10.20:1234"})
     assert _json(lan) == {"ok": True, "refused": "other_computer", "servers": []}
 
-    remote = _post("/api/models/local/servers/find", {}, client_host="10.0.0.4")
+    remote = _post("/api/models/local/servers/find", {}, client_host="169.254.0.4")
     assert remote.status == 403
     cross = _post("/api/models/local/servers/find", {}, headers={"Content-Type": "application/json", "Origin": "https://evil.example"})
     assert cross.status == 403
