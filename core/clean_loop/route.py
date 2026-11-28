@@ -226,6 +226,9 @@ class RouteDecision:
     #: a word it shares with a file: the loop is shown where the owner's documents are kept, and what it read is
     #: weighed by whether it answers, never by the words it shares with the ask.
     by_judgement: bool = False
+    #: A question about the owner's own things that names no file or place on the computer: the loop's model chooses
+    #: the document it is about by meaning before the first answer step (core.clean_loop.tools.pick_documents).
+    by_meaning: bool = False
 
 
 CHANGES_ENV = "VOOL_CLEAN_LOOP_CHANGES"
@@ -260,6 +263,13 @@ _PERMISSION_RE = re.compile(
 # have to pay the plumber", "how much am i paying". "what about paying anna" and "what is due next pay
 # it" are orders (money review 2026-10-31).
 _SUBJECT_BEFORE_RE = re.compile(r"\b(?:i|we|you|he|she|they|it)(?:\s+[\w']+){0,3}\s+$", re.I)
+# The subject of a question can be anyone, not only a pronoun: in "how much did the revenue office pay us back",
+# "pay" follows the question's own auxiliary and its subject, so it is what the question asks about (iMac gate69 on
+# 9d3c1de06: read as an order to pay, the turn was RED and the tax return in Documents was never searched). An ask
+# to do it ("can you pay ...", "is it ok to pay ...") is caught by _PERMISSION_RE before this is read.
+_AUX_SUBJECT_BEFORE_RE = re.compile(
+    r"\b(?:did|does|do|has|have|had|was|were|is|are|will|would)\s+(?:[\w'.-]+\s+){1,5}$", re.I
+)
 
 
 # These are also everyday nouns ("how much was the deposit", "when is the refund due", "which block is my
@@ -275,7 +285,7 @@ def _verbs_are_the_questions_own(value: str, pattern: re.Pattern[str]) -> bool:
             if _ORDER_START_RE.search(before):
                 return False
             continue
-        if not _SUBJECT_BEFORE_RE.search(before):
+        if not (_SUBJECT_BEFORE_RE.search(before) or _AUX_SUBJECT_BEFORE_RE.search(before)):
             return False
     return True
 
@@ -354,9 +364,12 @@ def is_run_order(text: str) -> bool:
     return False
 
 
-#: The turn judge's built-in choices (core.plugin_ask.BUILTIN_CHOICES) this loop answers itself: reading the
-#: person's own files is what it is for. Every other tool choice is an order for a tool it does not hold.
-_JUDGED_CHOICES_THIS_LOOP_SERVES = frozenset({"read"})
+#: The turn judge's built-in choices (core.plugin_ask.BUILTIN_CHOICES) this loop answers itself: finding and reading
+#: the person's own files is what it is for. Every other tool choice is an order for a tool it does not hold. A Find
+#: sent to the normal lane met a file-name finder that never reads a document: "and on which day did it land?" was
+#: answered with the computer's specs and "what wheel size should I order for the wagon?" with "I don't have
+#: access", the tyre size in Documents/Car (iMac gate69 on 9d3c1de06).
+_JUDGED_CHOICES_THIS_LOOP_SERVES = frozenset({"find", "read"})
 
 
 def _judged_tools(text: str) -> frozenset[str]:
@@ -943,6 +956,29 @@ def _pick_can_run(pick: str, web_runs: bool) -> bool:
     return True
 
 
+def _judged_a_file_the_owner_keeps(judged: frozenset[str], documents_kept: Callable[[], bool] | None) -> bool:
+    """Whether the turn's judge read the ask as a file of the owner's to find or read (any language, any wording),
+    and the owner keeps documents to look in: the judge's reading, not a word the ask shares with a file."""
+    if not (judged & _FILE_CHOICES) or documents_kept is None:
+        return False
+    try:
+        return bool(documents_kept())
+    except Exception:
+        return False
+
+
+def _judged_recall_with_documents(text: str, documents_kept: Callable[[], bool] | None) -> bool:
+    """Whether the turn's judge read the ask as a recall of the owner's own facts while the owner keeps documents."""
+    if documents_kept is None:
+        return False
+    try:
+        from core.plugin_ask import judged_memory_ask
+
+        return judged_memory_ask(text) == "recall" and bool(documents_kept())
+    except Exception:
+        return False
+
+
 def _a_recall_the_documents_may_hold(
     text: str, session_id: str, source_context: Mapping[str, Any] | None,
     documents_kept: Callable[[], bool] | None,
@@ -1163,8 +1199,8 @@ def decide(
             document_match is not None and bool(document_match(text))
         )
         if not by_documents:
-            by_judgement = by_documents = _a_recall_the_documents_may_hold(
-                text, session_id, source_context, documents_kept
+            by_judgement = by_documents = _judged_a_file_the_owner_keeps(judged, documents_kept) or (
+                _a_recall_the_documents_may_hold(text, session_id, source_context, documents_kept)
             ) or _a_lookup_about_the_owners_life(text, session_id, source_context, documents_kept)
         if not by_documents:
             return RouteDecision(False, unrunnable_lookup)
@@ -1183,8 +1219,8 @@ def decide(
             # Documents/Car): benchmark on d8da327bc answered it "I don't have that saved". The turn's judge read it
             # as a recall of the owner's own facts, so the documents are searched, whatever words they share with
             # it, before memory's "not saved", which still answers when the search finds nothing.
-            by_judgement = by_documents = _a_recall_the_documents_may_hold(
-                text, session_id, source_context, documents_kept
+            by_judgement = by_documents = _judged_a_file_the_owner_keeps(judged, documents_kept) or (
+                _a_recall_the_documents_may_hold(text, session_id, source_context, documents_kept)
             )
         if not by_documents:
             return RouteDecision(False, "not_about_own_files")
@@ -1223,7 +1259,19 @@ def decide(
     brain = resolve_brain() if resolve_brain is not None else None
     if brain is None:
         return RouteDecision(False, "brain_not_local")
-    return RouteDecision(True, "admitted", brain, by_documents=by_documents, by_judgement=by_judgement)
+    # The document a question is about is chosen by meaning whenever the turn names no file or place on the computer:
+    # admitted on a word, a follow-up's timing or a judge's reading, the small model otherwise answered "I don't have
+    # access" without opening anything ("how much was the tax refund?" beside tax-return-2025.txt) or searched its own
+    # words and stopped ("what time does our boat to Estonia leave?" beside Travel/ferry-booking.md) (iMac gate69 on
+    # 9d3c1de06). The judges' reading counts where the words are no question ("how strong are my glasses").
+    by_meaning = by_judgement or (
+        not points_at_a_file_or_the_machine(text) and (
+            is_question(text) or _judged_a_file_the_owner_keeps(judged, documents_kept)
+            or _judged_recall_with_documents(text, documents_kept)
+        )
+    )
+    return RouteDecision(True, "admitted", brain, by_documents=by_documents, by_judgement=by_judgement,
+                         by_meaning=by_meaning)
 
 
 __all__ = [

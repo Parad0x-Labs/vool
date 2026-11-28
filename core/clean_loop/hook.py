@@ -533,9 +533,10 @@ def maybe_answer(
         return exact
     from core.clean_loop.brain import make_brain, model_label
     ctx = route_ctx
-    if decision.by_judgement:
-        from core.clean_loop.tools import DOCUMENT_MAP_FLAG
+    from core.clean_loop.tools import DOCUMENT_MAP_FLAG, DOCUMENT_PICK_KEY, pick_documents
 
+    picked: list[str] = []
+    if decision.by_judgement:
         ctx.source_context[DOCUMENT_MAP_FLAG] = True
     provider_id, model_id = model_label(decision.brain)
     loop_brain = make_brain(router, decision.brain, context)
@@ -559,13 +560,48 @@ def maybe_answer(
             history=_history(context, text),
             prior_evidence=prior_evidence,
         )
+        if (
+            decision.by_meaning and not prior_evidence and (not follow_up or route.stands_alone(text))
+            and loop_result.stopped == "answered" and not loop_result.proposals and not productive_steps(loop_result)
+        ):
+            # A question about the owner's own things that names no file (not one pointing back at the turn before),
+            # and the loop read nothing for it: the small model answered "I don't have access" without opening
+            # anything, or searched its own words and stopped (iMac gate69 on 9d3c1de06). Its model now chooses the
+            # document the question is about by what each is (and, on this computer, how it begins); the chosen ones
+            # are read before the first step of a second run, whose answer stands. Nothing chosen, the first stands.
+            started_pick = time.monotonic()
+            try:
+                # How each file begins stays on this computer: only a local model is shown it.
+                picked = pick_documents(loop_ask, ctx, loop_brain, openings=bool(brain_kind["local"]))
+            except BoundaryStop:
+                raise
+            except Exception:
+                _LOG.exception("clean loop: document pick failed")
+                picked = []
+            _LOG.info("clean loop document pick: %d chosen in %d ms", len(picked),
+                      int((time.monotonic() - started_pick) * 1000))
+            if picked:
+                ctx.source_context[DOCUMENT_PICK_KEY] = picked
+                ctx.source_context[DOCUMENT_MAP_FLAG] = True
+                first_calls, first_ms = loop_result.model_calls, loop_result.think_ms
+                loop_result = run_loop(
+                    loop_ask,
+                    brain=loop_brain,
+                    registry=default_registry(),
+                    ctx=ctx,
+                    history=_history(context, text),
+                    prior_evidence=prior_evidence,
+                )
+                loop_result.model_calls += first_calls + 1
+                loop_result.think_ms += first_ms
     except BoundaryStop as stop:
         return _boundary_stopped(
             agent, stop, context=context, session_id=session_id, effective_input=effective_input, ctx=ctx,
             provider_id=provider_id, model_id=model_id,
         )
     finally:
-        ctx.source_context.pop("_clean_loop_document_map", None)  # this loop's own staging, never a later lane's
+        ctx.source_context.pop(DOCUMENT_MAP_FLAG, None)  # this loop's own staging, never a later lane's
+        ctx.source_context.pop(DOCUMENT_PICK_KEY, None)
     if loop_result.stopped == "answered" and not loop_result.proposals:
         loop_result = _guard_file_claims(
             loop_result, text=text, brain=loop_brain, ctx=ctx, context=context, prior_evidence=prior_evidence
@@ -639,7 +675,7 @@ def maybe_answer(
         return None
     if not explicit_own and not loop_result.proposals:
         declined = loop_should_decline(carried or text, loop_result, ctx.receipts, follow_up=follow_up, judged=judged,
-                                       words_needed=not decision.by_judgement)
+                                       words_needed=not (decision.by_judgement or picked))
         if declined:
             # Admitted on a word, not on the owner's own things, and the reads found nothing for it: not this
             # loop's turn. Only reads ran; none of them is recorded as this turn's observation.

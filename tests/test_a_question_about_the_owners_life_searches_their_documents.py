@@ -18,6 +18,7 @@ shares a word with the file that answers it.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -165,6 +166,9 @@ def test_a_recall_with_no_documents_kept_is_memory_s(tmp_path, monkeypatch, no_w
 
 def test_the_judged_turn_is_shown_where_the_documents_are_kept(home):
     ctx = ToolContext(home=home, source_context=dict(OWNER))
+    deadline = time.monotonic() + 30  # the bounded index slices reach every document (the PDF reader starts cold)
+    while len(tools.kept_documents(ctx)) < len(FILES) + 1 and time.monotonic() < deadline:
+        time.sleep(0.05)
     assert tools.document_map_pre_step(RECALLS[0], ctx) is None  # only a turn the judges sent
     ctx.source_context[tools.DOCUMENT_MAP_FLAG] = True
     shown = tools.document_map_pre_step(RECALLS[0], ctx)

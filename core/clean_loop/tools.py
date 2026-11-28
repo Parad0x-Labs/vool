@@ -20,6 +20,7 @@ import stat
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -645,9 +646,14 @@ _INDEX_WAIT_S = 3.0
 _TEXT_INDEX_BYTES = 48 * 1024 * 1024
 
 
+#: How much of a document's opening the index keeps (memory only) for a judged turn's choice of document.
+_HEAD_CHARS = 140
+_PAGE_MARK_RE = re.compile(r"\[page \d+\]")
+
+
 class _IndexedDocument:
-    """One document's searchable words, held in process memory only. The text itself is not kept:
-    a match is re-read when it is shown.
+    """One document's searchable words, held in process memory only. The text itself is not kept, only
+    how it begins (`head`): a match is re-read when it is shown.
 
     Each field is one space-separated string (" word word "), compact and fast to test with `in`.
     `words`: every word (and its plural-less form). `caps`: words the document writes capitalised
@@ -656,10 +662,14 @@ class _IndexedDocument:
     words ("spare_key", "road_test"). Admission uses these to tell the owner's own people, places
     and things apart from everyday vocabulary every household has."""
 
-    __slots__ = ("caps", "cost", "lows", "pairs", "words")
+    __slots__ = ("caps", "cost", "head", "lows", "pairs", "words")
 
     def __init__(self, text: str) -> None:
         from core.clean_loop.route import _WORD_RE, _stem
+
+        # How the document begins, a line or two (memory only): what a judged turn's model is shown to choose the
+        # document a question is about by its meaning, where a name says nothing ("scan0711.pdf").
+        self.head = " ".join(_PAGE_MARK_RE.sub(" ", text[: _HEAD_CHARS * 4]).split())[:_HEAD_CHARS]
 
         raw = set(_WORD_RE.findall(text.lower()))
         words = raw | {_stem(word) for word in raw}
@@ -690,7 +700,7 @@ class _IndexedDocument:
         self.caps = " " + " ".join(sorted(caps)) + " "
         self.lows = " " + " ".join(sorted(lows)) + " "
         self.pairs = " " + " ".join(sorted(pairs)) + " "
-        self.cost = len(self.words) + len(self.caps) + len(self.lows) + len(self.pairs) + 200
+        self.cost = len(self.words) + len(self.caps) + len(self.lows) + len(self.pairs) + len(self.head) + 200
 
     def has(self, word: str) -> bool:
         return f" {word} " in self.words
@@ -1142,24 +1152,31 @@ def document_matches(ask: str, ctx: ToolContext) -> bool:
 def kept_documents(ctx: ToolContext) -> list[str]:
     """Where the owner's indexed documents are kept, as paths under home ("Documents/Car/service-log.txt"), newest
     first, from the same bounded, in-memory index as `document_matches` (no model call, nothing written to disk)."""
+    return [relative for relative, _head in _kept_with_openings(ctx)]
 
-    def read() -> list[tuple[float, str]]:
+
+def _kept_with_openings(ctx: ToolContext) -> list[tuple[str, str]]:
+    """The owner's indexed documents, newest first, each as (path under home, how it begins)."""
+
+    def read() -> list[tuple[float, str, str]]:
         with _INDEX_LOCK:
             candidates, _complete = _scan_document_index(ctx, budget_s=_TEXT_SCAN_S, fresh=False)
             paths = {str(path) for path in candidates}
-            return [(float(key[2]), key[0]) for key in _TEXT_CACHE if key[0] in paths]
+            return [(float(key[2]), key[0], item.head) for key, item in _TEXT_CACHE.items() if key[0] in paths]
 
     held = run_bounded("document-paths:" + str(ctx.home.resolve()), read, wait_s=_TEXT_SCAN_S + _INDEX_WAIT_S,
                        fallback=[])
     home = ctx.home.resolve()
-    shown: list[str] = []
-    for _mtime, path in sorted(held, reverse=True):
+    shown: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for _mtime, path, head in sorted(held, reverse=True):
         try:
             relative = str(Path(path).relative_to(home))
         except ValueError:
             continue
-        if relative not in shown:
-            shown.append(relative)
+        if relative not in seen:
+            seen.add(relative)
+            shown.append((relative, head))
     return shown
 
 
@@ -1169,18 +1186,82 @@ _DOCUMENT_MAP_MAX = 80
 DOCUMENT_MAP_FLAG = "_clean_loop_document_map"
 
 
+#: The turn context key holding the documents a judged turn's model chose by meaning (paths under home).
+DOCUMENT_PICK_KEY = "_clean_loop_document_pick"
+#: The most documents a judged turn reads before its first answer step.
+_PICK_MAX = 2
+_PICK_READ_CHARS = 1400
+_PICK_SYSTEM = (
+    "You choose which of the owner's own documents could answer their question. Each document is listed with a "
+    "number and where it is kept, and may say how it begins. Judge by what the question means and what each "
+    "document is about, not by shared words: a document rarely uses the words of the question. Reply with JSON "
+    "only: {\"documents\": [numbers]}, at most two, best first, or {\"documents\": []} when none of them could "
+    "answer it."
+)
+_PICK_NUMBERS_RE = re.compile(r'"documents"\s*:\s*\[([^\]]*)\]')
+
+
+def pick_documents(
+    ask: str, ctx: ToolContext, brain: Callable[[list[dict[str, str]]], str], *, openings: bool = False
+) -> list[str]:
+    """The documents (paths under home) a turn the judges sent here may be answered from, chosen by the turn's own
+    model from where each is kept and how it begins: one model call, whatever words the ask shares with the file.
+
+    Shown names only, the small model answered "I don't have that" or searched the ask's own words ("boat to
+    Estonia", "D level"), found nothing and never opened Documents/Travel/ferry-booking.md or the lab scan on the
+    Desktop (iMac gate69 on 9d3c1de06). [] when nothing is kept, the model names none, or its reply is no choice.
+
+    How each document begins is shown only with `openings` (the caller's model runs on this computer): a cloud model
+    is shown where they are kept, never what files the turn did not ask for say. Either way the message carries the
+    evidence heading, so a cloud step meets the disclosure boundary under the same rule as a file read and is stopped
+    there (BoundaryStop) unless the owner allows it."""
+    from core.clean_loop.loop import STAGED_EVIDENCE_HEADING
+
+    listed = [(path, head) for path, head in _kept_with_openings(ctx)
+              if not ctx.scope or _in_scope(ctx.home / path, ctx)][:_DOCUMENT_MAP_MAX]
+    if not listed:
+        return []
+    if openings:
+        lines = [f"{number}. {path}: {head or '(no text)'}" for number, (path, head) in enumerate(listed, 1)]
+        shape = "number. where it is kept: how it begins"
+    else:
+        lines = [f"{number}. {path}" for number, (path, _head) in enumerate(listed, 1)]
+        shape = "number. where it is kept"
+    # What is listed was read on the owner's computer: the heading marks it so, for the disclosure boundary too.
+    user = f"Question: {ask}\n\n{STAGED_EVIDENCE_HEADING}\nThe owner's documents ({shape}):\n" + "\n".join(lines)
+    reply = str(brain([{"role": "system", "content": _PICK_SYSTEM}, {"role": "user", "content": user}]) or "")
+    match = _PICK_NUMBERS_RE.search(reply)
+    if not match:
+        return []
+    picked: list[str] = []
+    for number in re.findall(r"\d+", match.group(1)):
+        index = int(number) - 1
+        if 0 <= index < len(listed) and listed[index][0] not in picked:
+            picked.append(listed[index][0])
+    return picked[:_PICK_MAX]
+
+
 def document_map_pre_step(ask: str, ctx: ToolContext) -> str | None:
-    """For a turn the judges sent here (a recall of the owner's own life nothing saved answers, or a lookup about it
-    that cannot run), where the owner's documents are kept, so the model can open the one the question is about
-    whatever words it shares with the ask: "what tyre size does our car take" and Documents/Car/service-log.txt.
-    Names only; the model reads the file before it answers. Nothing for any other turn."""
+    """For a turn the judges sent here (a recall of the owner's own life nothing saved answers, a file the judge read
+    it as, or a lookup about it that cannot run): the documents its model chose by meaning (`pick_documents`), read
+    through the real read tools, and where the owner's documents are kept, so the answer comes from the file the
+    question is about whatever words it shares with the ask ("what tyre size does our car take" and
+    Documents/Car/service-log.txt). Nothing for any other turn."""
     if not (ctx.source_context or {}).get(DOCUMENT_MAP_FLAG):
         return None
+    parts: list[str] = []
+    for relative in list((ctx.source_context or {}).get(DOCUMENT_PICK_KEY) or [])[:_PICK_MAX]:
+        before = len(ctx.receipts)
+        outcome = read_file({"path": str(ctx.home / relative)}, ctx)
+        if not outcome.ok or not str(outcome.text).strip():
+            del ctx.receipts[before:]  # a read that failed never burdens the turn
+            continue
+        parts.append(f"{relative} (read now):\n{str(outcome.text)[:_PICK_READ_CHARS]}")
     lines = _document_map_lines(ctx)
-    if not lines:
-        return None
-    return ("The owner's documents, by where they are kept under the home folder (names only: read the one the "
-            "question is about before answering):\n" + "\n".join(lines))
+    if lines:
+        parts.append("The owner's documents, by where they are kept under the home folder (names only: read the one "
+                     "the question is about before answering):\n" + "\n".join(lines))
+    return "\n\n".join(parts) or None
 
 
 def _document_map_lines(ctx: ToolContext) -> list[str]:
@@ -1977,6 +2058,7 @@ __all__ = [
     "BUILTIN_TOOLS",
     "CARD_NOTICE",
     "DOCUMENT_MAP_FLAG",
+    "DOCUMENT_PICK_KEY",
     "PENDING_NOTICE",
     "OutsideHome",
     "content_absence_claim",
@@ -1987,6 +2069,7 @@ __all__ = [
     "install_builtin_tools",
     "kept_documents",
     "pending_proposal_notice",
+    "pick_documents",
     "scope_path",
     "warm_index",
 ]
