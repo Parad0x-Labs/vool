@@ -746,13 +746,23 @@ def _vool_lane_owns(text: str) -> str:
     return ""
 
 
-def _operator_order(text: str) -> bool:
+#: The calendar reads, which cannot run with no calendar chosen (`_pick_can_run`); putting an event on it is not one.
+_CALENDAR_READS = frozenset({"operator.show_agenda", "operator.check_availability"})
+
+
+def _operator_order(text: str, cannot_run: frozenset[str] = frozenset()) -> bool:
     """A reminder, calendar or notes order is the personal tools' own turn, with their own approval; this loop has only
     file and machine reads. "remind me at six to look at the crash logs" was admitted because "crash logs" reads as a
-    question about the computer, and no reminder was ever set (V-048, the same class as a run order)."""
+    question about the computer, and no reminder was ever set (V-048, the same class as a run order). A read that
+    cannot run this turn (`cannot_run`: a calendar read with no calendar chosen) is no such turn: it could only say
+    that nothing is set up, beside the owner's documents that may hold the answer. Then only the words' own reading
+    counts: the judge's seats are those of the pick that cannot run (every other pick of it returned before)."""
     try:
         from core.tool_demand_signals import owner_local_operator_intents
 
+        if cannot_run:
+            words_only = getattr(owner_local_operator_intents, "__wrapped__", owner_local_operator_intents)
+            return bool(set(words_only(str(text or ""))) - cannot_run)
         return bool(owner_local_operator_intents(str(text or "")))
     except Exception:
         return False
@@ -941,9 +951,11 @@ def _web_runs(source_context: Mapping[str, Any] | None) -> bool:
         return True
 
 
-def _pick_can_run(pick: str, web_runs: bool) -> bool:
-    """Whether the tool behind a judged pick can run this turn. Only the web and the mail search can be known not to
-    (Web lookups off, no mail account connected); every other pick is taken as runnable, as before."""
+def _pick_can_run(pick: str, web_runs: bool, text: str = "") -> bool:
+    """Whether the tool behind a judged pick can run this turn. The web, the mail search and a calendar read can be
+    known not to (Web lookups off, no mail account connected, no calendar chosen for sync); every other pick is taken
+    as runnable, as before. Only a question reads a calendar: an order puts an event on it, which the calendar lane
+    answers itself (its card, or the line that no calendar is set up)."""
     if pick == "web":
         return web_runs
     if pick == "mail":
@@ -953,7 +965,35 @@ def _pick_can_run(pick: str, web_runs: bool) -> bool:
             return bool(_email_lane_available("read"))
         except Exception:
             return True
+    if pick == "calendar" and is_question(text):
+        try:
+            from core.operator.calendar_agenda import calendar_readable
+
+            return calendar_readable()
+        except Exception:
+            return True
     return True
+
+
+def _a_dropped_find_about_the_owners_life(
+    text: str, judged: frozenset[str], session_id: str, source_context: Mapping[str, Any] | None,
+    documents_kept: Callable[[], bool] | None,
+) -> bool:
+    """A question the turn's judge first picked Find for, dropped by Find's own yes/no as something to be told, that the
+    world-or-own-life judge reads as about the owner's own life, while the owner keeps documents. Find's yes/no tells a
+    file to show from an answer to give; a fact the owner's own papers hold is an answer too, and was then answered
+    from nothing (iMac gate71 on b8194f74d: the cost of new windows for the house, with the glazier's quote in
+    Documents/Home, got "let me know what type of panes"). Judges' readings only; no word of the ask is matched."""
+    if "find" in judged or not is_question(text):
+        return False
+    try:
+        from core.plugin_ask import first_picks
+
+        if "find" not in first_picks(text):
+            return False
+    except Exception:
+        return False
+    return _a_lookup_about_the_owners_life(text, session_id, source_context, documents_kept)
 
 
 def _judged_a_file_the_owner_keeps(judged: frozenset[str], documents_kept: Callable[[], bool] | None) -> bool:
@@ -1158,9 +1198,14 @@ def decide(
     web_runs = _web_runs(source_context)
     unrunnable_lookup = ""
     other = judged - _JUDGED_CHOICES_THIS_LOOP_SERVES
-    if other and all(not _pick_can_run(pick, web_runs) for pick in other):
+    cannot_run: frozenset[str] = frozenset()
+    if "calendar" in other and not _pick_can_run("calendar", web_runs, text):
+        cannot_run = _CALENDAR_READS
+    if other and all(not _pick_can_run(pick, web_runs, text) for pick in other):
         # Every tool the judge picked cannot run here: the web while it is off, a mail search with no mail account
-        # connected ("how much was the tax refund" judged a mail search, benchmark on d8da327bc).
+        # connected ("how much was the tax refund" judged a mail search, benchmark on d8da327bc), a calendar read with
+        # no calendar chosen (iMac gate71 on b8194f74d: "when am I seeing someone about my sore shoulder" got "No
+        # calendars are chosen" beside the physio booking in Documents/Health).
         unrunnable_lookup = "judged_tool_turn"
     elif other:
         # The turn's judge read an order for one of VOOL's own tools (a reminder, mail, git, the web ...) that this
@@ -1187,7 +1232,7 @@ def decide(
         # have: it answered "lacks sufficient context" to "has Tomas given everything back" and "is
         # Ines holding any books" (served run14), turns the database lane answers from real rows.
         return RouteDecision(False, "database_work")
-    if _operator_order(text):
+    if _operator_order(text, cannot_run):
         return RouteDecision(False, "operator_turn")
     if skill_owns_turn(text):
         return RouteDecision(False, "skill_owns_turn")
@@ -1221,7 +1266,7 @@ def decide(
             # it, before memory's "not saved", which still answers when the search finds nothing.
             by_judgement = by_documents = _judged_a_file_the_owner_keeps(judged, documents_kept) or (
                 _a_recall_the_documents_may_hold(text, session_id, source_context, documents_kept)
-            )
+            ) or _a_dropped_find_about_the_owners_life(text, judged, session_id, source_context, documents_kept)
         if not by_documents:
             return RouteDecision(False, "not_about_own_files")
     if not _NAMES_FILES_RE.search(str(text or "")) and _saved_list_answers(text, session_id, source_context):

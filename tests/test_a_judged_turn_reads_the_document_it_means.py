@@ -378,3 +378,104 @@ def test_a_follow_up_whose_evidence_did_not_answer_is_chosen_for_with_the_ask_be
                                   session="s-hook-lean")
     assert shown and "what will it cost to tidy the bushes by the road?" in shown[0], shown
     assert result is not None and "145 EUR" in result["response"], result
+
+
+# iMac gate71 on b8194f74d (packaged, qwen3:8b, Web lookups off, no calendar chosen): the cost of new windows for the
+# house was picked Find, Find's own yes/no read it as something to be told and dropped the pick, and it was answered
+# from nothing; a question about a booked appointment was picked Calendar and answered "No calendars are chosen".
+
+
+def _world(monkeypatch, verdict: str, asked: list):
+    def judge(question, earlier, **_k):
+        asked.append(question)
+        return verdict
+    monkeypatch.setattr("core.intent_arbiter.arbitrate_world_follow_up", judge)
+
+
+@pytest.mark.parametrize("ask", [
+    "when should the fireplace guy return?",                # House/chimney-sweep.txt: "next visit due April"
+    "what are we paying to have the shrubs by the road cut?",  # Garden/hedge-quote.md: "laurel ... 145 EUR"
+])
+def test_a_find_dropped_as_an_answer_about_the_owners_life_is_this_loops(home, monkeypatch, ask):
+    asked: list = []
+    _world(monkeypatch, "no", asked)
+    monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
+    decision = _decide(ask, home)
+    assert decision.admit and decision.by_judgement and decision.by_meaning, decision
+    assert asked == [ask]
+
+
+def test_a_find_dropped_as_a_question_about_the_world_stays_out(home, monkeypatch):
+    ask = "when should the moon be full again?"
+    _world(monkeypatch, "yes", [])
+    monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
+    assert _decide(ask, home).reason == "not_about_own_files"
+
+
+def test_a_question_nothing_picked_asks_no_further_judge(home, monkeypatch):
+    asked: list = []
+    _world(monkeypatch, "no", asked)
+    assert _decide("what is a good name for a goldfish?", home).reason == "not_about_own_files"
+    assert asked == []
+
+
+def test_a_dropped_find_with_no_documents_kept_is_not_admitted(tmp_path, monkeypatch):
+    empty = tmp_path / "empty"
+    (empty / "Documents").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(empty))
+    monkeypatch.setattr("core.runtime_execution_tools._readable_machine_roots", lambda: (empty / "Documents",))
+    ask = "when should the fireplace guy return?"
+    _world(monkeypatch, "no", [])
+    monkeypatch.setattr(plugin_ask, "first_picks", lambda text: ("find",) if text == ask else ())
+    assert _decide(ask, empty).reason == "not_about_own_files"
+
+
+def _calendar(monkeypatch, ask: str, readable: bool):
+    monkeypatch.setattr(plugin_ask, "judged_builtins", lambda text: ("calendar",) if text == ask else ())
+    monkeypatch.setattr("core.operator.calendar_agenda.calendar_readable", lambda **_k: readable)
+
+
+def test_a_calendar_question_with_no_calendar_to_read_is_the_documents(home, monkeypatch):
+    ask = "when is the cat seeing the animal doctor next?"  # Desktop/img2231.pdf, a vet's scan
+    _world(monkeypatch, "no", [])
+    _calendar(monkeypatch, ask, readable=False)
+    decision = _decide(ask, home)
+    assert decision.admit and decision.by_judgement, decision
+
+
+def test_a_calendar_question_with_a_calendar_to_read_is_the_calendars(home, monkeypatch):
+    ask = "when is the cat seeing the animal doctor next?"
+    _world(monkeypatch, "no", [])
+    _calendar(monkeypatch, ask, readable=True)
+    assert _decide(ask, home).reason == "judged_tool_turn"
+
+
+def test_an_order_for_the_calendar_stays_the_calendars_with_none_chosen(home, monkeypatch):
+    ask = "put the cat's checkup on Friday at 10"
+    _world(monkeypatch, "no", [])
+    _calendar(monkeypatch, ask, readable=False)
+    assert not _decide(ask, home).admit
+
+
+def test_a_calendar_question_about_the_world_keeps_its_reason(home, monkeypatch):
+    ask = "when is the next total eclipse over Europe?"
+    _world(monkeypatch, "yes", [])
+    _calendar(monkeypatch, ask, readable=False)
+    assert not _decide(ask, home).admit
+
+
+def test_no_calendar_chosen_reads_as_nothing_to_read(monkeypatch):
+    import sqlite3
+
+    from core.operator import calendar_agenda
+
+    monkeypatch.delenv("VOOL_CALENDAR_PROVIDER", raising=False)
+    monkeypatch.setattr("core.operator.calendar_provider.load_read_provider_config", lambda: None)
+    assert calendar_agenda.calendar_readable(get_connection_fn=lambda: sqlite3.connect(":memory:")) is False
+
+
+def test_a_reminder_order_beside_a_calendar_that_cannot_run_stays_the_reminders(home, monkeypatch):
+    ask = "remind me tomorrow at 8 to ring the vet, ok?"
+    _world(monkeypatch, "no", [])
+    _calendar(monkeypatch, ask, readable=False)
+    assert not _decide(ask, home).admit

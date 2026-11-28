@@ -153,6 +153,20 @@ def _entry(event: Any, source: AgendaSource) -> dict[str, Any]:
     }
 
 
+def calendar_readable(*, get_connection_fn: Callable[[], Any] | None = None) -> bool:
+    """Whether an agenda has any calendar to read: one opted in under Settings, or the legacy read configuration.
+    An unreadable selections store reads as readable (the set is unknown, not empty)."""
+    try:
+        if selected_sources(get_connection_fn=get_connection_fn):
+            return True
+    except SelectionsUnavailableError:
+        return True
+    from core.operator.calendar_provider import load_read_provider_config
+
+    config = load_read_provider_config()
+    return bool(config is not None and config.configured)
+
+
 def agenda(*, start_utc: datetime, end_utc: datetime, limit: int = MAX_EVENTS_PER_SOURCE,
            get_connection_fn: Callable[[], Any] | None = None) -> dict[str, Any]:
     """Events across every opted-in selected calendar, sorted, bounded, with per-source failures."""
