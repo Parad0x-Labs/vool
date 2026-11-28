@@ -1159,6 +1159,33 @@ def _read_returned(source_context: Any, source: str) -> str:
         return ""
 
 
+#: A tool that reads the owner's own documents: what it returned is what a document says.
+_FILE_READ_TOOL = re.compile(r"(?:^|[._])(?:read_file|extract_text)$")
+
+
+def _files_read_returned(source_context: Any) -> str:
+    """What this turn's reads of the owner's documents returned: the turn's ledger, and the receipts a lane that
+    calls the read tools itself (core.clean_loop) put on the turn with what its model was shown. "" when none."""
+    parts: list[str] = []
+    try:
+        from core.turn_model_call_ledger import turn_tool_results
+
+        parts.extend(
+            text for name, text in turn_tool_results(source_context if isinstance(source_context, dict) else None)
+            if _FILE_READ_TOOL.search(name.lower())
+        )
+    except Exception:
+        pass
+    if isinstance(source_context, dict):
+        for row in source_context.get("tool_receipts") or ():
+            if (
+                isinstance(row, dict) and _FILE_READ_TOOL.search(str(row.get("tool_name") or "").lower())
+                and (row.get("execution") or {}).get("ok")
+            ):
+                parts.append(str(row.get("response_preview") or ""))
+    return "\n".join(part for part in parts if part.strip())
+
+
 _CLOCK_12H = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b", re.I)
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _DATE_IN_TEXT = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})|\b(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})\b")
@@ -1493,11 +1520,21 @@ def gate_action_claims(
             # the model answered 'I see you have a reminder scheduled: "return the library books" is due on 26 Nov
             # 2026 at 17:20:00 EET'; "reminder scheduled" read as a change only a read had backed, and the person
             # was told "No reminder or timer was set, changed or cancelled".
-            if claim[4] != "action" or "read" not in backed.get(claim[5], set()):
+            if claim[4] != "action":
                 return False
-            if claim[5] not in returned:
-                returned[claim[5]] = _read_returned(source_context, claim[5])
-            return _restates_a_read(claim[3], returned[claim[5]])
+            if "read" in backed.get(claim[5], set()):
+                if claim[5] not in returned:
+                    returned[claim[5]] = _read_returned(source_context, claim[5])
+                if _restates_a_read(claim[3], returned[claim[5]]):
+                    return True
+            # A document of the owner's read this turn backs a done-form sentence that only says back what it says.
+            # iMac gate70 on 591cb3fde: "when do I have to get my teeth looked at again?" read
+            # Documents/Health/dentist.md ("Next check-up: Tuesday 19 January 2027 at 14:40"); the answer's "booked"
+            # read as a calendar change only a calendar tool could back, and the person was told "No calendar is
+            # configured" in place of the date.
+            if "\0files" not in returned:
+                returned["\0files"] = _files_read_returned(source_context)
+            return _restates_a_read(claim[3], returned["\0files"])
 
         # A sentence one of whose claims the run backs is about that run: "I checked your inbox: the inspection is
         # scheduled for Friday" relays the mail it read, and "added to your calendar and set a reminder an hour

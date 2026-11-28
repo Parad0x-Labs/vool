@@ -300,3 +300,81 @@ def test_a_follow_up_pointing_back_chooses_nothing(home, monkeypatch):
     route.note_clean_turn("s-hook-back")  # right after a files turn
     _hook_turn(monkeypatch, home, "and how much is that one?", _small_model(seen), session="s-hook-back")
     assert not [m for m in seen if m[0]["content"].startswith("You choose which of the owner's own documents")]
+
+
+def test_a_decoy_read_said_not_there_after_an_earlier_turn_chooses_by_meaning(home, monkeypatch):
+    """Gate70 on 591cb3fde: the earlier turn's evidence rode along, the search found only a file sharing a word, and
+    the reply said "not mentioned"; the document it was about was never opened."""
+    from core.clean_loop import hook
+    from core.clean_loop.loop import TOOL_RESULT_HEADING
+
+    seen: list = []
+
+    def brain(messages):
+        seen.append(messages)
+        last = messages[-1]["content"]
+        if messages[0]["content"].startswith("You choose which of the owner's own documents"):
+            number = next(line.split(". ")[0] for line in last.splitlines() if "hedge-quote" in line)
+            return json.dumps({"documents": [int(number)]})
+        if "Trimming the laurel along the lane: 145 EUR" in last:
+            return '{"answer": "Greenline quoted 145 EUR to trim the laurel."}'
+        if not last.startswith(TOOL_RESULT_HEADING):
+            return '{"tool": "read_file", "path": "Documents/Bills/council-2026.txt"}'
+        return '{"answer": "That cost is not mentioned in the provided files."}'
+
+    hook._remember_evidence("s-hook-decoy", "Documents/House/chimney-sweep.txt\nFlue swept on 2 October")
+    route.note_clean_turn("s-hook-decoy")  # right after a files turn, as on the gate
+    result, context = _hook_turn(monkeypatch, home, "what will it cost to tidy the bushes by the road?", brain,
+                                 judged=(), session="s-hook-decoy")
+    assert result is not None and "145 EUR" in result["response"], (result, context.get("clean_local_loop_route"))
+
+
+def test_a_made_up_amount_after_an_earlier_turn_chooses_by_meaning(home, monkeypatch):
+    """Gate70 on 591cb3fde: with the earlier turn's evidence riding along, the model listed a folder and stated an
+    amount no file holds ("the yearly fee ... is 150.00 EUR"); nothing it was shown had that number."""
+    from core.clean_loop import hook
+    from core.clean_loop.loop import TOOL_RESULT_HEADING
+
+    def brain(messages):
+        last = messages[-1]["content"]
+        if messages[0]["content"].startswith("You choose which of the owner's own documents"):
+            number = next(line.split(". ")[0] for line in last.splitlines() if "hedge-quote" in line)
+            return json.dumps({"documents": [int(number)]})
+        if "Trimming the laurel along the lane: 145 EUR" in last:
+            return '{"answer": "Greenline quoted 145 EUR to trim the laurel."}'
+        if not last.startswith(TOOL_RESULT_HEADING):
+            return '{"tool": "list_dir", "path": "Documents/House"}'
+        return '{"answer": "Tidying the bushes costs 260.00 EUR."}'
+
+    monkeypatch.setattr(hook, "_reply_answers", lambda *_a, **_k: True)  # a confident amount reads as an answer
+    hook._remember_evidence("s-hook-made-up", "Documents/House/chimney-sweep.txt\nFlue swept on 2 October")
+    route.note_clean_turn("s-hook-made-up")  # right after a files turn, as on the gate
+    result, context = _hook_turn(monkeypatch, home, "what will it cost to tidy the bushes by the road?", brain,
+                                 judged=(), session="s-hook-made-up")
+    assert result is not None and "145 EUR" in result["response"], (result, context.get("clean_local_loop_route"))
+
+
+def test_a_follow_up_whose_evidence_did_not_answer_is_chosen_for_with_the_ask_before_it(home, monkeypatch):
+    from core.clean_loop import hook
+
+    shown: list[str] = []
+
+    def brain(messages):
+        last = messages[-1]["content"]
+        if messages[0]["content"].startswith("You choose which of the owner's own documents"):
+            shown.append(last)
+            number = next(line.split(". ")[0] for line in last.splitlines() if "hedge-quote" in line)
+            return json.dumps({"documents": [int(number)]})
+        if "Trimming the laurel along the lane: 145 EUR" in last:
+            return '{"answer": "Greenline quoted 145 EUR to trim the laurel."}'
+        return '{"answer": "That is not in the files I have looked at."}'
+
+    hook._remember_evidence("s-hook-lean", "Documents/House/chimney-sweep.txt\nFlue swept on 2 October")
+    route.note_clean_turn("s-hook-lean")
+    monkeypatch.setattr(hook, "_history", lambda _c, _t: [
+        {"role": "user", "content": "what will it cost to tidy the bushes by the road?"},
+        {"role": "assistant", "content": "I could not find that."}])
+    result, _context = _hook_turn(monkeypatch, home, "and how much is that one?", brain, judged=(),
+                                  session="s-hook-lean")
+    assert shown and "what will it cost to tidy the bushes by the road?" in shown[0], shown
+    assert result is not None and "145 EUR" in result["response"], result

@@ -374,6 +374,25 @@ def _reply_answers(question: str, answer: str, *, context: dict[str, Any], sessi
     return None if verdict not in {"yes", "no"} else verdict == "yes"
 
 
+def _states_unseen_numbers(answer: str, shown: list[str]) -> bool:
+    """Whether the reply states numbers (an amount, a date, a clock) and none of them is in anything the model was
+    shown: made up, not worked out from what it read ("50.00 a month (600.00 a year)" beside a yearly 600.00 stands)."""
+    try:
+        from core.action_claim_gate import _numbers
+    except Exception:
+        return False
+    stated = _numbers(str(answer or "")) - {"0"}  # the cents of "150.00" are in every amount
+    return bool(stated) and not stated & _numbers("\n".join(str(part or "") for part in shown))
+
+
+def _last_owner_ask(context: dict[str, Any], current: str) -> str:
+    """The owner's message before this one in this chat, or ""."""
+    for row in reversed(_history(context, current)):
+        if row.get("role") == "user" and row["content"].strip():
+            return row["content"]
+    return ""
+
+
 def productive_steps(loop_result: Any) -> list[int]:
     """Indexes of the loop's tool steps that returned something: a read that ran, ok, and was not an empty search."""
     return [
@@ -535,6 +554,14 @@ def maybe_answer(
     ctx = route_ctx
     from core.clean_loop.tools import DOCUMENT_MAP_FLAG, DOCUMENT_PICK_KEY, pick_documents
 
+    verdicts: dict[tuple[str, str], bool | None] = {}
+
+    def judged(question: str, answer: str) -> bool | None:
+        # One judgement per reply: the choice below and the fall-through checks after it ask about the same one.
+        if (question, answer) not in verdicts:
+            verdicts[(question, answer)] = _reply_answers(question, answer, context=context, session_id=session_id)
+        return verdicts[(question, answer)]
+
     picked: list[str] = []
     if decision.by_judgement:
         ctx.source_context[DOCUMENT_MAP_FLAG] = True
@@ -560,19 +587,30 @@ def maybe_answer(
             history=_history(context, text),
             prior_evidence=prior_evidence,
         )
-        if (
-            decision.by_meaning and not prior_evidence and (not follow_up or route.stands_alone(text))
-            and loop_result.stopped == "answered" and not loop_result.proposals and not productive_steps(loop_result)
-        ):
-            # A question about the owner's own things that names no file (not one pointing back at the turn before),
-            # and the loop read nothing for it: the small model answered "I don't have access" without opening
-            # anything, or searched its own words and stopped (iMac gate69 on 9d3c1de06). Its model now chooses the
-            # document the question is about by what each is (and, on this computer, how it begins); the chosen ones
-            # are read before the first step of a second run, whose answer stands. Nothing chosen, the first stands.
+        read_nothing = not productive_steps(loop_result)
+        eligible = decision.by_meaning and loop_result.stopped == "answered" and not loop_result.proposals
+        fresh = not follow_up or route.stands_alone(text)
+        # A reply that states a number nothing it was shown holds made it up (gate70 on 591cb3fde: "the yearly fee
+        # for the growing patch is 150.00 EUR" beside a plot rent of 42 EUR), and a reply that gives nothing of what
+        # was asked missed (judged only where it could start a choice: one judge call).
+        missed = eligible and (bool(prior_evidence) or not read_nothing) and (
+            _states_unseen_numbers(loop_result.answer, [*loop_result.seen, prior_evidence, loop_ask])
+            or found_nothing(text, loop_result.answer, judged)
+        )
+        if eligible and (read_nothing or missed) and (fresh or (bool(prior_evidence) and missed)):
+            # A question about the owner's own things that names no file, and the loop read nothing for it or said
+            # it was not there: the small model answered "I don't have access" without opening anything, searched its
+            # own words and stopped (iMac gate69 on 9d3c1de06), or read only a decoy that shared a word and said "not
+            # mentioned" while the earlier turn's evidence rode along (gate70 on 591cb3fde, the heating cover beside
+            # a motor policy). Its model now chooses the document the question is about by what each is (and, on
+            # this computer, how it begins); the chosen ones are read before the first step of a second run, whose
+            # answer stands. Nothing chosen, the first stands. A follow-up that points back at the turn before is
+            # left to that turn's evidence, unless that evidence did not answer it.
             started_pick = time.monotonic()
             try:
                 # How each file begins stays on this computer: only a local model is shown it.
-                picked = pick_documents(loop_ask, ctx, loop_brain, openings=bool(brain_kind["local"]))
+                picked = pick_documents(loop_ask, ctx, loop_brain, openings=bool(brain_kind["local"]),
+                                        earlier="" if fresh else _last_owner_ask(context, text))
             except BoundaryStop:
                 raise
             except Exception:
@@ -649,9 +687,6 @@ def maybe_answer(
         context["clean_local_loop_route"] = "foreign_tool_call_fell_through"
         _LOG.info("clean loop fell through: %s", "foreign_tool_call_fell_through")
         return None
-    def judged(question: str, answer: str) -> bool | None:
-        return _reply_answers(question, answer, context=context, session_id=session_id)
-
     if decision.by_documents and not redirected and not loop_result.proposals and found_nothing(text, loop_result.answer, judged):
         # Only the owner's documents brought this turn here, and they did not answer it. It may be
         # something the owner told VOOL in chat, which lives in memory the loop cannot read: the

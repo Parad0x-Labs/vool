@@ -1202,7 +1202,8 @@ _PICK_NUMBERS_RE = re.compile(r'"documents"\s*:\s*\[([^\]]*)\]')
 
 
 def pick_documents(
-    ask: str, ctx: ToolContext, brain: Callable[[list[dict[str, str]]], str], *, openings: bool = False
+    ask: str, ctx: ToolContext, brain: Callable[[list[dict[str, str]]], str], *, openings: bool = False,
+    earlier: str = "",
 ) -> list[str]:
     """The documents (paths under home) a turn the judges sent here may be answered from, chosen by the turn's own
     model from where each is kept and how it begins: one model call, whatever words the ask shares with the file.
@@ -1228,7 +1229,10 @@ def pick_documents(
         lines = [f"{number}. {path}" for number, (path, _head) in enumerate(listed, 1)]
         shape = "number. where it is kept"
     # What is listed was read on the owner's computer: the heading marks it so, for the disclosure boundary too.
-    user = f"Question: {ask}\n\n{STAGED_EVIDENCE_HEADING}\nThe owner's documents ({shape}):\n" + "\n".join(lines)
+    # A question that leans on the one before ("and from which day?") is read with it: alone, it names nothing.
+    before = f"The owner's question before it, in this chat: {earlier.strip()[:300]}\n" if earlier.strip() else ""
+    user = (f"{before}Question: {ask}\n\n{STAGED_EVIDENCE_HEADING}\nThe owner's documents ({shape}):\n"
+            + "\n".join(lines))
     reply = str(brain([{"role": "system", "content": _PICK_SYSTEM}, {"role": "user", "content": user}]) or "")
     match = _PICK_NUMBERS_RE.search(reply)
     if not match:
