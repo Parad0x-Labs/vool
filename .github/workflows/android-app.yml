@@ -1,0 +1,54 @@
+name: Android app
+
+# Builds the VOOL Companion release APK from mobile/. The runner never holds the release key: the
+# APK it uploads still carries the build's own throwaway key, and the owner re-signs it on their own
+# computer with the Parad0x Labs LLC release key (zipalign + apksigner) before it goes on a release.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android-app.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the app's packages exactly as locked
+        run: npm ci
+      - name: Generate the Android project
+        # Prebuild rewrites package.json and the lock with its own script lines; the build uses the
+        # checked-in ones.
+        run: |
+          CI=1 npx expo prebuild --platform android --no-install
+          git checkout -- package.json package-lock.json
+      - name: Build the release APK
+        run: |
+          cd android
+          ./gradlew --no-daemon assembleRelease
+      - name: Name it and record its checksum
+        run: |
+          mkdir -p dist-android
+          cp android/app/build/outputs/apk/release/app-release.apk dist-android/VOOL-Companion-unsigned-for-release.apk
+          (cd dist-android && sha256sum VOOL-Companion-unsigned-for-release.apk > VOOL-Companion-unsigned-for-release.apk.sha256)
+          cat dist-android/*.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-companion-apk
+          path: mobile/dist-android/
+          if-no-files-found: error
