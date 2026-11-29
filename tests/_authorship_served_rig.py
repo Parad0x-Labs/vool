@@ -208,6 +208,7 @@ class ServedDaemon:
         self.env_extra = dict(env_extra or {})
         self.process: subprocess.Popen | None = None
         self.log_path = home / "daemon.log"
+        self.owner_home = home / "owner-home"
 
     @property
     def base_url(self) -> str:
@@ -218,6 +219,11 @@ class ServedDaemon:
         env.update(
             {
                 "VOOL_HOME": str(self.home),
+                # The owner's home of its own, empty: the clean loop reads the owner's Documents, Desktop and
+                # Downloads, and on a CI runner HOME holds whatever earlier tests and the image left there. With a
+                # file in it, a general question got the own-papers judgement too and the turn counted six
+                # judgements, not five (CI shard 1 on 11fad6b79); the same turn was five on a clean home.
+                "HOME": str(self.owner_home),
                 "PYTHONPATH": str(REPO_ROOT),
                 "VOOL_DISABLE_MESH_DAEMON": "1",
                 "VOOL_DISABLE_COMPUTE_MODE": "1",
@@ -237,6 +243,7 @@ class ServedDaemon:
 
     def start(self, *, timeout: float = 180.0) -> ServedDaemon:
         self.home.mkdir(parents=True, exist_ok=True)
+        self.owner_home.mkdir(parents=True, exist_ok=True)
         handle = self.log_path.open("wb")
         self.process = subprocess.Popen(
             [sys.executable, "-m", "apps.vool_api_server", "--port", str(self.port), "--bind", "127.0.0.1"],

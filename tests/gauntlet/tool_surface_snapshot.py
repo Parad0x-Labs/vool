@@ -76,7 +76,8 @@ def golden_path(system: str) -> Path:
     return here / f"tool_surface_golden.{system.lower()}.json"
 
 
-def build_snapshot(*, web: bool = True, browser: bool = True, system: str | None = None) -> dict[str, Any]:
+def build_snapshot(*, web: bool = True, browser: bool = True, system: str | None = None,
+                   developer_tools: bool = True) -> dict[str, Any]:
     """Capture the tool surface at an explicitly declared policy, as JSON-comparable data.
 
     The policy is passed in rather than inherited, and that is not tidiness. Measured on
@@ -93,6 +94,11 @@ def build_snapshot(*, web: bool = True, browser: bool = True, system: str | None
 
     ``system`` pins the operating system the same way (``"Darwin"``, ``"Linux"``), so both
     goldens are checked on every machine. None takes the host's.
+
+    ``developer_tools`` pins, with a pinned ``"Darwin"``, whether that Mac has a real Python behind
+    ``/usr/bin/python3`` (`core.apple_developer_tools.installed`, read from disk): ``pdf.ocr`` is offered only
+    there (a35e0e475). Read from the host's disk, a Linux runner never has it, and the macOS golden lost
+    ``pdf.ocr`` on every Linux shard (CI on 11fad6b79). The golden is a Mac that has it.
     """
 
     if system is None:
@@ -103,7 +109,8 @@ def build_snapshot(*, web: bool = True, browser: bool = True, system: str | None
             )
         )
     else:
-        with mock.patch("platform.system", return_value=system):
+        with mock.patch("platform.system", return_value=system), mock.patch(
+                "core.pdf_tools._system_python_runs", return_value=bool(developer_tools) and system == "Darwin"):
             specs = list(
                 runtime_tool_specs(
                     allow_web_fallback_fn=lambda: bool(web),

@@ -96,6 +96,14 @@ def test_pdf_ocr_is_offered_on_macos_only() -> None:
     assert sorted(set(mac["intents"]) - set(linux["intents"])) == ["pdf.ocr"]
 
 
+def test_pdf_ocr_is_not_offered_on_a_mac_without_a_real_python() -> None:
+    """a35e0e475: on a Mac without Apple's developer tools /usr/bin/python3 is only their install launcher, so the
+    recogniser cannot run there and the model is not handed pdf.ocr, nor sent to it."""
+    bare = build_snapshot(system="Darwin", developer_tools=False)
+    assert "pdf.ocr" not in bare["intents"]
+    assert "pdf.ocr" not in bare["tools"]["pdf.extract_text"]["description"]
+
+
 def test_the_snapshot_ignores_the_ambient_policy_cache() -> None:
     """The declared policy governs the WHOLE catalog, contract-backed intents included.
 
