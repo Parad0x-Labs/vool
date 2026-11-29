@@ -26,7 +26,7 @@ describe("home and away routes", () => {
   });
 
   it("moves to the away address when home is silent, and never reuses a one-time number", async () => {
-    const {client: c, calls} = client(url => url.startsWith("https://relay.example"), {awayUrl: AWAY});
+    const {client: c, calls} = client(url => new URL(url).origin === "https://relay.example", {awayUrl: AWAY});
     await expect(c.devicesMe()).rejects.toBeInstanceOf(TypeError);
     expect(await c.findRoute()).toBe("away");
     await c.devicesMe();
@@ -37,7 +37,7 @@ describe("home and away routes", () => {
 
   it("goes back home when home answers again", async () => {
     let home = false;
-    const {client: c} = client(url => home || url.startsWith("https://relay.example"), {awayUrl: AWAY});
+    const {client: c} = client(url => home || new URL(url).origin === "https://relay.example", {awayUrl: AWAY});
     expect(await c.findRoute()).toBe("away");
     home = true;
     expect(await c.findRoute()).toBe("home");
