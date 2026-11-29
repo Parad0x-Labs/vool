@@ -117,6 +117,14 @@ def served(tmp_path):
             item.close()
         for log in logs:
             log.close()
+        # After startup the server writes its own log under its home (apps/vool_api_server.py routes logging to
+        # <data dir>/logs/vool_api.log), and that is where jobs.run says why a lent job ended "failed". The homes
+        # live under tmp_path, so keep a copy beside the console logs the CI job uploads.
+        for label, home in zip(('host', 'guest'), homes, strict=False):  # homes is short if startup failed
+            for runtime_log in sorted(home.rglob('vool_api.log*')):
+                if runtime_log.is_file():
+                    with contextlib.suppress(OSError):
+                        (evidence/f'runtime-{label}-{root.name}-{runtime_log.name}').write_bytes(runtime_log.read_bytes())
 
 
 def test_real_servers_chromium_full_flow_and_red_controls(served):
@@ -531,8 +539,10 @@ def served_failures(a, b, bases, homes, relay, evidence, events, processes):
     assert revoked.value.ok and revoked.value.json()['state']=='revoked'
     assert time.monotonic()-start < 2
     assert next(v for v in api(a,bases[0],'list')['invites'] if v['id']==key)['state']=='revoked'
-    # The revoke must have landed while the worker was still running, or this proves nothing about revoking a live job.
-    assert job(a,bases[0],live)['state']=='running', job(a,bases[0],live)['state']
+    # The revoke takes effect on the live job at once (the host's list sweeps a revoked invitation's unfinished jobs),
+    # while the worker may still be running. A natural end here ("timeout", "complete", "failed") would mean the
+    # worker finished before the revoke landed, and the step would prove nothing about revoking a live job.
+    assert job(a,bases[0],live)['state']=='revoked', job(a,bases[0],live)['state']
     expect(a.locator(f'[data-job="{live}"] .vl-job-state')).to_have_text('The invitation was revoked.',timeout=20000)
     api(b,bases[1],'poll')
     assert job(b,bases[1],live)['state']=='revoked'
