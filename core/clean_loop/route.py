@@ -541,9 +541,20 @@ def asks_explicitly_about_own_things(text: str) -> bool:
     )
 
 
+# A verb whose object is the owner ("remind me what the last gas bill was", "could you give us the lease end date",
+# "what was the boiler quote again, walk me through it") says what VOOL should do for them, never what a file is
+# about, so no file holds it. Read by that shape (a word followed by "me" or "us"), not from a list of verbs.
+# Gate 78 on 3a7db75c6: "remind me what the last gas bill was" kept only "remind" once the topic noun "bill" was set
+# aside ("gas" is too short to count), so the read of Documents/Home/gas-bill.txt ("Amount: 71.60 EUR") was thrown
+# away as sharing no word with the ask and the turn answered "I don't have that saved".
+_VERB_FOR_THE_OWNER_RE = re.compile(r"\b[a-z]+\s+(?=(?:me|us)\b)", re.I)
+
+
 def own_content_words(text: str) -> set[str]:
-    """The distinctive words of the ask without the topic nouns that got it admitted."""
-    value = _OWN_POSSESSIVE_RE.sub(" ", _TOPIC_RE.sub(" ", str(text or "")))
+    """The distinctive words of the ask without the topic nouns that got it admitted, nor a verb whose object is
+    the owner ("remind me ...", "give us ...")."""
+    value = _VERB_FOR_THE_OWNER_RE.sub(" ", str(text or ""))
+    value = _OWN_POSSESSIVE_RE.sub(" ", _TOPIC_RE.sub(" ", value))
     return ask_words(value)
 
 
