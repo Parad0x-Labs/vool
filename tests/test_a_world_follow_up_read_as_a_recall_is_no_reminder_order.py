@@ -64,15 +64,29 @@ def test_a_recall_read_only_without_the_web_is_not_a_reminder_order(monkeypatch,
 
 def test_a_recall_judged_so_from_the_start_goes_to_the_reminders_when_the_recall_judge_names_one(monkeypatch):
     # The whole-list judgement itself read a recall ("Erinnerung" is both words): with a reminder pending, the recall
-    # judge, shown the reminders beside what the person told, says which it is about.
+    # judge, shown the reminders beside what the person told, says which it is about. A reminder it names from the
+    # message alone is then confirmed by the reminder question, once: as a confirmation its over-reading (gate39)
+    # cannot make a reminders turn of anything, and its no keeps an unrelated question from one (iMac gate75 on
+    # a06575674: "when does our lease run out?" was named the pending bins reminder).
     from core import persistent_memory
 
     text = "was war nochmal meine Erinnerung von gestern?"
     asked = _script(monkeypatch, ("memory_recall",), (), kind="recall")
     monkeypatch.setattr(persistent_memory, "recall_names", lambda *_a, **_k: "reminder")
     plugin_ask.judge_turn(text, source_context=OWNER, session_id="x")
-    assert asked == []
+    assert asked == [text]
     assert plugin_ask.judged_builtins(text) == ("reminders",)
+
+
+def test_a_reminder_the_reminder_question_does_not_confirm_is_a_recall(monkeypatch):
+    from core import persistent_memory
+
+    text = "bis wann läuft unser Mietvertrag?"
+    asked = _script(monkeypatch, ("memory_recall",), (), kind="recall", reminder="no")
+    monkeypatch.setattr(persistent_memory, "recall_names", lambda *_a, **_k: "reminder")
+    plugin_ask.judge_turn(text, source_context=OWNER, session_id="x")
+    assert asked == [text]
+    assert plugin_ask.judged_builtins(text) == ("memory_recall",)
 
 
 @pytest.mark.parametrize("text", ["when is the chimney sweep coming?", "kada atvažiuoja kaminkrėtys?",
