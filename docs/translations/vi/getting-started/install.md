@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Cài đặt VOOL
 
-VOOL 0.7.7-beta có bản tải xuống ứng dụng cho Mac dùng Apple Silicon, Mac dùng Intel và Linux x86_64 tại
-[bản phát hành v0.7.7-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.7.7-beta).
+VOOL 0.8.0-beta có bản tải xuống ứng dụng cho Mac dùng Apple Silicon, Mac dùng Intel và Linux x86_64 tại
+[bản phát hành v0.8.0-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta).
 Bạn cũng có thể cài từ mã nguồn bằng tập lệnh khởi tạo trên macOS, Linux hoặc Windows.
 Xem [Trạng thái phát hành](../trust/release-status.md) để biết chi tiết về ký số và cập nhật.
 
@@ -28,9 +28,9 @@ Mô hình cục bộ cần nhiều bộ nhớ RAM hơn hẳn bản thân ứng d
 
 | Máy tính của bạn | Tải xuống |
 | --- | --- |
-| Mac dùng Apple Silicon (M1 trở về sau) | [`VOOL-0.7.7-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-arm64.dmg) |
-| Mac dùng chip Intel | [`VOOL-0.7.7-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.7.7-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/vool-0.7.7-beta-linux-x86_64.tar.gz) |
+| Mac dùng Apple Silicon (M1 trở về sau) | [`VOOL-0.8.0-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-arm64.dmg) |
+| Mac dùng chip Intel | [`VOOL-0.8.0-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.0-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/vool-0.8.0-beta-linux-x86_64.tar.gz) |
 
 Để biết Mac của bạn dùng chip nào, hãy mở menu Apple và chọn **Giới thiệu về máy Mac này**. "Apple M…"
 nghĩa là Apple Silicon; "Intel" nghĩa là Intel. Ứng dụng cho Apple Silicon không chạy trên Mac dùng Intel,
@@ -58,9 +58,9 @@ Tải gói tar và tệp `.sha256` đi kèm từ bản phát hành, kiểm tra g
 trình cài đặt đi kèm. Không cần sudo hay Python của hệ thống.
 
 ```bash
-sha256sum -c vool-0.7.7-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.7.7-beta-linux-x86_64.tar.gz
-bash vool-0.7.7-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.0-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.0-beta-linux-x86_64.tar.gz
+bash vool-0.8.0-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ nằm trong hồ sơ của bạn, bên ngoài ứng dụng. Các tính năng ti�
 Chạy tập lệnh khởi tạo cho nền tảng của bạn:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.7.7-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.7.7-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.0-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.0-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-Các lệnh cho macOS / Linux cố định cả tập lệnh khởi tạo lẫn phần tải mã nguồn của nó ở `v0.7.7-beta`. Để chọn bản phát hành khác, hãy đổi cả thẻ trong URL của tập lệnh lẫn `--ref`. Tập lệnh khởi tạo chấp nhận tên nhánh hoặc thẻ phát hành, không chấp nhận mã băm commit.
+Các lệnh cho macOS / Linux cố định cả tập lệnh khởi tạo lẫn phần tải mã nguồn của nó ở `v0.8.0-beta`. Để chọn bản phát hành khác, hãy đổi cả thẻ trong URL của tập lệnh lẫn `--ref`. Tập lệnh khởi tạo chấp nhận tên nhánh hoặc thẻ phát hành, không chấp nhận mã băm commit.
 
 Cài từ mã nguồn cần Python 3.11 trở lên. Nếu không tìm thấy, trình cài đặt sẽ tải
 về và thiết lập một bản. Các bản tải xuống ứng dụng đã có sẵn Python riêng.
@@ -118,7 +118,7 @@ cài bản dựng cho Intel của mọi phần phụ thuộc. Có hai giới h�
 
 Trên Mac dùng Intel, mô hình cục bộ chạy trên bộ xử lý và chậm. Một câu trả lời dài dựa vào bộ nhớ có thể bị quá thời gian chờ, vì vậy hiện tại hãy dùng mô hình đám mây trên các máy này. Bước chứng nhận mô hình cục bộ có tính đến bộ xử lý chậm hơn.
 
-Mac dùng Intel có bản tải xuống riêng, `VOOL-0.7.7-beta-macos-x86_64.dmg`. Bản tải xuống cho Apple Silicon
+Mac dùng Intel có bản tải xuống riêng, `VOOL-0.8.0-beta-macos-x86_64.dmg`. Bản tải xuống cho Apple Silicon
 không chạy trên Intel và sẽ báo như vậy khi khởi động.
 
 ## Xác minh tệp tải xuống

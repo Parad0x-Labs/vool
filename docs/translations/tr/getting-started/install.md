@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Kurulum
 
-VOOL 0.7.7-beta'nın Apple Silicon Mac'ler, Intel Mac'ler ve Linux x86_64 için uygulama indirmeleri
-[v0.7.7-beta sürümünde](https://github.com/Parad0x-Labs/vool/releases/tag/v0.7.7-beta) yer alır.
+VOOL 0.8.0-beta'nın Apple Silicon Mac'ler, Intel Mac'ler ve Linux x86_64 için uygulama indirmeleri
+[v0.8.0-beta sürümünde](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta) yer alır.
 macOS, Linux veya Windows'ta önyükleme betiğiyle kaynak koddan da kurabilirsiniz.
 İmzalama ve güncelleme ayrıntıları için [Sürüm durumu](../trust/release-status.md) sayfasına bakın.
 
@@ -28,9 +28,9 @@ Yerel modeller, uygulamanın kendisinden çok daha fazla bellek gerektirir. Boyu
 
 | Bilgisayarınız | İndirme |
 | --- | --- |
-| Apple Silicon'lı Mac (M1 ve sonrası) | [`VOOL-0.7.7-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-arm64.dmg) |
-| Intel işlemcili Mac | [`VOOL-0.7.7-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.7.7-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/vool-0.7.7-beta-linux-x86_64.tar.gz) |
+| Apple Silicon'lı Mac (M1 ve sonrası) | [`VOOL-0.8.0-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-arm64.dmg) |
+| Intel işlemcili Mac | [`VOOL-0.8.0-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.0-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/vool-0.8.0-beta-linux-x86_64.tar.gz) |
 
 Mac'inizin işlemcisini öğrenmek için Apple menüsünü açın ve **Bu Mac Hakkında**'yı seçin. "Apple M…"
 Apple Silicon, "Intel" ise Intel anlamına gelir. Apple Silicon uygulaması Intel Mac'te çalışmaz ve
@@ -58,9 +58,9 @@ Sürümden tar arşivini ve onun `.sha256` dosyasını indirin, arşivi kontrol 
 yükleyiciyi çalıştırın. sudo veya sistem Python'u gerekmez.
 
 ```bash
-sha256sum -c vool-0.7.7-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.7.7-beta-linux-x86_64.tar.gz
-bash vool-0.7.7-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.0-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.0-beta-linux-x86_64.tar.gz
+bash vool-0.8.0-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ uygulamanın dışında, profilinizde durur. Kripto özellikleri varsayılan ola
 Platformunuz için önyükleme betiğini çalıştırın:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.7.7-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.7.7-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.0-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.0-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux komutları hem önyükleme betiğini hem de kaynak kod indirmesini `v0.7.7-beta` sürümüne sabitler. Başka bir sürüm seçmek için hem betik URL'sindeki etiketi hem de `--ref` değerini değiştirin. Önyükleme betiği bir dal adını veya sürüm etiketini kabul eder, commit hash'ini kabul etmez.
+macOS / Linux komutları hem önyükleme betiğini hem de kaynak kod indirmesini `v0.8.0-beta` sürümüne sabitler. Başka bir sürüm seçmek için hem betik URL'sindeki etiketi hem de `--ref` değerini değiştirin. Önyükleme betiği bir dal adını veya sürüm etiketini kabul eder, commit hash'ini kabul etmez.
 
 Kaynak koddan kurulum için Python 3.11 veya daha yenisi gerekir. Bulunamazsa yükleyici bir tane indirip
 kurar. Uygulama indirmeleri kendi Python'larını içerir.
@@ -118,7 +118,7 @@ tüm bağımlılıkların Intel derlemelerini kurar. İki sınır Intel'e özgü
 
 Intel Mac'lerde yerel modeller işlemcide çalışır ve yavaştır. Hafızaya dayanan uzun bir yanıt zaman aşımına uğrayabilir, bu yüzden şimdilik orada bir bulut modeli kullanın. Yerel model sertifikasyonu daha yavaş işlemcileri hesaba katar.
 
-Intel Mac'lerin kendi indirmesi vardır: `VOOL-0.7.7-beta-macos-x86_64.dmg`. Apple Silicon indirmesi
+Intel Mac'lerin kendi indirmesi vardır: `VOOL-0.8.0-beta-macos-x86_64.dmg`. Apple Silicon indirmesi
 Intel'de çalışmaz ve açılışta bunu söyler.
 
 ## Bir indirmeyi doğrulama

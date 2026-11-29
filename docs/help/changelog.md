@@ -6,10 +6,10 @@ description: Notable changes to VOOL.
 
 Entries are added as builds go out to testers. Newest first.
 
-## 0.8
+## 0.8.0-beta — 2026-11-29
 
-The version these docs describe. Installers are on the
-[GitHub releases page](https://github.com/Parad0x-Labs/vool/releases).
+Downloads: Apple Silicon Mac, Intel Mac and Linux x86_64 on the
+[v0.8.0-beta release](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta).
 The first part of 0.8 is about the two things a chat app must never do: forget what you just
 said, and fail instead of answering.
 

@@ -1,5 +1,5 @@
 ---
-description: The bell in the header — what lands in each section, what Dismiss and Hide offer do, model offers, sound and system notifications.
+description: The bell in the header — what lands in each section, what Dismiss and Hide offer do, new-email alerts, model offers, sound and system notifications.
 ---
 
 # Notifications and model offers
@@ -27,6 +27,21 @@ something to do (see [My routines](routines.md)), a friend's job request arrives
 lend jobs (see [Lend a job](lend-a-job.md)), and a council run you chose to watch sends its
 questions to **Needs you** and its reports to **Updates** (see
 [Chat features](chat-features.md#council-review)).
+
+## New email
+
+When a mailbox is connected (see [Everyday tasks](everyday-assistant.md#email)), VOOL checks it
+every few minutes while **Settings → Notifications → Check new emails automatically** is on. It
+is on by default. VOOL reads only who wrote and the subject, never the message itself, and marks
+nothing as read.
+
+* A mail icon in the header shows how many emails are unread. Click it to open a new chat that
+  sums up your mail.
+* Each batch of new mail makes one item in the bell, such as **New email from** a sender, and
+  at most one sound.
+* Mail that was already unread when you connected the mailbox does not ring.
+* A mail server outside this computer is checked only while **Go online on its own** is on. If
+  the server refuses the saved sign-in, the mail icon says so: reconnect the mailbox in Settings.
 
 Some things never make an item:
 
