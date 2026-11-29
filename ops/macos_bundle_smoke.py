@@ -213,12 +213,35 @@ EXTRACTION_QUIET_SECONDS = float(os.environ.get("VOOL_EXTRACTION_QUIET_SECONDS",
 EXTRACTION_DISPATCH_MARGIN_SECONDS = 30.0
 
 
+# Files are read in pieces. The smoke profile is also the bundled Ollama's model folder (OLLAMA_MODELS is the
+# smoke HOME), so the sweep meets the 5 GB qwen3:8b blob. Read whole, that blob took 5 GB of a 14 GB runner with
+# no swap while the same model answered a memory extraction: the Intel smoke of b0a34043 starved the app's server
+# for 85 s, the window's watchdog took the silence for a dead runtime and closed the app under the next checks.
+SWEEP_CHUNK_BYTES = 1 << 20
+
+
+def _file_holds(path: Path, raw: bytes, chunk: int = SWEEP_CHUNK_BYTES) -> bool:
+    """True when ``raw`` occurs anywhere in ``path``, reading at most ``chunk`` new bytes at a time. The tail kept
+    from the piece before is one byte shorter than the needle, so a match across two pieces is still found."""
+    keep = max(len(raw) - 1, 0)
+    tail = b""
+    with path.open("rb") as handle:
+        while True:
+            piece = handle.read(max(chunk, 1))
+            if not piece:
+                return False
+            window = tail + piece
+            if raw in window:
+                return True
+            tail = window[-keep:] if keep else b""
+
+
 def files_holding(root: Path, needle: str) -> list[str]:
     raw = needle.encode()
     hits = []
     for p in root.rglob("*"):
         try:
-            if p.is_file() and not p.is_symlink() and raw in p.read_bytes():
+            if p.is_file() and not p.is_symlink() and _file_holds(p, raw):
                 hits.append(str(p.relative_to(root)))
         except OSError as error:
             raise SmokeFailure(f"cannot inspect smoke profile: {p.relative_to(root)}") from error
