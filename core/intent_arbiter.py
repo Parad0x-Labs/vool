@@ -717,6 +717,45 @@ def ask_local_model(
     )
 
 
+def ask_local_server_model(
+    prompt: str, manifest: object, *, source_context: dict[str, object] | None = None,
+) -> str | None:
+    """The raw answer of a model on another model app on this computer (LM Studio, llama.cpp's server) to one
+    judgement prompt, asked on its own server; None when it did not answer. The judge of a turn that model answers
+    (`core.agent_runtime.turn_judge`): Ollama is not asked to load a second copy beside it (iMac gate76 on
+    db8f1e3c4, Metal out of memory). Counted in the turn's call ledger as a judgement, like the Ollama site."""
+    if not arbiter_enabled():
+        _LAST_FAILURE["reason"] = "disabled"
+        return None
+    from core.local_compute_budget import local_compute_seconds
+    from core.turn_model_call_ledger import record_provider_call, record_provider_call_outcome
+
+    provider_id = str(getattr(manifest, "provider_id", "") or "")
+    call_id = record_provider_call(source_context, provider_id=provider_id,
+                                   model_id=str(getattr(manifest, "model_name", "") or ""),
+                                   cost_class="free_local", call_role=_judgement_role())
+    try:
+        from core.model_registry import ModelRegistry
+
+        adapter = ModelRegistry().build_adapter(manifest)
+        content = adapter.local_server_judgement(
+            str(prompt or ""), answer_tokens=24, timeout_seconds=local_compute_seconds(_LOAD_TIMEOUT_S),
+            request_id=f"turn_judgement-{uuid.uuid4().hex}",
+        )
+    except Exception as exc:
+        if call_id:
+            from core.normalized_provider_result import classify_error_class
+
+            error_class = classify_error_class(exc)
+            record_provider_call_outcome(source_context, call_id, outcome="failed",
+                                         error_class=error_class.value if error_class else "")
+        _LAST_FAILURE["reason"] = f"request:{type(exc).__name__}"
+        return None
+    if call_id:
+        record_provider_call_outcome(source_context, call_id, outcome="completed" if content else "failed")
+    return content or None
+
+
 def _keep_ask_prompt(lead: str, body: str) -> str:
     """A balanced yes/no: does the lead ask for the text behind it to be kept, or for something else?"""
     flat = lambda text, n: " ".join(str(text or "").split())[:n]  # noqa: E731

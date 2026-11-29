@@ -2301,6 +2301,54 @@ class OpenAICompatibleAdapter(ModelAdapter):
             "dialect": dialect,
         }
 
+    def local_server_judgement(self, prompt: str, *, answer_tokens: int, timeout_seconds: float,
+                               request_id: str) -> str:
+        """The answer of this loopback model server's own model to one judgement prompt (a short yes/no).
+
+        A turn answered by a model on another model app (LM Studio, llama.cpp's server) had its judgements asked of
+        Ollama's copy of the same model: on the iMac (gate76 on db8f1e3c4) that loaded a second 8 GB copy beside
+        llama-server's, the Metal GPU ran out of memory, every judgement came back empty and the next answers failed.
+        The model that answers the turn is loaded anyway, so it is asked, on its own server, sealed like every other
+        call. llama.cpp's server is told not to reason first (its documented `chat_template_kwargs`); another server
+        that reasons anyway has the reasoning paid for on top of the answer, as the certification does."""
+        base_url = str(self.manifest.runtime_config.get("base_url") or "").strip().rstrip("/")
+        if not _strict_tool_certification_loopback(base_url) or self._uses_native_ollama_chat():
+            raise ValueError("a judgement goes only to a loopback model server that is not Ollama")
+        api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
+        endpoint = f"{base_url}{api_path}"
+        window = int(self.manifest.runtime_config.get("context_window") or 0)
+        max_tokens = self._thinking_aware_output_budget(max(1, int(answer_tokens)), context_window=window)
+        payload: dict[str, Any] = {
+            "model": self.manifest.model_name,
+            "messages": [{"role": "user", "content": str(prompt or "")}],
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": max_tokens,
+        }
+        server = dict((self.manifest.metadata or {}).get("local_server") or {})
+        if str(server.get("kind") or "") == "llamacpp":
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        headers = self._headers()
+        permit = seal_direct_provider_invocation(
+            destination_url=endpoint,
+            provider_id=self.manifest.provider_id,
+            model_id=self.manifest.model_name,
+            operation="turn_judgement",
+            payload=payload,
+            request_id=str(request_id or "") or f"turn-judgement-{os.urandom(8).hex()}",
+            max_output_tokens=max_tokens,
+            header_names=tuple(headers),
+        )
+        response = self._http().post(endpoint, json=permit.consume(), headers=headers,
+                                     timeout=_request_timeout(max(1.0, float(timeout_seconds))))
+        response.raise_for_status()
+        body = response.json()
+        choices = body.get("choices") if isinstance(body, dict) else None
+        message = (choices[0] or {}).get("message") if isinstance(choices, list) and choices else None
+        content = str((message or {}).get("content") or "") if isinstance(message, dict) else ""
+        # A server that keeps the reasoning in the answer text writes it first, between think tags.
+        return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+
     def _native_tools(self, request: ModelRequest) -> tuple[CloudToolDefinition, ...]:
         if request.output_mode != "tool_intent" or not self._supports_native_tools():
             return ()

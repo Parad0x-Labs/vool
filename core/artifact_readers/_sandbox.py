@@ -801,12 +801,13 @@ def run_confined(
     # rather than as a permission error. Measured 2026-09-03 on the compiled OCR helper.
     backend = confinement_backend()
     status_read = status_write = -1
+    # The CPU-time ceiling is the time budget itself (or the per-decoder ceiling, when that is smaller).
+    cpu_seconds = min(SUBPROCESS_CPU_SECONDS, timeout)
     if platform.system() == "Linux":
         # Exec the decoder by its real path: a virtualenv's interpreter is a link that sits outside
         # every tree the sandbox can see, while its target is a system or bundled interpreter.
         real = os.path.realpath(executable)
         scope = _resolved([*extra_read, os.path.dirname(real)])
-        cpu_seconds = min(SUBPROCESS_CPU_SECONDS, timeout)
         if backend == "landlock":
             # The launcher sets the same ceilings `_limited_argv` sets, itself, then execs the decoder.
             # It reports a refusal on a pipe of its own that closes at that exec, so nothing the
@@ -818,7 +819,7 @@ def run_confined(
             limited = _limited_argv([real, *argv[1:]], cpu_seconds=cpu_seconds)
             command = [*_bwrap_prefix(scratch=scratch_path, extra_read=scope), *limited]
     else:
-        limited = _limited_argv(argv, cpu_seconds=min(SUBPROCESS_CPU_SECONDS, timeout))
+        limited = _limited_argv(argv, cpu_seconds=cpu_seconds)
         profile = _profile(scratch=scratch_path, extra_read=_resolved(extra_read), allow_gpu=allow_gpu,
                            allow_mach_lookup=allow_mach_lookup, allow_child_signals=allow_child_signals,
                            extra_read_files=_resolved_files(extra_read_files))
@@ -832,6 +833,7 @@ def run_confined(
         "LC_ALL": "C.UTF-8",
         "HOME": scratch_path,
     }
+    spawned = time.monotonic()
     try:
         process = subprocess.Popen(
             command,
@@ -894,6 +896,24 @@ def run_confined(
         )
     if budget is not None:
         budget.check(fmt)
+    ended_by = -process.returncode if process.returncode is not None and process.returncode < 0 else 0
+    out_of_cpu = getattr(signal, "SIGXCPU", -1)
+    if not ended_by and backend == "bwrap" and process.returncode in {128 + signal.SIGKILL, 128 + out_of_cpu}:
+        # bwrap outlives its child and reports the signal that ended it as 128 + its number.
+        ended_by = int(process.returncode) - 128
+    if ended_by:
+        if ended_by == out_of_cpu or time.monotonic() - spawned >= cpu_seconds:
+            # The CPU-time ceiling ended it: the same budget the wall deadline keeps, met by the other clock first.
+            # A CPU-bound decoder spends its CPU seconds as fast as its wall seconds, so which of the two ends it
+            # is a race; it was read as a kill ("failed") instead of running out of time (CI macOS on 02930eb61,
+            # tests/lend/test_browser.py: a one-second contact sheet over fifty large photos ended "failed").
+            # Stopped by a signal only after its whole budget was spent, it ran out of time either way.
+            raise ReaderFailed(
+                f"Reading this {fmt or 'file'} ran out of time before finishing, so the file was not read.",
+                code="decoder_timeout",
+                remediation="The file is larger or more complex than this reader's time budget allows.",
+                fmt=fmt,
+            )
     if process.returncode is not None and process.returncode < 0:
         raise ReaderFailed(
             f"Reading this {fmt or 'file'} was stopped partway (signal {-process.returncode}); the file was not read.",

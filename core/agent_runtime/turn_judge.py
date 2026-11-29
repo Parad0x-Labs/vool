@@ -52,7 +52,8 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
     It asks through the arbiter's own direct Ollama call (`core.intent_arbiter.ask_local_model`, on the runner the
     turn is served on), never through the turn's provider: through the provider the judge's question was a turn of
     its own, held for a send preview and counted with the person's own calls (CI on 3dfb2f34). A local model that is
-    not Ollama's gets no judge here, as before. It stays on this computer, so a private chat may use it; a remote
+    not Ollama's but one added from another model app on this computer is asked on its own server
+    (`core.intent_arbiter.ask_local_server_model`). It stays on this computer, so a private chat may use it; a remote
     or agent turn may not."""
     router = getattr(agent, "memory_router", None)
     if router is None:
@@ -67,6 +68,7 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
     # Read when a judgement is first asked, not when the turn starts: finding the turn's model asks Ollama what it
     # has, and most turns ask no judgement of this judge (a loaded model answers them, or none is asked at all).
     found: list[tuple[str, str] | None] = []
+    served: list[Any] = []
 
     def _model() -> tuple[str, str] | None:
         if not found:
@@ -74,6 +76,15 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
                 manifest = brain.resolve_local_manifest(router, source_context)
             except Exception:
                 manifest = None
+            if manifest is not None and _on_a_model_server(manifest):
+                # A model on another model app answers the turn: it is the judge, asked on its own server. No Ollama
+                # model is named, so every judgement comes to `judge` below and none loads a second copy in Ollama
+                # beside it (iMac gate76 on db8f1e3c4: Ollama's qwen3:8b beside llama-server's, Metal out of
+                # memory, every judgement empty, then llama-server's own answers failed).
+                served.append(manifest)
+                found.append(None)
+                _log.info("turn judge model: %s on its own model server", getattr(manifest, "model_name", ""))
+                return None
             metadata = (getattr(manifest, "metadata", None) or {}) if manifest is not None else {}
             model = str(getattr(manifest, "model_name", "") or "").strip()
             ollama = str(metadata.get("runtime_family") or "").strip().lower() == "ollama"
@@ -94,6 +105,8 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
 
     def judge(prompt: str) -> str:
         named = _model()
+        if served:
+            return intent_arbiter.ask_local_server_model(str(prompt), served[0], source_context=source_context) or ""
         if named is None:
             raise LookupError("no local Ollama model answers this turn")
         model, role = named
@@ -103,6 +116,13 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
     # never of whichever other model is loaded.
     judge.turn_model = _model  # type: ignore[attr-defined]
     return judge
+
+
+def _on_a_model_server(manifest: Any) -> bool:
+    """Whether the turn's model is one added from a model app on this computer (LM Studio, llama.cpp's server)."""
+    from core.local_model_servers import is_local_server_provider
+
+    return is_local_server_provider(str(getattr(manifest, "provider_name", "") or ""))
 
 
 def _requested_ollama_model(source_context: dict) -> tuple[str, str] | None:
