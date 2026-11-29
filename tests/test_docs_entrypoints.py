@@ -23,16 +23,16 @@ def test_readme_frontloads_install_and_honest_platform_claims() -> None:
     assert "docs/assets/vool-flag-banner.png" in "\n".join(readme.splitlines()[:3])
     assert '<h1 align="center">VOOL</h1>' in "\n".join(readme.splitlines()[:8])
     assert "local-first personal agent" in readme
-    assert "0.7.7-beta" in early, "current beta version must be stated up front"
+    assert "0.8.0-beta" in early, "current beta version must be stated up front"
     assert "## ⚡ Install" in early or "## Install" in early
-    # v0.7.7-beta is published with app downloads: the README links each one on the
+    # v0.8.0-beta is published with app downloads: the README links each one on the
     # release, tells people to check the published checksum, and gives the first-open
     # steps for the non-notarized Mac app. Source installation stays documented.
-    release = "https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/"
+    release = "https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/"
     for asset in (
-        "VOOL-0.7.7-beta-macos-arm64.dmg",
-        "VOOL-0.7.7-beta-macos-x86_64.dmg",
-        "vool-0.7.7-beta-linux-x86_64.tar.gz",
+        "VOOL-0.8.0-beta-macos-arm64.dmg",
+        "VOOL-0.8.0-beta-macos-x86_64.dmg",
+        "vool-0.8.0-beta-linux-x86_64.tar.gz",
     ):
         assert release + asset in early, asset
     assert "SHA-256" in early

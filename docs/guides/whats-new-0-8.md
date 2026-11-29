@@ -84,8 +84,9 @@ otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
   Ask for "the top one from the list" and VOOL sends that file, or up to ten at once. Reading your
   mail from the chat app is its own switch, off until you turn it on.
   [Chat from Telegram and Discord](telegram-and-discord.md)
-* **Use VOOL from your phone.** Pair the VOOL Companion app for Android from
-  **Settings → Phone and chat apps** and choose what the phone may do. Chat with VOOL, take
+* **Use VOOL from your phone.** Get the VOOL Companion app for Android by scanning the code in
+  **Settings → Phone and chat apps** (the page that opens offers **Download for Android**), pair
+  it from the same page and choose what the phone may do. Chat with VOOL, take
   photos with the private camera, open the VOOL Vault, get alerts, see the wallet, approve or
   deny requests with **Allow once** or **Deny**, and reach VOOL away from home if you switch it
   on. Each paired phone is listed by its own name, and a phone moves to a newly set up computer

@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Diegimas
 
-VOOL 0.7.7-beta programą Mac kompiuteriams su Apple Silicon, Mac kompiuteriams su Intel ir Linux x86_64 galima atsisiųsti iš
-[leidimo v0.7.7-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.7.7-beta).
+VOOL 0.8.0-beta programą Mac kompiuteriams su Apple Silicon, Mac kompiuteriams su Intel ir Linux x86_64 galima atsisiųsti iš
+[leidimo v0.8.0-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta).
 Taip pat galite įdiegti iš šaltinio kodo naudodami paleidimo scenarijų macOS, Linux arba Windows sistemoje.
 Apie pasirašymą ir atnaujinimus skaitykite skyriuje [Leidimų būsena](../trust/release-status.md).
 
@@ -28,9 +28,9 @@ Vietiniams modeliams reikia gerokai daugiau operatyviosios atminties nei pačiai
 
 | Jūsų kompiuteris | Atsisiuntimas |
 | --- | --- |
-| Mac su Apple Silicon (M1 ir naujesni) | [`VOOL-0.7.7-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-arm64.dmg) |
-| Mac su Intel procesoriumi | [`VOOL-0.7.7-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/VOOL-0.7.7-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.7.7-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.7.7-beta/vool-0.7.7-beta-linux-x86_64.tar.gz) |
+| Mac su Apple Silicon (M1 ir naujesni) | [`VOOL-0.8.0-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-arm64.dmg) |
+| Mac su Intel procesoriumi | [`VOOL-0.8.0-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.0-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/vool-0.8.0-beta-linux-x86_64.tar.gz) |
 
 macOS neturi lietuviškos sąsajos, todėl toliau „Apple“ meniu ir mygtukų pavadinimai pateikiami angliškai, kaip juos rodo jūsų Mac.
 Norėdami sužinoti, kokį procesorių turi jūsų Mac, atidarykite „Apple“ meniu (Apple menu) ir pasirinkite **About This Mac**. „Apple M…“
@@ -59,9 +59,9 @@ Iš leidimo atsisiųskite tar archyvą ir jo `.sha256` failą, patikrinkite arch
 kartu pateiktą diegimo programą. Nereikia nei sudo, nei sistemos Python.
 
 ```bash
-sha256sum -c vool-0.7.7-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.7.7-beta-linux-x86_64.tar.gz
-bash vool-0.7.7-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.0-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.0-beta-linux-x86_64.tar.gz
+bash vool-0.8.0-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -86,8 +86,8 @@ saugomi jūsų profilyje, už programos ribų. Kriptovaliutų funkcijos pagal nu
 Paleiskite savo platformai skirtą paleidimo scenarijų:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.7.7-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.7.7-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.0-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.0-beta
 ```
 
 ```powershell
@@ -95,7 +95,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux komandos prie `v0.7.7-beta` pririša ir paleidimo scenarijų, ir jo šaltinio kodo atsisiuntimą. Norėdami pasirinkti kitą leidimą, pakeiskite ir žymę scenarijaus URL, ir `--ref`. Paleidimo scenarijus priima šakos pavadinimą arba leidimo žymę, bet ne įsipareigojimo maišą.
+macOS / Linux komandos prie `v0.8.0-beta` pririša ir paleidimo scenarijų, ir jo šaltinio kodo atsisiuntimą. Norėdami pasirinkti kitą leidimą, pakeiskite ir žymę scenarijaus URL, ir `--ref`. Paleidimo scenarijus priima šakos pavadinimą arba leidimo žymę, bet ne įsipareigojimo maišą.
 
 Diegiant iš šaltinio kodo reikia Python 3.11 ar naujesnio. Jei jo nerandama, diegimo programa
 jį atsisiunčia ir parengia. Programos atsisiuntimuose yra savas Python.
@@ -121,7 +121,7 @@ iš Intel atsisiuntimo arba iš šaltinio kodo. Diegimo iš šaltinio kodo progr
 
 Mac kompiuteriuose su Intel vietiniai modeliai veikia procesoriuje ir yra lėti. Ilgas atsakymas iš atminties gali viršyti laukimo laiką, todėl kol kas ten naudokite debesijos modelį. Vietinių modelių sertifikavimas atsižvelgia į lėtesnius procesorius.
 
-Mac kompiuteriai su Intel turi atskirą atsisiuntimą, `VOOL-0.7.7-beta-macos-x86_64.dmg`. Apple Silicon atsisiuntimas
+Mac kompiuteriai su Intel turi atskirą atsisiuntimą, `VOOL-0.8.0-beta-macos-x86_64.dmg`. Apple Silicon atsisiuntimas
 neveikia su Intel ir paleidžiant tai praneša.
 
 ## Atsisiuntimo patikra

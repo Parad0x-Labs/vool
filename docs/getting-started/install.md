@@ -32,6 +32,7 @@ and pick the file for your computer:
 | Mac with an Intel chip | `-macos-x86_64.dmg` |
 | Linux x86_64 (Ubuntu 22.04 / 24.04), installed with apt | `-linux-x86_64.deb` |
 | Linux x86_64, installed without sudo | `-linux-x86_64.tar.gz` |
+| Android phone (the VOOL Companion app; it works with VOOL on your computer) | `-android.apk`, or scan the code in **Settings → Phone and chat apps**: see [Use VOOL from your phone](../guides/phone.md) |
 
 To find your Mac's chip, open the Apple menu and choose **About This Mac**. "Apple M…"
 means Apple Silicon; "Intel" means Intel. The Apple Silicon app does not run on an Intel
@@ -125,8 +126,8 @@ your profile, outside the app. Crypto features are off by default.
 Run the bootstrap script for your platform:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.7.7-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.7.7-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.0-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.0-beta
 ```
 
 ```powershell
@@ -134,7 +135,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-The macOS / Linux commands pin both the bootstrap script and its source download to `v0.7.7-beta`. To choose another release, change both the tag in the script URL and `--ref`. The bootstrap accepts a branch name or a release tag, not a commit hash.
+The macOS / Linux commands pin both the bootstrap script and its source download to `v0.8.0-beta`. To choose another release, change both the tag in the script URL and `--ref`. The bootstrap accepts a branch name or a release tag, not a commit hash.
 
 Installing from source needs Python 3.11 or newer. If none is found, the installer
 downloads one and sets it up. The app downloads include their own Python.

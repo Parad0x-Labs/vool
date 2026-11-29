@@ -76,7 +76,9 @@ The app has five tabs: **Chats**, **Approvals**, **Alerts**, **Wallet** and **Se
   only when your computer is a Mac with Apple's free Command Line Tools installed. Search
   recent chats, and rename, archive or delete a chat. Deleting a chat deletes it on your
   computer too.
-* **From your computer:** files VOOL sent to the phone. Press **Save** to keep one on the phone.
+* **From your computer:** files VOOL sent to the phone. To send one, ask in a chat on your
+  computer, for example to send a file from your Downloads to your phone. Press **Save** to keep
+  it on the phone.
 * **Private camera:** photos and videos go straight to VOOL and are kept locked on your
   computer, not in your phone's gallery. **Open private camera** works from the lock screen too.
 * **VOOL Vault:** see photos, videos and sound from your computer's protected library. They open

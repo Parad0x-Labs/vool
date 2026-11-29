@@ -1,6 +1,6 @@
 # Proposed trusted admission service
 
-> **Status:** skill uploads are checked and signed automatically by the Skill Codex signer (`registry_service/github_authority.py`). The fork-and-PR route and the parts this contract lists as not activated are planned for 0.8, not released yet.
+> **Status:** skill uploads are checked and signed automatically by the Skill Codex signer (`registry_service/github_authority.py`). Since VOOL 0.8 a package can also arrive as a pull request to the community repository (`submission-link` prints the link). The parts this contract lists below as not activated are still not activated.
 
 
 
