@@ -724,7 +724,7 @@ class ServedDaemon:
         )
         try:
             with urlopen(request, timeout=timeout + 60) as response:
-                return json.loads(response.read().decode("utf-8"))
+                answered = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             return self._report_failure({
                 "state": "error",
@@ -741,6 +741,14 @@ class ServedDaemon:
                 "body": f"{type(exc).__name__}: {exc}"[:600],
                 "server_log_tail": self.await_failure_log_tail(),
             })
+        if isinstance(answered, dict) and answered.get("state") != "verified":
+            # A run that answered but did not verify: pytest cuts the dict repr before its stages, so the stage that
+            # failed and why never reached the job log (CI shard 9 on 11fad6b79: "degraded" and nothing else).
+            # Diagnostics only: the verdict is untouched.
+            print(f"served certification not verified: state={answered.get('state')}\n"
+                  f"stages: {json.dumps(answered.get('stages'), default=str)[:4000]}\n"
+                  f"server_log_tail:\n{self.failure_log_tail()}", file=sys.stderr, flush=True)
+        return answered
 
     @staticmethod
     def _report_failure(failure: dict[str, Any]) -> dict[str, Any]:
