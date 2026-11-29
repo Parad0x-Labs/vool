@@ -735,3 +735,31 @@ def test_a_turn_admitted_by_a_files_name_that_only_found_it_reads_it(home, monke
                                  answers=lambda *_a, **_k: True)
     assert result is not None and "118.30" in result["response"], (result, context.get("clean_local_loop_route"))
     assert any(r.get("tool_name") == "machine.read_file" for r in result["tool_receipts"])
+
+
+# iMac gate79 on 503bdeee5: "can you tell me the number on our zone permit" has no question mark and opens with "can
+# you", so it was no question; the judge's Contacts pick held it with no contact saved, the permit in Documents/Car was
+# never searched and the reply was "I don't have that saved". A request to be told something is a question.
+
+
+@pytest.mark.parametrize("ask", [
+    "can you tell me the levy band on the council statement",   # Bills/council-2026.txt: "Band C"
+    "give me the price on the hedge quote",                     # Garden/hedge-quote.md: "145 EUR"
+    "could you remind us when the chimney sweep comes back",    # House/chimney-sweep.txt: "next visit due April"
+])
+def test_a_request_to_be_told_with_no_contact_saved_is_the_documents(home, monkeypatch, ask):
+    monkeypatch.setattr(plugin_ask, "judged_builtins", lambda text: ("contacts",) if text == ask else ())
+    monkeypatch.setattr(route, "_contacts_saved", lambda: False)
+    _world(monkeypatch, None, [])
+    _papers(monkeypatch, "yes", [])
+    decision = _decide(ask, home)
+    assert decision.admit, decision
+
+
+@pytest.mark.parametrize("order", [
+    "remind me to ring the chimney sweep tomorrow at nine",
+    "make me a list of the hedge quotes",
+    "um add Ines Halloran to my contacts, number +1 555 0154 thx",
+])
+def test_an_order_is_not_a_request_to_be_told(order):
+    assert not route.asks(order), order

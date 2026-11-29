@@ -1041,13 +1041,24 @@ def _calendar_readable() -> bool:
         return True
 
 
+# A request to be told something: a verb whose object is the owner, then what they want to know, a definite thing or
+# an embedded question ("can you tell me the number on our zone permit", "give me the date the tenancy finishes",
+# "remind us when we check in at the hotel"). Read by that shape, never by the verb: "remind me TO water the plants"
+# and "make me A list" are orders. iMac gate79 on 503bdeee5: "can you tell me the number on our zone permit" (no
+# question mark) was not a question, so the judge's Contacts pick held the turn with no contact saved, the files were
+# never searched and the reply was "I don't have that saved"; the permit sat in Documents/Car.
+_TELL_ME_RE = re.compile(
+    r"\b[a-z]+\s+(?:me|us)\s+(?!to\b)(?:the|my|our|what|when|where|which|who|whose|why|how|if|whether)\b", re.I
+)
+
+
 def asks(text: str) -> bool:
-    """A message shaped as a question to be answered: a wh- or auxiliary-led question (`is_question`), or one that
+    """A message shaped as a question to be answered: a wh- or auxiliary-led question (`is_question`), one that
     ends on a question mark in any language ("do I have anything booked for my eyes coming up?", "ar turiu ką nors
-    užsirašęs?"). Only for choosing which reader answers; the write, run and red gates keep `is_question`, under which
-    "can you upload my cv?" stays an order."""
+    užsirašęs?"), or a request to be told something (`_TELL_ME_RE`). Only for choosing which reader answers; the write,
+    run and red gates keep `is_question`, under which "can you upload my cv?" stays an order."""
     value = str(text or "").strip()
-    return is_question(value) or value.endswith(("?", "\uff1f", "\u061f"))
+    return is_question(value) or value.endswith(("?", "\uff1f", "\u061f")) or bool(_TELL_ME_RE.search(value))
 
 
 def _contacts_saved() -> bool:
