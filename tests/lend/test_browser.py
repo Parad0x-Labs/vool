@@ -510,8 +510,11 @@ def served_failures(a, b, bases, homes, relay, evidence, events, processes):
     expect(b.locator(f'[data-job="{cancelled[0]}"] .vl-job-state')).to_have_text('The invitation was revoked.')
     assert not list((homes[0]/'lend').glob('worker-*'))
 
-    # Use the actual Run and Revoke buttons while the confined worker is live.
-    key = offer(capability='contact_sheet', max_seconds=3, max_length=100)
+    # Use the actual Run and Revoke buttons while the confined worker is live. The worker's budget must be longer
+    # than this test's own worst case between Run and the revoke landing (up to 5 s to see "running", then up to
+    # 2 s for the revoke): with 3 s a slow runner saw the worker time out first (CI macOS on e2fd75847), and the
+    # job then truly ended "ran out of time" before the invitation was revoked.
+    key = offer(capability='contact_sheet', max_seconds=10, max_length=100)
     live = send(key,archive.getvalue()).json()['job']
     api(a,bases[0],'poll')
     a.locator('.vl-root').first.get_by_role('button',name='Check for jobs',exact=True).click()
@@ -528,7 +531,9 @@ def served_failures(a, b, bases, homes, relay, evidence, events, processes):
     assert revoked.value.ok and revoked.value.json()['state']=='revoked'
     assert time.monotonic()-start < 2
     assert next(v for v in api(a,bases[0],'list')['invites'] if v['id']==key)['state']=='revoked'
-    expect(a.locator(f'[data-job="{live}"] .vl-job-state')).to_have_text('The invitation was revoked.',timeout=15000)
+    # The revoke must have landed while the worker was still running, or this proves nothing about revoking a live job.
+    assert job(a,bases[0],live)['state']=='running', job(a,bases[0],live)['state']
+    expect(a.locator(f'[data-job="{live}"] .vl-job-state')).to_have_text('The invitation was revoked.',timeout=20000)
     api(b,bases[1],'poll')
     assert job(b,bases[1],live)['state']=='revoked'
     scroll_job_into_view(a, live)
