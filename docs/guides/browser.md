@@ -82,6 +82,10 @@ or your own VPN instead of straight from your internet connection.
 * One click turns it on. The first time it uses Tor, which comes with VOOL. After that it uses
   the route you chose last.
 * The button shows the state: off, connecting, on, or not working.
+* The same button sits at the top of every chat. One click there turns Tor on or off. Its colour
+  shows the route in use: the plain onion while it is off, amber while it connects, coloured with
+  the route's name while it is on, and red when it is not working. With your own VPN in use, the
+  click lists your routes.
 * Turning it off asks first: **Turn Private web off? Websites will then see your own internet
   address. Browser windows that are open will be closed.**
 * To use your own VPN instead, open **Settings → Privacy & Permissions → Private web** and choose

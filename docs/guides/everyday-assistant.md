@@ -67,13 +67,23 @@ working without it.
 
 In chat, ask for example "what's on tomorrow?", "when am I free on Friday for an hour?" or
 "put lunch with Sam on Thursday at 1". Reading the agenda is local. Adding or changing an
-event asks first. Calendar alerts arrive in the bell; see
+event asks first, and the card names the event with its day and time, for example **for
+“Parents' evening”, Thu 03 Dec 2026 at 17:45**. Calendar alerts arrive in the bell; see
 [Notifications](notifications.md).
+
+The calendar card says what is true now: **Connected**, with each chosen calendar and the time it
+was last read. A read in chat counts too.
+
+On a Mac, Apple Calendar reads as soon as VOOL is allowed under **System Settings → Privacy &
+Security → Calendars**, Full Access included. If macOS has not allowed it yet, the card carries
+**Open Mac settings**, which opens that page of System Settings for you. Contacts, Notes, voice
+typing and plugin folders get the same button when macOS keeps them from VOOL.
 
 ## Reminders and notes
 
-* "Remind me at 5 to call the bank" sets a reminder. At the due time VOOL tells you in that
-  chat and in the bell. You can also ask to list, move or cancel reminders. A reminder is not
+* "Remind me at 5 to call the bank" sets a reminder, and VOOL confirms it in one plain line with
+  the day and the time to the minute, for example **Reminder set: call the bank, Sat 28 Nov 2026
+  at 10:00.** At the due time VOOL tells you in that chat and in the bell. You can also ask to list, move or cancel reminders. A reminder is not
   a calendar event, and a time in the past is refused.
 * "Save a note: …" saves a note as a file in the chat's project folder. Ask "find my notes
   about the boiler" or "show the note …" to read them back. VOOL keeps exactly what you
@@ -112,6 +122,13 @@ current one.
 This needs **Web lookups** on in **Settings → Privacy & Permissions** (off on a fresh install),
 and a chat that is not set to **Offline**. A CoinGecko key in **Settings → API Keys** raises
 the limits for crypto prices; prices work without one.
+
+## Answers from your own documents
+
+Ask about something written in your own papers, for example "how much was the last gas bill?",
+"when does our lease end?" or "what time is my eye check booked for?". VOOL looks in the documents
+in the folders it may read, finds the one you mean even when your words are not the file's words,
+and opens it before it answers, so the answer comes from the file itself.
 
 ## Find files
 

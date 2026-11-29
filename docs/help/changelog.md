@@ -13,7 +13,18 @@ The version these docs describe. Installers are on the
 The first part of 0.8 is about the two things a chat app must never do: forget what you just
 said, and fail instead of answering.
 
-The new features of 0.8 are on [What's new in 0.8](../guides/whats-new-0-8.md).
+The new features of 0.8 are on [What's new in 0.8](../guides/whats-new-0-8.md). The biggest:
+
+* **A free private model picked for your computer**, at setup or any time with **Find local models**.
+* **LM Studio, llama.cpp and other model apps** on this computer answer in VOOL, checked first.
+* **The model is named** on the model button and under every answer, with where it ran.
+* **Answers from your own documents**, opened before VOOL answers.
+* **Mac permissions survive updates**: every Mac build is signed with the same VOOL publisher
+  certificate.
+* **VOOL Browser** with Tor or your own VPN, **Drop**, **Telegram and Discord**, **VOOL on your
+  phone**, **My things**, **My routines**, **VOOL Doctor**, **Today** and AI spending you can read.
+* **Skills and plugins** in one Skill Codex, with ratings, badges and a daily check for removed
+  add-ons.
 
 **Fixes**
 * **The chat remembers the conversation.** Follow-up messages such as "why can't you?" or "and in NY?" are answered with the recent turns of your chat in view. Before, some follow-ups were answered from your latest words alone.

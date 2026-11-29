@@ -1,5 +1,5 @@
 ---
-description: Everything you can do in a VOOL chat — goals, queued messages, stopping, attachments, importing and exporting chats, pins, search, projects, files, the command palette, council review, charts and the local chat address.
+description: Everything you can do in a VOOL chat — which model answers, follow-ups, goals, queued messages, stopping, attachments, importing and exporting chats, pins, search, projects, files, the command palette, council review, charts and the local chat address.
 ---
 
 # Chat features
@@ -20,6 +20,22 @@ attachments and private chats in detail, see [Chats and attachments](../concepts
   start it again.
 * **Fix your last message.** In an empty message box, press `↑` to bring back your last
   message, change it and send it again.
+
+## Which model answers
+
+The model button names the model that will answer your next message, for example
+**AUTO qwen3:8b**. The line under each answer names the model that wrote it and whether it ran on
+this computer or online. In the model menu, the local model in memory is marked **running now**
+and the one behind the chat's last answer **wrote the last reply**. See
+[Run a local model](local-models.md#which-model-is-answering) and
+[Check your VOOL](check-your-vool.md).
+
+## Follow-up questions
+
+Ask a follow-up the way you would ask a person, for example "what about Friday?" after asking
+about your week. VOOL reads it with your recent messages in view. Questions about your own papers,
+such as "when does our lease end?", are answered from the document itself; see
+[Answers from your own documents](everyday-assistant.md#answers-from-your-own-documents).
 
 ## Work toward a goal
 

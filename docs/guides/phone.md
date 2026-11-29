@@ -52,6 +52,13 @@ then press Done.** Chat, chat history, attachments and alerts are on once you pr
 
 Press **Done**, and VOOL says **Saved. Your phone is ready.**
 
+Each paired phone is listed on your computer by its own maker and model, so two phones are easy
+to tell apart.
+
+Set up VOOL on a new computer? Scan its code with the phone you already use. The phone asks
+**A different computer**, and **Pair with this computer** moves it over. Its old pairing is
+removed.
+
 To change a single permission later, open **Advanced** under your phone, then press **Save
 permissions**. There you can also switch on **Camera**, **Photos**, **Location**, **Voice** and
 **See protected media (VOOL Vault)**, and set when each permission **Expires**. Files, online

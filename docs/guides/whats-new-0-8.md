@@ -1,5 +1,5 @@
 ---
-description: What is new in VOOL 0.8 - the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
+description: What is new in VOOL 0.8 - a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
 ---
 
 # What's new in 0.8
@@ -11,8 +11,9 @@ otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
 
 ## See what VOOL did
 
-* **Where each answer was answered.** The line under an answer says whether a model on your
-  computer or a cloud service wrote it. [Check your VOOL](check-your-vool.md)
+* **Which model wrote each answer, and where.** The line under an answer names the model that
+  wrote it and says whether it ran on your computer or at a cloud service.
+  [Check your VOOL](check-your-vool.md)
 * **Receipts for actions.** When VOOL says it did something, such as saving a memory, the
   receipt reads it back so you can see it really happened. [Receipts](../concepts/receipts.md)
 * **VOOL Doctor.** One page in Settings checks every part of VOOL and says in plain words what
@@ -30,21 +31,65 @@ otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
   and details**, or **Try this with another model**. Nothing is sent until you choose.
   [See what leaves your computer](what-leaves-your-computer.md)
 
+## Your own private model
+
+* **A free private model at setup.** The first setup step, **Get a free private model**, lists
+  the free models that fit this computer's memory, chip and free disk. VOOL ticks the best one
+  for speed and quality, plus a small helper that keeps quick checks fast. Bigger models are
+  offered too, each with a plain warning when it may make the computer lag. Nothing downloads
+  until you press **Download**. [First run](../getting-started/first-run.md)
+* **Find local models any time.** Skipped setup? **Find local models** in the chat's model menu
+  and in **Settings → Models & Providers** opens the same list. [Run a local model](local-models.md)
+* **LM Studio, llama.cpp and other model apps.** Already run models in another app? Press **Find
+  local servers** under **Other model apps on this computer**. VOOL finds LM Studio, llama.cpp's
+  server and similar apps on this computer, adds their models and checks them before they answer.
+  A chat with one of them is checked by that same model, in that same app.
+  [Run a local model](local-models.md#use-lm-studio-llamacpp-or-another-model-app)
+* **The model button names the model.** It reads, for example, **AUTO qwen3:8b**: the model VOOL
+  Auto will answer your next message with. The model list marks the model **running now** and the
+  one that **wrote the last reply**.
+
+## Your Mac and your files
+
+* **Answers from your own documents.** Ask "how much was the last gas bill?" or "when does our
+  lease end?" and VOOL looks in the documents you keep in the folders it may read, even when your
+  words are not the file's words. It opens the file before it answers.
+* **Updates keep your Mac permissions.** Every Mac build is now signed with the same VOOL publisher
+  certificate, so macOS keeps Calendar, Contacts, Files and the microphone allowed from one update
+  to the next. [Updates and migration](../reference/updates-migration.md)
+* **Open Mac settings.** When macOS keeps Calendar, Contacts, Notes, voice typing or a plugin
+  folder from VOOL, the message carries an **Open Mac settings** button that opens the right page
+  of System Settings.
+* **Apple Calendar with Full Access.** A Full Access grant in System Settings is read correctly,
+  and the calendar card shows each calendar with the time it was last read.
+  [Everyday assistant](everyday-assistant.md#calendars)
+* **Reminders in one plain line.** VOOL confirms what and when, to the minute, for example
+  **Reminder set: call the bank, Sat 28 Nov 2026 at 10:00.**
+  [Everyday assistant](everyday-assistant.md#reminders-and-notes)
+* **Fast.** A chat opens in under a second, and an idle VOOL window asks the app for updates far
+  less often.
+
 ## Reach further
 
 * **VOOL Browser.** Browse in your own browser window, open a private window, and send web
   traffic through Tor or your own VPN with one button. VOOL works on web pages only with your
   OK. It uses the Google Chrome or Chromium browser already on your computer. [VOOL Browser](browser.md)
+* **Private web in the chat header.** The same button sits at the top of every chat: one click
+  turns Tor on or off, and its colour shows the route in use. [VOOL Browser](browser.md#private-web-tor-or-your-vpn)
 * **Drop.** Send a note and a file, sealed, to another person's VOOL through a folder you both
   already sync. Drop is an early test version. [Send with Drop](drop.md)
 * **Telegram and Discord.** Make a bot in a few steps and chat with your VOOL from either app.
   You choose what the bot may do; anything that needs approval is approved on your computer.
+  Your message is answered in place: **Your computer is working on it…** turns into the answer.
+  Ask for "the top one from the list" and VOOL sends that file, or up to ten at once. Reading your
+  mail from the chat app is its own switch, off until you turn it on.
   [Chat from Telegram and Discord](telegram-and-discord.md)
 * **Use VOOL from your phone.** Pair the VOOL Companion app for Android from
   **Settings → Phone and chat apps** and choose what the phone may do. Chat with VOOL, take
   photos with the private camera, open the VOOL Vault, get alerts, see the wallet, approve or
   deny requests with **Allow once** or **Deny**, and reach VOOL away from home if you switch it
-  on. [Use VOOL from your phone](phone.md)
+  on. Each paired phone is listed by its own name, and a phone moves to a newly set up computer
+  with **Pair with this computer**. [Use VOOL from your phone](phone.md)
 * **X drafts, ratings and results.** Rate VOOL's X drafts so later ones fit your voice, and ask
   how your own posts did. Every post still needs your approval. [X drafts, ratings and
   results](x-social.md)

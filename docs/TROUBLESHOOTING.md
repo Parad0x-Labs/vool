@@ -6,10 +6,12 @@ This page covers the situations that never reach a fault code.
 
 ## First open on macOS
 
-The app is **ad-hoc signed, not notarized**, so macOS asks you to confirm the first open.
+The app is signed with VOOL's own publisher certificate but **not notarized by Apple**, so macOS
+asks you to confirm the first open.
 Double-click VOOL and click **Done**, then open **System Settings → Privacy & Security** and
 click **Open Anyway** next to VOOL. On macOS 14 you can instead Control-click VOOL.app and
-choose **Open**. You only do this once.
+choose **Open**. You only do this once. Updates are signed with the same certificate, so macOS
+keeps VOOL's Calendar, Contacts, Files and microphone permissions from one update to the next.
 
 ## First run looks frozen
 

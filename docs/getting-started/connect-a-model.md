@@ -13,8 +13,10 @@ VOOL lists the models in Ollama on this computer. The Mac app includes Ollama. O
 install Ollama from [ollama.com](https://ollama.com) first. Then open
 **Settings → Models & Providers**, choose **This Mac** (or **This computer**), and press
 **Use this model**. VOOL checks the model once on your computer before it answers with it.
-If you have no model yet, the same place offers one sized to your computer, with its download
-size. Details are in [Run a local model](../guides/local-models.md).
+If you have no model yet, **Find local models** lists the free models that fit your computer,
+with their download size, and downloads the one you choose. Models you already run in LM Studio,
+llama.cpp or a similar app can be added with **Find local servers**. Details are in
+[Run a local model](../guides/local-models.md).
 
 ## Cloud
 
@@ -32,7 +34,8 @@ See [Connect OpenRouter](../guides/openrouter.md) for the OpenRouter flow specif
 
 Open the model menu in the chat header. Choose a run mode for VOOL Auto (**Local first**,
 **Computer + web** or **Offline**) or pin an exact model for this chat. The tag on the button
-reads **AUTO**, **LOCAL** or **CLOUD**, and it changes before any request is made. See
+reads **AUTO**, **LOCAL** or **CLOUD**, and it changes before any request is made. Beside it the
+button names the model, for example **AUTO qwen3:8b**. See
 [Local and cloud](../concepts/local-and-cloud.md).
 
 If the model you picked cannot run (for example a cloud model your settings do not allow),

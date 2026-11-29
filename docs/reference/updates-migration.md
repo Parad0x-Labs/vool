@@ -59,6 +59,8 @@ sentence.
 ## Beta channel
 
 v0.8 is a **beta** (see [Release status](../trust/release-status.md)).
-Updates are signed by the pinned publisher key and checked before they install. The macOS
-app itself is ad-hoc signed and not notarized, so macOS may ask you to confirm the first
-launch of a new version.
+Updates are signed by the pinned publisher key and checked before they install. Every macOS
+build is signed with the same VOOL publisher certificate, so macOS keeps Calendar, Contacts,
+Files and microphone permissions from one update to the next. The app is not notarized by
+Apple, so macOS asks you to confirm the very first open. Coming from a build before 0.8, macOS
+asks for each permission once more, a single time.

@@ -16,8 +16,9 @@ add one.
 1. **Where should it think?** **On this computer** is private and free: nothing you type leaves
    this computer. **Online, with a key** gives smarter answers; you paste a key from a company you
    pay, and it is kept only on this computer. If there is no private model on this computer yet,
-   the step says so and shows **How to set up a private model**. See
-   [Connect a model](connect-a-model.md).
+   **Get a free private model** lists the free models that fit this computer, with the best one
+   ticked. Nothing downloads until you press **Download**. See
+   [Run a local model](../guides/local-models.md#get-a-free-private-model).
 2. **Pick a folder.** VOOL can only read and change files inside the one folder you choose. Pick a
    normal folder such as Documents, not your whole disk. See
    [Workspaces](../concepts/workspaces.md).

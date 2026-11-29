@@ -56,7 +56,14 @@ channels, so nobody else can use your bot.
 
 The chat also shows in VOOL on your computer, so you can carry on there.
 
-Under each answer, VOOL adds where it ran (for example **On this computer** or **Online**) and a
+Your message gets one answer, in place. First it reads **Your computer is working on it…**, and
+that same message turns into the answer when it is ready.
+
+Ask for files the way you would ask a person. After "pictures in Downloads, newest first", say
+"send me the top one" or "send me the latest three", and VOOL sends those files from the list it
+just gave you, up to ten at once. If a file could not be sent, VOOL says which one and why.
+
+Under each answer, VOOL adds where it ran (for example **On your desktop** or **Online**) and a
 line for each action it took, with its state: **Done, checked**, **Done**, **Sent**, **Waiting for
 your OK**, **Not done**, or **Reported done, but VOOL could not find it**.
 
@@ -70,13 +77,14 @@ this bot may do**, then press **Save permissions**.
 | Read chat history | Read earlier messages of this chat, with `/history` |
 | Send attachments | Send photos and files to VOOL from the chat app |
 | Alerts | Reminders, finished tasks and other alerts in the chat. Choose **Everything**, **Important only**, **Off** or **Custom**, and set quiet hours |
-| Files in chosen folders | VOOL can find files in the folders you list and send them to you in the chat. Nothing else on the computer is reachable |
+| Files in chosen folders | VOOL can find files in the folders you list and send them to you in the chat. Nothing else on the computer is reachable. **All my folders** opens your whole home folder instead, with a plain warning first. The system's own folders and your home Library (keychains, mail, app settings) stay closed |
+| Read my mail | VOOL can read and search your connected mail from the chat app. Sending or replying always asks on your computer. Off until you turn it on |
 | Reminders, calendar, notes and contacts | VOOL can read and change these from the chat app. Deleting contacts, apps, commands, email and money stay on your computer |
 | Answer with my cloud models | Answers may use your cloud models. Paid answers count toward your AI spending limits and stop when a limit is reached. With this off, answers come from the models on your computer |
 | Wallet balances and receipts | `/balance`, `/receipts` and `/contacts` |
 | Propose payments | Start a payment with `/pay`. It is approved on your computer |
 
-Files, everyday tools and cloud models stay on for 30 days at a time. Turn them on again when
+Files, mail, everyday tools and cloud models stay on for 30 days at a time. Turn them on again when
 they run out.
 
 A bot can never use apps, commands or your accounts on the computer. Ask in VOOL on the computer

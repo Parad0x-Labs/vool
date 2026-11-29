@@ -21,7 +21,30 @@ history is not republished here.
 ## [0.8.0] — unreleased (in testing)
 
 The first part of 0.8, about the two things a chat app must never do: forget what you just said, and
-die instead of answering.
+die instead of answering. The full feature list is in
+[What's new in 0.8](docs/guides/whats-new-0-8.md).
+
+### Added
+- **A free private model at setup.** **Get a free private model** lists the free models that fit
+  this computer's memory, chip and free disk, ticks the best one plus a small helper, and warns
+  plainly about bigger ones. **Find local models** opens the same list later.
+- **LM Studio, llama.cpp and other model apps.** **Find local servers** finds LM Studio,
+  llama.cpp's server, vLLM, Jan, KoboldCpp and text-generation-webui on this computer. An added
+  model is checked before it answers, and its turns are checked by that same model in that app.
+- **The model is named.** The model button reads, for example, **AUTO qwen3:8b**, the line under
+  each answer names the model that wrote it, and the model list marks **running now** and
+  **wrote the last reply**.
+- **Answers from your own documents**, found by meaning and opened before the answer.
+- **One publisher certificate signs every Mac build**, so macOS keeps Calendar, Contacts, Files and
+  microphone permissions from one update to the next.
+- **Open Mac settings** on calendar, contacts, notes, voice typing and plugin folder messages;
+  Apple Calendar reads with a Full Access grant.
+- **Private web in the chat header**: one click turns Tor on or off.
+- **Telegram and Discord**: one message that turns into the answer, files from the last list (up to
+  ten at once), **All my folders**, and **Read my mail** as its own switch.
+- **Phone**: each phone listed by its maker and model; **Pair with this computer** moves a phone
+  to a newly set up computer.
+- **Spending limits only where money can be spent**: a local-only computer shows none.
 
 ### Fixed
 - **The chat remembers the conversation.** Follow-up messages ("why cant you?", "what context?",

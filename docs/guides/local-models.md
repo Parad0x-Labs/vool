@@ -1,15 +1,31 @@
 ---
-description: How to run AI models locally on your own computer with VOOL — installing a local model server, choosing a model size, and working fully offline.
+description: How to run AI models locally on your own computer with VOOL — a free model picked for your computer, Ollama, LM Studio, llama.cpp and other model apps, choosing a model size, and working fully offline.
 ---
 
 # Run a local model
 
 ## Install a runtime
 
+A local model answers on your computer: no internet, no account and no cost per message.
+
 VOOL runs local models through Ollama. The Mac app includes it, so on a Mac you can skip this
 step. On Linux and source installs, install Ollama from [ollama.com](https://ollama.com) and
-start it. Another local server with an OpenAI-compatible address can be added as a custom
-endpoint in **Settings → API Keys** (see [Provider keys](provider-keys.md#a-custom-endpoint)).
+start it. Models you already run in LM Studio, llama.cpp or a similar app can be used too; see
+[Use LM Studio, llama.cpp or another model app](#use-lm-studio-llamacpp-or-another-model-app).
+
+## Get a free private model
+
+The first setup step shows **Get a free private model**: the free models that fit this computer's
+memory, chip and free disk, each with its download size. VOOL ticks the best one for speed and
+quality, and a small helper for quick checks, so everyday answers stay fast. Bigger models are
+listed unticked under **Other models**, with a plain warning when one may make the computer lag,
+for example **Bigger than this computer runs smoothly. It may make the whole computer lag.**
+
+Nothing downloads until you press **Download**. VOOL then downloads each model, checks it on this
+computer and says **Your private model is ready** when it can answer.
+
+Skipped setup? **Find local models** in the chat's model menu, and in **Settings → Models &
+Providers**, opens the same list.
 
 ## Point VOOL at it
 
@@ -40,6 +56,40 @@ final answers.
 If no local model is ready when VOOL starts, it checks up to three of the models on this computer,
 the one you picked first, and uses the first that passes. It skips a model too big for this
 computer. A ready model always goes before one that is not ready.
+
+## Use LM Studio, llama.cpp or another model app
+
+If you already run models in another app on this computer, VOOL can answer with them.
+
+1. In the other app, load a chat model and turn its server on. (In LM Studio this is the
+   Developer tab; llama.cpp's `llama-server` serves as soon as it starts.)
+2. In VOOL, open **Settings → Models & Providers** and go to **Other model apps on this
+   computer**.
+3. Press **Find local servers**. VOOL lists each app it finds with its models. If your app uses
+   another port, type its address under **Or type its address** (for example `127.0.0.1:1234`)
+   and press **Check this address**.
+4. Press **Add** next to the model. VOOL adds it and checks it, as it does for every local model.
+   This can take a minute or two.
+5. Pick the model in the chat's model menu. It is listed under the app's name.
+
+VOOL finds LM Studio, llama.cpp's server, vLLM, Jan, KoboldCpp and text-generation-webui on their
+usual ports. It looks only on this computer and only when you press the button. A chat answered
+by one of these models is also checked by that same model, in that same app, so VOOL does not
+load a second copy of a model beside it. VOOL Auto never sends a message to an added model
+on its own: you choose it.
+
+Good to know:
+
+* An app on another computer can't be added yet, and VOOL won't contact it.
+* An app that asks for a key can't be used yet.
+* If VOOL says no model is loaded, load one in the app, then try again.
+
+## Which model is answering
+
+The model button in the chat names the model, for example **AUTO qwen3:8b**: the local model VOOL
+Auto will answer your next message with. In the model list, the model in memory is marked
+**running now** and the one that answered last **wrote the last reply**. The line under each
+answer names the model that wrote it.
 
 ## Sizing
 

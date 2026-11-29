@@ -28,7 +28,7 @@ release.
 | --- | --- |
 | Public downloads | macOS Apple Silicon DMG, macOS Intel DMG, Linux x86_64 tarball on the GitHub release |
 | Published checksums | SHA-256 for every download, on the release |
-| Code signing | macOS apps are ad-hoc signed, not Developer ID |
+| Code signing | Every macOS build is signed with the same VOOL publisher certificate (not an Apple Developer ID), so macOS keeps VOOL's permissions across updates |
 | macOS notarization | Not notarized. macOS asks you to confirm the first open (see below) |
 | Updates | VOOL updates itself on macOS and Linux when **Go online on its own** is on. Updates are signed and checked before they install. See [Updates and migration](../reference/updates-migration.md) |
 | API stability | Changing between builds |

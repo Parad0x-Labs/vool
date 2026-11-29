@@ -14,8 +14,10 @@ Ollama under **Settings → Models & Providers → This Mac** (or **This compute
 one once before it answers with it. Its suggestions are Qwen models picked for this computer's
 memory or graphics card and its free disk. See [Run a local model](../guides/local-models.md).
 
-Another local server with an OpenAI-compatible address (for example
-`http://127.0.0.1:PORT/v1`) can be added as a custom endpoint in **Settings → API Keys**.
+Models served by LM Studio, llama.cpp's server, vLLM, Jan, KoboldCpp, text-generation-webui or
+another app with an OpenAI-compatible server on this computer can be added with **Find local
+servers** under **Other model apps on this computer**; VOOL checks each one before it answers with
+it. See [Use LM Studio, llama.cpp or another model app](../guides/local-models.md#use-lm-studio-llamacpp-or-another-model-app).
 
 ## Cloud providers
 

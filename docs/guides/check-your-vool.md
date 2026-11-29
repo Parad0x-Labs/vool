@@ -13,7 +13,8 @@ Four places show you what VOOL is doing, in plain words, read from what really h
 
 ## Where each answer was answered
 
-The chip under each saved answer starts with where the answer was made:
+The chip under each saved answer names the model that wrote it, then says where the answer was
+made, for example **qwen3:8b · On this computer**:
 
 | Word | Meaning |
 | --- | --- |
@@ -36,12 +37,17 @@ This counts every request the answer made, not only the one that wrote the reply
 that also sent text to a cloud model, for example to sum up memory, shows as
 **This computer + online**. A request stopped before it was sent is not counted.
 
-For a shorter line that names the model, turn on **Show answer details** in **Settings → General → Answers**.
+For more about each answer, turn on **Show answer details** in **Settings → General → Answers**.
 It is off to start with.
 
 The rest of the chip is explained in [Receipts](../concepts/receipts.md).
 
 ## AI spending
+
+A computer that runs only models on itself has nothing to pay for, so VOOL shows no spending at
+all there. Once paid models can be used (a cloud key is kept, the wallet is on, or a paid answer
+was counted), a new chat asks once: **Spending limits for paid models**, with **Set my limits** or
+**Keep these**. VOOL's built-in limits hold the whole time, before you choose and after.
 
 Open **Settings → Usage & Budgets → Paid models**. **Spending on paid models** shows **Today** and
 **This month**, each as an amount of its limit with a bar. Each amount says how it is known:
