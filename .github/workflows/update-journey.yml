@@ -258,11 +258,12 @@ jobs:
           PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
+          # macOS /bin/bash is 3.2: under set -u an empty "${legacy[@]}" is an unbound variable.
           legacy=()
           if [[ "$PROFILE" == "pre-rename" ]]; then legacy=(--legacy-profile); fi
           "${PY:-/usr/bin/python3}" ops/update_journey.py --platform macos --old "$(ls "$RUNNER_TEMP"/old/*.dmg)" \
             --feed "${FEED:-live}" --new-version "$NEW_VERSION" --new-commit "$NEW_COMMIT" \
-            --expect-notice "$EXPECT_NOTICE" "${legacy[@]}" --scratch "$RUNNER_TEMP/journey"
+            --expect-notice "$EXPECT_NOTICE" ${legacy[@]+"${legacy[@]}"} --scratch "$RUNNER_TEMP/journey"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
