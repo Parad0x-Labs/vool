@@ -60,6 +60,15 @@ _HERMETIC_PLUGINS = Path(tempfile.mkdtemp(prefix="vool_pytest_plugins_"))
 os.environ.setdefault("VOOL_PLUGINS_DIR", str(_HERMETIC_PLUGINS / "no-desktop-tree"))
 os.environ.setdefault("VOOL_BUNDLED_PLUGINS_DIR", str(_HERMETIC_PLUGINS / "no-bundled-tree"))
 
+# Memory extraction runs after every turn in the suite. The product holds it until the person goes
+# quiet (VOOL_EXTRACTION_QUIET_SECONDS, 90 at every process entry point), but a served daemon a test
+# starts applies that product default to itself, so served tests that wait for a turn's own extraction
+# never saw it, and the quiet-window timer then fired into later tests in the same process. An
+# explicit value beats the product default at every entry point, in-process and spawned alike, so
+# pinning 0 here keeps the suite on run-after-every-turn. The quiet-batch path is tested on its own
+# terms in tests/local_speed/test_extraction_quiet_batch.py, which also proves the product default.
+os.environ.setdefault("VOOL_EXTRACTION_QUIET_SECONDS", "0")
+
 # ------------------------------------------------------------------ collection integrity
 #
 # pytest 9.1.x re-collects a package once per terminal FILE argument whose parent it is:
@@ -143,6 +152,17 @@ RUNTIME_TABLES = (
     "wallet_quotes",
     "wallet_transfers",
     "wallet_usepod_operations",
+    "wallet_agent_allowances",
+    "wallet_agent_allowance_services",
+    "wallet_agent_spends",
+    "wallet_agent_decisions",
+    "wallet_agent_helper_terms",
+    "wallet_roles",
+    "wallet_main",
+    "wallet_keychain_backups",
+    "wallet_usb_backups",
+    "wallet_security_keys",
+    "wallet_ledgers",
     "response_feedback",
     "event_log_v2",
     "fault_records",
@@ -162,6 +182,11 @@ RUNTIME_TABLES = (
     "native_notification_requests",
     # One test's Operator Profile (its timezone, name, rules) must not answer the next test.
     "operator_profile_items", "operator_profile_history", "operator_profile_state",
+    # One test's saved contacts must not be counted by the next test: the stores below live in
+    # the shared test database, children first.
+    "contact_authorizations", "contact_suggestions", "contact_operations", "contact_import_runs",
+    "contact_sources", "contact_endpoints", "contact_aliases", "contact_events",
+    "contact_identity_tombstones", "contacts",
     "runtime_checkpoints",
     "runtime_session_events",
     "runtime_sessions",
@@ -290,6 +315,24 @@ def unpatched_subprocess_popen() -> None:
     if getattr(subprocess.Popen, "_vool_quiet_patched", False):
         subprocess.Popen.__init__ = _PRISTINE_POPEN_INIT  # type: ignore[method-assign]
         subprocess.Popen._vool_quiet_patched = False  # type: ignore[attr-defined]
+
+
+@pytest.fixture(autouse=True)
+def secret_registry_reset() -> None:
+    """Drop the exact secrets, public identifiers and minted digests `core.secret_redaction` holds between tests.
+
+    The registry is process-global on purpose: a value typed as a secret is masked for the rest of the run. In one
+    pytest process that means for every later test. CI shard 8 on d8da327bc: the Ledger wallet test hands
+    `recover_with_backup` the backup value "x" * 70, which is registered as a secret; much later in the shard the
+    workspace-change projection test's 200-character mutation ids ("mutation-" + "x" * 192 + "A") held that run of
+    x's, read as secret material, and came back as sha256 identities. Run alone, both pass. Only three test modules
+    cleared the registry by hand.
+    """
+    from core.secret_redaction import clear_exact_secrets_for_tests
+
+    clear_exact_secrets_for_tests()
+    yield
+    clear_exact_secrets_for_tests()
 
 
 @pytest.fixture(autouse=True)
@@ -593,6 +636,9 @@ def fence_spawned_daemons_from_live_ollama():
 @pytest.fixture(autouse=True)
 def block_live_local_ollama_under_pytest(monkeypatch):
     if os.environ.get("VOOL_ALPHA_LIVE_SOAK") == "1" or os.environ.get("VOOL_ALLOW_LIVE_OLLAMA_TESTS") == "1":
+        # A generator fixture must yield even when it guards nothing: a bare return here made
+        # every opted-in live test ERROR at setup ("did not yield a value") instead of running.
+        yield
         return
 
     # A developer shell may export the installer's inventory flag. Keep ordinary tests from
@@ -808,19 +854,10 @@ def enable_web():
     `system.allow_web_fallback` in the cached policy and restores the prior
     cache afterwards.
     """
-    from core import policy_engine
+    from tests._web_lookups import web_lookups_on
 
-    previous_cache = getattr(policy_engine, "_POLICY_CACHE", None)
-    base = dict(policy_engine.load())
-    system = dict(base.get("system") or {})
-    system["allow_web_fallback"] = True
-    system["local_only_mode"] = False
-    base["system"] = system
-    policy_engine._POLICY_CACHE = base
-    try:
+    with web_lookups_on():
         yield
-    finally:
-        policy_engine._POLICY_CACHE = previous_cache
 
 
 @pytest.fixture
@@ -889,6 +926,27 @@ def _fresh_web_engine_memory():
         from tools.web import web_research as _wr
 
         _wr._reset_engine_memory_for_tests()
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cloud_auth_cooldown():
+    """`core.cloud_broker` keeps a process-global auth cooldown (a rejected key benches its
+    model for later candidates and later turns — the point of the bench). Tests that simulate
+    auth failures must not bench a model for the tests that follow them: a scripted provider
+    serves responses positionally, and a benched first model shifts every later script."""
+    try:
+        from core.cloud_broker import _AUTH_FAILURE_COOLDOWN
+
+        _AUTH_FAILURE_COOLDOWN.clear()
+    except Exception:
+        pass
+    yield
+    try:
+        from core.cloud_broker import _AUTH_FAILURE_COOLDOWN
+
+        _AUTH_FAILURE_COOLDOWN.clear()
     except Exception:
         pass
 

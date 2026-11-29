@@ -116,10 +116,13 @@ def test_unrelated_source_survives_subject_withdrawal(tmp_path):
     }),
     ("core.persistent_memory", {
         "augment_history_from_session_log", "memory_lifecycle_snapshot", "maybe_handle_memory_command",
+        "held_fact_answer_before_a_lookup", "recall_names",
     }, {
         "has_relevant_memory_candidate", "ensure_memory_files", "append_conversation_event",
         "open_transcript_commit_boundary", "transcript_commit_boundary_open", "has_staged_conversation_event",
         "persist_staged_conversation_event", "flush_staged_conversation_events", "append_assistant_artifact_event",
+        "memory_command_owns_turn", "whole_memory_erase_request", "everyday_memory_turn", "keep_stated_facts",
+        "judged_memory_ask",
     }),
     ("core.agent_runtime.same_chat_recall", {
         "gate_transcript_recall", "same_chat_transcript_recall_fast_path", "same_chat_math_recall_fast_path",
@@ -230,6 +233,7 @@ def test_new_public_memory_owner_api_requires_reader_classification():
         "semantic_floor", "db_path", "agent_id", "block_write", "block_append", "block_replace", "block_delete",
         "all_block_names", "node_store", "node_update_links", "node_invalidate", "node_invalidate_matching",
         "node_delete_by_lineage", "node_delete_for_session", "occurrence_delete_for_chat",
+        "learned_record", "learned_delete_for_session",
         "node_delete_unlineaged_by_content", "purge_governed_lines", "prune", "node_count", "occurrence_store",
         "occurrence_embedding_upsert", "occurrence_active_count", "occurrence_delete", "occurrence_invalidate_matching",
         "begin_erasure", "complete_erasure", "erasure_incomplete", "revocation_generation", "payload_is_current",

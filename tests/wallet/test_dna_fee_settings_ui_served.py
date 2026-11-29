@@ -1,21 +1,31 @@
-"""Served proof: the DNA fee collection threshold is set from the wallet section of Settings and the door stores what the
-page sent; the page holds the OWNER's saved value and says when an operator override outranks it; the owner's explicit
-there is no "collect now": accrued fees ride the next native payment's approval, and the page says so.
+"""Served proof: the DNA fee line and its collection threshold in the wallet section of Settings.
 
-Real Chromium against a real ``apps.vool_api_server``. Assertions are on what the daemon STORES and on the page's
-rendered words for the two facts a user must not confuse: what they saved and what is in force. The 0.1% rate and the
-treasury have no control here, by design (``core.wallet.dna_fees`` constants; a page cannot reach them).
+The DNA service fee was charged only on UsePod's paid answers, and UsePod has stopped, so the panel says nothing about
+a DNA fee to a person with none on record. A person with fees on record (from earlier UsePod use) sees the line and
+sets the collection threshold from the page: the door stores what the page sent; the page holds the OWNER's saved
+value and says when an operator override outranks it; there is no "collect now": accrued fees ride the next native
+payment's approval, and the page says so.
+
+Real Chromium against a real ``apps.vool_api_server``. A fee is put on record as an older VOOL left one: one accrual in
+the fee ledger in the daemon's own store, through the owner's CLI (a child interpreter with the daemon's home; no HTTP
+door writes money). Assertions are on what the daemon STORES and
+on the page's rendered words for the two facts a user must not confuse: what they saved and what is in force. The
+0.1% rate and the treasury have no control here, by design (``core.wallet.dna_fees`` constants; a page cannot reach
+them).
 """
 from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
-from tests.usepod.test_usepod_x402_composed_served import PIN  # the served wallet suites' disposable fixture PIN
+from tests.wallet.test_wallet_limits_and_approval_ui_served import PIN  # the wallet suites' disposable fixture PIN
 
 
 def _post(base: str, path: str, body: dict) -> tuple[int, dict]:
@@ -39,6 +49,46 @@ def _get(base: str, path: str) -> dict:
 def _text(page, selector: str) -> str:
     node = page.query_selector(selector)
     return (node.text_content() or "").strip() if node else ""
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+FEE_BASIS_ATOMIC = 400_000  # one earlier accepted payment of 0.40 USDC: its 0.1% fee is 400 atomic units
+
+
+def _shot(page, name: str) -> None:
+    """The wallet panel itself (Settings scrolls inside its own pane, so a page shot would show only its top)."""
+    folder = os.environ.get("VOOL_DNA_FEE_PANEL_SHOTS")
+    if folder:
+        page.locator("#vwStatus").screenshot(path=os.path.join(folder, name))
+
+
+def _put_a_fee_on_record(daemon) -> None:
+    """A DNA fee on record in the daemon's own store, as an older VOOL left one: the 0.1% fee of one accepted
+    0.40 USDC payment on Solana Mainnet, accrued in the fee ledger under the production fee terms (the lane that
+    accrued fees left VOOL in 0.8, so only such a record can exist). The owner's CLI writes it (a child interpreter
+    with the daemon's home and environment); no HTTP door writes money. Synthetic figures and a synthetic payer;
+    nothing touches any chain."""
+    script = f"""
+import uuid
+from solders.keypair import Keypair
+from core import service_fee_ledger
+from core.wallet import dna_fees
+network, amount = {SOLANA_MAINNET!r}, {FEE_BASIS_ATOMIC}
+payer = str(Keypair().pubkey())
+_key, terms = dna_fees.identity_for(payer=payer, network=network, asset="USDC")
+with dna_fees._ledger_txn() as conn:
+    service_fee_ledger.accrue(conn, liability_id="synthetic-" + uuid.uuid4().hex, operation_id="synthetic-" + uuid.uuid4().hex,
+                              payer_account=payer, network=terms["network"], asset_key=terms["asset_key"], treasury_owner=terms["treasury_owner"],
+                              policy_id=terms["policy_id"], basis_atomic=amount, rate_bps=int(terms["rate_bps"]),
+                              evidence_id="synthetic", evidence_kind="synthetic", source="synthetic test funds: dna fee panel proof")
+"""
+    env = daemon.env()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    result = subprocess.run([sys.executable, "-B", "-c", script], env=env, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=180)
+    assert result.returncode == 0, result.stderr[-3000:]
+    identities = _get(daemon.base_url, "/api/wallet/dna-fees")["dna_fees"]["identities"]
+    assert [(row["asset"], row["owed_atomic"]) for row in identities] == [("USDC", FEE_BASIS_ATOMIC // 1000)], identities
 
 
 def _prove_owner(page) -> None:
@@ -82,8 +132,12 @@ def test_the_threshold_is_saved_from_the_page_and_the_door_stores_it(tmp_path):
     provider, daemon = _served(tmp_path, collect_min_override="")
     manager, browser = launch_chromium()
     try:
+        _put_a_fee_on_record(daemon)  # the threshold is shown to a person with DNA fees on record
         page = browser.new_page()
         page.goto(f"{daemon.base_url}/settings#wallet", wait_until="networkidle")
+        # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
+        if not page.locator("#walletMore").evaluate("d => d.open"):
+            page.locator("#walletMore > summary").click()
         page.wait_for_selector("#vwDnaFeeSave", state="visible", timeout=20000)
 
         # --- before any save: the documented default is in the box and SAID to be the default
@@ -146,8 +200,12 @@ def test_an_operator_override_is_said_beside_the_saved_value_and_never_shown_as_
     provider, daemon = _served(tmp_path, collect_min_override="3")
     manager, browser = launch_chromium()
     try:
+        _put_a_fee_on_record(daemon)  # the threshold is shown to a person with DNA fees on record
         page = browser.new_page()
         page.goto(f"{daemon.base_url}/settings#wallet", wait_until="networkidle")
+        # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
+        if not page.locator("#walletMore").evaluate("d => d.open"):
+            page.locator("#walletMore > summary").click()
         page.wait_for_selector("#vwDnaFeeSave", state="visible", timeout=20000)
 
         # --- nothing saved yet: the override is in force and SAID to be one, not called the owner's value
@@ -169,6 +227,47 @@ def test_an_operator_override_is_said_beside_the_saved_value_and_never_shown_as_
             timeout=20000,
         )
         assert page.input_value("#vwDnaFeeMin") == "9", "the box holds the owner's value, not the override"
+    finally:
+        browser.close()
+        manager.stop()
+        daemon.stop()
+        provider.__exit__(None, None, None)
+
+
+@pytest.mark.timeout(600)
+def test_a_wallet_with_no_dna_fee_on_record_shows_none_and_one_on_record_shows_the_line(tmp_path):
+    """UsePod's paid answers were the only payments that carried the DNA fee. The wallet panel of a person with no fee on
+    record says nothing about one: no fee line, no threshold control. Once a fee is on record (earlier UsePod use), the
+    same panel shows the line with what is owed, and the threshold control."""
+    from tests.served_browser import launch_chromium
+
+    provider, daemon = _served(tmp_path, collect_min_override="")
+    manager, browser = launch_chromium()
+    try:
+        page = browser.new_page()
+        page.goto(f"{daemon.base_url}/settings#wallet", wait_until="networkidle")
+        # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
+        if not page.locator("#walletMore").evaluate("d => d.open"):
+            page.locator("#walletMore > summary").click()
+        # spending caps sit under Developer options; a same-page visit keeps it open, so open it only when it is closed
+        if not page.locator("#vwLegacyDev").evaluate("d => d.open"):
+            page.locator("#vwLegacyDev > summary").click()
+        page.wait_for_selector("#vwLimits", state="visible", timeout=20000)
+        assert _get(daemon.base_url, "/api/wallet/dna-fees")["dna_fees"]["identities"] == []
+        assert page.locator("#vwDnaFeesLine").count() == 0 and page.locator("#vwDnaFees").count() == 0
+        assert "DNA" not in page.locator("#vwStatus").inner_text()
+        _shot(page, "dna-fee-panel-nothing-on-record.png")
+
+        _put_a_fee_on_record(daemon)
+        page.reload(wait_until="networkidle")
+        # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
+        if not page.locator("#walletMore").evaluate("d => d.open"):
+            page.locator("#walletMore > summary").click()
+        page.wait_for_selector("#vwDnaFeeSave", state="visible", timeout=20000)
+        line = _text(page, "#vwDnaFeesLine")
+        assert line.startswith("DNA service fee 0.1% on native x402 payments · 0.0004 USDC owed"), line
+        assert page.input_value("#vwDnaFeeMin") == "100000"
+        _shot(page, "dna-fee-panel-fee-on-record.png")
     finally:
         browser.close()
         manager.stop()

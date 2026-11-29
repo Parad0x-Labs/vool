@@ -25,6 +25,7 @@ from core.execution.constants import (
     machine_file_search_intent,
     machine_folder_search_intent,
     machine_host_state_intent,
+    machine_kind_listing_ask,
     machine_path_listing_intent,
 )
 from core.retrieval_constraints import analyze_retrieval_constraints
@@ -64,11 +65,15 @@ def _padded(text: str) -> str:
 
 def _claim_find_file(text: str) -> IntentClaim | None:
     got = machine_file_search_intent(text)
-    return IntentClaim(FAMILY_FIND_FILE, got[1][0]) if got else None
+    if got:
+        return IntentClaim(FAMILY_FIND_FILE, got[1][0])
+    # "the pictures in my Downloads" finds files too, by kind instead of by name.
+    listing = machine_kind_listing_ask(text)
+    return IntentClaim(FAMILY_FIND_FILE, listing.place or "Desktop, Downloads, Documents") if listing else None
 
 
 def _claim_find_folder(text: str) -> IntentClaim | None:
-    if machine_file_search_intent(text) is not None:
+    if machine_file_search_intent(text) is not None or machine_kind_listing_ask(text) is not None:
         return None  # "a picture in the Downloads folder named day4" names a FILE; the folder is where it is
     got = machine_folder_search_intent(text)
     return IntentClaim(FAMILY_FIND_FOLDER, got[1]) if got else None
@@ -84,10 +89,14 @@ def _claim_list_directory(text: str) -> IntentClaim | None:
     explicit = machine_path_listing_intent(text)
     if explicit:
         return IntentClaim(FAMILY_LIST_DIRECTORY, explicit)
+    if machine_kind_listing_ask(text) is not None:
+        return None  # "the pictures in my Downloads" is find_file's (by kind), not the whole listing
     # Mirrors the directory-listing combo in looks_like_supported_machine_read_request: a known
     # user directory + a listing verb phrase.
     padded = _padded(text)
-    has_directory = any(f" {name} " in padded for name in ("desktop", "downloads", "documents", "docs"))
+    from core.safe_folder_names import names_a_root
+
+    has_directory = names_a_root(padded, english_homographs=False)
     listing_phrases = (
         " list ", " show ", " what are ", " what's on ", " what is on ",
         " contents of ", " what do we have on ", " tell me what ", " can you see ",
@@ -327,6 +336,16 @@ _NO_RUN_RE = re.compile(
 # Server-derived, never caller-supplied: the turn's "do not execute anything" constraint as it
 # travels in `source_context` to the tool boundary.
 NO_COMMANDS_CONTEXT_KEY = "no_command_execution"
+# Server-derived too: the turn asked to read something and said not to create or change anything.
+NO_WRITES_CONTEXT_KEY = "no_write_effects"
+
+# The request a "do not create/change anything" rider follows when the turn only asks to look: "show me the schema of
+# my database named demo. Read only, do not create anything."
+_READ_REQUEST_RE = re.compile(
+    r"\b(?:show|list|read|look\s+(?:up|at|into)|find|inspect|check|view|display|print|count|get\s+me)\b",
+    re.IGNORECASE,
+)
+_WHOLE_LANE_OBJECT_RE = re.compile(r"^\s+(?:anything|any\s+\w+|a\s+thing|things|nothing)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -335,6 +354,7 @@ class TurnActionConstraints:
 
     policy: ActionPolicy = ActionPolicy.ALLOWED
     forbid_commands: bool = False
+    forbid_writes: bool = False
 
 
 def _negation_is_scoped(value: str, match: re.Match[str]) -> bool:
@@ -379,6 +399,7 @@ def turn_action_constraints(text: str) -> TurnActionConstraints:
     """
     value = str(text or "")
     forbid_commands = bool(_NO_RUN_RE.search(value))
+    forbid_writes = False
     if _NO_ACTION_RE.search(value) or analyze_retrieval_constraints(value).forbids_all_tools:
         return TurnActionConstraints(policy=ActionPolicy.FORBIDDEN, forbid_commands=True)
     for match in _SPECIFIC_NO_ACTION_RE.finditer(value):
@@ -397,8 +418,27 @@ def turn_action_constraints(text: str) -> TurnActionConstraints:
             continue
         if _negation_is_scoped(value, match):
             continue
+        if _read_only_rider(value, match):
+            forbid_writes = True
+            continue
         return TurnActionConstraints(policy=ActionPolicy.FORBIDDEN, forbid_commands=True)
-    return TurnActionConstraints(policy=ActionPolicy.ALLOWED, forbid_commands=forbid_commands)
+    return TurnActionConstraints(policy=ActionPolicy.ALLOWED, forbid_commands=forbid_commands or forbid_writes,
+                                 forbid_writes=forbid_writes)
+
+
+def _read_only_rider(value: str, match: re.Match[str]) -> bool:
+    """True when "do not create/change/... anything" follows a request that only asks to look.
+
+    Release walk on the real app (2026-11-20): "Using the VOOL Database plugin, show me the schema of my database named
+    demo. Read only, do not create anything." banned the whole action lane, the read-only schema tool was never
+    offered, and the model wrote a made-up refusal in the plugin's shape. The rider withdraws writes, not the look:
+    the turn keeps its read-only tools and every effect that writes is refused at the tool boundary
+    (`NO_WRITES_CONTEXT_KEY`). A turn with no read request before the rider ("Don't change anything, just explain")
+    is not one."""
+    verb = str(match.group(0) or "").rsplit(None, 1)[-1].lower()
+    if verb not in _MUTATING_NEGATED_VERBS or not _WHOLE_LANE_OBJECT_RE.match(value[match.end() :]):
+        return False
+    return bool(_READ_REQUEST_RE.search(value[: match.start()]))
 
 
 def action_policy_from_context(source_context: dict[str, object] | None) -> ActionPolicy:
@@ -420,6 +460,12 @@ def commands_forbidden_in_context(source_context: dict[str, object] | None) -> b
     return bool(context.get(NO_COMMANDS_CONTEXT_KEY))
 
 
+def writes_forbidden_in_context(source_context: dict[str, object] | None) -> bool:
+    """Whether this turn's own words ruled out creating or changing anything (a read-only rider or a no-action turn)."""
+    context = source_context or {}
+    return action_policy_from_context(context) is ActionPolicy.FORBIDDEN or bool(context.get(NO_WRITES_CONTEXT_KEY))
+
+
 __all__ = [
     "FAMILY_DISK_USAGE",
     "FAMILY_FIND_FILE",
@@ -432,6 +478,7 @@ __all__ = [
     "FAMILY_MACHINE_SPECS",
     "FAMILY_READ_FILE",
     "NO_COMMANDS_CONTEXT_KEY",
+    "NO_WRITES_CONTEXT_KEY",
     "ActionPolicy",
     "IntentClaim",
     "TurnActionConstraints",
@@ -442,4 +489,5 @@ __all__ = [
     "near_miss",
     "probe_claims",
     "turn_action_constraints",
+    "writes_forbidden_in_context",
 ]

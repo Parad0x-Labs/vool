@@ -11,12 +11,14 @@ from core.command_registry.registry import CommandRegistry
 _GROUP_MODULES = (
     "core.command_registry.groups.meta",
     "core.command_registry.groups.browser_group",
+    "core.command_registry.groups.private_web_group",
     "core.command_registry.groups.receipts",
     "core.command_registry.groups.blackbox_group",
     "core.command_registry.groups.logs_group",
     "core.command_registry.groups.archaeology_group",
     "core.command_registry.groups.models",
     "core.command_registry.groups.council",
+    "core.command_registry.groups.coordinator_group",
     "core.command_registry.groups.approvals",
     "core.command_registry.groups.update_group",
     "core.command_registry.groups.faults_group",
@@ -33,6 +35,7 @@ _GROUP_MODULES = (
     "core.command_registry.groups.lifeform_group",
     "core.command_registry.groups.agent_team_group",
     "core.command_registry.groups.housekeeping_group",
+    "core.command_registry.groups.social_content_group",
 )
 
 

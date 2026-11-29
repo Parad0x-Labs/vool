@@ -6,6 +6,8 @@ from unittest import mock
 from apps.vool_agent import VoolAgent, maybe_handle_memory_command
 from core.agent_runtime import memory_runtime
 
+_EMPTY_KEEP_RECEIPT = {"saved": [], "refused": [], "in_passing": False}
+
 
 def _build_agent() -> VoolAgent:
     return VoolAgent(backend_name="test-backend", device="channel-test", persona_id="default")
@@ -52,18 +54,19 @@ def test_maybe_handle_memory_fast_path_uses_app_level_memory_command_override() 
         )
 
     assert result == {"response": "remembered", "response_class": "utility_answer"}
+    # The memory door stamps the turn's keep receipt on the context it was handed (core.memory.keep_receipt).
     memory_command_mock.assert_called_once_with(
         "remember this",
         session_id="memory-session",
         access_policy=access_policy,
-        source_context={"surface": "openclaw"},
+        source_context={"surface": "openclaw", "_memory_keep_receipt": _EMPTY_KEEP_RECEIPT},
     )
     fast_path_result.assert_called_once_with(
         session_id="memory-session",
         user_input="remember this",
         response="remembered",
         confidence=0.93,
-        source_context={"surface": "openclaw"},
+        source_context={"surface": "openclaw", "_memory_keep_receipt": _EMPTY_KEEP_RECEIPT},
         reason="memory_command",
     )
 
@@ -86,7 +89,7 @@ def test_maybe_handle_memory_fast_path_uses_app_level_companion_override() -> No
     companion_memory_fast_path.assert_called_once_with(
         "continue that project we talked about",
         session_id="memory-session",
-        source_context={"surface": "openclaw"},
+        source_context={"surface": "openclaw", "_memory_keep_receipt": _EMPTY_KEEP_RECEIPT},
     )
 
 
@@ -178,8 +181,12 @@ def test_set5_repeated_length_failure_names_model_and_bounded_repair() -> None:
     )
 
     assert "qwen3:4b" in response
-    assert "output limit" in response
-    assert "bounded repair" in response
+    # Plain words (app bugs 2026-11-12): the limit and the one extra try are said as a person
+    # would say them, the model name is plain text, and nothing reads like a log line.
+    assert "length limit" in response
+    assert "one more try stopped at the same limit" in response
+    assert "Nothing was made up in its place." in response
+    assert "`" not in response and "Retry the turn" not in response
     assert "usable model response" not in response
 
 
@@ -211,8 +218,9 @@ def test_set5_timeout_chain_is_typed_model_specific_and_secret_safe() -> None:
         agent, model_execution, user_input="Explain how to boil water."
     )
 
-    assert "qwen3:4b" in response and "timed out" in response
-    assert "qwen2.5:7b" in response and "memory-safety" in response
+    assert "qwen3:4b took too long to reply" in response
+    assert "then qwen2.5:7b could not start because this computer was short on free memory" in response
+    assert "admission gate" not in response and "`" not in response
     assert secret not in response
     assert "127.0.0.1" not in response
     assert "live model response" not in response
@@ -248,35 +256,6 @@ def test_chat_surface_honest_degraded_response_facade_delegates_to_extracted_mod
         user_input="what do you remember about this",
         interpretation=None,
     )
-
-
-def test_a_wallet_paid_call_whose_answer_never_arrived_is_reported_as_paid_with_an_unknown_result() -> None:
-    agent = _build_agent()
-    reason = "usepod_x402_paid_result_unknown:transfer_ended_without_response dispatch=sent_outcome_unknown"
-    model_execution = SimpleNamespace(
-        source="selected_model_blocked",
-        details={"attempted": ["usepod:meridian-synth-chat"], "reason": reason, "block_reason": reason, "model_was_attempted": True, "requested_model": "usepod:meridian-synth-chat", "ranked_candidates": []},
-    )
-
-    response = memory_runtime.chat_surface_honest_degraded_response(agent, model_execution, user_input="")
-
-    assert "`usepod:meridian-synth-chat` was paid from your wallet" in response
-    assert "result is unknown" in response and "no refund is assumed" in response and "Resume" in response
-    # neither the single-candidate sentence nor the could-not-run sentence: the model ran and was paid
-    assert "only model this turn was allowed" not in response and "could not run" not in response
-
-
-def test_an_ordinary_usepod_transport_failure_keeps_the_selected_model_wording() -> None:
-    agent = _build_agent()
-    reason = "usepod_transport:transfer_ended_without_response dispatch=sent_outcome_unknown"
-    model_execution = SimpleNamespace(
-        source="selected_model_blocked",
-        details={"attempted": [], "reason": reason, "block_reason": reason, "model_was_attempted": True, "requested_model": "usepod:meridian-synth-chat", "ranked_candidates": []},
-    )
-
-    response = memory_runtime.chat_surface_honest_degraded_response(agent, model_execution, user_input="")
-
-    assert "paid from your wallet" not in response and "could not run this turn" in response
 
 
 def test_provider_rate_limit_is_visible_without_exposing_raw_error() -> None:

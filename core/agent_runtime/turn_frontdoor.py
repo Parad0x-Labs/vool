@@ -104,6 +104,17 @@ def closed_semantic_contract_covers_turn(
     # conditional ACK belongs to the file read, not to an independent planner task.
     if heartbeat_poll_fast_path(raw, source_context=source_context) is not None:
         return True
+    from core.execution.constants import machine_kind_listing_covers_turn, machine_send_to_phone_intent
+
+    # "the pictures in my Downloads from the last 2 days" is one deterministic listing even when
+    # the user spreads it over a comma or two; planned by the conductor its age was cut off.
+    if machine_kind_listing_covers_turn(raw):
+        return True
+    # "send me the newest screenshot from my downloads to my phone" is one find-and-send.
+    from core.request_trust import REMOTE_DEVICE_KEY
+
+    if machine_send_to_phone_intent(raw, phone_turn=bool((source_context or {}).get(REMOTE_DEVICE_KEY))) is not None:
+        return True
     semantic_preflight = _preflight_for_text(raw, preflight)
     literal = parse_raw_output_contract(raw)
     if literal is not None and literal.exact_text is not None:
@@ -184,6 +195,15 @@ def closed_semantic_contract_covers_turn(
     ) is not None
 
 
+def _judged_a_recall(text: str) -> bool:
+    try:
+        from core import plugin_ask
+
+        return plugin_ask.judged_memory_ask(str(text or "")) == "recall"
+    except Exception:
+        return False
+
+
 def _memory_recall_has_priority(
     query_text: str,
     *,
@@ -198,6 +218,12 @@ def _memory_recall_has_priority(
     that was actually selected.
     """
     lowered = " ".join(str(query_text or "").casefold().split())
+    if _judged_a_recall(query_text):
+        # The turn's judge settled the message as a recall of something the person told, whatever clock words it
+        # holds (a recall beside the clock's own reading of the time now is dropped before this: core.plugin_ask).
+        # iMac gate56 on 3382964ea: "and what time again?" after "when is <niece>'s play?" was judged a recall, and
+        # the clock answered "Current time is 00:16 EET."
+        return True
     if not any(
         marker in lowered
         for marker in (
@@ -253,9 +279,11 @@ def _currency_reply(
         text, chat_codes=extra["chat_codes"]
     )
     source = dict(source_context or {})
-    from core import policy_engine
+    from core.remote_fetch_policy import effective_web_available
 
-    web_runtime_enabled = policy_engine.allow_web_fallback()
+    # The switch AND Local Only: under a chat's Local Only the rate was fetched anyway, its name
+    # resolved over public DNS, and the person read a reply that never said Local Only.
+    web_runtime_enabled = effective_web_available(source)
     # ROUTE-PARITY GATE: the live FX retrieval is a public read-only network retrieval -- the same
     # action class the model route crosses `decide_tool_call` for when it fetches (web.fetch). The
     # lane now takes its permission decision from the ONE authority before opening a socket, so a
@@ -339,10 +367,9 @@ def _currency_reply(
     ):
         reply = {
             **reply,
-            "response": (
-                "A current exchange rate is a live observation, but external retrieval is "
-                "disabled by the runtime policy. I will not substitute a rate from training data."
-            ),
+            # The person's words, not the runtime's: which switch is off and where it lives
+            # (0.7.8 sweep 2026-11-12 flagged "runtime policy" wording on a web-off profile).
+            "response": _fx_web_off_text(source),
             "grounded": "retrieval_disabled_declined",
         }
     elif (
@@ -370,6 +397,45 @@ def _currency_reply(
             },
         }
     return reply
+
+
+#: The person asks for an answer from their own conversations or records ("Answer using the imported
+#: prior conversations", "based on what I told you"): nothing online is needed, so a web-off refusal
+#: must not stand in front of it.
+def _reads_own_notes(text: str) -> bool:
+    """Whether the operator parser reads the ask as a read of the person's notes: the Apple Notes store or VOOL's own."""
+    try:
+        from core.operator.parser import parse_operator_action_intent
+
+        intent = parse_operator_action_intent(text)
+    except Exception:
+        return False
+    return intent is not None and intent.kind in {"apple_note_read", "apple_note_list", "find_notes", "show_note"}
+
+
+_ASKS_FROM_OWN_RECORDS_RE = re.compile(
+    r"\b(?:using|use|from|based\s+on|according\s+to|per)\s+(?:the\s+|my\s+|our\s+|these\s+|those\s+)?"
+    r"(?:(?:imported|prior|previous|past|earlier|old|saved)\s+)*"
+    r"(?:conversations?|chats?|records|notes|messages|what\s+(?:i|we)\s+(?:said|told\s+you|wrote))\b",
+    re.IGNORECASE,
+)
+
+
+def _fx_web_off_text(source_context: dict[str, object] | None) -> str:
+    """Why this turn cannot check a live rate, in the person's words."""
+    from core.remote_fetch_policy import WEB_FORCED_OFF_TEXT, WEB_OFF_TEXT, web_unavailable_reason
+
+    reason = web_unavailable_reason(dict(source_context or {}))
+    if reason == WEB_OFF_TEXT:
+        reason = (
+            "A current exchange rate is a live observation, and Web lookups are off, so I can't "
+            "check it. You can turn them on in Settings, Privacy & Permissions."
+        )
+    elif reason == WEB_FORCED_OFF_TEXT:
+        reason = "A current exchange rate is a live observation, and Web lookups are off, so I can't check it."
+    else:
+        reason = "A current exchange rate is a live observation. " + reason
+    return reason + " I won't guess a rate from memory."
 
 
 def _attach_currency_grounding(
@@ -420,6 +486,54 @@ _ARBITRATE_ON_AMBIGUITY = "ambiguity"
 _ARBITRATE_ON_NEAR_MISS = "near_miss"
 
 
+def _chat_app_post_turn(
+    agent: Any,
+    *,
+    raw_user_input: str,
+    effective_input: str,
+    session_id: str,
+    source_context: dict[str, object] | None,
+    action_forbidden: bool,
+) -> dict[str, Any] | None:
+    from core import chat_app_posts
+    from core.channel_actions import dispatch_outbound_post_intent, parse_channel_post_intent
+
+    post_id = chat_app_posts.approval_requested(raw_user_input, session_id=session_id, source_context=source_context)
+    if post_id is not None:
+        words = chat_app_posts.approve(post_id, session_id=session_id, source_context=source_context)
+        reason = "channel_post_sent" if words.startswith("Posted to ") else "channel_post_not_sent"
+    else:
+        if action_forbidden:
+            return None
+        intent, _error = parse_channel_post_intent(effective_input)
+        # The narrowed text decides whether this is a post; the person's own words keep its exact
+        # target and text (intake normalization can drop a "#channel").
+        own, _own_error = parse_channel_post_intent(raw_user_input) if intent is not None else (None, None)
+        if own is not None and own.platform == intent.platform:
+            intent = own
+        if intent is None:
+            return None
+        if not chat_app_posts.connected(intent.platform):
+            if chat_app_posts.developer_bridge_configured(intent.platform):
+                return None  # a developer's own bridge (environment keys, relay mirror) keeps its lane
+            # Nothing would ever deliver it: say so, and where to connect, instead of queueing it.
+            words = chat_app_posts.not_connected_words(intent.platform)
+            reason = "channel_post_not_connected"
+        else:
+            staged = dispatch_outbound_post_intent(intent, task_id="", session_id=session_id, source_context=source_context)
+            words, reason = staged.response_text, "channel_post_" + staged.status
+    return {
+        "result": agent._fast_path_result(
+            session_id=session_id,
+            user_input=effective_input,
+            response=words,
+            confidence=0.95,
+            source_context=source_context,
+            reason=reason,
+        )
+    }
+
+
 def handle_turn_frontdoor(
     agent: Any,
     *,
@@ -453,6 +567,17 @@ def handle_turn_frontdoor(
                 reason="startup_sequence_fast_path",
             )
         }
+
+    # Telegram and Discord through the bot connected in Settings (core.chat_app_posts): "approve post
+    # <id>" (or a bare "yes" right after the preview) sends the one staged post; "post to Telegram: ..."
+    # stages one exact post. Read first, before any other reader can take these words for itself
+    # (measured: "approve post <id>" read as a Hive moderation command, a Discord post as a web lookup).
+    chat_app_turn = _chat_app_post_turn(
+        agent, raw_user_input=raw_user_input, effective_input=effective_input, session_id=session_id,
+        source_context=source_context, action_forbidden=action_forbidden,
+    )
+    if chat_app_turn is not None:
+        return chat_app_turn
 
     heavy_model_block = agent._explicit_heavy_model_block_response(effective_input)
     if heavy_model_block:
@@ -751,6 +876,7 @@ def handle_turn_frontdoor(
         maybe_handle_cloud_usage_command,
         maybe_handle_connection_test_intent,
         maybe_handle_free_models_intent,
+        maybe_handle_generic_model_change_ask,
         maybe_handle_image_key_command,
         maybe_handle_model_lookup_intent,
         maybe_handle_openrouter_intent,
@@ -835,6 +961,7 @@ def handle_turn_frontdoor(
     free_memory_reply = None if action_forbidden else maybe_handle_free_memory_command(
         _intent_input,
         owner_local=_owner_local,
+        source_context=source_context,
     )
     if free_memory_reply is not None:
         return {
@@ -847,7 +974,9 @@ def handle_turn_frontdoor(
                 reason="governor_free_memory",
             )
         }
-    hog_reply = maybe_handle_resource_hog_question(_intent_input, owner_local=_owner_local)
+    hog_reply = maybe_handle_resource_hog_question(
+        _intent_input, owner_local=_owner_local, source_context=source_context
+    )
     if hog_reply is not None:
         return {
             "result": agent._fast_path_result(
@@ -943,6 +1072,54 @@ def handle_turn_frontdoor(
             )
         }
 
+    # The owner's money questions ("how much is in all my wallets", "what did the agent spend yesterday and on what",
+    # "how much can it still spend today", "show my last payments") are answered from the wallet's own records
+    # (core.wallet.money_answers), read-only. Before the spend-cap explainer and the live price lookup: a wallet's
+    # limits are not the cloud AI spend cap, and "how much SOL is in my main wallet" is not the price of SOL. With
+    # crypto off, or no wallet yet, it says so plainly instead of a model guessing numbers.
+    # A question about material bound to this turn ("What is the total on the attached receipt?") asks about that
+    # material: the wallet answered it with "Crypto is switched off" and the receipt never reached the model (CI #683
+    # macos, test_media_product_served and test_artifact_readers_served_m2, once OCR ran there).
+    from core.execution.constants import bound_chat_attachment_present
+
+    if _intent_input and _owner_local and not bound_chat_attachment_present(source_context):
+        from core.wallet import config as wallet_config
+        from core.wallet import money_answers
+
+        if money_answers.is_money_question(_intent_input, wallet_on=wallet_config.wallet_enabled()):
+            money_reply = money_answers.answer(_intent_input, source_context=source_context)
+            # The wallet was READ this turn: the answer is the runtime's own render of its records, so the output
+            # guards judge it as an observation the runtime minted (each line a support row), never as a model's
+            # unobserved numbers.
+            if isinstance(source_context, dict):
+                try:
+                    from core.agent_runtime.response import record_deterministic_render
+                    from core.final_answer_authorship import record_runtime_support
+
+                    observation = {"intent": "wallet.status", "tool_surface": "wallet", "ok": True, "status": money_reply.state,
+                                   "source": "wallet_records", "summary": money_reply.text[:2000]}
+                    observations = source_context.get("runtime_tool_observations")
+                    source_context["runtime_tool_observations"] = [*(observations if isinstance(observations, list) else []), observation]
+                    record_runtime_support(
+                        source_context,
+                        support_rows=[{"summary": line.strip(), "intent": "wallet.status", "source": "wallet_records"}
+                                      for line in money_reply.text.splitlines() if line.strip()],
+                        request_text=str(_intent_input),
+                    )
+                    record_deterministic_render(source_context, money_reply.text, route="wallet_money_question")
+                except Exception:
+                    pass
+            return {
+                "result": agent._fast_path_result(
+                    session_id=session_id,
+                    user_input=effective_input,
+                    response=money_reply.text,
+                    confidence=0.95,
+                    source_context=source_context,
+                    reason="wallet_money_question",
+                )
+            }
+
     # "How does the spend cap work / can you guarantee my $5 limit?" — answered from the real
     # policy and ledger. The local model improvises here, and an improvised money guarantee is the
     # worst answer this product can give, so it never reaches a model.
@@ -967,11 +1144,17 @@ def handle_turn_frontdoor(
 
     _nl_actions = () if action_forbidden else (
         maybe_handle_cloud_switch_intent,
+        maybe_handle_generic_model_change_ask,
         maybe_handle_catalog_refresh_intent,
         maybe_handle_connection_test_intent,
     )
     for _nl_action in _nl_actions:
-        _action = _nl_action(_intent_input, owner_local=_owner_local)
+        # The unnamed-model answer reads the whole text itself: it claims a turn only when every other part
+        # is a remark ("youre kinda slow today, can you switch to a faster smaller model?"), see its docstring.
+        _action = _nl_action(
+            effective_input if _nl_action is maybe_handle_generic_model_change_ask else _intent_input,
+            owner_local=_owner_local,
+        )
         if _action is None:
             continue
         if _action.get("advice_only"):
@@ -1624,6 +1807,20 @@ def handle_turn_frontdoor(
     if skill_turn is not None:
         return {"result": skill_turn}
 
+    # The words ask for an added plugin that is off, changed, or behind the chat-tools switch:
+    # the person is told so here. Left to a model with no such tool, the turn was answered with
+    # an invented result and no word that the plugin never ran.
+    from core.agent_runtime.fast_paths_plugin import maybe_explain_unavailable_plugin
+
+    plugin_notice = maybe_explain_unavailable_plugin(
+        agent,
+        effective_input,
+        session_id=session_id,
+        source_context=source_context,
+    )
+    if plugin_notice is not None:
+        return {"result": plugin_notice}
+
     # An agentic build request ("create an app ... build and verify it in the workspace") must not be
     # intercepted by the keyword fast paths below: a "delete" command in its spec would trip the Hive
     # delete route, and a filename it names would trip the workspace read. When a workspace is present,
@@ -1659,6 +1856,7 @@ def handle_turn_frontdoor(
         effective_input,
         source_surface=source_surface,
         source_context=source_context,
+        session_id=session_id,
     )
     if same_chat_recall is not None:
         from core.agent_runtime.same_chat_recall import gate_transcript_recall
@@ -1736,6 +1934,22 @@ def handle_turn_frontdoor(
     )
     if web0_builder_result is not None:
         return {"result": web0_builder_result}
+
+    # A follow-up about the one-page site the build lane wrote ("can i see it", "add our opening
+    # hours ...", "put it online"). Returns the same {"result": ...} shape this door returns, and
+    # claims nothing when the chat's workspace holds no built page (A1, 2026-10-28: the handler
+    # existed and was proven lane-locally but was never wired into the turn).
+    from core.agent_runtime.builder.site_followups import maybe_handle_site_followup
+
+    site_followup_result = (
+        None
+        if (model_owns_judgement or action_forbidden)
+        else maybe_handle_site_followup(
+            agent, effective_input, source_context=source_context, session_id=session_id
+        )
+    )
+    if site_followup_result is not None:
+        return site_followup_result
 
     ui_command = agent._ui_command_fast_path(normalized_input, source_surface=source_surface)
     if ui_command:
@@ -1888,6 +2102,22 @@ def handle_turn_frontdoor(
     if machine_write_guard is not None:
         return {"result": machine_write_guard}
 
+    from core.agent_runtime.fast_paths_machine import maybe_answer_a_phone_without_computer_rights
+
+    phone_without_rights = maybe_answer_a_phone_without_computer_rights(
+        agent, raw_user_input, session_id=session_id, source_context=source_context,
+    )
+    if phone_without_rights is not None:
+        return {"result": phone_without_rights}
+
+    from core.agent_runtime.fast_paths_creative_set import maybe_handle_creative_set_save
+
+    creative_set = None if action_forbidden else maybe_handle_creative_set_save(
+        agent, effective_input, session_id=session_id, source_context=source_context,
+    )
+    if creative_set is not None:
+        return {"result": creative_set}
+
     from core.agent_runtime.fast_paths_media import maybe_handle_image_generation
 
     image_generation = None if action_forbidden else maybe_handle_image_generation(
@@ -1936,6 +2166,8 @@ def handle_turn_frontdoor(
         effective_input,
         session_id=session_id,
         source_context=source_context,
+        persona=persona,
+        interpretation=interpreted,
     )
     if url_read is not None:
         return {"result": url_read}
@@ -2037,12 +2269,37 @@ def handle_turn_frontdoor(
         # an unavailable probe keeps the veto rather than inventing a new grant.
         _read_lane_claims_part_of_this_turn = True
 
+    # "open notes.txt" when the project has no notes.txt but ~/Documents does: read that one. The
+    # workspace lane below answered "no file of that name in this project, ask me to search".
+    if not (action_forbidden or mixed_turn):
+        from core.agent_runtime.fast_paths_machine import read_home_file_the_project_lacks
+
+        home_read = read_home_file_the_project_lacks(
+            agent, effective_input, session_id=session_id, source_context=source_context
+        )
+        if home_read is not None:
+            return {"result": home_read}
+
+    # One computation over one file at hand ("Compute the total in tally.csv, per group, and who owes
+    # whom if shared equally.") is the read lane's whole turn: it reads the file into evidence and
+    # the model answers every part (`one_file_computation_owns_turn` holds the measurement).
+    _one_file_computation = False
+    if _read_lane_claims_part_of_this_turn:
+        try:
+            from core.agent_runtime.demand_ownership import one_file_computation_owns_turn
+
+            _one_file_computation = one_file_computation_owns_turn(
+                str(raw_user_input or effective_input), source_context
+            )
+        except Exception:
+            _one_file_computation = False
     workspace_runtime = None if (
         action_forbidden
         or mixed_turn
         or (
             _read_lane_claims_part_of_this_turn
             and not _lane_may_finalize("workspace_read_fast_path")
+            and not _one_file_computation
         )
     ) else agent._maybe_handle_direct_workspace_runtime_request(
         effective_input,
@@ -2182,6 +2439,253 @@ def handle_turn_frontdoor(
         # the transport door. Siblings without an owner send the whole turn to the composite.
         live_info_wanted = False
     from core.model_own_tools import turn_has_provider_search as _model_searches_itself
+    from core.x_api import serves_ask as _x_serves
+
+    # A turn that cannot reach the web asked for something only the web can answer: answer that
+    # plainly here, before any model call or fetch. Two ways a turn has no web:
+    #
+    # * the chat is Offline. Measured 2026-11-12 on the Mac: "according to wikipedia, ..." in an
+    #   Offline chat spent a full 53 s model call choosing web.research, which the door then
+    #   refused, and the page showed "Search failed".
+    # * the Web lookups switch is off. Owner rule: nothing goes online until the person opts in,
+    #   weather and prices included. Measured 2026-11-12 (0.7.8 sweep, fresh profile, switch off):
+    #   "what's the weather in Paris right now?" fetched wttr.in and quoted it, "weather paris now"
+    #   ended in "I couldn't get a usable model response", and "according to wikipedia, ..." was
+    #   answered from model memory with no word that lookups are off.
+    #
+    # A machine kept fully local is left to the lanes below, so the door records its genuine
+    # pre-dispatch denial (the first-run denial demo reads it). A pinned cloud model that searches
+    # with its provider's own tool is its own lookup and is not refused here.
+    if not action_forbidden and not _model_searches_itself(source_context):
+        from core.auto_local_only_mode import turn_selected_offline as _chat_offline
+        from core.remote_fetch_policy import (
+            effective_web_available as _web_reachable,
+        )
+        from core.remote_fetch_policy import (
+            local_only_active as _no_egress,
+        )
+
+        _chat_is_offline = _chat_offline(source_context)
+        _switch_is_off = not _no_egress(source_context) and not _web_reachable(source_context)
+        if _chat_is_offline or _switch_is_off:
+            # Read from the text alone: an interpretation's topic hints can name the web for an
+            # ordinary question, and a refusal must never stand in for an answer the model owns.
+            from core.agent_runtime.fast_live_info_mode_classifier import (
+                live_info_mode as _text_live_mode,
+            )
+
+            _ask_is_live_data = False
+            _ask_needs_web = False
+            try:
+                from core.execution_requirements import requirements_for as _reqs
+
+                _need = _reqs(effective_input, source_context=source_context)
+                _ask_is_live_data = str(_need.answer_mode) == "LIVE_DATA"
+            except Exception:
+                _ask_is_live_data = False
+            # "Needs the web" is read from web-specific signals only. `external_evidence_required`
+            # is also true for evidence a local tool provides (a database receipt, a file), and
+            # reading it here refused "answer from the orders database ..." as a web lookup.
+            if not _ask_is_live_data and not _ask_needs_web:
+                try:
+                    _mode = _text_live_mode(None, effective_input, interpretation=None)
+                except Exception:
+                    _mode = ""
+                _ask_is_live_data = _mode == "weather"
+                _ask_needs_web = _mode in ("news", "fresh_lookup")
+            if not _ask_is_live_data and not _ask_needs_web:
+                # The tool-demand authority is what seats a web search for "according to
+                # wikipedia, ..." (the requirement authority reads it DIRECT).
+                try:
+                    from core.tool_demand_signals import resolve_demand_signals as _demand
+
+                    _ask_needs_web = "web" in tuple(
+                        getattr(_demand(effective_input), "required_families", ()) or ()
+                    )
+                except Exception:
+                    _ask_needs_web = False
+            if not _ask_is_live_data and not _ask_needs_web:
+                # The requirement authority can hold an ask to a web lookup that none of the reads above
+                # names ("can i legally use a photo from a news site on my blog"); the publication gate
+                # then withholds any answer no lookup backs. Read the same way here, so the person gets
+                # the web-off line instead of "That is not mentioned in the records I have" (red team
+                # round 3, W2, 2026-11-12).
+                try:
+                    from core.online_asks import requirements_want_a_lookup
+
+                    _ask_needs_web = requirements_want_a_lookup(effective_input, source_context)
+                except Exception:
+                    _ask_needs_web = False
+            from core.online_asks import reads_an_owned_thing as _reads_an_owned_thing
+
+            if (_ask_needs_web or _ask_is_live_data) and _reads_an_owned_thing(
+                effective_input, weather_shaped=_ask_is_live_data and not _ask_needs_web
+            ):
+                # A reading of the person's own things is not a web lookup (main's memory-evidence
+                # contract: the stale tank and the unobserved workshop temperature are withheld by
+                # the current-claim guard, never refused as a lookup the web could not answer).
+                _ask_needs_web = _ask_is_live_data = False
+            if _ask_needs_web or _ask_is_live_data:
+                # Advice beside a live price ("recommend accessories for my camera and tell me their prices
+                # today"): the advice is the model's to give, so the turn goes on, the live-value guard keeps
+                # invented prices out, and the reply says the prices need Web lookups (coordinator decision
+                # 2026-11-13; CI #681 current-input-mixed-price was refused whole).
+                try:
+                    from core.online_asks import advice_beside_live_prices
+
+                    if advice_beside_live_prices(effective_input, source_context):
+                        _ask_needs_web = _ask_is_live_data = False
+                except Exception:
+                    pass
+            if (_ask_needs_web or _ask_is_live_data):
+                # "how much is the second one?" right after the person named two flats with their rents: the chat
+                # answers it (held-out set, real local model: it was refused "Web lookups are off").
+                try:
+                    from core.online_asks import asks_about_a_chat_referent
+
+                    if asks_about_a_chat_referent(effective_input, source_context):
+                        _ask_needs_web = _ask_is_live_data = False
+                except Exception:
+                    pass
+            if (_ask_needs_web or _ask_is_live_data) and _reads_own_notes(effective_input):
+                # A read of the person's own notes ('look up my Apple note "Plan"', "look up my notes
+                # about the trip") is answered on this computer by the Notes lane, which needs no web.
+                # Measured on the v0.8 line: 'look up my apple note "Plan" personal folder' was refused
+                # as a web lookup.
+                _ask_needs_web = _ask_is_live_data = False
+            if _ask_needs_web or _ask_is_live_data:
+                # A question about someone this chat's own records name ("When will Tim leave for
+                # Ireland?") is answered from those records, which need no web: the lookup refusal
+                # must not stand in front of it. Measured on the merged line: every record question
+                # in test_memory_records_ground_served_turn was refused as a lookup.
+                try:
+                    from core.bootstrap_context import admitted_capsule_evidence_text
+                    from core.memory_grounding import (
+                        memory_record_rows,
+                        own_record_rows,
+                        question_names_someone_in_the_records,
+                    )
+
+                    _record_rows = memory_record_rows(
+                        admitted_capsule_evidence_text(source_context or {}, str(session_id or ""))
+                    )
+                    if not _ask_is_live_data:
+                        # What the person said earlier in this chat and the saved facts it may read are their records
+                        # as much as a retrieved capsule row (served on dd82e216, web lookups off: a question over a
+                        # saved fact was refused here with no model call). A live reading keeps the capsule-only test.
+                        _record_rows = _record_rows + own_record_rows(
+                            source_context, str(session_id or ""), question=effective_input
+                        )
+                    if _ASKS_FROM_OWN_RECORDS_RE.search(effective_input) or question_names_someone_in_the_records(
+                        effective_input, _record_rows
+                    ):
+                        _ask_needs_web = _ask_is_live_data = False
+                except Exception:
+                    pass
+            if (_ask_needs_web or _ask_is_live_data) and not _chat_is_offline and _x_serves(effective_input):
+                # Measured in the running app: "look up the X account @..." was refused as a web
+                # lookup while X was connected and the read was switched on.
+                _ask_needs_web = _ask_is_live_data = False
+            if (_ask_needs_web or _ask_is_live_data) and not _chat_is_offline:
+                # An ask a matched skill really owns ("Run orchard social-manager fast lane using
+                # today's checkpoint recovery conversations") is that skill's to serve with the tools
+                # it seats -- X reads, notes -- none of which is a web lookup: the offer already drops
+                # web.search/research/fetch while lookups are off, and the skill says what to paste.
+                # Measured on CI #681 (v0.8 line): the refusal stood in front of the skill turn and the
+                # native X flow never ran.
+                try:
+                    from core.tool_offer_assembly import matched_skill_tool_intents
+
+                    if matched_skill_tool_intents(effective_input, source_context=source_context):
+                        _ask_needs_web = _ask_is_live_data = False
+                except Exception:
+                    pass
+            if _ask_needs_web or _ask_is_live_data:
+                # The same holds for text the person gave VOOL. A turn that pastes what it asks about
+                # ("Summarize the following: ... the weather today was dry ...") is about that text,
+                # and a question a document kept in this chat answers ("who leads the quarry team?")
+                # is answered from it. Measured 2026-11-12 on the v0.8 candidate: both were refused
+                # as lookups, the first after 58 model calls. Live weather and prices stay refused
+                # unless the turn itself carries the text: a kept document is no current reading.
+                try:
+                    from core.inline_payload import supplied_material_answers
+
+                    _supplied = supplied_material_answers(
+                        effective_input, session_id=str(session_id or ""), source_context=source_context,
+                    )
+                    if _supplied == "turn":
+                        _ask_needs_web = _ask_is_live_data = False
+                    elif _supplied == "document" and not _ask_is_live_data:
+                        _ask_needs_web = False
+                except Exception:
+                    pass
+            if _ask_needs_web or _ask_is_live_data:
+                # Every reading above is a word reading ("news", "price", "latest"): a message that only tells
+                # something with such a word asks nothing to be looked up ("good news, maintenance is done and
+                # I'm back in my old locker" was refused here, served long chat on 02c37a13b, N-011). The
+                # refusal stands only when the message's own reading, in any language, says it needs the
+                # internet; with no model to judge it the words decide, as before.
+                try:
+                    from core.online_asks import web_ask_verdict
+
+                    if web_ask_verdict(
+                        effective_input, source_context=source_context, session_id=str(session_id or "")
+                    ) == "no":
+                        _ask_needs_web = _ask_is_live_data = False
+                except Exception:
+                    pass
+            if _ask_needs_web and not _ask_is_live_data:
+                # A question a fact the person told VOOL answers is theirs, in any language, before it is refused as a
+                # lookup: the word reading above only finds a fact that shares the question's words. Mac gate 17 on
+                # f04d8289c: "kiedy jest serwis kotła?" with "the boiler service is booked for 14 April" saved was
+                # answered "Web lookups are off". The recall judge reads the question against what VOOL holds.
+                try:
+                    from core.persistent_memory import held_fact_answer_before_a_lookup
+
+                    _held = held_fact_answer_before_a_lookup(
+                        effective_input, session_id=str(session_id or ""), source_context=source_context)
+                except Exception:
+                    _held = None
+                if _held:
+                    from core.i18n.lane_receipts import in_the_persons_language
+
+                    return {"result": agent._fast_path_result(
+                        session_id=session_id, user_input=effective_input,
+                        response=in_the_persons_language(_held, effective_input), confidence=0.9,
+                        source_context=source_context, reason="memory_command",
+                    )}
+            _plain = ""
+            _plain_reason = ""
+            if _ask_is_live_data:
+                from core.remote_fetch_policy import web_unavailable_reason
+
+                _plain = web_unavailable_reason(source_context)
+                _plain_reason = (
+                    "offline_live_data_refusal" if _chat_is_offline else "web_off_live_data_refusal"
+                )
+            elif _ask_needs_web:
+                from core.remote_fetch_policy import lookup_unavailable_reason
+
+                _plain = lookup_unavailable_reason(source_context)
+                _plain_reason = (
+                    "offline_lookup_refusal" if _chat_is_offline else "web_off_lookup_refusal"
+                )
+            if _plain:
+                _refused = agent._fast_path_result(
+                    session_id=session_id,
+                    user_input=effective_input,
+                    response=_plain,
+                    confidence=0.95,
+                    source_context=source_context,
+                    reason=_plain_reason,
+                )
+                # Sealed as a refusal of this request, with the request (it sealed as a finished,
+                # successful turn, so nothing downstream could tell it from an answer).
+                _refused.update(
+                    success=False, status="web_off", task_outcome="refused",
+                    refused_request={"reason": _plain_reason, "request": str(effective_input or "")},
+                )
+                return {"result": _refused}
 
     # The lane's conversation row is held until this door SERVES its result: a refusal or a slice
     # answer set aside below is not this message's turn, and the lane that does answer records it.
@@ -2192,6 +2696,11 @@ def handle_turn_frontdoor(
             # The owner handed the pinned cloud model its provider's own web search: the live
             # lookup is the model's to make, so VOOL's price/weather lane steps aside.
             or _model_searches_itself(source_context)
+            # The person's connected X account answers it through the X tools. Measured
+            # 2026-11-12 in the running app, X connected: "Look up the X account @vool_garden"
+            # was taken here, searched on the web (or, with Web lookups off, answered from model
+            # memory) and X was never asked.
+            or _x_serves(effective_input)
         ) else agent._maybe_handle_live_info_fast_path(
             effective_input if _live_info_whole_claim
             else slice_text(effective_input, live_info_coverage.consumed),
@@ -2221,13 +2730,19 @@ def handle_turn_frontdoor(
         # lanes run contained, the synthesis pass finds no certified author, and a completed
         # honest refusal is destroyed by a task-failure that was policy all along (the
         # first-run denial demo measured exactly this shape).
+        # The same holds for an Offline chat (2026-11-11): the typed live-data lane refuses too
+        # (see `_maybe_answer_live_data_turn`), so no lane can serve the demand and the plain
+        # refusal, which names the way out, is the honest whole answer.
         from core import policy_engine as _policy_engine
+        from core.remote_fetch_policy import local_only_active as _offline
 
+        # Local Only chosen for this chat blocks the same lanes: continuing sent the weather to
+        # the model, which had nothing to answer it with.
         if (
             bool(_policy_engine.local_only_mode())
             and not bool(_policy_engine.allow_web_fallback())
             and not bool(_policy_engine.get("network.outbound_enabled", False))
-        ):
+        ) or bool(_offline(source_context)):
             record_deferred_turn_rows(_live_info_rows)
             return {"result": live_info_status}
         live_info_status = None
@@ -2432,6 +2947,16 @@ def _explicit_path_in(text: str) -> str:
     return explicit_path_in(text)
 
 
+def _drives_asked(text: str) -> dict[str, Any]:
+    """What the ask adds to a folder search: the plugged-in drives only when the person names one, and
+    files too when nothing in it says the thing is a folder (machine_folder_search_arguments)."""
+    from core.execution.constants import machine_folder_search_arguments
+
+    extras = machine_folder_search_arguments(text, "")
+    extras.pop("name", None)
+    return extras
+
+
 _CREATE_FOLDER_RE = re.compile(
     r"\b(?:create|make|set\s+up|add|stick|put|new|mkdir|build)\b(?:\s+\S+){0,4}?\s+(?:folders?|director(?:y|ies))\b",
     re.IGNORECASE,
@@ -2470,6 +2995,11 @@ def _execute_arbitrated_family(
     family = str(getattr(decision, "family", "") or "")
     argument = str(getattr(decision, "argument", "") or "").strip()
     file_search = machine_file_search_intent(effective_input) if family in (FAMILY_FIND_FILE, FAMILY_FIND_FOLDER) else None
+    if family in (FAMILY_FIND_FOLDER, FAMILY_LIST_DIRECTORY) and file_search is None:
+        from core.execution.constants import machine_kind_listing_ask
+
+        if machine_kind_listing_ask(effective_input) is not None:
+            family = FAMILY_FIND_FILE  # "the pictures in Downloads" is a kind listing, not a folder or a full listing
     if family == FAMILY_FIND_FOLDER and file_search is not None:
         family = FAMILY_FIND_FILE  # a small model that read "Downloads folder" as the target is overruled
     # A path the user typed is already exact -- do not depend on a 0.6B model to copy it back. Asked
@@ -2556,7 +3086,7 @@ def _execute_arbitrated_family(
         # nothing unambiguous to list, and the ordinary find_folder answer is the honest one.
         from core.authorized_tool_execution import execute_authorized_runtime_tool as _execute
 
-        located = _execute("machine.find_folder", {"name": argument}, source_context=dict(source_context or {}))
+        located = _execute("machine.find_folder", {"name": argument, **_drives_asked(effective_input)}, source_context=dict(source_context or {}))
         matches = list(((located.details or {}) if located is not None else {}).get("matches") or [])
         if located is not None and located.ok and matches:
             # A common word matches widely — "budget" hit 22 directories across the machine. The
@@ -2580,7 +3110,17 @@ def _execute_arbitrated_family(
         from core.agent_runtime.fast_paths_machine import find_named_files
 
         if file_search is None:
-            return None
+            from core.agent_runtime.fast_paths_machine import list_files_of_kind
+            from core.execution.constants import machine_kind_listing_ask
+
+            listing = machine_kind_listing_ask(effective_input)
+            listed = list_files_of_kind(listing, source_context=source_context) if listing else None
+            if listed is None:
+                return None
+            return _machine_tool_fast_path_result(
+                agent, user_input=effective_input, session_id=session_id, source_context=source_context,
+                intent="machine.list_directory", execution=listed, reason="intent_arbiter_fast_path",
+            )
         search = file_search
         found = find_named_files(search, source_context=source_context)
         if found is None:
@@ -2611,7 +3151,7 @@ def _execute_arbitrated_family(
             source_context=source_context,
         )
     tool_map: dict[str, tuple[str, dict[str, str] | None]] = {
-        FAMILY_FIND_FOLDER: ("machine.find_folder", {"name": argument} if argument else None),
+        FAMILY_FIND_FOLDER: ("machine.find_folder", {"name": argument, **_drives_asked(effective_input)} if argument else None),
         FAMILY_MACHINE_SPECS: ("machine.inspect_specs", {}),
         FAMILY_DISK_USAGE: ("machine.disk_usage", {}),
         # The ranking comes from the sentence, not from the arbiter: it picked the family, and

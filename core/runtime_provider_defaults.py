@@ -218,15 +218,22 @@ def default_runtime_model_tag(*, env: Mapping[str, str] | None = None) -> str:
             return _installed_alternative_to(primary_model, env=env_map) or primary_model
     except Exception:
         pass
-    # Last-resort default if the tier tag resolves empty: qwen2.5:7b fits 7-8GB GPUs and CPU;
-    # never qwen3:8b, which partial-offloads on 6-10GB VRAM (~47s/turn). Reachable paths above
-    # already resolve correctly (guarded by test_runtime_provider_defaults_gpu_gating).
-    return str(select_qwen_tier(probe_machine()).ollama_tag or "").strip() or "qwen2.5:7b"
+    # The tier tag is this machine's daily pick from the one suggestion table
+    # (core.local_model_suggestions), the same model the Settings Download button offers. Which
+    # installed model boot actually runs is decided at boot, from what is ready on this computer
+    # (ready-first alignment, then _certified_author_instead_of in core.web.api.runtime).
+    # Last resort if the tier tag resolves empty: qwen3.5:4b fits a 6 GB card whole and answers on
+    # a CPU; never a model that part-offloads on 6-10GB VRAM (qwen3:8b measured ~47s a turn there).
+    # Reachable paths above already resolve correctly (guarded by
+    # test_runtime_provider_defaults_gpu_gating).
+    return str(select_qwen_tier(probe_machine()).ollama_tag or "").strip() or "qwen3.5:4b"
 
 
 def _is_thinking_capable_model(model_tag: str) -> bool:
+    from core.agent_runtime.builder.controller import model_has_no_thinking_mode
+
     name = str(model_tag or "").strip().lower()
-    return "qwen3" in name and "nothink" not in name and "no-think" not in name
+    return "qwen3" in name and not model_has_no_thinking_mode(name)
 
 
 def _thinking_runtime_config(model_tag: str) -> dict[str, object]:
@@ -261,6 +268,9 @@ def ensure_default_runtime_providers(
     install_profile: str | None = None,
     runtime_home: str | None = None,
 ) -> tuple[str, ...]:
+    from core.plugin_migration import migrate_selections
+
+    migrate_selections()
     env_map = os.environ if env is None else env
     changed: list[str] = []
     # The canonical LocalModelPolicy owns this decision. Disabled means this function registers
@@ -418,6 +428,11 @@ _PRODUCT_RUNTIME_ENV_DEFAULTS: tuple[tuple[str, str], ...] = (
     ("VOOL_EVIDENCE_HOP", "1"),
     ("VOOL_EVIDENCE_VERIFY", "1"),
     ("VOOL_EVIDENCE_KERNEL", "1"),
+    # The product runs memory extraction when the person goes quiet, not after every turn
+    # (a background call interleaving the chat evicts the engine prompt cache for the next
+    # turn -- measured on the hidden set). Tests default to 0 (run after every turn) unless
+    # they opt into the quiet-batch path explicitly.
+    ("VOOL_EXTRACTION_QUIET_SECONDS", "90"),
 )
 
 
@@ -433,6 +448,13 @@ _ADAPTIVE_CONTEXT_ENV = "VOOL_ADAPTIVE_CONTEXT"
 _CONTEXT_WINDOW_OVERRIDE_ENV = "VOOL_OLLAMA_CONTEXT_WINDOW"
 _BASELINE_CONTEXT_WINDOW = 4096
 _MIN_CTX = 1024
+# Roles whose lanes share a model with the serving lane but used to size a SMALLER window
+# (light roles resolve at half the general share). Ollama keys a loaded runner on the model
+# plus its options: a light lane asking for half the window reloads the model for each of its
+# calls while the serving lane reloads it back, so one model thrashes between two runners.
+# These roles size to the GENERAL share so every lane of one model names one window; heavier
+# lanes (heavy_reasoning and friends) keep their full share, so heavy stays above light.
+_RUNNER_UNITY_ROLES = frozenset({"classifier", "lightweight_utility", "tiny", "router"})
 _HARDWARE_CONTEXT_CEILING = {"A": 4096, "B": 8192, "C": 16384, "D": 32768, "E": 32768}
 _FALSE_ENV_VALUES = frozenset({"0", "false", "no", "off", "disabled"})
 # Stands in for a model whose size cannot be proven, so an unrecognized tag is bounded by the
@@ -604,7 +626,12 @@ def _ollama_context_sizing(
         return result
     try:
         effective_kv = "q8_0" if (kv_quant == "q8_0" or resolve_kv_quant(env_map) == "q8_0") else "fp16"
-        adaptive = int(resolve_num_ctx(bucket=clean_bucket, role=bundle_role, kv_quant=effective_kv))
+        effective_role = (
+            "general"
+            if str(bundle_role or "").strip().lower() in _RUNNER_UNITY_ROLES
+            else bundle_role
+        )
+        adaptive = int(resolve_num_ctx(bucket=clean_bucket, role=effective_role, kv_quant=effective_kv))
         result["selected_num_ctx"] = min(max(adaptive, _BASELINE_CONTEXT_WINDOW), safe_ceiling)
         result["context_sizing_policy"] = "adaptive_persisted_bucket"
         return result
@@ -632,6 +659,65 @@ def _ollama_context_window_for_bundle_role(
             env=env,
         )["selected_num_ctx"]
     )
+
+
+def _registered_capacity_bucket() -> str:
+    """The capacity bucket provider registration sizes local models with: the one recorded at
+    install for the active runtime home ("" when none is, and sizing then reads the machine)."""
+    try:
+        from core.runtime_paths import active_vool_home
+
+        return installed_capacity_bucket(active_vool_home())
+    except Exception:
+        return ""
+
+
+def ollama_direct_runner_options(
+    model_tag: str,
+    *,
+    bundle_role: str,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, int]:
+    """The runner keys for a lane that posts straight to Ollama: the same window, thread count and
+    GPU-layer setting the provider adapter sends for this model, so both name ONE Ollama runner.
+
+    Ollama reloads a resident model whenever a request's runner options differ from the loaded
+    runner's (server/sched.go, needsReload). The memory-extraction lane sent `num_ctx` alone while
+    every adapter call also sends `num_thread`, so the helper model reloaded twice in every turn:
+    measured on the v0.8 line (bb35ff83) against a recording Ollama, 48 reloads of qwen3:0.6b in
+    a 42-turn chat. `bundle_role` is the role the model is registered under (the helper model is
+    lightweight_utility, the chat model general); it sizes the window exactly as registration does.
+    """
+    env_map = os.environ if env is None else env
+    from core.compute_mode import ollama_runner_thread_count
+
+    options = {
+        # Sized from the SAME capacity bucket registration stamps into the model's manifest (the
+        # one recorded at install), not from this machine's RAM. The two disagreed on the owner's
+        # 24 GB iMac (2026-11-27): the adapter served qwen3:0.6b at 16384 and the judge lanes at
+        # 24576, so every alternation reloaded it -- ten times in a morning, 3.3 GB each, into swap.
+        "num_ctx": _ollama_context_window_for_bundle_role(
+            bundle_role, model_tag=str(model_tag or ""), bucket=_registered_capacity_bucket(), env=env_map
+        ),
+        "num_thread": ollama_runner_thread_count(),
+    }
+    forced_num_gpu = _resolve_ollama_num_gpu(env_map)
+    if forced_num_gpu is not None:
+        options["num_gpu"] = forced_num_gpu
+    return options
+
+
+def ollama_direct_keep_alive() -> str | None:
+    """The keep_alive every call to a local Ollama model sends (`core.resource_governor.serving_keep_alive`)."""
+    from core.resource_governor import serving_keep_alive
+
+    return serving_keep_alive()
+
+
+def ollama_direct_residency_fields() -> dict[str, str]:
+    """``{"keep_alive": ...}`` for a payload posted straight to Ollama, or ``{}`` when none is sent."""
+    keep_alive = ollama_direct_keep_alive()
+    return {"keep_alive": keep_alive} if keep_alive else {}
 
 
 def default_local_provider_base_url(env: Mapping[str, str] | None = None) -> str:
@@ -676,6 +762,129 @@ def register_installed_local_model(
         env=env_map,
     )
     return registry.get_manifest("ollama-local", clean)
+
+
+_LOCAL_SERVER_CONTEXT_WINDOW = 8192
+
+
+def register_local_server_model(
+    registry: ModelRegistry,
+    *,
+    base_url: str,
+    model_name: str,
+    kind: str = "",
+    context_window: int = 0,
+) -> ModelProviderManifest | None:
+    """Register ONE model served by another model app on this computer (LM Studio, llama.cpp, ...).
+
+    The door behind Settings -> Local models -> Find local servers (`/api/models/local/servers/add`).
+    The lane has the same shape as the env-configured llama.cpp / vLLM / MLX lanes above (the
+    generic OpenAI-compatible adapter, `/chat/completions`, `/models` health), so presence, Local
+    Only and the tool check read it exactly like those. Two differences, both deliberate:
+
+    * `chat_selection_only`: the person picked this model; the ranked model choice
+      (`model_selection_policy`) never routes an Auto turn's answer to it on its own. Once it passes
+      the tool check it is a ready local model, and the clean loop's Auto pick
+      (`core.clean_loop.brain.resolve_local_manifest`) reads every ready local lane, so it can be the
+      local model Auto's judgements use when no other local model is ready.
+    * loopback only: the caller has already refused any other address, and this factory refuses it
+      again, because the tool check can measure a loopback endpoint only.
+
+    Registering is not certifying: the model may not write a final answer until it passes
+    `POST /api/model-tool-certification/run`.
+    """
+    from core.local_model_policy import is_local_http_base_url
+    from core.local_model_servers import provider_name_for
+
+    clean_base = str(base_url or "").strip().rstrip("/")
+    clean_model = str(model_name or "").strip()
+    if not clean_base or not clean_model or not is_local_http_base_url(clean_base):
+        return None
+    provider_name = provider_name_for(clean_base)
+    window = int(context_window or 0) or _LOCAL_SERVER_CONTEXT_WINDOW
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(clean_base)
+    host = str(parts.hostname or "")
+    address = f"[{host}]:{parts.port}" if ":" in host else f"{host}:{parts.port}"
+    manifest = ModelProviderManifest(
+        provider_name=provider_name,
+        model_name=clean_model,
+        source_type="http",
+        adapter_type="openai_compatible",
+        license_name="User-managed",
+        license_reference="user-managed",
+        license_url_or_reference="user-managed",
+        weight_location="external",
+        runtime_dependency=str(kind or "openai-compatible-local-server"),
+        notes="A model served by another model app on this computer, added from Settings.",
+        capabilities=list(_LOCAL_RUNTIME_LANE_CAPS),
+        runtime_config={
+            "base_url": clean_base,
+            "api_path": "/chat/completions",
+            "health_path": "/models",
+            "timeout_seconds": 180,
+            "health_timeout_seconds": 10,
+            "temperature": 0.4,
+            "supports_json_mode": False,
+            "context_window": window,
+        },
+        metadata={
+            "runtime_family": "openai-compatible",
+            "confidence_baseline": 0.7,
+            "orchestration_role": "drone",
+            "deployment_class": "local",
+            "cost_class": "free_local",
+            "context_window": window,
+            "tool_support": ["structured_json"],
+            "max_safe_concurrency": 1,
+            "chat_selection_only": True,
+            "local_server": {"kind": str(kind or ""), "address": address},
+        },
+        enabled=True,
+    )
+    registry.register_manifest(manifest)
+    return registry.get_manifest(provider_name, clean_model)
+
+
+def adopt_installed_local_pick(
+    model_name: str,
+    *,
+    registry: ModelRegistry | None = None,
+    env: Mapping[str, str] | None = None,
+) -> ModelProviderManifest | None:
+    """A chat's explicit pick of a model Ollama has installed but VOOL never registered, registered the way Settings ->
+    Models -> Use this model does it (`register_installed_local_model`); None when there is nothing to adopt.
+
+    Mac gate on 91e898675: the person switched the chat to qwen3:4b, which `ollama list` showed installed, and every
+    turn answered "Requested model 'qwen3:4b' is not available on this runtime." Picking a model in the chat is the
+    same deliberate act as Use this model. Only an exact installed tag that generates text is adopted, never while
+    local models are disabled, and a name that already has a manifest (enabled or not) is left as it is. Never
+    raises; one inventory read, and only for a name no manifest holds.
+    """
+    try:
+        clean = str(model_name or "").strip()
+        if not clean:
+            return None
+        from core.auto_local_only_mode import is_auto_selection
+
+        if is_auto_selection(clean):
+            return None
+        registry = registry if registry is not None else ModelRegistry()
+        lowered = clean.lower()
+        for manifest in registry.list_manifests(enabled_only=False):
+            if lowered in {str(manifest.provider_id or "").lower(), str(manifest.model_name or "").lower()}:
+                return None
+        if resolve_local_model_policy().local_models_disabled:
+            return None
+        env_map = os.environ if env is None else env
+        if clean not in installed_ollama_model_names(env=env_map, base_url=ollama_base_url(env_map), timeout_seconds=2.0):
+            return None
+        if not is_text_generation_ollama_model(clean):
+            return None
+        return register_installed_local_model(registry, model_tag=clean, env=env_map)
+    except Exception:
+        return None
 
 
 def _ensure_local_ollama_provider(
@@ -769,6 +978,9 @@ def _ensure_local_ollama_provider(
         "context_window": context_window,
         "prewarm": {
             "strategy": "ollama_chat",
+            # Pinned at 15m by existing tests. The residency rule: a serving call
+            # carries a keep_alive AT LEAST as long as this (the adapter sends 30m), and every
+            # serving call restarts the timer, so the longer serving value governs live chats.
             "keep_alive": "15m",
             "message": " ",
             "timeout_seconds": 45,
@@ -1208,10 +1420,6 @@ def _register_provider_byok_manifest(
     cfg = config_for(provider_id)
     if cfg is None or provider_id == "openrouter":
         return ""
-    if cfg.auth_placement == "url_path_token":
-        return _register_path_token_manifest(
-            registry, cfg=cfg, model_name=model_name, capabilities=capabilities, chat_selection_only=chat_selection_only
-        )
     provider_name = f"{provider_id}-byok"
     if provider_id == "custom":
         # The lane's destination comes from the ONE pair authority (review F3): the committed
@@ -1279,112 +1487,8 @@ def _register_provider_byok_manifest(
     return manifest.provider_id
 
 
-def _register_path_token_manifest(
-    registry: ModelRegistry,
-    *,
-    cfg,
-    model_name: str,
-    capabilities: list[str],
-    chat_selection_only: bool = False,
-) -> str:
-    """Register the lane for a provider whose credential is a URL path segment (UsePod).
-
-    The manifest table persists ``runtime_config`` as plain JSON, so this manifest carries the ORIGIN
-    and the credential SLOT name only; the adapter reads the token from the credential store at
-    dispatch time. The dialect and payment transport come from the owner's lane preference. A price
-    bound is approved per model elsewhere and is never implied by a lane existing.
-    """
-    from core.cloud_providers import resolved_base_url
-    from core.usepod.descriptor import protocol_path
-    from core.usepod.lane import load_lane_preference
-
-    origin = resolved_base_url(cfg.provider_id)
-    if not origin or not model_name:
-        return ""
-    lane, _lane_error = load_lane_preference()
-    provider_name = f"{cfg.provider_id}-byok"
-    lane_capabilities = list(capabilities) + (["tool_intent"] if "tool_intent" not in capabilities else [])
-    runtime_config: dict[str, object] = {
-        "base_url": origin,
-        "api_path": protocol_path(lane.protocol),
-        "protocol": lane.protocol,
-        "transport_mode": lane.transport_mode,
-        "timeout_seconds": 180,
-        "health_timeout_seconds": 10,
-        "temperature": 0.3,
-        "supports_json_mode": False,
-        "tool_dialect": "native",
-        "credential_key": cfg.credential_slot,
-    }
-    existing = registry.get_manifest(provider_name, model_name)
-    if (
-        existing
-        and existing.enabled
-        and dict(existing.runtime_config or {}) == runtime_config
-        and list(existing.capabilities or []) == lane_capabilities
-        and (chat_selection_only or not existing.metadata.get("chat_selection_only"))
-    ):
-        return existing.provider_id
-    manifest = ModelProviderManifest(
-        provider_name=provider_name,
-        model_name=model_name,
-        source_type="http",
-        adapter_type="usepod",
-        license_name="Provider",
-        license_reference="user-managed",
-        license_url_or_reference="user-managed",
-        weight_location="external",
-        redistribution_allowed=False,
-        runtime_dependency="remote-usepod-inference-marketplace",
-        notes=f"{cfg.label} lane — routes and price bounds are approved per model; the token lives only in the credential store.",
-        capabilities=lane_capabilities,
-        runtime_config=runtime_config,
-        metadata={
-            "chat_selection_only": chat_selection_only,
-            "runtime_family": "openai-compatible",
-            "confidence_baseline": 0.75,
-            "orchestration_role": "queen",
-            "deployment_class": "remote",
-            "cost_class": "paid_cloud",
-            # Zero means unknown: the marketplace feed publishes no context window per model.
-            "context_window": 0,
-            "tool_support": ["structured_json", "code_complex", "tool_calls"],
-            "max_safe_concurrency": 2,
-        },
-        enabled=True,
-    )
-    registry.register_manifest(manifest)
-    return manifest.provider_id
 
 
-def refresh_path_token_lanes(provider_id: str) -> list[str]:
-    """Rewrite every enabled lane of a path-token provider with the owner's current lane preference.
-
-    The dialect and payment transport live in each manifest's ``runtime_config``. After the owner changes
-    them, existing lanes are re-registered in place (same provider name and model) so the next dispatch
-    speaks the chosen protocol. Approved price bounds are untouched: they belong to the route store.
-    """
-    from core.cloud_providers import config_for
-    from storage.model_provider_manifest import list_provider_manifests
-
-    cfg = config_for(provider_id)
-    if cfg is None or cfg.auth_placement != "url_path_token":
-        return []
-    registry = ModelRegistry()
-    refreshed: list[str] = []
-    for manifest in list_provider_manifests(enabled_only=True):
-        if manifest.provider_name != f"{cfg.provider_id}-byok":
-            continue
-        registered = _register_path_token_manifest(
-            registry,
-            cfg=cfg,
-            model_name=manifest.model_name,
-            capabilities=[item for item in manifest.capabilities if item != "tool_intent"],
-            chat_selection_only=bool(manifest.metadata.get("chat_selection_only")),
-        )
-        if registered:
-            refreshed.append(registered)
-    return refreshed
 
 
 def _retired_or_chat_only(manifest: ModelProviderManifest) -> ModelProviderManifest:
@@ -1503,7 +1607,14 @@ def register_chat_cloud_model(provider_id: str, model_name: str) -> str:
     A newly added lane is excluded from automatic ranking unless explicitly requested.
     """
     from core.cloud_providers import config_for
+    from core.plugin_providers import is_provider_id, usable_provider
 
+    if is_provider_id(provider_id):
+        registry = ModelRegistry()
+        model = registry.get_manifest(provider_id, model_name)
+        if not usable_provider(provider_id, model_name) or not model or not model.enabled:
+            raise ValueError("This plugin model is unavailable. Enable it and refresh its model list in Add-ons.")
+        return model.provider_id
     cfg = config_for(provider_id)
     if cfg is None:
         raise ValueError("Unknown cloud provider")
@@ -2067,5 +2178,8 @@ def _profile_allows_generic_remote_provider(profile_id: str) -> bool:
 __all__ = [
     "default_runtime_model_tag",
     "ensure_default_runtime_providers",
+    "ollama_direct_keep_alive",
+    "ollama_direct_residency_fields",
+    "ollama_direct_runner_options",
     "preferred_fast_local_model",
 ]

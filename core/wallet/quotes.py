@@ -297,15 +297,62 @@ def _held_elsewhere(wallet_id: str, network: str, proposal_id: str, *, asset: st
 def _approval_block(profile: custody.WalletProfile) -> dict[str, Any]:
     """A connected or watch-only account previews a Crypto Pilot transfer but cannot approve it here: the quote
     says so, with the fault's own words, so the sheet asks for no credential and says what is really wrong. A
-    Crypto Pilot wallet's quote carries nothing extra."""
+    Crypto Pilot wallet's quote carries nothing extra, except that a Ledger wallet's says so: the sheet tells the
+    person to read and press the transfer on the Ledger after the PIN."""
     if custody.seal_policy(profile.wallet_id) == custody.PILOT_SEAL_POLICY:
-        return {}
+        from core.wallet import pilot_custody
+
+        return {"signs_on_ledger": True} if pilot_custody.ledger_of(profile.wallet_id) is not None else {}
     from core.faults.catalog import get_spec
     from core.i18n.catalog import fault_message_key
     from core.i18n.turn_locale import turn_text
 
     code = "wallet_send_needs_vool_wallet"
     return {"approval_unavailable": {"code": code, "message": turn_text(fault_message_key(code), get_spec(code).user_message)}}
+
+
+def _decimals_of(spec: Any, asset: str) -> int:
+    for item in spec.assets.values():
+        if str(item.symbol).upper() == str(asset).upper():
+            return int(item.decimals)
+    return 0
+
+
+def _limit_block(fields: dict[str, Any], proposal: Any, spec: Any) -> None:
+    """The wallet's own caps, read before anything is approved. Approve reserves the amount AND the network fee
+    ceiling against the caps (``transfers.insert_claim``), so a preview that says nothing would let a payment of
+    exactly the cap reach Approve only to be refused there. The same check runs here (``limits.check_limits``, the
+    advisory mirror of the binding reservation, with this quote's fee ceiling); a payment the caps refuse previews
+    as not approvable, with the reason in plain words and what would fit. The binding check at Approve is unchanged:
+    this only says earlier what it will say."""
+    fee_max = int(fields.get("fee_max_minor") or 0)
+    amount = int(proposal.amount_minor)
+    verdict = limits.check_limits(proposal.wallet_id, proposal.asset, amount, proposal.destination, fee_minor=fee_max, chain=spec.network)
+    if verdict.ok:
+        return
+    from core.i18n.turn_locale import turn_text
+
+    asset = str(proposal.asset).upper()
+    decimals = _decimals_of(spec, asset)
+    shown = fields.get("display_symbol") or asset
+    token = limits._token_transfer(spec.network, asset)
+    text = ""
+    if verdict.limit == limits.LIMIT_FROZEN:
+        text = turn_text("wallet.review.over_cap_frozen", "Spending is frozen in this wallet, so this payment cannot be approved now. Nothing was sent.")
+    elif verdict.limit == limits.LIMIT_PER_TRANSACTION and (not token or not limits.check_limits(proposal.wallet_id, asset, amount, proposal.destination, fee_minor=0, chain=spec.network).ok):
+        cap = limits.load_limits(proposal.wallet_id, asset).per_tx_minor
+        total = amount if token else amount + fee_max
+        room = cap if token else max(0, cap - fee_max)
+        text = turn_text("wallet.review.over_cap_payment",
+                         "This payment plus its network fee comes to at most {total} {asset}, above this wallet's limit of {cap} {asset} for one payment. Send at most {room} {asset}, or raise the limit in Settings, Crypto. Nothing was sent.",
+                         total=amounts.format_minor(total, decimals), cap=amounts.format_minor(cap, decimals), room=amounts.format_minor(room, decimals), asset=shown)
+    if not text:
+        text = turn_text("wallet.review.over_cap_day", "This payment plus its network fee would go over a spending limit of this wallet (for today, or for this recipient today). Nothing was sent.")
+    review = fields.get("review")
+    if isinstance(review, dict):
+        review["warnings"] = [*(review.get("warnings") or []), {"code": "over_spending_limit", "text": text}]
+    # a connected or watch-only account already says what is really wrong; it keeps its own words
+    fields.setdefault("approval_unavailable", {"code": "wallet_limit_exceeded", "limit": verdict.limit, "message": text})
 
 
 def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -317,6 +364,9 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="not_a_pilot_transfer", source_context=source_context)
     if proposal.state not in transfers.OPEN_PROPOSAL_STATES:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason=f"proposal_state_{proposal.state}", source_context=source_context)
+    if str(proposal.origin) in proposals.RETIRED_ORIGINS:
+        # a request an older VOOL parked on a lane that is gone (UsePod): never quoted, so it can never be approved
+        raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="payment_lane_removed", source_context=source_context)
     spec = environment.require_active(proposal.network, source_context=source_context)
     profile = custody.require_wallet(proposal.wallet_id, source_context=source_context)
     recipient = dict(getattr(proposal, "recipient", {}) or {})
@@ -345,11 +395,6 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
         return _mint_authorization_quote(spec, proposal, profile, sdk=sdk, source_context=source_context)
     if not token_payment and not evm_token and str(proposal.asset).upper() not in {native.symbol.upper(), (spec.native_display_symbol or native.symbol).upper()}:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="native_coin_transfers_only", source_context=source_context)
-    if proposal.origin == proposals.ORIGIN_USEPOD:
-        # a provider requirement is quoted only inside its window; a closed one ends the request here, typed
-        from core.wallet import usepod
-
-        usepod.require_binding(proposal, moment=_now(), expiry_code="wallet_quote_unavailable", source_context=source_context)
     if proposal.origin == proposals.ORIGIN_DNA_FEE:
         # a fee collection has no sheet of its own: it is planned into, shown on and approved with its provider
         # payment's quote (nobody volunteers to pay fees through a separate card)
@@ -385,7 +430,7 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
         "estimated_after_minor": balance - amount - fee_estimate,
         "minimum_after_minor": balance - amount - fee_max,
         "quoted_at": now, "expires_at": now + QUOTE_TTL_SECONDS,
-        "approval_method": str(getattr(profile, "approval_method", "") or custody.APPROVAL_PIN),
+        "approval_method": custody.shown_approval_method(profile.wallet_id),
         **_approval_block(profile),
         **_recipient_fields(recipient),
     }
@@ -426,6 +471,12 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
             raise _fault("wallet_insufficient_funds", proposal_id=proposal.proposal_id, reason="full_drain_not_offered_in_the_pilot", source_context=source_context)
         if remainder < int(specific["rent_minimum_minor"]):
             raise _fault("wallet_insufficient_funds", proposal_id=proposal.proposal_id, reason="remainder_below_rent_minimum", remainder_minor=remainder, source_context=source_context)
+    from core.mobile_companion.payments import pc_review
+
+    mobile_review = pc_review(proposal)
+    if mobile_review is not None:
+        fields["mobile_review"] = mobile_review
+    _limit_block(fields, proposal, spec)
     digest = digest_of(fields)
     quote_id = f"quote-{uuid.uuid4().hex[:20]}"
     with connection() as conn:
@@ -530,7 +581,7 @@ def _mint_authorization_quote(spec: chains.ChainIdentity, proposal: Any, profile
         "fee_estimate_minor": 0, "fee_max_minor": 0, "fee_parts": {}, "cues": cues,
         "max_total_minor": amount, "estimated_after_minor": balance - amount, "minimum_after_minor": spendable - amount,
         "quoted_at": now, "expires_at": now + QUOTE_TTL_SECONDS,
-        "approval_method": str(getattr(profile, "approval_method", "") or custody.APPROVAL_PIN),
+        "approval_method": custody.shown_approval_method(profile.wallet_id),
         **_approval_block(profile),
         "x402sdk": sdk,
     }
@@ -554,6 +605,7 @@ def _mint_authorization_quote(spec: chains.ChainIdentity, proposal: Any, profile
         fields, proposal, rpc=None, blockhash="", principal_balance=balance, held_principal=held_token, fee_balance=0, held_native=0, rent_minimum=0,
         source_context=source_context,
     )
+    _limit_block(fields, proposal, spec)
     digest = digest_of(fields)
     quote_id = f"quote-{uuid.uuid4().hex[:20]}"
     with connection() as conn:
@@ -648,7 +700,7 @@ def _mint_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: Any, *
         "estimated_after_minor": principal_balance - amount, "minimum_after_minor": principal_balance - held_token - amount,
         "fee_balance_after_minimum_minor": fee_balance - held_native - fee_minor,
         "quoted_at": now, "expires_at": now + QUOTE_TTL_SECONDS,
-        "approval_method": str(getattr(profile, "approval_method", "") or custody.APPROVAL_PIN),
+        "approval_method": custody.shown_approval_method(profile.wallet_id),
         **_approval_block(profile),
     }
     if owner_route:
@@ -665,7 +717,7 @@ def _mint_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: Any, *
     for name in ("fee_estimate", "fee_max", "fee_balance", "fee_balance_after_minimum"):
         fields[f"{name}_human"] = amounts.format_minor(int(fields[f"{name}_minor"]), native.decimals)
     # the shortened forms a person reads first (the readable sheet's display fields, composed for the
-    # two-asset token lane per usepod-end-to-end INTEGRATION-HANDOFF-08d77f61 step 2): token figures in
+    # two-asset token lane): token figures in
     # the token, fee figures in the gas asset, never one sum across assets; the amount exact, maxima
     # rounded up, minima rounded down
     fields["amount_display"] = amounts.display_amount(amount, token.decimals, token.symbol, exact=True)
@@ -683,6 +735,7 @@ def _mint_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: Any, *
         fields, proposal, rpc=rpc, blockhash=blockhash, principal_balance=principal_balance, held_principal=held_token, fee_balance=fee_balance,
         held_native=held_native, rent_minimum=int(facts["rent_minimum_minor"]), source_context=source_context,
     )
+    _limit_block(fields, proposal, spec)
     digest = digest_of(fields)
     quote_id = f"quote-{uuid.uuid4().hex[:20]}"
     with connection() as conn:
@@ -736,7 +789,7 @@ def _mint_evm_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: An
         "estimated_after_minor": principal_balance - amount, "minimum_after_minor": principal_balance - held_token - amount,
         "fee_balance_after_minimum_minor": fee_balance - held_native - fee_max,
         "quoted_at": now, "expires_at": now + QUOTE_TTL_SECONDS,
-        "approval_method": str(getattr(profile, "approval_method", "") or custody.APPROVAL_PIN),
+        "approval_method": custody.shown_approval_method(profile.wallet_id),
         **_approval_block(profile),
         **_recipient_fields(recipient),
     }
@@ -759,6 +812,7 @@ def _mint_evm_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: An
         fields, proposal, rpc=None, blockhash="", principal_balance=principal_balance, held_principal=held_token, fee_balance=fee_balance,
         held_native=held_native, rent_minimum=0, source_context=source_context,
     )
+    _limit_block(fields, proposal, spec)
     digest = digest_of(fields)
     quote_id = f"quote-{uuid.uuid4().hex[:20]}"
     with connection() as conn:
@@ -776,35 +830,13 @@ def _attach_fee_and_review(
     fields: dict[str, Any], proposal: Any, *, rpc: Any, blockhash: str, principal_balance: int, held_principal: int, fee_balance: int, held_native: int,
     rent_minimum: int, source_context: dict[str, Any] | None,
 ) -> None:
-    """The DNA service-fee facts the sheet shows and the approval binds, from the fee owner (core.wallet.dna_fees):
-    for a native x402 provider payment the exact fee on THIS payment, the accrued position, and the collection of
-    previously accrued fees PLANNED to ride this payment when it is economical (``companion``: its own proposal, ledger
-    identity and version, amount, treasury, network-fee ceiling). Then the finite list of actions the approval covers
-    and the compact review (core.wallet.payment_review), all inside the digest."""
-    from core.wallet import dna_fees, payment_review
+    """The finite list of actions the approval covers and the compact review (core.wallet.payment_review), all inside
+    the digest. ``companion`` is always None: no payment carries a DNA fee collection (see below)."""
+    from core.wallet import payment_review
 
+    # the collection of accrued DNA fees rode only the UsePod lane's provider payments, and that lane left VOOL in 0.8:
+    # no payment carries a fee or a companion collection now
     fields["companion"] = None
-    if proposal.origin == proposals.ORIGIN_USEPOD:
-        from core.wallet import usepod
-
-        record = usepod.operation_for_proposal(proposal.proposal_id) or {}
-        fields["provider_payment_kind"] = str(record.get("payment_kind") or usepod.KIND_UNKNOWN)
-        plan = None
-        if rpc is not None and blockhash:
-            plan = dna_fees.plan_companion_collection(
-                proposal, rpc=rpc, blockhash=blockhash, payment_fee_max_atomic=int(fields.get("fee_max_minor") or 0), principal_balance_atomic=int(principal_balance),
-                held_principal_atomic=int(held_principal), fee_balance_atomic=int(fee_balance), held_native_atomic=int(held_native), rent_minimum_atomic=int(rent_minimum),
-                source_context=source_context,
-            )
-        fee = dna_fees.payment_preview(proposal, plan=plan)
-        if fee is not None:
-            fields["dna_fee"] = fee
-            fields["companion"] = plan.get("companion") if plan and plan.get("due") else None
-            # total authorized exposure, per asset: the principal plus the fee's whole-unit ceiling in the paid asset;
-            # the network fee stays in its own asset and its own row
-            decimals = int(fields.get("decimals") or 0)
-            fields["authorized_exposure_minor"] = int(fields["amount_minor"]) + int(fee["fee_reserved_ceiling_atomic"])
-            fields["authorized_exposure_human"] = amounts.format_minor(fields["authorized_exposure_minor"], decimals)
     review = payment_review.compose(fields, proposal)
     fields["actions"] = review["actions"]
     fields["review"] = review

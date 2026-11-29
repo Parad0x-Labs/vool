@@ -40,10 +40,14 @@ __all__ = [
     "PRIVATE_TASK_SUMMARY",
     "PRIVATE_TURN_KEY",
     "REPLY_KEYS",
+    "REPLY_NOT_KEPT_THIS_TURN",
     "REPLY_REMEMBER_REFUSED",
     "PrivateCommand",
+    "chat_has_private_request_in_flight",
     "end_private_request",
     "is_private",
+    "judge_keep_refusal",
+    "keep_this_turn_out",
     "localized_reply",
     "mark_request_private",
     "observe_private_door",
@@ -54,6 +58,7 @@ __all__ = [
     "private_request_session",
     "private_since",
     "record_chat_ref",
+    "remember_refused_reply",
     "request_is_private",
     "session_id_from",
     "set_private",
@@ -245,6 +250,28 @@ def chat_has_request_in_flight(session_id: str, *, besides: str = "") -> bool:
         return any(owner == sid and rid != besides for rid, owner in _DOOR_REQUESTS.items())
 
 
+def chat_has_private_request_in_flight(session_id: str) -> bool:
+    """Whether a private turn of ``session_id`` is still running, read from any thread.
+
+    The bound request answers only on the turn's own thread. A chat whose first message keeps only itself out ("...,
+    don't save that") is not switched private, so on every other thread (the page's preview poll) the chat read as
+    having no namespace, its disclosure scope as changed, and the turn was stopped while it worked: "Cancelled before
+    publication" (iMac gate on 3c92e8df3)."""
+    sid = _clean(session_id)
+    if not sid:
+        return False
+    with _LOCK:
+        owners = {owner for rid, owner in _DOOR_REQUESTS.items() if rid in _PRIVATE_REQUESTS}
+    if sid in owners:
+        return True
+    if not owners:
+        return False
+    from core.chat_session_identity import canonical_chat_session_id
+
+    wanted = canonical_chat_session_id(sid)
+    return any(canonical_chat_session_id(owner) == wanted for owner in owners)
+
+
 def end_private_request(request_id: str) -> int:
     """Request end for a private turn: blank the words its working ledgers held while it ran, and
     erase the run records of a chat that has nothing saved.
@@ -329,7 +356,8 @@ _LEAD = r"(?:(?:hey|hi|ok|okay|so|and|also|please|pls|vool|now|from\s+now\s+on|f
 _TAIL = r"(?:[,\s]+(?:please|pls|thanks|thank\s+you|ok|okay|now|for\s+now|from\s+now\s+on|vool))*"
 _THIS = (
     r"(?:this|that|any\s+of\s+this|anything|everything|me|us|our\s+(?:chat|conversation|talk)"
-    r"|this\s+(?:chat|conversation|talk|one|part|bit)|my\s+(?:messages|chats?|words))"
+    r"|(?:this|that|these|those)\s+(?:chat|conversation|talk|one|ones|part|parts|bit|bits|detail|details|fact|facts|"
+    r"stuff|info|piece|line|lines|message)|my\s+(?:messages|chats?|words))"
 )
 #: Common slips of the keyboard for the verbs a person uses to ask not to be recorded.
 _RECORD = r"(?:record|recrod|reocrd|recrd|save|svae|log|store|keep)"
@@ -420,6 +448,11 @@ _WHOLE_ON_RE = re.compile(
     re.IGNORECASE,
 )
 _OFF_RE = _clause_re(_OFF_PHRASES)
+#: A request that names private chat itself, not only "this": the chat's switch even beside other words.
+_MODE_RE = re.compile(
+    r"\b(?:chat|conversation|mode|talk|session|incognito|privately|recording|saving|logging|go\s+private)\b",
+    re.IGNORECASE,
+)
 _BARE_ON_RE = re.compile(r"^\s*" + _LEAD + rf"(?:{_BARE_TURN_ON})" + _TAIL + r"\s*[.!?]*\s*$", re.IGNORECASE)
 _STATUS_RE = re.compile(r"^\s*" + _LEAD + "(?:" + "|".join(f"(?:{p})" for p in _STATUS_PHRASES) + ")" + _TAIL + r"\s*[.!?]*\s*$", re.IGNORECASE)
 _FILLER_RE = re.compile(r"^[\s.,;:!?—–\-]*(?:(?:but|and|so|ok|okay|please|thanks|thank\s+you|now|just)[\s.,;:!?—–\-]*)*$", re.IGNORECASE)
@@ -438,6 +471,13 @@ class PrivateCommand:
 
     action: str
     rest: str = ""
+    #: The request came with something the person told ("my aunt's goat is Snaigė, but please don't store that",
+    #: "don't save this: ...", "..., don't save that though") and does not name private chat itself: it asks that
+    #: THIS message is not kept, so this turn is private and the chat stays as it is, wherever in the message the
+    #: request stands. Read as the chat's switch, one fact turned the whole chat private without a word, and the next
+    #: "remember: ..." in it was refused (iMac gates on 0c3d44046 and f5cff3511). A request said alone, or one that
+    #: names private chat ("private chat, ...", "stop recording ..."), switches the chat.
+    this_turn_only: bool = False
 
     @property
     def bare(self) -> bool:
@@ -449,6 +489,7 @@ def _rest_without(text: str, match: re.Match[str]) -> str:
     rest = re.sub(r"^\s*[,;:—–\-]+\s*", "", rest)
     rest = re.sub(r"^\s*(?:but|and|so|just|though)\b[\s,]*", "", rest, flags=re.IGNORECASE)
     rest = re.sub(r"[\s,;:\u2014\u2013\-]+$", "", rest)
+    rest = re.sub(r"[\s,;:]*\b(?:but|and|so|though)$", "", rest, flags=re.IGNORECASE)
     rest = re.sub(r"\(\s*\)|\[\s*\]", " ", rest)
     rest = " ".join(rest.split()) if "\n" not in rest else rest.strip()
     return "" if _FILLER_RE.match(rest) or not re.search(r"\w", rest) else rest.strip()
@@ -490,7 +531,8 @@ def parse_private_command(text: str, *, currently_private: bool = False) -> Priv
 
         other = parse_other_language(raw, currently_private=currently_private)
         return PrivateCommand(*other) if other is not None else None
-    return PrivateCommand(action, _rest_without(raw, chosen))
+    rest = _rest_without(raw, chosen)
+    return PrivateCommand(action, rest, this_turn_only=action == ON and bool(rest) and not _MODE_RE.search(chosen.group(0)))
 
 
 def _on_at_end(raw: str) -> re.Match[str] | None:
@@ -555,6 +597,107 @@ REPLY_KEYS = {
     "private.reply.failed_on": REPLY_FAILED_ON,
 }
 _KEY_OF_REPLY = {text: key for key, text in REPLY_KEYS.items()}
+
+
+#: A keep refused on a turn that alone is private: the person asked that this message is not kept
+#: (`PrivateCommand.this_turn_only`); the chat is saved as usual, so "Private chat is on" would be untrue.
+REPLY_NOT_KEPT_THIS_TURN = "Okay, I won't keep that."
+
+
+def keep_this_turn_out(source_context: Any, session_id: str | None = None) -> None:
+    """Make the rest of this turn private: the person asked, in their own words, that what it says is not kept.
+
+    The chat is not switched; only this request is marked, and `source_context` is stamped when it can be."""
+    sid = session_id_from(source_context if isinstance(source_context, Mapping) else None, session_id)
+    if isinstance(source_context, dict):
+        source_context[PRIVATE_TURN_KEY] = True
+    mark_request_private(session_id=sid)
+
+
+#: The shape of a message that may ask that what it says is not kept, in English: a "not" word a few words before a
+#: keeping word ("don't store that anywhere", "never write this down"), or a phrase that keeps something to the two of
+#: them ("keep that bit to yourself", "between us"). Only a reason to ask the judge (`judge_keep_refusal`), never a
+#: decision: the model reads the message.
+_MAY_REFUSE_KEEP_RE = re.compile(
+    r"\b(?:don'?t|dont|do\s+not|never|not|no)\b(?:\W+\w+){0,4}?\W+"
+    r"(?:record|recrod|sav|log|stor|remember|memori|keep|note|writ|track)\w*"
+    r"|\b(?:to\s+(?:yourself|ourselves)|between\s+(?:us|you\s+and\s+me|the\s+two\s+of\s+us)|off\s+the\s+record"
+    r"|privately|in\s+private|confidential|secret)\b",
+    re.IGNORECASE,
+)
+
+
+#: A word about keeping, and a word that leaves something out, anywhere in one message ("leave that out of your
+#: notes", "skip saving this one"): together they may ask that it is not kept. Only a reason to ask the judge.
+_KEEPING_WORD_RE = re.compile(r"\b(?:record|sav|log|stor|remember|memor|keep|kept|note|notes|writ|track|file|jot)\w*",
+                              re.IGNORECASE)
+_LEAVING_WORD_RE = re.compile(r"\b(?:out|leave|leaving|skip|skipping|without|omit|drop|ignore|forget)\b", re.IGNORECASE)
+
+
+def may_refuse_keeping(text: str) -> bool:
+    """Whether a message's words may ask that it is not kept, in any language VOOL reads privacy words in."""
+    raw = str(text or "").translate(_APOSTROPHES)
+    if _MAY_REFUSE_KEEP_RE.search(raw) or looks_like_privacy_request(raw):
+        return True
+    return bool(_KEEPING_WORD_RE.search(raw) and _LEAVING_WORD_RE.search(raw))
+
+
+def judge_keep_refusal(text: str, source_context: Any, session_id: str | None = None) -> bool:
+    """Keep this turn out when the person asks, in their own words, that what it says is not kept: the turn's model
+    reads the message (`core.intent_arbiter.arbitrate_keep_wanted`), asked only when its words may ask that.
+
+    The private-chat words read whole requests ("don't record this"); a refusal inside a message slips past them: on
+    the iMac gate of 64798c0fb "btw my running coach ... has a ferret called ..., but don't store that anywhere" was
+    judged no memory ask at all, answered with "I'll keep that in mind", and the message was stored with the chat.
+    Returns whether the turn was kept out. No answer changes nothing."""
+    context = source_context if isinstance(source_context, dict) else None
+    if not str(text or "").strip() or turn_is_private(context, session_id) or not may_refuse_keeping(text):
+        return False
+    try:
+        from core.persistent_memory import memory_command_owns_turn
+
+        if memory_command_owns_turn(str(text)):
+            # A memory command is the memory lane's own: a keep asks its own keep-wanted question, and a forget must
+            # never be made a private turn.
+            return False
+    except Exception:
+        pass
+    try:
+        from core.intent_arbiter import arbitrate_keep_wanted
+
+        verdict = arbitrate_keep_wanted(str(text), chat_id=str(session_id or ""), source_context=context)
+    except Exception as exc:
+        _log.info("keep refusal: not judged (%s)", type(exc).__name__)
+        return False
+    if verdict != "no":
+        return False
+    _log.info("keep refusal: the person asked that this message is not kept; the turn is kept out")
+    keep_this_turn_out(context, session_id)
+    if context is not None:
+        context.pop(NOT_ON_KEY, None)
+    return True
+
+
+def this_turn_prompt_block() -> str:
+    """The system note on a turn the person asked not to keep while the chat itself is saved as usual."""
+    return (
+        "The user asked that THIS message is not kept, and it is not: nothing from it is saved. Answer it as usual. "
+        "Never say you will remember, keep in mind, note or save anything from it; if you mention it, say you won't "
+        "keep it. The chat itself is not private."
+    )
+
+
+def remember_refused_reply(source_context: Mapping[str, Any] | None, session_id: str | None = None) -> str:
+    """Why a keep on a private turn saved nothing: the chat is private, or only this message was asked not to be
+    kept. On the gate iMac a "don't store that" closing one fact answered later keeps with "Private chat is on"."""
+    sid = session_id_from(source_context, session_id)
+    try:
+        chat_private = bool(sid) and is_private(sid)
+    except Exception:
+        chat_private = True
+    if sid and not chat_private:
+        return REPLY_NOT_KEPT_THIS_TURN
+    return localized_reply(REPLY_REMEMBER_REFUSED, source_context)
 
 
 def localized_reply(reply: str, source_context: Mapping[str, Any] | None) -> str:
@@ -690,7 +833,9 @@ def observe_private_door(
     except Exception:
         command = None
     private = currently or bool(page_believes_private)
-    if command is not None and command.action == ON:
+    if command is not None and command.action == ON and command.this_turn_only:
+        private = True
+    elif command is not None and command.action == ON:
         private = True
         if sid and not currently:
             try:
@@ -729,7 +874,9 @@ def observe_private_turn(
     command = parse_private_command(raw_user_input, currently_private=currently)
     reply: str | None = None
     turn_private = currently
-    if command is not None and command.action in {ON, OFF}:
+    if command is not None and command.action == ON and command.this_turn_only:
+        turn_private = True
+    elif command is not None and command.action in {ON, OFF}:
         want_on = command.action == ON
         if not sid:
             reply = REPLY_FAILED if command.bare else None

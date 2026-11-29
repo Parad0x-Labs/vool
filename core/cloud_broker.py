@@ -13,6 +13,7 @@ from core.cloud_provider_contract import (
     CloudModelResponse,
     CloudTaskRequirements,
     PricingState,
+    PrivacyClass,
     ProviderError,
     ProviderErrorKind,
 )
@@ -22,7 +23,7 @@ from core.cloud_route_receipt import (
     record_cloud_route_receipt,
 )
 from core.cloud_routing import CloudRouteMode, CloudRoutePlan, select_cloud_route
-from core.model_spend_ledger import settle_spend
+from core.model_spend_ledger import BILLED_BASIS, settle_spend
 from core.output_budget_policy import (
     FREE_CLOUD,
     PAID_CLOUD,
@@ -50,6 +51,56 @@ _REJECTED_BEFORE_INFERENCE = {
     ProviderErrorKind.RATE_LIMITED,
     ProviderErrorKind.QUOTA_EXHAUSTED,
 }
+
+
+#: How long a rejected key (AUTH) benches its model. Auth is deterministic: the same key against
+#: the same gateway cannot start working because minutes passed. Measured 2026-11-03 (build
+#: 8af687ca, two served chats): two ``:free`` OpenRouter lanes failed with ``auth`` on EVERY turn
+#: of every chat — each turn re-paid the same refused handshake before reaching a working model,
+#: and the traces filled with failures that carried no information the second time they happened.
+#: Advisory only: a cooldown never removes the last candidate (a pinned or sole route still gets
+#: its attempt — the user may have just fixed the key), and nothing here persists across processes.
+AUTH_FAILURE_COOLDOWN_S = 600.0
+_AUTH_FAILURE_COOLDOWN: dict[str, float] = {}
+
+
+def _auth_cooldown_key(provider_id: str, model_id: str) -> str:
+    return f"{str(provider_id or '').strip()}|{str(model_id or '').strip()}"
+
+
+def _note_auth_failure(provider_id: str, model_id: str, *, now: float | None = None) -> None:
+    key = _auth_cooldown_key(provider_id, model_id)
+    if not key.strip("|"):
+        return
+    _AUTH_FAILURE_COOLDOWN[key] = (
+        time.monotonic() if now is None else float(now)
+    ) + AUTH_FAILURE_COOLDOWN_S
+
+
+def _filter_auth_cooldown(candidates: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Drop candidates whose key is under an active auth cooldown, never the last one.
+
+    A sole or pinned candidate is always attempted: the cooldown is an advisory bench for
+    candidates that have alternatives, not a verdict that the key is broken forever.
+    """
+    if not candidates:
+        return candidates
+    now = time.monotonic()
+    kept = tuple(
+        model
+        for model in candidates
+        if _AUTH_FAILURE_COOLDOWN.get(
+            _auth_cooldown_key(
+                str(getattr(model, "provider_id", "") or ""),
+                str(getattr(model, "model_id", "") or ""),
+            ),
+            0.0,
+        )
+        <= now
+    )
+    if not kept:
+        return candidates
+    return kept
 
 
 @dataclass(frozen=True)
@@ -297,6 +348,7 @@ class CloudModelBroker:
                 for model in candidates
                 if model.pricing_state != PricingState.PAID or model.model_id == authorized_model_id
             )
+        candidates = _filter_auth_cooldown(candidates)
         if not candidates:
             return CloudBrokerResult(
                 False,
@@ -400,6 +452,12 @@ class CloudModelBroker:
                     metadata=deepcopy(request.metadata),
                 )
                 call_request.metadata.pop("request_evidence_finalized", None)
+                from core.disclosure.privacy import PrivacyScope
+                call_request.metadata["_disclosure_privacy"] = PrivacyScope(
+                    (PrivacyClass(str(requirements.privacy_class)),), tuple(paths), tuple(requirements.data_categories))
+                call_request.metadata["_disclosure_sensitive"] = str(requirements.privacy_class) not in {
+                    "public", "user-approved",
+                } or bool(paths) or bool(requirements.data_categories)
                 estimated_max = float(recheck.estimated_max_usd or 0.0)
                 current_executed_key = str(fresh.catalog_key or f"{fresh.provider_id}:{fresh.model_id}")
                 predecessor_key = (
@@ -476,6 +534,9 @@ class CloudModelBroker:
                         transport,
                         call_request,
                     )
+                    from core.disclosure.restore import restore_response
+
+                    response = restore_response(call_request, response)
                     wire_evidence = None
                     if call_request.metadata.get("request_evidence_finalized"):
                         finalized = call_request.metadata.get("admitted_capsule_evidence")
@@ -503,6 +564,8 @@ class CloudModelBroker:
                             model_call_id,
                             actual_usd=actual_usd,
                             billing_ambiguous=paid_cost_unknown,
+                            # The amount is the provider's own report, so it is shown as billed.
+                            cost_basis=BILLED_BASIS if reported_cost is not None else "",
                         )
                         paid_cap_breached = str(getattr(settlement, "status", "")) == "cap_breached"
                     route_error = None
@@ -618,6 +681,10 @@ class CloudModelBroker:
                 except Exception as exc:
                     error = provider.classify_provider_error(exc)
                     errors.append(error.kind.value)
+                    if error.kind == ProviderErrorKind.AUTH:
+                        # A rejected key is deterministic; bench this model so later turns and
+                        # later candidates in this turn do not re-pay the same refused handshake.
+                        _note_auth_failure(fresh.provider_id, fresh.model_id)
                     if error.kind not in _REJECTED_BEFORE_INFERENCE:
                         disclosed_to_a_model = True
                     if not validator_detail_recorded:

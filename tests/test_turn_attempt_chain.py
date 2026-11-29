@@ -147,6 +147,7 @@ def _roles(attempts: list[dict]) -> list[str]:
 # ------------------------------------------------------------------ 1. the user-visible defect
 
 
+@pytest.mark.usefixtures("enable_web")
 def test_the_http_shaped_followup_reports_the_original_entities(harness):
     """THE user-visible failure R1b measured and could not fix from the seam.
 
@@ -167,6 +168,7 @@ def test_the_http_shaped_followup_reports_the_original_entities(harness):
 # ------------------------------------------------------------------ 2. one chain, one identity
 
 
+@pytest.mark.usefixtures("enable_web")
 def test_every_attempt_of_one_turn_shares_the_session_turn_and_root(harness):
     """One turn == one chain. Every row it writes carries the request's session, the
     canonical turn id, and the SAME root — no unrelated second root."""
@@ -254,6 +256,7 @@ def test_the_persisted_dialogue_turn_is_the_requests_turn_id(harness):
 # ------------------------------------------------------------------ 4. structural selection
 
 
+@pytest.mark.usefixtures("enable_web")
 def test_follow_up_selection_cannot_be_changed_by_reordering_updated_at(harness):
     """Selection is STRUCTURAL. The turn door closes its row last today, which is the
     only reason it wins 'the latest attempt in this session'. Flip the order and the
@@ -347,6 +350,7 @@ def test_planner_subturn_attempts_are_typed_children_of_the_turn_root(harness):
 # ------------------------------------------------------------------ 6. retry stays on the chain
 
 
+@pytest.mark.usefixtures("enable_web")
 def test_a_retry_stays_on_the_turn_root_and_advances_the_generation(harness):
     """A retry is a new generation of the SAME chain — the turn's root, the turn's
     fence — not a fresh root beside it."""
@@ -381,6 +385,7 @@ def test_a_retry_stays_on_the_turn_root_and_advances_the_generation(harness):
     assert str(child.get("attempt_role") or "") == "retry"
 
 
+@pytest.mark.usefixtures("enable_web")  # the turn drives the live-data lane, so Web lookups are on
 def test_the_turn_doors_terminal_write_targets_its_own_chain(harness):
     """Finalization/cancellation act on the chain the turn opened: the door row's
     execution identity is the chain root, and its terminal state is written there."""

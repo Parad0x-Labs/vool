@@ -107,6 +107,10 @@ def resolve_request(*, destination: str, asset: str = "", amount: Any = None, am
             continue
         if str(entry.get("setup_state") or "") not in {"", "ready"}:
             continue
+        if not wanted_wallet and (str(entry.get("agent_id") or "") or str(entry.get("kind") or "") == "burner"):
+            # VOOL picks only the person's own wallets by itself (core.wallet.wallet_roles): an agent's wallet, the
+            # Skills & plugins wallet and a burner pay only when the person names them
+            continue
         native = chains.native_asset(spec.network)
         row_symbols = {native.symbol.upper(), (spec.native_display_symbol or native.symbol).upper()}
         sent, sent_decimals = native.symbol, native.decimals
@@ -154,11 +158,18 @@ def resolve_request(*, destination: str, asset: str = "", amount: Any = None, am
             fault.user_message = (f"{symbol} can be sent only on Mainnet ({where}), and the wallet is set to test networks. Nothing was sent. "
                                   f"To send real {symbol}, switch to Mainnet in Settings, Crypto, Developer options.")
         raise fault
-    if len(candidates) > 1 and not wanted_wallet and not any(c["token"] for c in candidates):
-        # (a token request on several chains is never settled by the default account: the owner says which chain)
-        # the owner's designated account settles a request that several accounts fit; a default on another row does not
-        default = custody.default_wallet()
-        preferred = [c for c in candidates if default is not None and c["wallet_id"] == default.wallet_id]
+    if len(candidates) > 1 and not wanted_wallet:
+        preferred: list[dict[str, Any]] = []
+        if not any(c["token"] for c in candidates):
+            # (a token request on several chains is never settled by the default account: the owner says which chain)
+            # the owner's designated account settles a request that several accounts fit; a default on another row does not
+            default = custody.default_wallet()
+            preferred = [c for c in candidates if default is not None and c["wallet_id"] == default.wallet_id]
+        if not preferred and len({c["network"] for c in candidates}) == 1:
+            # several of the person's wallets on ONE network: its Main settles it, never the newest (core.wallet.wallet_roles)
+            from core.wallet import wallet_roles
+
+            preferred = [c for c in candidates if wallet_roles.main_wallet_id(c["network"]) == c["wallet_id"]]
         if preferred:
             candidates = preferred
     if len(candidates) > 1:
@@ -214,6 +225,11 @@ LIVE_STATES: tuple[str, ...] = (STATE_CLAIMED, STATE_SIGNED, STATE_SIGNED_REVOKE
 NONCE_STATES: tuple[str, ...] = (*LIVE_STATES, STATE_CONFIRMED, STATE_FAILED_ON_CHAIN)
 NEVER_SENT_STATES: tuple[str, ...] = (STATE_RELEASED, STATE_DISCARDED, STATE_CANCELLED)
 TERMINAL_STATES: tuple[str, ...] = (STATE_CONFIRMED, STATE_FAILED_ON_CHAIN, *NEVER_SENT_STATES, STATE_STOPPED_WAITING)
+#: rows whose signed bytes never left this device and never will: the message their proposal bound is freed. The same
+#: states free the row's transaction id (idx_wallet_transfers_tx). A revoked row is not one of them: its signed bytes
+#: still hold their transaction until it is released (its blockhash expired), discarded or cancelled, so an equal
+#: payment waits for the chain to move on rather than sign a transaction whose id another row still holds
+UNSENT_STATES: tuple[str, ...] = NEVER_SENT_STATES
 #: rows the approve gate treats as in flight for an EVM account (a stopped transfer no longer blocks the account)
 IN_FLIGHT_STATES: tuple[str, ...] = LIVE_STATES
 
@@ -738,6 +754,9 @@ def transition(conn: Any, proposal_id: str, new_state: str, *, expected_state: s
         if projection.authorization_only and not row.get("authorization_json"):
             raise TransferTransitionError(f"edge_not_allowed:{expected_state}->{new_state}")
         raise TransferTransitionError("cancel_requested")
+    if new_state in UNSENT_STATES:
+        # these bytes never left and never will: an equal payment may now build and send the same transaction
+        proposals._release_message(conn, str(proposal_id))
     row = get_transfer(conn, proposal_id) or {}
     if projection.proposal_edge is not None:
         extra_columns: dict[str, Any] = {"tx_signature": row.get("tx_id") or ""} if projection.tx_signature_from_row else {}

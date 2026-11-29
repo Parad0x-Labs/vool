@@ -25,7 +25,7 @@ _STATUS_FOR_CODE = {
     "wallet_confirmation_required": 400, "wallet_pin_invalid": 400, "wallet_limit_exceeded": 403, "wallet_duplicate_payment": 409,
     "wallet_approval_rejected": 403, "wallet_x402_cap_exceeded": 403, "wallet_card_data_refused": 400, "wallet_not_found": 404,
     "wallet_simulation_failed": 502, "wallet_broadcast_failed": 502, "wallet_acknowledgement_required": 400,
-    "wallet_device_auth_unavailable": 403, "wallet_device_auth_denied": 403, "wallet_export_unavailable": 400, "wallet_export_pin_not_accepted": 400, "wallet_dependency_unavailable": 403,
+    "wallet_device_auth_unavailable": 403, "wallet_device_auth_denied": 403, "wallet_security_key_needed": 403, "wallet_export_unavailable": 400, "wallet_export_pin_not_accepted": 400, "wallet_dependency_unavailable": 403,
     "wallet_paykit_unavailable": 403, "wallet_payment_channel_off": 403, "wallet_x402_sdk_unavailable": 403,
     "wallet_password_invalid": 400,
     "wallet_chain_identity_mismatch": 403, "wallet_outbound_refused": 403, "evm_pocket_custody_unavailable": 403, "x402_scheme_unavailable": 403,
@@ -86,8 +86,80 @@ def _ok(payload: dict[str, Any]) -> Any:
     return _json(200, {"ok": True, **payload})
 
 
+#: Plain words for the wallet-role refusals (core.wallet.wallet_roles) the page shows.
+_ROLE_REFUSALS = {
+    "backup_not_confirmed": "Confirm that you have this wallet's backup key, or that it is empty, before deleting it. Nothing was deleted.",
+    "payment_in_flight": "A payment from this wallet is still on its way. Delete it once that payment has finished. Nothing was deleted.",
+    "payment_waiting": "A payment from this wallet is waiting for your approval. Approve or decline it first. Nothing was deleted.",
+    "burner_cannot_be_main": "A burner wallet cannot be your main wallet. Nothing changed.",
+    "name_required": "Type a name for the wallet. Nothing changed.",
+    "backup_password_mismatch": "The two backup passwords differ. Nothing was saved.",
+    "backup_password_weak": "Use a backup password of at least 12 characters that is not only numbers. Nothing was saved.",
+    "backup_password_is_the_pin": "Use a backup password different from this wallet's PIN or password. Nothing was saved.",
+    "secure_store_unavailable": "This computer's secure store (Keychain) could not be used right now. Nothing was saved. Write the backup key down instead, or try again.",
+    "secure_store_waiting_for_permission": "Your computer asked whether VOOL may open its secure store (Keychain) and got no yes in time, so VOOL left it alone. Nothing was saved or changed. Answer that question with Always Allow, then quit VOOL and open it again.",
+    "secure_store_readback_failed": "The backup could not be read back from the secure store, so it was not kept. Try again.",
+    "no_backup_in_secure_store": "There is no backup of this wallet in this computer's secure store.",
+    "backup_password_wrong": "That backup password does not open this backup. Nothing changed.",
+    "restore_not_supported_on_this_network": "Restoring from the secure store works for Solana wallets for now. Use the backup key for this one.",
+    "usb_drive_not_found": "That drive is not plugged in any more. Plug it in and try again. Nothing changed.",
+    "usb_write_failed": "VOOL could not write to that drive. Check that it is not locked or full, then try again. Nothing was saved.",
+    "usb_readback_failed": "The backup on that drive could not be read back, so it was removed. Try again or use another drive.",
+    "usb_backup_not_found": "That backup is no longer on that drive. Nothing changed.",
+    "security_key_already_added": "This wallet already needs a security key. Remove it first to add another. Nothing changed.",
+    "no_security_key_added": "This wallet does not need a security key. Nothing changed.",
+    "security_key_change_in_progress": "A security key change for this wallet is already in progress in another window. Finish that one first. Nothing changed.",
+    "ledger_wallet_backup_is_on_the_ledger": "This wallet's key is only on your Ledger. Its backup is the Ledger's own recovery words. Nothing changed.",
+    "ledger_wallet_needs_no_security_key": "This wallet already signs on your Ledger, so it needs no security key. Nothing changed.",
+    "hardware_keys_not_offered": "Security keys and Ledgers are not turned on in this VOOL yet. Nothing changed.",
+    "ledger_solana_only": "A Ledger can be added for Solana wallets for now. Nothing changed.",
+    "ledger_needs_pin_or_password": "Choose a PIN or a password for the Ledger wallet. Nothing changed.",
+    "ledger_account_invalid": "That Ledger account number is not valid. Use 0 for the first account. Nothing changed.",
+    "ledger_address_already_a_vool_wallet": "That address is already a wallet VOOL holds the key of, so it cannot be added as a Ledger wallet. Nothing changed.",
+    "ledger_add_conflict": "This Ledger account was just added. Look again at your wallets. Nothing changed.",
+}
+
+#: Plain words for why the Ledger did not sign or answer (core.wallet.ledger.LedgerProblem reasons, prefixed ledger_).
+_LEDGER_WORDS = {
+    "ledger_no_ledger": "No Ledger is plugged in. Plug it in, unlock it, open its Solana app and try again. Nothing was sent.",
+    "ledger_more_than_one_ledger": "More than one Ledger is plugged in. Keep only this wallet's Ledger plugged in and try again. Nothing was sent.",
+    "ledger_ledger_locked": "Your Ledger is locked. Unlock it with its PIN, open its Solana app and try again. Nothing was sent.",
+    "ledger_open_solana_app": "Open the Solana app on your Ledger and try again. Nothing was sent.",
+    "ledger_refused_on_ledger": "You rejected it on the Ledger. Nothing was sent.",
+    "ledger_ledger_timeout": "The Ledger was not pressed in time. If your Ledger still shows it, reject it there. Then try again and approve within 25 seconds. Nothing was sent.",
+    "ledger_pressed_too_late": "It took too long to approve on the Ledger, so nothing was sent and the money is free again. If your Ledger still shows it, reject it there, then try again.",
+    "ledger_ledger_busy": "Your Ledger is busy with another approval. Finish or reject that one on the Ledger, then try again. Nothing was sent.",
+    "ledger_not_this_ledger": "This Ledger does not hold this wallet's address. Plug in the Ledger you added this wallet with. Nothing was sent.",
+    "ledger_ledger_error": "The Ledger did not answer properly. Unplug it, plug it in again, open its Solana app and try again. Nothing was sent.",
+    "ledger_support_not_installed": "Ledger support is not installed in this VOOL. Nothing changed.",
+    "ledger_signs_solana_only": "This Ledger wallet signs Solana payments only. Nothing was sent.",
+}
+
+#: Plain words for why a security key did not answer (core.wallet.security_key.KeyProblem reasons).
+_SECURITY_KEY_WORDS = {
+    "no_security_key": "No security key is plugged in. Plug in the key, touch it when it blinks, and try again. Nothing changed.",
+    "not_this_key": "That is not this wallet's security key. Plug in the key you added to this wallet and try again. Nothing changed.",
+    "touch_timeout": "The security key was not touched in time. Try again and touch the key when it blinks. Nothing changed.",
+    "key_needs_pin": "This security key asks for its own PIN. Type the key's PIN in its box and try again. Nothing changed.",
+    "key_unsupported": "This security key cannot do what VOOL needs (the hmac-secret feature). Most YubiKey 5, SoloKey and Nitrokey 3 keys can. Nothing changed.",
+    "more_than_one_key": "More than one security key is plugged in. Keep only the one you want to add and try again. Nothing changed.",
+    "key_support_not_installed": "Security key support is not installed in this VOOL. Nothing changed.",
+    "key_error": "The security key did not answer properly. Unplug it, plug it in again and try again. Nothing changed.",
+}
+
+
 def _fault(exc: WalletFault) -> Any:
     payload: dict[str, Any] = {"ok": False, "error": exc.code, "message": exc.user_message, "fault": exc.to_dict()}
+    reason = str(exc.context.get("reason") or "")
+    said = _ROLE_REFUSALS.get(reason)
+    # a wrong backup password (Keychain or USB stick) is a recovery refusal: say it in its own words, not the
+    # generic "that recovery proof does not fit" text written for a typed backup key
+    if said and (exc.code == "wallet_setup_state_invalid" or (exc.code == "wallet_recovery_refused" and reason == "backup_password_wrong")):
+        payload["message"] = said
+    if exc.code == "wallet_security_key_needed" and reason in _SECURITY_KEY_WORDS:
+        payload["message"] = _SECURITY_KEY_WORDS[reason]
+    if exc.code == "wallet_signing_unavailable" and reason in _LEDGER_WORDS:
+        payload["message"] = _LEDGER_WORDS[reason] if exc.context.get("wallet_id") else _LEDGER_WORDS[reason].replace("Nothing was sent.", "Nothing changed.")
     if exc.code == "wallet_confirmation_required":
         payload["warning"] = custody.POCKET_WARNING_TEXT
         payload["confirmation_phrase"] = custody.POCKET_CONFIRMATION_PHRASE
@@ -199,12 +271,11 @@ def handle_wallet_get(path: str, query: dict[str, list[str]], *, client_host: st
         from core.wallet import balances
 
         wallet_id = str((query.get("wallet_id") or [""])[0] or "").strip()
-        return _ok({"balance": balances.read_balance(wallet_id)})
-    if path == "/api/wallet/usepod/status":
-        from core.wallet import usepod
-
-        record = usepod.status_for(str((query.get("correlation_id") or [""])[0] or ""), provider=str((query.get("provider") or [""])[0] or ""))
-        return _ok({"topup": record}) if record else _json(404, {"ok": False, "error": "wallet_not_found"})
+        try:
+            return _ok({"balance": balances.read_balance(wallet_id)})
+        except WalletFault as exc:
+            # switched off or an unknown wallet: the same typed refusal the POST routes give, never a bare 500
+            return _fault(exc)
     if path == "/api/wallet/transfers":
         # the Crypto Pilot activity read model: one row per transfer, its state label, evidence and explorer link
         from core.wallet import transfers
@@ -218,6 +289,39 @@ def handle_wallet_get(path: str, query: dict[str, list[str]], *, client_host: st
         except (TypeError, ValueError):
             limit = 50
         return _ok({"transfers": transfers.list_transfers(limit=limit, wallet_id=str((query.get("wallet_id") or [""])[0] or ""), network=str((query.get("network") or [""])[0] or ""))})
+    if path == "/api/wallet/keychain":
+        from core.wallet import keychain_backup
+
+        return _json(200, {"ok": True, "keychain": keychain_backup.overview()}, headers=_NO_STORE)
+    if path == "/api/wallet/security-key":
+        # whether this VOOL can use security keys, and which are plugged in now (names only)
+        from core.wallet import security_key
+
+        return _json(200, {"ok": True, "security_key": {"supported": security_key.library_available(), "plugged_in": security_key.plugged_in()}},
+                     headers=_NO_STORE)
+    if path == "/api/wallet/ledger":
+        # whether this VOOL can use a Ledger, and whether one is plugged in now; never an address until it is added
+        from core.wallet import ledger
+
+        supported = ledger.library_available()
+        return _json(200, {"ok": True, "ledger": {"supported": supported, "plugged_in": bool(supported and ledger.plugged_in())}}, headers=_NO_STORE)
+    if path == "/api/wallet/usb":
+        # the USB sticks plugged in now and the VOOL backups on them, by opaque id: never a path
+        from core.wallet import usb_backup
+
+        return _json(200, {"ok": True, "usb": usb_backup.overview()}, headers=_NO_STORE)
+    if path == "/api/wallet/agents":
+        # Settings, Crypto, Agent spending: each agent's own wallet, its allowance and use, what waits for the owner
+        from core.wallet import agent_settings
+
+        return _json(200, {"ok": True, "agent_spending": agent_settings.overview()}, headers=_NO_STORE)
+    if path == "/api/wallet/agents/balance":
+        from core.wallet import agent_settings
+
+        try:
+            return _json(200, {"ok": True, "balances": agent_settings.balances_of(str((query.get("wallet_id") or [""])[0] or "").strip())}, headers=_NO_STORE)
+        except WalletFault as exc:
+            return _fault(exc)
     if path.startswith("/api/wallet/wallets/"):
         profile = custody.get_wallet(path.rsplit("/", 1)[-1])
         return _ok({"wallet": profile.to_dict()}) if profile else _json(404, {"ok": False, "error": "wallet_not_found"})
@@ -249,7 +353,7 @@ def _setup_door(path: str, body: dict[str, Any], *, source_context: dict[str, An
         view = pilot_custody.create_pilot_wallet(
             network=str(body.get("network") or ""), method=str(body.get("method") or "pin"), credential=credential,
             credential_confirmation=str(body.get("credential_confirmation") or ""), creation_key=str(body.get("creation_key") or ""),
-            label=str(body.get("label") or ""), source_context=source_context,
+            label=str(body.get("label") or ""), source_context=source_context, kind=str(body.get("kind") or ""),
         )
         return _json(200, {"ok": True, "setup": view}, headers=_NO_STORE)
     if path == "/api/wallet/setup/reveal":
@@ -288,6 +392,42 @@ def _recovery_door(path: str, body: dict[str, Any], *, source_context: dict[str,
     return _json(404, {"ok": False, "error": "not found"})
 
 
+def _agent_door(path: str, body: dict[str, Any], *, source_context: dict[str, Any]) -> Any:
+    """Settings, Crypto, Agent spending. Creating a wallet, creating or loosening an allowance and resuming one are the
+    owner's act (their own wallet's PIN or password, proven in the wallet); pausing, tightening and ending need none.
+    The backup key crosses this seam once, no-store, in the answer that creates the wallet."""
+    from core.wallet import agent_settings
+
+    try:
+        if path == "/api/wallet/agents/wallet":
+            return _json(200, {"ok": True, **agent_settings.create_wallet(body, source_context=source_context)}, headers=_NO_STORE)
+        if path == "/api/wallet/agents/backup":
+            return _json(200, {"ok": True, **agent_settings.show_backup(body, source_context=source_context)}, headers=_NO_STORE)
+        if path == "/api/wallet/agents/allowance":
+            answer = agent_settings.save_allowance(body, source_context=source_context)
+        elif path == "/api/wallet/agents/allowance/state":
+            answer = agent_settings.set_state(body, source_context=source_context)
+        elif path == "/api/wallet/addons/allowance":
+            # the Skills & plugins wallet: tick a plugin with its own limits, or change them
+            answer = agent_settings.save_addon(body, source_context=source_context)
+        elif path == "/api/wallet/agents/caps":
+            # an agent wallet's own caps (the wallet ceilings every payment from it is reserved against), in plain amounts
+            answer = agent_settings.save_caps(body, source_context=source_context)
+        else:
+            return _json(404, {"ok": False, "error": "not found"})
+    except agent_settings.SettingsRefused as exc:
+        return _json(400, {"ok": False, "error": "agent_spending_invalid", "message": f"{exc} Nothing was changed."}, headers=_NO_STORE)
+    except WalletFault as exc:
+        said = agent_settings.refusal_text(str(exc.context.get("reason") or ""), str(exc.context.get("detail") or ""))
+        if not said:
+            if str(exc.context.get("reason") or "") == "credential_required":
+                owner = custody.owner_proof_wallet()
+                exc.context["wallet_label"] = (owner.label if owner else "") or "your first wallet"
+            raise
+        return _json(_STATUS_FOR_CODE.get(exc.code, 400), {"ok": False, "error": exc.code, "message": f"{said} Nothing was changed.", "fault": exc.to_dict()}, headers=_NO_STORE)
+    return _json(200, {"ok": True, **answer, "agent_spending": agent_settings.overview()}, headers=_NO_STORE)
+
+
 @_in_request_locale(reads_query=False)
 def handle_wallet_post(path: str, body: dict[str, Any], *, client_host: str = "", headers: dict[str, Any] | None = None) -> Any:
     """``headers`` are the real request's headers. A caller without a request behind it (the command-dispatch
@@ -301,6 +441,10 @@ def handle_wallet_post(path: str, body: dict[str, Any], *, client_host: str = ""
         if reason:
             return _fault(wallet_fault("wallet_caller_refused", authority=caller_binding.AUTHORITY, context={"reason": reason, "door": path}, source_context=source_context))
     try:
+        if path in ("/api/wallet/agents/wallet", "/api/wallet/agents/backup", "/api/wallet/agents/allowance", "/api/wallet/agents/allowance/state",
+                    "/api/wallet/addons/allowance", "/api/wallet/agents/caps"):
+            # listed door by door: each is its own registered command
+            return _agent_door(path, body, source_context=source_context)
         if path == "/api/wallet/transfers/refresh":
             # wakes the observer only; it runs whether Crypto is enabled or not, so unresolved transfers keep moving
             from core.wallet import settlement
@@ -308,6 +452,75 @@ def handle_wallet_post(path: str, body: dict[str, Any], *, client_host: str = ""
             return _ok({"observer": {"woken": settlement.wake_observer(), **settlement.observer_state()}})
         if not config.wallet_enabled():
             custody.require_enabled(source_context=source_context)
+        if path in ("/api/wallet/keychain/save", "/api/wallet/keychain/recover", "/api/wallet/keychain/restore", "/api/wallet/keychain/forget"):
+            # a wallet's backup key sealed with the person's backup password, in the computer's secure store
+            from core.wallet import keychain_backup as kb
+
+            wid, pw = str(body.get("wallet_id") or ""), str(body.get("backup_password") or "")
+            if path == "/api/wallet/keychain/save":
+                answer = kb.save(wid, credential=str(body.get("credential") or ""), password=pw, confirmation=str(body.get("backup_password_confirmation") or ""), source_context=source_context)
+            elif path == "/api/wallet/keychain/recover":
+                answer = kb.recover(wid, password=pw, method=str(body.get("method") or "pin"), credential=str(body.get("credential") or ""),
+                                    credential_confirmation=str(body.get("credential_confirmation") or ""), source_context=source_context)
+            elif path == "/api/wallet/keychain/restore":
+                answer = kb.restore(str(body.get("network") or ""), str(body.get("address") or ""), password=pw, method=str(body.get("method") or "pin"),
+                                    credential=str(body.get("credential") or ""), credential_confirmation=str(body.get("credential_confirmation") or ""),
+                                    label=str(body.get("label") or ""), source_context=source_context)
+            else:
+                answer = kb.forget(wid, source_context=source_context)
+            return _json(200, {"ok": True, "keychain": answer}, headers=_NO_STORE)
+        if path in ("/api/wallet/security-key/add", "/api/wallet/security-key/remove"):
+            # a security key (FIDO2 hmac-secret) the wallet's seal also needs: added or removed with the wallet's
+            # own PIN or password and a touch of the key; nothing is signed or sent
+            from core.wallet import pilot_custody
+
+            wid, cred = str(body.get("wallet_id") or ""), str(body.get("credential") or "")
+            if path == "/api/wallet/security-key/add":
+                answer = pilot_custody.add_security_key(wid, credential=cred, key_pin=str(body.get("key_pin") or ""), source_context=source_context)
+            else:
+                answer = pilot_custody.remove_security_key(wid, credential=cred, source_context=source_context)
+            return _json(200, {"ok": True, "wallet": answer}, headers=_NO_STORE)
+        if path == "/api/wallet/ledger/add":
+            # the Solana account on the person's Ledger as a VOOL wallet: the Ledger shows the address and the person
+            # presses; a PIN or password guards approvals; every send is then pressed on the Ledger
+            from core.wallet import pilot_custody
+
+            try:
+                account = int(body.get("account") or 0)
+            except (TypeError, ValueError):
+                account = -1
+            answer = pilot_custody.add_ledger_wallet(network=str(body.get("network") or ""), account=account, method=str(body.get("method") or "pin"),
+                                                     credential=str(body.get("credential") or ""), credential_confirmation=str(body.get("credential_confirmation") or ""),
+                                                     creation_key=str(body.get("creation_key") or ""), label=str(body.get("label") or ""), source_context=source_context)
+            return _json(200, {"ok": True, "wallet": answer}, headers=_NO_STORE)
+        if path in ("/api/wallet/usb/save", "/api/wallet/usb/open"):
+            # the same sealed backup as the Keychain one, written to a USB stick the person keeps offline
+            from core.wallet import usb_backup
+
+            pw = str(body.get("backup_password") or "")
+            if path == "/api/wallet/usb/save":
+                answer = usb_backup.save(str(body.get("wallet_id") or ""), drive_id=str(body.get("drive_id") or ""), credential=str(body.get("credential") or ""),
+                                         password=pw, confirmation=str(body.get("backup_password_confirmation") or ""), source_context=source_context)
+            else:
+                answer = usb_backup.open_backup(str(body.get("file_id") or ""), password=pw, method=str(body.get("method") or "pin"),
+                                                credential=str(body.get("credential") or ""), credential_confirmation=str(body.get("credential_confirmation") or ""),
+                                                label=str(body.get("label") or ""), source_context=source_context)
+            return _json(200, {"ok": True, "usb": answer}, headers=_NO_STORE)
+        if path == "/api/wallet/wallets/remove":
+            from core.wallet import wallet_roles
+
+            removed = wallet_roles.remove_wallet(str(body.get("wallet_id") or ""), credential=str(body.get("credential") or ""),
+                                                 backup_confirmed=body.get("backup_confirmed") is True, source_context=source_context)
+            return _json(200, {"ok": True, "removed": removed}, headers=_NO_STORE)
+        if path in ("/api/wallet/wallets/name", "/api/wallet/wallets/main"):
+            # the person's wallets by name and role (core.wallet.wallet_roles): renaming loosens nothing; making a
+            # wallet Main is proven with that wallet's own credential
+            from core.wallet import wallet_roles
+
+            if path == "/api/wallet/wallets/name":
+                return _json(200, {"ok": True, "wallet": wallet_roles.rename(str(body.get("wallet_id") or ""), body.get("name"), source_context=source_context)}, headers=_NO_STORE)
+            moved = wallet_roles.make_main(str(body.get("wallet_id") or ""), credential=str(body.get("credential") or ""), source_context=source_context)
+            return _json(200, {"ok": True, "main": moved}, headers=_NO_STORE)
         if path == "/api/wallet/watch-only":
             profile = custody.create_watch_only_wallet(str(body.get("public_key") or ""), network=str(body.get("network") or config.NETWORK_SOLANA_DEVNET), label=str(body.get("label") or ""), source_context=source_context)
             return _ok({"wallet": profile.to_dict()})
@@ -422,15 +635,6 @@ def handle_wallet_post(path: str, body: dict[str, Any], *, client_host: str = ""
                 saved = {"asset": asset.upper(), "atomic": value, "source": "settings"}
             view = dna_fees.collect_min_view(asset)
             return _ok({"collect_min": view, "saved": saved, "override_in_force": view["source"] == "operator_override"})
-        if path == "/api/wallet/usepod/topup":
-            # the UsePod owner's exact payment requirement becomes ONE pilot proposal under its correlation id
-            from core.wallet import usepod
-
-            try:
-                requirement = usepod.parse_requirement(body)
-            except usepod.RequirementError as exc:
-                return _json(400, {"ok": False, "error": "usepod_requirement_invalid", "reason": exc.reason})
-            return _ok({"topup": usepod.validate_topup(requirement, source_context=source_context)})
         if path == "/api/wallet/propose":
             key = str(body.get("idempotency_key") or "")
             wallet_id = _wallet_id(body)
@@ -506,8 +710,17 @@ def handle_wallet_post(path: str, body: dict[str, Any], *, client_host: str = ""
                         stale = exc
                     if stale is not None:
                         return _json(409, {"ok": False, "error": stale.code, "message": stale.message})
-                    result = engine.approve_pilot_transfer(proposal_id, quote_id=str(body.get("quote_id") or ""), quote_digest=str(body.get("quote_digest") or ""),
-                                                           approver=pilot_approver)
+                    parked = proposals.get_proposal(proposal_id)
+                    if parked is not None and custody.agent_of(parked.wallet_id):
+                        # a payment waiting on an agent's own wallet: the owner approves it with their OWN wallet's
+                        # credential (the agent wallet's is the machine's and proves nobody)
+                        from core.wallet import agent_pay
+
+                        result = agent_pay.approve_as_owner(proposal_id, quote_id=str(body.get("quote_id") or ""), quote_digest=str(body.get("quote_digest") or ""),
+                                                            credential=str(body.get("password") or body.get("pin") or ""), source_context=source_context)
+                    else:
+                        result = engine.approve_pilot_transfer(proposal_id, quote_id=str(body.get("quote_id") or ""), quote_digest=str(body.get("quote_digest") or ""),
+                                                               approver=pilot_approver)
                 # a pay-per-answer AI payment: its one delivered answer is checked and posted into the chat that asked
                 try:
                     paid_ai = x402_ai.after_approval(proposal_id, result)

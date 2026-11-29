@@ -26,9 +26,11 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from core.secret_env import child_env
 from core.updater import relaunch_health
 from core.updater.platforms import BundleVerification, SwapOutcome
 
@@ -56,20 +58,46 @@ class MacOSBundleInstaller:
         self._run = run or _run
         self.expected_authority = str(expected_authority or "")
         self.default_require_notarization = bool(default_require_notarization)
+        self._publisher_requirement = ""
 
     # -- verification ------------------------------------------------------- #
 
     def running_requires_notarization(self, app_path: Path) -> bool:
-        """Only a valid, explicitly ad-hoc running bundle may keep that trust tier.
+        """Only a valid ad-hoc or publisher-certificate running bundle keeps the publisher-verified tier.
 
-        Unknown, unsigned, damaged, certificate-signed and Developer ID bundles
-        all require Gatekeeper acceptance of the replacement (fail closed).
+        A running bundle signed by VOOL's own publisher certificate (one self-signed certificate,
+        the same for every build, so macOS keeps the app's privacy permissions across updates)
+        keeps the tier only for a replacement that satisfies the running bundle's own designated
+        requirement: the same publisher, checked by codesign the way macOS checks it. Unknown,
+        unsigned, damaged and Developer ID bundles, and a certificate-signed bundle whose
+        requirement cannot be read, all require Gatekeeper acceptance (fail closed).
         """
+        self._publisher_requirement = ""
         verification = self._run(["codesign", "--verify", "--deep", "--strict", str(app_path)])
         info = self._run(["codesign", "-dv", "--verbose=4", str(app_path)])
         detail = (info.stdout or "") + (info.stderr or "")
-        return not (verification.returncode == 0 and info.returncode == 0
-                    and "Signature=adhoc" in detail and "Authority=" not in detail)
+        if verification.returncode != 0 or info.returncode != 0:
+            return True
+        authorities = [line.split("=", 1)[1].strip() for line in detail.splitlines() if line.startswith("Authority=")]
+        if "Signature=adhoc" in detail and not authorities:
+            return False
+        if len(authorities) == 1 and not authorities[0].startswith("Apple"):
+            requirement = self._designated_requirement(app_path)
+            if requirement:
+                self._publisher_requirement = requirement
+                return False
+        return True
+
+    def _designated_requirement(self, app_path: Path) -> str:
+        """The running bundle's designated requirement when it names a certificate, else ""."""
+        shown = self._run(["codesign", "-d", "-r-", str(app_path)])
+        if shown.returncode != 0:
+            return ""
+        for line in ((shown.stdout or "") + "\n" + (shown.stderr or "")).splitlines():
+            if line.startswith("designated => "):
+                requirement = line[len("designated => "):].strip()
+                return requirement if "certificate" in requirement and "cdhash" not in requirement else ""
+        return ""
 
     def clear_verified_quarantine(self, bundle: Path) -> None:
         """Called only after publisher/hash/artifact/codesign verification.
@@ -96,6 +124,18 @@ class MacOSBundleInstaller:
                 codesigned=False,
                 detail=f"codesign rejected the bundle: {(codesign.stderr or codesign.stdout).strip()}",
             )
+
+        publisher = getattr(self, "_publisher_requirement", "")
+        if publisher and require_notarization is False:
+            same = self._run(["codesign", "--verify", "--deep", "--strict", "-R", "=" + publisher, str(bundle)])
+            if same.returncode != 0:
+                return BundleVerification(
+                    False,
+                    codesigned=True,
+                    notarized=False,
+                    detail="the new app is not signed by this app's publisher certificate",
+                )
+            return BundleVerification(True, codesigned=True, notarized=False, detail="signed by this app's publisher")
 
         if self.expected_authority:
             info = self._run(["codesign", "-dv", str(bundle)])
@@ -164,7 +204,38 @@ class MacOSBundleInstaller:
             except OSError as undo_exc:
                 logger.error("swap undo ALSO failed: %s (prior kept at %s)", undo_exc, prior)
             return SwapOutcome(False, detail=f"could not move the new app into place: {exc}")
+        self.register_with_launch_services(target)
         return SwapOutcome(True, prior_path=prior)
+
+    def register_with_launch_services(self, app_path: Path) -> bool:
+        """Re-register the bundle at this path with LaunchServices, best-effort.
+
+        Measured 2026-11-04 (operator report, build 0.7.7 after a 0.7.6→0.7.7 update): the
+        rename-swap puts a NEW bundle under the Dock's tile — the tile's inode is now the hidden
+        `.VOOL.app.prior-*` folder — and the relaunch execs the bundle's shell-script main
+        directly, which never re-registers. The Dock then shows a blank paper icon and the
+        process reads as "Python" until LaunchServices learns the new bundle. `lsregister -f`
+        re-reads the bundle's plist (icon, display name) so the Dock tile follows the app the
+        person actually updated to. Best-effort by contract: a missing binary, a nonzero exit or
+        a timeout NEVER fails the update that just swapped successfully.
+        """
+        app = Path(app_path)
+        if not (app / "Contents/Info.plist").exists():
+            return False
+        try:
+            completed = self._run([
+                "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                "LaunchServices.framework/Support/lsregister",
+                "-f",
+                str(app),
+            ])
+        except Exception:
+            return False
+        return int(getattr(completed, "returncode", 1) or 0) == 0
+
+    def planned_prior(self, target_app: Path, *, txid: str) -> Path:
+        """Where atomic_swap will move the current app for this transaction."""
+        return self._prior_path(Path(target_app), str(txid))
 
     def restore_prior(self, target_app: Path, prior_path: Path, *, txid: str) -> SwapOutcome:
         target = Path(target_app)
@@ -172,27 +243,40 @@ class MacOSBundleInstaller:
         if not prior.exists():
             return SwapOutcome(False, detail=f"prior bundle missing: {prior}")
         displaced = self._prior_path(target, f"{txid}-displaced")
+        if displaced.exists():
+            # Left by an earlier restore of this transaction that stopped between its renames: it
+            # is never a rollback target, and it must not make the rename below fail on every retry.
+            shutil.rmtree(displaced, ignore_errors=True)
         if target.exists():
-            os.rename(target, displaced)
+            try:
+                os.rename(target, displaced)
+            except OSError as exc:
+                return SwapOutcome(False, detail=f"could not move the failed app aside: {exc}")
         try:
             os.rename(prior, target)
         except OSError as exc:
             if displaced.exists():
-                os.rename(displaced, target)  # never leave the slot empty
+                with contextlib.suppress(OSError):
+                    os.rename(displaced, target)  # never leave the slot empty
             return SwapOutcome(False, detail=f"could not restore the previous app: {exc}")
         if displaced.exists():
             shutil.rmtree(displaced, ignore_errors=True)
+        self.register_with_launch_services(target)
         return SwapOutcome(True, prior_path=prior)
 
     def prune_priors(self, target_app: Path, *, keep: int = 2) -> list[Path]:
         target = Path(target_app)
+        found = [p for p in target.parent.glob(f".{target.name}.prior-*") if p.is_dir()]
+        # A -displaced folder is the failed app a finished restore set aside: never a previous
+        # version to go back to, so it is removed and does not take a retention slot.
+        displaced = [p for p in found if p.name.endswith("-displaced")]
         priors = sorted(
-            (p for p in target.parent.glob(f".{target.name}.prior-*") if p.is_dir()),
+            (p for p in found if not p.name.endswith("-displaced")),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
         removed: list[Path] = []
-        for stale in priors[max(0, int(keep)):]:
+        for stale in priors[max(0, int(keep)):] + displaced:
             shutil.rmtree(stale, ignore_errors=True)
             removed.append(stale)
         return removed
@@ -326,7 +410,11 @@ class MacProcessHelper:
     def relaunch(self, app_path: Path) -> bool:
         command = self.relaunch_cmd or ["open", "-n", str(app_path)]
         try:
-            launch_env = dict(os.environ)
+            # On a Mac the relaunched app gets no keys from here: `open` cannot carry a key pipe,
+            # and any same-user program can read a starting environment there. Linux restarts
+            # through Start_VOOL.sh, which needs the keys VOOL started with (a file key store's
+            # passphrase); the daemon then moves them out of its own starting environment.
+            launch_env = child_env() if sys.platform == "darwin" else dict(os.environ)
             # A detached updater executes a frozen private code copy. Its import
             # path and old native ownership belong to that worker, never to the
             # installed app being restarted after the swap.

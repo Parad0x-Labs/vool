@@ -130,6 +130,7 @@ _INVENTORY: tuple[_Table, ...] = (
         "created_at", "updated_at", "completed_at")),
     _Table("live_data_obligation_memory", "delete", _SESSION, _cols(
         "session_id", "operation", "source_turn_id", "updated_at")),
+    _Table("conversation_state", "delete", _SESSION, _cols("session_id", "outcome", "turns_since", "updated_at")),
     _Table("machine_read_memory", "delete", _SESSION, _cols("session_id", "source_turn_id", "updated_at")),
     _Table("active_mission_slots", "delete", _SESSION, _cols(
         "slot_id", "session_id", "slot_name", "source_turn_id", "slot_confidence", "scope", "created_at",
@@ -236,7 +237,11 @@ _RUNTIME_SIGNED_TABLES = frozenset({"provider_invocation_manifests"})
 #: had answered (2026-10-20, also on v0.7.2; v0.7.1 applied it). Only these exact keys, and only in those tables:
 #: a ``model`` or ``car_model`` anywhere else is read as words.
 _RUNTIME_NAME_KEYS = frozenset({"model_id", "provider_id"})
-_PENDING_QUEUE_STATES = frozenset({"pending"})
+#: A runtime-made id in those call records: a whole UUID (8-4-4-4-12 hex, either case), or plain hex of 16 or more
+#: characters that is not all decimal digits (a long number under an ``_id`` key may be the person's, such as a card).
+_CALL_ID_RE = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}|(?![0-9]+\Z)[0-9A-Fa-f]{16,}")
+# "held": a note typed to a running task, kept on disk until the task takes it in.
+_PENDING_QUEUE_STATES = frozenset({"pending", "held"})
 _OBLIGATION_ATTEMPT_RE = re.compile(r"^ob:([^:]+):")
 
 
@@ -677,6 +682,7 @@ def forget_run_history(token: str, *, chat_id: str, erasures: dict[str, Any], co
         return
     _erase_databases(databases, _INVENTORY, token, chat_id=chat_id, erasures=erasures, command=command)
     _forget_pins(token, chat_id=chat_id, erasures=erasures)
+    _forget_phone_notification_archive(token, chat_id=chat_id, erasures=erasures)
     failed = any(name.startswith(STORE_PREFIX) and result["status"] == "incomplete"
                  for name, result in erasures.get("stores", {}).items())
     _record_erasure_store(erasures, "run_history", "incomplete" if failed else "verified")
@@ -714,6 +720,27 @@ def _erase_databases(databases: list[str], inventory: list[_Table] | tuple[_Tabl
                     conn.close()
                 except Exception:
                     _record_erasure_store(erasures, "run_history_connection", "incomplete")
+
+
+# ── the phone's notification archive ─────────────────────────────────────────
+
+def _forget_phone_notification_archive(token: str, *, chat_id: str, erasures: dict[str, Any]) -> None:
+    """The paired phone's inbox keeps its own copy of each notification it was sent, in a database of its own
+    (core.mobile_companion.notification_archive). A copy of a notification this chat erased is erased there too."""
+    from core.memory.entries import _record_erasure_store
+    from core.mobile_companion import notification_archive
+
+    store = STORE_PREFIX + "phone_notification_archive"
+    try:
+        removed, verified = notification_archive.forget(token, chat_id=chat_id, carries=carries)
+    except Exception as exc:
+        _LOG.warning("forget: %s could not be erased: %s", store, type(exc).__name__)
+        _record_erasure_store(erasures, store, "incomplete")
+        return
+    if verified is None:
+        _record_erasure_store(erasures, store, "not_applicable")
+        return
+    _record_erasure_store(erasures, store, "verified" if verified else "incomplete", removed)
 
 
 # ── pinned messages ──────────────────────────────────────────────────────────
@@ -940,19 +967,42 @@ def _without_runtime_names(value: Any) -> Any:
     return value
 
 
+def _without_call_ids(value: Any) -> Any:
+    """A call record's own ids (a UUID or plain hex under a key ending in ``_id``) are not the person's words.
+
+    Measured on the forget-fold review: "Forget 27." on the 27th failed "could not be verified ... provider invocation
+    manifests" because a record's nested ``context_manifest_id`` was "0b625409-f27c-...", and "27" stands alone in
+    "f27c"; a random UUID does this for a two-digit number about once in 559, and every model call adds ids. Any other
+    value under an ``_id`` key ("client 27", "27", a prefixed or short id) is still read, and so is a UUID under any
+    other key.
+    """
+    if isinstance(value, Mapping):
+        return {key: _without_call_ids(item) for key, item in value.items()
+                if not (isinstance(key, str) and key.endswith("_id") and isinstance(item, str)
+                        and _CALL_ID_RE.fullmatch(item))}
+    if isinstance(value, list):
+        return [_without_call_ids(item) for item in value]
+    return value
+
+
+def _without_call_record_marks(value: Any) -> Any:
+    """A call record's own signatures and ids left out (only ever applied to ``_RUNTIME_SIGNED_TABLES``)."""
+    return _without_call_ids(_without_signatures(value))
+
+
 def _unclassified_payload(row: Mapping[str, Any], table: str = "") -> list[Any]:
     """A session-scoped table nobody classified: its words, without ids, stamps, counters and the runtime's signatures
-    and model names."""
+    model names and call ids."""
     signed = table in _RUNTIME_SIGNED_TABLES
     words: list[Any] = []
-    for key, value in (_without_runtime_names(_without_signatures(dict(row))) if signed else dict(row)).items():
+    for key, value in (_without_runtime_names(_without_call_record_marks(dict(row))) if signed else dict(row)).items():
         if key in ROW_IDENTITIES or _runtime_made(value):
             continue
         if isinstance(value, (bytes, bytearray, memoryview)):
             raise ValueError("unclassified run history field has an opaque representation")
         if key.endswith("_json"):
             value = _decoded(value)
-            value = _without_runtime_names(_without_signatures(value)) if signed else value
+            value = _without_runtime_names(_without_call_record_marks(value)) if signed else value
         words.append(_without_bookkeeping(_without_runtime_ids(_without_nested_identities(value, ROW_IDENTITIES))))
     return words
 

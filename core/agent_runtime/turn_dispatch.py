@@ -83,6 +83,31 @@ def _operator_intent_in_user_words(
     return in_user_words
 
 
+def _order_left_by_a_pasted_message(operator_intent: Any, typed_turn: str, parse_operator_action_intent_fn: Any) -> Any:
+    """The operator action a turn holding a pasted email or message may run: None when the order came from the mail.
+
+    A pasted mail gives an order no authority: the order is the person's own words in front of it. The mail may still
+    supply the details of an order those words give ("put this in my calendar" over an invitation), so the whole text
+    keeps its reading when the person's words parse as an action or the turn's tool judge, which reads those words
+    with the mail shown as material (core.plugin_ask), picked a tool. Mac gate20 on 1d605955a: "Résume-moi ce
+    message" over a club mail saying "The club opens on Saturday at 10" ran a calendar availability check with no
+    tool picked, and failed."""
+    if operator_intent is None:
+        return None
+    from core.memory.admission import holds_a_pasted_message, text_before_a_pasted_message
+
+    if not holds_a_pasted_message(typed_turn):
+        return operator_intent
+    from core import plugin_ask
+
+    own_words = text_before_a_pasted_message(typed_turn).strip()
+    if own_words and parse_operator_action_intent_fn(own_words) is not None:
+        return operator_intent
+    if plugin_ask.judged_builtins(typed_turn) or plugin_ask.judged_plugins(typed_turn):
+        return operator_intent
+    return None
+
+
 _EXPLICIT_NAMED_TOOL_RE = re.compile(
     r"\b(?:local\s+)?tool\s+(?:named|called)\s+[`\"']?"
     r"(?P<name>[A-Za-z][A-Za-z0-9_.-]{1,127})",
@@ -160,7 +185,16 @@ def prepare_turn_task_bundle(
         classification_context["source_context"] = dict(source_context)
         classification_context["source_surface"] = source_context.get("surface")
         classification_context["source_platform"] = source_context.get("platform")
-    classification = classify_fn(effective_input, context=classification_context)
+    # One request over a paste is classified by its request, not by the paste: the pasted words
+    # are the request's material (`turn_planner.pasted_material_head`). Measured in the skills A/B
+    # on the round 7 line (Mac, qwen3:8b): "Turn this into an X article:" over an article with
+    # links read as research, which opens the tool gate on its own (core.execution.planner), and
+    # the turn spent a tool round (137-161 s, no tool call) before its answer.
+    from core.agent_runtime.turn_planner import pasted_material_head_of_turn
+
+    raw_turn = str(getattr(interpreted, "raw_text", "") or user_input or "")
+    classified_text = pasted_material_head_of_turn(effective_input, raw_turn) or effective_input
+    classification = classify_fn(classified_text, context=classification_context)
     agent._update_task_class(task.task_id, classification["task_class"])
     agent._update_runtime_checkpoint_context(
         source_context,
@@ -296,6 +330,9 @@ def prepare_turn_task_bundle(
         # message cannot grant this action the right to consume the whole turn.
         if not lane_may_claim_whole_turn(effective_input, "operator_action_dispatch"):
             operator_intent = None
+        operator_intent = _order_left_by_a_pasted_message(
+            operator_intent, str(getattr(interpreted, "raw_text", "") or user_input or ""), parse_operator_action_intent_fn,
+        )
         # An explicitly pinned model outranks the text-shape fast path: the operator chose a
         # brain for this chat -- and for a paid route, approved it -- so a parser match on the
         # wording must not eat the turn (measured: a pinned, approved UsePod drive asking
@@ -305,7 +342,14 @@ def prepare_turn_task_bundle(
         _pinned_model = str((source_context or {}).get("requested_model") or "").strip()
         _pin_kind = str((source_context or {}).get("model_selection") or "").strip().lower()
         if operator_intent is not None and _pinned_model and _pin_kind != "sticky":
-            operator_intent = None
+            # A log of the person's own day ("log today's session: 5k run, 28 minutes") is kept on a pinned model
+            # too: its words leave the model nothing to write. Measured (CI item 177, pinned local model): the
+            # model answered "Logged today's session ..." with nothing kept, and the claim check rightly replaced
+            # it with "Nothing from this message was saved". sls (Nov 21): a log ask saves the entry and says so.
+            from core.operator.parser import asks_to_log_an_entry
+
+            if not (operator_intent.kind == "save_note" and asks_to_log_an_entry(effective_input)):
+                operator_intent = None
     if action_policy_from_context(source_context) is ActionPolicy.FORBIDDEN:
         # A conversational/no-action constraint is decided before dispatch.  Let the reasoning
         # layer answer independent explanatory siblings; constructing and then rejecting a tool
@@ -319,6 +363,20 @@ def prepare_turn_task_bundle(
         operator_intent = with_the_answer_it_follows(
             operator_intent, session_id=session_id, source_context=source_context
         )
+    if action_policy_from_context(source_context) is not ActionPolicy.FORBIDDEN:
+        # "yes please" right after the move preview this chat just showed approves that move. The person's own
+        # words are read: a go-ahead may already have been replaced by the paused request it resumes, which
+        # names the move again without approving it. The words are only a go-ahead, so the whole-turn and
+        # own-words checks above have nothing to read in them.
+        from core.local_operator_actions import approval_the_answer_offered
+
+        approved = approval_the_answer_offered(user_input, session_id=session_id, source_context=source_context)
+        _pinned = str((source_context or {}).get("requested_model") or "").strip()
+        _pinned_kind = str((source_context or {}).get("model_selection") or "").strip().lower()
+        if _pinned and _pinned_kind != "sticky":
+            approved = None  # a pinned model keeps the turn, as it does for a typed "approve move <id>"
+        if approved is not None and (operator_intent is None or operator_intent.kind in {"move_path", "make_directory"}):
+            operator_intent = approved
     if operator_intent is not None:
         # Mode enforcement: Ask/Plan is a READ-ONLY posture. A mutating operator action (anything
         # that would change the system) is refused BEFORE dispatch -- nothing is written and no
@@ -360,7 +418,7 @@ def prepare_turn_task_bundle(
         # Remote-turn fence (core.request_trust.remote_turn_tool_refusal): the local operator lane acts
         # on this computer (processes, disk, files, notes, calendar, reminders), so a turn the server
         # stamped as not the owner's own session is refused here, before anything runs.
-        from core.request_trust import REMOTE_TURN_REFUSAL_TEXT, remote_turn_tool_refusal
+        from core.request_trust import remote_turn_refusal_text, remote_turn_tool_refusal
 
         _remote_refusal = remote_turn_tool_refusal(f"operator.{operator_intent.kind}", source_context)
         if _remote_refusal:
@@ -369,7 +427,7 @@ def prepare_turn_task_bundle(
             dispatch = OperatorActionResult(
                 ok=False,
                 status=_remote_refusal,
-                response_text=REMOTE_TURN_REFUSAL_TEXT,
+                response_text=remote_turn_refusal_text(f"operator.{operator_intent.kind}", source_context),
                 details={"kind": operator_intent.kind, "executed": False, "reason": _remote_refusal},
             )
         else:
@@ -395,12 +453,26 @@ def prepare_turn_task_bundle(
             source_context, event_type="tool_executed" if operator_step_executed(dispatch) else "tool_failed",
             message=_op_summary, tool_name=_op_tool, summary=_op_summary,
         )
+        from core.action_receipts import note_action
+
+        note_action(
+            source_context, _op_tool, ok=bool(dispatch.ok), status=str(dispatch.status or ""),
+            response_text=str(dispatch.response_text or ""), details=dict(dispatch.details or {}),
+        )
+        if operator_step_executed(dispatch):
+            # The run goes on the turn's ledger beside the model calls, so the reply's "Saved your note ..." is
+            # read as what the lane did. Measured (CI item 177 and Mac AQ row 4b): the note for "log today's
+            # session: 5k run, 28 minutes" was saved, a file-loop call earlier in the turn made the reply count as
+            # model-written, and it was corrected to "No note was saved".
+            from core.turn_model_call_ledger import record_tool_execution
+
+            record_tool_execution(source_context, _op_tool)
         workflow_summary = agent._action_workflow_summary(
             operator_kind=operator_intent.kind,
             dispatch_status=dispatch.status,
             details=dispatch.details,
         )
-        return {
+        _operator_result = {
             "result": agent._action_fast_path_result(
                 task_id=task.task_id,
                 session_id=session_id,
@@ -429,12 +501,22 @@ def prepare_turn_task_bundle(
                     or (dispatch.status == "reported" and _reported_read_only(operator_intent.kind))
                     else "pending_approval"
                     if dispatch.status in {"reported", "approval_required"}
+                    else "refused"
+                    if dispatch.status == "owner_local_required"
                     else "failed"
                 ),
                 learned_plan=dispatch.learned_plan,
                 workflow_summary=workflow_summary,
             )
         }
+        if dispatch.status == "owner_local_required" and isinstance(_operator_result.get("result"), dict):
+            # The remote-turn fence refused this request before anything ran: sealed as a refusal
+            # of it, with the request, so a later "try again" can find it.
+            _operator_result["result"]["status"] = dispatch.status
+            _operator_result["result"]["refused_request"] = {
+                "reason": dispatch.status, "request": str(effective_input or ""),
+            }
+        return _operator_result
 
     hive_confirm = agent._maybe_handle_hive_create_confirmation(
         effective_input,

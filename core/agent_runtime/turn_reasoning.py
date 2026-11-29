@@ -11,7 +11,7 @@ from core.execution.constants import local_fact_capability_required
 from core.memory_first_router import apply_verifier_draft_caveat, execution_visibility
 from core.reasoning_engine import inspect_user_response_shape
 from core.remote_fetch_policy import explicit_remote_fetch_disabled
-from core.request_trust import turn_is_remote
+from core.request_trust import REMOTE_GRANT_PAID, remote_turn_lacks
 from core.token_usage_receipt import append_token_usage_receipt
 from storage.shard_reuse_outcomes import record_shard_reuse_outcomes
 
@@ -581,6 +581,19 @@ def _model_execution_source(model_execution: Any) -> str:
     return str(getattr(model_execution, "source", "") or "")
 
 
+
+def _a_missing_file_the_ask_never_named(tool_execution: dict[str, Any], text: str) -> bool:
+    """Whether the model's own tool call failed only because the file it guessed is not there, on a message the
+    turn's judge read and picked none of the person's things for."""
+    try:
+        if bool(tool_execution.get("success")) or str(tool_execution.get("status") or "") != "not_found":
+            return False
+        from core import plugin_ask
+
+        return plugin_ask.judged_at_all(text) and not plugin_ask.judged_builtins(text)
+    except Exception:
+        return False
+
 def execute_grounded_turn(
     agent: Any,
     *,
@@ -677,7 +690,11 @@ def execute_grounded_turn(
                 classification=classification,
             ),
         )
-    if is_chat_surface:
+    from core.request_trust import turn_is_owner_authored
+
+    # A generated agent brief is work for its selected model, not an owner
+    # recall query. Normal retrieval below still uses its canonical namespace.
+    if is_chat_surface and turn_is_owner_authored(source_context):
         from core.bootstrap_context import canonical_runtime_transcript
         from core.context_retrieval import (
             capsule_exact_response,
@@ -762,14 +779,18 @@ def execute_grounded_turn(
     # "Use the model's own tools": VOOL's own web exploration stays off too.
     _model_own_tools = _model_own_tools_turn(source_context)
     _remote_fetch_disabled = (
-        action_forbidden or turn_is_remote(source_context) or explicit_remote_fetch_disabled(source_context) or _model_own_tools
+        action_forbidden or remote_turn_lacks(source_context, REMOTE_GRANT_PAID) or explicit_remote_fetch_disabled(source_context) or _model_own_tools
     )
     # Don't run curiosity (a live web search) before answering a high-confidence local/memory/
     # exact-recall/personal question — that turned a ~3s memory recall into a ~40s turn. Explicit
     # search/latest/public requests and genuinely-external questions still roam.
     from core.stipulated_frame import stipulated_frame_active
+    from core.x_api import serves_ask as _x_serves
 
-    _skip_curiosity_local = stipulated_frame_active(
+    # An ask about the person's connected X account is read through the X tools, which ask before
+    # anything goes out; it is never searched on the web first (measured 2026-11-12 with X
+    # connected and Web lookups on: "look up the X account @vool_garden" went to three search engines).
+    _skip_curiosity_local = _x_serves(effective_input) or stipulated_frame_active(
         effective_input,
         source_context=source_context,
     ) or should_skip_curiosity_for_local_answer(
@@ -798,7 +819,7 @@ def execute_grounded_turn(
                 "action_policy_forbidden"
                 if action_forbidden
                 else "owner_local_required"
-                if turn_is_remote(source_context)
+                if remote_turn_lacks(source_context, REMOTE_GRANT_PAID)
                 else "model_own_tools"
                 if _model_own_tools
                 else "remote_fetch_disabled"
@@ -824,17 +845,25 @@ def execute_grounded_turn(
         curiosity_plan_candidates, curiosity_context_snippets = agent._curiosity_candidate_evidence(
             curiosity_result.candidate_ids
         )
-    tool_execution = agent._maybe_execute_model_tool_intent(
-        task=task,
-        effective_input=effective_input,
-        classification=classification,
-        interpretation=interpreted,
-        context_result=context_result,
-        persona=persona,
-        session_id=session_id,
-        source_context=source_context,
-        surface=surface,
-    )
+    try:
+        tool_execution = agent._maybe_execute_model_tool_intent(
+            task=task,
+            effective_input=effective_input,
+            classification=classification,
+            interpretation=interpreted,
+            context_result=context_result,
+            persona=persona,
+            session_id=session_id,
+            source_context=source_context,
+            surface=surface,
+        )
+    finally:
+        if isinstance(source_context, dict):
+            # The loop ran on its own copy of this context: what its web tools did comes back here, where the
+            # reply is sealed (a search that ran, the text it returned).
+            from core.agent_runtime.research_tool_loop_facade import fold_loop_observations_back
+
+            fold_loop_observations_back(source_context)
     # Tool-required gate: a this-machine FACT question must be answered by a real tool. If no
     # GROUNDED tool result was produced (tool loop returned nothing, or a non-executed failure
     # like "couldn't map that to a tool"), refuse to fabricate a value -- return an honest
@@ -848,6 +877,19 @@ def execute_grounded_turn(
         and bool(tool_execution.get("success"))
         and str(tool_execution.get("mode") or "") == "tool_executed"
     )
+    if (
+        required_capability
+        and not grounded_tool
+        and tool_execution is not None
+        and str(tool_execution.get("status") or "") == "tool_failed_narrated"
+    ):
+        from core.execution.constants import bound_chat_attachment_present
+
+        if bound_chat_attachment_present(source_context):
+            # The host read failed beside bound material and the tool loop's synthesis already said so,
+            # from the tool's own refusal, while answering the material: that reply is not a guess at the
+            # value, and the blocker below would throw the material's answer away.
+            required_capability = None
     if required_capability and not grounded_tool:
         # This turn refused rather than guessing, which is right — but the decision that led here
         # is already in the candidate cache, recorded at model-call time when the only question
@@ -894,6 +936,12 @@ def execute_grounded_turn(
             workflow_summary="- local fact required a tool; none executed; refused to fabricate",
         )
 
+    if tool_execution is not None and _a_missing_file_the_ask_never_named(tool_execution, effective_input):
+        # The turn's judge read the message (any language) as asking for none of the person's things, and the file the
+        # model guessed is not there: the question is answered as asked, not with the miss. iMac gate38 (Offline,
+        # qwen3:8b): "who wrote Romeo and Juliet?" had the model read Desktop/Romeo_and_Juliet.txt, and the turn
+        # ended failed on "There is no file at ...".
+        tool_execution = None
     if tool_execution is not None:
         return agent._action_fast_path_result(
             task_id=task.task_id,
@@ -1495,6 +1543,18 @@ def execute_grounded_turn(
             })
             source_context["response_control"] = control
 
+    # Name the check that set the model reply aside (codes only) on the turn's response control,
+    # which the API payload and the terminal trace carry, and on the durable run audit below.
+    from core.agent_runtime.reply_rejection import reply_rejection_receipt
+
+    reply_rejection = reply_rejection_receipt(
+        model_execution, rendered_via=rendered_via, response_reason=response_reason,
+    )
+    if reply_rejection is not None and isinstance(source_context, dict):
+        control = dict(source_context.get("response_control") or {})
+        control["reply_rejection"] = reply_rejection
+        source_context["response_control"] = control
+
     # Verifier gate -> visible caveat: if an independent verifier flagged this answer
     # (needs_review set by the router), prepend a short draft caveat so the user knows
     # it did not pass verification. Non-blocking; a passing / verifier-unavailable /
@@ -1624,6 +1684,18 @@ def execute_grounded_turn(
     except Exception as exc:
         _requires_current = False
         _requirements_capture_error = type(exc).__name__
+    # A records-scoped ask ("according to my notes") is not a current-information turn -- the
+    # authority reads it non-current, so no lifecycle and no lookup open for it -- but its answer
+    # is still adjudicated against the records it named: a value the records do not state is the
+    # same fabrication this guard exists for, with a different notice. The flag widens ONLY the
+    # guard's jurisdiction, never the classification the stamps below report.
+    _records_scoped = False
+    try:
+        from core.execution.constants import records_scoped_ask
+
+        _records_scoped = bool(records_scoped_ask(effective_input))
+    except Exception:
+        _records_scoped = False
     if isinstance(source_context, dict):
         from dataclasses import asdict
         source_context["execution_requirements"] = asdict(_requirements) if _requirements is not None else None
@@ -1632,7 +1704,7 @@ def execute_grounded_turn(
     _before_current_guard = response
     _current_claim = inspect_unsourced_current_claim(
         answer=response,
-        requires_current=_requires_current,
+        requires_current=bool(_requires_current or _records_scoped),
         notes=web_notes,
         session_id=str(session_id or ""),
         turn_id=str((source_context or {}).get("cancel_turn_id") or ""),
@@ -1648,28 +1720,100 @@ def execute_grounded_turn(
         # contract, the same law the render seam already applies for the price and
         # temperature kinds). Never weaker than before: nothing separable surviving
         # means the whole-answer notice, exactly as before.
+        from core.bootstrap_context import admitted_capsule_evidence_text
         from core.model_output_guard import replace_unobserved_live_claims
 
-        _split = replace_unobserved_live_claims(response, user_turn_text=effective_input)
+        # The memory the turn carried exempts the user's OWN figures (number + unit or
+        # currency stated there) at every level of the split, exactly as this seam's own
+        # recognition exempts them in the whole-text trigger -- see the memory-figure
+        # section in core.model_output_guard (measured 2026-10-30, org-credit job 3).
+        _split = replace_unobserved_live_claims(
+            response,
+            user_turn_text=effective_input,
+            evidence_text=admitted_capsule_evidence_text(
+                source_context or {}, str(session_id or "")
+            ),
+        )
         if _split != response:
             response = _split
         else:
             response = unverified_current_answer(effective_input)
-            # A question about someone this chat's records name was answered from those records, not from a
-            # lookup: the withdrawal says the value is not in the records. So was an answer whose values the binder
-            # read against the user's own records and found unsupported (no record states them, none contradicts).
+        # The splitter kept nothing separable: the whole answer was withdrawn for the notice above.
+        _declined = response != _split
+        if _declined or _records_scoped:
+            # Which reason the withdrawal names. A question about someone this chat's records name was answered
+            # from those records: the value is not in the records. Otherwise, with the web unreachable for this
+            # turn (the Web lookups switch, an Offline chat, a computer kept fully local), that is why nothing
+            # current was observed -- said in the run-mode authority's words (0.7.8 sweep block 2c: "look up the
+            # latest news about the olympics" was withdrawn as "not mentioned in the records"). With the web
+            # reachable, an answer whose values the binder read against the user's own records and found
+            # unsupported (no record states them, none contradicts) keeps the records notice.
+            # A records-SCOPED ask ("according to my notes") reaches the records withdrawal whichever notice
+            # the lines above substituted, separated or not: it asked the notes, the notes hold nothing, and
+            # that is what the reply must say -- "I didn't run any live lookup" answers a door it never
+            # knocked on (live-or-records job, 0246fbfa). Every other turn keeps this branch's original
+            # reach, the answers the splitter declined.
             _binding = _current_claim.claim_binding or {}
             try:
                 from core.bootstrap_context import admitted_capsule_evidence_text
                 from core.memory_grounding import question_names_someone_in_the_records
+                from core.online_asks import reads_an_owned_thing
+                from core.remote_fetch_policy import effective_web_available, lookup_unavailable_reason
                 from core.unsourced_current_claim import RECORDS_WITHDRAWAL_NOTICE
 
-                if (_binding.get("attempted") and not _binding.get("contradicted")) or question_names_someone_in_the_records(
+                # A reading of the person's own things ("how tall is my tallest sunflower") is a
+                # question for their records, which no lookup could answer: the records notice.
+                if _records_scoped or reads_an_owned_thing(effective_input) or question_names_someone_in_the_records(
                     effective_input, admitted_capsule_evidence_text(source_context or {}, str(session_id or ""))
                 ):
                     response = RECORDS_WITHDRAWAL_NOTICE
+                elif not effective_web_available(source_context):
+                    response = lookup_unavailable_reason(source_context)
+                elif _binding.get("attempted") and not _binding.get("contradicted"):
+                    response = RECORDS_WITHDRAWAL_NOTICE
             except Exception:
                 pass
+
+    # With the web unreachable, an answer the model wrote from memory to a question about something
+    # that changes ("the louvre opening hours today", a price, a schedule) says so: red/blue team
+    # 2026-11-12, Web lookups off, opening hours came back as plain fact with no word that nothing
+    # was looked up, so the later "try again" had nothing to rerun.
+    try:
+        # The live-value notice promises a fetch "if you ask again"; with the web off that fetch never comes.
+        from core.model_output_guard import web_off_live_value_notice
+        from core.remote_fetch_policy import effective_web_available
+
+        if not effective_web_available(source_context):
+            from core.online_asks import reads_an_owned_thing
+
+            if reads_an_owned_thing(str(effective_input or "")):
+                # No lookup could answer a reading of the person's own thing: the records say nothing.
+                from core.model_output_guard import records_live_value_notice
+
+                response = records_live_value_notice(response)
+            else:
+                response = web_off_live_value_notice(response)
+        else:
+            from core.model_output_guard import looked_up_live_value_notice, turn_ran_a_lookup
+
+            if turn_ran_a_lookup(source_context, web_notes):
+                response = looked_up_live_value_notice(response, str(effective_input or ""))
+    except Exception:
+        pass
+    if not web_notes and not _current_claim.unsupported:
+        try:
+            from core.remote_fetch_policy import effective_web_available
+
+            if not effective_web_available(source_context) and _asks_about_something_that_changes(
+                effective_input, _requirements, source_context, session_id=str(session_id or "")
+            ) and "web lookups" not in str(response or "").lower():
+                response = (
+                    f"{str(response or '').rstrip()}\n\n"
+                    "Web lookups are off, so this is from what I already know and may be out of date. "
+                    "You can turn them on in Settings, Privacy & Permissions."
+                )
+        except Exception:
+            pass
 
     if isinstance(source_context, dict):
         from hashlib import sha256
@@ -2002,6 +2146,7 @@ def execute_grounded_turn(
             "adaptive_research_uncertainty": adaptive_research.admitted_uncertainty,
             "source_surface": (source_context or {}).get("surface"),
             "source_platform": (source_context or {}).get("platform"),
+            **({"reply_rejection": reply_rejection} if reply_rejection is not None else {}),
         },
     )
 
@@ -2043,13 +2188,14 @@ def execute_grounded_turn(
             # The same code also covers a paid call whose answer never came, a rejected key, a
             # cancel and cache or memory sources: only a turn no model could take gets this line.
             and _model_execution_source(evidence["model_execution"]) in _NO_MODEL_SOURCES
-            else "Task did not meet its completion requirements."
+            else "The task did not finish everything it needed to."
             if terminal_outcome.is_unfulfilled
             else f"Completed task with final response: {agent._runtime_preview(response)}"
         ),
         task_id=task.task_id,
         task_class=str(classification.get("task_class") or "unknown"),
         **({"fulfillment_outcome": terminal_outcome.to_dict()} if terminal_outcome.is_unfulfilled else {}),
+        **({"reply_rejection": reply_rejection} if reply_rejection is not None else {}),
     )
     agent._finalize_runtime_checkpoint(
         source_context,
@@ -2141,3 +2287,99 @@ def execute_grounded_turn(
         "exact_response_control": False,
         "fast_path_hit": False,
     }
+
+
+def _asks_about_something_that_changes(
+    text: str, requirements: Any, source_context: Any = None, *, session_id: str = "",
+) -> bool:
+    """A question whose true answer can change from day to day (the requirement authority's own
+    reading, or the live-information classifier), and not one the chat's own records answer.
+
+    Nor one the person's own material answers: text the turn pastes, or a document this chat keeps
+    that holds the question (measured 2026-11-12 on the v0.8 candidate: "Who leads the quarry team,
+    and where does it assemble indoors?" about a kept crew document came back labelled "from what I
+    already know and may be out of date")."""
+    try:
+        from core.agent_runtime.turn_frontdoor import _ASKS_FROM_OWN_RECORDS_RE
+
+        if _ASKS_FROM_OWN_RECORDS_RE.search(str(text or "")):
+            return False
+        from core.inline_payload import supplied_material_answers
+
+        ctx = source_context if isinstance(source_context, dict) else {}
+        if supplied_material_answers(
+            text, session_id=session_id or str(ctx.get("runtime_session_id") or ""),
+            source_context=ctx or None,
+        ):
+            return False
+        from core.bootstrap_context import admitted_capsule_evidence_text
+        from core.memory_grounding import question_names_someone_in_the_records
+
+        if question_names_someone_in_the_records(
+            str(text or ""), admitted_capsule_evidence_text(ctx, str(ctx.get("session_id") or ""))
+        ):
+            return False
+    except Exception:
+        pass
+    try:
+        # The message's own reading, in any language (the one the web-off door asked this turn): a message that only
+        # tells something with a topic word ("big relief today: the news from the clinic is ...") asks nothing that
+        # changes. Served on the routing-gaps rig (qwen3:8b, 2026-11-23): its answer came back labelled "from what
+        # I already know and may be out of date" (N-011). No judgement leaves the words below to decide.
+        from core.online_asks import web_ask_verdict
+
+        ctx = source_context if isinstance(source_context, dict) else {}
+        if web_ask_verdict(str(text or ""), source_context=ctx or None, session_id=session_id or "") == "no":
+            return False
+    except Exception:
+        pass
+    _live_mode = ""
+    try:
+        from core.agent_runtime.fast_live_info_mode_classifier import live_info_mode
+
+        _live_mode = str(live_info_mode(None, str(text or ""), interpretation=None) or "")
+    except Exception:
+        _live_mode = ""
+    try:
+        # What the person said earlier in this chat and the saved facts it may read answer a question about someone
+        # they name, as a retrieved record does (served 2026-11-19, web lookups off: "According to your brother
+        # Tomas, his favourite character ... is Aragorn." from a saved fact went out labelled "from what I already
+        # know and may be out of date"). A live reading (weather, a price now) keeps the label, read the way the
+        # front door reads one.
+        _live_data = _live_mode == "weather" or str(getattr(requirements, "answer_mode", "") or "") == "LIVE_DATA"
+        if not _live_data:
+            from core.memory_grounding import own_record_rows, question_names_someone_in_the_records
+
+            ctx = source_context if isinstance(source_context, dict) else {}
+            if question_names_someone_in_the_records(
+                str(text or ""),
+                own_record_rows(ctx, session_id or str(ctx.get("session_id") or ""), question=str(text or "")),
+            ):
+                return False
+    except Exception:
+        pass
+    if _live_mode:
+        return True
+    if requirements is not None and (
+        bool(getattr(requirements, "current_information_required", False))
+        or bool(getattr(requirements, "external_evidence_required", False))
+    ):
+        # The authority reads "right now" or "release notes" in any sentence, but no web page knows
+        # whether port 8080 is open on this computer or what this project's release notes should
+        # say (measured 2026-11-12 on the v0.8 candidate: both came back "from what I already know
+        # and may be out of date", Web lookups off). A question about this computer, this chat or
+        # this project gets no web-off line; weather, news and fresh lookups were read above.
+        try:
+            from core.online_asks import asks_about_this_computer_or_project
+
+            return not asks_about_this_computer_or_project(str(text or ""))
+        except Exception:
+            return True
+    # Opening hours, fares, ticket prices and "right now" counts: the same reading that keeps them
+    # out of the clean loop and seats a web search for them (`core.online_asks`, red team R3-08).
+    try:
+        from core.online_asks import asks_for_online_facts
+
+        return asks_for_online_facts(str(text or ""))
+    except Exception:
+        return False

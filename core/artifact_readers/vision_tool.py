@@ -29,8 +29,11 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
+
+from core import apple_developer_tools
 
 from ._limits import OCR_MAX_EDGE, SUBPROCESS_TIMEOUT_S
 from ._sandbox import Scratch, run_confined
@@ -195,7 +198,7 @@ def toolchain_available() -> bool:
     """Buildable AND confinable. A helper this runtime could not sandbox is not available to it."""
     from . import _sandbox
 
-    return platform.system() == "Darwin" and os.access(SWIFTC, os.X_OK) and _sandbox.confinement_available()
+    return platform.system() == "Darwin" and apple_developer_tools.installed(SWIFTC) and _sandbox.confinement_available()
 
 
 def toolchain_unavailable_words() -> tuple[str, str]:
@@ -210,7 +213,7 @@ def toolchain_unavailable_words() -> tuple[str, str]:
             "Reading scanned pages and text in images isn't available on this computer yet.",
             "Paste the text into your message instead.",
         )
-    if not os.access(SWIFTC, os.X_OK):
+    if not apple_developer_tools.installed(SWIFTC):
         return (
             "Reading scanned pages needs Apple's free Command Line Tools, which aren't installed on this Mac.",
             "Install them from Apple, then restart VOOL.",
@@ -233,7 +236,16 @@ def _binary_path() -> Path:
     return tools_dir() / f"{TOOL_NAME}-{TOOL_VERSION}-{_source_digest()}"
 
 
+_BUILD_LOCK = threading.Lock()
+
+
 def ensure_tool() -> Path:
+    # Concurrent first uploads share one compiler and one atomic publication.
+    with _BUILD_LOCK:
+        return _ensure_tool()
+
+
+def _ensure_tool() -> Path:
     """The compiled helper, built once and cached by the hash of the source above."""
     if not toolchain_available():
         message, remediation = toolchain_unavailable_words()
@@ -255,12 +267,14 @@ def ensure_tool() -> Path:
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             _LOG.warning("OCR helper build failed: %s", exc)
-            raise ReaderUnavailable(*_build_failed_words(), code="vision_build_failed") from exc
+            message, remediation = _build_failed_words()
+            raise ReaderUnavailable(message, code="vision_build_failed", remediation=remediation) from exc
         if completed.returncode != 0 or not staged.exists():
             # Compiler output is for the log, not for the person reading the chat.
             detail = (completed.stderr or b"").decode("utf-8", "replace").strip().splitlines()
             _LOG.warning("OCR helper build failed: %s", "; ".join(detail[-3:]) or "unknown compiler error")
-            raise ReaderUnavailable(*_build_failed_words(), code="vision_build_failed")
+            message, remediation = _build_failed_words()
+            raise ReaderUnavailable(message, code="vision_build_failed", remediation=remediation)
         # Atomic publish: a half-written binary is never visible to a concurrent extraction.
         pending = binary.with_name(binary.name + f".{os.getpid()}.tmp")
         shutil.copy2(staged, pending)
@@ -309,11 +323,11 @@ def _run(args: list[str], *, scratch: Path, fmt: str, timeout: int = SUBPROCESS_
             )
         # The decoder's last line is its own verdict; earlier lines are framework log noise.
         verdict = detail.splitlines()[-1].strip()
-        raise ReaderFailed(f"The {fmt} decoder failed: {verdict}", code="decoder_failed", fmt=fmt)
+        raise ReaderFailed(f"Reading this {fmt} failed: {verdict}", code="decoder_failed", fmt=fmt)
     try:
         payload = json.loads(result.stdout.decode("utf-8", "replace") or "{}")
     except ValueError as exc:
-        raise ReaderFailed(f"The {fmt} decoder produced output this runtime could not read.", code="decoder_bad_output", fmt=fmt) from exc
+        raise ReaderFailed(f"The {fmt} reader produced output this runtime could not read.", code="decoder_bad_output", fmt=fmt) from exc
     return payload if isinstance(payload, dict) else {}
 
 

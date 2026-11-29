@@ -11,10 +11,12 @@ from typing import Literal
 
 import requests
 
+from core.disclosure.direct import received_headers, request_options
 from core.provider_invocation_gateway import (
     seal_direct_provider_invocation,
 )
-from core.vool_memory import VoolMemory
+from core.typo_fold import near_miss
+from core.vool_memory import VoolMemory, _learned_clauses, _learned_words
 
 FactAction = Literal["ADD", "UPDATE", "DELETE", "NOOP"]
 
@@ -25,8 +27,8 @@ Output format (the angle-bracket strings are placeholders describing what goes t
 never output the placeholders and never copy them literally):
 {
   "facts": [
-    {"action": "ADD", "block": "user_profile", "content": "<a fact the user explicitly stated about themselves>"},
-    {"action": "UPDATE", "block": "preferences", "old": "<the currently stored value>", "new": "<the corrected value>"},
+    {"action": "ADD", "block": "user_profile", "content": "<a fact the user explicitly stated about themselves>", "turns": [<the turn number it came from>]},
+    {"action": "UPDATE", "block": "preferences", "old": "<the currently stored value>", "new": "<the corrected value>", "turns": [<the turn number it came from>]},
     {"action": "DELETE", "block": "project_context", "content": "<the outdated fact to remove>"},
     {"action": "NOOP"}
   ]
@@ -40,6 +42,7 @@ Rules:
 - Do not extract one-off tasks, transient emotions, raw logs, file paths, or private internal paths.
 - Do not extract secrets, keys, tokens, passwords, seed phrases, cookies, or credentials.
 - Prefer NOOP when uncertain.
+- Give each fact the numbers of the conversation turns it came from in "turns".
 - Max 5 facts per call."""
 
 FACT_EXTRACT_USER = """Conversation:
@@ -145,9 +148,29 @@ class ExtractedFact:
     content: str = ""
     old: str = ""
     new: str = ""
+    #: The conversation turns the model says the fact came from (numbered as in the conversation it read).
+    turns: tuple[int, ...] = ()
 
 
 _NAME_FACT_RE = re.compile(r"^\s*name\s*[:=]\s*(.+)$", re.IGNORECASE)
+
+
+#: An angle-bracketed span: the shape of the extraction prompt's format placeholders ("<a fact the user explicitly
+#: stated about themselves>", "<name>"). Measured on 58f60bbf3 (blind audit, local qwen3:8b, a Lithuanian chat): the
+#: model copied them into user_profile and project_context, alone and in front of the assistant's own greeting.
+_BRACKETED_SPAN_RE = re.compile(r"<([^<>\n]{1,160})>")
+
+
+def _fact_value(fact: ExtractedFact) -> str:
+    """The words a fact would write: an ADD's content, an UPDATE's new value."""
+    return str(fact.new if fact.action == "UPDATE" else fact.content or "")
+
+
+def _copies_a_placeholder(fact: ExtractedFact, user_text: str) -> bool:
+    """Whether a fact holds a bracketed span the person never typed: a template placeholder, not something said."""
+    said = " ".join(str(user_text or "").split()).casefold()
+    return any(" ".join(span.split()).casefold() not in said
+               for span in _BRACKETED_SPAN_RE.findall(_fact_value(fact)))
 
 
 def _fact_grounded(fact: ExtractedFact, user_text: str) -> bool:
@@ -162,9 +185,14 @@ def _fact_grounded(fact: ExtractedFact, user_text: str) -> bool:
     model-invented "Rick", so a contradiction can never be persisted as memory. Changing the name is
     done by updating user_address, not by letting a stray mention create a competing profile Name.
     """
-    if fact.action != "ADD" or fact.block != "user_profile":
+    if fact.action not in {"ADD", "UPDATE"}:
         return True
-    match = _NAME_FACT_RE.match(fact.content)
+    if _copies_a_placeholder(fact, user_text):
+        return False
+    # A name line is the profile's in EVERY block and for an UPDATE too: on 58f60bbf3 "Name: <name>" and "Name:
+    # Įrašyk" (the Lithuanian verb "write down" from the person's own "Įrašyk ...") reached project_context, where
+    # this check never looked.
+    match = _NAME_FACT_RE.match(_fact_value(fact))
     if not match:
         return True
     name = match.group(1).strip().strip(".\"'` ")
@@ -185,6 +213,104 @@ def _fact_grounded(fact: ExtractedFact, user_text: str) -> bool:
     return False
 
 
+def _folded_words(text: str) -> set[str]:
+    """Content words with accents taken off ("žalia" and "zalia" are one word as people type them)."""
+    import unicodedata
+
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", str(text or "")) if not unicodedata.combining(ch))
+    return _learned_words(plain)
+
+
+def _same_word(word: str, other: str) -> bool:
+    """One word as people type it: the same, one typo apart, or two forms of one stem (a shared start that leaves at
+    most two letters of the shorter word: "palapine" / "palapines", "remember" / "remembered")."""
+    if word == other:
+        return True
+    if min(len(word), len(other)) >= 4 and near_miss(word, other):
+        return True
+    shorter = min(len(word), len(other))
+    if shorter < 5 or abs(len(word) - len(other)) > 3:
+        return False
+    stem = 0
+    for left, right in zip(word, other, strict=False):
+        if left != right:
+            break
+        stem += 1
+    return stem >= shorter - 2
+
+
+def _fact_from_the_person(fact: ExtractedFact, user_text: str, assistant_text: str) -> bool:
+    """Whether a fact the model extracted carries what the PERSON said, not what the assistant answered.
+
+    The extractor reads both sides of the conversation (a "yes" means nothing without the question), and the model
+    wrote the assistant's own words as the person's facts. Measured on 58f60bbf3 (blind audit, local qwen3:8b): the
+    assistant's explanation of files and folders went to project_context and its greeting ("Sveikas! Galiu padėti
+    ...") to user_profile, and both were then read back as things the person had said. A fact is refused when more
+    of its content words come only from the assistant's turns than from the person's own; words from neither side (a
+    fact written in another language than the chat) count for nothing either way. DELETE and NOOP write nothing new.
+    """
+    if fact.action not in {"ADD", "UPDATE"}:
+        return True
+    words = _folded_words(_fact_value(fact))
+    if not words:
+        return True
+    said = _folded_words(user_text)
+    answered = _folded_words(assistant_text)
+    theirs = {word for word in words if any(_same_word(word, other) for other in said)}
+    from_reply = {word for word in words - theirs if any(_same_word(word, other) for other in answered)}
+    return not from_reply or len(theirs) > len(from_reply)
+
+
+#: A number as people type it: digit runs joined by the marks they put between them ("+1 555 0163", "7:45", "1.500",
+#: "12,5", "2026-11-27"). The runs are compared without the marks, so "555-0163" and "555 0163" are one number.
+_NUMBER_SPAN_RE = re.compile(r"\d+(?:[ \t .,:/()+\-–]{1,3}\d+)*")
+
+
+def _number_runs(text: str) -> list[list[str]]:
+    return [re.findall(r"\d+", span) for span in _NUMBER_SPAN_RE.findall(str(text or ""))]
+
+
+def _numbers_as_typed(fact: ExtractedFact, user_text: str) -> bool:
+    """Whether every number a fact writes is one the person typed, digit for digit.
+
+    Measured on 02ff11496 (fresh audit, local qwen3:8b): a contact saved as "+1 555 0163" was learned as "Tel. +1 553
+    0163", and "+1 555 0185" was learned twice, once with 553; the recall then read both numbers back. A model that
+    copies a number can change a digit in any language, and the person's own words are the only check that holds: a
+    number in the fact must be the digits of whole runs, next to each other, of one number the person typed (leading
+    zeros aside, so "07:45" is "7:45"). A fact with a number the person never typed (a date the model worked out, a
+    digit it changed) is not written. DELETE and NOOP write nothing new."""
+    if fact.action not in {"ADD", "UPDATE"}:
+        return True
+    typed: set[str] = set()
+    for runs in _number_runs(user_text):
+        for start in range(len(runs)):
+            for end in range(start + 1, len(runs) + 1):
+                typed.add("".join(runs[start:end]).lstrip("0") or "0")
+    return all(("".join(runs).lstrip("0") or "0") in typed for runs in _number_runs(_fact_value(fact)))
+
+
+def _said_as_a_tool_order(sources: list[str], turns: dict[int, str]) -> bool:
+    """Whether every turn a fact came from was judged an order for one of VOOL's own tools (set a reminder, save a
+    contact, write a note ...): that tool's own store holds what was asked, and a learned line beside it is a second
+    copy that can disagree with it.
+
+    Measured on 02ff11496 (fresh audit): "Erinnere mich jeden Montag um 18 Uhr ..." failed to set a reminder and was
+    learned anyway as "Erinnerung: Mülltonne rausstellen jeden Montag um 18 Uhr", and a contact save was learned as a
+    "Kontakt:" line; "Welche Erinnerungen habe ich?" was then answered from those lines with a reminder that did not
+    exist. The turn's judge read those messages in their own language; with no judgement of a turn, its facts are
+    learned as before."""
+    from core.plugin_ask import judged_tool_ask
+
+    if not sources:
+        return False
+    for source in sources:
+        clause = " ".join(str(source or "").split()).casefold()
+        holding = [text for text in turns.values() if clause and clause in " ".join(str(text).split()).casefold()]
+        if not holding or not any(judged_tool_ask(text) for text in holding):
+            return False
+    return True
+
+
 #: How many background extractions may be in flight at once. Each one owns a socket for its
 #: `/api/chat` POST and a thread-local SQLite connection for the memory write, so this number IS
 #: the descriptor ceiling this module can reach. It is deliberately small: extraction is background
@@ -194,14 +320,17 @@ _EXTRACTION_SLOTS = threading.BoundedSemaphore(_MAX_CONCURRENT_EXTRACTIONS)
 
 
 
-def _direct_lane_num_ctx(model_tag: str) -> int:
-    """Sized context for a lane that posts straight to Ollama, from the existing authority."""
+def _direct_lane_runner_options(model_tag: str) -> dict[str, int]:
+    """Sized context and runner keys for a lane that posts straight to Ollama.
 
-    from core.runtime_provider_defaults import _ollama_context_window_for_bundle_role
+    The same keys the provider adapter sends for the helper model, so this lane and the other
+    helper calls in a turn share ONE Ollama runner (see
+    `core.runtime_provider_defaults.ollama_direct_runner_options`).
+    """
 
-    return _ollama_context_window_for_bundle_role(
-        "lightweight_utility", model_tag=str(model_tag or "")
-    )
+    from core.runtime_provider_defaults import ollama_direct_runner_options
+
+    return ollama_direct_runner_options(str(model_tag or ""), bundle_role="lightweight_utility")
 
 
 class FactExtractor:
@@ -301,6 +430,7 @@ class FactExtractor:
         # are also grounded against the user's own text so a copied "Name: ..."
         # example (or any invented name) never reaches the profile.
         user_text = self._user_text(messages)
+        assistant_text = self._user_text(messages, role="assistant")
         # The tiny LLM extractor otherwise turns a per-conversation "do not mention private keys" into
         # a durable global constraint that contaminates unrelated future sessions. The rule-based path
         # already excludes bare content-avoidance; drop it from the LLM path too (explicit "from now
@@ -309,34 +439,65 @@ class FactExtractor:
             fact
             for fact in self._parse_facts(raw)
             if _fact_grounded(fact, user_text)
+            and _fact_from_the_person(fact, user_text, assistant_text)
+            and _numbers_as_typed(fact, user_text)
             and not (fact.block == "constraints" and _is_transient_content_avoidance(fact.content))
         ]
         facts = _merge_facts([*_rule_based_facts(conversation_text), *llm_facts])
         applied: list[ExtractedFact] = []
-        for fact in facts[:5]:
-            if self._apply(fact):
-                applied.append(fact)
+        if not facts:
+            return applied
+        from core.memory import revocation
+        from core.memory.carriers import carries
+
+        # The extraction runs long after its turn (a quiet window, then a slow model call): measured on the
+        # v0.8 package smoke, a forget completed while the model was still answering, and the model's
+        # paraphrase ("Sister Ilona's favorite tree: silver birch") carried none of the forgotten words, so
+        # the fenced block write let it through. Each fact's own source decides: a fact learned from words this
+        # chat has since forgotten (a completed forget, or one still under way) is not written; facts learned
+        # from other words are. The check and the writes hold the forget fence together, so a forget running
+        # now finishes first and none can land between them.
+        turns = _conversation_turns(messages)
+        home = getattr(self._memory, "_authority_home", None)
+        self._learned: list[tuple[str, str, str, str]] = []
+        with revocation.fence_first(home):
+            try:
+                forgotten = revocation.revoked_tokens(self._session_id or None, home, owner_memory=self._memory)
+            except Exception:
+                return applied  # an unreadable forget record, or a forget not finished: learn nothing
+            for fact in facts[:5]:
+                sources = _fact_sources(fact, turns)
+                if _said_as_a_tool_order(sources, turns):
+                    continue
+                if any(carries(source, token) or (len(_learned_words(source)) >= 2 and carries(token, source))
+                       for source in sources for token in forgotten):
+                    continue
+                self._source = "\n".join(sources)
+                try:
+                    if self._apply(fact):
+                        applied.append(fact)
+                except RuntimeError:
+                    continue  # the fenced write refused forgotten words in the fact itself
+            # Where each learned line came from, so a later forget of its words removes it, reworded or not.
+            record = getattr(self._memory, "learned_record", None)
+            if self._learned and record is not None:
+                record(session_id=self._session_id, items=self._learned)
         return applied
 
     def _format_conversation(self, messages: list[dict]) -> str:
         parts: list[str] = []
-        for msg in list(messages or [])[-20:]:
-            if not isinstance(msg, dict):
-                continue
-            role = str(msg.get("role") or "unknown").strip().lower()
-            if role not in {"user", "assistant"}:
-                continue
-            content = _message_content_text(msg.get("content", ""))
-            content = _redact_sensitive_text(content)[:500].strip()
+        for turn, role, raw in _numbered_messages(messages):
+            content = _redact_sensitive_text(_message_content_text(raw))[:500].strip()
             if content:
-                parts.append(f"{role}: {content}")
+                parts.append(f"turn {turn} {role}: {content}")
         return "\n".join(parts)
 
-    def _user_text(self, messages: list[dict]) -> str:
-        """Concatenated user-authored text only, for grounding extracted facts against what the user said."""
+    def _user_text(self, messages: list[dict], *, role: str = "user") -> str:
+        """Concatenated text of one side of the conversation the extractor reads (the person's by default), for
+        grounding extracted facts against who said them."""
         parts: list[str] = []
         for msg in list(messages or [])[-20:]:
-            if isinstance(msg, dict) and str(msg.get("role") or "").strip().lower() == "user":
+            if isinstance(msg, dict) and str(msg.get("role") or "").strip().lower() == role:
                 parts.append(_message_content_text(msg.get("content", "")))
         return " ".join(part for part in parts if part).strip()
 
@@ -347,6 +508,8 @@ class FactExtractor:
             # Nothing local runs here: posting would only reach a dead port on every turn. The
             # deterministic self-disclosed facts are extracted without the model.
             return ""
+        from core.runtime_provider_defaults import ollama_direct_residency_fields
+
         payload = {
             "model": self._model,
             "messages": [
@@ -358,15 +521,23 @@ class FactExtractor:
             # Sized: this lane posts straight to Ollama, so the adapter's num_ctx never reaches
             # it and the model loads at its NATIVE context. Its default model is qwen3:0.6b,
             # measured at 4.99 GiB unsized against 2.30 GiB at the adaptive default -- a 0.6B
-            # model costing as much as a 7B. See core.intent_arbiter._arbiter_num_ctx.
+            # model costing as much as a 7B. See core.intent_arbiter._arbiter_runner_options.
+            # The runner keys come with the window: with `num_ctx` alone this lane named another
+            # runner than the turn's other helper calls, and the helper reloaded twice a turn.
             "options": {
                 "temperature": 0.1,
                 "num_predict": 512,
-                "num_ctx": _direct_lane_num_ctx(self._model),
+                **_direct_lane_runner_options(self._model),
             },
+            # The one residency every lane on a local model sends: with none, this call cut the model's 30-minute
+            # residency to Ollama's 5-minute default.
+            **ollama_direct_residency_fields(),
         }
         try:
+            _disclosure_endpoint = f"{self._ollama_url}/api/chat"
             permit = seal_direct_provider_invocation(
+                destination_url=_disclosure_endpoint,
+                privacy_class='persistent-memory',
                 provider_id="ollama:fact-extractor",
                 model_id=self._model,
                 operation="fact_extraction",
@@ -387,11 +558,13 @@ class FactExtractor:
                 max_output_tokens=512,
                 header_names=("Content-Type",),
             )
+            _disclosure_body = permit.consume()
             response = requests.post(
-                f"{self._ollama_url}/api/chat",
-                json=permit.consume(),
+                _disclosure_endpoint,
+                **request_options(_disclosure_body, _disclosure_endpoint),
                 timeout=30.0,
             )
+            received_headers(_disclosure_body)
             response.raise_for_status()
             data = response.json()
         except Exception:
@@ -431,6 +604,7 @@ class FactExtractor:
                     content=str(item.get("content") or "").strip(),
                     old=str(item.get("old") or "").strip(),
                     new=str(item.get("new") or "").strip(),
+                    turns=_cited_turns(item.get("turns", item.get("turn"))),
                 )
             )
         return facts
@@ -439,6 +613,11 @@ class FactExtractor:
         if fact.action == "NOOP":
             return False
         if fact.block not in ALLOWED_BLOCKS:
+            return False
+        if fact.action in {"ADD", "UPDATE"} and _only_a_file_name(fact.new if fact.action == "UPDATE" else fact.content):
+            # The rules say no file paths, and a file name alone tells nothing about the person: "plumber-notes.txt",
+            # learned from "please create plumber-notes.txt saying ...", was the only held fact and was answered to
+            # "which locker did I say I use at the gym?" as "You told me: plumber-notes.txt" (iMac gate on 174b25378).
             return False
         if fact.action == "ADD":
             content = _safe_memory_text(fact.content)
@@ -451,10 +630,13 @@ class FactExtractor:
             if singleton_line:
                 changed = self._memory.block_replace(fact.block, singleton_line, content)
                 if changed:
-                    self._store_fact_node(content=f"{singleton_line} -> {content}", block=fact.block, action="UPDATE")
+                    node = self._store_fact_node(content=f"{singleton_line} -> {content}", block=fact.block,
+                                                 action="UPDATE")
+                    self._learned_item(fact.block, content, node)
                 return changed
             self._memory.block_append(fact.block, content)
-            self._store_fact_node(content=content, block=fact.block, action=fact.action)
+            node = self._store_fact_node(content=content, block=fact.block, action=fact.action)
+            self._learned_item(fact.block, content, node)
             return True
         if fact.action == "UPDATE":
             old = _safe_memory_text(fact.old)
@@ -463,7 +645,8 @@ class FactExtractor:
                 return False
             changed = self._memory.block_replace(fact.block, old, new)
             if changed:
-                self._store_fact_node(content=f"{old} -> {new}", block=fact.block, action=fact.action)
+                node = self._store_fact_node(content=f"{old} -> {new}", block=fact.block, action=fact.action)
+                self._learned_item(fact.block, new, node)
             return changed
         if fact.action == "DELETE":
             content = _safe_memory_text(fact.content)
@@ -474,15 +657,21 @@ class FactExtractor:
                 return False
             updated = "\n".join(line for line in existing.replace(content, "").splitlines() if line.strip())
             self._memory.block_write(fact.block, updated)
-            self._store_fact_node(content=f"Removed: {content}", block=fact.block, action=fact.action)
+            node = self._store_fact_node(content=f"Removed: {content}", block=fact.block, action=fact.action)
+            self._learned_item(fact.block, "", node)
             return True
         return False
 
-    def _store_fact_node(self, *, content: str, block: str, action: str) -> None:
+    def _learned_item(self, block: str, line: str, node_id: str) -> None:
+        learned = getattr(self, "_learned", None)
+        if learned is not None and (line or node_id):
+            learned.append((block, line, node_id, getattr(self, "_source", "")))
+
+    def _store_fact_node(self, *, content: str, block: str, action: str) -> str:
         if not self._session_id:
             # A node without an immutable chat namespace cannot safely
             # participate in semantic retrieval.
-            return
+            return ""
         embedding = stable_text_embedding(content)
         related = [
             node.node_id
@@ -506,7 +695,7 @@ class FactExtractor:
         tags = [block, action.lower(), f"session:{session_scope}"]
         if project_scope:
             tags.append(f"project:{project_scope}")
-        self._memory.node_store(
+        node = self._memory.node_store(
             content=content,
             keywords=_keywords_for_text(content),
             tags=tags,
@@ -525,6 +714,7 @@ class FactExtractor:
             # canonical erasure reaches them. Legacy shape ('') stays honest.
             lineage_request_id=self._current_lineage_request_id(),
         )
+        return str(getattr(node, "node_id", "") or "")
 
     @staticmethod
     def _current_lineage_request_id() -> str:
@@ -657,18 +847,71 @@ def _standing_direction_facts(declarative_text: str) -> list[ExtractedFact]:
     return facts
 
 
+#: A user line of the conversation the extractor reads ("turn 3 user: ..."; unnumbered "user: ..." also reads).
+_USER_LINE_RE = re.compile(r"^(?:turn\s+\d+\s+)?user:(.*)$", re.IGNORECASE | re.DOTALL)
+
+
 def _declarative_user_lines(conversation: str) -> list[str]:
     lines: list[str] = []
     for raw_line in str(conversation or "").splitlines():
-        line = raw_line.strip()
-        if not line.lower().startswith("user:"):
+        match = _USER_LINE_RE.match(raw_line.strip())
+        if not match:
             continue
-        text = line.split(":", 1)[1].strip()
+        text = match.group(1).strip()
         lowered = text.lower().lstrip()
         if "?" in text or lowered.startswith(("what ", "who ", "which ", "where ", "when ", "why ", "how ")):
             continue
         lines.append(text)
     return lines
+
+
+def _numbered_messages(messages: list[dict]):
+    """(turn number, role, content) of the conversation the extractor reads: the last 20 user and assistant
+    messages, a turn per user message (from 1) with the replies that follow it."""
+    turn = 0
+    for msg in list(messages or [])[-20:]:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "unknown").strip().lower()
+        if role not in {"user", "assistant"}:
+            continue
+        if role == "user" or turn == 0:
+            turn += 1
+        yield turn, role, msg.get("content", "")
+
+
+def _conversation_turns(messages: list[dict]) -> dict[int, str]:
+    """The person's own words of each numbered turn."""
+    turns: dict[int, str] = {}
+    for turn, role, raw in _numbered_messages(messages):
+        if role == "user":
+            turns[turn] = " ".join(part for part in (turns.get(turn, ""), _message_content_text(raw)) if part)
+    return turns
+
+
+def _cited_turns(value) -> tuple[int, ...]:
+    items = value if isinstance(value, list) else [value]
+    cited = []
+    for item in items:
+        with contextlib.suppress(TypeError, ValueError):
+            cited.append(int(item))
+    return tuple(number for number in cited if number > 0)
+
+
+def _fact_sources(fact: ExtractedFact, turns: dict[int, str]) -> list[str]:
+    """The words one learned fact came from: the clauses of the person's turns that share the most content words
+    with it. When its words match no clause, the turns the model cited; when it cited none it can use, every
+    turn it read (a fact nobody can place goes with any of them)."""
+    words = _learned_words(fact.content or fact.new)
+    scored = [(len(words & _learned_words(clause)), clause)
+              for _number, text in sorted(turns.items()) for clause in _learned_clauses(text)]
+    best = max((score for score, _clause in scored), default=0)
+    if best:
+        return list(dict.fromkeys(clause for score, clause in scored if score == best))
+    cited = [turns[number] for number in fact.turns if str(turns.get(number) or "").strip()]
+    if cited:
+        return cited
+    return [text for _number, text in sorted(turns.items()) if text.strip()]
 
 
 def _merge_facts(facts: list[ExtractedFact]) -> list[ExtractedFact]:
@@ -728,6 +971,31 @@ def _existing_singleton_line(existing: str, *, block: str, content: str) -> str:
 def _memory_line_exists(existing: str, addition: str) -> bool:
     normalized_addition = " ".join(str(addition or "").split()).lower()
     return any(" ".join(line.split()).lower() == normalized_addition for line in str(existing or "").splitlines())
+
+
+_FILE_EXTENSIONS = frozenset((
+    "txt", "md", "pdf", "doc", "docx", "odt", "rtf", "pages", "xls", "xlsx", "ods", "csv", "tsv", "numbers", "ppt",
+    "pptx", "odp", "key", "json", "yaml", "yml", "toml", "ini", "cfg", "log", "py", "js", "ts", "tsx", "jsx",
+    "html", "htm", "css", "sh", "zip", "tar", "gz", "png", "jpg", "jpeg", "gif", "heic", "webp", "svg", "mp3",
+    "wav", "m4a", "mp4", "mov", "avi", "mkv",
+))
+_LABELLED_RE = re.compile(r"^[^\s:]{1,40}:\s*(\S+)$")
+
+
+def _only_a_file_name(value: str) -> bool:
+    """Whether a learned line is nothing but a file name or path (with at most a one-word label before it).
+
+    A path ("~/Desktop/a.md", "/srv/x/notes") or a single word ending in a file type ("plumber-notes.txt"). An email
+    address or a web address is not one."""
+    text = " ".join(str(value or "").split()).strip(" .,;\"'`")
+    labelled = _LABELLED_RE.match(text)
+    token = labelled.group(1) if labelled else text
+    if not token or " " in token or "@" in token or "://" in token:
+        return False
+    if re.match(r"^(?:/|~|\.{1,2}/|[A-Za-z]:\\)", token):
+        return True
+    stem, dot, extension = token.rpartition(".")
+    return bool(stem and dot and extension.lower() in _FILE_EXTENSIONS)
 
 
 def _clean_fact_value(value: str, *, title_case: bool = False) -> str:

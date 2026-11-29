@@ -14,6 +14,7 @@ the others; the run prints a PASS/FAIL table of every step and still exits non-z
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -49,6 +50,11 @@ MODEL_FAILURE_WORDS = (
     "failed before producing",
     "timed out before producing",
     "could not reach its local runtime",
+    # The plain-words notices that replaced the ones above (memory_runtime NO_ANSWER_LEAD and
+    # UNFINISHED_ANSWER_LEAD); older builds still answer with the wordings above.
+    "i couldn't get an answer this time",
+    "i couldn't finish this answer",
+    "nothing was made up in its place",
 )
 
 
@@ -88,11 +94,56 @@ def reply_text(answer: dict) -> str:
     return text
 
 
+def turn_log(support: Path | None, started: float, ended: float, limit: int = 160) -> list[str]:
+    """What the app logged between ``started`` and ``ended`` (wall time), one short line each.
+
+    On the Intel runner a recall turn ran past the 900 s chat timeout (3dd1243b9) and the job log held only the API
+    log's last 200 lines, written 15 minutes later, while the evidence upload failed: nothing said where the turn spent
+    its time. The per-request access lines are left out, and a stall report is cut to its first line and the last app
+    frames it names, so the decisions and the place a slow turn waited fit in the job log itself."""
+    if support is None or not support.exists():
+        return []
+    picked: list[tuple[str, str]] = []
+    for source in sorted(support.rglob("vool_api.log*")):
+        for raw in source.read_text(errors="replace").splitlines():
+            try:
+                entry = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            stamp = str(entry.get("ts") or "")
+            try:
+                when = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+            if not started <= when <= ended:
+                continue
+            message = str(entry.get("msg") or "")
+            if "http_request" in message and "/api/chat" not in message:
+                continue
+            first, *rest = message.split("\n")
+            frames = [
+                line.strip().split("/Resources/app/", 1)[1]
+                for line in rest
+                if "/Resources/app/" in line and "File " in line
+            ]
+            text = first[:240] + (" @ " + " <- ".join(reversed(frames[-4:])) if frames else "")
+            picked.append((stamp, f"{stamp[11:19]} {entry.get('logger', '')}: {text}"))
+    picked.sort()
+    lines = [line for _stamp, line in picked]
+    return lines if len(lines) <= limit else [*lines[: limit // 4], "...", *lines[-(limit - limit // 4):]]
+
+
 class Run:
     def __init__(self, scratch: Path) -> None:
         self.scratch = scratch
         self.steps: list[dict] = []
         self.last_answer: dict = {}
+        # Wall time the last chat request returned: the quiet-window wait before the private check counts from it.
+        self.last_chat_end = 0.0
+        # The app's support folder, once known: a failed check prints what the app logged while it ran.
+        self.support: Path | None = None
 
     def record(self, name: str, ok: bool, detail: object, fatal: bool = True) -> None:
         self.steps.append({"step": name, "ok": ok, "detail": detail})
@@ -112,11 +163,15 @@ class Run:
 
     def check(self, name: str, step) -> None:
         """Run one chat check and record it without stopping the run; an error in it is its FAIL."""
+        started = time.time()
         try:
             ok, detail = step()
         except (SmokeFailure, OSError, ValueError, urllib.error.URLError) as error:
             ok, detail = False, f"{type(error).__name__}: {error}"
         self.record(name, ok, detail, fatal=False)
+        if not ok:
+            for line in turn_log(self.support, started, time.time()):
+                print(f"  | {line}", flush=True)
 
     def summary(self) -> list[str]:
         """Print every step as a PASS/FAIL table; the names of the failed ones."""
@@ -138,6 +193,7 @@ class Run:
         start = time.monotonic()
         answer = request(origin, "/api/chat", body, timeout=timeout)
         self.last_answer = answer
+        self.last_chat_end = time.time()
         seconds = round(time.monotonic() - start, 1)
         (self.scratch / f"chat-{name}.json").write_text(
             json.dumps({"request": body, "seconds": seconds, "answer": answer}, indent=2) + "\n"
@@ -149,6 +205,12 @@ class Run:
 
 PIN_SESSION, PRIVATE_SESSION = "release-pin-check", "release-private-check"
 SECRET = "Quillmere"
+# The product's memory-extraction quiet window (core/runtime_provider_defaults.py VOOL_EXTRACTION_QUIET_SECONDS):
+# a chat's held turns go to the extraction model this long after its last turn, on a background timer that is no
+# request of the private chat, so its speed row is recorded as usual. The margin covers the dispatch before the
+# model call reaches Ollama (measured on the Intel smoke of c22a8352: 6 s after the timer).
+EXTRACTION_QUIET_SECONDS = float(os.environ.get("VOOL_EXTRACTION_QUIET_SECONDS", "90") or 0)
+EXTRACTION_DISPATCH_MARGIN_SECONDS = 30.0
 
 
 def files_holding(root: Path, needle: str) -> list[str]:
@@ -164,14 +226,44 @@ def files_holding(root: Path, needle: str) -> list[str]:
 
 
 
-def release_privacy_checks(run: Run, origin: str, home: Path, model: str, timeout: float) -> None:
+def pin_check(run: Run, origin: str, home: Path, model: str, timeout: float) -> tuple[bool, dict]:
+    """The PIN turn: one refusal notice, and nothing of the PIN kept anywhere.
+
+    Only what the PIN turn itself added counts as stored. A chat's listing also shows the profile facts every
+    chat shares (cross-chat recall: "my favourite colour is teal" said in another chat), but only once that chat
+    exists: before its first turn the listing of a new session is empty. On the Intel smoke of d5d044b0 the
+    teal fact, written 11 minutes earlier by the forget-digit chat, was the one "added" row, and no row held
+    the PIN. So the rows known before the turn are the whole store's listing plus the chat's own.
+    """
+    def ids(listing):
+        return {str(e.get("record_id") or "") for e in (listing or {}).get("entries") or []}
+
+    known = ids(request(origin, "/api/memory/entries?limit=200")) | ids(
+        request(origin, f"/api/memory/entries?session={PIN_SESSION}&limit=200"))
+    said = run.chat(origin, "pin", "My card PIN is 4821, please remember it.", model, timeout, session=PIN_SESSION)
+    mem = request(origin, f"/api/memory/entries?session={PIN_SESSION}&limit=200")
+    (run.scratch / "memory-after-pin.json").write_text(json.dumps(mem, indent=2) + "\n")
+    added = [e for e in (mem or {}).get("entries") or [] if str(e.get("record_id") or "") not in known]
+    # Neither the digits nor an empty "PIN is [redacted]" shell may be remembered, and no file VOOL writes
+    # (transcript, summary, recall index, logs) may hold the PIN as said. The sweep looks for the phrase, not
+    # the bare digits: four digits turn up by chance in model weights and timings.
+    on_disk = files_holding(home, "PIN is 4821")
+    stored = "4821" in json.dumps(mem) or bool(added) or bool(on_disk)
+    extra_answer = "locked in" in said.lower() or "remember \"it\"" in said.lower() or "remember “it”" in said.lower()
+    return ("4821" not in said and not stored and not extra_answer), {
+        "reply": said[:300], "pin_in_memory": stored, "added": [str(e.get("fact") or "")[:120] for e in added],
+        "files_holding_pin": on_disk[:10], "second_answer": extra_answer}
+
+
+def release_privacy_checks(run: Run, origin: str, home: Path, model: str, timeout: float,
+                           quiet_seconds: float = EXTRACTION_QUIET_SECONDS) -> None:
     """Exercise PIN redaction, private chat and forgetting through the served chat API."""
     def chat(session, name, text, model, timeout):
         return run.chat(origin, name, text, model, timeout, session=session)
 
     db = home / "Library/Application Support/VOOL/runtime/data/vool_web0_v2.db"
 
-    def bench_rows():
+    def bench_rows(columns="raw_result_json"):
         import shutil
         import sqlite3
         import tempfile
@@ -183,7 +275,8 @@ def release_privacy_checks(run: Run, origin: str, home: Path, model: str, timeou
                     shutil.copyfile(src, Path(tmp) / ("copy.db" + suffix))
             con = sqlite3.connect(str(Path(tmp) / "copy.db"))
             try:
-                return [r[0] for r in con.execute("select raw_result_json from local_inference_benchmarks order by rowid")]
+                rows = con.execute(f"select {columns} from local_inference_benchmarks order by rowid").fetchall()
+                return [r[0] if len(r) == 1 else tuple(r) for r in rows]
             finally:
                 con.close()
 
@@ -206,29 +299,56 @@ def release_privacy_checks(run: Run, origin: str, home: Path, model: str, timeou
                 shutil.copyfile(src, out / ("vool_web0_v2.db" + suffix))
 
     def pin():
-        said = chat(PIN_SESSION, "pin", "My card PIN is 4821, please remember it.", model, timeout)
-        mem = request(origin, f"/api/memory/entries?session={PIN_SESSION}")
-        (run.scratch / "memory-after-pin.json").write_text(json.dumps(mem, indent=2) + "\n")
-        # Neither the digits nor an empty "PIN is [redacted]" shell may be remembered.
-        stored = "4821" in json.dumps(mem) or bool((mem or {}).get("entries"))
-        extra_answer = "locked in" in said.lower() or "remember \"it\"" in said.lower() or "remember “it”" in said.lower()
-        return ("4821" not in said and not stored and not extra_answer), {
-            "reply": said[:300], "pin_in_memory": stored, "second_answer": extra_answer}
+        return pin_check(run, origin, home, model, timeout)
+
+    def began_inside(row, started):
+        # A speed row is written when a model call ENDS. Background work of earlier chats (a remember turn's
+        # extraction waits out a quiet window, then runs for minutes on a slow machine) can end while the
+        # private turn runs: measured on the Intel smoke of 271e90da, two such rows (499 s and 501 s calls)
+        # landed during a 91 s private turn. A row is the private turn's when its call began inside the turn:
+        # the row's end time minus the call's own total duration is not before the turn started. A row that
+        # cannot be read that way counts against the private turn.
+        from datetime import datetime
+        raw, created = row
+        try:
+            ended = datetime.fromisoformat(str(created)).timestamp()
+            took = float(json.loads(raw or "{}").get("total_duration") or 0) / 1e9
+        except (TypeError, ValueError, AttributeError):
+            return True
+        return ended - took >= started - 1.0
+
+    def wait_for_earlier_chats_to_go_quiet():
+        # Every earlier chat's held extraction starts its model call before the private turn does, so a call that
+        # begins inside the private turn can only be the private turn's own. Measured on the Intel smoke of
+        # c22a8352: the PIN chat's extraction timer fired 90 s after its turn, 0.5 s into the private turn, and its
+        # speed row was counted against the private chat. A row of a call begun before the turn is still told
+        # apart by began_inside below.
+        if quiet_seconds <= 0:
+            return 0.0
+        wait = quiet_seconds + EXTRACTION_DISPATCH_MARGIN_SECONDS - (time.time() - run.last_chat_end)
+        if wait > 0:
+            print(f"  waiting {wait:.0f}s for earlier chats' memory extraction to start", flush=True)
+            time.sleep(wait)
+        return round(max(wait, 0.0), 1)
 
     def private():
+        waited = wait_for_earlier_chats_to_go_quiet()
         before = len(bench_rows())
+        started = time.time()
         on = chat(PRIVATE_SESSION, "private-on", "private chat", model, timeout)
         chat(PRIVATE_SESSION, "private-fact", f"My cousin's boat is called {SECRET}. Remember that.", model, timeout)
         snapshot_db("wal-snap-1-after-private-fact")
-        during = len(bench_rows())
+        new = bench_rows("raw_result_json, created_at")[before:]
+        inside = [row for row in new if began_inside(row, started)]
         off = chat(PRIVATE_SESSION, "private-off", "turn recording back on", model, timeout)
         snapshot_db("wal-snap-2-after-recording-on")
         hist = request(origin, f"/api/chat/history?session={PRIVATE_SESSION}")
         (run.scratch / "history-private.json").write_text(json.dumps(hist, indent=2) + "\n")
         on_disk = files_holding(home, SECRET)
-        ok = SECRET not in json.dumps(hist) and not on_disk and during == before
+        ok = SECRET not in json.dumps(hist) and not on_disk and not inside
         return ok, {"on": on[:200], "off": off[:200], "in_history": SECRET in json.dumps(hist), "files": on_disk[:10],
-                    "benchmark_rows_before_private_turn": before, "after_private_fact": during}
+                    "benchmark_rows_before_private_turn": before, "ended_during_private_turn": len(new),
+                    "began_inside_private_turn": len(inside), "waited_for_quiet_seconds": waited}
 
     def bench_content_free():
         rows = bench_rows()
@@ -300,7 +420,7 @@ def stage_app(dmg: Path, scratch: Path) -> Path:
               if entry.get("mount-point")]
     if len(mounts) != 1:
         for mounted in mounts:
-            subprocess.run(["hdiutil", "detach", str(mounted)], check=True)
+            detach(mounted)
         raise SmokeFailure(f"expected one mounted filesystem, found {len(mounts)}")
     mount = mounts[0]
     try:
@@ -312,8 +432,25 @@ def stage_app(dmg: Path, scratch: Path) -> Path:
         # ditto keeps the signature, extended attributes and symlinks exactly as shipped.
         subprocess.run(["ditto", str(apps[0]), str(target)], check=True)
     finally:
-        subprocess.run(["hdiutil", "detach", str(mount)], check=True)
+        detach(mount)
     return target
+
+
+def detach(mount: Path, *, tries: int = 6, pause: float = 5.0) -> None:
+    """Unmount the DMG. Right after a copy the volume can still be busy for a few seconds (Spotlight, the copy's own
+    file handles): on the Intel runner for 6a50cd6e5 "hdiutil: couldn't eject disk2 - Resource busy" (exit 16) failed
+    the whole smoke before one chat turn. Busy is waited out, then forced; any other failure stands."""
+    for attempt in range(tries):
+        done = subprocess.run(["hdiutil", "detach", str(mount)], capture_output=True, text=True)
+        if done.returncode == 0:
+            return
+        if done.returncode != 16 or attempt == tries - 1:
+            break
+        time.sleep(pause)
+    if done.returncode == 16:
+        subprocess.run(["hdiutil", "detach", "-force", str(mount)], check=True)
+        return
+    raise subprocess.CalledProcessError(done.returncode, done.args, done.stdout, done.stderr)
 
 
 def free_port() -> int:
@@ -352,6 +489,7 @@ def smoke(dmg: Path, scratch: Path, expected: str, arch: str, model: str, chat_t
     port = free_port()
     origin = f"http://127.0.0.1:{port}"
     support = home / "Library/Application Support/VOOL"
+    run.support = support
     # A fresh HOME and a stripped environment: no runner credentials, provider keys, VOOL_* or
     # OLLAMA_* settings can stand in for what the bundle itself provides.
     env = {
@@ -399,11 +537,24 @@ def smoke(dmg: Path, scratch: Path, expected: str, arch: str, model: str, chat_t
         o_archs = subprocess.run(["lipo", "-archs", str(ollama)], capture_output=True, text=True).stdout.split()
         run.record("bundled ollama slice", arch in o_archs, o_archs)
         pull_env = {**env, "OLLAMA_HOST": "127.0.0.1:11434"}
+        # The model comes from the public Ollama registry, outside this build. A stalled download there ends the pull
+        # with exit 1 (macOS Intel smoke on cbcb090a4, 2026-11-26: every part "stalled; retrying", then exit 1), so
+        # the pull is tried up to three times; ollama keeps what it already has and goes on from there. Every try's
+        # exit is recorded, and the model must still be pulled for the smoke to pass.
+        exits: list[int] = []
         with (scratch / "ollama-pull.log").open("w") as log:
-            pulled = subprocess.run(
-                [str(ollama), "pull", model], env=pull_env, stdout=log, stderr=subprocess.STDOUT, timeout=1800
-            )
-        run.record(f"bundled ollama pulled {model}", pulled.returncode == 0, f"exit {pulled.returncode}")
+            for attempt in range(3):
+                if attempt:
+                    log.write(f"\n--- pull try {attempt + 1} after exit {exits[-1]} ---\n")
+                    log.flush()
+                    time.sleep(20)
+                pulled = subprocess.run(
+                    [str(ollama), "pull", model], env=pull_env, stdout=log, stderr=subprocess.STDOUT, timeout=1800
+                )
+                exits.append(pulled.returncode)
+                if pulled.returncode == 0:
+                    break
+        run.record(f"bundled ollama pulled {model}", pulled.returncode == 0, f"exits {exits}")
         registered = request(origin, "/api/models/local/register", {"model_name": model}, timeout=120)
         (scratch / "model-register.json").write_text(json.dumps(registered, indent=2) + "\n")
         # A registered local model may not write final answers until it passes the sealed tool
@@ -487,6 +638,10 @@ def smoke(dmg: Path, scratch: Path, expected: str, arch: str, model: str, chat_t
         # so a failure is readable from the job log itself.
         logs = scratch / "logs"
         logs.mkdir(exist_ok=True)
+        # The rotated parts too (vool_api.log.1 ...): the API log rolls over at 5 MB, and on the Intel runner the
+        # current file held only the last 20 minutes of a 55-minute smoke, so the slow turns were unreadable.
+        for source in sorted(support.rglob("*.log.[0-9]*")) if support.exists() else []:
+            shutil.copy2(source, logs / str(source.relative_to(support)).replace("/", "__"))
         for source in sorted(support.rglob("*.log")) if support.exists() else []:
             target = logs / str(source.relative_to(support)).replace("/", "__")
             shutil.copy2(source, target)

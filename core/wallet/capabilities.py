@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.wallet import chains
+from core.wallet import chains, hardware_keys
 
 CAPABILITIES: tuple[str, ...] = ("list", "create", "backup", "balance", "quote", "sign", "send", "receipt")
 
@@ -101,7 +101,15 @@ def account_view(entry: dict[str, Any], spec: chains.ChainIdentity, *, shared_ro
         "wallet_id": entry.get("wallet_id", ""), "label": entry.get("label", ""), "address": entry.get("public_key", ""),
         "network": entry.get("network", ""), "row": spec.network, "mode": mode, "mode_label": MODE_LABELS.get(mode, mode),
         "setup_state": setup_state, "can_sign": mode != "watch_only", "approval_method": entry.get("approval_method", ""),
-        "same_address_on_other_networks": sorted(shared_rows),
+        "same_address_on_other_networks": sorted(shared_rows), "agent_id": str(entry.get("agent_id") or ""),
+        # the person's own wallets by role (core.wallet.wallet_roles): main / everyday / burner, "" for an agent's
+        "kind": str(entry.get("kind") or ""), "is_main": bool(entry.get("is_main")), "burner_used": bool(entry.get("burner_used")),
+        "keychain_backup": bool(entry.get("keychain_backup")),
+        # where VOOL last wrote this wallet's sealed backup on a USB stick: the stick's name and when, never a path
+        "usb_backup": entry.get("usb_backup") if isinstance(entry.get("usb_backup"), dict) else None,
+        # the security key this wallet also needs to open (its name and when it was added), or None
+        "security_key": entry.get("security_key") if isinstance(entry.get("security_key"), dict) else None,
+        "ledger": entry.get("ledger") if isinstance(entry.get("ledger"), dict) else None,
     }
 
 
@@ -185,6 +193,8 @@ def network_rows(*, active_environment: str, wallets: list[dict[str, Any]]) -> l
             "fee_model": spec.fee_model, "finality": spec.finality,
             "accounts": row_accounts,
             "capabilities": row_capabilities(spec, active_environment=active_environment, accounts=row_accounts, evm_missing=missing),
+            # a security key and a Ledger are offered only once proven on real hardware (core.wallet.hardware_keys)
+            "hardware_keys": hardware_keys.offered(),
         })
     return rows
 

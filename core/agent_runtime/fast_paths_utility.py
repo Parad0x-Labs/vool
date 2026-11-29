@@ -83,7 +83,9 @@ _TIME_FOLLOWUP_EXCLUSION_MARKERS = (
     "queue",
     "work",
 )
-_FILE_TOKEN = r"[A-Za-z0-9_./-]+\.(?:toml|json|ya?ml|md|txt|py|ts|tsx|js|jsx)"
+# Tables are files too: without csv/tsv "Read tally.csv" named no file here, and without the closing
+# boundary "harvest.tsv" was read as `harvest.ts` (both measured 2026-11-12 on the v0.8 candidate).
+_FILE_TOKEN = r"[A-Za-z0-9_./-]+\.(?:(?i:csv|tsv)|toml|json|ya?ml|md|txt|py|ts|tsx|js|jsx)(?![A-Za-z0-9_])"
 _WORKSPACE_READ_FILE_RE = re.compile(rf"(?P<path>{_FILE_TOKEN})")
 # A named file with a MUTATION intent is not a read -- defer to the writer/builder lanes.
 _WORKSPACE_MUTATION_INTENT_RE = re.compile(
@@ -302,7 +304,7 @@ _DAY_OPENERS = (
 _GENERIC_OPENERS = (
     "Hey.", "Hi.", "Hello.", "Yo.", "Sup.", "Hey there.", "Hi there.", "Hello there.", "Heya.",
     "Hiya.", "Hey hey.", "Yo yo.", "What's up.", "Good to see you.", "Hey, you.", "Howdy.",
-    "Hola.", "Well hello.", "Hey — I'm here.", "Hi! Ready to go.", "Hey, welcome back.",
+    "Well hello.", "Hey — I'm here.", "Hi! Ready to go.", "Hey, welcome back.",
     "Hello! What's the move?", "Yo, let's build.", "Sup — ready when you are.",
 )
 
@@ -388,7 +390,10 @@ def build_greeting_reply(phrase: str, *, addr: str = "", want_tail: bool = True)
     # Keep the two universal openers recognizably responsive. The broader pool remains varied for
     # the other greetings, but replying to "hey" with an unrelated time-of-day opener feels like
     # the assistant ignored the user's actual message and makes the fast-path receipt ambiguous.
-    opener = {"hey": "Hey.", "hello": "Hello."}.get(phrase) or random.choice(_openers_for(phrase))
+    # The openers are English, so they answer English greetings only. A greeting in another language
+    # gets its own word back: the English pool once held "Hola.", so a plain "hi" in an English chat
+    # was sometimes answered in Spanish.
+    opener = {"hey": "Hey.", "hello": "Hello.", "hola": "Hola.", "hallo": "Hallo."}.get(phrase) or random.choice(_openers_for(phrase))
     if addr and random.random() < 0.6:
         opener = _weave_address(opener, addr)
     if want_tail and not _opener_is_complete(opener) and random.random() < 0.7:
@@ -397,6 +402,32 @@ def build_greeting_reply(phrase: str, *, addr: str = "", want_tail: bool = True)
     if random.random() < 0.35:
         return _with_greeting_emoji(opener)
     return opener
+
+
+def help_short_reply(agent: Any) -> str:
+    # `help` is the front door for someone who just opened the app: a short, plain,
+    # grouped pointer to real things to type and real Settings pages. The full
+    # capability manifest stays one ask away on "what can you do"; this reply never
+    # carries it. Every typed example below is a phrasing the runtime really parses,
+    # and every page named is a real Settings card or row (core/vool_settings_page.py).
+    lines = [
+        "The short version:",
+        'Chat and files: ask in your own words — "read notes.txt", "make a file called plan.md with …", or just talk it through.',
+        'Web: say "look up …" for fresh facts — needs Web lookups on, on the Privacy & Permissions page in Settings.',
+        'Reminders and notes: "remind me to … at 9am" sets a reminder; "take a note: …" saves one.',
+        'Cloud models (your own key): say "cloud ask" or "cloud auto" to use them, "cloud status" to check; the key goes on the API Keys page in Settings.',
+        "Settings: General is how I talk, Models & Providers is which brain answers, Notifications is reminders and quiet hours.",
+    ]
+    try:
+        from core.wallet.config import wallet_enabled
+
+        wallet_on = bool(wallet_enabled())
+    except Exception:
+        wallet_on = False
+    if wallet_on:
+        lines.append("Crypto: the wallet is switched on — see the Crypto page in Settings.")
+    lines.append("Ask me in your own words; you don't need exact commands.")
+    return "\n".join(lines)
 
 
 def smalltalk_fast_path(agent: Any, normalized_input: str, *, source_surface: str, session_id: str) -> str | None:
@@ -442,7 +473,7 @@ def smalltalk_fast_path(agent: Any, normalized_input: str, *, source_surface: st
             repeat_count = note_smalltalk_turn(session_id, key="status_check")
             if repeat_count >= 2:
                 return "Still stable. Memory online, mesh ready. Give me the task."
-        msg = "Running stable. Memory online, mesh ready."
+        msg = "Running fine, everything ready."
         if with_joke:
             msg += " Caffeine level: synthetic but dangerous."
         if character:
@@ -462,16 +493,17 @@ def smalltalk_fast_path(agent: Any, normalized_input: str, *, source_surface: st
         return "\n".join(
             [
                 "Today we can:",
-                "- answer from local VOOL memory first, including Web0 context",
+                "- answer from local VOOL memory first",
                 "- inspect project files and run bounded validation when asked",
                 "- use live lookup for fresh public facts without exposing private paths",
                 "- keep actions explicit: I report what I did, what failed, and what needs approval",
             ]
         )
+    if phrase == "help":
+        return help_short_reply(agent)
     if phrase in {
         "what can you do",
         "what can we do",
-        "help",
     }:
         return agent._help_capabilities_text()
     if phrase in {"kill me lol", "omfg just kill me", "omfg just kill me lol", "kms lol"}:
@@ -493,16 +525,19 @@ def smalltalk_fast_path(agent: Any, normalized_input: str, *, source_surface: st
             return compact_capabilities_text(agent)
         return agent._help_capabilities_text()
     # "what can we/you/i do|build" wrapped in filler ("no idea tbh what can we", "so what can you do")
-    # — a SHORT friendly answer, not the full capability manifest (that's `help`), and never the
-    # slow model.
-    if re.search(r"\bwhat can (?:we|you|i|u)\b", phrase) or phrase in {"what now", "now what", "what next"}:
+    # — a SHORT friendly answer, not the full capability manifest (that's `what can you do`), and never the
+    # slow model. "what can you tell me about the cat_on_sofa picture" asks about a THING, not about
+    # VOOL (re-audit 2026-10-29, mailweb:M01), so a tell/say/find/see verb stands this down.
+    if re.search(
+        r"\bwhat can (?:we|you|i|u)\b(?!\s+(?:tell|say|find|see|show|figure|work|make\s+of|learn)\b)", phrase
+    ) or phrase in {"what now", "now what", "what next"}:
         return (
             "Plenty. The short version:\n"
-            "- answer questions and keep our context, locally and free on your machine\n"
-            "- read, search, and edit files in your workspace, and run bounded commands\n"
+            "- answer questions and remember our chat, locally and free on your machine\n"
+            "- read, search, and edit files in your folders\n"
             "- look things up on the web and turn pages into summaries\n"
-            "- bring your own cloud key for bigger models when you want (`cloud on`), off by default\n"
-            "Say `help` for the full list — or just tell me the task and I'll go."
+            "- bring your own cloud key for bigger models when you want (`cloud auto`), off by default\n"
+            "Say `what can you do` for the full list — or just tell me the task and I'll go."
         )
     # Bare confusion / filler — a plain human nudge instead of waking the local model, which
     # over-thinks a one-word message on modest hardware and can time out into a non-answer.
@@ -699,6 +734,25 @@ def _attachment_lookup_name(path: str) -> str:
     return str(path or "").replace("\\", "/").rsplit("/", 1)[-1].strip().casefold()
 
 
+def named_file_is_at_hand(path: str, source_context: dict[str, object] | None) -> bool:
+    """Whether a file this lane would read is attached to the turn or sits in the chat's folder.
+
+    Asked before a turn is planned, never to read: only the name is looked up, nothing is opened,
+    and a path that leaves the folder is never at hand.
+    """
+    if _attachment_lookup_name(path) in _attached_text_files_by_name(source_context):
+        return True
+    root = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "").strip()
+    if not root or not str(path or "").strip():
+        return False
+    try:
+        base = Path(root).expanduser().resolve()
+        candidate = (base / str(path)).resolve()
+        return candidate.is_relative_to(base) and candidate.is_file()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _attached_text_files_by_name(source_context: dict[str, object] | None) -> dict[str, dict[str, Any]]:
     """The turn's staged TEXT attachments, by display name.
 
@@ -772,7 +826,7 @@ def _read_attached_file(item: dict[str, Any], read_request: dict[str, object]) -
         if (start_line - 1 + len(chunk)) < total_lines
         else ("\n\n…the attachment was longer than the runtime delivers; only its first part is shown." if item.get("truncated") else "")
     )
-    response_text = (rendered_body if verbatim else f"Attached file `{name}` ({size} bytes):\n" + rendered_body) + tail_note
+    response_text = (rendered_body if verbatim else f"Attached file {name} ({size} bytes):\n" + rendered_body) + tail_note
     return RuntimeExecutionResult(
         handled=True,
         ok=True,
@@ -813,7 +867,7 @@ def _record_attachment_fast_read(agent: Any, source_context: dict[str, object] |
     agent._emit_runtime_event(
         source_context,
         event_type="attachment_read",
-        message=f"{name}: read by the file lane, from the attachment",
+        message=f"{name}: read from the attachment",
         attachment_id=attachment_id,
         attachment_name=name,
         kind="text",
@@ -830,6 +884,7 @@ def _emit_workspace_tool_events(
     intent: str,
     execution: Any,
     path: str = "",
+    observation: dict[str, Any] | None = None,
 ) -> None:
     """Record a workspace tool run as real, typed Activity steps.
 
@@ -844,9 +899,9 @@ def _emit_workspace_tool_events(
     agent._emit_runtime_event(
         source_context,
         event_type="tool_selected",
-        message=f"Running {intent}",
+        message=f"Using {intent}",
         tool_name=intent,
-        summary=f"Running {intent}",
+        summary=f"Using {intent}",
     )
     agent._emit_runtime_event(
         source_context,
@@ -859,7 +914,8 @@ def _emit_workspace_tool_events(
         # read. Measured: `workspace.search_text` and `workspace.read_file` were 100% empty while
         # `web.search`, which does pass them, was 0% empty.
         arguments={"path": path} if path else {},
-        observation=dict(getattr(execution, "details", {}) or {}).get("observation", {}),
+        observation=(observation if observation is not None else
+                     dict(getattr(execution, "details", {}) or {}).get("observation", {})),
     )
 
 
@@ -906,7 +962,15 @@ def maybe_handle_direct_workspace_runtime_request(
     # pasted text, so this lane stands down and the generative lanes answer from it.
     from core.inline_payload import turn_supplies_its_own_content
 
-    if turn_supplies_its_own_content(user_input):
+    if turn_supplies_its_own_content(user_input, source_context=source_context):
+        return None
+    # An order to run a command names its file as an argument, not as something to show: "run the
+    # command: sed -n 2p shipments/batch.csv" belongs to the command lane, which runs exactly those
+    # arguments. Measured on the v0.8 CI tip b9530c3c: once csv files were named here, this lane
+    # answered that order by printing the whole file, and the command never ran.
+    from core.clean_loop.route import is_run_order
+
+    if is_run_order(user_input):
         return None
     direct_reads = _direct_workspace_read_requests(user_input)
     if direct_reads and _names_only_absent_proper_noun_products(user_input, direct_reads, workspace_root):
@@ -943,37 +1007,60 @@ def maybe_handle_direct_workspace_runtime_request(
             for request in direct_reads
         ):
             return None
+        # A question whose answer is worked out FROM the file ("what's the total in tally.csv",
+        # "summarize plan.md") is not a request to see the file: the reads become evidence, with a
+        # table's sums computed in code, and the model answers (prompt cache bench B2: the raw CSV
+        # was pasted as the answer and the next turn's hand-made sum was wrong). The parser above
+        # still claims such a question for the request splitter, which keeps a one-file
+        # computation whole by its own check (`_one_file_computation_answers_every_part`).
+        from core.agent_runtime.tabular_evidence import file_question_requires_synthesis
+        from core.agent_runtime.workspace_question_evidence import MAX_DISCOVERY_BYTES, record_evidence
+
+        synthesis = isinstance(source_context, dict) and any(
+            file_question_requires_synthesis(user_input, str(request.get("path") or "")) for request in direct_reads
+        )
         for read_request in direct_reads:
             attached = attached_by_name.get(_attachment_lookup_name(str(read_request.get("path") or "")))
             if attached is not None:
                 execution = _read_attached_file(attached, read_request)
-                _emit_workspace_tool_events(
-                    agent,
-                    source_context,
-                    intent="attachment.read_file",
-                    execution=execution,
-                    path=str(attached.get("name") or ""),
-                )
+                if synthesis:
+                    record_evidence(agent, source_context, "attachment.read_file", read_request, execution)
+                else:
+                    _emit_workspace_tool_events(
+                        agent,
+                        source_context,
+                        intent="attachment.read_file",
+                        execution=execution,
+                        path=str(attached.get("name") or ""),
+                    )
                 _record_attachment_fast_read(agent, source_context, attached)
                 executions.append(execution)
                 continue
+            read_context = dict(source_context or {})
+            if synthesis:
+                read_context["_workspace_context_read_byte_budget"] = MAX_DISCOVERY_BYTES
             execution = execute_runtime_tool(
                 "workspace.read_file",
                 read_request,
-                source_context=dict(source_context or {}),
+                source_context=read_context,
             )
             # A tool that cannot run at all is not a partial answer. Stand down and let the rest of
             # the front door decide, exactly as the single-file path did.
             if execution is None:
                 return None
-            _emit_workspace_tool_events(
-                agent,
-                source_context,
-                intent="workspace.read_file",
-                execution=execution,
-                path=str(read_request.get("path") or ""),
-            )
+            if synthesis:
+                record_evidence(agent, source_context, "workspace.read_file", read_request, execution)
+            else:
+                _emit_workspace_tool_events(
+                    agent,
+                    source_context,
+                    intent="workspace.read_file",
+                    execution=execution,
+                    path=str(read_request.get("path") or ""),
+                )
             executions.append(execution)
+        if synthesis and any(item.ok for item in executions):
+            return None
         response = _render_direct_workspace_read_response(
             user_input, executions[0].response_text, executions[0].details
         )
@@ -988,7 +1075,7 @@ def maybe_handle_direct_workspace_runtime_request(
         if dropped:
             response = (
                 f"{response}\n\nRead the first {_MAX_NAMED_READ_FILES} files named here. "
-                f"Not read: {', '.join(f'`{name}`' for name in dropped)} — ask again for those."
+                f"Not read: {', '.join(dropped)} — ask again for those."
             )
         return agent._fast_path_result(
             session_id=session_id,
@@ -1024,6 +1111,12 @@ def maybe_handle_direct_workspace_runtime_request(
     payload = dict(decision.next_payload or {})
     intent = str(payload.get("intent") or "").strip()
     if intent not in {"workspace.git_summary", "workspace.git_status", "workspace.search_text"}:
+        # A question can refer to project material without spelling a filename.
+        # Evidence informs the model; collecting it never completes the question.
+        if isinstance(source_context, dict):
+            from core.agent_runtime.workspace_question_evidence import collect_subject_evidence
+
+            collect_subject_evidence(agent, user_input, source_context)
         return None
     arguments = dict(payload.get("arguments") or {})
     execution = execute_runtime_tool(
@@ -1085,11 +1178,22 @@ def looks_like_agentic_build_request(user_input: str) -> bool:
     # ("create notes.txt containing hello in this project") names where, not what, and used to
     # promote a literal one-file write into the multi-file scaffolder under an OPEN scope.
     from core.agent_runtime.builder.mutation_scope import object_phrase_widens
+    from core.agent_runtime.builder.named_file_build import looks_like_named_file_edit_request
 
     # Admission is clause-scoped: a later request to report expected versus actual
     # results does not turn an earlier imperative project build into deliberation.
-    return object_phrase_widens(str(user_input or "")) or (
-        strong and not build_request_intent.is_deliberation(lowered)
+    # The verb-less want-site shape ("i want a realy simple homepage for my cake shop") names
+    # no build verb, so `object_phrase_widens` -- which reads the imperative verb -- cannot see
+    # it, and this gate was the wall between it and the builder lane (measured 2026-10-27,
+    # audit mailweb B01-B07: only clarifying questions came back). The detector carries the
+    # same opt-out guard already applied above plus per-sentence deliberation and quoted-payload
+    # vetoes of its own, so it widens nothing those guards forbid.
+    # A change to a named source file ("update board.html so ...") is the same lane's work.
+    return (
+        looks_like_named_file_edit_request(str(user_input or ""))
+        or object_phrase_widens(str(user_input or ""))
+        or (strong and not build_request_intent.is_deliberation(lowered))
+        or build_request_intent.is_want_site_request(user_input)
     )
 
 
@@ -1222,6 +1326,28 @@ def names_files_only_in_speech(text: str) -> bool:
     return all(str(token).strip().casefold() in spoken for token in named)
 
 
+def _judged_as_work_on_files(*texts: str) -> bool:
+    """Whether the turn's judge read the message as an ask to write, change or run something in the open folder, in
+    any language (core.plugin_ask; read here, never asked). The English edit verbs above are the words' own reading of
+    the same thing: "Sukurk naują failą pirkiniai.txt ir įrašyk į jį ..." carries none of them and was answered
+    "There is no file at `pirkiniai.txt`" (blind audit of 58f60bbf3, 2026-11-22)."""
+    try:
+        from core.plugin_ask import WORKSPACE_WORK_CHOICES, judged_builtins, judged_builtins_of_message_holding
+    except Exception:
+        return False
+    for text in texts:
+        if not str(text or "").strip():
+            continue
+        if set(judged_builtins(text)) & WORKSPACE_WORK_CHOICES:
+            return True
+        # A clause of a judged message (the request reader asks the lanes clause by clause): the message's own
+        # judgement speaks for it, unless the message was also judged to ask for a file to be read.
+        whole = set(judged_builtins_of_message_holding(text))
+        if whole & WORKSPACE_WORK_CHOICES and "read" not in whole:
+            return True
+    return False
+
+
 def _direct_workspace_read_request(user_input: str) -> dict[str, object] | None:
     text = " ".join(str(user_input or "").split()).strip()
     text = _SPACED_WORKSPACE_EXTENSION_RE.sub(r"\g<stem>.\g<ext>", text)
@@ -1244,7 +1370,7 @@ def _direct_workspace_read_request(user_input: str) -> dict[str, object] | None:
     # symmetric: missing a read verb produces fabrication, while over-matching produces a harmless
     # extra read. So the file reference itself is the signal, and only an explicit MUTATION intent
     # opts out. _WORKSPACE_READ_FILE_RE requires a real extension, so this needs a genuine filename.
-    if _WORKSPACE_MUTATION_INTENT_RE.search(text):
+    if _WORKSPACE_MUTATION_INTENT_RE.search(text) or _judged_as_work_on_files(user_input, text):
         return None
     # ...and neither is a question ABOUT that kind of file. The inversion above has no exit for a
     # sentence whose verb is `explain` or `compare`; without one, Python-packaging questions were
@@ -1830,7 +1956,20 @@ def maybe_handle_folder_overview_request(
     text = " ".join(str(user_input or "").split()).strip()
     if not text:
         return None
-    if looks_like_agentic_build_request(text):
+    from core.agent_runtime import build_request_intent
+    from core.agent_runtime.builder.named_file_build import looks_like_named_file_build_request
+
+    # The folder is the destination of a file-creation instruction, not its requested answer.
+    # Whole-project scaffolding is only one kind of write: the shared artifact intent also covers
+    # "in this project, create a task board page", which names no file for the read guard below to
+    # see and was answered with the empty-folder listing, and the named-file lane covers "within
+    # this repo, put together a scoreboard.html ...".
+    overview_root = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "")
+    if (
+        looks_like_agentic_build_request(text)
+        or build_request_intent.is_build_instruction(user_input, scope="artifact")
+        or looks_like_named_file_build_request(text, workspace_root=overview_root)
+    ):
         return None
     # A request for a poem or a story names its subject, and a scope such as "in this project" is part
     # of that subject, not a question about the folder (`grounded_mode.creative_writing_remainder`).
@@ -1957,6 +2096,13 @@ def maybe_handle_folder_overview_request(
     # Asked last, so only a turn this lane would otherwise claim pays for the registry read.
     if _another_domain_owns_the_turn(text):
         return None
+    # An order to run or change something in the folder is not a request to see it: "start the tests in this project
+    # and list what failed" was answered with a listing and the tests never ran (routing-gaps rig, qwen3:8b,
+    # 2026-11-23, V-048). Read by the run-order shape and by the turn judge's pick, in any language.
+    from core.clean_loop.route import is_run_order
+
+    if is_run_order(text) or _judged_as_work_on_files(user_input, text):
+        return None
 
     from core.folder_overview import build_folder_overview
 
@@ -1965,6 +2111,21 @@ def maybe_handle_folder_overview_request(
     ).strip()
     project_bound = bool(str((source_context or {}).get("project_id") or "").strip())
     response = build_folder_overview(workspace_root, project_bound=project_bound)
+    if workspace_root and Path(workspace_root).expanduser().is_dir():
+        # The overview is a real read of the folder: it carries that read's receipt.
+        from core.agent_runtime.fast_paths_machine import folder_read_fast_path_result
+
+        return folder_read_fast_path_result(
+            agent,
+            user_input=user_input,
+            session_id=session_id,
+            source_context=source_context,
+            intent="workspace.list_files",
+            path=workspace_root,
+            response=response,
+            reason="folder_overview_fast_path",
+            confidence=0.97,
+        )
     return agent._fast_path_result(
         session_id=session_id,
         user_input=user_input,
@@ -2024,6 +2185,19 @@ _ASKS_TIME_RE = re.compile(
 # "time in <place>" is a clock reference only because a real timezone was named. Without one it is
 # "delivery time in Q3", so this alternative is gated on the caller having extracted a timezone.
 _TIME_IN_PLACE_RE = re.compile(r"\btime\s+in\b", re.IGNORECASE)
+# A clock reading by its shape: hours and minutes with a colon ("9:40", "18:05"), or an hour with a 12-hour
+# marker ("7pm", "7 p.m."). A plain number is never one ("2 hours", "3.50").
+_STATED_CLOCK_READING_RE = re.compile(r"(?<![\d:])\d{1,2}:[0-5]\d(?![\d:])|\b\d{1,2}\s?[ap]\.?m\b\.?", re.IGNORECASE)
+
+
+def _asks_from_a_stated_clock_reading(phrase: str) -> bool:
+    """Whether the message's question carries a clock reading of its own.
+
+    The question is each part that ends in a question mark, or the whole message when none does.
+    """
+    parts = [part for part in re.split(r"(?<=\?)", str(phrase or "")) if part.strip()]
+    questions = [part for part in parts if part.rstrip().endswith("?")] or [str(phrase or "")]
+    return any(_STATED_CLOCK_READING_RE.search(part) for part in questions)
 
 
 def _time_word_is_the_clock(cleaned: str, *, has_timezone: bool = False) -> bool:
@@ -2035,7 +2209,16 @@ def _time_word_is_the_clock(cleaned: str, *, has_timezone: bool = False) -> bool
 
 _ASKS_DATE_RE = re.compile(
     r"(?:"
-    r"what(?:'?s| is| was)?\s+(?:the\s+)?date(?!\s+(?:of|for|on)\b)"
+    # "what date" asks the CLOCK only when nothing after it names another subject: the sentence
+    # ends, or the date is pinned to the present ("today", "now", "is it"), to a place ("in
+    # Tokyo") or joined to the time ("and time"). Any other continuation makes the date the
+    # attribute of an event the conversation owns. Measured 2026-11-10 on 0.7.8 c684e66d: after
+    # "I fly from Vilnius to Lisbon on 14 March and stay 5 nights", the follow-up "What date do I
+    # fly back?" was claimed here and answered "Today is Tuesday, 2026-11-10." in 0.6s; the
+    # earlier negative list (of/for/on) could never enumerate "do I fly", "is my flight", ...
+    r"what(?:'?s| is| was)?\s+(?:the\s+)?date"
+    r"(?=\s*(?:[?.!,;:]|$)"
+    r"|\s+(?:today|now|right\s+now|currently|exactly|please|here|is\s+(?:it|today|this)\b|in\s|and\s+time\b))"
     r"|(?:what|wat)\s+date\s+is\s+(?:it|today|this)\b"
     r"|today'?s?\s+date\b"
     r"|\bdate\s+today\b"
@@ -2045,7 +2228,13 @@ _ASKS_DATE_RE = re.compile(
     # requirements below keep "wat day is the meeting" out.
     r"|(?:what|wat)\s+day\s+is\s+(?:it|today|this)\b"
     r"|(?:what|wat)(?:'?s| is)?\s+(?:the\s+)?day\s+today\b"
-    r"|\bday\s+today\b"
+    # The bare "day today" arm: a possessive or determiner directly before "day" makes it an
+    # OBJECT the sentence works on, not the clock's subject -- "organise my day today from my
+    # calendar, reminders and to-dos" was claimed here and answered "Today is Tuesday, ...",
+    # and the day-planning turn never reached the model. "what's the day today" has its own
+    # arm above; this one keeps only fragment-shaped asks ("day today?").
+    r"|(?<!\bmy\s)(?<!\byour\s)(?<!\bhis\s)(?<!\bher\s)(?<!\bits\s)(?<!\bour\s)(?<!\btheir\s)"
+    r"(?<!\bthe\s)(?<!\ba\s)(?<!\ban\s)(?<!\bthis\s)(?<!\bthat\s)\bday\s+today\b"
     r"|tell\s+me\s+(?:the\s+|today'?s\s+)*date\b"
     r"|(?:what|wat)\s+is\s+today\b"
     # "which day of the week are we on right now?" reached the model instead of the clock, and it
@@ -2058,6 +2247,25 @@ _ASKS_DATE_RE = re.compile(
     r"|\bday\s+of\s+the\s+week\s+(?:is\s+it|is\s+today|are\s+we\s+(?:on|in))\b"
     r"|(?:what|wat)'?s\s+today\b"
     r")",
+    re.IGNORECASE,
+)
+
+
+_SKY_EVENT_RE = re.compile(
+    r"\bsun\s*(?:set|rise|down|up)s?\b|\b(?:dawn|dusk|twilight|golden\s+hour|moon\s*(?:rise|set)s?)\b"
+    r"|\bsun\s+(?:go(?:es)?|come(?:s)?)\s+(?:down|up)\b|\b(?:get|gets|getting)\s+dark\b",
+    re.IGNORECASE,
+)
+
+
+# "what time does the louvre close today?" and "what time does the last tram leave tonight" ask when
+# something happens, not what the clock says: both were answered "Current time is 19:15 UTC."
+# (measured 2026-11-12 in-process on the v0.8 candidate, rechecking red team R3-08). The time a place
+# opens or closes, or a tram leaves, is looked up or recalled, never read off the clock.
+_WHEN_SOMETHING_HAPPENS_RE = re.compile(
+    r"\b(?:what\s+time|when)\s+(?:does|do|did|will|is|are)\s+(?!it\b)(?:[\w'\u2019.-]+\s+){1,6}?"
+    r"(?:open|opens|close|closes|shut|shuts|start|starts|begin|begins|end|ends|finish|finishes|"
+    r"leave|leaves|depart|departs|arrive|arrives|land|lands)\b",
     re.IGNORECASE,
 )
 
@@ -2084,6 +2292,11 @@ def date_time_fast_path(
     if not phrase:
         return None
     cleaned = phrase.strip(" \t\r\n?!.,")
+    # "what time does the sun set in oslo today" asks when an EVENT happens, not what the clock says:
+    # answered "Current time in Oslo is 16:06" (red team R1-16, 2026-11-12). Sunrise, sunset, dawn,
+    # dusk and the moon's times are looked up, never read off the clock.
+    if _SKY_EVENT_RE.search(cleaned) or _WHEN_SOMETHING_HAPPENS_RE.search(cleaned):
+        return None
     # A SUPPLIED absolute time ("what time is it in Tokyo when it is 3:00 PM on a Tuesday in New
     # York during standard time?") is a conversion, not a clock read. Measured through this seam
     # 2026-08-15: the machinery below claimed that turn and answered the MACHINE's current local
@@ -2093,6 +2306,14 @@ def date_time_fast_path(
         for candidate in supplied_absolute_time_conversion(cleaned, now_utc=now_utc) or ():
             if not _fixed_shape_violates_a_stated_output_contract(normalized_input, candidate):
                 return candidate
+        return None
+    # A message that states a clock reading of its own and is no conversion ("a train leaves at 9:40 and the
+    # ride is 2 hours 35 minutes, what time does it get in?") asks for a time worked out from that reading, in
+    # any language. iMac gate52 on a6a5f29b7 answered it "Current time is 18:56 EET." The model works it out;
+    # the runtime's clock is still in its prompt for a message that needs both.
+    # The reading counts where the question is: "what time is it? if it is 9:00 pm in london i will call
+    # tomorrow" asks the clock in its own question and only mentions a time after it.
+    if _asks_from_a_stated_clock_reading(phrase):
         return None
     # A relative offset ("in 5h from now", "2 hours ago") is PART OF THE QUESTION, never noise.
     # Measured on the served surface, 2026-08-14: "what time is it in 5h from now in Tokyo? Output
@@ -2116,11 +2337,25 @@ def date_time_fast_path(
     effective_timezone = requested_timezone or contextual_timezone
     effective_label = requested_label or contextual_label
     # NOT `\btime\b`: the bare word is a topic in most sentences that contain it. See _ASKS_TIME_RE.
-    has_time_word = _time_word_is_the_clock(base, has_timezone=bool(effective_timezone))
+    # The clock-ask read needs to know whether the turn BINDS a place. A two-city ask
+    # ("time in riga and NY now") binds TWO places, and the single-place extractor above
+    # deliberately resolves neither as THE place — so `effective_timezone` is empty for exactly
+    # the shape the multi-city branch exists to serve, and reading the ask without that
+    # binding declined the lane (measured 2026-11-03, build 8af687ca: the turn fell to the
+    # model, which answered the user's local clock labeled as New York). Resolve the multi-city
+    # list here, before the ask-shape gate, and let any bound place inform it.
+    all_places = extract_utility_timezones_all(base)
+    has_time_word = _time_word_is_the_clock(
+        base, has_timezone=bool(effective_timezone or all_places)
+    )
     # A literal marker list covered 5 of 10 natural date phrasings -- "what date is today?", "whats
     # the date", "todays date", "what is the date" and "tell me the date" all fell through to the
     # model, which then answered "I don't have a real-time clock" while the runtime had one. The
     # negative lookahead keeps "release date of X" / "due date for Y" out.
+    # Personal aiming/past-event questions ask for a remembered date, not today's calendar date
+    # (BEAM 100K/8: "By what date am I aiming to have my cover letter draft finished?").
+    if re.search(r"\bwhat\s+date\s+(?:am|was|did|do|have)\s+i\b", base, re.IGNORECASE):
+        return None
     asks_date = bool(_ASKS_DATE_RE.search(base))
     asks_time = bool(
         any(
@@ -2182,9 +2417,9 @@ def date_time_fast_path(
     # skip the offset machinery (an offset plus multiple cities is ambiguous
     # about which place the offset anchors; that shape keeps the old path).
     # Same fail-closed rule as below: an unresolvable named place declines the
-    # lane rather than dropping that city.
+    # lane rather than dropping that city. `all_places` was resolved above,
+    # before the ask-shape gate, so a two-city ask reaches this branch.
     if asks_time and offset is None:
-        all_places = extract_utility_timezones_all(base)
         if len(all_places) >= 2:
             lines = []
             for zone, label in all_places:
@@ -2523,6 +2758,53 @@ _UTILITY_OFFSET_ALIASES = {
     "gmt": ("UTC", "GMT"),
     "zulu": ("UTC", "UTC"),
 }
+
+
+#: Whole-word city abbreviations, matched ONLY as an entire prepositional object (never as a
+#: substring -- "ny" inside "many" or "vinnytsia" would misresolve). Measured 2026-11-03 (build
+#: 8af687ca, served chats): "What time in NY now?" resolved no zone at all, the fail-closed rule
+#: declined the lane, and a model answered the user's local clock labeled "New York (EST)" — the
+#: exact confident-wrong answer the fail-closed law exists to prevent. The canonical tzdb table
+#: knows "new york" but no abbreviation a person actually types. Deliberately tiny and
+#: unambiguous; a word that reads as ordinary English in any plausible clock ask stays out.
+_CITY_ABBREVIATION_ALIASES = {
+    "ny": ("America/New_York", "New York"),
+    "nyc": ("America/New_York", "New York"),
+}
+
+
+def _abbreviation_zone(candidate: str) -> tuple[str, str] | None:
+    """The (zone, label) for a whole-word city abbreviation, or None."""
+    return _CITY_ABBREVIATION_ALIASES.get(str(candidate or "").strip().lower())
+
+
+#: Filler that may trail a place in one coordinated segment ("time in ny and vilnius now") — the
+#: ask's own tail, never part of a name. Stripped before a bare-place reading of the segment.
+_SEGMENT_TAIL_FILLER_RE = re.compile(
+    r"\b(?:right\s+now|now|today|currently|at\s+the\s+moment|please|pls|rn)\b\??\s*$",
+    re.IGNORECASE,
+)
+
+
+def _bare_place_candidate(segment: str, leaves: dict[str, str]) -> tuple[str, str] | None:
+    """A segment that IS a place once the ask's tail fillers are gone.
+
+    The locative regex requires the place to sit after "in"/"at" and phrase-final; a coordinated
+    second city ("... in new york and vilnius", "... time in riga and NY now") sits in its own
+    segment without its own "in" — measured 2026-11-03: the second city was silently dropped and
+    the answer named one clock for a two-city ask. The WHOLE remainder must be the place (strict
+    equality against the tables), so ordinary prose in a coordinated clause can never resolve.
+    """
+    probe = _SEGMENT_TAIL_FILLER_RE.sub(" ", str(segment or ""))
+    probe = re.sub(r"^\s*(?:in|at)\s+", " ", probe, flags=re.IGNORECASE)
+    probe = probe.strip(" \t?!.,;:")
+    if not probe or " " in probe:
+        return None
+    found = _abbreviation_zone(probe) or _UTILITY_OFFSET_ALIASES.get(probe)
+    if found is not None:
+        return found
+    zone = leaves.get(probe)
+    return (zone, probe.title()) if zone else None
 
 
 #: A relative shift attached to a clock ask ("in 5h from now", "2 hours ago", "in 90 minutes").
@@ -3044,21 +3326,42 @@ def extract_utility_timezones_all(cleaned_input: str) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     seen_zones: set[str] = set()
 
+    # The bare-place fallback below exists for a coordinated SECOND city ("... in riga and NY
+    # now") — a turn that already binds a place with its own "in"/"at". A text with no locative
+    # anywhere ("get the current weather for Kaunas and Tallinn") binds nothing of this lane's:
+    # its places belong to another operation, and widening them here let the clock operation
+    # claim a weather ask (measured: general-operations decline test).
+    locative_present = bool(re.search(r"\b(?:in|at)\b", search_space))
+
     def _scan(span: str) -> None:
+        resolved_in_segment = False
         for match in _LOCATIVE_PLACE_RE.finditer(span):
             candidate = " ".join(match.group("place").split())
             if candidate in _UTILITY_OFFSET_ALIASES:
                 found = _UTILITY_OFFSET_ALIASES[candidate]
             else:
-                zone = leaves.get(candidate)
-                found = (zone, candidate.title()) if zone else None
+                found = _abbreviation_zone(candidate)
+                if found is None:
+                    zone = leaves.get(candidate)
+                    found = (zone, candidate.title()) if zone else None
             if found is None:
                 continue
             zone, label = found
-            if zone in seen_zones:
-                continue
-            seen_zones.add(zone)
-            pairs.append((zone, label))
+            if zone not in seen_zones:
+                seen_zones.add(zone)
+                pairs.append((zone, label))
+            resolved_in_segment = True
+        # A coordinated second city often arrives WITHOUT its own locative ("... in riga and NY
+        # now"). When the locative scan found nothing here and the whole remainder IS a known
+        # place, that is the city the user named — measured 2026-11-03 (build 8af687ca): "time
+        # in riga and NY now" answered Riga only. Strict whole-remainder equality keeps prose out.
+        if not resolved_in_segment and locative_present:
+            bare = _bare_place_candidate(span, leaves)
+            if bare is not None:
+                zone, label = bare
+                if zone not in seen_zones:
+                    seen_zones.add(zone)
+                    pairs.append((zone, label))
 
     # `_LOCATIVE_PLACE_RE` requires the place to be phrase-final, so "in tokyo
     # and in new york" only ever resolved the LAST city (the first sat mid-
@@ -3133,6 +3436,9 @@ def _locative_zone(text: str, leaves: dict[str, str]) -> tuple[str, str] | None:
         candidate = " ".join(match.group("place").split())
         if candidate in _UTILITY_OFFSET_ALIASES:
             return _UTILITY_OFFSET_ALIASES[candidate]
+        abbreviation = _abbreviation_zone(candidate)
+        if abbreviation is not None:
+            return abbreviation
         zone = leaves.get(candidate)
         if zone:
             return zone, candidate.title()
@@ -3295,10 +3601,10 @@ def ui_command_fast_path(normalized_input: str, *, source_surface: str) -> str |
         # An absolute path, not a command. Leave the turn to the lanes that can actually read it.
         return None
     if phrase in {"/new", "/new-session", "/new_session", "/clear", "/reset"}:
-        return "New session: use the `+ New` button in the chat sidebar. Slash `/new` is not a wired command in this runtime."
+        return "To start a new session, use the + New button in the chat sidebar — that slash shortcut doesn't work here."
     if phrase in {"/trace", "/rail", "/task-rail"}:
-        return "Open the live trace rail at `http://127.0.0.1:11435/trace`."
-    return "That slash command is not wired here. Use plain language, the `New session` button, or open `http://127.0.0.1:11435/trace` for the runtime rail."
+        return "That shortcut doesn't open anything by itself. Ask me what I just did and I'll tell you here in the chat."
+    return "That shortcut doesn't work here. Just write what you want in plain words, or use the New session button to start fresh."
 
 
 def startup_sequence_fast_path(user_input: str) -> str | None:

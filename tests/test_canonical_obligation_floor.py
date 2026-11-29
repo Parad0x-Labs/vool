@@ -128,7 +128,12 @@ def _commodity(_query, targets, **_kwargs):
 
 @pytest.fixture()
 def fetchers():
+    # These stubs stand for the live providers a person reaches with Web lookups ON. Since the
+    # owner decision of 2026-11-12 the live-data runners ask that switch before any fetch (off is
+    # the fresh-install default), so the switch is set here, where the providers are faked; the
+    # off case is owned by tests/test_web_lookups_off_means_no_live_fetch.py.
     with (
+        mock.patch("core.policy_engine.allow_web_fallback", return_value=True),
         mock.patch("tools.web.web_research.structured_weather_lookup", side_effect=_weather),
         mock.patch("tools.web.web_research._crypto_price_fallback_multi", side_effect=_crypto),
         mock.patch("tools.web.web_research._market_quote_fallback_multi", side_effect=_commodity),
@@ -461,6 +466,7 @@ def test_a_requirement_the_runtime_cannot_account_for_still_refuses_to_ship():
     assert any(c.startswith("missing_node_outcome:") for c in decision.integrity_codes)
 
 
+@pytest.mark.usefixtures("enable_web")
 @pytest.mark.usefixtures("fetchers")
 def test_a_dependent_node_computes_from_its_dependencies_live_values():
     """The dependent step evaluates because the runtime bound its dependencies' outputs.
@@ -494,6 +500,7 @@ def test_a_dependent_node_computes_from_its_dependencies_live_values():
     )
 
 
+@pytest.mark.usefixtures("enable_web")
 @pytest.mark.usefixtures("fetchers")
 def test_a_dependent_node_sees_a_live_observation_from_another_domain():
     """The same projection, over weather rather than markets, so the contract is not price-shaped."""
@@ -518,6 +525,7 @@ def test_a_dependent_node_sees_a_live_observation_from_another_domain():
     )
 
 
+@pytest.mark.usefixtures("enable_web")
 @pytest.mark.usefixtures("fetchers")
 def test_the_briefing_carries_the_dependencies_values():
     """What the dependent node is SHOWN, asserted directly rather than through its output.

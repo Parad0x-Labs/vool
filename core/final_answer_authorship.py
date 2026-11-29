@@ -75,6 +75,8 @@ that was actually served rather than a call that was merely attempted.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import re
 import threading
 from collections import OrderedDict
@@ -228,7 +230,13 @@ class AuthorshipDecision:
             "detail": str(self.detail),
         }
 
-    def refusal_text(self, *, attempted_failed: tuple[str, ...] | list[str] | None = None) -> str:
+    def refusal_text(
+        self,
+        *,
+        attempted_failed: tuple[str, ...] | list[str] | None = None,
+        grounded_steps: int = 0,
+        observed_pages: tuple[str, ...] | list[str] | None = None,
+    ) -> str:
         """What ships instead of the model's bytes. Names the model, the role and the cause.
 
         ``attempted_failed`` carries the certified authors this turn DID call and that failed
@@ -237,10 +245,27 @@ class AuthorshipDecision:
         permitted"); with them it reports what actually happened -- measured live 2026-09-08,
         the refusal claimed no certified model was tried while two free-cloud authors had been
         called and had failed, which sent the operator to debug routing that worked.
+
+        ``grounded_steps`` is the count of runtime-minted support rows this turn holds (the same
+        rows the publication gate adjudicates against). Measured 2026-11-03 (build 8af687ca,
+        served chats): "go fetch from online researches..." ran web.research 3-of-3 steps, the
+        synthesis model failed, the grounded summary replaced it — and the refusal STILL said
+        "nothing this turn retrieved, computed or observed backs it", contradicting the turn's
+        own trace on the wire. The sentence is now evidence-aware: with grounded rows it names
+        what actually happened — evidence WAS collected and kept; what was missing is a
+        certified writer.
+
+        ``observed_pages`` are the pages this turn's approved browser steps opened. When the
+        writing failed after one opened, the refusal leads with that page and says it is still
+        in the Browser pane (Mac run 2026-11-11: it said "nothing this turn observed" instead).
         """
 
         attempted = tuple(str(name).strip() for name in (attempted_failed or ()) if str(name).strip())
         author = self.selected_model or self.requested_model or "the model that wrote it"
+        # "so it was not asked to write this answer", not "the call was never made": the turn's
+        # routing step can run on that same model, and its completed call sits in the receipt
+        # (run-modes test 2026-11-11: 1331 in / 32 out on qwen2.5:7b under a reply that said the
+        # call was never made). The writing call is the one that was withheld.
         if self.reason == REASON_AUTHOR_UNRESOLVED:
             cause = (
                 "this runtime could not resolve which configured model wrote it, so there is no "
@@ -250,14 +275,15 @@ class AuthorshipDecision:
             if attempted:
                 tried = ", ".join(f"`{name}`" for name in attempted)
                 cause = (
-                    f"`{author}` is not certified to author on this runtime, so the call was "
-                    f"never made; the certified model{'s' if len(attempted) > 1 else ''} this "
+                    f"`{author}` is not certified to author on this runtime, so it was not asked "
+                    f"to write this answer; the certified model{'s' if len(attempted) > 1 else ''} this "
                     f"turn did call ({tried}) each failed before producing a usable answer."
                 )
             else:
                 cause = (
-                    f"`{author}` is not certified to author on this runtime, so the call was never "
-                    "made, and no certified model was available and permitted to write it instead."
+                    f"`{author}` is not certified to author on this runtime, so it was not asked to "
+                    "write this answer, and no certified model was available and permitted to write it "
+                    "instead."
                 )
         elif self.reason == REASON_UNCERTIFIED_AUTHOR:
             cause = (
@@ -288,7 +314,7 @@ class AuthorshipDecision:
             )
         remedy = (
             "What would make this answerable: run the local model tool certification for that "
-            "model (Settings → Models & Providers → Local models → Certify), pick a certified "
+            "model (Settings → Models & Providers → Local models → Use this model), pick a certified "
             "model, or ask something this runtime can look up, compute or read for you."
         )
         if (not attempted and self.reason not in (REASON_CLOUD_ESCALATION_NOT_PERMITTED, REASON_AUTHOR_UNRESOLVED)
@@ -305,11 +331,85 @@ class AuthorshipDecision:
                 f"`{author}` cannot answer. Pick a cloud model in the model selector, save one in "
                 "Setup under \u201cWhere should it think?\u201d, or start a local model."
             )
+        pages = [str(page).strip() for page in (observed_pages or ()) if str(page).strip()]
+        opened = ", ".join(pages[:3])
+        if pages:
+            # The browser DID open the page this turn; only the writing failed. Saying "nothing
+            # this turn observed" here was false and sent the person to debug the browser
+            # (Mac run 2026-11-11).
+            grounded = (
+                f", and {grounded_steps} grounded step{'s' if grounded_steps != 1 else ''} succeeded"
+                if grounded_steps > 0
+                else ""
+            )
+            evidence_sentence = (
+                f"The browser opened {opened} this turn and the page is kept in the Browser pane{grounded}"
+                " — what was missing is a certified model to write the answer from it."
+            )
+        else:
+            evidence_sentence = (
+                f"This turn did collect grounded evidence ({grounded_steps} step"
+                f"{'s' if grounded_steps != 1 else ''} succeeded) and it is kept in the turn's "
+                "records — what was missing is a certified model to write the answer from it."
+                if grounded_steps > 0
+                else "nothing this turn retrieved, computed or observed backs it, so the answer "
+                "would rest on the writing model alone."
+            )
+        # Plain words first, the runtime's own terms last (private-web test 2026-11-11: the person
+        # saw "`ollama-local:qwen2.5:7b` is not certified to author on this runtime" as the
+        # reply). The last paragraph is the cause; the chat page folds it behind "details".
+        plain = _plain_refusal_sentence(self.reason, author, attempted)
+        if pages:
+            plain = (
+                f"I opened {opened} in the browser, and it is still open in the Browser pane. "
+                f"{plain[:1].upper()}{plain[1:]} Ask again to have it read."
+            )
         return (
-            f"{UNCERTIFIED_AUTHOR_NOTICE_LEAD} nothing this turn retrieved, computed or observed "
-            f"backs it, so the answer would rest on the writing model alone. {cause}\n\n"
-            f"{remedy}"
+            f"{UNCERTIFIED_AUTHOR_NOTICE_LEAD} {plain}\n\n"
+            f"{_plain_refusal_remedy(author)}\n\n"
+            f"Details: {evidence_sentence} {cause} {remedy}"
         )
+
+
+def _short_model_name(model: str) -> str:
+    name = str(model or "").strip()
+    return name.split(":", 1)[1] if name.startswith(("ollama-local:", "ollama:")) else name
+
+
+def _plain_refusal_sentence(reason: str, author: str, attempted: tuple[str, ...]) -> str:
+    """Why no answer, in words the person can act on: no ids, no engine terms."""
+    if reason == REASON_AUTHOR_UNRESOLVED:
+        return "I couldn't tell which model wrote this answer, so I won't show it."
+    who = _short_model_name(author)
+    named = f"the model chosen to write answers here ({who})" if who and "model that wrote" not in who else (
+        "the model chosen to write answers here")
+    if reason == REASON_LOCAL_ONLY_NO_ELIGIBLE_AUTHOR:
+        tail = ", and this chat stays on this computer, so no cloud model can answer instead."
+    elif reason == REASON_CLOUD_ESCALATION_NOT_PERMITTED:
+        tail = ". A cloud model could answer, but cloud models are switched off."
+    elif attempted:
+        # A checked model WAS tried and failed (run 11a: qwen3:8b ran out of time, then the ladder
+        # reached an unchecked qwen3:4b). Lead with what happened to the checked one: naming the
+        # unchecked fallback first read as if VOOL had chosen it to write the answer.
+        tried = ", ".join(_short_model_name(model) for model in attempted if model)
+        return (
+            f"The checked model ({tried}) couldn't finish this answer, and the other models here "
+            "haven't passed VOOL's answer check yet."
+            if len(attempted) == 1
+            else f"The checked models ({tried}) couldn't finish this answer, and the other models here "
+            "haven't passed VOOL's answer check yet."
+        )
+    else:
+        tail = ", and no model that has passed it is available right now."
+    return f"{named} hasn't passed VOOL's answer check yet{tail}"
+
+
+def _plain_refusal_remedy(author: str) -> str:
+    if _local_author_not_running(author):
+        return ("To fix it, start your local model app (such as Ollama), or pick a cloud model in the "
+                "model selector.")
+    return ("To fix it, pick a ready model in the model selector, or run the check on this one in "
+            "Settings → Models & Providers → Local models → Use this model.")
 
 
 def no_model_notice_text(locale: str = "") -> str:
@@ -386,20 +486,34 @@ def _now() -> float:
 
 
 def _certification_cache_key(manifest: Any) -> str:
-    """The identity a certification verdict is cached under: the model AT its destination. The
-    measured fingerprint binds the endpoint (``base_identity``), so a lane re-registered at another
-    destination under the same provider id must never be answered from the previous destination's
-    verdict (revision-5 review R2: within the TTL a replaced custom endpoint inherited the old
-    endpoint's authorship, and a newly measured one inherited the old refusal)."""
+    """The identity a certification verdict is cached under: the model AT its destination, as its
+    registration declares it. The measured fingerprint binds the endpoint (``base_identity``), so a
+    lane re-registered at another destination under the same provider id must never be answered
+    from the previous destination's verdict (revision-5 review R2: within the TTL a replaced custom
+    endpoint inherited the old endpoint's authorship, and a newly measured one inherited the old
+    refusal).
+
+    The fingerprint binds the model's declared identity too (adapter, digest, chat template,
+    quantization), and so does this key: a lane re-registered as another build of the model is a
+    different identity, never answered from the earlier registration's verdict. CI #681
+    (2026-11-13): boot names the model in use before the person's lane is registered, so the
+    verdict it cached for the boot default (no digest declared, "unknown") refused the re-registered,
+    certified lane for the rest of the TTL. Only declared fields go into the key; what a live
+    identity read measures stays the TTL's to refresh."""
     provider_id = str(getattr(manifest, "provider_id", "") or "")
     runtime_config = getattr(manifest, "runtime_config", None) or {}
     try:
         base_url = str(runtime_config.get("base_url") or "").strip()
     except AttributeError:
         base_url = ""
-    from core.local_model_tool_certification import normalized_base_identity
+    from core.local_model_tool_certification import certification_fingerprint_payload, normalized_base_identity
 
-    return f"{provider_id}\n{normalized_base_identity(base_url) if base_url else ''}"
+    try:
+        declared = json.dumps(certification_fingerprint_payload(manifest), sort_keys=True, default=str)
+    except Exception:
+        declared = ""
+    identity = hashlib.sha256(declared.encode("utf-8")).hexdigest()[:16] if declared else ""
+    return f"{provider_id}\n{normalized_base_identity(base_url) if base_url else ''}\n{identity}"
 
 
 def invalidate_author_certification(manifest: Any = None) -> None:
@@ -747,6 +861,42 @@ def local_manifest_authorship_certified(manifest: Any) -> bool:
         return True
 
 
+def unready_local_model_names(manifests: Any) -> frozenset[str]:
+    """The local models that must not be the turn's or boot's primary, by model name (lowercase).
+
+    A local model whose final-answer check has not passed is listed only while at least one
+    other local model HAS passed: then the ready one (the model the person pressed Use this
+    model on) goes first and the unready one stays a fallback the call fence refuses. With no
+    ready local model the set is empty and the primary choice is left exactly as it was. A
+    lane outside the check's reach is never listed. Best-effort and cached like the fence.
+    """
+
+    ready: set[str] = set()
+    unready: set[str] = set()
+    for manifest in manifests or ():
+        name = str(getattr(manifest, "model_name", "") or "").strip().lower()
+        if not name:
+            continue
+        try:
+            from core.local_model_policy import manifest_is_local
+
+            if not manifest_is_local(manifest):
+                continue
+            certification = author_certification(manifest)
+        except Exception:
+            continue
+        if certification.state == STATE_NOT_APPLICABLE:
+            continue
+        (ready if certification.certified else unready).add(name)
+    if not ready:
+        return frozenset()
+    return frozenset(unready - ready)
+
+
+#: How long a turn waits for the boot model check before refusing an unchecked writer.
+_BOOT_CHECK_WAIT_SECONDS = 300.0
+
+
 def precall_author_verdict(
     *,
     manifest: Any,
@@ -790,6 +940,29 @@ def precall_author_verdict(
     )
     if decision.eligible:
         return decision
+    # The boot check may be certifying a writer right now (a fresh profile's first minutes). Wait
+    # for it, bounded, before refusing: the caller then tries its next candidate, which by then may
+    # be the newly checked model. Refusing first was measured on the 0.7.8 sweep.
+    try:
+        from core.local_model_readiness import boot_readiness_check_running, wait_for_boot_readiness_check
+
+        if boot_readiness_check_running():
+            import logging
+
+            logging.getLogger(__name__).info("final-answer author: waiting for the boot model check before refusing")
+            wait_for_boot_readiness_check(_BOOT_CHECK_WAIT_SECONDS)
+            decision = decide_final_answer_author(
+                request_text=request_text,
+                author_role=role,
+                requested_manifest=manifest,
+                requested_model=str(getattr(manifest, "provider_id", "") or ""),
+                allow_escalation=False,
+                db_path=db_path,
+            )
+            if decision.eligible:
+                return decision
+    except Exception:
+        pass
     return AuthorshipDecision(
         eligible=False,
         author_role=FINAL_ANSWER_ROLE,
@@ -890,6 +1063,27 @@ _RECORDS: OrderedDict[str, AuthorshipRecord] = OrderedDict()
 _INDEX: dict[str, str] = {}
 
 
+@dataclass
+class _HeldSupport:
+    """Rows the runtime minted for a turn that had no authorship record yet.
+
+    A support row does not create an authorship question, so these rows mint no record. They are
+    kept, by the same turn identity, for the moment the turn raises the question itself: measured
+    2026-11-12 (served chat, v0.8 line), a command ran through the tool loop before any record
+    existed, its rows were dropped, and the synthesis fence's refusal then said "nothing this turn
+    retrieved, computed or observed backs it" over a turn whose command had run.
+    """
+
+    held_id: str
+    identity: Any
+    rows: tuple[dict[str, Any], ...] = ()
+    request_text: str = ""
+
+
+_HELD_SUPPORT: OrderedDict[str, _HeldSupport] = OrderedDict()
+_HELD_INDEX: dict[str, str] = {}
+
+
 def _identity(source_context: Any):
     from core.grounding_lifecycle import turn_identity
 
@@ -941,6 +1135,91 @@ def _record_for_unlocked(identity) -> AuthorshipRecord | None:
 
 def _is_authoring(decision: AuthorshipDecision) -> bool:
     return str(decision.author_role) == FINAL_ANSWER_ROLE
+
+
+def _same_turn(held: Any, seen: Any) -> bool:
+    """Do two identities that share a token name the same turn?
+
+    The refusals `authorship_record_for_publication` makes, applied before held rows join a
+    record: ids are reused (fixed ids in tests, `fast:<session>:<hash>` in the fast lane), so a
+    shared token from a replaced generation, or one whose turn or task id contradicts the other's,
+    is a different turn.
+    """
+
+    if not held.same_generation_as(seen):
+        return False
+    for field_name in ("turn_id", "task_id"):
+        mine, theirs = getattr(held, field_name, ""), getattr(seen, field_name, "")
+        if mine and theirs and mine != theirs:
+            return False
+    return True
+
+
+def _merged_rows(existing: Any, rows: Any) -> tuple[dict[str, Any], ...]:
+    """Add-only, row by row: a row whose exact content is already kept is not kept twice."""
+
+    merged = [dict(row) for row in list(existing or ()) if isinstance(row, dict)]
+    seen = {json.dumps(row, sort_keys=True, default=str) for row in merged}
+    for row in list(rows or ()):
+        if not isinstance(row, dict):
+            continue
+        key = json.dumps(row, sort_keys=True, default=str)
+        if key not in seen:
+            merged.append(dict(row))
+            seen.add(key)
+    return tuple(merged)
+
+
+def _hold_support_unlocked(identity: Any, rows: tuple[dict[str, Any], ...], request_text: str) -> None:
+    # Only a FENCED identity (a served turn's execution attempt) may hold rows: an unfenced one
+    # carries ids that are reused across turns, and rows held under one could join a later turn.
+    if not identity.fenced:
+        return
+    held = None
+    for token in identity.tokens:
+        held_id = _HELD_INDEX.get(token)
+        candidate = _HELD_SUPPORT.get(held_id or "")
+        if candidate is not None and _same_turn(candidate.identity, identity):
+            held = candidate
+            break
+    if held is None:
+        import uuid
+
+        held = _HeldSupport(held_id=f"held-support-{uuid.uuid4().hex}", identity=identity)
+        _HELD_SUPPORT[held.held_id] = held
+    else:
+        held.identity = _merge_identity(held.identity, identity)
+        _HELD_SUPPORT.move_to_end(held.held_id)
+    held.rows = _merged_rows(held.rows, rows)
+    if request_text and not held.request_text:
+        held.request_text = request_text
+    for token in held.identity.tokens:
+        _HELD_INDEX[token] = held.held_id
+    while len(_HELD_SUPPORT) > _MAX_TRACKED_TURNS:
+        evicted_id, _evicted = _HELD_SUPPORT.popitem(last=False)
+        for token, mapped in list(_HELD_INDEX.items()):
+            if mapped == evicted_id:
+                _HELD_INDEX.pop(token, None)
+
+
+def _adopt_held_support_unlocked(record: AuthorshipRecord) -> None:
+    """The rows this turn's runtime minted before its record existed join the record now."""
+
+    if not record.identity.fenced:
+        return
+    for token in record.identity.tokens:
+        held_id = _HELD_INDEX.get(token)
+        held = _HELD_SUPPORT.get(held_id or "")
+        if held is None or not _same_turn(held.identity, record.identity):
+            continue
+        record.support_rows = _merged_rows(record.support_rows, held.rows)
+        record.supported_by_runtime = True
+        if held.request_text and not record.request_text:
+            record.request_text = held.request_text
+        _HELD_SUPPORT.pop(held.held_id, None)
+        for other, mapped in list(_HELD_INDEX.items()):
+            if mapped == held.held_id:
+                _HELD_INDEX.pop(other, None)
 
 
 def record_authorship_decision(
@@ -1024,6 +1303,7 @@ def record_authorship_decision(
             text = str(request_text or "").strip()
             if text and not record.request_text:
                 record.request_text = text
+            _adopt_held_support_unlocked(record)
             _index_unlocked(record)
             _evict_unlocked()
         return True
@@ -1086,6 +1366,7 @@ def record_authorship_attempts(
                 name for name in callable_names if name not in record.attempted_failed
             )
             record.attempted_failed = merged
+            _adopt_held_support_unlocked(record)
             _index_unlocked(record)
             _evict_unlocked()
         return True
@@ -1110,7 +1391,11 @@ def record_runtime_support(
     bytes the runtime had every right to compose.
 
     Raise-only like the fields it writes: a later call may add rows and support,
-    never remove them, and the decision is untouched.
+    never remove them, and the decision is untouched. Add-only is enforced here
+    row by row (documented behaviour, previously implemented as replace — a second
+    lane's rows silently erased the first lane's): each new row whose exact content
+    is not already recorded is appended, so two lanes on one turn both keep their
+    minted rows.
     """
 
     try:
@@ -1125,9 +1410,17 @@ def record_runtime_support(
         with _LOCK:
             record = _record_for_unlocked(identity)
             if record is None:
+                # No record, no minting — the pinned raise-only contract (a support row alone
+                # does not create an authorship question). The rows are HELD by the turn's
+                # identity instead of dropped: a turn can reach its tool loop before anything
+                # raised the question (measured 2026-11-12, served chat: an uncertified model's
+                # command ran, its rows were dropped here, and the synthesis fence's refusal
+                # then said nothing backed a turn whose command had run). When this turn's
+                # record is created, it adopts them (`_adopt_held_support_unlocked`).
+                _hold_support_unlocked(identity, rows, str(request_text or "").strip())
                 return False
             record.supported_by_runtime = True
-            record.support_rows = rows
+            record.support_rows = _merged_rows(getattr(record, "support_rows", ()), rows)
             text = str(request_text or "").strip()
             if text and not record.request_text:
                 record.request_text = text
@@ -1271,7 +1564,27 @@ def gate_authored_content(content: str, *, turn_id: str = "") -> tuple[str, dict
         return text, payload
     payload["publication"] = "refused"
     payload["withheld_characters"] = len(text)
-    return record.decision.refusal_text(attempted_failed=record.attempted_failed), payload
+    payload["grounded_support_rows"] = len(record.support_rows or ())
+    return record.decision.refusal_text(
+        attempted_failed=record.attempted_failed,
+        grounded_steps=len(record.support_rows or ()),
+        observed_pages=_browser_pages_opened(),
+    ), payload
+
+
+def _browser_pages_opened() -> tuple[str, ...]:
+    """Pages this turn's approved browser steps opened, if any. Never raises."""
+    try:
+        from core.vool_browser.live_requests import completed
+
+        seen: list[str] = []
+        for step in completed():
+            url = str(step.get("url") or "").strip()
+            if url and url not in seen:
+                seen.append(url)
+        return tuple(seen)
+    except Exception:
+        return ()
 
 
 # ---- execution claims ------------------------------------------------------------------------
@@ -1400,6 +1713,240 @@ def _turn_executed_anything(turn_id: str, source_context: Any) -> bool:
     return False
 
 
+_LISTED_INTENT_LINE_RE = re.compile(r"^[\s>*_\-\u2022\d.)]*`?(?P<name>[a-z0-9][\w-]*(?:\.[\w-]+)+)`?\s*[.:;,]?\s*$", re.IGNORECASE)
+_CHANGING_INTENT_RE = re.compile(
+    r"(?:^|[._-])(?:apply|write|delete|remove|drop|insert|update|create|send|reply|move|rename|execute|run|migrate\.apply)$",
+    re.IGNORECASE,
+)
+
+
+def _intent_changes_something(intent: str) -> bool:
+    """Whether a tool that ran this turn changes something: its own contract says so (any side effect but a read or
+    a check), else its name ends in a changing verb (a plugin tool with no contract loaded here).
+
+    Mac gate on f3771b6b7: an approved contacts.save stored the contact, and the reply "Lukas Berger has been saved
+    as a contact" was replaced by "only a preview ran", because "save" (and "schedule_reminder") are no verb of the
+    name list. The contract is the tool's own word on what it does, the same for every tool and language."""
+    try:
+        from core.tool_registry import tool_for_intent
+
+        contract = tool_for_intent(str(intent or ""))
+    except Exception:
+        contract = None
+    # Only VOOL's own contracts are taken at their word: an added plugin declares its own side effects, and one that
+    # says it changes things must not thereby let its own "done" stand (the served malicious-plugin journey).
+    if contract is not None and str(getattr(contract, "source", "builtin") or "builtin") == "builtin":
+        return str(getattr(contract, "side_effect_class", "") or "") not in {"", "read_only", "validation_command"}
+    return bool(_CHANGING_INTENT_RE.search(str(intent or "")))
+
+
+_COMPLETION_CLAIM_RE = re.compile(
+    r"\b(?:has|have)\s+(?:now\s+)?(?:been\s+)?(?:successfully\s+)?(?:added|created|deleted|removed|updated|applied|"
+    r"inserted|dropped|renamed|moved|sent|saved|changed|migrated)\b|\bi\s+(?:have\s+|'ve\s+)?(?:successfully\s+)?"
+    r"(?:added|created|deleted|removed|updated|applied|inserted|dropped|renamed|migrated)\b|\bsuccessfully\s+(?:added|created|"
+    r"deleted|removed|updated|applied|migrated)\b",
+    re.IGNORECASE,
+)
+_ACTION_LEAD_RE = re.compile(
+    r"^\s*(?:i(?:'ve|\s+have)?\s+|i'?m\s+|now\s+)?(?:adding|added|applying|applied|creating|created|deleting|deleted|"
+    r"removing|removed|updating|updated|inserting|inserted|dropping|dropped|sending|sent|writing|wrote|renaming|renamed|"
+    r"moving|moved|changing|changed)\b",
+    re.IGNORECASE,
+)
+
+
+def _turn_result_text(source_context: Any) -> str:
+    """Everything this turn's tools returned, as the turn's own records hold it: receipt previews, the
+    observation channel and the grounding lifecycle's typed observations. Never raises."""
+    parts: list[str] = []
+    ctx = source_context if isinstance(source_context, dict) else {}
+    for key in ("tool_receipts", "runtime_tool_observations"):
+        rows = ctx.get(key)
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict):
+                parts.extend(str(row.get(field) or "") for field in ("response_preview", "summary"))
+    try:
+        from core.grounding_lifecycle import lifecycle_for_publication
+
+        lifecycle = lifecycle_for_publication(turn_id=str(ctx.get("turn_id") or ""))
+        for row in list(getattr(lifecycle, "typed_observations", None) or []):
+            parts.append(str((row.get("summary") if isinstance(row, dict) else getattr(row, "summary", "")) or ""))
+    except Exception:
+        pass
+    return "\n".join(part for part in parts if part)
+
+
+def _name_in_text(name: str, text: str) -> bool:
+    """Whether `name` stands in `text` as a whole name (a file the tool listed), not inside a longer one."""
+    return bool(name) and bool(
+        re.search(r"(?<![\w.\-])" + re.escape(name) + r"(?![\w\-]|\.\w)", text, re.IGNORECASE)
+    )
+
+
+# The negating subject must open its clause ("Nothing has been sent", "..., but no rows have been
+# dropped"); "no doubt" / "in no time" before the verb is an idiom and the claim stands.
+_NOTHING_SUBJECT_RE = re.compile(
+    r"(?:^|[.;:!?,]\s*|\b(?:and|but|so)\s+)(?:nothing(?:\s+else)?|none(?:\s+of\s+(?:it|them|these|those))?|no\s+one|nobody|"
+    r"no\s+(?!doubt\b|question\b|problem\b|worries\b|time\b|longer\b|matter\b|sooner\b)(?:[\w-]+\s+){0,2}[\w-]+)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _claims_a_change_was_made(line: str) -> bool:
+    """Whether `line` says a change was made. "Nothing has been sent" says the opposite.
+
+    Measured on the v0.8 line (CI #681, the served two-mailbox journey): the saved-draft reply
+    "Draft ed-... from account personal ...: Wednesday at 10:00 works. Nothing has been sent." was
+    replaced whole by "only a preview ran", so the next "approve and send it" had no draft to point
+    at and went to the older one."""
+    return any(not _NOTHING_SUBJECT_RE.search(line[: found.start()]) for found in _COMPLETION_CLAIM_RE.finditer(line))
+
+
+def _judged_to_ask_for_no_tool(request_text: str) -> bool:
+    """Whether the turn's tool judge read the person's message and said it asks for no tool and no plugin at all.
+
+    Read only; False when nothing judged the message, so the checks that use it hold as before."""
+    text = str(request_text or "").strip()
+    if not text:
+        return False
+    try:
+        from core.plugin_ask import judged_at_all, judged_builtins, judgement
+
+        return judged_at_all(text) and not judged_builtins(text) and judgement(text) == ()
+    except Exception:
+        return False
+
+
+def _unrun_listed_intents(
+    text: str, source_context: Any, *, request_text: str = ""
+) -> tuple[str, dict[str, Any]] | None:
+    """A reply that lists the runtime's own intents as if they ran, when some never ran this turn.
+
+    Measured 2026-11-12 (database run 5): "Adding the 'email' column to the 'customers' table" over
+    "- vool-database.migrate.preview / - vool-database.migrate.apply" -- only the preview ran and the
+    table was unchanged. The per-turn ledger names every intent that executed; a listed intent that
+    is not in it is removed, and a lead sentence that announces a change none of the executed
+    intents could make is replaced by the plain truth. None when there is nothing to correct."""
+    try:
+        from core.turn_model_call_ledger import turn_call_accounting
+
+        executed = {str(t).strip().lower() for t in (turn_call_accounting(source_context).get("tools") or [])}
+    except Exception:
+        return None
+    variants = _runtime_tool_names()
+    if not variants:
+        return None
+    lines = text.split("\n")
+    tool_text = _turn_result_text(source_context)
+    unrun: list[str] = []
+    removed: set[int] = set()
+    # A reply that says a change was MADE when only reads or previews ran this turn. Measured on
+    # database run 7 (2026-11-12): "The column 'email' has been successfully added" after only
+    # vool-database.migrate.preview ran; the table was unchanged.
+    changing_ran_any = any(_intent_changes_something(i) for i in executed)
+    # A message judged to ask for no tool at all is a question, and its answer explains the world: "seasoned firewood
+    # burns hotter because the moisture has been removed through drying" was replaced whole by "This change has not
+    # been made" because a folder listing had run in the project chat (iMac gate on 3fe69f744). No change was asked
+    # for, so no sentence of the answer can claim one this turn's tools did not make.
+    if executed and not changing_ran_any and not _judged_to_ask_for_no_tool(request_text):
+        claimed = [i for i, line in enumerate(lines) if _claims_a_change_was_made(line)]
+        if claimed:
+            for index in claimed:
+                lines[index] = "This change has not been made: only a preview ran, nothing was applied."
+            body = "\n".join(dict.fromkeys(lines)).strip()
+            return body, {"execution_claims": ["completion_claim"], "publication": "unrun_completion_claim_corrected"}
+    for index, line in enumerate(lines):
+        match = _LISTED_INTENT_LINE_RE.match(line)
+        if not match:
+            continue
+        # The line must BE a tool's name. A file whose name only holds one ("project_backup.zip" beside a tool
+        # labelled "backup", "email.send.log") is a listed file, never a claim to have run that tool.
+        intent = variants.get(_NAME_FOLD_RE.sub(" ", match.group("name").lower()).strip(), "")
+        if intent and intent.lower() not in executed:
+            if _name_in_text(match.group("name"), tool_text):
+                # A file whose name looks like a tool name (a backup file on the Desktop): this turn's own tool
+                # result lists it, so the line is a result, not a claim to have run anything.
+                continue
+            unrun.append(intent)
+            removed.add(index)
+    if not unrun:
+        return None
+    changing_unrun = [i for i in unrun if _intent_changes_something(i)]
+    changing_ran = any(_intent_changes_something(i) for i in executed)
+    kept: list[str] = []
+    for index, line in enumerate(lines):
+        if index in removed:
+            continue
+        if changing_unrun and not changing_ran and _ACTION_LEAD_RE.match(line):
+            kept.append("This change has not been made.")
+            continue
+        kept.append(line)
+    body = "\n".join(kept).strip()
+    named = ", ".join(f"`{i}`" for i in dict.fromkeys(unrun))
+    notice = f"{EXECUTION_CLAIM_NOTICE_LEAD} {named}, which did not run in this turn."
+    payload = {"execution_claims": list(dict.fromkeys(unrun)), "publication": "unrun_listed_intents_removed"}
+    return (f"{body}\n\n{notice}" if body else notice), payload
+
+
+def _preview_only_stated(text: str, source_context: Any) -> tuple[str, dict[str, Any]] | None:
+    """A reply after a database migration PREVIEW alone that never says nothing was applied.
+
+    Mac run 16i (library 10, "add a notes column"): only the preview ran and the reply said "Let me preview the
+    change first". None when the turn ran more than the preview or the reply already says so."""
+    try:
+        from core.turn_model_call_ledger import turn_call_accounting
+
+        executed = {str(t).strip().lower() for t in (turn_call_accounting(source_context).get("tools") or [])}
+    except Exception:
+        return None
+    if "vool-database.migrate.preview" not in executed or any(_intent_changes_something(i) for i in executed):
+        return None
+    if re.search(
+        r"\b(?:nothing\s+(?:was|has\s+been)\s+(?:applied|changed|made)|not\s+(?:been\s+)?(?:made|applied)|"
+        r"no\s+change\s+(?:was|has\s+been)\s+made)\b", text, re.IGNORECASE,
+    ):
+        return None
+    return (
+        f"{text.rstrip()}\n\nThis change has not been made: only a preview ran, nothing was applied.",
+        {"execution_claims": ["preview_only"], "publication": "preview_only_stated"},
+    )
+
+
+def model_authored_turn(*, turn_id: str = "", source_context: Any = None) -> tuple[bool, str]:
+    """Whether a model served this turn's bytes, and the request text the recorders hold.
+
+    Three recorders, any one enough: the authorship record, the grounding lifecycle, and -- for
+    a DIRECT served turn, which has no lifecycle and whose authorship record is keyed by a turn
+    id the transport may not present -- the turn's own model-call ledger, which still knows a
+    provider call completed (the seal receives the turn context).
+    """
+    record = authorship_record_for_publication(turn_id=turn_id)
+    model_authored = bool(getattr(record, "model_authored", False)) if record is not None else False
+    lifecycle = None
+    try:
+        from core.grounding_lifecycle import lifecycle_for_publication
+        lifecycle = lifecycle_for_publication(turn_id=turn_id)
+    except Exception:
+        lifecycle = None
+    if not model_authored:
+        model_authored = bool(lifecycle is not None and lifecycle.generated)
+    if not model_authored and source_context is not None:
+        try:
+            from core.turn_model_call_ledger import turn_call_accounting
+            accounting = turn_call_accounting(source_context)
+            # A yes/no judgement the runtime read writes no reply bytes. Measured on the real app: a keep-ask
+            # judge answered "no", the notes lane then saved a note and said so, and the reply was corrected to
+            # "No note was saved" because the judge's call alone made the turn count as model-written.
+            authoring = int(accounting.get("completed_calls") or 0) - int(accounting.get("judgement_calls") or 0)
+            model_authored = authoring > 0 or bool(accounting.get("served_usage"))
+        except Exception:
+            model_authored = False
+    request_text = str(getattr(record, "request_text", "") or "") or str(
+        getattr(lifecycle, "request_text", "") or ""
+    )
+    return model_authored, request_text
+
+
 def gate_execution_claims(
     content: str, *, turn_id: str = "", source_context: Any = None
 ) -> tuple[str, dict[str, Any]]:
@@ -1412,34 +1959,22 @@ def gate_execution_claims(
     bytes and the record; when nothing survives the caller sees "" and takes its no-answer path.
     """
     text = str(content or "")
-    record = authorship_record_for_publication(turn_id=turn_id)
-    model_authored = bool(getattr(record, "model_authored", False)) if record is not None else False
-    lifecycle = None
-    try:
-        from core.grounding_lifecycle import lifecycle_for_publication
-        lifecycle = lifecycle_for_publication(turn_id=turn_id)
-    except Exception:
-        lifecycle = None
-    if not model_authored:
-        model_authored = bool(lifecycle is not None and lifecycle.generated)
-    if not model_authored and source_context is not None:
-        # The third recorder: a DIRECT served turn has no lifecycle, and its authorship record
-        # is keyed by a turn id the transport may not present; the turn's own model-call ledger
-        # still knows a provider call completed (the seal receives the turn context).
-        try:
-            from core.turn_model_call_ledger import turn_call_accounting
-            accounting = turn_call_accounting(source_context)
-            model_authored = int(accounting.get("completed_calls") or 0) > 0 or bool(accounting.get("served_usage"))
-        except Exception:
-            model_authored = False
+    model_authored, request_text = model_authored_turn(turn_id=turn_id, source_context=source_context)
     if not model_authored:
         return text, {"publication": "stood_down:not_model_authored"}
+    from core.agent_runtime.response import _is_recorded_deterministic_render
+
+    if _is_recorded_deterministic_render(text, source_context if isinstance(source_context, dict) else None):
+        # A lane composed these exact bytes from what the runtime holds (the recall lane quoting a saved fact); a
+        # planner call earlier in the turn is not a model writing them.
+        return text, {"publication": "stood_down:recorded_runtime_render"}
     claims = execution_claims(text)
     if not claims:
+        listed = (_unrun_listed_intents(text, source_context, request_text=request_text)
+                  or _preview_only_stated(text, source_context))
+        if listed is not None:
+            return listed
         return text, {"publication": "stood_down:no_execution_claims"}
-    request_text = str(getattr(record, "request_text", "") or "") or str(
-        getattr(lifecycle, "request_text", "") or ""
-    )
     try:
         from core.stipulated_frame import has_stipulated_frame
         if request_text and has_stipulated_frame(request_text):
@@ -1447,6 +1982,10 @@ def gate_execution_claims(
     except Exception:
         pass
     if _turn_executed_anything(turn_id, source_context):
+        listed = (_unrun_listed_intents(text, source_context, request_text=request_text)
+                  or _preview_only_stated(text, source_context))
+        if listed is not None:
+            return listed
         return text, {"execution_claims": [c[2] for c in claims], "publication": "execution_evidence_present"}
     lines = text.split("\n")
     removed = set()
@@ -1476,6 +2015,8 @@ def reset_for_tests() -> None:
     with _LOCK:
         _RECORDS.clear()
         _INDEX.clear()
+        _HELD_SUPPORT.clear()
+        _HELD_INDEX.clear()
     with _CERT_LOCK:
         _CERT_CACHE.clear()
 
@@ -1514,9 +2055,11 @@ __all__ = [
     "gate_execution_claims",
     "invalidate_author_certification",
     "is_authorship_refusal_text",
+    "model_authored_turn",
     "no_model_notice_leads",
     "no_model_notice_text",
     "record_authorship_decision",
     "record_runtime_support",
     "reset_for_tests",
+    "unready_local_model_names",
 ]

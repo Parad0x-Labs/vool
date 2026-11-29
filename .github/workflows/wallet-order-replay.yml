@@ -31,7 +31,7 @@ jobs:
       - name: Install verification dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,browser,companion,evm]"
+          python -m pip install -e ".[dev,browser,companion,evm,keys]"
       - name: Provision the kernel sandbox backend (bubblewrap)
         # The code-task lane's test steps run through the real sandbox runner, whose Linux
         # confinement is bwrap. Installing the package alone is NOT enough on these runners:
@@ -75,7 +75,7 @@ jobs:
         # probe at the end fails this step loudly — instead of letting the render suites
         # cascade or a launch hang the shard.
         run: |
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium || { sudo apt-get update && python -m playwright install --with-deps chromium; }
           bins=()
           while IFS= read -r bin; do
             [ -n "$bin" ] || continue

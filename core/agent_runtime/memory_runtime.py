@@ -13,18 +13,27 @@ def maybe_handle_memory_fast_path(
     access_policy: Any | None = None,
     maybe_handle_memory_command_fn: Any,
 ) -> dict[str, Any] | None:
-    handled, response = maybe_handle_memory_command_fn(
-        user_input,
-        session_id=session_id,
-        access_policy=access_policy,
-        source_context=source_context,
-    )
+    # What the memory lane writes and refuses is recorded on the turn's receipt, beside what the keep step wrote at
+    # the turn's start (`keep_what_the_turn_states`). Finalization holds every save claim of the reply to that
+    # receipt, not to the reply's wording (core.memory.keep_receipt, core.action_claim_gate).
+    from core.memory import keep_receipt
+
+    with keep_receipt.collecting() as receipt:
+        handled, response = maybe_handle_memory_command_fn(
+            user_input,
+            session_id=session_id,
+            access_policy=access_policy,
+            source_context=source_context,
+        )
+    keep_receipt.stamp(source_context, receipt)
     if handled:
+        from core.i18n.lane_receipts import in_the_persons_language
+
         response = _gate_memory_response(response, session_id, source_context)
         result = agent._fast_path_result(
             session_id=session_id,
             user_input=user_input,
-            response=response,
+            response=in_the_persons_language(response, user_input),
             confidence=0.93,
             source_context=source_context,
             reason="memory_command",
@@ -41,7 +50,62 @@ def maybe_handle_memory_fast_path(
     )
     if isinstance(result, dict) and "response" in result:
         return {**result, "response": _gate_memory_response(result["response"], session_id, source_context)}
+    if result is None:
+        # Every memory lane and the cross-chat search (ahead of this one) handed a judged recall on: in a new chat
+        # nothing is left that could answer it, and a model would guess (core.persistent_memory).
+        from core.persistent_memory import _judged_recall_with_nothing_behind_it
+
+        nothing = _judged_recall_with_nothing_behind_it(user_input, session_id=session_id,
+                                                        source_context=source_context)
+        if nothing is not None:
+            from core.i18n.lane_receipts import in_the_persons_language
+
+            return agent._fast_path_result(
+                session_id=session_id, user_input=user_input, response=in_the_persons_language(nothing, user_input),
+                confidence=0.9,
+                source_context=source_context, reason="memory_command",
+            )
     return result
+
+
+def keep_what_the_turn_states(
+    user_text: str,
+    *,
+    session_id: str,
+    source_context: dict[str, object] | None,
+    access_policy: Any | None = None,
+) -> None:
+    """THE KEEP STEP: what the person states about their own life in this message is written to saved memory now,
+    at the turn's start -- before any lane, planner or model answers -- and recorded on the turn's receipt.
+
+    Measured on the real app (the step build before this function, local model): run from the memory door, the
+    keep step never saw "I'm allergic to starfruit, by the way. What fruit goes well ...": the turn was answered in
+    parts by a path that does not pass that door, the reply said the statement "cannot be answered", and no row was
+    written. The turn's start is the one place every answered turn passes.
+
+    A turn the memory lane will take itself (its commands, an open list's item, an update to a saved fact) is left
+    to it, so one fact is never written twice under two rules. A turn that may not act writes nothing. The step
+    never ends a working turn: on a fault the receipt holds no write, and the reply is held to that."""
+    from core.memory import keep_receipt
+
+    text = str(user_text or "").strip()
+    context = source_context if isinstance(source_context, dict) else {}
+    if not text or str(context.get("action_policy") or "").strip().lower() == "forbidden":
+        return
+    with keep_receipt.collecting() as receipt:
+        try:
+            from core.persistent_memory import everyday_memory_turn, keep_stated_facts, memory_command_owns_turn
+
+            if not (memory_command_owns_turn(text)
+                    or everyday_memory_turn(text, session_id=session_id, source_context=context)):
+                receipt.in_passing = keep_stated_facts(
+                    text, session_id=session_id, access_policy=access_policy, source_context=context
+                ) > 0
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("keep step failed; nothing was kept from this turn")
+    keep_receipt.stamp(source_context, receipt)
 
 
 def _gate_memory_response(response, session_id, source_context):
@@ -112,15 +176,13 @@ def chat_surface_honest_degraded_response(
     # only "I couldn't get a live model response" -- the actionable fact (the stored key is being
     # rejected) was in the ledger but never surfaced, which reads as "the model is useless" rather
     # than "your key needs rotating".
-    # A wallet-paid call whose answer never arrived is a money fact before it is a routing one: it did run and it was paid,
-    # so it is never reported as a model that could not run.
-    paid_hint = _paid_result_unknown_hint(model_execution)
-    if paid_hint:
-        return paid_hint
-
     provider_hint = _provider_auth_failure_hint(model_execution)
     if provider_hint:
         return provider_hint
+
+    preview_hint = _disclosure_preview_needed_hint(model_execution)
+    if preview_hint:
+        return preview_hint
 
     cancelled_hint = _cancelled_turn_hint(model_execution)
     if cancelled_hint:
@@ -129,23 +191,6 @@ def chat_surface_honest_degraded_response(
     runtime_hint = _typed_model_runtime_failure_hint(model_execution)
     if runtime_hint:
         return runtime_hint
-
-    # A prepaid UsePod dispatch the adapter refused BEFORE sending is a money/verification fact, not a
-    # model failure: the request never left, nothing was charged. Judged before the single-candidate
-    # hint below, which cannot tell "refused before send" from "answered nothing" and used to say
-    # "did not return a usable reply ... switch to Auto" for exactly this case (observed live
-    # 2026-09-16 02:26: MONEY_LIQUIDITY_UNVERIFIED reported as the model returning no reply).
-    prepaid_hint = _usepod_prepaid_refusal_hint(model_execution)
-    if prepaid_hint:
-        return prepaid_hint
-
-    # A UsePod 402 is the PROVIDER's answer after the request was sent, and it says one of several
-    # things. "no_provider_at_price" is capacity: nobody was serving the model at the approved
-    # price when the request arrived (a listing does not guarantee serving capacity). It is not
-    # the local price gate (refused before sending, above) and it is not an empty balance.
-    transport_hint = _usepod_transport_payment_hint(model_execution)
-    if transport_hint:
-        return transport_hint
 
     # An ordinary multi-part Q&A failure is about answer completeness, not routing.  Provider/model
     # selection prose is internal operator detail and was observed becoming the entire final answer
@@ -181,11 +226,6 @@ def chat_surface_honest_degraded_response(
         block_reason = str((details or {}).get("block_reason") or (details or {}).get("reason") or "").strip() if isinstance(details, dict) else ""
         model_was_attempted = bool((details or {}).get("model_was_attempted")) if isinstance(details, dict) else False
         name = f"`{requested}`" if requested else "The model you selected"
-        money_code = _usepod_refusal_code(block_reason)
-        if requested.startswith("usepod:") and money_code in _MONEY_AUTHORITY_CAUSES:
-            return (f"{_MONEY_AUTHORITY_CAUSES[money_code]}. {name} was not contacted. "
-                    "Open Settings → Models & Providers → UsePod spending to review and allow a fresh budget, "
-                    "then send your message again. Selecting a model does not renew a spending budget.")
         cause = _selected_model_block_cause(block_reason, model_was_attempted=model_was_attempted)
         return (
             f"{name} could not run this turn: {cause}. I did not answer with a different model "
@@ -219,230 +259,6 @@ def chat_surface_honest_degraded_response(
     )
 
 
-#: Named by the UsePod transport on a failure after the wallet's proof was bound (X402PaidResultUnknownError).
-_PAID_RESULT_UNKNOWN_MARKER = "usepod_x402_paid_result_unknown"
-
-#: The UsePod adapter's own prefix for a dispatch it refused BEFORE sending (adapters.usepod_adapter.
-#: UsePodDispatchRefusedError). The router carries the exception text as the block reason.
-_USEPOD_REFUSAL_PREFIX = "usepod_dispatch_refused:"
-_MONEY_AUTHORITY_CAUSES = {
-    "MONEY_AUTHORITY_EXPIRED": "Your spending approval expired",
-    "MONEY_AUTHORITY_REVOKED": "Your spending approval was revoked",
-    "MONEY_AUTHORITY_EXHAUSTED": "Your approved spending allowance has been used",
-    "MONEY_AUTHORITY_INVALID": "No applicable spending approval is available",
-    "MONEY_AUTHORITY_REQUIRED": "Spending approval is required",
-}
-_BUDGET_RECOVERY = (
-    "Open Settings → Models & Providers → UsePod spending to review and allow a fresh budget, "
-    "then send your message again. Selecting a model does not renew a spending budget."
-)
-
-
-def _usepod_refusal_code(block_reason: str) -> str:
-    """The adapter's refusal code without its ``usepod_dispatch_refused:`` prefix (a bare code passes through)."""
-    reason = str(block_reason or "").strip()
-    if reason.startswith(_USEPOD_REFUSAL_PREFIX):
-        reason = reason[len(_USEPOD_REFUSAL_PREFIX):]
-    return reason.strip()
-
-
-def _usepod_prepaid_refusal_hint(model_execution: Any) -> str:
-    """One plain statement for a UsePod dispatch the adapter refused BEFORE sending.
-
-    Says three things the receipt already established and the old text contradicted: nothing was
-    sent, nothing was charged, and WHICH verification blocked it -- a balance the money law could not
-    verify, a balance too small for this request's maximum, an expired/revoked/spent budget, or a
-    route/price fact. Each names its own recovery. Auto is never offered as the remedy: a balance or
-    budget defect is not fixed by answering from another provider. "" for anything else -- an
-    after-send transport failure on a UsePod pin, a bare gate code, another provider -- so every
-    other lane keeps its own wording. The pre-send families are the footer's
-    (core.response_provenance.usepod_pre_send_refusal_code): one reading, two surfaces."""
-    from core.response_provenance import usepod_pre_send_refusal_code
-
-    details = getattr(model_execution, "details", None)
-    if not isinstance(details, dict):
-        return ""
-    source = str(getattr(model_execution, "source", "") or "").strip().lower()
-    if source != "selected_model_blocked":
-        return ""
-    requested = str(details.get("requested_model") or "").strip()
-    code = usepod_pre_send_refusal_code(str(details.get("block_reason") or details.get("reason") or ""))
-    if not code:
-        return ""
-    name = f"`{requested}`" if requested else "The UsePod model you selected"
-    not_sent = f"{name} was not contacted: nothing was sent and nothing was charged."
-    if code == "MONEY_LIQUIDITY_UNVERIFIED":
-        return (
-            f"UsePod could not verify your account balance before sending, so this request was refused. {not_sent} "
-            "Open Settings → Models & Providers → UsePod, check that the token is accepted (Test) and that the balance "
-            "reads, then send your message again."
-        )
-    if code == "MONEY_LIQUIDITY_INSUFFICIENT":
-        return (
-            f"Your UsePod balance does not cover this request's maximum cost after the spending already held, so it "
-            f"was refused. {not_sent} Top up the UsePod account or shorten the request, then send it again."
-        )
-    if code in _MONEY_AUTHORITY_CAUSES:
-        return f"{_MONEY_AUTHORITY_CAUSES[code]}. {not_sent} {_BUDGET_RECOVERY}"
-    if code.startswith("MONEY_"):
-        return (
-            f"The spending check refused this request ({code}). {not_sent} "
-            "Open Settings → Models & Providers → UsePod spending to review the budget, then send your message again."
-        )
-    if code in {"price_stale", "price_feed_unavailable"}:
-        return (
-            f"The UsePod price feed is {'stale' if code == 'price_stale' else 'unavailable'}, so the maximum cost of this request "
-            f"could not be bounded and it was refused. {not_sent} Open Settings → Models & Providers → UsePod and refresh "
-            "the marketplace prices, then send your message again."
-        )
-    if code == "route_price_above_approved_bound":
-        # Name the axes the refusal actually measured, from the adapter's own evidence carried on
-        # the decision (saved maxima vs current prices, exact USDC per 1M). With no evidence the
-        # wording falls back to the axes-free sentence and says it has no values to show.
-        axes = _usepod_price_refusal_axes(details)
-        if axes:
-            axis_text = " and ".join(
-                f"the current {axis['axis']} price {axis['observed_usdc_per_million']} USDC per 1M is above your saved maximum {axis['saved_max_usdc_per_million']}"
-                for axis in axes
-            )
-            return (
-                f"UsePod refused this request before sending it: {axis_text}. {not_sent} "
-                "Use Review price limits for this model to raise the maxima you are willing to pay, then send your message again."
-            )
-        return (
-            f"UsePod refused this request before sending it: the current price is above the maximum you approved for this model. {not_sent} "
-            "Use Review price limits for this model to raise the maxima you are willing to pay, then send your message again."
-        )
-    if code in {"route_not_approved", "route_policy_changed_since_approval", "model_disappeared"}:
-        return (
-            f"The route for this model is not approved at the current prices ({code}), so the request was refused. {not_sent} "
-            "Open Settings → Models & Providers → UsePod and approve the route for this model, then send your message again."
-        )
-    if code in {"usepod_token_not_configured", "usepod_credential_pair_unresolved"}:
-        return (
-            f"No usable UsePod token is stored right now ({code}). {not_sent} "
-            "Save the UsePod token under Settings → API Keys, then send your message again."
-        )
-    return (
-        f"UsePod refused this request before sending it ({code}). {not_sent} "
-        "Review the UsePod settings for this model, then send your message again."
-    )
-
-
-
-def _usepod_price_refusal_axes(details: Any) -> list[dict[str, Any]]:
-    """The violating price axes off a blocked decision's carried route evidence, else [].
-
-    The evidence is the adapter's own typed ``route_evidence`` (see
-    ``core.usepod.routing.price_refusal_axes``): ids and exact human-unit prices only, never a
-    credential. Absent evidence returns [] — the caller words the refusal without values rather
-    than inventing any.
-    """
-    if not isinstance(details, dict):
-        return []
-    evidence = details.get("block_route_evidence")
-    if not isinstance(evidence, dict):
-        return []
-    axes = evidence.get("refusal_axes")
-    if not isinstance(axes, list):
-        return []
-    out = []
-    for axis in axes:
-        if not isinstance(axis, dict):
-            continue
-        if str(axis.get("axis") or "") not in {"input", "output"}:
-            continue
-        observed = str(axis.get("observed_usdc_per_million") or "").strip()
-        saved = str(axis.get("saved_max_usdc_per_million") or "").strip()
-        if observed and saved:
-            out.append({"axis": str(axis["axis"]), "observed_usdc_per_million": observed, "saved_max_usdc_per_million": saved})
-    return out
-
-
-_USEPOD_TRANSPORT_PAYMENT_RE = re.compile(
-    r"usepod_transport:payment_or_balance_required(?:\s+status=(?P<status>\d+))?"
-    r"(?:\s+dispatch=(?P<dispatch>[a-z_]+))?(?::\s*(?P<hint>[A-Za-z0-9_.:-]+))?"
-)
-
-
-def _usepod_transport_payment_hint(model_execution: Any) -> str:
-    """One plain statement for a UsePod HTTP 402 answered AFTER the request was sent.
-
-    Reads the transport's own code and hint (`core.usepod.transport.error_for_response`), keeps
-    the distinction the provider drew, and never turns every 402 into an empty balance:
-
-    * ``no_provider_at_price`` -- no provider was serving this model at the approved price when
-      the request arrived; capacity, not money;
-    * ``insufficient_balance`` / ``insufficient_funds`` -- the provider says the prepaid balance
-      did not cover the call;
-    * anything else -- a 402 with the provider's own hint, quoted as a code.
-
-    The request DID leave, so the reservation is retained until its owner reconciles it (the
-    receipt already says "LIABILITY RETAINED"); this text says so instead of "did not return a
-    usable reply". "" for every other failure.
-    """
-    details = getattr(model_execution, "details", None)
-    if not isinstance(details, dict):
-        return ""
-    source = str(getattr(model_execution, "source", "") or "").strip().lower()
-    if source != "selected_model_blocked":
-        return ""
-    reason = str(details.get("block_reason") or details.get("reason") or "")
-    match = _USEPOD_TRANSPORT_PAYMENT_RE.search(reason)
-    if match is None:
-        return ""
-    requested = str(details.get("requested_model") or "").strip()
-    name = f"`{requested}`" if requested else "The UsePod model you selected"
-    hint = str(match.group("hint") or "").strip().lower()
-    status = str(match.group("status") or "402")
-    retained = (
-        "The request was sent, so its spending reservation stays retained until UsePod's record of "
-        "the operation is reconciled; nothing was answered and no other model was used."
-    )
-    if hint == "no_provider_at_price":
-        return (
-            f"UsePod answered HTTP {status} no_provider_at_price: no provider was serving {name} at the "
-            f"approved price when the request arrived. A marketplace listing does not guarantee serving "
-            f"capacity. {retained} Send the message again later, or review the approved route for this "
-            "model under Settings → Models & Providers → UsePod."
-        )
-    if hint in {"insufficient_balance", "insufficient_funds", "balance_required", "payment_required"}:
-        return (
-            f"UsePod answered HTTP {status} {hint}: the provider reports that the prepaid balance did not "
-            f"cover this request to {name}. {retained} Top up the UsePod account, then send the message again."
-        )
-    shown = f" ({hint})" if hint else ""
-    return (
-        f"UsePod answered HTTP {status} payment or balance required{shown} for {name}. {retained} "
-        "Review the UsePod account and route under Settings → Models & Providers → UsePod, then send the "
-        "message again."
-    )
-
-
-def _paid_result_unknown_hint(model_execution: Any) -> str:
-    """A call the wallet paid for whose answer never arrived: paid, result unknown.
-
-    Nothing is made up in the answer's place and no refund is implied. The operation stays unresolved until it is resumed,
-    which resends the same paid request without paying again."""
-    details = getattr(model_execution, "details", None)
-    if not isinstance(details, dict):
-        return ""
-    reasons = [str(details.get("block_reason") or ""), str(details.get("reason") or "")]
-    reasons += [str(item) for item in list(details.get("attempted_error_reasons") or [])]
-    if not any(_PAID_RESULT_UNKNOWN_MARKER in reason for reason in reasons):
-        return ""
-    requested = str(details.get("requested_model") or "").strip()
-    attempted = [str(item).strip() for item in list(details.get("attempted") or []) if str(item).strip()]
-    name = requested or (attempted[0].split(":", 1)[-1] if attempted else "")
-    label = f"`{name}`" if name else "The model you selected"
-    return (
-        f"{label} was paid from your wallet for this turn, but its answer never arrived, so the result is unknown. "
-        "No answer was made up in its place and no refund is assumed: the payment stays on record as unresolved. "
-        "Settings lists it under Paid calls waiting for an answer, where Resume asks for this same answer once "
-        "without paying again."
-    )
-
-
 def _selected_model_block_cause(block_reason: str, *, model_was_attempted: bool) -> str:
     """Map a stable, non-secret block code (from the authority that refused the pin) to one plain
     clause for the user. ``model_was_attempted`` distinguishes a pin whose adapter actually ran and
@@ -458,6 +274,8 @@ def _selected_model_block_cause(block_reason: str, *, model_was_attempted: bool)
         "spend_cap_exceeded",
     }:
         return "running it would exceed your spend cap"
+    if code == "device_monthly_spend_cap_exceeded":
+        return "this phone has reached its monthly cloud limit; raise it for this phone in VOOL Settings on your computer"
     if code == "cloud_policy_unreadable":
         return "its saved cloud policy could not be read; repair it in Settings before trying again"
     if code == "daily_call_cap_exceeded":
@@ -472,15 +290,9 @@ def _selected_model_block_cause(block_reason: str, *, model_was_attempted: bool)
         return "the request was missing its routing identity"
     if code == "selected_provider_excluded_before_invocation":
         return "its provider lane is not available right now"
-    if code == "usepod_route_not_approved":
-        # The paid-call reservation refused BEFORE sending: no approved price bound exists for
-        # this model's route. A local gate, never a provider answer -- and not an empty balance.
-        return (
-            "its UsePod route is not approved at the current prices, so nothing was sent and "
-            "nothing was charged (approve the route under Settings → Models & Providers → UsePod)"
-        )
-    if code == "usepod_route_state_unavailable":
-        return "its UsePod route state could not be read, so nothing was sent and nothing was charged"
+    if code == "payment_lane_removed":
+        # A pick saved for UsePod, whose lane left VOOL in 0.8: refused before anything was sent.
+        return "it ran on UsePod, which is no longer part of VOOL, so nothing was sent and nothing was charged"
     if model_was_attempted:
         if _is_http_rate_limit(code):
             return "the provider refused the request with HTTP 429 (rate limit); wait and retry, or select another model"
@@ -497,12 +309,66 @@ def _is_http_rate_limit(error: str) -> bool:
     ))
 
 
-def _typed_model_runtime_failure_hint(model_execution: Any) -> str:
-    """Describe a measured local failure without exposing raw provider errors.
+#: How every runtime no-answer notice below begins and ends. A person reads one plain sentence on
+#: what happened, that nothing was made up in its place, and what they can do; the model name is
+#: plain text, never a code span. The leads are what core.context_history_authority recognizes in a
+#: later prompt (with the older wordings still stored in chats), so they stay stable.
+#:
+#: App bugs 2026-11-12 (real app, a 503 that persisted through the retry): the reply read like a log
+#: line -- "`qwen3.5:4b` failed before producing a usable answer. No cached or remembered text was
+#: substituted. Retry the turn."
+NO_ANSWER_LEAD = "I couldn't get an answer this time"
+UNFINISHED_ANSWER_LEAD = "I couldn't finish this answer"
+NOTHING_MADE_UP = "Nothing was made up in its place."
+TRY_AGAIN = "You can try again."
 
-    The turn trace keeps full diagnostics.  This surface names only the models and typed condition
-    (timeout, memory admission, output limit), which is enough to distinguish a model/runtime
-    failure from a weak answer without leaking endpoints, headers, or provider response bodies.
+
+def _attempt_failure_words(error: str, error_class: str = "") -> str:
+    """What one model attempt did, in words a person reads: never a status code, a gate name or the
+    provider's own error text (those stay in the turn trace)."""
+
+    lowered = str(error or "").casefold()
+    if error_class == "EMPTY_PROVIDER_RESPONSE":
+        return "sent back an empty reply"
+    if _is_http_rate_limit(error):
+        return "was turned away by its provider for now (rate limit)"
+    if "model_load_gated_low_memory" in lowered or "low_memory" in lowered:
+        return "could not start because this computer was short on free memory"
+    if "timed out" in lowered or "timeout" in lowered:
+        return "took too long to reply"
+    if "connection" in lowered or "unreachable" in lowered:
+        return "could not be reached"
+    if error:
+        return "stopped with an error before it replied"
+    return "did not reply"
+
+
+def _pinned_model_name(details: dict[str, Any]) -> str:
+    """The model a person picked, by its own name, for a notice about that pin.
+
+    A pin arrives as the lane id the router dispatched ("openrouter:meta-llama/llama-3.3-70b-instruct",
+    "ollama-local:qwen3.5:4b"); the part before the first colon is how VOOL reaches the model, not
+    the model the person picked. A requested name that is not one of the attempted lane ids is kept
+    whole, because a model name can hold a colon of its own ("qwen3.5:4b").
+
+    CI #681 (served pin lane, 2026-11-13): an empty reply from a pin read "<lane>:<model> sent back an
+    empty reply".
+    """
+
+    requested = str(details.get("requested_model") or "").strip()
+    attempted = {str(item).strip() for item in list(details.get("attempted") or []) if str(item).strip()}
+    if requested in attempted and ":" in requested:
+        return requested.split(":", 1)[1]
+    return requested
+
+
+def _typed_model_runtime_failure_hint(model_execution: Any) -> str:
+    """Describe a measured model failure in plain words without exposing raw provider errors.
+
+    The turn trace keeps full diagnostics.  This surface names only the models and what each one did
+    (an empty reply, too slow, short on memory, unreachable, the length limit), which is enough to
+    tell a model failure from a weak answer without leaking endpoints, headers, or provider
+    response bodies.
     """
 
     details = getattr(model_execution, "details", None)
@@ -526,22 +392,23 @@ def _typed_model_runtime_failure_hint(model_execution: Any) -> str:
         )
         if hit_limit:
             repaired = bool(control.get("retry_attempted"))
-            suffix = " and its one bounded repair also hit the limit" if repaired else ""
+            suffix = ", and one more try stopped at the same limit" if repaired else ""
             return (
-                f"`{model_name}` hit its output limit before it completed the answer{suffix}. "
-                "No cached or remembered text was substituted. Retry the turn."
+                f"{UNFINISHED_ANSWER_LEAD}: {model_name} reached its length limit before it was done{suffix}. "
+                f"{NOTHING_MADE_UP} You can try again, or ask for a shorter answer."
             )
 
     if source == "selected_model_blocked" and details.get("model_was_attempted"):
         failure = details.get("provider_failure") or {}
+        name = _pinned_model_name(details) or "The model you selected"
         if failure.get("error_class") == "EMPTY_PROVIDER_RESPONSE":
-            name = str(details.get("requested_model") or "Selected model")
-            return f"I couldn't get a usable model response: `{name}` did not return a usable reply. No cached or remembered text was substituted. Retry the turn."
+            return f"{NO_ANSWER_LEAD}: {name} sent back an empty reply. {NOTHING_MADE_UP} {TRY_AGAIN}"
         error = str(details.get("block_reason") or details.get("reason") or "")
         if _is_http_rate_limit(error):
-            name = str(details.get("requested_model") or "Selected model")
-            return (f"`{name}` was refused by its provider with HTTP 429 (rate limit). "
-                    "Wait and retry, or select another model. No alternate model was used.")
+            return (
+                f"{NO_ANSWER_LEAD}: {name} was turned away by its provider for now (rate limit). "
+                "No other model answered in its place. Wait a moment and try again, or pick another model."
+            )
     if source not in {"no_provider_available", "provider_fallback_budget_exceeded"}:
         return ""
     timings = [item for item in list(details.get("attempt_timings") or []) if isinstance(item, dict)]
@@ -554,33 +421,13 @@ def _typed_model_runtime_failure_hint(model_execution: Any) -> str:
         if not name:
             name = provider_id.split(":", 1)[-1]
         error = str(timing.get("error") or (reasons[index] if index < len(reasons) else ""))
-        lowered = error.casefold()
-        if timing.get("error_class") == "EMPTY_PROVIDER_RESPONSE":
-            kind = "did not return a usable reply"
-        elif _is_http_rate_limit(error):
-            kind = "was refused by its provider with HTTP 429 (rate limit)"
-        elif "model_load_gated_low_memory" in lowered or "low_memory" in lowered:
-            kind = "was blocked by the local memory-safety admission gate"
-        elif "timed out" in lowered or "timeout" in lowered:
-            kind = "timed out before producing a usable answer"
-        elif "connection" in lowered or "unreachable" in lowered:
-            kind = "could not reach its local runtime"
-        elif error:
-            kind = "failed before producing a usable answer"
-        else:
-            kind = "did not produce a usable answer"
-        attempts.append((name, kind))
+        attempts.append((name, _attempt_failure_words(error, str(timing.get("error_class") or ""))))
     if not attempts:
         return ""
-    clauses = [f"`{name}` {kind}" for name, kind in attempts]
-    if len(clauses) == 1:
-        summary = clauses[0]
-    else:
-        summary = "; ".join(clauses[:-1]) + f"; fallback `{attempts[-1][0]}` {attempts[-1][1]}"
-    prefix = "I couldn't get a usable model response: " if any(
-        timing.get("error_class") == "EMPTY_PROVIDER_RESPONSE" for timing in timings
-    ) else ""
-    return f"{prefix}{summary}. No cached or remembered text was substituted. Retry the turn."
+    # Each model the turn tried, in order: "qwen3:4b took too long to reply, then qwen2.5:7b could
+    # not start because this computer was short on free memory".
+    summary = ", then ".join(f"{name} {kind}" for name, kind in attempts)
+    return f"{NO_ANSWER_LEAD}: {summary}. {NOTHING_MADE_UP} {TRY_AGAIN}"
 
 
 def _single_candidate_failure_hint(model_execution: Any) -> str:
@@ -770,6 +617,93 @@ def _provider_display_name(model_execution: Any, details: Any) -> str:
     return base
 
 
+def _local_attempt_models(details: Any) -> dict[str, str]:
+    """``provider_id -> model name`` for every attempt the router marked as running on this computer
+    (``attempt_timings[].local``, written from the manifest's own locality)."""
+
+    if not isinstance(details, dict):
+        return {}
+    found: dict[str, str] = {}
+    for timing in list(details.get("attempt_timings") or []):
+        if isinstance(timing, dict) and timing.get("local") is True:
+            provider_id = str(timing.get("provider_id") or "").strip()
+            if provider_id:
+                found[provider_id] = str(timing.get("model_id") or "").strip() or provider_id.split(":", 1)[-1]
+    if details.get("selected_model_local") is True:
+        # An explicit pin carries no per-attempt timings; the router marks the pin itself.
+        for provider_id in list(details.get("attempted") or []):
+            provider_id = str(provider_id or "").strip()
+            if provider_id:
+                found.setdefault(provider_id, provider_id.split(":", 1)[-1])
+    return found
+
+
+def _local_model_refusal_hint(details: Any, records: list[dict[str, str]], evidence: str) -> str:
+    """Plain words when the model app on THIS computer refused the request (401, 403 or 429), else "".
+
+    The cloud wording names an account, an API key and Settings → API Keys; a local model has none
+    of those, so it is used only when a refusing attempt was a cloud one. App bugs 2026-11-12 (real
+    app, C3): a 401 from a local model was told "ollama-local rejected the stored API key
+    (authentication failed), so no cloud model could run this turn ... Check the key in Settings →
+    API Keys". A 401 from a model app on this computer means it asked for a sign-in (an account-run
+    model in Ollama, or a password set in front of it).
+    """
+
+    local = _local_attempt_models(details)
+    if not local:
+        return ""
+
+    def _refused(text: str) -> bool:
+        return bool(
+            _REMOTE_AUTH_REJECTED_RE.search(text)
+            or _REMOTE_ACCESS_REFUSED_RE.search(text)
+            or _REMOTE_THROTTLED_RE.search(text)
+        )
+
+    refusing = [r for r in records if _refused(str(r.get("error") or ""))]
+    if not refusing:
+        # Only the joined reason carries the status: local only when every attempt was local.
+        if not (records and _refused(evidence) and all(str(r.get("provider") or "") in local for r in records)):
+            return ""
+        refusing = records
+    if any(str(r.get("provider") or "") not in local for r in refusing):
+        return ""
+    names: list[str] = []
+    for record in refusing:
+        name = local[str(record.get("provider") or "")]
+        if name not in names:
+            names.append(name)
+    model = " and ".join(names)
+    said = " ".join(str(r.get("error") or "") for r in refusing) or evidence
+    if _REMOTE_AUTH_REJECTED_RE.search(said):
+        return (
+            f"{NO_ANSWER_LEAD}: the model app on this computer would not run {model} because it asked "
+            f"for a sign-in. {NOTHING_MADE_UP} If this model needs an account in your model app (such "
+            "as Ollama), sign in there, then try again."
+        )
+    if _REMOTE_ACCESS_REFUSED_RE.search(said):
+        return (
+            f"{NO_ANSWER_LEAD}: the model app on this computer refused to run {model}. "
+            f"{NOTHING_MADE_UP} Check your model app (such as Ollama), then try again."
+        )
+    # A 429 keeps the 429 law the cloud wording follows: the model app's own Retry-After, when the
+    # attempt carries it, is the wait to name; without it nothing promises that a short wait fixes
+    # it (an account-run model in Ollama has a usage limit of its own). CI #681 (2026-11-13): "Wait a
+    # moment" stood in for the app's own "27 seconds".
+    retry_after = _RETRY_AFTER_MARKER_RE.search(said)
+    if retry_after:
+        return (
+            f"{NO_ANSWER_LEAD}: the model app on this computer was too busy to run {model} just now "
+            f"and asked to wait about {int(retry_after.group(1))} seconds. {NOTHING_MADE_UP} Try again "
+            "after that wait."
+        )
+    return (
+        f"{NO_ANSWER_LEAD}: the model app on this computer was too busy to run {model} just now. "
+        f"{NOTHING_MADE_UP} Try again later. If it keeps happening, your model app (such as Ollama) "
+        "may limit how much this model can be used."
+    )
+
+
 def _provider_auth_failure_hint(model_execution: Any) -> str:
     """The actionable message when a provider CREDENTIAL stopped the turn, else "".
 
@@ -837,6 +771,9 @@ def _provider_auth_failure_hint(model_execution: Any) -> str:
         # decision says the model was never attempted, so an HTTP-shaped string in the reason is
         # a gate's own code, not the provider's reply -- never worded as provider contact.
         return ""
+    local_refusal = _local_model_refusal_hint(details, records, evidence)
+    if local_refusal:
+        return local_refusal
     throttled = [r for r in records if _REMOTE_THROTTLED_RE.search(str(r.get("error") or ""))]
     throttle_source = (
         str(throttled[0].get("error") or "") if throttled
@@ -874,6 +811,21 @@ def _provider_auth_failure_hint(model_execution: Any) -> str:
             "Check the key and its permissions under Settings → API Keys, then send your message again."
         )
     return ""
+
+
+def _disclosure_preview_needed_hint(model_execution: Any) -> str:
+    """A cloud call stopped at a preview its caller cannot show is a wait for review, not a failure.
+
+    The disclosure wire raises it before anything is sent (core.disclosure.wire.
+    DisclosurePreviewNeeded); worded as a model failure it would send the user to the model
+    selector instead of to the chat page, where the preview is waiting for them.
+    """
+    from core.disclosure.wire import PREVIEW_NEEDED_DETAIL
+
+    details = getattr(model_execution, "details", None)
+    if not isinstance(details, dict):
+        return ""
+    return PREVIEW_NEEDED_DETAIL if PREVIEW_NEEDED_DETAIL in _provider_failure_evidence(details) else ""
 
 
 def _cancelled_turn_hint(model_execution: Any) -> str:

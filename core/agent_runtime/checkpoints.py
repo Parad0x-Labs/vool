@@ -163,12 +163,23 @@ def prepare_runtime_checkpoint(
                 "retry_failure_text": str((failed or {}).get("failure_text") or ""),
                 "retry_outcome": failed_outcome,
             }
-        return {
-            "state": "missing_resume",
-            "checkpoint": None,
-            "effective_input": effective_input,
-            "source_context": base_source_context,
-        }
+        # The chat's own record of its last request (core.conversation_state) may still hold
+        # something to rerun -- a request refused for Web lookups off or a phone right, which leaves
+        # no failed checkpoint. Then the turn goes on as an ordinary turn and the follow-up resolver
+        # reruns it; "nothing to retry" here pre-empted it (red/blue team 2026-11-12).
+        try:
+            from core import conversation_state
+
+            _recorded = conversation_state.load(session_id)
+        except Exception:
+            _recorded = None
+        if _recorded is None:
+            return {
+                "state": "missing_resume",
+                "checkpoint": None,
+                "effective_input": effective_input,
+                "source_context": base_source_context,
+            }
     checkpoint_source_context = dict(base_source_context)
     if not text_carries_no_request(raw_user_input):
         checkpoint_source_context[REQUEST_PROVENANCE_KEY] = (
@@ -224,12 +235,24 @@ def update_runtime_checkpoint_context(
     checkpoint_id = runtime_checkpoint_id(source_context)
     if not checkpoint_id:
         return
-    update_runtime_checkpoint_fn(
-        checkpoint_id,
-        task_id=task_id,
-        task_class=task_class,
-        source_context=dict(source_context or {}),
-    )
+    from core.runtime_continuity import CheckpointTransitionRefused
+
+    try:
+        update_runtime_checkpoint_fn(
+            checkpoint_id,
+            task_id=task_id,
+            task_class=task_class,
+            source_context=dict(source_context or {}),
+        )
+    except CheckpointTransitionRefused as exc:
+        # The durable record refused this write (its context carries text an erasure covers);
+        # the row stays as it was, exactly as the finalize path already treats the same refusal.
+        # Raising here killed the whole turn: measured on the 0.7.8 sweep (2026-11-12), a chat
+        # deleted with the same opening question made the next chat's second turn fail as
+        # FAILED_PROVIDER with no answer.
+        import logging
+
+        logging.getLogger(__name__).warning("runtime checkpoint context update refused: %s", exc)
 
 
 def finalize_runtime_checkpoint(

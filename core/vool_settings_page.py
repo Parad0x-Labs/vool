@@ -69,6 +69,8 @@ PROFILE = "/api/profile"
 # through the existing boundary command POST /api/onboarding/pact/boundary from their own
 # widgets.
 WEB_LOOKUPS_READ = "/api/onboarding/pact?view=boundary"
+# Private web: route state (GET) and the owner-local control doors (POST /api/private-web/*).
+PRIVATE_WEB = "/api/private-web"
 # Email: the account authority's listing (credential NAMES and identities, never a secret) and the
 # draft store's recovery hold. Both are owner-local reads served by this runtime (core/web/api/service.py).
 EMAIL_ACCOUNTS = "/api/email/accounts"
@@ -121,7 +123,32 @@ def settings_groups() -> list[dict]:
     # The same filtered model drives navigation, search and all locale renders.
     if not _research_networking():
         groups = [group for group in groups if group["id"] != "network"]
+    if not _paid_use_possible():
+        groups = [_local_only_budgets(group) if group["id"] == "budgets" else group for group in groups]
     return _edition_filtered(groups)
+
+
+def _paid_use_possible() -> bool:
+    try:
+        from core.ai_spend import paid_use_possible
+
+        return paid_use_possible()
+    except Exception:
+        return True
+
+
+#: Rows about paying for online models: shown once money can be spent here (core.ai_spend.paid_use_possible).
+_PAID_ROWS = frozenset({"spend", "daily_token_budget"})
+
+
+def _local_only_budgets(group: dict) -> dict:
+    """Usage & Budgets on a computer that runs only local models: the paid model rows and their card are left out, with
+    no switch and no note in their place, since nothing here can cost money (sls, Nov 26). The limits are still enforced
+    at their built-in values (core.paid_call_reservation.spend_limits); they show up once a cloud key or the wallet is
+    turned on."""
+    rows = [row for row in group.get("rows", []) if row.get("id") not in _PAID_ROWS]
+    cards = [card for card in group.get("cards", []) if any(row.get("card") == card.get("id") for row in rows)]
+    return {**group, "rows": rows, "cards": cards}
 
 
 def _settings_groups() -> list[dict]:
@@ -136,6 +163,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="setup_progress",
+                    hint="Five quick steps to get VOOL ready.",
                     label="Finish setting up VOOL",
                     kind="custom",
                     widget="setup_progress",
@@ -156,9 +184,11 @@ def _settings_groups() -> list[dict]:
             "icon": "⚙",
             "title": "General",
             "blurb": "How VOOL talks.",
+            "cards": [{"id": "voice", "title": "How VOOL talks", "icon": "smile"}, {"id": "answers", "title": "Answers", "icon": "report"}],
             "rows": [
                 _row(
                     id="communication_style",
+                    card="voice",
                     label="Talk style",
                     help="The tone VOOL writes in. It changes wording, not what VOOL is willing to do.",
                     kind="select",
@@ -175,6 +205,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="humor_percent",
+                    card="voice",
                     label="Humour",
                     help="How much levity VOOL allows itself. 0% is plain and flat.",
                     kind="range",
@@ -190,7 +221,9 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="profanity_level",
-                    label="Profanity ceiling",
+                    card="voice",
+                    hint="How much VOOL may swear. 0% means never.",
+                    label="Swearing",
                     help=(
                         "How much VOOL may swear, if at all, when the tone calls for it. 0% means never."
                     ),
@@ -207,6 +240,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="character_mode",
+                    card="voice",
+                    hint="A role VOOL plays until you clear it.",
                     label="Character",
                     help=(
                         "A character VOOL plays until you clear it. Leave it empty for VOOL as "
@@ -224,6 +259,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="style_notes",
+                    card="voice",
+                    hint="Extra writing rules, like “be concise”.",
                     label="Style notes",
                     help=(
                         "Extra instructions for how VOOL writes, for example \"be concise\" or \"no "
@@ -241,6 +278,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="answer_language",
+                    card="voice",
+                    hint="The language VOOL replies in.",
                     label="Answer language",
                     kind="custom",
                     widget="answer_language",
@@ -262,6 +301,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="show_workflow",
+                    card="answers",
                     label="Show VOOL's work",
                     help="Show the steps VOOL took to reach an answer, rather than only the answer.",
                     kind="toggle",
@@ -273,6 +313,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="deep_reasoning",
+                    card="answers",
+                    hint="Local models think first. Slower, but more careful.",
                     label="Deep reasoning",
                     help=(
                         "Let the local model think before it answers. Noticeably slower, and on a "
@@ -288,6 +330,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="show_answer_details",
+                    card="answers",
                     label="Show answer details",
                     help="Adds a small line under each answer saying which model or tool made it.",
                     kind="toggle",
@@ -303,9 +346,12 @@ def _settings_groups() -> list[dict]:
             "icon": "⛊",
             "title": "Privacy & Permissions",
             "blurb": "What VOOL may do on its own, and where your data sits.",
+            "cards": [{"id": "control", "title": "What VOOL may do", "icon": "shield"}, {"id": "online", "title": "Going online", "icon": "globe"}, {"id": "data", "title": "Your data", "icon": "lock"}],
             "rows": [
                 _row(
                     id="autonomy_mode",
+                    card="control",
+                    hint="How often VOOL asks first. Posting, sending, private things and spending always ask.",
                     label="What VOOL may do alone",
                     help=(
                         "How often VOOL stops to ask before doing something. \"Just do routine work\" "
@@ -326,6 +372,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="boundaries_mode",
+                    card="control",
+                    hint="How careful VOOL is about topics.",
                     label="Content boundaries",
                     help=(
                         "How cautious VOOL is about subject matter. \"As I set them\" is the "
@@ -347,6 +395,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="web_lookups",
+                    card="online",
+                    hint="Search the web to answer. Off by default.",
                     label="Web lookups",
                     kind="custom",
                     widget="web_lookups",
@@ -359,12 +409,33 @@ def _settings_groups() -> list[dict]:
                     keywords="web search lookups online internet browse network access fallback allow",
                 ),
                 _row(
-                    id="live_browser", label="Browser", kind="custom", widget="live_browser",
-                    help="Review every action before it runs. Page scripts are off. Use the wallet for payments.",
+                    id="private_web",
+                    card="online",
+                    hint="Send web traffic through Tor or your own VPN.",
+                    label="Private web",
+                    kind="custom",
+                    widget="private_web",
+                    help=(
+                        "Send VOOL's web traffic through Tor or your own VPN instead of straight from "
+                        "your internet connection. If that route stops working, VOOL sends nothing "
+                        "rather than going around it. Tor is slower and some sites ask for a check. "
+                        "Off by default. For the most privacy, also use local models and stay signed "
+                        "out of sites."
+                    ),
+                    read={"url": PRIVATE_WEB},
+                    keywords="private web tor vpn anonymous proxy wireguard mullvad proton ivpn nordvpn expressvpn surfshark kill switch",
+                ),
+                _row(
+                    id="live_browser",
+                    card="online",
+                    hint="VOOL can open web pages. It asks before it acts.", label="Browser", kind="custom", widget="live_browser",
+                    help="VOOL asks before it acts or sends anything. Use the wallet for payments.",
                     read={"url": "/api/browser/settings"}, keywords="browser live navigate forms",
                 ),
                 _row(
                     id="automatic_checks",
+                    card="online",
+                    hint="Updates, model downloads and calendar sync. Off by default.",
                     label="Go online on its own",
                     kind="custom",
                     widget="automatic_checks",
@@ -382,6 +453,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="mode_note",
+                    card="control",
+                    hint="One chat can have its own mode, next to the message box.",
                     label="Approval mode for a single chat",
                     kind="note",
                     help=(
@@ -392,10 +465,19 @@ def _settings_groups() -> list[dict]:
                     keywords="manual auto bypass mode approval per chat composer",
                 ),
                 _row(
+                    id="cloud_disclosure",
+                    card="data", label="Before files go to cloud", kind="custom", widget="cloud_disclosure",
+                    help="Review outgoing requests and choose which project sources cloud models may see.",
+                    keywords="cloud privacy preview disclosure files folders project rules personal details",
+                ),
+                _row(
                     id="privacy_disclosure",
+                    card="data",
+                    hint="Where your data lives and what leaves this computer.",
                     label="Privacy & data, as it stands",
                     kind="custom",
                     widget="extras_privacy",
+                    fold_widget=True,
                     help=(
                         "Where your data lives, what is locked, and what leaves this computer and "
                         "when. There are no switches here because these are facts about how VOOL works."
@@ -404,6 +486,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="locality_note",
+                    card="data",
+                    hint="Everything stays here unless an online model or web search is used.",
                     label="Where your data is",
                     kind="note",
                     help=(
@@ -422,12 +506,14 @@ def _settings_groups() -> list[dict]:
             "blurb": "Keys you bring. Stored sealed on this machine, never shown again.",
             "rows": [
                 _row(
-                    id="provider_guide", label="Find a provider", kind="custom", widget="provider_guide",
+                    id="provider_guide",
+                    icon="globe", label="Find a provider", kind="custom", widget="provider_guide",
                     help="Choose a category, open the official provider site, then add your key below.",
-                    keywords="api setup guide providers models web search security scans eyebrow keys official links blockchain chain data helius alchemy solscan etherscan",
+                    keywords="api setup guide providers models web search plugin scans keys official links blockchain chain data helius alchemy solscan etherscan",
                 ),
                 _row(
                     id="cloud_keys",
+                    hint="Sealed on this computer and never shown again.",
                     label="Your keys",
                     kind="custom",
                     widget="cloud_keys",
@@ -442,8 +528,9 @@ def _settings_groups() -> list[dict]:
                     effect=EFFECT_IMMEDIATE,
                     keywords=(
                         "api key openai anthropic claude openrouter groq gemini deepseek kimi byok "
-                        "credential provider brave tavily exa serper firecrawl jina search token secret eyebrow security scans "
-                        "helius alchemy solscan etherscan blockchain chain data solana"
+                        "credential provider brave tavily exa serper firecrawl jina search token secret plugin security scans "
+                        "helius alchemy solscan etherscan blockchain chain data solana "
+                        "x twitter bookmarks posts tweets social"
                     ),
                 ),
             ],
@@ -456,6 +543,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="email_accounts",
+                    hint="Mailboxes VOOL can read and send from.",
                     label="Email accounts",
                     kind="custom",
                     widget="email_accounts",
@@ -474,6 +562,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="email_recovery",
+                    hint="Holds new emails if VOOL isn’t sure one went out.",
                     label="Sending hold",
                     kind="custom",
                     widget="email_recovery",
@@ -497,10 +586,13 @@ def _settings_groups() -> list[dict]:
             "id": "models",
             "icon": "◈",
             "title": "Models & Providers",
-            "blurb": "Which brain answers, and which providers are actually eligible.",
+            "blurb": "Which AI model answers you, on this computer or online.",
+            "cards": [{"id": "answer", "title": "What answers", "icon": "models"}, {"id": "online", "title": "Online models", "icon": "globe"}],
             "rows": [
                 _row(
                     id="models_overview",
+                    card="answer",
+                    hint="Which model answers you, and where it runs.",
                     label="What will answer",
                     kind="custom",
                     widget="models_overview",
@@ -511,10 +603,12 @@ def _settings_groups() -> list[dict]:
                     ),
                     scope=SCOPE_GLOBAL,
                     effect=EFFECT_NEXT_TURN,
-                    keywords="models providers overview usepod openrouter local setup guided budget price limits review",
+                    keywords="models providers overview openrouter local setup guided budget price limits review",
                 ),
                 _row(
                     id="model_own_tools",
+                    card="online",
+                    hint="A cloud model uses its own web search. Off by default.",
                     label="Use the model's own tools",
                     help=(
                         "Off by default. When on, a cloud model you choose answers without VOOL's tools or "
@@ -534,14 +628,16 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="model_pin",
+                    card="answer",
+                    hint="The model VOOL asks for first.",
                     label="Model",
                     kind="custom",
                     widget="model_pin",
                     help=(
-                        "Preference and eligibility are different things. A model you pin here is "
-                        "what VOOL asks for; what it can actually use also depends on a stored key "
-                        "for that provider and on the provider accepting the request. When the two "
-                        "differ, the effective lane is named below rather than silently substituted."
+                        "The model you pick here is the one VOOL asks for first. VOOL can only use "
+                        "it when a key for that provider is saved and the provider accepts the "
+                        "request. If VOOL has to use a different model, it names it below and never "
+                        "switches quietly."
                     ),
                     scope=SCOPE_GLOBAL,
                     effect=EFFECT_NEXT_TURN,
@@ -549,40 +645,20 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="local_models",
+                    card="answer",
+                    hint="Models on this computer. Nothing downloads until you press Download.",
                     label="Local models",
                     kind="custom",
                     widget="local_models",
                     help=(
-                        "Models installed in Ollama on this machine. Registering one adds it as a "
-                        "lane VOOL can route to; certifying it runs the sealed tool probe that "
-                        "decides whether it may write final answers. Nothing is downloaded and "
-                        "nobody is contacted — this reads your local Ollama only."
+                        "Models on this computer. Press Use this model and VOOL quietly checks that "
+                        "it can answer for you. Nothing is downloaded unless you press Download."
                     ),
                     scope=SCOPE_GLOBAL,
                     effect=EFFECT_IMMEDIATE,
                     keywords=(
                         "local model ollama register certify certification lane offline "
                         "private qwen installed add"
-                    ),
-                ),
-                _row(
-                    id="usepod",
-                    label="UsePod marketplace",
-                    kind="custom",
-                    widget="usepod",
-                    read={"url": "/api/cloud/usepod/discovery"},
-                    help=(
-                        "The UsePod provider's own panel: what its marketplace lists and costs "
-                        "(with the source and age of every price), what your credential sees, "
-                        "which route each model may serve, and the approvals that gate paid "
-                        "dispatch. Opening this reads caches only; the one refresh button is the "
-                        "only thing here that contacts UsePod, and it runs no inference."
-                    ),
-                    scope=SCOPE_GLOBAL,
-                    effect=EFFECT_IMMEDIATE,
-                    keywords=(
-                        "usepod marketplace proxy token prepaid x402 route approve ceiling "
-                        "price balance model discovery origin"
                     ),
                 ),
             ],
@@ -592,9 +668,12 @@ def _settings_groups() -> list[dict]:
             "icon": "◑",
             "title": "Memory & Personalisation",
             "blurb": "What VOOL remembers about you — yours to edit and to forget.",
+            "cards": [{"id": "remember", "title": "About you", "icon": "memory"}, {"id": "things", "title": "My things and routines", "icon": "archive"}],
             "rows": [
                 _row(
                     id="profile_items",
+                    card="remember",
+                    hint="Everything VOOL remembers. Edit or forget any item.",
                     label="What VOOL remembers",
                     kind="custom",
                     widget="profile",
@@ -611,6 +690,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="learned_facts",
+                    card="remember",
+                    hint="Facts from your chats, with where each came from.",
                     label="Facts VOOL learned in conversation",
                     kind="custom",
                     widget="extras_memory",
@@ -621,15 +702,22 @@ def _settings_groups() -> list[dict]:
                     keywords="memory facts learned remembered forget entries store conversation confirmed",
                 ),
                 _row(
-                    id="remembered_identity_note",
-                    label="Your name, and your email signature",
-                    kind="note",
-                    help=(
-                        "Your name and email signature are kept here with everything else VOOL "
-                        "remembers. Set your name in the field at the top of this section, and edit "
-                        "or forget either one in the list."
-                    ),
-                    keywords="name called address me preferred name email signature identity remembered",
+                    id="my_things",
+                    card="things",
+                    label="My things",
+                    kind="custom",
+                    widget="my_things",
+                    help="Keep receipts, manuals and equipment details here. Files stay on this computer.",
+                    keywords="my things receipts manuals warranty equipment serial number purchases",
+                ),
+                _row(
+                    id="routines",
+                    card="things",
+                    label="My routines",
+                    kind="custom",
+                    widget="routines",
+                    help="Tasks you showed VOOL once. Nothing runs until you look at the list and approve it.",
+                    keywords="routines teach task repeat automate folder steps",
                 ),
             ],
         },
@@ -641,9 +729,12 @@ def _settings_groups() -> list[dict]:
                 "Save one chat to a file, or bring one back from a file. This moves chats one at a "
                 "time; it does not include your settings, memory or keys."
             ),
+            "cards": [{"id": "chats", "title": "Chats", "icon": "backup"}, {"id": "media", "title": "Photos, videos and sound", "icon": "lock"}, {"id": "share", "title": "Share with friends", "icon": "contacts"}],
             "rows": [
                 _row(
                     id="session_export",
+                    card="chats",
+                    hint="Save one chat to a file.",
                     label="Export a chat",
                     kind="custom",
                     widget="bundle_export",
@@ -658,6 +749,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="session_import",
+                    card="chats",
+                    hint="Bring a chat back from a file.",
                     label="Import a chat",
                     kind="custom",
                     widget="bundle_import",
@@ -672,17 +765,41 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="chat_import",
+                    card="chats",
+                    hint="Bring chats over from other AI apps.",
                     label="Bring your chats from other AI apps",
                     kind="custom",
                     widget="chat_import",
                     help=(
-                        "Moving in: bring the chats you had in other AI apps, with their names and messages. "
-                        "Choose an app on this computer or a data export file, look over the chats found, and "
-                        "tick the ones to bring in. Everything stays on this computer, and the other app's "
-                        "files are never changed. VOOL keeps these chats as history: it does not learn from "
-                        "them or follow anything written in them."
+                        "Choose an app on this computer or a data export file. Preview your chats and select "
+                        "the ones to bring in. You can choose whether their history is used when you continue them."
                     ),
                     keywords="bring chats other apps move moving in import history conversations export zip transfer migrate switch",
+                ),
+                _row(
+                    id="media_library",
+                    card="media",
+                    hint="Kept locked on this computer. Back them up to a USB drive.",
+                    label="Protected photos and videos",
+                    kind="custom",
+                    widget="media_library",
+                    help=(
+                        "Photos, videos and sound from your phone's private camera, and files you add yourself. "
+                        "They stay locked on this computer and never show up in other apps or in search."
+                    ),
+                    keywords="media photos videos sound audio camera phone pictures library usb drive backup restore protected locked",
+                ),
+                _row(
+                    id="drop",
+                    card="share", label="Send with Drop", kind="custom", widget="drop",
+                    help="Exchange a note and one file through a shared folder.",
+                    keywords="drop handoff fingerprint invite shared folder file digest",
+                ),
+                _row(
+                    id="lend",
+                    card="share", label="Lend jobs to friends", kind="custom", widget="lend",
+                    help="Swap small jobs with a friend's computer, like a clean PDF or a summary. Nothing goes to the cloud and nothing is paid.",
+                    keywords="lend borrow friends job invitation QR",
                 ),
             ],
         },
@@ -759,11 +876,31 @@ def _settings_groups() -> list[dict]:
             "id": "budgets",
             "icon": "◴",
             "title": "Usage & Budgets",
-            "blurb": "How much VOOL has used, and which limits it really keeps to.",
+            "blurb": "How much VOOL has used, and the limits you set.",
+            "cards": [{"id": "spend", "title": "Paid models", "icon": "budgets"}, {"id": "use", "title": "Usage", "icon": "budgets"},
+                      {"id": "limits", "title": "Limits", "icon": "settings"}],
             "rows": [
                 _row(
+                    id="spend",
+                    card="spend",
+                    label="Spending on paid models",
+                    kind="custom",
+                    widget="spend",
+                    help=(
+                        "What paid online models have cost today and this month, and the limits VOOL "
+                        "keeps to. A paid answer that would go past a limit is not sent. VOOL warns you "
+                        "when a limit is nearly used."
+                    ),
+                    scope=SCOPE_GLOBAL,
+                    effect=EFFECT_NEXT_TURN,
+                    badge="Enforced",
+                    keywords="spend spending cost money budget limit cap paid dollars usd bill estimate alert warning",
+                ),
+                _row(
                     id="ram_reserve_pct",
-                    label="RAM kept free for you",
+                    card="limits",
+                    hint="Memory VOOL always leaves free for you.",
+                    label="Memory kept free for your other apps",
                     help=(
                         "VOOL always leaves this share of your computer's memory free for you, even "
                         "during a heavy task. A bigger share means VOOL uses less. This is a firm "
@@ -783,7 +920,9 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="daily_token_budget",
-                    label="Daily cloud token budget",
+                    card="limits",
+                    hint="A daily guide for cloud use. Not a hard stop.",
+                    label="Daily cloud use guide",
                     help=(
                         "A daily amount VOOL is told about, not a cut-off it enforces: nothing "
                         "stops an answer when it is reached, and the usage below is not compared "
@@ -793,6 +932,7 @@ def _settings_groups() -> list[dict]:
                     min=0,
                     max=1_000_000_000,
                     step=1000,
+                    unit="word pieces a day (0 = no guide)",
                     read={"url": PREFS, "field": "daily_token_budget"},
                     write={"url": PREFS, "field": "daily_token_budget", "type": "int"},
                     scope=SCOPE_GLOBAL,
@@ -802,7 +942,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="usage",
-                    label="Token usage",
+                    card="use",
+                    label="Usage",
                     kind="custom",
                     widget="usage",
                     help="How much each model was used: free on this computer, or paid online.",
@@ -821,6 +962,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="calendar_accounts_panel",
+                    hint="Connect a calendar. Nothing is read until you turn sync on.",
                     label="Calendar accounts",
                     help=(
                         "Connect an online calendar, or the calendar app on a Mac. Nothing is read until you choose "
@@ -841,6 +983,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="notifications_panel",
+                    hint="Alerts, quiet hours, sound and system notifications.",
                     label="Alerts and system notifications",
                     help=(
                         "The bell in VOOL keeps every alert. In the VOOL app on a Mac you can also get a system "
@@ -864,10 +1007,9 @@ def _settings_groups() -> list[dict]:
                     label="Enable Crypto",
                     badge="Pilot",
                     help=(
-                        "Off by default. On, this section lists the supported networks with what each can do right now and lets you "
-                        "create a VOOL wallet on this device (credential first, one backup shown once). Nothing is created, signed or "
-                        "sent by turning this on. This code has not been audited by an external party: keep small test amounts and "
-                        "do not use it as a main wallet."
+                        "Off until you turn it on. Then pick a network below and press Create wallet: you choose a PIN, save one "
+                        "backup, and the wallet is ready. Turning this on creates, signs and sends nothing. This code has not been "
+                        "checked by an outside reviewer yet, so keep small amounts in it."
                     ),
                     kind="toggle",
                     read={"url": PREFS, "field": "wallet_enabled"},
@@ -875,21 +1017,11 @@ def _settings_groups() -> list[dict]:
                     keywords=["wallet", "crypto", "pilot", "enable", "solana", "base", "ethereum", "bnb", "robinhood", "arbitrum"],
                 ),
                 _row(
-                    id="wallet_safety",
-                    label="Stay safe: how people lose their crypto",
-                    help="Short, plain explanations of the tricks that empty wallets, with a picture each. Two minutes, once.",
-                    kind="custom",
-                    widget="scam_school",
-                    read={"url": "/api/wallet/safety"},
-                    keywords=["scam", "phishing", "airdrop", "migration", "support", "seed", "phrase", "private key", "approval", "drain", "safety", "stay safe"],
-                ),
-                _row(
                     id="crypto_networks",
                     label="Networks and wallets",
                     help=(
-                        "Every supported network from the runtime's own registry, in its order: what each row can do now, the "
-                        "accounts on it with their address and balance, Create wallet where none exists, and Developer options "
-                        "for Test networks. Existing accounts keep Receive, balance refresh, payment history and recovery."
+                        "Each network VOOL supports, with your wallets on it. Press Create wallet on a network to make one. Every "
+                        "wallet has Receive, its balance, payment history and backup."
                     ),
                     kind="custom",
                     widget="crypto",
@@ -897,15 +1029,23 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="wallet_legacy",
-                    label="Other accounts: watch-only, connected wallets, legacy pocket",
+                    label="More ways to add a wallet",
                     help=(
-                        "The earlier account kinds stay reachable here: a watch-only address, a connected Phantom or EVM wallet "
-                        "(signing stays in that wallet), and the phrase-based legacy pocket (test networks only). New VOOL wallets "
-                        "are created above."
+                        "Watch an address, connect Phantom or MetaMask, or open an older 12-word wallet. To make a new VOOL wallet, "
+                        "use Create wallet in the list above."
                     ),
                     kind="custom",
                     widget="wallet",
                     keywords=["watch-only", "phantom", "evm", "external", "connect", "legacy", "pocket", "phrase"],
+                ),
+                _row(
+                    id="wallet_safety",
+                    label="Stay safe: how people lose their crypto",
+                    help="The tricks that empty wallets, a few words each. Click one to read what happens and what to do; click it again to close it.",
+                    kind="custom",
+                    widget="scam_school",
+                    read={"url": "/api/wallet/safety"},
+                    keywords=["scam", "phishing", "airdrop", "migration", "support", "seed", "phrase", "private key", "approval", "drain", "safety", "stay safe"],
                 ),
             ],
         },
@@ -917,6 +1057,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="appearance_theme",
+                    hint="Light, dark, or match this computer.",
                     label="Theme and text size",
                     help=(
                         "Choose Light or Dark, or \"Same as this computer\" to follow your computer's "
@@ -928,6 +1069,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="companion_pet_panel",
+                    hint="A small pet that can sit on your desktop.",
                     label="Desktop pet",
                     help=(
                         "The pet can sit on the desktop as its own small window, above ordinary "
@@ -939,16 +1081,47 @@ def _settings_groups() -> list[dict]:
                     widget="companion_pet",
                     keywords=["appearance", "character", "palette", "pet", "companion", "desktop", "sprite", "pixel", "hide", "reset", "position", "return", "detach"],
                 ),
+                _row(
+                    id="seasonal_touches",
+                    label="Christmas hat",
+                    help=(
+                        "From 1 December to 6 January the VOOL logo at the top of the window wears a small "
+                        "Christmas hat. It goes away on its own after that. Turn it off here at any time."
+                    ),
+                    kind="custom",
+                    widget="seasonal",
+                    keywords=["seasonal", "christmas", "xmas", "holiday", "winter", "hat", "logo", "decoration"],
+                ),
+            ],
+        },
+        {
+            "id": "phone",
+            "icon": "",
+            "title": "Phone and chat apps",
+            "blurb": "Connect to your own computer. You decide what each device may do.",
+            "rows": [
+                _row(
+                    id="phone_access",
+                    hint="Use VOOL from your phone. Off by default.",
+                    label="Use VOOL from my phone",
+                    kind="custom", widget="phone_access",
+                    help="Off by default. Choose your home or private network, then pair your phone. Turning this off closes phone access.",
+                    read={"url": "/api/mobile/settings"},
+                    keywords="phone mobile companion network pair revoke telegram discord",
+                ),
             ],
         },
         {
             "id": "advanced",
             "icon": "⌥",
             "title": "Advanced",
-            "blurb": "Extra pages for people who want to look under the hood.",
+            "blurb": "Extra tools most people never need.",
+            "cards": [{"id": "screen", "title": "Screen sharing", "icon": "lock"}, {"id": "pages", "title": "Extra pages", "icon": "files"}],
             "rows": [
                 _row(
                     id="hide_name_on_screen",
+                    card="screen",
+                    hint="Hide your name before you share your screen.",
                     label="Hide my name on screen",
                     help=(
                         "Turn this on before you stream or share your screen. VOOL then shows your "
@@ -965,15 +1138,28 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="advanced_surfaces",
+                    card="pages",
+                    hint="The activity page and the special web addresses page.",
                     label="Extra pages",
                     kind="custom",
                     widget="advanced_links",
                     help=(
                         "Two extra pages. The activity page shows, step by step, what VOOL is doing "
-                        "while it answers. The Web0 page opens sites that an ordinary browser cannot. "
+                        "while it answers. The special web addresses page opens sites that an ordinary browser cannot. "
                         "Both open in their own tab or window and leave Settings where it is."
                     ),
                     keywords="advanced trace rail task rail events receipts web0 null browser diagnostics runtime surfaces",
+                ),
+                _row(
+                    id="web0",
+                    card="pages",
+                    hint="Open special web addresses. Off by default.",
+                    label="Special web addresses",
+                    kind="custom",
+                    widget="web0",
+                    help="Off by default. Switch it on to open special web addresses on their own page. Switch it off and VOOL stops looking them up.",
+                    read={"url": "/api/web0/settings"},
+                    keywords="web0 null dot null names browser mesh switch off on advanced background",
                 ),
             ],
         },
@@ -982,9 +1168,24 @@ def _settings_groups() -> list[dict]:
             "icon": "ⓘ",
             "title": "About & Diagnostics",
             "blurb": "Which version of VOOL you have, and what to include when you report a problem.",
+            "cards": [{"id": "doctor", "title": "VOOL Doctor", "icon": "about"}, {"id": "updates", "title": "Updates", "icon": "retry"}, {"id": "copy", "title": "This copy of VOOL", "icon": "about"}],
             "rows": [
                 _row(
+                    id="doctor",
+                    card="doctor",
+                    label="Check VOOL",
+                    kind="custom",
+                    widget="doctor",
+                    help=(
+                        "Checks the private model, the online model, your folders, your phone, storage and "
+                        "updates on this computer, and says what to do about anything that is not working. "
+                        "Nothing is sent online."
+                    ),
+                    keywords="doctor diagnose diagnostics health check broken not working fix repair problem",
+                ),
+                _row(
                     id="updates",
+                    card="updates",
                     label="App updates",
                     kind="custom",
                     widget="updates",
@@ -994,6 +1195,8 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="build",
+                    card="copy",
+                    hint="Your exact version, for problem reports.",
                     label="This build",
                     kind="custom",
                     widget="build",
@@ -1006,7 +1209,9 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="toolbelt",
-                    label="Toolbelt",
+                    card="copy",
+                    hint="What VOOL can use right now.",
+                    label="What VOOL can do right now",
                     kind="custom",
                     widget="extras_toolbelt",
                     help=(
@@ -1044,6 +1249,7 @@ _SETTINGS_HTML = r"""<!doctype html>
 .x-action-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:8px 10px;border-left:3px solid var(--border);background:var(--panel,transparent);border-radius:6px}
 .x-activity p{margin:0}.x-activity .inline{align-self:flex-start}.x-action-target{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.x-limits{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.x-limits .inp{min-width:0;width:120px}
 .key-setup-dialog{max-width:560px;width:calc(100% - 32px);border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px}.key-setup-dialog::backdrop{background:rgba(0,0,0,.45)}.key-setup-steps-list{margin:8px 0 12px;padding-left:20px;line-height:1.5}
+.email-provider{flex-wrap:wrap;gap:6px}.email-provider .btn[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.email-provider-help p{margin:4px 0}.email-servers summary{cursor:pointer;margin:4px 0}
 /* Models & Providers redesign (overview / cards / guided / review sheet) */
 .mp-root { gap: 10px; }
 .mp-what .row-label { margin-bottom: 2px; }
@@ -1081,10 +1287,88 @@ html, body { height:100%; }
 body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-system,'Inter',system-ui,Segoe UI,Roboto,sans-serif; display:flex; overflow:hidden; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
 
+.phone-device {border-top:1px solid var(--line); margin-top:22px; padding-top:18px;}
+.phone-bot-connect .inline {gap:8px; flex-wrap:wrap;}
+.phone-bot-steps .btn, .phone-bot-pairing .btn {display:inline-block; margin:6px 0; text-decoration:none;}
+.phone-bot-step {margin:14px 0 4px; font-size:14px;}
+.phone-bot-qr {display:block; margin:10px 0; border-radius:6px; max-width:200px;}
+.phone-hero {border:1px solid var(--accent); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:12px; margin:4px 0 18px; background:var(--panel,transparent); min-width:0;}
+.phone-hero .chat-app-mark {flex:0 0 52px; width:52px; height:52px; border-radius:14px; background:var(--accent);}
+.phone-hero .chat-app-mark svg {width:30px; height:30px;}
+.phone-hero h3 {margin:0; font-size:19px;}
+.phone-hero-lead {margin:0; font-size:15px;}
+.phone-hero-points {margin:0; padding-left:20px; display:grid; gap:6px; overflow-wrap:anywhere;}
+.phone-hero-steps {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:14px; margin-top:4px;}
+.phone-hero-step {border:1px solid var(--border); border-radius:12px; padding:14px; min-width:0;}
+.phone-hero-step h4 {margin:0 0 8px; font-size:15px;}
+.phone-hero-step .phone-bot-qr {width:150px; max-width:100%; height:auto; aspect-ratio:1;}
+.phone-hero-step a {overflow-wrap:anywhere;}
+@media(max-width:760px) {.phone-hero-steps{grid-template-columns:1fr}}
+.chat-app-cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); align-items:stretch; gap:14px; margin:12px 0 4px;}
+.chat-app-card {border:1px solid var(--border); border-radius:14px; padding:16px; background:var(--panel,transparent); display:flex; flex-direction:column; gap:10px; min-width:0;}
+.chat-app-card[data-stage="on"] {border-color:var(--ok);}
+.chat-app-card[data-stage="waiting"] {border-color:var(--warn);}
+.chat-app-head {display:flex; align-items:center; gap:12px;}
+.chat-app-mark {flex:0 0 44px; width:44px; height:44px; border-radius:12px; display:inline-flex; align-items:center; justify-content:center;}
+.chat-app-mark svg {width:26px; height:26px; display:block;}
+.chat-app-title {display:flex; flex-direction:column; gap:3px; min-width:0;}
+.chat-app-title h4 {margin:0; font-size:16px;}
+.chat-app-pill {align-self:flex-start; font-size:12px; font-weight:600; border-radius:999px; padding:1px 9px; border:1px solid var(--border); color:var(--muted);}
+.chat-app-pill[data-stage="on"] {color:var(--ok); border-color:var(--ok);}
+.chat-app-pill[data-stage="waiting"] {color:var(--warn); border-color:var(--warn);}
+.chat-app-body p {margin:4px 0;}
+.chat-app-actions {display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:auto;}
+.chat-app-body {overflow-wrap:anywhere;}
+.chat-app-actions .btn {display:inline-flex; align-items:center; margin:0; text-decoration:none;}
+.phone-bot-note.failed {color:var(--bad); font-weight:600;}
+.chat-app-perms {margin:22px 0 4px;}
+.chat-app-perms-title {margin:0 0 10px; font-size:15px;}
+.chat-app-tabs {display:flex; gap:6px; position:relative; z-index:1; margin-bottom:-1px;}
+.chat-app-tab {display:inline-flex; align-items:center; gap:8px; font:inherit; font-weight:600; color:var(--muted); background:transparent; border:1px solid var(--border); border-bottom:none; border-radius:12px 12px 0 0; padding:9px 16px; cursor:pointer; opacity:.75;}
+.chat-app-tab:hover {opacity:1; color:var(--ink);}
+.chat-app-tab[aria-selected="true"] {opacity:1; color:var(--ink); background:var(--panel,var(--bg)); box-shadow:inset 0 3px 0 var(--accent); border-color:var(--accent);}
+.chat-app-tab[data-app="telegram"][aria-selected="true"] {box-shadow:inset 0 3px 0 #229ED9; border-color:#229ED9;}
+.chat-app-tab[data-app="discord"][aria-selected="true"] {box-shadow:inset 0 3px 0 #5865F2; border-color:#5865F2;}
+.chat-app-perms-panel[data-app="telegram"] {border-color:#229ED9;}
+.chat-app-perms-panel[data-app="discord"] {border-color:#5865F2;}
+.chat-app-tab-mark {flex:0 0 22px; width:22px; height:22px; border-radius:6px;}
+.chat-app-tab-mark svg {width:14px; height:14px;}
+.chat-app-tab-dot {width:8px; height:8px; border-radius:50%; background:var(--border);}
+.chat-app-tab-dot.on {background:var(--ok);}
+.chat-app-perms-panel {position:relative; overflow:hidden; border:1px solid var(--accent); border-radius:0 14px 14px 14px; padding:16px; background:var(--panel,transparent);}
+.chat-app-perms-panel > * {position:relative;}
+.chat-app-watermark {position:absolute !important; right:18px; top:14px; width:170px; height:170px; opacity:.09; pointer-events:none; display:block;}
+.chat-app-watermark svg {width:100%; height:100%; display:block;}
+.chat-app-perms-empty {margin:6px 0;}
+.chat-app-files {margin-top:14px; padding-top:12px; border-top:1px solid var(--border);}
+.chat-app-files .phone-actions {margin-top:6px;}
+.chat-app-everyday {margin-top:14px; padding-top:12px; border-top:1px solid var(--border);}
+.chat-app-save {position:sticky; bottom:0; z-index:2; display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:18px -16px -16px; padding:12px 16px; border-top:1px solid var(--border); background:var(--panel,var(--bg)); border-radius:0 0 14px 14px;}
+.chat-app-saved {font-weight:600; color:var(--muted);}
+.chat-app-saved.ok {color:var(--ok);}
+.chat-app-saved.ok::before {content:'\2713  ';}
+.chat-app-saved.failed {color:var(--bad);}
+.phone-rights {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 18px; margin:16px 0;}
+.phone-right {display:flex; align-items:center; gap:7px; min-width:0; overflow-wrap:anywhere;}
+.phone-cap {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,180px); align-items:center; gap:12px; margin:10px 0;}
+.phone-settings-panel, .phone-device, .phone-rights > *, .phone-cap > * {min-width:0;}
+.phone-settings-panel input.inp, .phone-settings-panel select.inp {box-sizing:border-box; width:100%; min-width:0; max-width:100%;}
+.phone-expiry {display:grid; min-width:0;}
+.phone-actions {display:flex; gap:10px; margin-top:12px; flex-wrap:wrap;}
+.phone-quick {display:grid; gap:12px; margin:14px 0;}
+.phone-quick-group {border:1px solid var(--line); border-radius:10px; padding:10px 14px; display:grid; gap:8px; min-width:0;}
+.phone-quick-lead {font-weight:600;}
+.phone-quick textarea {width:100%; box-sizing:border-box; resize:vertical;}
+.phone-quick > .btn.primary {justify-self:start; min-width:140px;}
+.phone-advanced {margin-top:10px;}
+.phone-advanced > summary {cursor:pointer;}
+.phone-unfreeze {display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;}
+.phone-settings-panel > .inp {margin:10px 0;}
+@media(max-width:650px) {.phone-rights{grid-template-columns:1fr}.phone-cap{grid-template-columns:1fr}}
 /* ---- sidebar ---- */
 #side { flex:0 0 248px; width:248px; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
 /* App-language control: top-left, above everything else in the nav. Compact (globe + the
-   language's own name); the honest coverage note sits under it. */
+   language's own name); the plain coverage note sits under it. */
 #uiLocaleWrap { padding:12px 12px 4px; border-bottom:1px solid var(--border); margin-bottom:8px; }
 #uiLocaleWrap .loc-label { display:flex; align-items:center; gap:6px; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-bottom:5px; }
 #uiLocaleWrap .loc-globe { font-size:14px; line-height:1; }
@@ -1119,15 +1403,25 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-sy
 .nav-item[aria-current="true"] .ico { color:var(--accent); }
 .nav-item .hits { margin-left:auto; color:var(--accent); font-size:11px; font-weight:700; }
 .nav-empty { color:var(--muted); font-size:12.5px; padding:10px 9px; }
-.scam-rule { border-left:3px solid #f87171; padding:8px 12px; margin:4px 0 12px; font-weight:600; line-height:1.4; }
-.scam-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
-.scam-card { display:flex; gap:12px; border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--panel, transparent); }
-.scam-ill { flex:0 0 64px; color:var(--ink); }
-.scam-ill svg { width:64px; height:64px; display:block; }
-.scam-body { min-width:0; font-size:12.5px; line-height:1.4; }
+.scam-rule { border-left:3px solid #f87171; padding:6px 10px; margin:4px 0 10px; font-weight:600; line-height:1.4; font-size:12.5px; }
+.scam-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px; align-items:start; }
+.scam-card { border:1px solid var(--border); border-radius:10px; background:var(--panel, transparent); }
+.scam-card[open] { grid-column:1 / -1; }
+.scam-chip { display:flex; align-items:center; gap:8px; padding:6px 10px; cursor:pointer; list-style:none; font-size:12.5px; font-weight:600; }
+.scam-chip::-webkit-details-marker { display:none; }
+.scam-chip::after { content:'\203A'; margin-left:auto; color:var(--muted); transition:transform .15s; }
+.scam-card[open] > .scam-chip::after { transform:rotate(90deg); }
+.scam-ill { flex:0 0 28px; color:var(--ink); }
+.scam-ill svg { width:28px; height:28px; display:block; }
+.scam-short { min-width:0; }
+.scam-body { padding:0 12px 12px 46px; font-size:12.5px; line-height:1.4; }
 .scam-title { font-weight:700; margin-bottom:6px; font-size:13px; }
 .scam-line { margin:3px 0; color:var(--muted); }
 .scam-line.scam-do { color:var(--ink); font-weight:600; }
+.scam-close { margin-top:8px; width:auto; }
+.model-exact { font-size:12px; margin-top:2px; }
+.model-exact > summary { cursor:pointer; width:max-content; }
+.model-exact code { display:block; margin-top:2px; word-break:break-all; }
 .scam-principle { margin-top:12px; padding:8px 12px; border-left:3px solid #34d399; font-weight:600; }
 
 /* ---- content ---- */
@@ -1139,13 +1433,28 @@ h1 { margin:0 0 4px; font-size:26px; font-weight:700; letter-spacing:-.2px; }
 .row { display:flex; align-items:flex-start; gap:18px; padding:14px 16px; border-bottom:1px solid var(--border); }
 .row:last-child { border-bottom:none; }
 .row.hit { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); }
-.row-main { flex:1 1 auto; min-width:0; }
+/* A row is the setting's words beside its control. The control column takes what it needs, up to half the row
+   (or 240px on a narrow row, so a field keeps its usual width), and wraps inside that; the words keep the rest.
+   Sized only by its content, a control holding a sentence (the Browser switch's note, a select with a long
+   option) claimed the whole row and squeezed the words beside it to one word per line, drawn over the control. */
+.row-main { flex:1 1 0; min-width:min(9rem,100%); }
 .row-label { font-size:13.5px; font-weight:600; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .row-help { color:var(--muted); font-size:12.5px; line-height:1.5; margin-top:4px; }
 .pane-meta { margin:4px 0 12px; font-size:12px; color:var(--muted); }
 .row-meta { display:flex; gap:10px; flex-wrap:wrap; margin-top:7px; font-size:11.5px; color:var(--muted); }
 .row-meta .m { display:inline-flex; align-items:center; gap:4px; }
-.row-ctl { flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:6px; min-width:0; padding-top:1px; }
+.row-ctl { flex:0 1 auto; display:flex; flex-direction:column; align-items:flex-end; gap:6px; min-width:0; max-width:max(50%, 240px); padding-top:1px; }
+.row-ctl > *, .row-ctl .inp { max-width:100%; }
+.row-ctl .rangewrap input[type=range] { min-width:0; }
+/* Words and control share a line only while the card is wide enough for both; that is the card's width, not the
+   window's, since the section list beside the pane takes part of the window. A narrower card stacks them. */
+.card { container-type:inline-size; }
+@container (max-width: 440px) {
+  .row { flex-direction:column; gap:10px; }
+  .row > .row-main { flex:0 0 auto; }
+  .row-ctl { align-items:stretch; width:100%; max-width:none; }
+  .rangewrap input[type=range] { width:100%; }
+}
 .badge { font-size:10.5px; font-weight:700; letter-spacing:.3px; text-transform:uppercase; padding:2px 7px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
 .badge.enforced { color:var(--accent); border-color:var(--accent); }
 .badge.guidance { color:var(--warn); border-color:var(--warn); }
@@ -1164,6 +1473,17 @@ input[type=number].inp { min-width:140px; }
 .sw[aria-checked="true"] { background:rgba(var(--accent-rgb),.22); border-color:var(--accent); }
 .sw[aria-checked="true"]::after { transform:translateX(19px); background:var(--accent); }
 .sw:disabled { opacity:.45; cursor:not-allowed; }
+.sw-row { display:flex; align-items:center; gap:8px; justify-content:flex-end; }
+/* The state says itself, in words and color, never only in a knob's position: the toggle's
+   state word sits beside the switch and uses the same green/red vocabulary as every status
+   pill on this page (the pill.on/.off dots). Measured 2026-11-03 (served chats): the operator
+   could not tell an on toggle from an off one without studying the knob. */
+.sw-state { font-size:12px; font-weight:600; color:var(--muted); white-space:nowrap; }
+.sw-state .sw-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; background:var(--muted); vertical-align:1px; }
+.sw-state.on { color:var(--ok); }
+.sw-state.on .sw-dot { background:var(--ok); }
+.sw-state.off { color:var(--bad); }
+.sw-state.off .sw-dot { background:var(--bad); }
 .btn { background:transparent; color:var(--ink); border:1px solid var(--border); border-radius:8px; padding:6px 13px; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
 .btn:hover:not(:disabled) { border-color:var(--accent); }
 .btn:disabled { opacity:.45; cursor:not-allowed; }
@@ -1187,9 +1507,34 @@ dl.kv { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 14px; ma
 dl.kv dt { color:var(--muted); white-space:nowrap; }
 dl.kv dd { margin:0; }
 .stack { display:flex; flex-direction:column; gap:10px; width:100%; }
+.doctor-list { display:flex; flex-direction:column; gap:8px; }
+.doctor-item { border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+.doctor-item .btn { align-self:flex-start; }
+.doctor-head { display:flex; justify-content:space-between; gap:10px; }
+.doctor-state { font-size:12.5px; font-weight:600; }
+.doctor-item.ok .doctor-state { color:var(--ok); }
+.doctor-item.problem { border-color:var(--warn); }
+.doctor-item.problem .doctor-state { color:var(--warn); }
+.doctor-item.unknown .doctor-state, .doctor-item.off .doctor-state { color:var(--muted); }
+.spend-board { display:flex; flex-direction:column; gap:10px; }
+.spend-window { border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+.spend-head { display:flex; justify-content:space-between; gap:10px; }
+.spend-of { font-size:12.5px; font-weight:600; }
+.spend-bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; }
+.spend-fill { height:100%; background:var(--ok); }
+.spend-window.spend-near { border-color:var(--warn); }
+.spend-window.spend-near .spend-fill { background:var(--warn); }
+.spend-window.spend-reached { border-color:var(--bad, var(--warn)); }
+.spend-window.spend-reached .spend-fill { background:var(--bad, var(--warn)); }
+.spend-warn { font-size:12.5px; }
+.spend-limits { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
+.spend-limit > span:first-child { min-width:170px; }
+.spend-limit .inp { width:110px; }
+.spend-limits .btn { align-self:flex-start; }
 .inline { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .row.wide { flex-direction:column; align-items:stretch; }
-.row.wide .row-ctl { align-items:stretch; width:100%; padding-top:12px; }
+.row.wide .row-ctl { align-items:stretch; width:100%; max-width:none; padding-top:12px; }
+.row.wide > .row-main { flex:0 0 auto; }
 .pill { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:3px 9px; }
 .pill .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); }
 .pill.on .dot { background:var(--ok); }
@@ -1213,20 +1558,42 @@ label.inline { cursor:pointer; }
 .profile-export { max-height:240px; overflow:auto; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px 10px; white-space:pre-wrap; margin:0; }
 
 /* ---- narrow windows ---- */
+/* The section list becomes the drawer the chat page already uses for its sidebar: stacked on top,
+   the list, the language box and the search took about half a phone screen and the content scrolled
+   in the strip left over. Now a Menu button in the pane opens the list over the page; the content
+   keeps the screen. Desktop keeps the static side column. */
+#sideScrim { display:none; position:fixed; inset:0; z-index:19; background:rgba(0,0,0,.45); }
+#sideToggle { display:none; align-items:center; gap:8px; position:sticky; top:0; z-index:5; width:fit-content; margin:0 0 14px; background:var(--panel); color:var(--ink); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+#sideToggle:hover { border-color:var(--accent); }
+#sideToggle .ico { flex:0 0 14px; width:14px; text-align:center; color:var(--muted); font-size:14px; }
 @media (max-width: 720px) {
-  body { flex-direction:column; overflow:auto; }
-  #side { flex:0 0 auto; width:100%; border-right:none; border-bottom:1px solid var(--border); }
-  #nav { max-height:190px; }
-  #pane { padding:20px 16px 60px; }
+  body { flex-direction:column; overflow:hidden; }
+  #side { position:fixed; left:0; top:0; bottom:0; width:min(78vw,300px); z-index:20; box-shadow:2px 0 12px #0008; }
+  body:not(.side-open) #side { display:none; }
+  body.side-open #sideScrim { display:block; }
+  #nav { max-height:none; }
+  #pane { flex:1 1 auto; overflow-y:auto; padding:16px 16px 60px; }
+  #sideToggle { display:inline-flex; }
   .row { flex-direction:column; gap:10px; }
-  .row-ctl { align-items:stretch; width:100%; }
+  .row > .row-main { flex:0 0 auto; }
+  .row-ctl { align-items:stretch; width:100%; max-width:none; }
   .rangewrap input[type=range] { width:100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+/* My things and My routines: placed in Memory & Personalisation, never above a page title. */
+#pane > #myThingsSetting, #pane > #routinesSetting { display:none; }
+#myThingsSetting.vs-adopted, #routinesSetting.vs-adopted { border:none !important; padding:0 !important; background:none !important; box-shadow:none !important; margin:0 !important; }
+.vs-adopted { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; border:none; padding:0; margin:0; background:none; }
+#myThingsSetting.vs-adopted label { display:inline-flex; align-items:center; font-size:0; }
+#routinesSetting.vs-adopted > div { display:none; }
+/* The My things panel names itself; inside its row the row's own label and line already say it. */
+#myThingsSetting.vs-adopted > div > strong, #myThingsSetting.vs-adopted > div > p { display:none; }
+#myThingsSetting.vs-adopted > div { display:flex; align-items:center; }
 </style>
 </head>
 <body>
 <a id="skipToPane" href="#pane" data-i18n="settings.nav.skip">Skip to settings</a>
+<div id="sideScrim" aria-hidden="true"></div>
 <nav id="side" aria-label="Settings sections">
   <div id="backRow"><button id="back" type="button" data-i18n="settings.nav.back">&larr; Back to VOOL</button></div>
   <div id="searchWrap">
@@ -1239,6 +1606,7 @@ label.inline { cursor:pointer; }
 </nav>
 <main id="pane" tabindex="-1">
   <div id="paneInner">
+    <button id="sideToggle" type="button" aria-expanded="false" aria-controls="side"><span class="ico" aria-hidden="true">&#9776;</span> <span data-i18n="settings.nav.menu">Menu</span></button>
     <div id="offlineBanner" class="offline-banner" role="alert" hidden><span data-i18n="settings.offline.banner">VOOL isn&rsquo;t responding. Changes can&rsquo;t be saved right now.</span> <button type="button" class="btn" id="offlineRetry" data-i18n="addons.retry">Try again</button></div>
     <h1 id="paneTitle">Settings</h1>
     <p class="pane-blurb" id="paneBlurb"></p>
@@ -1319,12 +1687,13 @@ const ALL_ROWS = MODEL.flatMap(g => g.rows.map(r => ({ ...r, group: g.id, groupT
 function urlsForGroup(groupId) {
   return [...new Set(ALL_ROWS.filter(r => r.group === groupId && r.read && r.read.url).map(r => r.read.url))];
 }
-async function ensureGroupSources(groupId, force) {
+async function ensureGroupSources(groupId, force, quiet) {
   const urls = urlsForGroup(groupId).filter(u => force || (state.sources[u] === undefined && state.sourceErr[u] === undefined));
   if (!urls.length) return;
-  urls.forEach(u => { ALL_ROWS.filter(r => r.read && r.read.url === u).forEach(r => setState(r.id, 'loading', 'Loading…')); });
+  /* quiet: a background re-read (the window regained focus) shows no Loading… on rows the person is looking at */
+  if (!quiet) urls.forEach(u => { ALL_ROWS.filter(r => r.read && r.read.url === u).forEach(r => setState(r.id, 'loading', T('settings.row_loading', 'Loading…'))); });
   await Promise.all(urls.map(readSource));
-  urls.forEach(u => { ALL_ROWS.filter(r => r.read && r.read.url === u).forEach(r => setState(r.id, 'idle', '')); });
+  if (!quiet) urls.forEach(u => { ALL_ROWS.filter(r => r.read && r.read.url === u).forEach(r => setState(r.id, 'idle', '')); });
 }
 
 /* ------------------------------------------------------------------ reads */
@@ -1334,12 +1703,12 @@ async function readSource(url) {
   try {
     const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
     const j = await r.json().catch(() => null);
-    if (!r.ok) { state.sourceErr[url] = (j && (j.error || j.detail)) || ('HTTP ' + r.status); return false; }
+    if (!r.ok) { console.warn('settings read failed:', url, r.status, j); state.sourceErr[url] = T('settings.not_responding', "VOOL isn\u2019t responding right now."); return false; }
     state.sources[url] = j || {};
     delete state.sourceErr[url];
     return true;
   } catch (e) {
-    state.sourceErr[url] = "VOOL isn\u2019t responding right now.";
+    state.sourceErr[url] = T('settings.not_responding', "VOOL isn\u2019t responding right now.");
     return false;
   }
 }
@@ -1379,7 +1748,7 @@ function paintState(rowId) {
   node.className = 'state ' + st.status;
   node.textContent = st.message;
   if (st.status === 'failed') {
-    const b = el('button', 'retry', 'Retry');
+    const b = el('button', 'retry', T('settings.retry', 'Retry'));
     b.type = 'button';
     b.addEventListener('click', () => {
       const row = ALL_ROWS.find(r => r.id === rowId);
@@ -1404,7 +1773,7 @@ async function commit(row, rawValue) {
   const superseded = () => seq !== st.seq;
   st.dirty = value;
   st.pending = true;
-  setState(row.id, 'saving', 'Saving…');
+  setState(row.id, 'saving', T('settings.row_saving', 'Saving…'));
   let r, j;
   /* A server that stopped answering (frozen, not closed) would leave "Saving…" up for ever. */
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1437,7 +1806,8 @@ async function commit(row, rawValue) {
   st.pending = false;
   const refused = !r.ok || (j && (j.error || j.ok === false));
   if (refused) {
-    const why = (j && (j.error || j.detail)) ? String(j.error || j.detail) : ('refused with HTTP ' + r.status);
+    console.warn('settings save refused for ' + row.id + ':', j && (j.error || j.detail), r.status);
+    const why = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.");
     snapBackToggle(row, st, value);
     setState(row.id, 'failed', 'Not saved — ' + why);
     live(row.label + ': not saved. ' + why);
@@ -1447,6 +1817,8 @@ async function commit(row, rawValue) {
   const ok = await readSource(row.read ? row.read.url : row.write.url);
   /* "Hide my name on screen" changes what every open VOOL window draws: tell them now. */
   if (row.write.field === 'hide_name_on_screen' && window.VoolScreenPrivacy) window.VoolScreenPrivacy.announce();
+  /* A surface that follows this setting (the Crypto section follows Crypto on/off) reads now, not on the idle beat. */
+  document.dispatchEvent(new CustomEvent('vool:setting-saved', {detail: {field: row.write.field}}));
   if (superseded()) return;
   if (!ok) {
     setState(row.id, 'stale', 'Sent, but VOOL could not confirm it. Reopen Settings to check.');
@@ -1457,15 +1829,15 @@ async function commit(row, rawValue) {
     /* The authority normalises and clamps on write; when it lands on a different value than the
        one asked for, say so and show what it actually holds instead of a green tick. */
     st.dirty = undefined;
-    if (typeof stored === 'string' && !stored.trim()) setState(row.id, 'saved', 'Cleared');
+    if (typeof stored === 'string' && !stored.trim()) setState(row.id, 'saved', T('settings.row_cleared', 'Cleared'));
     else if (typeof stored === 'number') setState(row.id, 'stale', 'That value is outside what VOOL accepts here, so it saved ' + stored.toLocaleString() + ' instead.');
-    else setState(row.id, 'stale', 'VOOL stored ' + JSON.stringify(stored) + ' instead.');
+    else { console.warn('settings stored a different value for ' + row.id + ':', stored); setState(row.id, 'stale', 'VOOL stored ' + JSON.stringify(stored) + ' instead.'); }
     live(row.label + ': VOOL stored a different value.');
     renderPane();
     return;
   }
   st.dirty = undefined;
-  setState(row.id, 'saved', typeof value === 'string' && !value.trim() ? 'Cleared' : 'Saved');
+  setState(row.id, 'saved', typeof value === 'string' && !value.trim() ? T('settings.row_cleared', 'Cleared') : T('settings.row_saved', 'Saved'));
   live(row.label + ' saved.');
   setTimeout(() => { if (rowState(row.id).status === 'saved') setState(row.id, 'idle', ''); }, 2600);
 }
@@ -1483,7 +1855,21 @@ function snapBackToggle(row, st, attempted) {
     return;
   }
   const b = document.querySelector('[data-row="' + CSS.escape(row.id) + '"] button.sw');
-  if (b) b.setAttribute('aria-checked', valueOf(row) ? 'true' : 'false');
+  if (b) paintSwitchState(b, valueOf(row));
+}
+
+/* One painter for every switch state change — initial render, click, refused-write snap-back and
+   Retry — so the words and the light can never drift from what aria-checked says. */
+function paintSwitchState(button, value) {
+  if (!button) return;
+  const on = !!value;
+  button.setAttribute('aria-checked', on ? 'true' : 'false');
+  const word = button.parentElement && button.parentElement.querySelector('.sw-state');
+  if (!word) return;
+  word.classList.toggle('on', on);
+  word.classList.toggle('off', !on);
+  const text = word.lastChild;
+  if (text && text.nodeType === 3) text.textContent = on ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off');
 }
 
 /* Writes whose outcome is unknown (VOOL did not answer), by row id -> the value that was sent.
@@ -1557,7 +1943,7 @@ const SEARCH_ABSENT = {
   thema: T('settings.search.no_theme', 'VOOL has one colour scheme, so there is no theme setting.'),
   design: T('settings.search.no_theme', 'VOOL has one colour scheme, so there is no theme setting.'),
 };
-function rowText(r) { return [r.label, r.help, r.keywords, r.groupTitle].filter(Boolean).join(' ').toLowerCase(); }
+function rowText(r) { return [r.label, r.hint, r.help, r.keywords, r.groupTitle].filter(Boolean).join(' ').toLowerCase(); }
 function queryWords(q) {
   const words = String(q || '').split(/\s+/).filter(Boolean);
   const meaningful = words.filter(w => !SEARCH_STOPWORDS.has(w));
@@ -1578,7 +1964,7 @@ function hitsFor(groupId, q) { return ALL_ROWS.filter(r => r.group === groupId &
 const SETTINGS_NAV_ICONS = {
   setup: 'check', general: 'settings', permissions: 'shield', keys: 'key', email: 'mail', models: 'models',
   memory: 'memory', backup: 'backup', network: 'globe', budgets: 'budgets', calendars: 'calendar',
-  notifications: 'bell', wallet: 'wallet', companion: 'appearance', advanced: 'advanced', about: 'about',
+  notifications: 'bell', wallet: 'wallet', companion: 'appearance', phone: 'phone', advanced: 'advanced', about: 'about',
 };
 function renderNav() {
   const nav = $('#nav');
@@ -1608,7 +1994,7 @@ function renderNav() {
     b.appendChild(ico);
     b.appendChild(el('span', null, g.title));
     if (q) b.appendChild(el('span', 'hits', String(hits)));
-    b.addEventListener('click', () => { state.onlyRow = ''; state.focusPart = ''; state.focusRow = ''; state.notice = ''; go(g.id); });
+    b.addEventListener('click', () => { state.onlyRow = ''; state.focusPart = ''; state.focusRow = ''; state.notice = ''; closeSide(); go(g.id); });
     nav.appendChild(b);
   });
   if (!any) nav.appendChild(el('div', 'nav-empty', tfmt('settings.search.no_match', 'No setting matches “{query}”', { query: state.query })));
@@ -1666,29 +2052,35 @@ function control(row) {
 
   if (row.kind === 'note') { /* nothing to control */ }
   else if (unavailable) {
-    wrap.appendChild(el('span', 'subtle', 'Unavailable — ' + state.sourceErr[row.read.url]));
+    console.warn('settings read failed for ' + row.id + ':', state.sourceErr[row.read.url]);
+    wrap.appendChild(el('span', 'subtle', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")));
   }
   else if (row.kind === 'toggle') {
+    const holder = el('div', 'sw-row');
     const b = el('button', 'sw');
     b.type = 'button';
     b.setAttribute('role', 'switch');
-    b.setAttribute('aria-checked', v ? 'true' : 'false');
     b.setAttribute('aria-label', row.label);
     /* The switch shows the value being written, then whatever the authority reports back. `v` was
        captured when the row was drawn, so it must never decide what a later click shows. One write at
        a time: a double click is one change, not two racing ones. A refused write snaps the switch back
        to the stored value; Retry resends the attempted one. */
+    const stateWord = el('span', 'sw-state');
+    stateWord.appendChild(el('span', 'sw-dot'));
+    stateWord.appendChild(document.createTextNode(''));
+    holder.appendChild(b); holder.appendChild(stateWord);
+    paintSwitchState(b, v);
     b.addEventListener('click', async () => {
       const st = rowState(row.id);
       if (st.pending) return;
       const next = !shownValue(row);
-      b.setAttribute('aria-checked', next ? 'true' : 'false');
+      paintSwitchState(b, next);
       b.setAttribute('aria-busy', 'true');
       await commit(row, next);
       b.removeAttribute('aria-busy');
-      b.setAttribute('aria-checked', shownValue(row) ? 'true' : 'false');
+      paintSwitchState(b, shownValue(row));
     });
-    wrap.appendChild(b);
+    wrap.appendChild(holder);
   }
   else if (row.kind === 'select') {
     const s = el('select', 'inp');
@@ -1739,6 +2131,8 @@ function control(row) {
     i.addEventListener('change', send);
     i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
     wrap.appendChild(i);
+    /* A bare number box does not say what it counts: the unit sits beside it. */
+    if (row.kind === 'number' && row.unit) wrap.appendChild(el('span', 'subtle', T('settings.row.' + row.id + '.unit', row.unit)));
     /* A text box with a limit says so as it fills, instead of cutting a paste off silently. */
     if (row.kind === 'text' && row.maxlength) {
       const count = el('div', 'subtle text-count');
@@ -1755,20 +2149,36 @@ function control(row) {
 
 function renderRow(row) {
   const node = el('div', 'row');
-  if (row.kind === 'custom') node.classList.add('wide');
+  if (row.kind === 'custom' && !row.fold_widget && !SIDE_WIDGETS.has(row.widget)) node.classList.add('wide');
   node.dataset.row = row.id;
   const main = el('div', 'row-main');
-  const lab = el('div', 'row-label');
+  const lab = el('div', row.labelInHead ? 'row-label vs-label-in-head' : 'row-label');
   lab.appendChild(el('span', null, row.label));
   if (row.badge) {
     const b = el('span', 'badge ' + (row.badge === 'Enforced' ? 'enforced' : (row.badge === 'Pilot' ? 'pilot' : 'guidance')), row.badge);
     lab.appendChild(b);
   }
   main.appendChild(lab);
-  if (row.help) main.appendChild(el('div', row.kind === 'note' ? 'row-help note-body' : 'row-help', state.focusPart === 'spend' && row.id === 'usepod' ? 'Review a spending limit for your next UsePod request. Your message stays in the chat until you send it.' : row.help));
+  if (row.hint && row.help) {
+    /* One short line on screen; the full explanation stays one click away (and in search). */
+    const line = el('div', 'row-help vs-line');
+    line.appendChild(el('span', 'vs-hint', row.hint));
+    const more = el('details', 'vs-learn');
+    more.appendChild(el('summary', null, T('settings.learn_more', 'Learn more')));
+    const moreBody = el('div', row.kind === 'note' ? 'vs-learn-body note-body' : 'vs-learn-body', row.help);
+    more.appendChild(moreBody);
+    if (state.query && matches({ label: '', help: row.help, keywords: '', groupTitle: '' }, state.query)) more.open = true;
+    line.appendChild(more);
+    main.appendChild(line);
+    row._learnBody = moreBody;
+  } else if (row.help) main.appendChild(el('div', row.kind === 'note' ? 'row-help note-body' : 'row-help', row.help));
   if (row.kind !== 'note' && row.kind !== 'custom') { const meta = metaLine(row); if (meta.childNodes.length) main.appendChild(meta); }
   node.appendChild(main);
-  if (row.kind === 'custom') {
+  if (row.kind === 'custom' && row.fold_widget && row._learnBody) {
+    const host = el('div', 'vs-learn-widget');
+    row._learnBody.appendChild(host);
+    renderWidget(row, host);
+  } else if (row.kind === 'custom') {
     const host = el('div', 'row-ctl');
     node.appendChild(host);
     renderWidget(row, host);
@@ -1793,18 +2203,51 @@ function renderPane() {
     metaEl.hidden = !state.paneMeta;
   }
   const body = $('#paneBody');
+  /* A repaint keeps the reader where they were: the body holds its height while it is rebuilt, so the pane's scroll
+     is never clamped toward the top, and the same scroll position is put back afterwards. */
+  const pane = $('#pane');
+  const keepTop = pane ? pane.scrollTop : 0;
+  if (keepTop) body.style.minHeight = body.offsetHeight + 'px';
+  /* A panel kept across repaints (the phone settings) is put back as the same nodes, but taking it out
+     drops the caret: a re-read landing while the owner types sent the next keys nowhere. The field that had
+     the caret gets it back, with its selection, when it is on the page again after the repaint. */
+  const typing = document.activeElement && body.contains(document.activeElement) ? document.activeElement : null;
+  const typingAt = typing && typeof typing.selectionStart === 'number' ? [typing.selectionStart, typing.selectionEnd, typing.selectionDirection] : null;
   body.textContent = '';
-  const card = el('div', 'card');
+  const kit = !LEGACY_GROUPS.has(g.id);
+  const card = el('div', kit ? 'card vs-card' : 'card');
   const q = state.query;
   let shown = 0;
+  /* Settings with a card id sit together under that card's header; a page without cards is one card. */
+  const cardNodes = {};
+  const wideRow = (r) => r.kind === 'custom' && !r.fold_widget && !SIDE_WIDGETS.has(r.widget);
+  const cardFor = (r) => {
+    let spec = kit && r.card && (g.cards || []).find(c => c.id === r.card);
+    /* A page without named cards: each big panel is its own card, headed by its own name. */
+    if (!spec && kit && !r.card && wideRow(r)) { spec = { id: 'row-' + r.id, title: r.label, icon: r.icon || SETTINGS_NAV_ICONS[g.id] }; r.labelInHead = true; }
+    if (!spec) return card;
+    if (cardNodes[spec.id]) return cardNodes[spec.id];
+    const c = el('section', 'card vs-card');
+    c.dataset.card = spec.id;
+    const head = el('div', 'vs-card-head');
+    const ico = el('span', 'vs-card-ico vi'); ico.dataset.ico = spec.icon || 'settings'; ico.setAttribute('aria-hidden', 'true');
+    const h = el('h2', 'vs-card-title', spec.title);
+    h.id = 'card-' + g.id + '-' + spec.id;
+    c.setAttribute('aria-labelledby', h.id);
+    head.appendChild(ico); head.appendChild(h);
+    c.appendChild(head);
+    body.appendChild(c);
+    return (cardNodes[spec.id] = c);
+  };
   g.rows.forEach(r => {
     if (state.onlyRow && r.id !== state.onlyRow) return;
     const row = { ...r, group: g.id, groupTitle: g.title };
     if (q && !matches(row, q)) return;
     shown++;
+    const into = cardFor(row);
     const node = renderRow(row);
     if (q) node.classList.add('hit');
-    card.appendChild(node);
+    into.appendChild(node);
   });
   if (!shown && q && !MODEL.some(x => hitsFor(x.id, q) > 0)) {
     /* Nothing anywhere matches: say so in the pane too, with places to try, instead of leaving the
@@ -1835,13 +2278,26 @@ function renderPane() {
     if (setupHiddenByChoice()) inner.appendChild(setupRestoreControl());
     n.appendChild(inner); body.appendChild(n);
   }
-  body.appendChild(card);
+  /* Cards appear in the order the page names them, whatever order their settings come in. */
+  (g.cards || []).forEach(c => { if (cardNodes[c.id]) body.appendChild(cardNodes[c.id]); });
+  if (card.childNodes.length || !Object.keys(cardNodes).length) body.appendChild(card);
   Object.keys(state.rows).forEach(paintState);
+  body.style.minHeight = '';
+  if (typing && typing.isConnected && body.contains(typing) && document.activeElement !== typing) {
+    typing.focus({ preventScroll: true });
+    if (typingAt) { try { typing.setSelectionRange(typingAt[0], typingAt[1], typingAt[2]); } catch (_) { /* a field kind without a caret */ } }
+  }
   if (state.focusRow) {
     const target = body.querySelector('[data-row="' + CSS.escape(state.focusRow) + '"]');
-    if (target) { $('#pane').scrollTop = state.onlyRow ? 0 : target.offsetTop; target.classList.add('hit'); }
+    if (target) {
+      $('#pane').scrollTop = state.onlyRow ? 0 : target.offsetTop; target.classList.add('hit');
+      /* A link to one setting ("Set my limits" asks for budgets/spend) lands with the cursor in that setting's first
+         field, so the person can type at once; a setting with no field to type in keeps the page's focus. */
+      const field = target.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
+      if (field) { try { field.focus({ preventScroll: true }); field.scrollIntoView({ block: 'center' }); } catch (_) { /* a frame that refuses focus still shows the setting */ } }
+    }
     state.focusRow = '';
-  }
+  } else if (pane && keepTop && pane.scrollTop !== keepTop) pane.scrollTop = keepTop;
 }
 
 async function go(groupId, rowId) {
@@ -1863,7 +2319,8 @@ async function go(groupId, rowId) {
   if (groupId === 'setup') await ensureGroupSources(groupId, true);
   else await ensureGroupSources(groupId);
   if (rowId) state.focusRow = rowId;
-  renderPane();
+  state.paneOpened = true;   /* the person opened this page: surfaces mounted into it read fresh once */
+  try { renderPane(); } finally { state.paneOpened = false; }
 }
 </script>
 """
@@ -1881,19 +2338,48 @@ const widgetCache = {};
 async function getJSON(url) {
   let r;
   try { r = await fetch(url, { headers: { 'Accept': 'application/json' } }); }
-  catch (e) { throw new Error("VOOL isn\u2019t responding right now."); }
+  catch (e) { throw new Error(T('settings.not_responding', "VOOL isn\u2019t responding right now.")); }
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((j && (j.error || j.detail)) || ('HTTP ' + r.status));
+  if (!r.ok) { console.warn('settings read failed:', url, r.status, j); throw new Error(T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")); }
   return j || {};
 }
+
+/* Panels that other parts of VOOL add to the page (My things, My routines) are moved into their
+   own row here instead of sitting above every page's title. */
+const ADOPTED = {};
+function widgetAdopt(stack, id, tries) {
+  const node = ADOPTED[id] || document.getElementById(id);
+  if (!node) {
+    if ((tries || 0) < 30) setTimeout(() => { if (stack.isConnected) widgetAdopt(stack, id, (tries || 0) + 1); }, 100);
+    return;
+  }
+  ADOPTED[id] = node;
+  node.classList.add('vs-adopted');
+  const box = node.querySelector('input[type=checkbox]');
+  if (box && !box.classList.contains('vs-switch')) {
+    box.classList.add('vs-switch'); box.setAttribute('role', 'switch');
+    const paint = () => switchWordFor(box.closest('label') || box, box.checked);
+    box.addEventListener('change', paint);
+    /* The stored value arrives after a read; paint again once it has. */
+    [0, 300, 1200].forEach(ms => setTimeout(paint, ms));
+  }
+  node.querySelectorAll('a[href]').forEach(a => { a.classList.add('vs-btn'); });
+  stack.appendChild(node);
+}
+const SIDE_WIDGETS = new Set(['web_lookups', 'automatic_checks', 'live_browser', 'private_web', 'my_things', 'routines']);
+const LEGACY_GROUPS = new Set(['wallet', 'network']);
 
 function renderWidget(row, host) {
   host.textContent = '';
   const stack = el('div', 'stack');
   host.appendChild(stack);
   const w = row.widget;
+  if (w === 'my_things') return widgetAdopt(stack, 'myThingsSetting');
+  if (w === 'routines') return widgetAdopt(stack, 'routinesSetting');
   if (w === 'build') return widgetBuild(stack);
   if (w === 'updates') return widgetUpdates(stack);
+  if (w === 'doctor') return widgetDoctor(stack);
+  if (w === 'spend') return widgetSpend(stack);
   if (w === 'usage') return widgetUsage(stack);
   if (w === 'addon_security') { if (window.VoolAddons) return window.VoolAddons.mountSecurity(stack); return; }
   if (w === 'provider_guide') return widgetProviderGuide(stack);
@@ -1901,14 +2387,16 @@ function renderWidget(row, host) {
   if (w === 'models_overview') return widgetModelsOverview(stack);
   if (w === 'model_pin') return widgetModel(stack);
   if (w === 'local_models') return widgetLocalModels(stack);
-  if (w === 'usepod') return widgetUsePod(stack);
   if (w === 'profile') return widgetProfile(stack);
   if (w === 'email_accounts') return widgetEmailAccounts(stack);
   if (w === 'email_recovery') return widgetEmailRecovery(stack);
   if (w === 'answer_language') return widgetAnswerLanguage(stack);
   if (w === 'live_browser') return widgetLiveBrowser(stack);
+  if (w === 'private_web') return widgetPrivateWeb(stack);
   if (w === 'web_lookups') return widgetWebLookups(stack);
   if (w === 'automatic_checks') return widgetAutomaticChecks(stack);
+  if (w === 'phone_access') return widgetPhoneAccess(stack);
+  if (w === 'web0') return widgetWeb0(stack);
   if (w === 'wallet') return widgetWallet(stack);
   if (w === 'crypto') return widgetCrypto(stack);
   if (w === 'calendar_accounts') return widgetSurface(stack, 'VoolCalendarSettings', T('settings.pane.calendar_missing', 'The calendar accounts panel did not load.'));
@@ -1917,15 +2405,224 @@ function renderWidget(row, host) {
   if (w === 'setup_progress') return widgetSetupProgress(stack);
   if (w === 'appearance') return widgetAppearance(stack);
   if (w === 'companion_pet') return widgetCompanionPet(stack);
+  if (w === 'seasonal') return widgetSeasonal(stack);
   if (w === 'advanced_links') return widgetAdvancedLinks(stack);
   if (w === 'extras_memory') return widgetExtras(stack, 'memory');
+  if (w === 'cloud_disclosure') {
+    const host=el('div');host.dataset.disclosureSettings='1';stack.appendChild(host);
+    if(window.VoolDisclosureSettings)window.VoolDisclosureSettings.mount(host);
+    return;
+  }
   if (w === 'extras_privacy') return widgetExtras(stack, 'privacy');
   if (w === 'extras_toolbelt') return widgetExtras(stack, 'toolbelt');
   if (w === 'bundle_export') return widgetBundleExport(stack);
   if (w === 'bundle_import') return widgetBundleImport(stack);
   if (w === 'chat_import') return widgetSurface(stack, 'VoolChatImport', T('settings.pane.chat_import_missing', 'The panel for bringing in chats did not load.'));
+  if (w === 'media_library') { const open = el('a', 'vs-btn', T('settings.media_open', 'Open protected media')); open.href = '/media'; stack.appendChild(open); return; }
+  if (w === 'drop') return widgetSurface(stack, 'VoolDrop', T('drop.failed', 'This step could not finish. Check the settings and refresh the Drop before trying again.'));
+  if (w === 'lend') return widgetSurface(stack, 'VoolLend', T('lend.error', 'This step could not finish. Refresh and check the invitation.'));
   stack.appendChild(el('div', 'empty', T('settings.pane.empty', 'This section has nothing to show.')));
 }
+
+/* --- VOOL Doctor (core/vool_doctor.py via /api/doctor): each part, its state in words, and its repair.
+   A part that could not be checked is said so; it is never painted as working. */
+const DOCTOR_TITLES = {
+  local_model: ['doctor.part.local_model', 'Private model on this computer'],
+  cloud: ['doctor.part.cloud', 'Online model'],
+  folders: ['doctor.part.folders', 'Your folders'],
+  phone: ['doctor.part.phone', 'Phone'],
+  storage: ['doctor.part.storage', 'Storage'],
+  updates: ['doctor.part.updates', 'Updates'],
+};
+const DOCTOR_STATES = {
+  ok: ['doctor.state.ok', 'Working'],
+  problem: ['doctor.state.problem', 'Needs attention'],
+  off: ['doctor.state.off', 'Not set up'],
+  unknown: ['doctor.state.unknown', 'Could not check'],
+};
+const DOCTOR_SAID = {
+  'local.off': 'Private models are turned off in Settings.',
+  'local.not_running': 'The private model is not running, so nothing on this computer can answer. Start Ollama, or set up a model.',
+  'local.list_failed': 'The private model answered, but VOOL could not read which models it has.',
+  'local.no_models': 'The private model is running but has no model downloaded yet.',
+  'local.ok': '{count} model(s) ready, for example {model}.',
+  'cloud.none': 'No online model is set up. That is fine if you only use this computer.',
+  'cloud.ok': '{provider} answered the last time VOOL tried.',
+  'cloud.failed': '{provider} refused the last try. The key may be wrong or out of credit. {detail}',
+  'cloud.untested': 'A key for {provider} is saved but has not been tried yet. Test it in API Keys.',
+  'folders.none': 'There is no Desktop, Documents or Downloads folder to look in.',
+  'folders.private': 'This computer keeps {names} private from VOOL, so files there cannot be found or read.',
+  'folders.slow': 'This computer did not answer in time for {names}. A permission question may be waiting on screen.',
+  'folders.ok': 'VOOL can look in {names}.',
+  'phone.unreadable': 'VOOL could not read the phone settings.',
+  'phone.none': 'No phone is paired.',
+  'phone.door_off': 'A phone is paired, but phone access is turned off, so it cannot reach VOOL.',
+  'phone.not_listening': 'Phone access is on, but VOOL is not listening for the phone right now.',
+  'phone.ok': '{count} phone(s) paired and able to reach VOOL.',
+  'storage.read_only': 'VOOL cannot save to its data folder, so chats and memories will not be kept.',
+  'storage.damaged': 'The database did not pass its integrity check. Make a backup before anything else.',
+  'storage.db_slow': 'The database did not answer its check in time.',
+  'storage.low_space': 'Only {free_mb} MB of disk space is left. Saving can start to fail.',
+  'storage.ok': 'Saving works. {free_gb} GB free.',
+  'updates.not_loaded': 'The updater is not running in this copy of VOOL.',
+  'updates.unavailable': 'This copy of VOOL cannot update itself. {detail}',
+  'updates.failed': 'The last update did not finish. {detail}',
+  'updates.restart': 'Version {target} is ready. Restart VOOL to finish.',
+  'updates.available': 'Version {target} is available. You have {version}.',
+  'updates.offline': 'Update checks are off because VOOL does not go online on its own.',
+  'updates.ok': 'Up to date ({version}).',
+  'updates.not_checked': 'VOOL has not checked for updates yet.',
+  'check_failed': 'This check could not run ({fault}).',
+};
+const DOCTOR_REPAIRS = {
+  models: ['#models/local_models', 'doctor.repair.models', 'Open Models'],
+  keys: ['#keys/cloud_keys', 'doctor.repair.keys', 'Open API Keys'],
+  phone: ['#phone/phone_access', 'doctor.repair.phone', 'Open Phone settings'],
+  updates: ['#about/updates', 'doctor.repair.updates', 'Open Updates'],
+  backup: ['#backup/session_export', 'doctor.repair.backup', 'Open Backup'],
+};
+function doctorSaid(row) {
+  const values = Object.assign({}, row.values || {});
+  return tfmt('doctor.said.' + row.reason, DOCTOR_SAID[row.reason] || row.reason, values).replace(/\s+$/, '');
+}
+function widgetDoctor(stack) {
+  stack.textContent = '';
+  const status = el('div', 'subtle', T('doctor.intro', 'Checks each part on this computer. Nothing is sent online.'));
+  status.setAttribute('role', 'status'); status.dataset.testid = 'doctor-summary';
+  const run = el('button', 'btn', T('doctor.run', 'Run the check')); run.type = 'button'; run.dataset.testid = 'doctor-run';
+  const list = el('div', 'doctor-list'); list.dataset.testid = 'doctor-list';
+  stack.appendChild(status); stack.appendChild(run); stack.appendChild(list);
+  run.addEventListener('click', async () => {
+    run.disabled = true; status.textContent = T('doctor.running', 'Checking…'); list.textContent = '';
+    let got = null;
+    try { got = await getJSON('/api/doctor'); } catch (e) { console.warn('doctor read failed:', e); status.textContent = T('settings.not_responding', "VOOL isn\u2019t responding right now."); run.disabled = false; return; }
+    const checks = Array.isArray(got.checks) ? got.checks : [];
+    const problems = checks.filter(c => c.state === 'problem').length;
+    const unknown = checks.filter(c => c.state === 'unknown').length;
+    status.textContent = problems ? tfmt('doctor.summary.problem', 'Parts that need attention: {n}.', { n: problems }) + (unknown ? ' ' + tfmt('doctor.summary.unknown', 'Could not be checked: {n}.', { n: unknown }) : '')
+      : unknown ? tfmt('doctor.summary.unknown', 'Could not be checked: {n}.', { n: unknown }) + ' ' + T('doctor.summary.rest_ok', 'Everything else that was checked is working.')
+      : T('doctor.summary.ok', 'Everything that was checked is working.');
+    checks.forEach((c) => {
+      const item = el('div', 'doctor-item ' + c.state); item.dataset.check = c.id; item.dataset.state = c.state;
+      const head = el('div', 'doctor-head');
+      const title = DOCTOR_TITLES[c.id] || ['', c.id];
+      head.appendChild(el('b', null, T(title[0], title[1])));
+      const st = DOCTOR_STATES[c.state] || DOCTOR_STATES.unknown;
+      head.appendChild(el('span', 'doctor-state', T(st[0], st[1])));
+      item.appendChild(head);
+      item.appendChild(el('div', 'subtle', doctorSaid(c)));
+      if (c.state === 'problem' || c.state === 'unknown') {
+        if (c.repair === 'privacy_files') {
+          item.appendChild(el('div', 'subtle', T(ON_MAC_DOCTOR() ? 'doctor.repair.privacy_mac' : 'doctor.repair.privacy_other',
+            ON_MAC_DOCTOR() ? 'Open System Settings, then Privacy & Security, then Files and Folders, and allow VOOL.' : 'Check that your user can open these folders.')));
+        } else if (DOCTOR_REPAIRS[c.repair]) {
+          const r = DOCTOR_REPAIRS[c.repair];
+          const fix = el('button', 'btn', T(r[1], r[2])); fix.type = 'button'; fix.dataset.repair = c.repair;
+          fix.addEventListener('click', () => { location.hash = r[0]; });
+          item.appendChild(fix);
+        }
+      }
+      list.appendChild(item);
+    });
+    run.disabled = false; run.textContent = T('doctor.run_again', 'Check again');
+  });
+  run.click();
+}
+/* --- AI spending: paid model spend from the ledger the limits are enforced on (core/ai_spend.py
+   behind /api/spend), billed apart from estimated, and the limits themselves. A saved limit is read
+   back from the server before it is shown as saved. */
+function spendMoney(usd) {
+  const n = Number(usd) || 0;
+  try { return new Intl.NumberFormat(document.documentElement.lang || undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 }).format(n); }
+  catch (e) { return '$' + n.toFixed(2); }
+}
+function widgetSpend(stack) {
+  stack.textContent = '';
+  const status = el('div', 'subtle', T('spend.reading', 'Reading spending\u2026'));
+  status.setAttribute('role', 'status'); status.dataset.testid = 'spend-status';
+  const board = el('div', 'spend-board'); board.dataset.testid = 'spend-board';
+  const form = el('div', 'spend-limits'); form.dataset.testid = 'spend-limits';
+  stack.appendChild(status); stack.appendChild(board); stack.appendChild(form);
+  const LIMITS = [
+    ['per_call', T('spend.limit.per_call', 'Most for one answer')],
+    ['daily', T('spend.limit.daily', 'Most in one day')],
+    ['monthly', T('spend.limit.monthly', 'Most in one month')],
+  ];
+  const inputs = {};
+  const windowLine = (title, w) => {
+    const box = el('div', 'spend-window spend-' + w.state); box.dataset.window = title[0]; box.dataset.state = w.state;
+    const head = el('div', 'spend-head');
+    head.appendChild(el('b', null, title[1]));
+    head.appendChild(el('span', 'spend-of', tfmt('spend.of_limit', '{used} of {limit}', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd) })));
+    box.appendChild(head);
+    const bar = el('div', 'spend-bar'); const fill = el('div', 'spend-fill');
+    fill.style.width = Math.min(100, Math.round((Number(w.share) || 0) * 100)) + '%'; bar.appendChild(fill); box.appendChild(bar);
+    const parts = [];
+    if (w.billed_usd > 0) parts.push(tfmt('spend.billed', '{amount} billed by the provider', { amount: spendMoney(w.billed_usd) }));
+    if (w.estimated_usd > 0) parts.push(tfmt('spend.estimated', '{amount} estimated by VOOL from the words sent and received', { amount: spendMoney(w.estimated_usd) }));
+    if (w.held_usd > 0) parts.push(tfmt('spend.held', '{amount} held for answers whose cost is not known yet', { amount: spendMoney(w.held_usd) }));
+    if (!parts.length) parts.push(T('spend.nothing', 'Nothing spent on paid models.'));
+    box.appendChild(el('div', 'subtle', parts.join(' \u00b7 ')));
+    if (w.state === 'near') box.appendChild(el('div', 'spend-warn', T('spend.near', 'Nearly used. VOOL will not send a paid answer that would go past this limit.')));
+    if (w.state === 'reached') box.appendChild(el('div', 'spend-warn', T('spend.reached', 'Used up. Paid answers are not sent until it starts again or you raise it.')));
+    return box;
+  };
+  const draw = (got) => {
+    board.textContent = '';
+    board.appendChild(windowLine(['today', T('spend.today', 'Today')], got.today));
+    board.appendChild(windowLine(['month', T('spend.month', 'This month')], got.month));
+    let resets = '';
+    try { resets = new Date(Number(got.day_resets_at) * 1000).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }); } catch (e) {}
+    status.textContent = resets ? tfmt('spend.resets', 'The day\u2019s count starts again at {time}.', { time: resets }) : '';
+    /* A field the person is typing in keeps their text; an empty one (a deep link put the cursor in it before the read
+       came back) still gets the limit in force. */
+    LIMITS.forEach(([key]) => { if (inputs[key] && (document.activeElement !== inputs[key] || inputs[key].value === '')) inputs[key].value = Number(got.limits[key]).toFixed(2); });
+  };
+  const said = el('div', 'state idle'); said.setAttribute('role', 'status'); said.dataset.testid = 'spend-saved';
+  LIMITS.forEach(([key, label]) => {
+    const row = el('label', 'inline spend-limit');
+    row.appendChild(el('span', null, label));
+    const input = document.createElement('input'); input.type = 'number'; input.min = '0.01'; input.step = '0.01'; input.className = 'inp';
+    input.dataset.limit = key; input.setAttribute('aria-label', label); inputs[key] = input;
+    row.appendChild(el('span', 'subtle', 'USD')); row.insertBefore(input, row.lastChild);
+    form.appendChild(row);
+  });
+  const save = el('button', 'btn', T('spend.save', 'Save limits')); save.type = 'button'; save.dataset.testid = 'spend-save';
+  form.appendChild(save); form.appendChild(said);
+  const SAVE_ERRORS = {
+    out_of_range: ['spend.error.range', 'Each limit must be between $0.01 and $10,000.'],
+    answer_above_period: ['spend.error.answer', 'One answer\u2019s limit cannot be more than the day\u2019s or the month\u2019s.'],
+    day_above_month: ['spend.error.day', 'The day\u2019s limit cannot be more than the month\u2019s.'],
+  };
+  save.addEventListener('click', async () => {
+    const limits = {};
+    LIMITS.forEach(([key]) => { limits[key] = inputs[key].value === '' ? null : Number(inputs[key].value); });
+    save.disabled = true;
+    try {
+      const r = await fetch('/api/spend/limits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limits }) });
+      const got = await r.json().catch(() => ({}));
+      if (r.ok && got.ok) {
+        draw(got);
+        const kept = LIMITS.every(([key]) => limits[key] == null || Math.abs(Number(got.limits[key]) - Number(limits[key])) < 0.005);
+        said.className = 'state ' + (kept ? 'saved' : 'failed');
+        said.textContent = kept ? T('spend.saved', 'Saved. Paid answers are checked against these limits from now on.') : T('spend.not_kept', 'VOOL kept different limits from the ones you typed. They are shown above.');
+      } else {
+        const e = SAVE_ERRORS[got.error] || ['settings.not_responding', 'VOOL isn\u2019t responding right now.'];
+        said.className = 'state failed'; said.textContent = T(e[0], e[1]);
+      }
+    } catch (e) {
+      console.warn('spend limits save failed:', e);
+      said.className = 'state failed'; said.textContent = T('settings.not_responding', 'VOOL isn\u2019t responding right now.');
+    }
+    save.disabled = false;
+  });
+  (async () => {
+    try { draw(await getJSON('/api/spend')); }
+    catch (e) { console.warn('spend read failed:', e); status.textContent = T('spend.unreadable', 'Spending could not be read.'); }
+  })();
+}
+
+function ON_MAC_DOCTOR() { try { return /Mac/i.test(navigator.platform || navigator.userAgent || ''); } catch (e) { return false; } }
 
 /* --- Backup & restore: one chat as a portable, signed .voolsession bundle, through the ONE seam
    (core/session_portability/api.py) behind /api/session/bundle/*. Settings has no chat of its own,
@@ -1933,7 +2630,9 @@ function renderWidget(row, host) {
    only in these fields and travels only to the export/import doors, never into history or logs. */
 async function bundlePost(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  return await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+  /* An answer that is not words (no JSON body) is diagnosis, not prose: the status goes to the
+     console and the caller's status line carries the keyed plain sentence. */
+  return await r.json().catch(() => { console.warn('settings bundle call answered without words:', path, r.status); return { ok: false, error: T('settings.not_responding', "VOOL isn\u2019t responding right now.") }; });
 }
 function countWords(n, one, many) { n = Number(n) || 0; return n + ' ' + (n === 1 ? one : many); }
 function sizeWords(bytes) { return bytes < 1024 ? bytes + ' bytes' : bytes < 1048576 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB'; }
@@ -1994,20 +2693,53 @@ function widgetBundleExport(stack) {
   const syncEnc = () => { passRow.hidden = !enc.checked; warnRow.hidden = enc.checked; renderPreview(); };
   enc.addEventListener('change', syncEnc);
   chatSel.addEventListener('change', renderPreview);
-  getJSON('/api/chat/sessions').then(d => {
-    const sessions = d.sessions || [];
-    sessions.forEach(s => {
-      if (!s.session_id) return;
-      const when = chatWhen(s);
-      const o = el('option', null, (s.title || 'New chat') + (when ? ' · ' + when : ''));
-      o.value = s.session_id; o.dataset.title = s.title || ''; chatSel.appendChild(o);
-    });
-    if (!sessions.length) {
-      /* Nothing to export is a plain fact, not a success: neutral words, and nothing to press. */
-      status.className = 'state loading'; status.textContent = T('settings.backup.no_chats', 'No chats to export yet.');
-      chatSel.disabled = true; exportBtn.disabled = true;
+  /* The picker's list comes from the same endpoint the sidebar reads. While VOOL restarts that
+     fetch throws or answers "starting", and an answer that is not a real list must never read as
+     "No chats to export yet." (that looks like lost data). Until the FIRST real answer the status
+     row holds one calm line and the list is retried on a growing delay; after a first success a
+     later transient failure keeps the last good list -- same law as the sidebar. */
+  let chatsLoaded = false, chatsTimer = null, chatsDelayMs = 1000;
+  const CHATS_RETRY_MAX_MS = 15000;
+  function paintChatsState(kind) {
+    status.className = 'state loading';
+    status.textContent = kind === 'retry'
+      ? T('sidebar.load_retry', 'Couldn\'t load your chats yet. Trying again.')
+      : T('sidebar.loading', 'Loading your chats…');
+  }
+  function scheduleChatsRetry() {
+    clearTimeout(chatsTimer);
+    chatsTimer = setTimeout(loadExportChats, chatsDelayMs);
+    chatsDelayMs = Math.min(Math.round(chatsDelayMs * 1.6), CHATS_RETRY_MAX_MS);
+  }
+  async function loadExportChats() {
+    try {
+      if (!chatsLoaded) paintChatsState('loading');
+      const r = await fetch('/api/chat/sessions');
+      const d = await r.json().catch(() => null);   /* an unreadable body is not a list either */
+      if (!r.ok || !d || d.state === 'starting' || !Array.isArray(d.sessions)) {
+        if (!chatsLoaded) paintChatsState('retry');
+        scheduleChatsRetry();
+        return;
+      }
+      chatsLoaded = true;
+      clearTimeout(chatsTimer); chatsTimer = null; chatsDelayMs = 1000;
+      d.sessions.forEach(s => {
+        if (!s.session_id) return;
+        const when = chatWhen(s);
+        const o = el('option', null, (s.title || 'New chat') + (when ? ' · ' + when : ''));
+        o.value = s.session_id; o.dataset.title = s.title || ''; chatSel.appendChild(o);
+      });
+      if (!d.sessions.length) {
+        /* Nothing to export is a plain fact, not a success: neutral words, and nothing to press. */
+        status.className = 'state loading'; status.textContent = T('settings.backup.no_chats', 'No chats to export yet.');
+        chatSel.disabled = true; exportBtn.disabled = true;
+      }
+    } catch (e) {
+      if (!chatsLoaded) paintChatsState('retry');
+      scheduleChatsRetry();
     }
-  }).catch(e => say('Could not list chats — ' + e.message, true));
+  }
+  loadExportChats();
 
   exportBtn.addEventListener('click', async () => {
     const sid = chatSel.value;
@@ -2022,7 +2754,7 @@ function widgetBundleExport(stack) {
     exportBtn.disabled = true; status.className = 'state saving'; status.textContent = 'Working…';
     try {
       const d = await bundlePost('/api/session/bundle/export', { session_id: sid, passphrase: passphrase });
-      if (!d.ok) { say(d.error || 'Export refused.', true); exportBtn.disabled = false; return; }
+      if (!d.ok) { console.warn('chat export refused:', d.error || ''); say(T('settings.export_failed', "Couldn\u2019t export this chat. Try again."), true); exportBtn.disabled = false; return; }
       pass.value = ''; pass2.value = '';
       /* The file is fetched and handed to the browser as a blob, so the name said below is the name
          it is saved under (a plain link would take the server's internal file name instead). */
@@ -2037,7 +2769,7 @@ function widgetBundleExport(stack) {
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       say(d.encrypted ? 'Saved as ' + a.download + ': a signed, encrypted bundle (' + countWords(d.counts.turns, 'turn', 'turns') + ').' : 'Saved as ' + a.download + ': signed but NOT encrypted (' + countWords(d.counts.turns, 'turn', 'turns') + ').', !d.encrypted);
       renderPreview();
-    } catch (e) { say('Export failed: ' + (e && e.message ? e.message : e), true); }
+    } catch (e) { console.warn('export failed:', e); say(T('settings.export_failed', "Couldn\u2019t export this chat. Try again."), true); }
     exportBtn.disabled = false;
   });
   syncEnc();
@@ -2103,16 +2835,16 @@ function widgetBundleImport(stack) {
     try {
       const staged = await fetch('/api/session/bundle/upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Vool-Bundle-Name': encodeURIComponent(f.name) }, body: f });
       const sj = await staged.json();
-      if (!sj.ok) { say(sj.error || 'Could not stage the file.', true); return; }
+      if (!sj.ok) { console.warn('bundle staging refused:', sj.error || ''); say(T('settings.import_failed', "Couldn\u2019t import this chat. Try again."), true); return; }
       stagedPath = sj.path;
       status.textContent = 'Previewing…';
       const d = await bundlePost('/api/session/bundle/inspect-import', { path: stagedPath, passphrase: String(ipass.value || '') });
-      if (!d.ok) { say(d.error || 'Preview refused.', true); return; }
+      if (!d.ok) { console.warn('bundle preview refused:', d.error || ''); say(T('settings.preview_failed', "Couldn\u2019t preview this file. Try again."), true); return; }
       needsConfirm = !!d.needs_confirmation;
       renderImportPreview(d);
       importBtn.disabled = false; foreignRow.hidden = !needsConfirm; openBtn.hidden = true;
       say(needsConfirm ? 'This file comes from a computer VOOL does not know. Tick the box below to import it anyway, marked as not trusted.' : 'Preview ready. Check it, then choose Import.', needsConfirm);
-    } catch (e) { say('Preview failed: ' + (e && e.message ? e.message : e), true); }
+    } catch (e) { console.warn('preview failed:', e); say(T('settings.preview_failed', "Couldn\u2019t preview this file. Try again."), true); }
   });
   importBtn.addEventListener('click', async () => {
     if (!stagedPath) { say('Preview a file first.', true); return; }
@@ -2120,13 +2852,13 @@ function widgetBundleImport(stack) {
     importBtn.disabled = true; status.className = 'state saving'; status.textContent = 'Importing…';
     try {
       const d = await bundlePost('/api/session/bundle/import', { path: stagedPath, passphrase: String(ipass.value || ''), confirm_untrusted: !!foreign.checked });
-      if (!d.ok) { say(d.error || 'Import refused — nothing was changed.', true); importBtn.disabled = false; return; }
+      if (!d.ok) { console.warn('bundle import refused:', d.error || ''); say(T('settings.import_failed', "Couldn\u2019t import this chat. Try again."), true); importBtn.disabled = false; return; }
       restoredId = d.imported_session_id || '';
       file.value = ''; ipass.value = ''; box.hidden = true; stagedPath = '';
       openBtn.hidden = !restoredId; openBtn.dataset.session = restoredId;
       say('Imported ' + countWords((d.counts || {}).turns || 0, 'turn', 'turns') + (d.collision ? ' as a separate copy (the original was already here).' : '.') +
           (d.trust && d.trust.trusted === false ? ' It is marked as not trusted because it came from a computer VOOL does not know.' : '') + ' The restored chat is at the top of your chat list.');
-    } catch (e) { say('Import failed: ' + (e && e.message ? e.message : e), true); importBtn.disabled = false; }
+    } catch (e) { console.warn('import failed:', e); say(T('settings.import_failed', "Couldn\u2019t import this chat. Try again."), true); importBtn.disabled = false; }
   });
   /* The chat surface has no session deep link and this is not the chat window, so the most this page
      can do is bring VOOL forward: the restored chat sits at the top of its list, named as above. */
@@ -2150,7 +2882,7 @@ function widgetExtras(stack, which) {
    plain anchor to a route that exists. */
 const ADVANCED_SURFACES = [
   { href: '/trace', label: T('settings.advanced.trace', 'Open the activity page'), note: T('settings.advanced.trace_note', 'what VOOL is doing, step by step, while it answers') },
-  { href: '/web0', label: T('settings.advanced.web0', 'Open the Web0 page'), note: T('settings.advanced.web0_note', 'opens sites an ordinary browser cannot') },
+  { href: '/web0', label: T('settings.advanced.web0', 'Open the special web addresses page'), note: T('settings.advanced.web0_note', 'opens sites an ordinary browser cannot') },
 ];
 function widgetAdvancedLinks(stack) {
   ADVANCED_SURFACES.forEach(s => {
@@ -2204,11 +2936,11 @@ function setupRestoreControl() {
   const b = el('button', 'btn', 'Show the setup checklist again'); b.type = 'button'; b.id = 'setupRestore';
   const st = el('span', 'state idle');
   b.addEventListener('click', async () => {
-    b.disabled = true; st.className = 'state saving'; st.textContent = 'Saving…';
+    b.disabled = true; st.className = 'state saving'; st.textContent = T('settings.row_saving', 'Saving…');
     try {
       const r = await fetch('/api/settings/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup_dismissed: false }) });
       const j = await r.json().catch(() => null);
-      if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ('HTTP ' + r.status));
+      if (!r.ok || (j && j.error)) { console.warn('setup checklist restore refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       await readSource(SETUP_STATE_URL);
       const s = state.sources[SETUP_STATE_URL];
       if (s && s.show_entry && removedSetup && !MODEL.some(g => g.id === 'setup')) {
@@ -2216,7 +2948,7 @@ function setupRestoreControl() {
       }
       state.notice = '';
       go('setup');
-    } catch (e) { b.disabled = false; st.className = 'state failed'; st.textContent = 'Not saved — ' + e.message; }
+    } catch (e) { b.disabled = false; st.className = 'state failed'; console.warn('setup checklist restore failed:', e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
   });
   line.appendChild(b); line.appendChild(st);
   return line;
@@ -2224,7 +2956,7 @@ function setupRestoreControl() {
 function widgetSetupProgress(stack) {
   const src = state.sources[SETUP_STATE_URL];
   const err = state.sourceErr[SETUP_STATE_URL];
-  if (err) { stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
+  if (err) { console.warn('settings read failed:', err); stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
   if (!src) { stack.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
   const head = el('div', 'row-label');
   head.id = 'setupCount';
@@ -2242,7 +2974,7 @@ function widgetSetupProgress(stack) {
       : (s.skipped ? T('setup.checklist.skipped', 'Skipped') : T('setup.checklist.todo', 'To do'))));
     line.appendChild(pill);
     line.appendChild(el('span', null, T('setup.step.' + s.id + '.title', s.title)));
-    if (!s.done) line.appendChild(el('span', 'subtle', tfmt('setup.checklist.later_prefix', 'later: {later}', { later: T('setup.step.' + s.id + '.later', s.later) })));
+    if (!s.done) line.appendChild(el('span', 'subtle', tfmt('setup.checklist.later_prefix', 'You can also do this later: {later}', { later: T('setup.step.' + s.id + '.later', s.later) })));
     list.appendChild(line);
   });
   stack.appendChild(list);
@@ -2266,7 +2998,7 @@ function widgetSetupProgress(stack) {
     try {
       const r = await fetch('/api/settings/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setup_dismissed: true }) });
       const j = await r.json().catch(() => null);
-      if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ('HTTP ' + r.status));
+      if (!r.ok || (j && j.error)) { console.warn('setup checklist dismiss refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       await readSource(SETUP_STATE_URL);
       if (state.sources[SETUP_STATE_URL] && !state.sources[SETUP_STATE_URL].show_entry) {
         removeSetupGroup();
@@ -2275,7 +3007,7 @@ function widgetSetupProgress(stack) {
         return;
       }
       renderPane();
-    } catch (e) { yes.disabled = false; st.className = 'state failed'; st.textContent = tfmt('setup.checklist.not_saved', 'Not saved — {error}', { error: e.message }); }
+    } catch (e) { yes.disabled = false; console.warn('setup checklist not saved', e); st.className = 'state failed'; st.textContent = T('setup.checklist.not_saved', 'Not saved. Try again.'); }
   });
   bar.appendChild(go_); bar.appendChild(dismiss); bar.appendChild(st);
   stack.appendChild(bar);
@@ -2285,23 +3017,35 @@ function widgetSetupProgress(stack) {
 
 /* --- Stay safe: the scam cards from core/wallet/scam_school.py (one authority; the SVGs are the server's own
    static drawings, never user content). Available with the wallet off: knowledge first, custody later. */
+/* Each trick is a small chip -- its picture and a few words. Clicking a chip opens that one card in place with the
+   full lesson; clicking it again (or Close) folds it. Tips are helpers, so they stay small and sit below the wallets. */
+const scamOpen = new Set();
 function widgetScamSchool(stack) {
   const src = state.sources['/api/wallet/safety'];
   const err = state.sourceErr['/api/wallet/safety'];
-  if (err) { stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
+  if (err) { console.warn('settings read failed:', err); stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
   if (!src) { stack.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
   const rule = el('div', 'scam-rule'); rule.setAttribute('role', 'note'); rule.textContent = src.golden_rule || '';
   stack.appendChild(rule);
-  const grid = el('div', 'scam-grid');
+  const grid = el('div', 'scam-grid'); grid.id = 'scamGrid';
   (src.cards || []).forEach(c => {
-    const card = el('div', 'scam-card'); card.dataset.card = c.id;
-    const ill = el('div', 'scam-ill'); ill.innerHTML = c.svg || ''; card.appendChild(ill);
+    const card = el('details', 'scam-card'); card.dataset.card = c.id; card.open = scamOpen.has(c.id);
+    const head = el('summary', 'scam-chip');
+    const ill = el('span', 'scam-ill'); ill.innerHTML = c.svg || ''; head.appendChild(ill);
+    head.appendChild(el('span', 'scam-short', c.short || c.title));
+    card.appendChild(head);
     const body = el('div', 'scam-body');
-    body.appendChild(el('div', 'scam-title', (c.emoji ? c.emoji + ' ' : '') + c.title));
+    body.appendChild(el('div', 'scam-title', c.title));
     body.appendChild(el('div', 'scam-line', 'What happens: ' + c.what_happens));
     body.appendChild(el('div', 'scam-line', 'What they want: ' + c.they_want));
     body.appendChild(el('div', 'scam-line scam-do', 'What you do: ' + c.you_do));
-    card.appendChild(body); grid.appendChild(card);
+    const close = el('button', 'btn scam-close', T('wallet.home.close', 'Close')); close.type = 'button';
+    close.addEventListener('click', () => { card.open = false; head.focus(); });
+    body.appendChild(close);
+    card.appendChild(body);
+    /* The open cards survive the pane's repaints, and nothing is fetched again. */
+    card.addEventListener('toggle', () => { if (card.open) scamOpen.add(c.id); else scamOpen.delete(c.id); });
+    grid.appendChild(card);
   });
   stack.appendChild(grid);
   if (src.principle) stack.appendChild(el('div', 'scam-principle', src.principle));
@@ -2319,9 +3063,16 @@ function widgetSurface(stack, name, missing) {
 
 /* --- Wallet: the wallet fragment's own section, mounted into this pane. The fragment is the one
    authority for that surface (core/wallet_fragment.py); this widget only gives it a reachable home. */
+let walletMoreOpen = false;
 function widgetWallet(stack) {
+  /* Folded by default: new wallets are made in the list above, so a first-time owner is not sent here by mistake.
+     The open state survives the pane's repaints. */
+  const more = el('details'); more.id = 'walletMore'; more.open = walletMoreOpen;
+  more.appendChild(el('summary', null, T('settings.wallet.more_show', 'Show the other ways')));
+  more.addEventListener('toggle', () => { walletMoreOpen = more.open; });
   const host = el('div'); host.id = 'walletHost';
-  stack.appendChild(host);
+  more.appendChild(host);
+  stack.appendChild(more);
   if (window.VoolWallet && typeof window.VoolWallet.mountInto === 'function') { window.VoolWallet.mountInto(host); return; }
   stack.appendChild(el('div', 'empty', T('settings.pane.wallet_missing', 'The wallet surface did not load.')));
 }
@@ -2331,7 +3082,7 @@ function widgetWallet(stack) {
 function widgetCrypto(stack) {
   const host = el('div'); host.id = 'cryptoHost';
   stack.appendChild(host);
-  if (window.VoolWallet && typeof window.VoolWallet.mountCrypto === 'function') { window.VoolWallet.mountCrypto(host); return; }
+  if (window.VoolWallet && typeof window.VoolWallet.mountCrypto === 'function') { window.VoolWallet.mountCrypto(host, { refresh: !!state.paneOpened }); return; }
   stack.appendChild(el('div', 'empty', 'The crypto surface did not load.'));
 }
 
@@ -2378,10 +3129,31 @@ function widgetAppearance(stack) {
   stack.appendChild(said);
 }
 
+// Christmas hat on the header logo (core/seasonal_fragment.py): one on/off switch kept on this
+// computer; every open VOOL window shows or hides the hat at once.
+function widgetSeasonal(stack) {
+  const api = window.VoolSeasonal;
+  if (!api) { stack.appendChild(el('div', 'empty', T('settings.seasonal.unavailable', 'The Christmas hat switch did not load. Reload Settings and try again.'))); return; }
+  const wrap = el('label', 'inline');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.id = 'seasonalToggle';
+  box.checked = api.enabled();
+  wrap.append(box, el('span', null, T('settings.seasonal.toggle', 'Show the Christmas hat')));
+  const said = el('span', 'subtle', '');
+  said.setAttribute('role', 'status');
+  box.addEventListener('change', () => {
+    said.textContent = api.setEnabled(box.checked)
+      ? T('settings.appearance.saved', 'Saved on this computer.')
+      : T('settings.appearance.unsaved', 'Could not be saved, so it applies to this window only.');
+  });
+  stack.append(wrap, said);
+}
+
 let petToggleRefresh = null, petToggleHooked = false;
 function widgetCompanionPet(stack) {
   const api = (window.pywebview && window.pywebview.api) ? window.pywebview.api : null;
-  const appearance = el('button', 'btn', 'Customise pet');
+  const appearance = el('button', 'btn', 'Choose your pet');
   appearance.type = 'button';
   appearance.id = 'petAppearanceBtn';
   const appearanceStatus = el('span', 'subtle', '');
@@ -2390,7 +3162,7 @@ function widgetCompanionPet(stack) {
     try {
       if (api && api.open_companion_appearance) {
         const result = await api.open_companion_appearance();
-        appearanceStatus.textContent = result && result.ok ? 'Pet appearance opened in VOOL.' : 'Open a VOOL chat to customise the pet.';
+        appearanceStatus.textContent = result && result.ok ? 'The pet picker opened in VOOL.' : 'Open a VOOL chat to customise the pet.';
         return;
       }
       const owner = window.opener || (window.parent !== window ? window.parent : null);
@@ -2398,12 +3170,12 @@ function widgetCompanionPet(stack) {
         if (owner.closeSettingsFrame) owner.closeSettingsFrame();
         owner.VoolCompanionDrawer.open();
         owner.focus();
-        appearanceStatus.textContent = 'Pet appearance opened in VOOL.';
+        appearanceStatus.textContent = 'The pet picker opened in VOOL.';
       } else {
         appearanceStatus.textContent = 'Open Settings from a VOOL chat to customise the pet.';
       }
     } catch (e) {
-      appearanceStatus.textContent = 'Pet appearance is unavailable. Open Settings from a VOOL chat and try again.';
+      appearanceStatus.textContent = 'The pet picker is unavailable. Open Settings from a VOOL chat and try again.';
     }
   });
   const appearanceBar = el('div', 'inline');
@@ -2551,7 +3323,7 @@ function widgetUpdates(stack) {
       if (!response.ok || result.ok === false) throw new Error(T('settings.updates.check_failed', 'VOOL could not check for updates just now. Try again later.'));
       await readSource('/api/update/status');
       widgetUpdates(stack);
-    } catch (e) { status.textContent = String(e.message || e); check.disabled = false; }
+      } catch (e) { console.warn('update check failed:', e); status.textContent = T('settings.updates.check_failed', 'VOOL could not check for updates just now. Try again later.'); check.disabled = false; }
   });
   stack.appendChild(check);
   if (unavailable && src && (src.unavailable_plain || src.message)) {
@@ -2570,24 +3342,35 @@ function widgetUpdates(stack) {
         const response = await fetch('/api/update/rollback', { method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || result.message || 'Rollback could not start');
+        if (!response.ok) { console.warn('rollback refused:', response.status, result.detail || result.message || ''); throw new Error(T('settings.updates.check_failed', 'VOOL could not check for updates just now. Try again later.')); }
         await readSource('/api/update/status'); widgetUpdates(stack);
-      } catch (e) { status.textContent = String(e.message || e); rollback.disabled = false; }
+      } catch (e) { console.warn('rollback failed:', e); status.textContent = T('settings.updates.check_failed', 'VOOL could not check for updates just now. Try again later.'); rollback.disabled = false; }
     });
     stack.appendChild(rollback);
     stack.appendChild(el('div', 'subtle', T('update.rollback_keeps_data', 'Keeps your current chats, memory, keys and settings')));
   }
 }
 
+const SPONSOR_PAGE = 'https://github.com/sponsors/Parad0x-Labs';
 function widgetBuild(stack) {
   const src = state.sources['/api/runtime/version'];
   const err = state.sourceErr['/api/runtime/version'];
-  if (err) { stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
+  if (err) { console.warn('settings read failed:', err); stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
   if (!src) { stack.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
   /* One readable line first; the full field list (what a problem report needs) is folded
      under Technical details and still copied whole by "Copy build info". */
   const version = src.release_version || src.app_version || '';
-  if (version) stack.appendChild(el('div', null, 'VOOL ' + version));
+  /* The exact build sits next to the version, same notation as the chat footer, so a tester can
+     tell at a glance whether this window runs the build they mean (a test copy on an old commit
+     once passed for the current one because only the version line was shown). */
+  const commit = String(src.commit || '').slice(0, 8);
+  const build = commit ? commit + (src.dirty ? '+dirty' : '') : '';
+  if (version) {
+    const line = el('div', null, 'VOOL ' + version + (build ? ' · ' + build : ''));
+    line.id = 'settings-build-line';
+    if (src.build_id) line.title = String(src.build_id);
+    stack.appendChild(line);
+  }
   const dl = el('dl', 'kv');
   const keys = Object.keys(src).filter(k => typeof src[k] !== 'object');
   keys.forEach(k => {
@@ -2608,6 +3391,13 @@ function widgetBuild(stack) {
   });
   bar.appendChild(copy); bar.appendChild(st);
   stack.appendChild(bar);
+  /* Optional support line. A plain link to the public sponsor page: nothing is sent from here,
+     and sponsoring changes nothing in the app. */
+  const support = el('p', 'help', T('settings.support.text', 'VOOL is free, open-source and MIT-licensed. Sponsoring is optional and does not unlock or change anything.') + ' ');
+  const sponsor = el('a', '', T('settings.support.link', 'Support development on GitHub'));
+  sponsor.href = SPONSOR_PAGE; sponsor.target = '_blank'; sponsor.rel = 'noopener noreferrer';
+  support.appendChild(sponsor);
+  stack.appendChild(support);
   if (setupHiddenByChoice()) stack.appendChild(setupRestoreControl());
 }
 
@@ -2623,7 +3413,7 @@ function widgetUsage(stack) {
     body.appendChild(el('div', 'empty', T('settings.usage.reading', 'Reading usage…')));
     let data;
     try { data = await getJSON('/api/runtime/usage' + (active ? '?range=' + active : '')); }
-    catch (e) { body.textContent = ''; body.appendChild(el('div', 'empty', T('settings.usage.unreadable', 'Usage could not be read.') + ' ' + e.message)); return; }
+    catch (e) { console.warn('usage read failed:', e); body.textContent = ''; body.appendChild(el('div', 'empty', T('settings.usage.unreadable', 'Usage could not be read.'))); return; }
     body.textContent = '';
     const dl = el('dl', 'kv');
     const line = (label, bucket, extra) => {
@@ -2631,8 +3421,8 @@ function widgetUsage(stack) {
       dl.appendChild(el('dt', null, label));
       const t = (bucket.total_tokens || 0).toLocaleString();
       const n = bucket.responses || 0;
-      dl.appendChild(el('dd', null, (n === 1 ? tfmt('settings.usage.tokens_one', '{tokens} tokens over 1 answer', { tokens: t })
-        : tfmt('settings.usage.tokens_many', '{tokens} tokens over {count} answers', { tokens: t, count: n })) + (extra || '')));
+      dl.appendChild(el('dd', null, (n === 1 ? tfmt('settings.usage.tokens_one', '{tokens} word pieces over 1 answer', { tokens: t })
+        : tfmt('settings.usage.tokens_many', '{tokens} word pieces over {count} answers', { tokens: t, count: n })) + (extra || '')));
     };
     line(T('settings.usage.free_local', 'Free, on this computer'), data.free_local);
     line(T('settings.usage.free_online', 'Free, online'), data.free_cloud);
@@ -2641,8 +3431,8 @@ function widgetUsage(stack) {
     const usd = est == null ? '' : (est > 0 && est < 0.01 ? ' · ' + T('settings.usage.under_cent', 'less than $0.01') : ' · ' + tfmt('settings.usage.about_usd', 'about ${amount}', { amount: est.toFixed(2) }));
     line(T('settings.usage.paid_online', 'Paid, online'), paid, usd);
     line(T('settings.usage.other', 'Other'), data.remote_unknown);
-    dl.appendChild(el('dt', null, T('settings.usage.total', 'Total')));
-    dl.appendChild(el('dd', null, (data.total_tokens || 0).toLocaleString() + ' tokens'));
+    dl.appendChild(el('dt', null, T('settings.usage.total_word_pieces', 'Total word pieces')));
+    dl.appendChild(el('dd', null, (data.total_tokens || 0).toLocaleString()));
     if (!data.total_tokens) body.appendChild(el('div', 'subtle', T('settings.usage.none_yet', 'Nothing used in this period yet.')));
     body.appendChild(dl);
     (data.notices || []).forEach(n => body.appendChild(el('div', 'subtle', typeof n === 'string' ? n : (n.message || ''))));
@@ -2670,9 +3460,8 @@ function widgetUsage(stack) {
 const KEY_FAMILIES = [
   { id: 'llm.cloud.', title: 'Model providers', blurb: 'Used only when a turn actually runs on that provider.' },
   { id: 'search.web.', title: 'Web search', blurb: 'Used for live lookups. Built-in keyless search remains available.' },
-  { id: 'security.', title: 'Security scans', blurb: 'Optional add-on checks. Scans use your provider allowance.' },
   { id: 'chain.data.', title: 'Blockchain data', blurb: 'Used for read-only chain lookups in any chat. Never used to sign or pay.' },
-  { id: 'x.api.', title: 'X (Twitter)', blurb: 'Your X app keys, checked with a read-only request. VOOL does not post with them.' },
+  { id: 'x.api.', title: 'X (Twitter)', blurb: 'Your X app keys, checked with a read-only request. VOOL posts or acts on X only after you approve each action.' },
   { id: 'market.data.', title: 'Market data', blurb: 'Raises crypto price limits. Verified when saved; if the provider later refuses it, VOOL answers prices without it.' },
 ];
 
@@ -2690,12 +3479,13 @@ const PROVIDER_META = {};
 /* The custom endpoint's base URL is stored beside its key in its own slot so the lane survives a restart
    (core/cloud_providers.py: CUSTOM_BASE_URL_SLOT). It is an address, not a key, and the list says so. */
 const CUSTOM_BASE_URL_SLOT = 'llm.cloud.custom_base_url';
-const KEY_GROUP_ORDER = ['models', 'search', 'security', 'chain'];
+const KEY_GROUP_ORDER = ['models', 'search', 'chain'];
+const PLUGIN_MANAGED_SLOTS = __PLUGIN_MANAGED_SLOTS__;
 function keyFamilyOf(name) {
   /* A key saved for later lives in its own "Saved for later" list below; listing it here as well
      would show the person's own key twice, once as if it were VOOL's. */
   if (String(name || '').startsWith('quarantine.')) return 'quarantine';
-  if (String(name || '').startsWith('security.') && name !== 'security.eyebrow') return 'managed';
+  if (PLUGIN_MANAGED_SLOTS.includes(String(name || '')) || String(name || '').startsWith('security.')) return 'managed';
   const hit = KEY_FAMILIES.find(f => String(name || '').startsWith(f.id));
   return hit ? hit.id : 'managed';
 }
@@ -2705,10 +3495,10 @@ function widgetKeys(stack) {
   const src = state.sources['/api/settings/credentials'];
   const err = state.sourceErr['/api/settings/credentials'];
   const list = el('div', 'stack');
-  if (err) list.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err })));
+  if (err) { console.warn('settings read failed:', err); list.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); }
   else if (!src) list.appendChild(el('div', 'empty', 'Loading…'));
   else {
-    const creds = src.credentials || src.items || [];
+    const creds = (src.credentials || src.items || []).filter(c => c.name !== 'x.oauth2.default');
     const yours = creds.filter(c => isOperatorKey(c.name));
     if (!yours.length) list.appendChild(el('div', 'empty', T('keys.empty_plain', 'No keys yet. Without a key VOOL can only use a model installed on this computer.')));
     const groups = [...KEY_FAMILIES.map(f => f.id), 'managed'];
@@ -2724,8 +3514,8 @@ function widgetKeys(stack) {
         list.appendChild(el('div', 'subtle', meta.blurb));
       } else {
         const fold = el('details', 'key-system-keys');
-        fold.appendChild(el('summary', 'subtle', 'Keys VOOL made for itself (' + rows.length + ') — nothing to do'));
-        fold.appendChild(el('div', 'subtle', 'VOOL created these on its own to lock its storage on this computer. They are not yours to manage and cannot be removed here, because removing one would make what it locked unreadable.'));
+        fold.appendChild(el('summary', 'subtle', T('keys.plugin_managed_title', 'Managed keys') + ' (' + rows.length + ')'));
+        fold.appendChild(el('div', 'subtle', T('keys.plugin_managed_help', 'Storage keys and saved plugin connection keys stay here. Manage service connections in Add-ons. Storage keys cannot be removed because that would make protected data unreadable.')));
         list.appendChild(fold);
         into = fold;
       }
@@ -2736,16 +3526,17 @@ function widgetKeys(stack) {
         pill.appendChild(el('span', null, c.label || PROVIDER_LABELS[String(c.name).slice(keyFamilyOf(c.name).length)] || c.name));
         rowEl.appendChild(pill);
         if (!isOperatorKey(c.name)) {
-          rowEl.appendChild(el('span', 'pill', 'system'));
+          const pluginKey = String(c.name).startsWith('plugin.') || PLUGIN_MANAGED_SLOTS.includes(String(c.name));
+          rowEl.appendChild(el('span', 'pill', pluginKey ? T('keys.plugin_managed_label', 'managed') : 'system'));
           into.appendChild(rowEl);
           return;                       /* no Remove: this one is not the user's to delete */
         }
-        if (c.name === CUSTOM_BASE_URL_SLOT || c.name === 'llm.cloud.usepod_origin') {
+        if (c.name === CUSTOM_BASE_URL_SLOT) {
           /* The address of the custom endpoint, not a key: nothing to Test (a URL has no auth to probe),
              and the credentials door's closed slot list does not take a delete for it -- saving the custom
              key again with another base URL replaces it. Said here rather than offered as a button that
              would be refused. */
-          pill.lastChild.textContent = c.name === CUSTOM_BASE_URL_SLOT ? 'Custom endpoint base URL' : 'UsePod endpoint';
+          pill.lastChild.textContent = 'Custom endpoint base URL';
           rowEl.appendChild(el('span', 'pill', 'endpoint'));
           rowEl.appendChild(el('span', 'subtle', 'replaced by saving the custom key again with a new base URL'));
           list.appendChild(rowEl);
@@ -2762,17 +3553,19 @@ function widgetKeys(stack) {
         testBtn.addEventListener('click', async () => {
           testBtn.disabled = true; st.textContent = tfmt('keys.asking_test', 'Testing — asking {label} whether it accepts this key…', { label: providerLabel });
           try {
-            if (fam === 'security.' && !confirm(T('keys.eyebrow_confirm', 'Check Eyebrow with one version request? No add-on is scanned.'))) { testBtn.disabled = false; st.textContent = ''; return; }
-            const url = fam === 'security.' ? '/api/addons' : fam === 'search.web.' ? '/api/search/test' : fam === 'chain.data.' ? '/api/chain/test' : fam === 'x.api.' ? '/api/x/setup' : '/api/cloud/test';
-            const payload = fam === 'security.' ? {action:'test_key'} : fam === 'x.api.' ? {action:'test'} : {provider:providerId};
+            const url = fam === 'search.web.' ? '/api/search/test' : fam === 'chain.data.' ? '/api/chain/test' : fam === 'x.api.' ? '/api/x/setup' : '/api/cloud/test';
+            const payload = fam === 'x.api.' ? {action:'test'} : {provider:providerId};
             const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
             const j = await r.json().catch(() => ({}));
-            st.textContent = fam === 'security.' ? (r.ok && j.ok ? j.message : tfmt('keys.check_failed', 'Check failed — {message}', { message: (j.message || j.error || r.status) })) : keyTestMessage(providerLabel, j);
+            /* The security check's server message and status are diagnosis on refusal: the keyed
+               sentence is what the person reads. */
+            if (fam === 'security.' && !(r.ok && j.ok)) console.warn('security key check refused:', r.status, j.message || j.error || '');
+            st.textContent = fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : keyTestMessage(providerLabel, j);
             /* The light follows what the provider said about the key: accepted keeps it green, a refusal
                turns it red. Anything that left the key unjudged (timeout, outage, rate limit) changes nothing. */
             const verdict = fam === 'security.' ? (r.ok && j.ok ? 'ok' : '') : keyTestVerdict(j);
             if (verdict) { pill.classList.toggle('live', verdict === 'ok'); pill.classList.toggle('on', verdict === 'ok'); pill.classList.toggle('off', verdict === 'refused'); }
-          } catch (e) { st.textContent = tfmt('keys.test_failed', 'Test failed: {error}', { error: (e && e.message ? e.message : e) }); }
+          } catch (e) { console.warn(e); st.textContent = T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."); }
           testBtn.disabled = false;
         });
         const rm = el('button', 'btn key-remove', T('keys.remove', 'Remove')); rm.type = 'button';  /* plain: a working key's row is not an alarm; the confirm guards the delete */
@@ -2780,12 +3573,12 @@ function widgetKeys(stack) {
           if (!confirm(tfmt('keys.remove_confirm', 'Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.', { name: (c.label || c.name) }))) return;
           rm.disabled = true; st.textContent = T('keys.removing', 'Removing…');
           try {
-            const r = await fetch(fam === 'security.' ? '/api/addons' : fam === 'x.api.' ? '/api/x/setup' : '/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fam === 'security.' ? {action:'remove_key'} : fam === 'x.api.' ? {action:'remove'} : { name: c.name, delete: true }) });
+            const r = await fetch(fam === 'x.api.' ? '/api/x/setup' : '/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fam === 'security.' ? {action:'remove_key'} : fam === 'x.api.' ? {action:'remove'} : { name: c.name, delete: true }) });
             const j = await r.json().catch(() => null);
-            if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ('HTTP ' + r.status));
+            if (!r.ok || (j && j.error)) { console.warn('key removal refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
             await readSource('/api/settings/credentials');
             renderPane();
-          } catch (e) { rm.disabled = false; st.textContent = tfmt('keys.not_removed', 'Not removed — {error}', { error: e.message }); }
+          } catch (e) { rm.disabled = false; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
         });
         /* A market-data key was verified when it was saved; its use is the check after that (a refusal
            drops back to keyless prices), so the row offers Remove only. */
@@ -2827,15 +3620,13 @@ function widgetKeys(stack) {
     const after = [...prov.querySelectorAll('optgroup')].find(x => rank(x.dataset.family) > rank(family));
     prov.insertBefore(g, after || null);
   };
-  addGroup('security', 'keys.group_security', 'Security scans', KEY_PROVIDER_GUIDE.find(g => g.id === 'security').providers);
   addGroup('chain', 'keys.group_chain', 'Blockchain data', (KEY_PROVIDER_GUIDE.find(g => g.id === 'chain') || {}).providers);
   addGroup('market', 'keys.group_market', 'Market data', (KEY_PROVIDER_GUIDE.find(g => g.id === 'market') || { providers: [] }).providers);
   getJSON('/api/cloud/providers')
     .then(d => {
       (d.providers || d.items || []).forEach(pr => { if (pr && pr.id) { PROVIDER_META[pr.id] = pr; if (pr.label) PROVIDER_LABELS[pr.id] = pr.label; } });
-      addGroup('models', 'keys.group_models', 'Model providers', d.providers || d.items || []);
+      addGroup('models', 'keys.group_models', 'Model providers', (d.providers || d.items || []).filter(p => !p.plugin_id));
       syncBaseUrl();
-      syncOrigin();
     })
     .catch(() => {});
   getJSON('/api/search/providers')
@@ -2883,29 +3674,6 @@ function widgetKeys(stack) {
   const syncBaseUrl = () => { const show = needsBaseUrl(); baseUrl.hidden = !show; baseUrlHint.hidden = !show; syncAuth(); };
   prov.addEventListener('change', syncBaseUrl);
 
-  /* A path-token provider (UsePod: the credential rides the URL path, not a header) accepts a
-     DIFFERENT paste here: a bare token, or a whole proxy URL containing it. The authority
-     (registry_authorities.set_credentials_authority) splits the paste before anything is stored,
-     keeps the token sealed, and binds it to an origin ONLY when the operator chose one explicitly
-     in this field -- a URL paste alone never re-points the token. This hunk is the
-     auth-placement-driven generic contract Task 01 owns: the selector's metadata decides the
-     form, no provider id is special-cased here. */
-  const origin = document.createElement('input');
-  origin.type = 'url'; origin.className = 'inp key-origin'; origin.hidden = true;
-  origin.autocomplete = 'off'; origin.spellcheck = false; origin.placeholder = T('keys.origin_placeholder', 'optional — only an origin you chose yourself');
-  origin.setAttribute('aria-label', T('keys.origin_aria', 'Provider origin'));
-  const originHint = el('div', 'subtle key-origin-hint',
-    tfmt('keys.origin_hint', 'UsePod puts the token in the URL path. Paste the token alone, or the whole proxy URL — it is split before storage and the token is never shown again. The optional origin names a different endpoint you chose yourself (https to any host, or http to a loopback host); leaving it empty keeps {default}. A URL you pasted never becomes the origin by itself: a paste that disagrees with the origin chosen here is refused, and the token is never sent to an origin you did not pick.', { default: USEPOD_ORIGIN_DEFAULT }));
-  originHint.hidden = true;
-  const isPathTokenProvider = () => { const meta = PROVIDER_META[prov.value.trim()]; return !!(meta && meta.auth_placement === 'url_path_token'); };
-  const syncOrigin = () => {
-    const show = isPathTokenProvider();
-    origin.hidden = !show; originHint.hidden = !show;
-    key.setAttribute('aria-label', show ? T('keys.token_aria', 'UsePod token or proxy URL') : T('keys.key_aria', 'API key'));
-    key.title = show ? T('keys.token_title', 'Paste the UsePod token, or the whole proxy URL containing it') : T('keys.key_title', 'Paste the API key here');
-  };
-  prov.addEventListener('change', syncOrigin);
-
   const key = document.createElement('input');
   key.type = 'password'; key.className = 'inp'; key.setAttribute('aria-label', T('keys.key_aria', 'API key')); key.title = T('keys.key_title', 'Paste the API key here');
   key.autocomplete = 'off'; key.spellcheck = false;
@@ -2921,7 +3689,7 @@ function widgetKeys(stack) {
   const save = el('button', 'btn primary key-save', T('keys.save', 'Save key')); save.type = 'button';
   /* Save for later: the EXPLICIT unverified path. The key is stored sealed in a quarantine
      slot nothing reads — no lane, no probe, no search uses it — and shows as unverified until
-     a later verification promotes it. Offered next to the verified save so the honest path
+     a later verification promotes it. Offered next to the verified save so the open path
      stays the obvious one. */
   const later = el('button', 'btn key-save-later', T('keys.save_later', 'Save for later (unverified)')); later.type = 'button';
   const st = el('span', 'state idle key-save-state', '');
@@ -2941,7 +3709,9 @@ function widgetKeys(stack) {
   };
   const selectedGroup = () => { const o = prov.selectedOptions && prov.selectedOptions[0]; const g = o && o.parentElement; return (g && g.tagName === 'OPTGROUP' && g.dataset.family) || ''; };
   const selectedLabel = () => { const o = prov.selectedOptions && prov.selectedOptions[0]; return o && prov.value ? o.textContent : ''; };
-  const failText = (res) => res.j.detail || res.j.error || ('HTTP ' + res.status);
+  /* A refused intake step is a refusal to store, not words for the person: the server's code and
+     text go to the console, the status line carries the keyed plain sentence. */
+  const failText = (res) => { console.warn('key intake refused:', res.status, (res.j && (res.j.detail || res.j.error)) || ''); return T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); };
   const openEndpoint = () => needsBaseUrl() && keyAuth.value === 'none';
   /* The explicit "use anyway" for a custom endpoint that answered but cannot confirm a key. Offered
      only when the server says this session's outcome allows it; it stores the pair as unconfirmed and
@@ -2954,14 +3724,14 @@ function widgetKeys(stack) {
     try {
       const done = await intakePost('/api/intake/complete', { session_id: assertableSession, persist: 'asserted' });
       assertableSession = ''; useAnyway.hidden = true;
-      if (!done.ok) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: failText(done) })); return; }
+      if (!done.ok) { setSt('failed', failText(done)); return; }
       key.value = '';
       const note = T('keys.stored_unconfirmed', 'Stored sealed on this machine as an UNCONFIRMED custom endpoint. It is now the active model provider; your first message will show whether the key works.');
       setSt('saved', note);
       widgetCache.keySaveNote = note;
       await readSource('/api/settings/credentials');
       renderPane();
-    } catch (e) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: (e && e.message ? e.message : e) })); }
+    } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { useAnyway.disabled = false; }
   });
   const saveVerified = async () => {
@@ -2991,7 +3761,7 @@ function widgetKeys(stack) {
         prov.focus();
         return;
       }
-      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); syncOrigin(); }
+      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); }
       const label = selectedLabel() || (candidates[0] && candidates[0].label) || providerId;
       const verifyBody = { session_id: sid, provider_id: providerId };
       if (needsBaseUrl()) {
@@ -2999,13 +3769,9 @@ function widgetKeys(stack) {
         verifyBody.base_url = baseUrl.value.trim();
         verifyBody.auth = authValue();
       }
-      /* A path-token provider (UsePod): the origin field names an endpoint the operator chose. Left
-         empty, the provider's documented origin applies. The paste (a token or a whole proxy URL) is
-         split on this machine before anything is sent, and a URL naming another origin is refused. */
-      if (isPathTokenProvider() && origin.value.trim()) verifyBody.base_url = origin.value.trim();
       setSt('saving', tfmt('keys.asking', 'Asking {label} once whether it accepts this key…', { label: label }));
       const verified = await intakePost('/api/intake/verify', verifyBody);
-      if (!verified.ok) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: failText(verified) })); return; }
+      if (!verified.ok) { setSt('failed', failText(verified)); return; }
       if (verified.j.outcome !== 'verified') {
         setSt('failed', verifyOutcomeMessage(label, verified.j));
         if (verified.j.can_use_unconfirmed) {
@@ -3016,10 +3782,9 @@ function widgetKeys(stack) {
       }
       setSt('saving', tfmt('keys.storing', '{label} accepted the key. Storing it sealed on this machine…', { label: label }));
       const done = await intakePost('/api/intake/complete', { session_id: sid });
-      if (!done.ok) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: failText(done) })); return; }
+      if (!done.ok) { setSt('failed', failText(done)); return; }
       key.value = '';                     /* the secret leaves the field the moment it is stored */
-      origin.value = '';
-      const use = done.j.kind === 'security_scan' ? T('keys.use_security', ' Ready for add-on checks; nothing has been scanned or enabled.') : done.j.kind === 'search_web' ? T('keys.use_search', ' VOOL uses it for live web lookups from now on.') : done.j.kind === 'chain_data' ? T('keys.use_chain', ' VOOL uses it for read-only chain lookups in any chat from now on. It never signs or pays.') : done.j.kind === 'market_data' ? T('keys.use_market', ' VOOL uses it for crypto prices from now on.') : T('keys.use_model', ' It is now the active model provider.');
+      const use = done.j.kind === 'search_web' ? T('keys.use_search', ' VOOL uses it for live web lookups from now on.') : done.j.kind === 'chain_data' ? T('keys.use_chain', ' VOOL uses it for read-only chain lookups in any chat from now on. It never signs or pays.') : done.j.kind === 'market_data' ? T('keys.use_market', ' VOOL uses it for crypto prices from now on.') : T('keys.use_model', ' It is now the active model provider.');
       const credit = verified.j.account_state === 'exhausted' ? T('keys.credit_exhausted', ' Its credit limit is used up, so requests will fail until credit is added.') : '';
       /* A path-token binding names what the runtime now holds, never the secret: the origin the token
          is sent to and the one-way fingerprint its receipts carry. */
@@ -3029,7 +3794,7 @@ function widgetKeys(stack) {
       widgetCache.keySaveNote = note;
       await readSource('/api/settings/credentials');
       renderPane();
-    } catch (e) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: (e && e.message ? e.message : e) })); }
+    } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { save.disabled = false; }
   };
   save.addEventListener('click', saveVerified);
@@ -3057,27 +3822,25 @@ function widgetKeys(stack) {
         prov.focus();
         return;
       }
-      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); syncOrigin(); }
+      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); }
       const laterBody = { session_id: sid, provider_id: providerId };
       if (needsBaseUrl()) {
         if (!baseUrl.value.trim()) { setSt('failed', T('keys.base_url_first_short', 'Not stored — enter the base URL of the endpoint first. Nothing was sent anywhere.')); baseUrl.focus(); return; }
         laterBody.base_url = baseUrl.value.trim();
         laterBody.auth = authValue();
       }
-      if (isPathTokenProvider() && origin.value.trim()) laterBody.base_url = origin.value.trim();
       /* preview pins the provider on the session without any request; complete stores quarantined */
       const seen = await intakePost('/api/intake/preview', laterBody);
       if (!seen.ok) throw new Error(failText(seen));
       const done = await intakePost('/api/intake/complete', { session_id: sid, persist: 'later' });
       if (!done.ok) throw new Error(failText(done));
       key.value = '';
-      origin.value = '';
       const note = T('keys.stored_unverified', 'Stored sealed and UNVERIFIED for later. Nothing uses this key — not the model lane, not search — until you retry it from the list below and the provider accepts it.');
       setSt('saved', note);
       widgetCache.keySaveNote = note;
       await readSource('/api/settings/credentials');
       renderPane();
-    } catch (e) { setSt('failed', tfmt('keys.not_stored', 'Not stored — {error}', { error: (e && e.message ? e.message : e) })); }
+    } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { later.disabled = false; }
   });
   /* A retry that did not promote the key, in words: the key stays saved and unused either way. */
@@ -3095,13 +3858,15 @@ function widgetKeys(stack) {
      no translation can blur one outcome into another (a rejected key never becomes "FAILED", an
      unjudged key never becomes rejected). */
   function verifyOutcomeMessage(label, j) {
-    const http = j.http_status ? ' (HTTP ' + j.http_status + (j.provider_error_code ? ', ' + j.provider_error_code : '') + ')' : '';
-    const p = { label: label, http: http };
+    /* The status and provider codes are diagnosis, not words for the person: the sentence
+       stands on the outcome alone, and the codes go to the console. */
+    if (j.http_status || j.provider_error_code) console.warn('key check ' + String(j.outcome || '') + ':', j.http_status || '', j.provider_error_code || '');
+    const p = { label: label, http: '' };
     switch (String(j.outcome || '')) {
       case 'invalid': return tfmt('keys.outcome.invalid', '{label} rejected this key{http}. Check that you copied all of it and that it is a {label} key. Nothing was stored.', p);
       case 'unauthorized': return tfmt('keys.outcome.unauthorized', '{label} refused this request{http}. The key may lack permission for it, or may not be valid. Nothing was stored.', p);
       case 'exhausted': return tfmt('keys.outcome.exhausted', '{label} reports no credit or quota left for this key{http}. Add credit, then save again. Nothing was stored.', p);
-      case 'gateway_blocked': return tfmt('keys.outcome.gateway_blocked', '{label} blocked this check before looking at the key{http}. The key was not judged. Try again later or from another network. Nothing was stored.', p);
+      case 'gateway_blocked': return tfmt('keys.outcome.gateway_blocked', '{label} blocked this check before it reached the key service. The key was not judged. Try again later or from another network. Nothing was stored.', p);
       case 'rate_limited': return tfmt('keys.outcome.rate_limited', '{label} is limiting requests right now; {retry}. The key was not judged. Nothing was stored.',
         { label: label, retry: j.retry_after_s ? tfmt('keys.outcome.rate_limited.retry_secs', 'try again in {n} s', { n: Math.ceil(j.retry_after_s) }) : T('keys.outcome.rate_limited.retry_shortly', 'try again shortly') });
       case 'timeout': return tfmt('keys.outcome.timeout', '{label} did not answer in time. The key was not judged; try again. Nothing was stored.', p);
@@ -3136,8 +3901,9 @@ function widgetKeys(stack) {
     if (state === 'ok') return tfmt('keys.test.ok', 'Connection verified — {label} accepted your key.', { label: label });
     if (state === 'untested' && j.checked_at) return tfmt('keys.test.unconfirmable', '{label} is reachable, but it lists its models without a key, so it cannot confirm yours. Your first message will.', { label: label });
     const reason = state === 'failed' ? String(j.detail || '') : state;
-    const http = j.http_status ? ' (HTTP ' + j.http_status + ')' : '';
-    const p = { label: label, http: http };
+    /* As above: the status code is diagnosis for the console, never part of the sentence. */
+    if (j.http_status) console.warn('key test state ' + state + ':', j.http_status);
+    const p = { label: label, http: '' };
     // A 401 is the provider saying it did not accept the key; only a plain 403 leaves the key unjudged.
     if (reason === 'unauthorized' && Number(j.http_status) === 401) return tfmt('keys.test.invalid', '{label} rejected the key{http}. Check it again, or replace it.', p);
     if (reason === 'unauthorized') return tfmt('keys.test.unauthorized', '{label} refused this request{http}. The key may lack permission for it, or may not be valid.', p);
@@ -3165,26 +3931,50 @@ function widgetKeys(stack) {
     const row = ((KEY_PROVIDER_GUIDE.find(g => g.id === 'chain') || {}).providers || []).find(r => r.provider === prov.value.trim());
     if (row) openKeySetupDialog(row);
   });
-  form.appendChild(prov); form.appendChild(steps); form.appendChild(baseUrl); form.appendChild(keyAuth); form.appendChild(keyHeader); form.appendChild(origin); form.appendChild(el('span', 'subtle', T('keys.key_label', 'Key'))); form.appendChild(key); form.appendChild(reveal); form.appendChild(save); form.appendChild(later); form.appendChild(useAnyway);
+  form.appendChild(prov); form.appendChild(steps); form.appendChild(baseUrl); form.appendChild(keyAuth); form.appendChild(keyHeader); form.appendChild(el('span', 'subtle', T('keys.key_label', 'Key'))); form.appendChild(key); form.appendChild(reveal); form.appendChild(save); form.appendChild(later); form.appendChild(useAnyway);
   stack.appendChild(form);
   stack.appendChild(baseUrlHint);
-  stack.appendChild(originHint);
   stack.appendChild(st);
   /* The two save buttons do different things, and the note says both (it used to say "only a verified
      key is stored" right under "Save for later (unverified)"). */
-  stack.appendChild(el('div', 'subtle', T('keys.save_note', 'Leave the provider on Auto-detect and VOOL recognises most keys by their start, or asks you to choose. Save key checks the key with that one service first and then uses it. Save for later keeps the key locked away and unused until you check it from the list below. A saved key is never shown again.')));
-  stack.appendChild(el('div', 'subtle', T('keys.checks_note', 'Checks use one selected provider request. Search checks may use credits; Eyebrow checks its version without scanning an add-on.')));
+  /* How the two save buttons differ is one click away, not a paragraph under every form. */
+  const saveHelp = el('details', 'vs-learn');
+  saveHelp.appendChild(el('summary', null, T('settings.learn_more', 'Learn more')));
+  const saveHelpBody = el('div', 'vs-learn-body');
+  saveHelpBody.appendChild(el('div', null, T('keys.save_note', 'Leave the provider on Auto-detect and VOOL recognises most keys by their start, or asks you to choose. Save key checks the key with that one service first and then uses it. Save for later keeps the key locked away and unused until you check it from the list below. A saved key is never shown again.')));
+  saveHelpBody.appendChild(el('div', null, T('keys.plugin_checks_note', 'A check sends one request to the service you picked. Search checks may cost credits.')));
+  saveHelp.appendChild(saveHelpBody);
+  form.appendChild(saveHelp);
   /* X has more than one key, so it gets a guided setup instead of the single paste field. */
+  /* Everything X (keys, paid features, bookmarks, approvals) sits in one fold, so the keys page
+     reads as keys. It opens by itself when an X action waits for approval. */
+  const xFold = el('details', 'vs-fold x-fold'); xFold.id = 'xFold';
+  const xSum = el('summary', 'vs-fold-sum');
+  const xIco = el('span', 'vs-card-ico vi'); xIco.dataset.ico = 'report'; xIco.setAttribute('aria-hidden', 'true');
+  const xSumText = el('span', 'vs-fold-text');
+  xSumText.appendChild(el('span', 'vs-fold-title', T('xsetup.title', 'X (Twitter)')));
+  xSumText.appendChild(el('span', 'vs-line', T('keys.x_fold_hint', 'Connect X, set its limits and approve its actions.')));
+  xSum.appendChild(xIco); xSum.appendChild(xSumText);
+  xFold.appendChild(xSum);
+  const xBody = el('div', 'vs-fold-body stack');
+  xFold.appendChild(xBody);
+  stack.appendChild(xFold);
   const xRow = el('div', 'inline x-setup-entry');
   xRow.appendChild(el('span', 'row-label', T('xsetup.title', 'X (Twitter)')));
   xRow.appendChild(el('span', 'subtle', T('xsetup.entry_note', 'X uses several keys. The guided setup says what to paste where and checks them with one read.')));
   const xBtn = el('button', 'btn x-setup-open', T('xsetup.open', 'Connect X')); xBtn.type = 'button';
   xBtn.addEventListener('click', () => openXSetupDialog(async () => { await readSource('/api/settings/credentials'); renderPane(); }));
   xRow.appendChild(xBtn);
-  stack.appendChild(xRow);
-  if ((state.sources['/api/settings/credentials']?.credentials || []).some(c => c.name === 'x.api.default')) {
-    const xActivity = el('div', 'x-activity'); stack.appendChild(xActivity); widgetXActivity(xActivity);
-  }
+  xBody.appendChild(xRow);
+  const xFeatures = el('div', 'x-features'); xBody.appendChild(xFeatures); widgetXFeatures(xFeatures);
+  const bookmarkSetup = el('div', 'x-bookmark-setup'); xBody.appendChild(bookmarkSetup); widgetXBookmarks(bookmarkSetup);
+  const xActivity = el('div', 'x-activity'); xBody.appendChild(xActivity); widgetXActivity(xActivity);
+  new MutationObserver(() => { if (xActivity.querySelector('.x-action-card')) xFold.open = true; }).observe(xActivity, { childList: true, subtree: true });
+  /* Once opened, the fold stays open for this window (a sign-in round trip or a redraw keeps it). */
+  try { if (sessionStorage.getItem('vool.settings.xfold') === '1') xFold.open = true; } catch (e) {}
+  /* X's sign-in hands back to #keys/x: the person lands on the X fold they started from. */
+  if (/^#keys\/x$/.test(location.hash)) xFold.open = true;
+  xFold.addEventListener('toggle', () => { try { sessionStorage.setItem('vool.settings.xfold', xFold.open ? '1' : '0'); } catch (e) {} });
   /* Keys saved for later: unverified, sealed, and unreachable by anything that runs. This is
      where a person SEES that status, retries one (a verified answer promotes it into use) or
      deletes it. Nothing here can touch a verified binding. */
@@ -3194,7 +3984,7 @@ function widgetKeys(stack) {
     quarantine.textContent = '';
     let q;
     try { q = await getJSON('/api/intake/quarantine/list'); }
-    catch (e) { quarantine.appendChild(el('div', 'subtle', tfmt('keys.quarantine_unavailable', 'Saved-for-later list unavailable — {error}', { error: (e && e.message ? e.message : e) }))); return; }
+    catch (e) { console.warn(e); quarantine.appendChild(el('div', 'subtle', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
     const rows = (q && (q.quarantined || (q.data && q.data.quarantined))) || [];
     if (!rows.length) return;
     quarantine.appendChild(el('div', 'row-label', T('keys.quarantine_title', 'Saved for later (unverified)')));
@@ -3213,10 +4003,10 @@ function widgetKeys(stack) {
         try {
           const r = await fetch('/api/intake/quarantine/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_id: row.provider_id }) });
           const j = await r.json().catch(() => ({}));
-          if (!r.ok || j.ok === false) throw new Error((j && (j.detail || j.error)) || ('HTTP ' + r.status));
+          if (!r.ok || j.ok === false) { console.warn('quarantine retry refused:', r.status, (j && (j.detail || j.error)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
           if (j.promoted) { qst.textContent = T('keys.quarantine_promoted', 'Verified and now in use — promoted out of quarantine.'); await drawQuarantine(); await readSource('/api/settings/credentials'); renderPane(); }
           else qst.textContent = quarantineOutcome(row.provider_label || row.provider_id, String(j.outcome || ''));
-        } catch (e) { qst.textContent = tfmt('keys.quarantine_retry_failed', 'Retry failed — {error}', { error: (e && e.message ? e.message : e) }); retry.disabled = false; }
+        } catch (e) { console.warn(e); qst.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); retry.disabled = false; }
       });
       const del = el('button', 'btn danger key-quarantine-delete', T('keys.delete', 'Delete')); del.type = 'button'; del.dataset.provider = row.provider_id;
       del.addEventListener('click', async () => {
@@ -3225,9 +4015,9 @@ function widgetKeys(stack) {
         try {
           const r = await fetch('/api/intake/quarantine/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_id: row.provider_id }) });
           const j = await r.json().catch(() => ({}));
-          if (!r.ok || j.ok === false) throw new Error((j && (j.detail || j.error)) || ('HTTP ' + r.status));
+          if (!r.ok || j.ok === false) { console.warn('quarantine delete refused:', r.status, (j && (j.detail || j.error)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
           await drawQuarantine(); await readSource('/api/settings/credentials'); renderPane();
-        } catch (e) { qst.textContent = tfmt('keys.not_deleted', 'Not deleted — {error}', { error: (e && e.message ? e.message : e) }); del.disabled = false; }
+        } catch (e) { console.warn(e); qst.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); del.disabled = false; }
       });
       line.appendChild(retry); line.appendChild(del); line.appendChild(qst);
       quarantine.appendChild(line);
@@ -3318,7 +4108,8 @@ function openXSetupDialog(onSaved) {
       save.disabled = true; note.textContent = T('xsetup.checking', 'Asking X once whether it accepts this…');
       try {
         const res = await call({ action: 'save_bearer', bearer_token: f.input.value });
-        note.textContent = res.j.message || (res.ok ? '' : T('xsetup.failed', 'X setup failed. Nothing was saved.'));
+        if (!res.ok) console.warn('x setup bearer save refused:', (res.j && res.j.message) || '');
+        note.textContent = res.ok ? String((res.j && res.j.message) || '') : T('xsetup.failed', 'X setup failed. Nothing was saved.');
         if (res.ok) { f.input.value = ''; if (onSaved) await onSaved(); }
       } catch (e) { note.textContent = T('xsetup.failed', 'X setup failed. Nothing was saved.'); }
       save.disabled = false;
@@ -3344,7 +4135,8 @@ function openXSetupDialog(onSaved) {
       check.disabled = true; confirmRow.hidden = true; note.textContent = T('xsetup.checking', 'Asking X once whether it accepts this…');
       try {
         const res = await call({ action: 'keys_check', credentials: { api_key: ck.input.value, api_secret: cs.input.value, access_token: at.input.value, access_token_secret: as.input.value } });
-        note.textContent = res.j.message || (res.ok ? '' : T('xsetup.failed', 'X setup failed. Nothing was saved.'));
+        if (!res.ok) console.warn('x setup key check refused:', (res.j && res.j.message) || '');
+        note.textContent = res.ok ? String((res.j && res.j.message) || '') : T('xsetup.failed', 'X setup failed. Nothing was saved.');
         if (res.ok && res.j.session_id) {
           pendingSession = res.j.session_id;
           [ck, cs, at, as].forEach(f => { f.input.value = ''; });
@@ -3359,7 +4151,8 @@ function openXSetupDialog(onSaved) {
       keep.disabled = true;
       try {
         const res = await call({ action: 'keys_save', session_id: pendingSession });
-        note.textContent = res.j.message || (res.ok ? '' : T('xsetup.failed', 'X setup failed. Nothing was saved.'));
+        if (!res.ok) console.warn('x setup key save refused:', (res.j && res.j.message) || '');
+        note.textContent = res.ok ? String((res.j && res.j.message) || '') : T('xsetup.failed', 'X setup failed. Nothing was saved.');
         if (res.ok) { pendingSession = ''; confirmRow.hidden = true; if (onSaved) await onSaved(); }
       } catch (e) { note.textContent = T('xsetup.failed', 'X setup failed. Nothing was saved.'); }
       keep.disabled = false;
@@ -3389,6 +4182,7 @@ const KEY_GUIDE_ICONS = {
   search: ['M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13z', 'M15.3 15.3L20 20'],
   security: ['M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.6-7-5.2-7-9.5V6z', 'M9 12l2.2 2.2L15.2 10'],
   chain: ['M4 4h7v7H4z', 'M13 13h7v7h-7z', 'M11 7.5h3.5a2 2 0 0 1 2 2V13'],
+  market: ['M4 4v16h16', 'M7 15l4-4.5 3 3L20 7', 'M16 7h4v4'],
 };
 function keyGuideIcon(id) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -3402,11 +4196,13 @@ function keyGuideIcon(id) {
   });
   wrap.appendChild(svg); return wrap;
 }
+/*__X_FEATURES__*/
 /* X usage, limits and approvals (core/x_actions.py, core/x_usage.py). Anything VOOL would post,
    reply, like, repost or follow as the user waits here; "Approve and send" is the user's approval
    and the only thing that sends it. Usage is counted on this machine; X charges it to the user's
    own X developer account. */
 async function xActivityCall(payload) {
+  payload = { ...payload, ui_locale: document.documentElement.lang || 'en' };
   const r = await fetch('/api/x/activity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, j: j || {} };
@@ -3420,6 +4216,61 @@ function xOpenLink(url, summary) {
   link.setAttribute('aria-label', tfmt('xact.open_aria', 'Open on X: {summary}', { summary: summary }));
   return link;
 }
+function widgetXBookmarks(host) {
+  host.appendChild(el('h4', 'row-label', T('xbook.title', 'X bookmarks')));
+  // One plain line; the developer-app steps (OAuth client, callback address) sit behind Learn more.
+  const xbLine = el('div', 'vs-line'); xbLine.appendChild(el('span', 'vs-hint', T('xbook.short', 'Lets VOOL read and save your X bookmarks. Each request waits for your approval.')));
+  const xbLearn = el('details', 'vs-learn'); xbLearn.appendChild(el('summary', null, T('settings.learn_more', 'Learn more')));
+  xbLearn.appendChild(el('div', 'vs-learn-body x-bookmark-setup', tfmt('xbook.help', 'In your X developer app, enable OAuth 2.0 for a public client and register this callback: {redirect}. Paste its Client ID below. X may charge for API use. Every bookmark request waits for your approval here.', { redirect: location.origin + '/api/x/oauth/callback' })));
+  xbLine.appendChild(xbLearn); host.appendChild(xbLine);
+  const row = el('div', 'inline'); const label = el('label');
+  label.appendChild(el('span', null, T('xbook.client_id', 'X Client ID')));
+  const client = el('input', 'inp x-bookmark-client'); client.type = 'text'; client.autocomplete = 'off'; client.maxLength = 512;
+  label.appendChild(client); row.appendChild(label);
+  const start = el('button', 'btn x-bookmark-sign-in', T('xbook.sign_in', 'Prepare sign-in')); start.type = 'button'; row.appendChild(start);
+  const leave = el('button', 'btn x-bookmark-disconnect', T('xbook.disconnect', 'Disconnect bookmarks')); leave.type = 'button'; leave.hidden = true; row.appendChild(leave);
+  const link = el('a', 'btn x-bookmark-continue', T('xbook.continue', 'Continue on X')); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.hidden = true; row.appendChild(link);
+  const note = el('p', 'subtle x-bookmark-state'); note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite');
+  host.appendChild(row); host.appendChild(note);
+  const call = async (body) => {
+    const r = await fetch('/api/x/oauth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json(); if (!r.ok || !j.ok) throw new Error('sign-in failed'); return j;
+  };
+  const sync = async () => {
+    try { const j = await call({ action: 'status' }); leave.hidden = !j.connected;
+      note.textContent = j.connected ? T('xbook.connected', 'Bookmarks are connected. Requests still need your approval.') : T('xbook.off', 'Bookmarks are off until you sign in.');
+    } catch (e) { note.textContent = T('xbook.failed', 'Could not complete sign-in. Check the Client ID and callback, then try again.'); }
+  };
+  start.addEventListener('click', async () => {
+    start.disabled = true; link.hidden = true; link.removeAttribute('href');
+    try { const j = await call({ action: 'begin', client_id: client.value.trim() });
+      const url = new URL(j.authorize_url);
+      if (url.origin !== 'https://x.com' || url.pathname !== '/i/oauth2/authorize') throw new Error('invalid destination');
+      link.href = url.href; link.hidden = false; note.textContent = T('xbook.off', 'Bookmarks are off until you sign in.'); link.focus();
+    } catch (e) { note.textContent = T('xbook.failed', 'Could not complete sign-in. Check the Client ID and callback, then try again.'); }
+    finally { start.disabled = false; }
+  });
+  leave.addEventListener('click', async () => {
+    leave.disabled = true;
+    try { await call({ action: 'disconnect' }); link.hidden = true; link.removeAttribute('href'); await readSource('/api/settings/credentials'); renderPane(); }
+    catch (e) { note.textContent = T('xbook.failed', 'Could not complete sign-in. Check the Client ID and callback, then try again.'); leave.disabled = false; }
+  });
+  sync();
+}
+function xActionSummary(a) {
+  const account = (a.account || {}).username;
+  const suffix = account ? ' · @' + account : '';
+  if (a.kind === 'bookmark_read') return tfmt('xbook.read', 'Read up to {count} of your X bookmarks', { count: a.max_results }) + ' · ' + (a.next_page ? T('xbook.next_page', 'Next page') : T('xbook.first_page', 'First page')) + suffix;
+  if (a.kind === 'bookmark_add') return tfmt('xbook.add', 'Bookmark X post {post}', { post: (a.target || {}).post_id || '' }) + suffix;
+  if (a.kind === 'bookmark_remove') return tfmt('xbook.remove', 'Remove bookmark for X post {post}', { post: (a.target || {}).post_id || '' }) + suffix;
+  if (a.kind === 'api' && a.operation_id) return T('xop.' + a.operation_id, a.summary || a.kind) + suffix;
+  return a.summary || a.kind;
+}
+
+// The X API call and the bookmark actions keep the base's own card (summary, receipt, cleanup);
+// the social card (VoolXSocial) draws the post-shaped actions it knows.
+function xBaseCard(a) { return a.kind === 'api' || String(a.kind || '').startsWith('bookmark_'); }
+
 function widgetXActivity(host) {
   host.replaceChildren();
   const draw = async (message) => {
@@ -3438,14 +4289,21 @@ function widgetXActivity(host) {
     const data = res.j, usage = data.usage || {};
     const pending = data.pending || [];
     host.appendChild(el('h4', 'row-label', data.store === 'unreadable' ? T('xact.section_title', 'X activity') : pending.length ? tfmt('xact.waiting_title', 'Waiting for your approval ({count})', { count: pending.length }) : T('xact.waiting_none_title', 'Nothing waiting for your approval')));
-    if (data.store === 'unreadable') host.appendChild(el('p', 'subtle', data.store_message || T('xact.store_unreadable', 'VOOL could not read its list of X actions, so anything waiting can\'t be shown or sent.')));
+    if (data.store === 'unreadable') { console.warn('x action store unreadable:', data.store_message || ''); host.appendChild(el('p', 'subtle', T('xact.store_unreadable', 'VOOL could not read its list of X actions, so anything waiting can\'t be shown or sent.'))); }
     else if (!pending.length) host.appendChild(el('p', 'subtle', T('xact.waiting_none', 'When you ask VOOL to do something on X, like posting, replying, liking, following or sending a message, it shows here first. Nothing is sent until you approve it.')));
     host.appendChild(note);
     pending.forEach(a => {
       const card = el('div', 'x-action-card');
-      const summary = a.summary || a.kind;
+      const summary = xBaseCard(a) ? xActionSummary(a) : (window.VoolXSocial ? window.VoolXSocial.summary(a) : (a.summary || a.kind));
       card.appendChild(el('strong', null, summary));
-      if (a.text) { const words = el('p', 'x-action-text', a.text); words.dir = 'auto'; card.appendChild(words); }
+      if (a.kind === 'api') {
+        xApiProposalDetails(card, a);
+      } else if (xBaseCard(a)) {
+        if (a.text) { const words = el('p', 'x-action-text', a.text); words.dir = 'auto'; card.appendChild(words); }
+      } else {
+        card.appendChild(Object.assign(el('p', 'subtle', '@' + ((a.account || {}).username || '?') + ' · ' + String(a.weighted_length || 0) + '/280'), { dir: 'ltr' }));
+        if (a.text) { const words = el('p', 'x-action-text', a.text); words.dir = 'auto'; card.appendChild(words); }
+      }
       const t = a.target || {};
       const reply = a.kind === 'hide_reply' || a.kind === 'unhide_reply';
       if (t.text) card.appendChild(Object.assign(el('p', 'subtle x-action-target', reply
@@ -3466,22 +4324,30 @@ function widgetXActivity(host) {
           ? T('xact.lost_answer', 'VOOL did not get an answer. It may already have been sent: check Recent below and X before trying again.')
           : T('xact.failed', 'That did not work. Nothing was sent.');
         try { out = await xActivityCall(payload); } catch (e) { out = { ok: false, j: { message: lost } }; }
-        await draw(out.j.message || (out.ok ? '' : lost));
+        if (a.kind === 'api') { await draw(xApiActionMessage(out, a)); return; }
+        if (out.j && out.j.state === 'needs_account' && a.kind.startsWith('bookmark_')) {
+          await draw(T('xbook.off', 'Bookmarks are off until you sign in.')); return;
+        }
+        /* A refusal's server message is diagnosis: the person reads the keyed sentence. */
+        if (!out.ok) console.warn('x action refused:', (out.j && out.j.message) || '');
+        await draw(out.ok ? String((out.j && out.j.message) || '') : lost);
       };
       yes.addEventListener('click', () => act({ action: 'approve', action_id: a.id, hash: a.hash || '' }));
       no.addEventListener('click', () => act({ action: 'decline', action_id: a.id }));
       row.appendChild(yes); row.appendChild(no); card.appendChild(row);
+      if (window.VoolXSocial) window.VoolXSocial.rating(card, a);
       host.appendChild(card);
     });
     host.appendChild(el('h4', 'row-label', T('xact.usage_title', 'X usage this month')));
-    if (usage.ok === false) {
-      host.appendChild(el('p', 'subtle', usage.message || T('xact.unavailable', 'Could not load your X activity right now.')));
+      if (usage.ok === false) {
+      console.warn('x activity message:', usage.message); host.appendChild(el('p', 'subtle', T('xact.unavailable', 'Could not load your X activity right now.')));
       host.appendChild(el('p', 'subtle', T('xact.reset_note', 'X still counts on its side. Check your X developer account if you are close to your limit.')));
       const row = el('div', 'inline'); const reset = el('button', 'btn', T('xact.reset', 'Start counting from zero')); reset.type = 'button';
       reset.addEventListener('click', async () => {
         reset.disabled = true;
         const out = await xActivityCall({ action: 'reset_usage' }).catch(() => ({ ok: false, j: {} }));
-        await draw(out.ok ? '' : (out.j.message || T('xact.reset_failed', 'The count was not reset. Try again.')));
+        if (!out.ok) console.warn('x usage reset refused:', (out.j && out.j.message) || '');
+        await draw(out.ok ? '' : T('xact.reset_failed', 'The count was not reset. Try again.'));
       });
       row.appendChild(reset); host.appendChild(row);
     } else {
@@ -3510,7 +4376,8 @@ function widgetXActivity(host) {
         save.disabled = true;
         const val = (inp) => inp.value.trim() === '' ? '' : Number(inp.value);
         const out = await xActivityCall({ action: 'set_limits', monthly_reads: val(readsInp), monthly_actions: val(actsInp) }).catch(() => ({ ok: false, j: {} }));
-        await draw(out.ok ? T('xact.limits_saved', 'Limits saved.') : (out.j.message || T('xact.limits_failed', 'Your limits were not saved. Try again.')));
+        if (!out.ok) console.warn('x limits save refused:', (out.j && out.j.message) || '');
+        await draw(out.ok ? T('xact.limits_saved', 'Limits saved.') : T('xact.limits_failed', 'Your limits were not saved. Try again.'));
       });
       limits.appendChild(save);
       host.appendChild(limits);
@@ -3521,11 +4388,23 @@ function widgetXActivity(host) {
       recent.forEach(a => {
         const line = el('p', 'subtle');
         const word = X_STATE_WORDS[a.state];
-        line.textContent = (a.summary || a.kind) + ' · ' + (a.message || (word ? T(word[0], word[1]) : a.state));
+        const summary = xBaseCard(a) ? xActionSummary(a) : (window.VoolXSocial ? window.VoolXSocial.summary(a) : (a.summary || a.kind));
+        const state = a.kind === 'api'
+          ? xApiActionMessage({ ok: a.state === 'sent', j: { action: a } }, a)
+          : (window.VoolXSocial && !xBaseCard(a) ? window.VoolXSocial.state(a) : (a.message || (word ? T(word[0], word[1]) : a.state)));
+        line.textContent = summary + ' · ' + state;
         const url = (a.result || {}).url;
-        if (url) { line.appendChild(document.createTextNode(' ')); line.appendChild(xOpenLink(url, a.summary || a.kind)); }
+        if (url) { line.appendChild(document.createTextNode(' ')); line.appendChild(xOpenLink(url, summary)); }
         host.appendChild(line);
+        if (xBaseCard(a)) {
+          xApiReceiptDetails(host, a);
+          xApiCleanupControl(host, a, draw);
+        } else if (a.state === 'sent' && window.VoolXSocial) window.VoolXSocial.rating(host, a);
       });
+    }
+    if (window.VoolXSocial) {
+      const scopes = new Set(['global', ...[...pending,...recent].map(a => a.feedback_scope || 'global')]);
+      await window.VoolXSocial.managers(host, scopes);
     }
     showNote();
   };
@@ -3565,7 +4444,7 @@ function widgetProviderGuide(host) {
         add.addEventListener('click', () => {
           const picker = document.querySelector('.key-provider-picker');
           if (!picker || !Array.from(picker.options).some(o => o.value === r.provider)) {
-            note.textContent = T('keyguide.still_loading', 'Provider list is still loading. Try again shortly.'); return;
+            note.textContent = T('keyguide.still_loading', 'The list of AI services is still loading. Try again in a moment.'); return;
           }
           picker.value = r.provider; picker.dispatchEvent(new Event('change', {bubbles:true}));
           const form = document.querySelector('.key-entry-form');
@@ -3596,550 +4475,403 @@ function widgetProviderGuide(host) {
    writes a local manifest row, certifying runs the observe-only probe. A model that is not
    certified cannot author final answers -- that is the runtime's law, and this widget shows it
    rather than hiding it. */
-// ---- Models & Providers redesign: overview, provider detail, guided setup, review sheet ----
-// Layout from the reviewed design (the 2026-09-16 models-and-providers design review); every action
-// goes through the authority that already owns it: pin /api/cloud/model, price limits
-// /api/cloud/usepod/approve-route, budget propose->operator-allow->confirm, connection
-// /api/settings/credentials + /api/cloud/test. A close grants nothing, keeps what was saved, and
-// never claims an in-flight step stopped. The classic widgets below stay as the deep controls.
-const MP_CSS_ADDED_KEY = window.MP_CSS_ADDED || false;
-let mpView = { pane: 'overview', provider: '', guided: { active: false, step: 'connect', token: '', baseUrl: '', modelId: '', modelName: '', prices: null, budgetMode: 'daily', budgetUsdc: '' } };
-
-function mpUsdcPerM(v) {
-  const n = Number(v);
-  if (!isFinite(n)) return '?';
-  return (Math.round(n * 10000) / 10000).toString();
-}
-function mpMicroToUsdc(micro) {
-  const n = Math.trunc(Number(micro) || 0);
-  let s = String(n); while (s.length < 7) s = '0' + s;
-  s = s.slice(0, -6) + '.' + s.slice(-6);
-  return s.replace(/0+$/, '').replace(/\.$/, '') || '0';
-}
-/* The machine's name in plain words: "This Mac" only on a Mac, "This computer" everywhere else. */
 function thisComputerName() {
   const p = String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
   return /mac/i.test(p) ? T('settings.models.this_mac', 'This Mac') : T('settings.models.this_computer', 'This computer');
 }
-function mpOpenRow(rowId, part) {
-  location.hash = '#models/' + rowId + (part ? '/' + part : '');
-}
-async function mpReads() {
-  const [pinR, discR, limitsR, localR] = await Promise.all([
-    getJSON('/api/cloud/model').catch(() => null),
-    getJSON(USEPOD_DISCOVERY_URL).catch(() => null),
-    getJSON('/api/cloud/spend-limits').catch(() => null),
-    getJSON('/api/models/local').catch(() => null),
-  ]);
-  return {
-    local: localR,
-    pin: pinR && pinR.ok ? pinR : null,
-    disc: discR && discR.ok !== false ? discR : null,
-    spendLimits: limitsR && limitsR.limits ? limitsR : null,
-  };
-}
-function mpUsePodState(disc) {
-  const cred = (disc && disc.credential) || {};
-  const grant = ((disc && disc.spend_approval) || {}).grant;
-  const consent = (disc && disc.spend_approval) || null;
-  const market = (disc && disc.marketplace) || {};
-  return {
-    connected: !!cred.configured,
-    origin: String(cred.origin || ''),
-    budgetActive: !!(grant && grant.kind === 'provider_budget' && grant.state === 'active'),
-    grant: grant || null,
-    consent: consent && consent.state ? consent : null,
-    feedFresh: !!(market && market.fetched_at != null),
-  };
-}
-
-// -- the review sheet: one explicit final confirmation over disclosed facts -------------------
-function mpClose(mpSheet, onClose, inFlight) {
-  // State-aware close wording: a close grants nothing, keeps completed saves, never claims an
-  // in-flight authorized step stopped.
-  if (inFlight()) return;
-  if (mpSheet.parentNode) mpSheet.parentNode.removeChild(mpSheet);
-  if (onClose) onClose();
-}
-function mpOpenSheet({ title, facts, steps, primaryLabel, onClose }) {
-  const mpSheet = document.createElement('div');
-  mpSheet.className = 'mp-sheet';
-  mpSheet.setAttribute('role', 'dialog');
-  mpSheet.setAttribute('aria-modal', 'true');
-  const head = el('div', 'mp-sheet-head', title);
-  const body = el('div', 'mp-sheet-body');
-  const kv = el('dl', 'kv');
-  facts.forEach(([k, v]) => { kv.appendChild(el('dt', null, k)); kv.appendChild(el('dd', null, String(v))); });
-  body.appendChild(kv);
-  const statusBox = el('div', 'stack mp-sheet-steps');
-  const stepState = steps.map(() => 'todo');
-  const drawSteps = () => {
-    statusBox.textContent = '';
-    steps.forEach((step, i) => {
-      const line = el('div', 'mp-step mp-step-' + stepState[i], (stepState[i] === 'done' ? '✓ ' : stepState[i] === 'failed' ? '✕ ' : stepState[i] === 'run' ? '… ' : '· ') + step.label);
-      statusBox.appendChild(line);
-    });
-  };
-  drawSteps();
-  body.appendChild(statusBox);
-  const note = el('div', 'mp-sheet-note', '');
-  body.appendChild(note);
-  const actionsRow = el('div', 'mp-sheet-actions');
-  let busy = false;
-  const inFlight = () => busy;
-  const runBtn = el('button', 'btn primary mp-sheet-run', primaryLabel); runBtn.type = 'button';
-  const closeBtn = el('button', 'btn mp-sheet-close', 'Leave for now'); closeBtn.type = 'button';
-  closeBtn.addEventListener('click', () => mpClose(mpSheet, onClose, inFlight));
-  const finishFrom = async (startAt) => {
-    if (busy) return;
-    busy = true; runBtn.disabled = true; note.textContent = '';
-    for (let i = startAt; i < steps.length; i++) {
-      stepState[i] = 'run'; drawSteps();
-      let outcome;
-      try { outcome = await steps[i].run(); }
-      catch (e) { outcome = { ok: false, error: e && e.message ? e.message : 'failed' }; }
-      if (!outcome || !outcome.ok) {
-        stepState[i] = 'failed'; drawSteps();
-        const kept = steps.slice(0, i).filter((s, j) => stepState[j] === 'done').map((s) => s.label);
-        note.textContent = (outcome && outcome.error ? outcome.error : 'The step failed.')
-          + (kept.length ? (' Kept: ' + kept.join(', ') + '. Retry continues from the failed step only.') : ' Retry continues from the failed step only.')
-          + (outcome && outcome.kept && outcome.kept.approval_id ? (' (saved approval ' + String(outcome.kept.approval_id).slice(0, 12) + '… resumes on reopen)') : '');
-        busy = false; runBtn.disabled = false;
-        return;
-      }
-      stepState[i] = 'done'; drawSteps();
-    }
-    note.textContent = 'Saved.';
-    busy = false; runBtn.disabled = true;
-    setTimeout(() => mpClose(mpSheet, onClose, inFlight), 600);
-  };
-  runBtn.addEventListener('click', () => finishFrom(0));
-  actionsRow.appendChild(runBtn); actionsRow.appendChild(closeBtn);
-  mpSheet.appendChild(head); mpSheet.appendChild(body); mpSheet.appendChild(actionsRow);
-  document.body.appendChild(mpSheet);
-  runBtn.focus();
-  return { sheet: mpSheet, retryFrom: finishFrom, note };
-}
-
-// -- the single-confirmation budget orchestration (propose/allow/confirm are internal) ---------
-async function mpBudgetStep({ usdc, mode, resume }) {
-  const atomic = usepodAtomicAmount(usdc, 'USDC');
-  if (!atomic) return { ok: false, error: 'Enter a positive budget in USDC.' };
-  let approval = resume && resume.approval_id ? { approval_id: resume.approval_id } : null;
-  if (!approval) {
-    const p = await usepodPost('/api/cloud/usepod/spend-approval/propose', { per_call_atomic: atomic, max_total_atomic: atomic, budget_mode: mode || 'daily', expiry_epoch: 0, asset: 'USDC' });
-    if (!p.ok) return { ok: false, error: 'Budget not registered — ' + (p.body && (p.body.error || p.body.code) || 'refused') + '.' };
-    approval = { approval_id: p.body.approval_id };
-  }
-  const r = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'resolve_approval', approval_id: approval.approval_id, decision: 'allow', session_id: 'openclaw:settings-operator' }) });
-  if (!r.ok) return { ok: false, kept: { approval_id: approval.approval_id }, error: 'Registered and waiting for the allow step — reopen to continue the same approval; nothing is enabled yet.' };
-  const c = await usepodPost('/api/cloud/usepod/spend-approval/confirm', { approval_id: approval.approval_id });
-  if (!c.ok) return { ok: false, kept: { approval_id: approval.approval_id }, error: 'Allowed but not enabled — reopen to finish enabling; the approval is kept.' };
-  return { ok: true };
-}
-function mpSheetForSetup({ pin, usepod, guided, reads, onClose }) {
-  const facts = [];
-  const steps = [];
-  if (pin) {
-    facts.push(['Model', (pin.provider && pin.provider !== 'openrouter' ? pin.provider + ':' : '') + pin.model + (pin.cost_state ? ' — ' + pin.cost_state : '')]);
-    steps.push({ label: 'Set ' + pin.model + ' as the model that answers', run: async () => {
-      const r = await usepodPost('/api/cloud/model', { model: pin.model, provider: pin.provider || 'usepod', confirm_paid: true });
-      return r.ok ? { ok: true } : { ok: false, error: 'Model not pinned — ' + (r.body && (r.body.error || r.body.message) || 'refused') + '.' };
-    } });
-  }
-  if (usepod && usepod.limits) {
-    facts.push(['Maximum input and output prices', usepod.limits.in + ' / ' + usepod.limits.out + ' USDC per 1M tokens (rates; not a per-request bill)']);
-    steps.push({ label: 'Save the maximum prices', run: async () => {
-      const r = await usepodPost('/api/cloud/usepod/approve-route', { model_id: usepod.modelId, max_input_usdc_per_million: usepod.limits.in, max_output_usdc_per_million: usepod.limits.out });
-      return r.ok ? { ok: true } : { ok: false, error: 'Limits not saved — ' + (r.body && (r.body.error || r.body.code) || 'refused') + '.' };
-    } });
-  }
-  if (usepod && usepod.budget) {
-    const resume = reads && reads.disc && reads.disc.spend_approval && (reads.disc.spend_approval.state === 'pending' || reads.disc.spend_approval.state === 'approved') ? reads.disc.spend_approval : null;
-    facts.push(['Budget', usepod.budget.usdc + ' USDC · ' + (usepod.budget.mode === 'total' ? 'total, until used or disabled' : 'every 24 hours while enabled')]);
-    if (resume) facts.push(['Saved approval to continue', String(resume.approval_id).slice(0, 12) + '… (' + resume.state + ')']);
-    steps.push({ label: 'Enable the budget' + (resume ? ' (continuing the saved approval)' : ''), run: () => mpBudgetStep({ usdc: usepod.budget.usdc, mode: usepod.budget.mode, resume }) });
-  }
-  facts.push(['Payment', usepod && usepod.prepaid ? 'UsePod prepaid token balance (a budget never authorizes wallet spending)' : 'provider account']);
-  return mpOpenSheet({ title: guided ? 'Turn on this setup?' : 'Save these changes?', facts, steps, primaryLabel: guided ? 'Turn on' : 'Save changes', onClose });
-}
-
-// -- provider cards / detail / guided -----------------------------------------------------------
+function mpOpenRow(rowId, part) { location.hash = '#models/' + rowId + (part ? '/' + part : ''); }
 function widgetModelsOverview(stack) {
-  const root = el('div', 'stack mp-root');
-  stack.appendChild(root);
-  const draw = async () => {
-    root.textContent = '';
-    const reads = await mpReads();
-    const st = mpUsePodState(reads.disc);
-    const head = el('div', 'stack mp-what');
-    head.appendChild(el('div', 'row-label', 'What will answer'));
-    const pinLine = reads.pin && reads.pin.model
-      ? ((reads.pin.provider && reads.pin.provider !== 'openrouter' ? reads.pin.provider + ':' : '') + reads.pin.model)
-      : T('settings.models.auto_pick', 'VOOL picks automatically');
-    const pinState = reads.pin ? String(reads.pin.cost_state || '') : '';
-    head.appendChild(el('div', null, pinLine + (pinState ? ' — ' + pinState + (pinState === 'paid' ? ' · ready for answers once its limits and budget are set' : '') : '')));
-    if (mpView.pane === 'detail') return mpDrawDetail(root, reads, st, draw);
-    // Problems strip (composed from the same reads).
-    const problems = [];
-    /* A provider nobody set up is not a problem: only a started UsePod setup gets a line here. */
-    if (st.connected && !st.budgetActive) problems.push(st.consent ? ('A UsePod budget approval is ' + st.consent.state + ' — one step away.') : 'No UsePod budget is enabled.');
-    if (st.connected && !st.feedFresh) problems.push('No UsePod price feed is cached — prices are unknown until a refresh.');
-    if (problems.length) {
-      const strip = el('div', 'stack mp-problems');
-      problems.forEach((p) => strip.appendChild(el('div', 'mp-problem', p)));
-      root.appendChild(strip);
-    }
-    // Provider cards.
-    const cards = el('div', 'mp-cards');
-    const mkCard = (key, name, stateLine, actionLabel, ready) => {
-      const card = el('div', 'stack mp-card' + (ready ? ' mp-ready' : ''));
-      card.appendChild(el('div', 'mp-card-title', name + (ready ? ' · ready' : '')));
-      card.appendChild(el('div', 'subtle', stateLine));
-      const btn = el('button', 'btn mp-card-open', actionLabel); btn.type = 'button';
-      btn.addEventListener('click', () => {
-        if (key === 'local') { mpOpenRow('local_models'); return; }   /* straight to the row, no detour pane */
-        if (key === 'usepod' && actionLabel !== 'Manage') mpView.guided.active = true;
-        mpView.pane = 'detail'; mpView.provider = key; draw();
-      });
-      card.appendChild(btn);
-      return card;
-    };
-    /* "ready" is earned from the real local listing, never assumed: a fresh install with no local
-       model is told so, and where to go instead. */
-    const localModels = (reads.local && reads.local.models) || [];
-    const localReady = !!(reads.local && !reads.local.local_models_disabled && localModels.length);
-    const localLine = !reads.local ? T('settings.models.local_unchecked', 'VOOL could not check for local models right now.')
-      : reads.local.local_models_disabled ? T('settings.models.local_off', 'Local models are turned off on this copy of VOOL.')
-      : localReady ? T('settings.models.local_ready', 'A model on this computer answers without the internet, for free.')
-      : T('settings.models.local_none', 'No local model yet. Install one, or add a key in API Keys to use an online model.');
-    cards.appendChild(mkCard('local', thisComputerName(), localLine, T('settings.models.view_local', 'View local models'), localReady));
-    // A pending or allowed-but-unconfirmed consent is a RESUME state, not a fresh setup: the
-    // card sends the operator to the detail with the saved approval, never through guided again
-    // (a second proposal would duplicate the consent identity).
-    const mpResumeState = st.connected && !st.budgetActive && st.consent;
-    cards.appendChild(mkCard('usepod', 'UsePod', st.connected
-      ? (st.budgetActive ? 'Connected · budget enabled' : (mpResumeState ? 'Connected · budget approval ' + st.consent.state + ' — one step away' : 'Connected · setup one step away'))
-      : 'Inference marketplace — connect a token to start.', st.connected && !st.budgetActive && !mpResumeState ? 'Continue setup' : (st.connected ? 'Manage' : 'Set up'), st.connected && st.budgetActive));
-    cards.appendChild(mkCard('openrouter', 'OpenRouter', 'Bring-your-own-key cloud models. VOOL-wide spending limits apply.', 'View OpenRouter', false));
-    root.appendChild(head); root.appendChild(cards);
-    const fine = el('div', 'subtle', T('settings.models.same_checks', 'Changes here go through the same checks as in a chat. Opening this page changes nothing.'));
-    root.appendChild(fine);
-  };
-  draw();
-  return stack;
+  stack.appendChild(el('div', 'subtle', T('keys.plugin_models_help', 'To use an online AI company, add its key under API Keys.')));
+  const line = el('div', 'inline');
+  const local = el('button', 'btn', thisComputerName()); local.type='button'; local.addEventListener('click', () => mpOpenRow('local_models')); line.appendChild(local);
+  const addons=el('a', 'btn', T('keys.plugin_manage', 'Manage plugins in Add-ons')); addons.href='/addons'; line.appendChild(addons);
+  stack.appendChild(line);
+  /* The model itself is shown once, in the Model row right below; drawing it here too showed
+     "Default model" and "Provider" twice on one page. */
+  if (state.onlyRow === 'models_overview') widgetModel(stack);
 }
-function mpDrawDetail(root, reads, st, redraw) {
-  const back = el('button', 'btn mp-back', '← All providers'); back.type = 'button';
-  back.addEventListener('click', () => { mpView.pane = 'overview'; mpView.provider = ''; redraw(); });
-  root.appendChild(back);
-  const body = el('div', 'stack mp-detail');
-  root.appendChild(body);
-  if (mpView.provider === 'usepod') return mpDrawUsePod(body, reads, st, redraw);
-  if (mpView.provider === 'openrouter') return mpDrawOpenRouter(body, reads);
-  return mpDrawLocal(body, reads);
+/* A local model's own tag ("hf.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF:Q3_K_M") is how Ollama knows it, not
+   something a person reads. The row shows the family and size in plain words; the exact tag stays one click away,
+   because it is what Ollama, a log or a support answer will use. Only presentation: every action still uses the tag. */
+function plainLocalModelName(tag) {
+  let t = String(tag || '').trim();
+  if (!t) return '';
+  t = t.slice(t.lastIndexOf('/') + 1);                    // registry and publisher path
+  const [base, variant = ''] = t.split(':');
+  /* Quantisation tags like Q3_K_M hold underscores: drop them whole before splitting into words. */
+  const words = (base + ' ' + variant).replace(/(^|[-_\s])i?q\d(_[a-z0-9]+)*(?=$|[-\s])/gi, '$1').split(/[-_\s:]+/).filter(Boolean);
+  const out = [];
+  for (const w of words) {
+    const lw = w.toLowerCase();
+    if (/^(gguf|latest|q\d.*|iq\d.*|f16|fp16|bf16|\d{4})$/.test(lw)) continue;   // file format, quantisation, release date
+    if (/^a\d+(\.\d+)?b$/.test(lw)) continue;                                    // active-parameter count
+    if (lw === 'nothink') { out.push('(no thinking)'); continue; }
+    if (/^\d+(\.\d+)?[bm]$/.test(lw)) { out.push(lw.toUpperCase()); continue; }  // 8b -> 8B
+    if (lw === 'gpt' || lw === 'oss') { out.push(lw.toUpperCase()); continue; }
+    out.push(w.charAt(0).toUpperCase() + w.slice(1));
+  }
+  return out.join(' ') || t;
 }
-function mpDrawLocal(body) {
-  body.appendChild(el('div', 'row-label', 'Local models'));
-  body.appendChild(el('div', null, 'Local models answer on this machine with no network and no per-token cost. Registering and certifying stay where they always lived.'));
-  const btn = el('button', 'btn', 'Open local model controls'); btn.type = 'button';
-  btn.addEventListener('click', () => mpOpenRow('local_models'));
-  body.appendChild(btn);
-}
-async function mpDrawOpenRouter(body, reads) {
-  body.appendChild(el('div', 'row-label', 'OpenRouter'));
-  body.appendChild(el('div', null, 'Cloud models behind your own OpenRouter key. Each paid pick is reserved against VOOL\u2019s own spending limits before anything is sent.'));
-  const lim = reads.spendLimits;
-  const card = el('div', 'stack mp-card');
-  card.appendChild(el('div', 'row-label', 'Spending limits · VOOL-wide'));
-  if (lim) {
-    const kv = el('dl', 'kv');
-    [['Per call', lim.limits.per_call_usd], ['Per task', lim.limits.per_task_usd], ['Daily', lim.limits.daily_usd], ['Monthly', lim.limits.monthly_usd]].forEach(([k, v]) => {
-      kv.appendChild(el('dt', null, k)); kv.appendChild(el('dd', null, '$' + Number(v).toFixed(2)));
-    });
-    card.appendChild(kv);
-    card.appendChild(el('div', 'subtle', lim.scope + '.'));
-  } else {
-    card.appendChild(el('div', 'subtle', 'Limits unreadable right now; they are still enforced.'));
-  }
-  const link = el('button', 'btn', 'Usage & Budgets'); link.type = 'button';
-  link.addEventListener('click', () => { location.hash = '#budgets'; });
-  card.appendChild(link);
-  body.appendChild(card);
-  body.appendChild(el('div', 'subtle', 'These are VOOL\u2019s limits for paid calls on key-based providers — not OpenRouter account credit, and not any UsePod budget.'));
-  const all = el('button', 'btn', 'Open the classic model controls'); all.type = 'button';
-  all.addEventListener('click', () => mpOpenRow('model_pin'));
-  body.appendChild(all);
-}
-async function mpDrawUsePod(body, reads, st, redraw) {
-  if (!st.connected || (mpView.guided.active && mpView.guided.step !== 'ready')) return mpDrawGuided(body, reads, st, redraw);
-  body.appendChild(el('div', 'row-label', 'UsePod'));
-  const kv = el('dl', 'kv');
-  kv.appendChild(el('dt', null, 'Connection')); kv.appendChild(el('dd', null, 'Connected · ' + st.origin));
-  body.appendChild(kv);
-  // Budget card.
-  const budgetCard = el('div', 'stack mp-card');
-  budgetCard.appendChild(el('div', 'row-label', 'Budget'));
-  if (st.budgetActive && st.grant) {
-    const headroom = st.grant.headroom || {};
-    budgetCard.appendChild(el('div', null, 'Enabled — about ' + usepodDisplayAmount(headroom.principal_left_atomic, 'USDC') + ' remaining' + (st.grant.renews_at ? ' · resets ' + usepodTime(st.grant.renews_at) : '') + '.'));
-  } else if (st.consent) {
-    budgetCard.appendChild(el('div', null, 'A saved approval is ' + st.consent.state + ' — one step away. Finishing continues the same approval; nothing new is authorized by looking.'));
-    const fin = el('button', 'btn primary', st.consent.state === 'pending' ? 'Allow the saved budget' : 'Finish enabling'); fin.type = 'button';
-    fin.addEventListener('click', () => mpSheetForSetup({
-      usepod: { budget: { usdc: mpMicroToUsdc(st.consent.facts && (st.consent.facts.max_total_atomic || st.consent.facts.per_call_atomic) || 0), mode: (st.consent.facts && st.consent.facts.budget_mode) || 'daily' } },
-      reads, onClose: redraw,
-    }));
-    budgetCard.appendChild(fin);
-  } else {
-    budgetCard.appendChild(el('div', 'subtle', 'No budget is enabled. A budget is what authorizes paid UsePod requests account-wide.'));
-  }
-  const change = el('button', 'btn', st.budgetActive ? 'Change budget' : 'Enable a budget'); change.type = 'button';
-  change.addEventListener('click', () => {
-    const line = el('div', 'inline');
-    const amount = document.createElement('input'); amount.type = 'number'; amount.min = '0.000001'; amount.step = '0.000001'; amount.value = '3'; amount.className = 'inp mp-budget-usdc'; amount.setAttribute('aria-label', 'Budget in USDC');
-    const mode = document.createElement('select'); mode.className = 'inp mp-budget-mode'; mode.setAttribute('aria-label', 'Budget type');
-    [['daily', 'Every 24 hours — renew while enabled'], ['total', 'Total — until used or disabled']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; mode.appendChild(o); });
-    const review = el('button', 'btn primary', 'Review'); review.type = 'button';
-    review.addEventListener('click', () => mpSheetForSetup({ usepod: { budget: { usdc: amount.value, mode: mode.value }, prepaid: true }, reads, onClose: redraw }));
-    const l1 = el('label', 'stack', 'Budget (USDC)'); l1.appendChild(amount);
-    const l2 = el('label', 'stack', 'Type'); l2.appendChild(mode);
-    line.appendChild(l1); line.appendChild(l2); line.appendChild(review);
-    budgetCard.appendChild(line);
-  });
-  budgetCard.appendChild(change);
-  body.appendChild(budgetCard);
-  // Price limits on file.
-  const pin = reads.pin && reads.pin.provider === 'usepod' ? reads.pin : null;
-  const bound = pin && reads.disc && reads.disc.approved_routes ? reads.disc.approved_routes[pin.model] : null;
-  const limitsCard = el('div', 'stack mp-card');
-  limitsCard.appendChild(el('div', 'row-label', 'Maximum input and output prices'));
-  if (bound) {
-    limitsCard.appendChild(el('div', null, mpMicroToUsdc(bound.max_input_microunits_per_million) + ' / ' + mpMicroToUsdc(bound.max_output_microunits_per_million) + ' USDC per 1M tokens · saved ' + usepodTime(bound.approved_at) + '. A price above these is refused, never silently allowed.'));
-  } else {
-    limitsCard.appendChild(el('div', 'subtle', 'No saved limits for the pinned model yet.'));
-  }
-  const manage = el('button', 'btn', 'Manage limits'); manage.type = 'button';
-  manage.addEventListener('click', () => {
-    const line = el('div', 'inline');
-    const mk = (label, val) => { const i = document.createElement('input'); i.type = 'text'; i.inputMode = 'decimal'; i.className = 'inp mp-limits-' + label; i.value = val; i.setAttribute('aria-label', 'Maximum ' + label + ' price (USDC per 1M)'); const l = el('label', 'stack', 'Maximum ' + label + ' (USDC / 1M)'); l.appendChild(i); return l; };
-    const inL = mk('input', bound ? mpMicroToUsdc(bound.max_input_microunits_per_million) : '');
-    const outL = mk('output', bound ? mpMicroToUsdc(bound.max_output_microunits_per_million) : '');
-    const review = el('button', 'btn primary', 'Review'); review.type = 'button';
-    review.addEventListener('click', () => {
-      const inEl = line.querySelector('.mp-limits-input'), outEl = line.querySelector('.mp-limits-output');
-      if (!/^\d{1,9}(\.\d{1,6})?$/.test(inEl.value.trim()) || !/^\d{1,9}(\.\d{1,6})?$/.test(outEl.value.trim())) { limitsCard.appendChild(el('div', 'mp-problem', 'Give both maxima as positive numbers in USDC per 1M tokens.')); return; }
-      mpSheetForSetup({ usepod: { limits: { in: inEl.value.trim(), out: outEl.value.trim() }, modelId: pin ? pin.model : '', prepaid: true }, reads, onClose: redraw });
-    });
-    line.appendChild(inL); line.appendChild(outL); line.appendChild(review);
-    limitsCard.appendChild(line);
-  });
-  limitsCard.appendChild(manage);
-  body.appendChild(limitsCard);
-  // Advanced collapsed.
-  const adv = el('details', 'mp-advanced');
-  adv.appendChild(el('summary', null, 'Advanced: payment lane, routing policy, feed provenance'));
-  const allBtn = el('button', 'btn', 'All UsePod controls'); allBtn.type = 'button';
-  allBtn.addEventListener('click', () => mpOpenRow('usepod'));
-  adv.appendChild(allBtn);
-  body.appendChild(adv);
-}
-async function mpDrawGuided(body, reads, st, redraw) {
-  const g = mpView.guided;
-  const steps = ['connect', 'model', 'spending', 'review'];
-  const chips = el('div', 'mp-steps');
-  /* Numbered progress, not tabs: the steps are done in order and are not clickable. */
-  steps.forEach((s, i) => chips.appendChild(el('span', 'mp-chip' + (s === g.step ? ' mp-now' : i < steps.indexOf(g.step) ? ' mp-done' : ''), (i + 1) + '. ' + (s === 'connect' ? 'Connect' : s === 'model' ? 'Model' : s === 'spending' ? 'Spending' : 'Review'))));
-  chips.setAttribute('aria-label', 'Step ' + (steps.indexOf(g.step) + 1) + ' of ' + steps.length);
-  body.appendChild(chips);
-  const stepBody = el('div', 'stack mp-guided');
-  body.appendChild(stepBody);
-  if (g.step === 'connect') {
-    if (st.connected) {
-      stepBody.appendChild(el('div', null, 'Connected — the token is saved and was accepted. It stays saved if you leave at any point.'));
-      const cont = el('button', 'btn primary', 'Continue'); cont.type = 'button';
-      cont.addEventListener('click', () => { g.step = 'model'; redraw(); });
-      stepBody.appendChild(cont);
-      return;
-    }
-    stepBody.appendChild(el('div', null, 'Paste your UsePod token (or the whole proxy URL). It is saved the moment it verifies — before anything else — and stays saved if you leave.'));
-    /* A secret is typed hidden and kept out of browser autofill, as in API Keys. */
-    const token = document.createElement('input'); token.type = 'password'; token.autocomplete = 'off'; token.spellcheck = false; token.className = 'inp mp-guided-token'; token.setAttribute('aria-label', 'UsePod token or proxy URL'); token.value = g.token;
-    const save = el('button', 'btn primary', 'Connect'); save.type = 'button';
-    const sayLine = el('div', 'subtle', '');
-    save.addEventListener('click', async () => {
-      const value = token.value.trim();
-      if (!value) { sayLine.textContent = 'Paste your UsePod token first.'; token.focus(); return; }
-      save.disabled = true; sayLine.textContent = 'Saving and verifying…';
-      let baseUrl = '';
-      let tokenValue = value;
-      const m = value.match(/^(https?:\/\/[^\/]+)\/proxy\/([^\/]+)\/v1$/);
-      if (m) { baseUrl = m[1]; tokenValue = m[2]; }
-      const r = await usepodPost('/api/settings/credentials', { provider: 'usepod', value: tokenValue, base_url: baseUrl || undefined });
-      if (!r.ok) { sayLine.textContent = 'Not saved — ' + (r.body && (r.body.error || r.body.code) || 'refused') + '.'; save.disabled = false; return; }
-      const t = await usepodPost('/api/cloud/test', { provider: 'usepod' });
-      sayLine.textContent = t.ok && t.body.state === 'ok' ? 'Connected — the token is saved and UsePod accepted it.' : 'Saved, but the test did not confirm — you can retry from the full controls.';
-      g.token = '';
-      g.step = 'model';
-      await usepodPost('/api/cloud/usepod/refresh', {});
-      redraw();
-    });
-    const line = el('div', 'inline'); line.appendChild(token); line.appendChild(save);
-    stepBody.appendChild(line); stepBody.appendChild(sayLine);
-    return;
-  }
-  if (g.step === 'model') {
-    stepBody.appendChild(el('div', null, 'Pick the model that answers. Paid models need their maximum prices and a budget — both come next.'));
-    const search = document.createElement('input'); search.type = 'search'; search.className = 'inp mp-guided-search'; search.setAttribute('aria-label', 'Search models'); search.placeholder = 'Search…';
-    const list = el('div', 'stack mp-picker');
-    const drawList = async () => {
-      list.textContent = '';
-      list.appendChild(el('div', 'subtle', 'Reading the catalog…'));
-      const j = await getJSON('/api/cloud/models?provider=usepod').catch(() => null);
-      list.textContent = '';
-      const rows = (j && j.models) || [];
-      if (!rows.length) { list.appendChild(el('div', 'subtle', 'No catalog yet — use Refresh in the full controls, then come back.')); return; }
-      const q = search.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
-      const shown = rows.filter((r) => !q || String(r.id).toLowerCase().replace(/[^a-z0-9]+/g, '').indexOf(q) !== -1).slice(0, 40);
-      shown.forEach((r) => {
-        const row = el('button', 'mp-model-row' + (r.id === g.modelId ? ' mp-picked' : ''), (r.name || r.id) + (r.free ? ' · free' : ' · paid ' + mpUsdcPerM(r.prompt_usd_per_m) + '/' + mpUsdcPerM(r.completion_usd_per_m) + ' USDC per 1M'));
-        row.type = 'button';
-        row.addEventListener('click', () => { g.modelId = r.id; g.modelName = r.name || r.id; g.prices = { in: mpUsdcPerM(r.prompt_usd_per_m), out: mpUsdcPerM(r.completion_usd_per_m) }; next.disabled = !g.modelId; drawList(); });
-        list.appendChild(row);
-      });
-      if (rows.length > shown.length) list.appendChild(el('div', 'subtle', (rows.length - shown.length) + ' more — keep typing to narrow.'));
-    };
-    search.addEventListener('input', drawList);
-    stepBody.appendChild(search); stepBody.appendChild(list);
-    drawList();
-    const next = el('button', 'btn primary', 'Continue'); next.type = 'button'; next.disabled = !g.modelId;
-    next.addEventListener('click', () => { g.step = 'spending'; redraw(); });
-    stepBody.appendChild(next);
-    return;
-  }
-  if (g.step === 'spending') {
-    stepBody.appendChild(el('div', null, 'Set the account-wide budget for paid UsePod requests. Amounts are ordinary USDC.'));
-    const amount = document.createElement('input'); amount.type = 'number'; amount.min = '0.000001'; amount.step = '0.000001'; amount.value = g.budgetUsdc || '3'; amount.className = 'inp mp-guided-budget'; amount.setAttribute('aria-label', 'Budget in USDC');
-    const mode = document.createElement('select'); mode.className = 'inp mp-guided-mode'; mode.setAttribute('aria-label', 'Budget type');
-    [['daily', 'Every 24 hours — renew while enabled'], ['total', 'Total — until used or disabled']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; mode.appendChild(o); });
-    mode.value = g.budgetMode;
-    const l1 = el('label', 'stack', 'Budget (USDC)'); l1.appendChild(amount);
-    const l2 = el('label', 'stack', 'Type'); l2.appendChild(mode);
-    const line = el('div', 'inline'); line.appendChild(l1); line.appendChild(l2);
-    stepBody.appendChild(line);
-    stepBody.appendChild(el('div', 'subtle', 'The example amount is a suggestion to review, never a pre-authorized default.'));
-    const next = el('button', 'btn primary', 'Review'); next.type = 'button';
-    next.addEventListener('click', () => {
-      g.budgetUsdc = amount.value; g.budgetMode = mode.value;
-      g.step = 'review'; redraw();
-    });
-    stepBody.appendChild(next);
-    return;
-  }
-  if (g.step === 'ready') {
-    stepBody.appendChild(el('div', null, 'Ready — the model is pinned, its maximum prices and the budget are saved. The overview shows the current state.'));
-    const done = el('button', 'btn primary', 'Back to overview'); done.type = 'button';
-    done.addEventListener('click', () => { mpView.pane = 'overview'; mpView.provider = ''; redraw(); });
-    stepBody.appendChild(done);
-    return;
-  }
-  // review
-  const facts = [['Model', g.modelName || g.modelId]];
-  if (g.prices) facts.push(['Maximum input and output prices', g.prices.in + ' / ' + g.prices.out + ' USDC per 1M tokens (rates; edit below)']);
-  facts.push(['Budget', g.budgetUsdc + ' USDC · ' + (g.budgetMode === 'total' ? 'total' : 'every 24 hours')]);
-  facts.push(['Payment', 'UsePod prepaid token balance']);
-  const kv = el('dl', 'kv'); facts.forEach(([k, v]) => { kv.appendChild(el('dt', null, k)); kv.appendChild(el('dd', null, String(v))); });
-  stepBody.appendChild(kv);
-  const limitsLine = el('div', 'inline');
-  const mk = (label, val) => { const i = document.createElement('input'); i.type = 'text'; i.inputMode = 'decimal'; i.className = 'inp mp-review-' + label; i.value = val; i.setAttribute('aria-label', 'Maximum ' + label + ' price'); const l = el('label', 'stack', 'Maximum ' + label + ' (USDC / 1M)'); l.appendChild(i); return l; };
-  limitsLine.appendChild(mk('input', g.prices ? g.prices.in : ''));
-  limitsLine.appendChild(mk('output', g.prices ? g.prices.out : ''));
-  stepBody.appendChild(limitsLine);
-  const turnOn = el('button', 'btn primary mp-guided-turnon', 'Turn on'); turnOn.type = 'button';
-  turnOn.addEventListener('click', () => {
-    const inEl = stepBody.querySelector('.mp-review-input'), outEl = stepBody.querySelector('.mp-review-output');
-    if (!/^\d{1,9}(\.\d{1,6})?$/.test(inEl.value.trim()) || !/^\d{1,9}(\.\d{1,6})?$/.test(outEl.value.trim())) { stepBody.appendChild(el('div', 'mp-problem', 'Give both maxima as positive numbers in USDC per 1M tokens.')); return; }
-    mpSheetForSetup({
-      pin: { model: g.modelId, provider: 'usepod' },
-      usepod: { modelId: g.modelId, limits: { in: inEl.value.trim(), out: outEl.value.trim() }, budget: { usdc: g.budgetUsdc, mode: g.budgetMode }, prepaid: true },
-      guided: true, reads,
-      onClose: async () => { g.step = 'ready'; g.active = false; await usepodPost('/api/cloud/usepod/refresh', {}); redraw(); },
-    });
-  });
-  stepBody.appendChild(turnOn);
-  stepBody.appendChild(el('div', 'subtle', 'One confirmation covers everything listed. Leaving before it saves the connection only — already-saved steps are kept and resumed.'));
-}
-
 function widgetLocalModels(stack) {
+  /* One action per model: "Use this model" adds it here and checks it quietly. The check is the
+     same tool certification as before (POST /api/model-tool-certification/run), and the server's
+     final-answer authority still refuses a model that did not pass it; only the words changed.
+     The server turns each verdict into one plain `readiness`, so the page never shows probe
+     states or failure codes. When a model is not a good fit, the person gets a way forward: the
+     model VOOL recommends (used, or downloaded with one click) or a cloud model. */
   const body = el('div', 'stack');
   stack.appendChild(body);
-  const draw = async (note) => {
-    body.textContent = '';
-    body.appendChild(el('div', 'empty', 'Reading your local Ollama…'));
-    let data;
+  const LM = (k, f, p) => tfmt('settings.local_models.' + k, f, p);
+  let data = null, busy = '', outcome = null, pull = null;
+  const post = async (url, payload) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) { console.warn('local model request refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
+    return j;
+  };
+  const stateText = (r) => r === 'ready' ? LM('state.ready', 'Ready')
+    : r === 'checking' ? LM('state.checking', 'Checking…')
+    : r === 'not_suitable' ? LM('state.not_suitable', 'Not a good fit')
+    : r === 'check_unfinished' ? LM('state.check_unfinished', 'Check didn’t finish')
+    : r === 'needs_recheck' ? LM('state.needs_recheck', 'Needs a quick check')
+    : LM('state.not_checked', 'Not set up yet');
+  const load = async () => {
     try { data = await getJSON('/api/models/local'); }
-    catch (e) { body.textContent = ''; body.appendChild(el('div', 'empty', 'Unavailable — ' + e.message)); return; }
+    catch (e) { data = null; }
+  };
+  const useModel = async (m) => {
+    if (busy) return;
+    busy = m.model_name; outcome = null; render();
+    let kind = 'check_unfinished';
+    try {
+      if (!m.registered) await post('/api/models/local/register', { model_name: m.model_name });
+      const j = await post('/api/model-tool-certification/run', { provider_name: 'ollama-local', model_name: m.model_name, timeout_seconds: 150 });
+      kind = String(j.readiness || 'check_unfinished');
+    } catch (e) { kind = 'check_unfinished'; }
+    busy = ''; outcome = { model: plainLocalModelName(m.model_name), kind };
+    await load(); render();
+    announce(outcomeText(outcome));
+  };
+  const outcomeText = (o) => o.kind === 'ready'
+    ? LM('result.ready', '{model} is ready. VOOL will answer with it on this computer.', { model: plainLocalModelName(o.model) })
+    : o.kind === 'not_suitable'
+      ? LM('result.not_suitable', '{model} can’t use VOOL’s tools well enough, so VOOL won’t answer with it.', { model: plainLocalModelName(o.model) })
+      : o.server
+        ? LM('result.unfinished_server', 'VOOL couldn’t finish checking {model}. Make sure {server} is open and its server is on, then try again.', { model: plainLocalModelName(o.model), server: o.server })
+        : LM('result.unfinished', 'VOOL couldn’t finish checking {model}. Make sure Ollama is open, then try again. A slow computer may need a second try.', { model: plainLocalModelName(o.model) });
+  const announce = (text) => { const live = document.getElementById('live'); if (live) live.textContent = text; };
+  const pollPull = async () => {
+    if (!pull || !body.isConnected) return;
+    let st = null;
+    try { st = await getJSON('/api/models/local/pull?model_name=' + encodeURIComponent(pull.model)); } catch (e) { st = null; }
+    if (!pull) return;
+    const status = st ? String(st.status || '') : 'failed';
+    if (status === 'ready') {
+      const name = pull.model; pull = null;
+      await load();
+      const m = ((data && data.models) || []).find(x => x.model_name === name);
+      if (m) { useModel(m); return; }
+      outcome = { model: name, kind: 'check_unfinished' }; render(); return;
+    }
+    if (status === 'failed' || status === 'idle' || status === 'skipped') { pull.failed = true; render(); return; }
+    pull.percent = Number(st.percent || 0); render();
+    setTimeout(pollPull, 1500);
+  };
+  const startPull = async (rec) => {
+    pull = { model: plainLocalModelName(rec.model_name), percent: 0, failed: false }; outcome = null; render();
+    try { await post('/api/models/local/pull', { model_name: rec.model_name }); }
+    catch (e) { pull.failed = true; render(); return; }
+    setTimeout(pollPull, 800);
+  };
+  /* anyReady: a model already answers here, so this block only offers the newer suggested model
+     (a person on last year's model is told a better one fits), not "what you can do instead". */
+  /* The suggestion is sized to this computer and stepped down to what fits the free disk, so it can be smaller than a
+     model that already answers here. Offering that as "newer" would trade a working model for a weaker one: a
+     suggestion no bigger than the best ready model is not offered at all. */
+  const recIsStepDown = (models) => {
+    const rec = data && data.recommended;
+    const ready = models.filter(m => m.readiness === 'ready').map(m => Number(m.size_gb) || 0);
+    return !!(rec && rec.model_name && ready.length && (Number(rec.download_gb) || 0) <= Math.max(...ready));
+  };
+  const ways = (models, anyReady) => {
+    const wrap = el('div', 'stack');
+    const rec = data && data.recommended;
+    const recHave = !!(rec && rec.model_name && models.some(x => x.model_name === rec.model_name));
+    const stepDown = anyReady && recIsStepDown(models);
+    if (anyReady) { if (rec && rec.model_name && !recHave && !stepDown) wrap.appendChild(el('div', 'subtle', LM('suggest.newer', 'A newer model fits this computer:'))); }
+    else if (models.length) wrap.appendChild(el('div', 'subtle', LM('suggest.title', 'What you can do instead:')));
+    const line = el('div', 'inline');
+    if (pull) {
+      wrap.appendChild(el('div', pull.failed ? 'state failed' : 'state loading', pull.failed
+        ? LM('download.failed', 'The download of {model} didn’t finish. Check your internet connection and that Ollama is open, then try again.', { model: plainLocalModelName(pull.model) })
+        : (pull.percent ? LM('download.progress', 'Downloading {model}… {percent}%', { model: plainLocalModelName(pull.model), percent: pull.percent })
+          : LM('download.starting', 'Starting the download of {model}…', { model: plainLocalModelName(pull.model) }))));
+    }
+    if (rec && rec.model_name) {
+      const have = models.find(x => x.model_name === rec.model_name);
+      if (have && have.readiness !== 'ready' && have.readiness !== 'not_suitable') {
+        const b = el('button', 'btn primary', LM('suggest.use', 'Use {model}', { model: plainLocalModelName(rec.model_name) })); b.type = 'button';
+        b.disabled = !!busy;
+        b.addEventListener('click', () => useModel(have));
+        line.appendChild(b);
+      } else if (!have && !stepDown && (!pull || pull.failed)) {
+        const b = el('button', 'btn primary', LM('suggest.download', 'Download {model} ({gb} GB)', { model: plainLocalModelName(rec.model_name), gb: rec.download_gb }));
+        b.type = 'button'; b.disabled = !!busy;
+        b.addEventListener('click', () => startPull(rec));
+        line.appendChild(b);
+      }
+    }
+    /* The bigger and the faster models are offered only once the daily one is on this computer:
+       one download at a time, the one that answers first. */
+    const big = rec && rec.bigger;
+    if (big && big.model_name && models.some(x => x.model_name === rec.model_name) && !models.some(x => x.model_name === big.model_name) && (!pull || pull.failed)) {
+      const b = el('button', 'btn', LM('suggest.download_bigger', 'Download a bigger model, {model} ({gb} GB): smarter, but slower', { model: plainLocalModelName(big.model_name), gb: big.download_gb }));
+      b.type = 'button'; b.disabled = !!busy;
+      b.addEventListener('click', () => startPull(big));
+      line.appendChild(b);
+      /* The server's lag reason (core/local_model_fit.py): a bigger model that this computer does not
+         run smoothly says so next to its button, before anyone downloads it. */
+      if (big.lag) {
+        const w = el('div', 'subtle', LM('suggest.bigger_lag', 'This one may make your computer lag. VOOL keeps answering with {model} unless you pick the bigger one.', { model: plainLocalModelName(rec.model_name) }));
+        w.setAttribute('data-lag', String(big.lag)); w.style.color = 'var(--warn)';
+        wrap.appendChild(w);
+      }
+    }
+    const fast = rec && rec.faster;
+    if (fast && fast.model_name && models.some(x => x.model_name === rec.model_name) && !models.some(x => x.model_name === fast.model_name) && (!pull || pull.failed)) {
+      const b = el('button', 'btn', LM('suggest.download_faster', 'Download a faster model, {model} ({gb} GB): quicker answers, uses more memory', { model: plainLocalModelName(fast.model_name), gb: fast.download_gb }));
+      b.type = 'button'; b.disabled = !!busy;
+      b.addEventListener('click', () => startPull(fast));
+      line.appendChild(b);
+    }
+    if (!anyReady) {
+      const cloud = el('button', 'btn', LM('suggest.cloud', 'Use a cloud model instead')); cloud.type = 'button';
+      cloud.addEventListener('click', () => mpOpenRow('model_pin'));
+      line.appendChild(cloud);
+    }
+    wrap.appendChild(line);
+    if (rec && rec.model_name && rec.sized_by_gb && !stepDown) {
+      wrap.appendChild(el('div', 'subtle', rec.machine_kind === 'nvidia'
+        ? LM('suggest.picked_gpu', 'Picked for this computer’s {gb} GB graphics card.', { gb: Math.round(rec.sized_by_gb) })
+        : LM('suggest.picked_memory', 'Picked for this computer’s {gb} GB of memory.', { gb: Math.round(rec.sized_by_gb) })));
+    }
+    if (rec && rec.ollama_update_unlocks) {
+      wrap.appendChild(el('div', 'subtle', LM('suggest.update_ollama', 'Update Ollama to get the newer {model}.', { model: plainLocalModelName(rec.ollama_update_unlocks) })));
+    }
+    return wrap;
+  };
+  /* --- Other model apps on this computer: LM Studio, llama.cpp's server and other OpenAI-compatible
+     servers. Nothing is probed by opening this page: VOOL looks only when the person presses
+     Find local servers or checks a typed address (POST /api/models/local/servers/find), and only on
+     this computer. An added model (POST /api/models/local/servers/add) runs the same check as an
+     Ollama model before VOOL answers with it. */
+  let srvBusy = '', srvFound = null, srvNote = null, srvAddress = '';
+  const serverName = (s) => (s && s.name) || LM('servers.generic', 'Model app at {address}', { address: (s && s.address) || '' });
+  const noteText = (n) => {
+    const p = { address: n.address || '', server: n.server || '' };
+    switch (n.kind) {
+      case 'none_found': return LM('servers.note.none_found', 'No model app answered on this computer. Open LM Studio or another model app, turn on its server, then press Find local servers again.');
+      case 'not_answering': return LM('servers.note.not_answering', 'Nothing answered at {address}. Check that the app is open and its server is on.', p);
+      case 'not_a_model_server': return LM('servers.note.not_a_model_server', 'The program at {address} isn’t a model server VOOL can use.', p);
+      case 'needs_key': return LM('servers.note.needs_key', 'The app at {address} asks for a key. VOOL can’t use a model app that needs a key yet.', p);
+      case 'no_models': return LM('servers.note.no_models', '{server} is on, but no model is loaded in it. Load a model there, then try again.', p);
+      case 'only_non_chat': return LM('servers.note.only_non_chat', '{server} has no model that can chat, only models for other jobs. Load a chat model there, then try again.', p);
+      case 'is_ollama': return LM('servers.note.is_ollama', 'That’s Ollama. Its models are listed above.');
+      case 'is_vool': return LM('servers.note.is_vool', 'That’s VOOL itself, not a model app.');
+      case 'other_computer': return LM('servers.note.other_computer', 'VOOL can add model apps on this computer only. One on another computer can’t be checked yet.');
+      case 'not_local': return LM('servers.note.not_local', 'That address isn’t on this computer, so VOOL won’t contact it.');
+      case 'bad_address': return LM('servers.note.bad_address', 'That doesn’t look like an address. Try one like 127.0.0.1:1234.');
+      case 'gone': return LM('servers.note.gone', '{server} no longer serves that model. Press Find local servers again.', p);
+      default: return T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.");
+    }
+  };
+  const findServers = async (address) => {
+    if (srvBusy) return;
+    srvBusy = 'find'; srvNote = null; render();
+    try {
+      const r = await fetch('/api/models/local/servers/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(address ? { address } : {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) { console.warn('local server search refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+      srvFound = Array.isArray(j.servers) ? j.servers : [];
+      if (j.refused) { srvNote = { kind: String(j.refused) }; srvFound = []; }
+      else if (address && srvFound.length && srvFound[0].status !== 'found' && srvFound[0].status !== 'no_models' && srvFound[0].status !== 'only_non_chat') {
+        srvNote = { kind: String(srvFound[0].status), address: srvFound[0].address }; srvFound = [];
+      } else if (!srvFound.length) srvNote = { kind: 'none_found' };
+    } catch (e) { srvFound = null; srvNote = { kind: 'failed' }; }
+    srvBusy = ''; render();
+    if (srvNote) announce(noteText(srvNote));
+  };
+  const checkServerModel = async (row, server) => {
+    /* row: { provider_name?, model_name, base_url? }. Adds it when it is not added yet, then runs the check. */
+    if (srvBusy || busy) return;
+    srvBusy = (row.provider_name || row.base_url || '') + '|' + row.model_name; outcome = null; render();
+    let kind = 'check_unfinished', provider = row.provider_name || '';
+    try {
+      if (!provider) {
+        const r = await fetch('/api/models/local/servers/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_url: row.base_url, model_name: row.model_name }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 404) { srvBusy = ''; srvNote = { kind: 'gone', server }; render(); announce(noteText(srvNote)); return; }
+        if (!r.ok || j.ok === false) { console.warn('local server model not added:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+        provider = String(j.provider_name || '');
+      }
+      const c = await post('/api/model-tool-certification/run', { provider_name: provider, model_name: row.model_name, timeout_seconds: 150 });
+      kind = String(c.readiness || 'check_unfinished');
+    } catch (e) { kind = 'check_unfinished'; }
+    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider };
+    await load(); render();
+    announce(outcomeText(outcome));
+  };
+  const serversSection = () => {
+    const wrap = el('div', 'stack local-servers');
+    wrap.appendChild(el('div', 'profile-value', LM('servers.title', 'Other model apps on this computer')));
+    wrap.appendChild(el('div', 'subtle', LM('servers.help', 'LM Studio, llama.cpp and similar apps can serve models to VOOL. VOOL looks only on this computer, and only when you press the button.')));
+    const added = (data && Array.isArray(data.servers)) ? data.servers : [];
+    for (const m of added) {
+      const rowEl = el('div', 'stack profile-item');
+      const head = el('div', 'inline');
+      const key = m.provider_name + '|' + m.model_name;
+      const working = srvBusy === key;
+      const readiness = working ? 'checking' : String(m.readiness || 'not_checked');
+      head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
+      head.appendChild(el('span', 'subtle', serverName(m)));
+      head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
+      if (readiness !== 'ready' && readiness !== 'not_suitable' && !working) {
+        const again = readiness === 'check_unfinished' || readiness === 'checking';
+        const b = el('button', again ? 'btn' : 'btn primary', again ? LM('try_again', 'Try again') : LM('use', 'Use this model')); b.type = 'button';
+        b.disabled = !!(busy || srvBusy);
+        b.addEventListener('click', () => checkServerModel(m, serverName(m)));
+        head.appendChild(b);
+      }
+      rowEl.appendChild(head);
+      const exact = el('details', 'model-exact'); exact.appendChild(el('summary', 'subtle', T('settings.models.exact_name', 'Exact name')));
+      exact.appendChild(el('code', 'subtle', m.model_name)); rowEl.appendChild(exact);
+      if (working) rowEl.appendChild(el('div', 'state loading', LM('checking_note', 'Checking {model}. This can take a minute or two.', { model: plainLocalModelName(m.model_name) })));
+      if (outcome && outcome.provider === m.provider_name && outcome.model === m.model_name && !working) {
+        rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
+      }
+      wrap.appendChild(rowEl);
+    }
+    const line = el('div', 'inline');
+    const find = el('button', 'btn', LM('servers.find', 'Find local servers')); find.type = 'button';
+    find.disabled = !!(srvBusy || busy);
+    find.addEventListener('click', () => findServers(''));
+    line.appendChild(find);
+    wrap.appendChild(line);
+    const addrLine = el('div', 'inline');
+    const lab = el('label', 'subtle', LM('servers.address_label', 'Or type its address')); lab.htmlFor = 'localServerAddress';
+    const inp = el('input', 'inp'); inp.id = 'localServerAddress'; inp.type = 'text'; inp.autocomplete = 'off'; inp.spellcheck = false;
+    inp.maxLength = 200; inp.placeholder = '127.0.0.1:1234'; inp.value = srvAddress;
+    inp.addEventListener('input', () => { srvAddress = inp.value; });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && inp.value.trim()) { e.preventDefault(); findServers(inp.value.trim()); } });
+    const chk = el('button', 'btn', LM('servers.check', 'Check this address')); chk.type = 'button';
+    chk.disabled = !!(srvBusy || busy);
+    chk.addEventListener('click', () => { if (inp.value.trim()) findServers(inp.value.trim()); });
+    addrLine.appendChild(lab); addrLine.appendChild(inp); addrLine.appendChild(chk);
+    wrap.appendChild(addrLine);
+    if (srvBusy === 'find') wrap.appendChild(el('div', 'state loading', LM('servers.finding', 'Looking for model apps on this computer…')));
+    if (srvNote) wrap.appendChild(el('div', srvNote.kind === 'none_found' ? 'subtle' : 'state failed', noteText(srvNote)));
+    for (const s of (srvFound || [])) {
+      const block = el('div', 'stack profile-item');
+      const head = el('div', 'inline');
+      head.appendChild(el('span', 'profile-value', serverName(s)));
+      if (s.name) head.appendChild(el('span', 'subtle', s.address));
+      block.appendChild(head);
+      if (s.status !== 'found') block.appendChild(el('div', 'subtle', noteText({ kind: s.status, address: s.address, server: serverName(s) })));
+      for (const model of (s.models || [])) {
+        const have = added.find(x => x.model_name === model && x.address === s.address);
+        if (have) continue;   /* already listed above, with its own state */
+        const mrow = el('div', 'inline');
+        mrow.appendChild(el('span', null, plainLocalModelName(model)));
+        const key = s.base_url + '|' + model;
+        if (srvBusy === key) mrow.appendChild(el('span', 'state loading', LM('servers.adding_note', 'Adding {model} and checking it. This can take a minute or two.', { model: plainLocalModelName(model) })));
+        else {
+          const b = el('button', 'btn primary', LM('servers.add', 'Add')); b.type = 'button';
+          b.disabled = !!(srvBusy || busy);
+          b.setAttribute('aria-label', LM('servers.add_named', 'Add {model}', { model: plainLocalModelName(model) }));
+          b.addEventListener('click', () => checkServerModel({ base_url: s.base_url, model_name: model }, serverName(s)));
+          mrow.appendChild(b);
+        }
+        block.appendChild(mrow);
+      }
+      wrap.appendChild(block);
+    }
+    return wrap;
+  };
+  const render = () => {
     body.textContent = '';
+    if (!data) {
+      body.appendChild(el('div', 'empty', LM('unavailable', 'VOOL can’t see the models on this computer right now. Make sure Ollama is open, then reopen Settings.')));
+      return;
+    }
     if (data.local_models_disabled) {
-      body.appendChild(el('div', 'empty', 'Local models are disabled by policy on this runtime.'));
+      body.appendChild(el('div', 'empty', LM('disabled', 'Local models are turned off on this computer.')));
       return;
     }
     if (data.apple_silicon_notice) body.appendChild(el('div', 'state failed', T('settings.local_models.apple_silicon_notice', data.apple_silicon_notice)));
     const models = data.models || [];
     if (!models.length) {
-      body.appendChild(el('div', 'empty', T('settings.models.local_empty', 'No local model yet. A local model runs privately on this computer; once one is installed, it appears here.')));
-      const cmd = el('div', 'inline');
-      cmd.appendChild(el('span', 'subtle', T('settings.models.terminal', 'For people comfortable with a terminal:')));
-      cmd.appendChild(el('code', 'mono', 'ollama pull qwen3:8b'));
-      body.appendChild(cmd);
+      if (!(Array.isArray(data.servers) && data.servers.length)) body.appendChild(el('div', 'empty', T('settings.models.local_empty', 'No local model yet. A local model runs privately on this computer; once one is installed, it appears here.')));
+      body.appendChild(ways(models, false));
+      findModels();
+      body.appendChild(serversSection());
       return;
     }
-    const certLabel = (s) => s === 'verified' ? 'certified author' : (s === 'degraded' || s === 'incompatible' || s === 'stale') ? 'probe ' + s : s === 'probing' ? 'probing…' : 'not certified';
     for (const m of models) {
       const rowEl = el('div', 'stack profile-item');
       const head = el('div', 'inline');
-      head.appendChild(el('span', 'profile-value', m.model_name));
-      head.appendChild(el('span', 'subtle', m.size_gb ? String(m.size_gb) + ' GB' : 'size unknown'));
-      const state = !m.registered ? 'installed, not registered'
-        : (m.certification_state === 'verified' ? 'registered · certified author'
-          : m.certification_state ? 'registered · ' + certLabel(m.certification_state) : 'registered');
-      head.appendChild(el('span', 'subtle', state));
-      if (!m.registered) {
-        const b = el('button', 'btn', 'Register'); b.type = 'button';
-        b.addEventListener('click', async () => {
-          b.disabled = true; b.textContent = 'Registering…';
-          try {
-            const r = await fetch('/api/models/local/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model_name: m.model_name }) });
-            const j = await r.json().catch(() => ({}));
-            if (!r.ok || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status));
-            await draw('Registered ' + m.model_name + '. Run the certification to see if it may author answers.');
-          } catch (e) { b.disabled = false; b.textContent = 'Register'; body.appendChild(el('div', 'state failed', 'Not registered — ' + (e && e.message ? e.message : e))); }
-        });
-        head.appendChild(b);
-      } else if (m.certification_state !== 'verified') {
-        const b = el('button', 'btn', m.certification_state ? 'Re-run certification' : 'Certify'); b.type = 'button';
-        b.addEventListener('click', async () => {
-          b.disabled = true; b.textContent = 'Running the sealed probe…';
-          try {
-            const r = await fetch('/api/model-tool-certification/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_name: 'ollama-local', model_name: m.model_name, timeout_seconds: 150 }) });
-            const j = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
-            const st = String(j.state || 'unknown');
-            const failed = Object.values(j.stages || {}).filter(s => s && s.state === 'failed').map(s => s.failure_code || 'failed');
-            await draw(st === 'verified'
-              ? m.model_name + ' passed every sealed stage — it is a certified author now.'
-              : m.model_name + ' did not certify (' + st + (failed.length ? ': ' + failed.join(', ') : '') + ').');
-          } catch (e) { b.disabled = false; b.textContent = 'Certify'; body.appendChild(el('div', 'state failed', 'Certification did not run — ' + (e && e.message ? e.message : e))); }
-        });
+      const working = busy === m.model_name;
+      const readiness = working ? 'checking' : String(m.readiness || 'not_checked');
+      head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
+      if (m.size_gb) head.appendChild(el('span', 'subtle', String(m.size_gb) + ' GB'));
+      head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
+      /* No button on a model that is not a good fit (a re-run fails the same way; the ways forward
+         are listed below), and none while THIS page is checking it. A check left "checking" by a
+         stopped VOOL still gets Try again, so the row is never a dead end. */
+      if (readiness !== 'ready' && readiness !== 'not_suitable' && !working) {
+        const again = readiness === 'check_unfinished' || readiness === 'checking';
+        const b = el('button', again ? 'btn' : 'btn primary', again ? LM('try_again', 'Try again') : LM('use', 'Use this model')); b.type = 'button';
+        b.disabled = !!busy;
+        b.addEventListener('click', () => useModel(m));
         head.appendChild(b);
       }
       rowEl.appendChild(head);
+      const exact = el('details', 'model-exact'); exact.appendChild(el('summary', 'subtle', T('settings.models.exact_name', 'Exact name')));
+      exact.appendChild(el('code', 'subtle', m.model_name)); rowEl.appendChild(exact);
+      if (working) rowEl.appendChild(el('div', 'state loading', LM('checking_note', 'Checking {model}. This can take a minute or two.', { model: plainLocalModelName(m.model_name) })));
+      if (outcome && outcome.model === m.model_name && !working) {
+        rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
+      }
       body.appendChild(rowEl);
     }
-    if (note) body.appendChild(el('div', 'state saved', note));
-    body.appendChild(el('div', 'subtle', 'Certification is a sealed local probe (synthetic tools, no workspace, no credentials). A model that fails it can still route and call tools; it just cannot write a final answer.'));
+    const anyReady = models.some(m => m.readiness === 'ready');
+    const rec = data.recommended;
+    const recMissing = !!(rec && rec.model_name && !models.some(x => x.model_name === rec.model_name)) && !(anyReady && recIsStepDown(models));
+    /* Once the suggested daily model is on this computer, the bigger-jobs and faster models are the next offers. */
+    const bigMissing = !recMissing && !!(rec && rec.bigger && rec.bigger.model_name && !models.some(x => x.model_name === rec.bigger.model_name));
+    const fastMissing = !recMissing && !!(rec && rec.faster && rec.faster.model_name && !models.some(x => x.model_name === rec.faster.model_name));
+    if (pull || (outcome && outcome.kind !== 'ready') || (!anyReady && models.some(m => m.readiness === 'not_suitable'))) body.appendChild(ways(models, anyReady && !(outcome && outcome.kind !== 'ready')));
+    else if (anyReady && (recMissing || bigMissing || fastMissing)) body.appendChild(ways(models, true));
+    findModels();
+    body.appendChild(serversSection());
+    body.appendChild(el('div', 'subtle', LM('footer', 'VOOL checks a model on this computer before it answers with it. The check never leaves your computer.')));
   };
-  draw();
+  /* "Find local models": the same fit-aware picker first-run setup shows (core/local_model_picker_fragment.py),
+     for anyone who skipped it there. One node, kept across redraws so a download keeps its place; it opens
+     by itself when Settings was opened for it (#models/local_models/find, the chat's model menu). */
+  let pickerEl = null, pickerOpen = /local_models\/find/.test(String(location.hash || ''));
+  const findModels = () => {
+    if (!window.VoolModelPicker) return;
+    if (!pickerOpen) {
+      const b = el('button', 'btn', LM('find', 'Find local models')); b.type = 'button'; b.id = 'findLocalModels';
+      b.addEventListener('click', () => { pickerOpen = true; render(); });
+      const line = el('div', 'inline'); line.appendChild(b); body.appendChild(line);
+      return;
+    }
+    if (!pickerEl) pickerEl = window.VoolModelPicker.mount(null, { id: 'settingsModelPicker', onFinished: () => { load().then(render); } });
+    body.appendChild(pickerEl);
+  };
+  body.appendChild(el('div', 'empty', LM('reading', 'Looking for models on this computer…')));
+  load().then(render);
 }
 
 /* --- Model: the authoritative pin, read locally. The provider's catalogue is NOT fetched until
@@ -4155,7 +4887,7 @@ async function autoFallbackControl(body, openrouterCatalogue) {
   let cat = openrouterCatalogue;
   if (!cat) { try { cat = await getJSON('/api/cloud/models?provider=openrouter'); } catch (e) { cat = null; } }
   const line = el('div', 'inline');
-  const lab = el('label', null, 'Auto fallback'); lab.htmlFor = 'autoFallbackSelect';
+  const lab = el('label', null, 'Auto backup'); lab.htmlFor = 'autoFallbackSelect';
   const fbSel = el('select', 'inp auto-fallback'); fbSel.id = 'autoFallbackSelect';
   fbSel.setAttribute('aria-label', 'Free model VOOL Auto falls back to');
   const best = el('option', null, 'Best verified free — VOOL chooses'); best.value = 'auto'; fbSel.appendChild(best);
@@ -4173,13 +4905,14 @@ async function autoFallbackControl(body, openrouterCatalogue) {
     try {
       const r = await fetch('/api/cloud/auto-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: wanted }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || (j && j.ok === false)) throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status));
+      if (!r.ok || (j && j.ok === false)) { console.warn('auto fallback change refused:', r.status, (j && (j.error || j.message)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       const back = await getJSON('/api/cloud/models?provider=openrouter');
       const now = String(back.auto_free_model || 'auto');
       confirmed = now; fbSel.value = now;
-      if (now !== wanted) st.textContent = 'VOOL stored ' + now + ' instead.';
+      /* The stored value, not the model id, is the diagnosis: the person reads the keyed sentence. */
+      if (now !== wanted) { console.warn('auto fallback stored differs from the choice:', now, 'wanted:', wanted); st.textContent = T('settings.store_mismatch', 'What Settings stored does not match what was saved. Try again.'); }
       else st.textContent = now === 'auto' ? 'Auto falls back to the best verified free model.' : 'Auto falls back to ' + now + '. Used only by VOOL Auto; never paid.';
-    } catch (e) { fbSel.value = confirmed; st.textContent = 'Not changed — ' + (e && e.message ? e.message : e); }
+    } catch (e) { fbSel.value = confirmed; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
     fbSel.disabled = false;
   });
   line.appendChild(lab); line.appendChild(fbSel); line.appendChild(st);
@@ -4187,19 +4920,6 @@ async function autoFallbackControl(body, openrouterCatalogue) {
   body.appendChild(el('div', 'subtle', 'When a turn runs on VOOL Auto and escalates to the cloud, this is the free model it may use. It is separate from the pin above and can never authorise a paid route.'));
 }
 
-/* --- UsePod: the marketplace provider's own panel. Everything on first paint comes from
-   GET /api/cloud/usepod/discovery, a CACHE-ONLY read the runtime answers from disk — opening
-   this panel contacts nobody. The one action that leaves this machine is Refresh, and its button
-   says where it goes before it goes: the public marketplace feed, plus (only if a token is
-   stored) that token's own model list and balance. No inference, no spend, no wallet.
-
-   Three honest-refusal facts are shown as they stand, not as we would like them: prices carry
-   their source and age (a stale or missing feed never reads as free), a balance is an
-   observation with its time (never a spending authority), and the two paid-dispatch dependencies
-   (a monetary authority for prepaid, a verified-network wallet authority for x402) are named
-   when absent, with the Settings door each belongs behind — a lane that will refuse says so
-   here, before a turn is attempted. */
-const USEPOD_DISCOVERY_URL = '/api/cloud/usepod/discovery';
 function modelSearchKey(value) { return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s_\-\u2010-\u2015]+/g, ''); }
 function widgetModel(stack) {
   let browseProvider = '', searchText = '', drawRevision = 0;
@@ -4211,7 +4931,7 @@ function widgetModel(stack) {
     body.appendChild(el('div', 'empty', 'Reading model settings…'));
     let m;
     try { m = await getJSON('/api/cloud/model'); }
-    catch (e) { body.textContent = ''; body.appendChild(el('div', 'empty', 'Unavailable — ' + e.message)); return; }
+    catch (e) { console.warn('settings read failed:', e); body.textContent = ''; body.appendChild(el('div', 'empty', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
     if (revision !== drawRevision) return;
     body.textContent = '';
     const dl = el('dl', 'kv');
@@ -4224,7 +4944,7 @@ function widgetModel(stack) {
       dl.appendChild(el('dd', null, m.cost_state === 'paid' ? 'Paid — spends your provider credits' : (m.cost_state === 'free' ? 'Free' : 'Not classified')));
     }
     body.appendChild(dl);
-    if (m.error || m.ok === false) body.appendChild(el('div', 'subtle', 'VOOL could not resolve the pin (' + (m.error || 'unavailable') + '), so it will not act on one.'));
+    if (m.error || m.ok === false) { console.warn('pin resolution unavailable:', m.error || ''); body.appendChild(el('div', 'subtle', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); }
     /* Pick and pin from here too. The list is the provider's own catalogue (/api/cloud/models), the pin is the
        same door the composer uses (POST /api/cloud/model), including the server's 409 handshake for a paid or
        unpriced model -- the person confirms, or nothing is pinned. */
@@ -4236,8 +4956,7 @@ function widgetModel(stack) {
       ]);
       if (revision !== drawRevision) return;
       const slots = new Set((credentials.credentials || []).map(c => c.name));
-      const walletLane = (connections.connections || []).some(c => c.id === 'cloud' && c.mode === 'accountless_x402');
-      providers = (registry.providers || []).filter(p => slots.has('llm.cloud.' + p.id) || (p.id === 'usepod' && walletLane));
+      providers = (registry.providers || []).filter(p => p.plugin_id || slots.has('llm.cloud.' + p.id));
     } catch (e) {
       body.appendChild(el('div', 'subtle', 'Could not read configured providers. Reopen Settings to retry.'));
       return;
@@ -4274,7 +4993,7 @@ function widgetModel(stack) {
       if (revision !== drawRevision) return;
       if (catalogue.provider !== provider) throw new Error('Provider catalogue identity mismatch');
       models = (catalogue.models || []).filter(x => x && x.id && (!x.provider || x.provider === provider));
-    } catch (e) { count.textContent = 'Model list unavailable — ' + e.message; pinBtn.disabled = true; }
+    } catch (e) { console.warn(e); count.textContent = T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."); pinBtn.disabled = true; }
     function renderMatches() {
       const previous = sel.value;
       sel.textContent = '';
@@ -4314,9 +5033,9 @@ function widgetModel(stack) {
           r = await fetch('/api/cloud/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id, provider: provider, confirm_paid: true }) });
           j = await r.json().catch(() => ({}));
         }
-        if (!r.ok || (j && j.ok === false)) throw new Error((j && (j.error || j.code)) || ('HTTP ' + r.status));
+        if (!r.ok || (j && j.ok === false)) { console.warn('model pin refused:', r.status, (j && (j.error || j.code)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
         await draw(clearing ? 'Pin cleared — VOOL chooses.' : 'Pinned for every conversation.');
-      } catch (e) { pst.textContent = 'Not pinned — ' + (e && e.message ? e.message : e); pinBtn.disabled = false; }
+      } catch (e) { console.warn(e); pst.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); pinBtn.disabled = false; }
     });
     if (note) pst.textContent = note;   /* the message survives the redraw that shows the new pin */
     body.appendChild(sel); pick.appendChild(pinBtn); body.appendChild(pick); body.appendChild(pst);
@@ -4333,7 +5052,7 @@ function widgetModel(stack) {
       discBox.textContent = '';
       discBox.appendChild(el('summary', null, 'Provider details'));
       let d;
-      try { d = await getJSON('/api/discovery'); } catch (e) { discBox.appendChild(el('div', 'subtle', 'Discovery state unavailable — ' + (e && e.message ? e.message : e))); return; }
+      try { d = await getJSON('/api/discovery'); } catch (e) { console.warn(e); discBox.appendChild(el('div', 'subtle', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
       const entry = (d.providers || {})[provider];
       const refBtn = el('button', 'btn model-discovery-refresh', 'Refresh from ' + provider); refBtn.type = 'button';
       const rst = el('span', 'subtle model-discovery-state', '');
@@ -4342,12 +5061,12 @@ function widgetModel(stack) {
         try {
           const r = await fetch('/api/discovery/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: provider }) });
           const j = await r.json().catch(() => ({}));
-          if (!r.ok || j.ok === false) throw new Error((j && j.error) || ('HTTP ' + r.status));
+          if (!r.ok || j.ok === false) { console.warn('discovery refresh refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")); }
           rst.textContent = j.last_refresh_status === 'verified'
             ? 'Refreshed ' + (j.observed_at || '') + ' — the key was re-verified and the list re-observed.'
             : 'Not refreshed — ' + (j.last_refresh_status || 'unknown') + '. The key was not judged unless the reason says so.';
           drawDiscovery();
-        } catch (e) { rst.textContent = 'Refresh failed — ' + (e && e.message ? e.message : e); }
+        } catch (e) { console.warn(e); rst.textContent = T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."); }
         refBtn.disabled = false;
       });
       const head = el('div', 'inline'); head.appendChild(refBtn); head.appendChild(rst); discBox.appendChild(head);
@@ -4374,715 +5093,11 @@ function widgetModel(stack) {
   };
   draw();
 }
-const USEPOD_ORIGIN_DEFAULT = 'https://api.usepod.ai';
-function usepodTime(ts) {
-  const n = Number(ts);
-  if (!isFinite(n) || n <= 0) return 'unknown time';
-  try { return new Date(n * 1000).toLocaleString(); } catch (e) { return 'unknown time'; }
-}
-/* Exact integer microunits stay visible; the decimal is a display of the same number, never a
-   rounding the arithmetic relies on (server-side money is integer microunits only). */
-function usepodUsdc(microunits) {
-  const n = Number(microunits);
-  if (!isFinite(n)) return '?';
-  const sign = n < 0 ? '-' : '';
-  const abs = Math.abs(Math.round(n));
-  return sign + (abs / 1e6).toFixed(6);
-}
-// Decimal input is converted exactly once at the boundary; the money law still receives integers.
-function usepodAtomicAmount(value, asset) {
-  const decimals = asset === 'SOL' ? 9 : 6;
-  const text = String(value || '').trim();
-  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
-  const parts = text.split('.'), fraction = parts[1] || '';
-  if (fraction.length > decimals) return null;
-  const atomic = BigInt(parts[0]) * (10n ** BigInt(decimals)) + BigInt(fraction.padEnd(decimals, '0'));
-  return atomic > 0n && atomic <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(atomic) : null;
-}
-function usepodBudgetScope(facts) {
-  const asset = (facts || {}).asset || 'USDC';
-  if (!facts || !facts.budget_mode || facts.budget_mode === 'once') return 'ONE request, up to ' + usepodDisplayAmount((facts || {}).per_call_atomic, asset);
-  return 'All UsePod models and chats · ' + usepodDisplayAmount(facts.max_total_atomic, asset)
-    + (facts.budget_mode === 'daily' ? ' every 24 hours, renewing while enabled' : ' in total, until used or disabled')
-    + (facts.per_call_atomic == null ? '' : ' · Maximum per request: ' + usepodDisplayAmount(facts.per_call_atomic, asset));
-}
-function usepodDisplayAmount(atomic, asset) {
-  if (atomic == null || !Number.isSafeInteger(Number(atomic))) return '?';
-  return (Number(atomic) / (asset === 'SOL' ? 1e9 : 1e6)).toFixed(asset === 'SOL' ? 9 : 6).replace(/\.?0+$/, '') + ' ' + asset;
-}
-function usepodRate(price) {
-  if (!price) return null;
-  return usepodUsdc(price.input_microunits_per_million) + ' input / ' + usepodUsdc(price.output_microunits_per_million) + ' output USDC per 1M tokens';
-}
-async function usepodPost(path, body) {
+async function modelPost(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, body: j || {} };
 }
-function widgetUsePod(stack) {
-  const spendingOnly = state.focusPart === 'spend';
-  const body = el('div', 'stack');
-  stack.appendChild(body);
-  const note = el('div', 'state idle usepod-note', '');
-  stack.appendChild(note);
-  const say = (cls, text) => { note.className = 'state ' + cls + ' usepod-note'; note.textContent = text; };
-
-  const draw = async () => {
-    body.textContent = '';
-    body.appendChild(el('div', 'empty', 'Reading the UsePod caches…'));
-    let d;
-    try { d = await getJSON(USEPOD_DISCOVERY_URL); }
-    catch (e) { body.textContent = ''; body.appendChild(el('div', 'empty', 'Unavailable — ' + e.message)); return; }
-    body.textContent = '';
-
-    /* -- how calls are paid: two distinct ways, never one blurred "UsePod". A funded token spends the UsePod account's
-       balance; accountless x402 is quoted per call and paid from your wallet after you approve it on the Crypto Pilot
-       card. The lane selector below switches between them too; this block says which one is in use. */
-    const usepodAmount = (atomic, unit) => {
-      const n = Number(atomic);
-      if (atomic == null || !isFinite(n)) return '?';
-      return usepodDisplayAmount(n, String(unit) === 'lamport' ? 'SOL' : 'USDC');
-    };
-    const payLane = d.lane || {};
-    const payAuth = (d.authorities || {}).payment || {};
-    const payCred = d.credential || {};
-    const payNets = payAuth.verified_networks || [];
-    body.appendChild(el('div', 'row-label', 'How calls are paid'));
-    const walletReady = !!(payAuth.installed && payNets.length);
-    const tokenReady = !!payCred.configured;
-    const inUse = (ready) => ready ? ' — in use' : ' — selected, not ready yet';
-    const payModes = el('div', 'stack usepod-pay-modes');
-    body.appendChild(payModes);
-    const useLane = async (transportMode, button) => {
-      button.disabled = true;
-      const { ok, body: j } = await usepodPost('/api/cloud/usepod/lane', { protocol: payLane.protocol || 'openai', transport_mode: transportMode });
-      /* Wording only: the result says what is really true. A payment way with nothing behind it (no wallet
-         on a supported network, no stored token) is saved as the choice, not announced as working. */
-      const ready = transportMode === 'x402' ? walletReady : tokenReady;
-      say(ok ? 'saved' : 'failed', ok
-        ? (ready ? ('Calls are now paid by ' + (transportMode === 'x402' ? 'your wallet (x402)' : 'the funded token') + '.')
-          : (transportMode === 'x402' ? 'Saved. Wallet payments can start only once Crypto is on and a wallet on a supported network is ready.' : 'Saved. Token payments can start only once a UsePod token is stored.'))
-        : ('Not switched — ' + (j.error || j.code || 'refused') + '.'));
-      await draw();
-    };
-    const tokenCard = el('div', 'stack profile-item usepod-pay-mode');
-    tokenCard.setAttribute('data-mode', 'prepaid_token');
-    tokenCard.appendChild(el('div', 'row-label', 'Funded token (prepaid)' + (payLane.transport_mode !== 'x402' ? inUse(tokenReady) : '')));
-    tokenCard.appendChild(el('div', 'subtle', 'Each paid call spends the UsePod account balance behind your stored token. ' + (payCred.configured ? 'A token is stored.' : 'No token is stored yet (API Keys → UsePod).')));
-    if (payLane.transport_mode === 'x402') {
-      const useToken = el('button', 'btn usepod-use-prepaid', 'Pay with the funded token'); useToken.type = 'button';
-      useToken.addEventListener('click', () => useLane('prepaid_token', useToken));
-      tokenCard.appendChild(useToken);
-    }
-    payModes.appendChild(tokenCard);
-    const walletCard = el('div', 'stack profile-item usepod-pay-mode');
-    walletCard.setAttribute('data-mode', 'x402');
-    walletCard.appendChild(el('div', 'row-label', 'Wallet x402 (pay per call)' + (payLane.transport_mode === 'x402' ? inUse(walletReady) : '')));
-    walletCard.appendChild(el('div', 'subtle', 'Each call is quoted, waits for your approval on the Crypto Pilot card, and is paid from your wallet in USDC or SOL — no UsePod token needed.'));
-    walletCard.appendChild(el('div', null, payAuth.installed
-      ? ('Wallet authority ' + String(payAuth.label || '?') + ' · pays on: ' + (payNets.length ? payNets.join(', ') : 'no network now (turn Crypto on and finish a Crypto Pilot wallet on Solana Mainnet)'))
-      : 'No wallet payment authority is installed.'));
-    walletCard.appendChild(el('div', 'mono', 'Origin ' + String(d.origin || '?')));
-    if (!payCred.configured) {
-      const originLine = el('div', 'inline');
-      const originInput = document.createElement('input'); originInput.type = 'url'; originInput.className = 'inp usepod-accountless-origin';
-      originInput.setAttribute('aria-label', 'UsePod origin for accountless x402 (empty for the documented origin)');
-      const originBtn = el('button', 'btn usepod-origin-save', 'Use this origin'); originBtn.type = 'button';
-      originBtn.addEventListener('click', async () => {
-        originBtn.disabled = true;
-        const { ok, body: j } = await usepodPost('/api/cloud/usepod/lane', { protocol: payLane.protocol || 'openai', transport_mode: payLane.transport_mode || 'prepaid_token', origin: originInput.value.trim() });
-        say(ok ? 'saved' : 'failed', ok ? ('Accountless calls now go to ' + String(j.origin || '?') + '.') : ('Origin not changed — ' + (j.error || j.code || 'refused') + '.'));
-        await draw();
-      });
-      originLine.appendChild(originInput); originLine.appendChild(originBtn);
-      walletCard.appendChild(originLine);
-      walletCard.appendChild(el('div', 'subtle', 'Leave it empty for the documented UsePod origin; another origin is only ever your explicit choice.'));
-    } else {
-      walletCard.appendChild(el('div', 'subtle', 'The origin belongs to the stored token and changes only when the token is saved again.'));
-    }
-    if (payLane.transport_mode !== 'x402') {
-      const useWallet = el('button', 'btn usepod-use-x402', 'Pay from the wallet (x402)'); useWallet.type = 'button';
-      useWallet.addEventListener('click', () => useLane('x402', useWallet));
-      walletCard.appendChild(useWallet);
-    }
-    payModes.appendChild(walletCard);
-
-    /* -- credential: configuration facts only. The stored token itself is never returned by the
-       runtime and has no field here to land in; the fingerprint is one-way over origin+token. */
-    body.appendChild(el('div', 'row-label', 'Credential'));
-    const cred = d.credential || {};
-    if (!cred.configured) {
-      body.appendChild(el('div', 'subtle',
-        'No UsePod token stored. Save one under API Keys (Model providers → UsePod): paste the token, or the whole proxy URL — the runtime splits them and stores only the token, sealed.'));
-    } else {
-      const kv = el('dl', 'kv');
-      const stateText = { configured_not_verified_here: 'stored, not verified in this view (Test asks UsePod once)', token_or_origin_unusable: 'stored, but the token or origin is not usable as configured' }[cred.state] || cred.state;
-      kv.appendChild(el('dt', null, 'Token')); kv.appendChild(el('dd', null, stateText + (cred.source ? ' · from ' + cred.source : '')));
-      kv.appendChild(el('dt', null, 'Origin'));
-      kv.appendChild(el('dd', 'mono', String(cred.origin || 'unknown') + (cred.origin_is_default === false ? ' (you chose this origin)' : '')));
-      if (cred.fingerprint) { kv.appendChild(el('dt', null, 'Fingerprint')); kv.appendChild(el('dd', 'mono', cred.fingerprint)); }
-      if (cred.token_shape) { kv.appendChild(el('dt', null, 'Token shape')); kv.appendChild(el('dd', null, String(cred.token_shape))); }
-      body.appendChild(kv);
-      const line = el('div', 'inline');
-      const test = el('button', 'btn usepod-test', 'Test'); test.type = 'button';
-      const st = el('span', 'subtle usepod-test-state', '');
-      test.addEventListener('click', async () => {
-        test.disabled = true; st.textContent = 'Asking UsePod once whether this token is accepted (a balance read; no inference, no spend)…';
-        const { ok, body: j } = await usepodPost('/api/cloud/test', { provider: 'usepod' });
-        st.textContent = j.state === 'ok' ? 'Connection verified — UsePod accepted the token.'
-          : (j.detail === 'unauthorized' || j.http_status === 401 || j.http_status === 403) ? 'UsePod rejected the token (HTTP ' + (j.http_status || '?') + ').'
-          : 'Could not reach UsePod — the token itself was not judged' + (j.detail ? ' (' + j.detail + ')' : '') + '.';
-        test.disabled = false;
-      });
-      line.appendChild(test); line.appendChild(st); body.appendChild(line);
-    }
-
-    /* -- balance: one observation with its time. Absent is named, never zero. */
-    const disc = d.credential_discovery || {};
-    const bal = disc.balance;
-    body.appendChild(el('div', 'row-label', 'Balance'));
-    if (!bal) {
-      body.appendChild(el('div', 'subtle', cred.configured
-        ? 'Not observed for this credential yet. Refresh reads it once (GET /proxy/<token>/balance; no inference, no spend).'
-        : 'Nothing to read without a stored token.'));
-    } else if (bal.state === 'reported') {
-      body.appendChild(el('div', null,
-        usepodUsdc(bal.usdc_balance_microunits) + ' USDC (' + bal.usdc_balance_microunits + ' µUSDC) — observed ' + usepodTime(bal.observed_at) + '. An observation, not a spending authority: concurrent use makes it stale immediately.'));
-    } else {
-      body.appendChild(el('div', null, 'Not reported (' + String(bal.state) + (bal.error_code ? ': ' + bal.error_code : '') + '). Missing is not zero.'));
-    }
-
-    /* -- marketplace snapshot: source, age, expiry. Refresh is the only network action on this panel. */
-    body.appendChild(el('div', 'row-label', 'Marketplace prices'));
-    const market = d.marketplace || {};
-    const marketLine = el('div', 'inline');
-    const refresh = el('button', 'btn usepod-refresh', 'Refresh from UsePod'); refresh.type = 'button';
-    const rst = el('span', 'subtle usepod-refresh-state', '');
-    refresh.addEventListener('click', async () => {
-      refresh.disabled = true; rst.textContent = 'Fetching the public marketplace feed' + (cred.configured ? ' and this credential\u2019s model list and balance' : '') + '…';
-      const { ok, body: j } = await usepodPost('/api/cloud/usepod/refresh', {});
-      if (!ok) { rst.textContent = 'Not refreshed — ' + (j.error || 'HTTP refused') + '.'; refresh.disabled = false; return; }
-      const m = j.marketplace || {}, c = j.credential || {};
-      /* The outcome goes on the persistent note: draw() below rebuilds this row, and a message
-         written into the row it destroys was never seen by anyone. */
-      say('saved', 'Refreshed: feed ' + String(m.state || '?') + (m.error_code ? ' (' + m.error_code + ')' : '') + ' · credential ' + String(c.state || '?') + '.');
-      await draw();
-    });
-    marketLine.appendChild(refresh); marketLine.appendChild(rst); body.appendChild(marketLine);
-    /* provenance() carries no `state` field when a snapshot exists -- only the no-cache view
-       does -- so presence is decided by the observation itself, not by a missing key. */
-    const hasSnapshot = !!market && (market.fetched_at != null || market.body_sha256 != null);
-    if (!hasSnapshot) {
-      body.appendChild(el('div', 'subtle', 'Never fetched here. No price is known, and none is invented: dispatch refuses (price_feed_unavailable) until a real feed is fetched.'));
-    } else {
-      const kv = el('dl', 'kv');
-      kv.appendChild(el('dt', null, 'Source')); kv.appendChild(el('dd', 'mono', String(market.source || market.origin || 'unknown')));
-      kv.appendChild(el('dt', null, 'Fetched')); kv.appendChild(el('dd', null, usepodTime(market.fetched_at) + ' · age ' + Math.max(0, Math.round(Number(market.age_seconds) || 0)) + 's of a ' + (market.ttl_seconds || '?') + 's TTL'));
-      if (market.stale) kv.appendChild(el('dd', null, 'STALE — dispatch refuses at stale prices until Refresh.'));
-      kv.appendChild(el('dt', null, 'Rows'));
-      kv.appendChild(el('dd', null, (market.row_count ?? '?') + ' received · ' + (market.readable_rows ?? '?') + ' usable · ' + (market.rejected_rows ?? '?') + ' rejected'));
-      if (market.fixture_label) { kv.appendChild(el('dt', null, 'Fixture')); kv.appendChild(el('dd', null, String(market.fixture_label))); }
-      kv.appendChild(el('dt', null, 'Unit')); kv.appendChild(el('dd', null, String(market.unit || '?') + ' (' + String(market.currency || '?') + ')'));
-      body.appendChild(kv);
-      body.appendChild(el('div', 'subtle', 'Snapshot body ' + String(market.body_sha256 || '').slice(0, 16) + '… — every approved bound names the snapshot it was approved against.'));
-    }
-
-    /* -- paid-dispatch dependencies, as they stand. A missing authority is a fact with a door,
-       not a gap to paper over: the lane still selects, and its card says it will refuse. */
-    const auth = d.authorities || {};
-    body.appendChild(el('div', 'row-label', 'Paid-dispatch dependencies'));
-    const money = (auth.monetary || {});
-    const pay = (auth.payment || {});
-    const depLine = (ok2, label, have, missing) => el('div', null,
-      (ok2 ? '✓ ' : '✗ ') + label + ' — ' + (ok2 ? have : missing));
-    /* The money LAW is installed once merged; the operative facts for the operator are the
-       grants (what may be spent) and the projection (what has been). A test double says so. */
-    const moneyLabel = String(money.label || '?');
-    const grants = money.grants || [];
-    const grantBits = grants.map(g => String(g.grant_id).slice(0, 14) + '… up to ' + usepodUsdc(g.per_operation_max_atomic) + ' USDC/call');
-    body.appendChild(depLine(!!money.installed, 'Monetary authority (the money law)',
-      moneyLabel.startsWith('test_double:')
-        ? 'a labelled TEST DOUBLE is installed (' + moneyLabel + ') — not real money integration'
-        : 'installed: ' + moneyLabel + (grants.length
-            ? '. Active spend grants: ' + grantBits.join(' · ')
-            : '. NO active spend grant for UsePod — every paid turn refuses (MONEY_AUTHORITY_INVALID) until an operator grants one.'),
-      moneyLabel.startsWith('unavailable:')
-        ? 'none integrated. Every prepaid dispatch is refused before anything is sent. This is the monetary-budgets integration — Settings → Budgets.'
-        : 'Spending caps come from operator grants (the money law), not from route approval alone.'));
-    const payNetworks = pay.verified_networks || [];
-    body.appendChild(depLine(!!pay.installed && payNetworks.length > 0, 'Wallet payment authority (x402 signing)',
-      'installed: ' + String(pay.label || '?') + (String(pay.label || '').startsWith('test_double:') ? ' (a labelled TEST DOUBLE, not a real wallet)' : '') + '; pays on: ' + payNetworks.join(', '),
-      pay.installed
-        ? 'installed (' + String(pay.label || '?') + ') but it pays on no network now: turn Crypto on, choose Mainnet and finish a Crypto Pilot wallet on Solana Mainnet. Accountless x402 is refused at the pick until then (wallet_payment_network_unverified) — Settings → Wallet.'
-        : 'none integrated. Accountless x402 is refused before any reservation or payment (wallet_payment_authority_unavailable) — Settings → Wallet.'));
-
-    /* -- trusted spend approval: the user's consent bridge. Proposing registers a PENDING
-       approval in the SAME approval store the tool gate uses; the operator allows or denies it
-       through the ordinary approval surface; confirming mints the grant from the facts shown
-       here (server-derived account/asset/models/routes; the operator chooses only ceilings).
-       Route approval above bounds what a dispatch may cost; this consents to what may be
-       SPENT. Every cap field is integer µUSDC. */
-    if (spendingOnly) body.textContent = '';
-    if (spendingOnly) {
-      /* The decision, readable in one place: provider, model(s), the current price, the balance
-         the money law will judge, the maximum this approval allows, how long it is valid and its
-         actual scope (ONE request). Ordinary USDC; integer units and fingerprints stay in the
-         approval details below. Nothing here is authority -- it is what the operator decides on. */
-      const summary = el('div', 'stack usepod-spend-summary');
-      summary.appendChild(el('div', 'row-label', '1. Your UsePod account'));
-      const kv = el('dl', 'kv');
-      const laneMode = String((d.lane || {}).transport_mode || 'prepaid_token');
-      kv.appendChild(el('dt', null, 'Provider')); kv.appendChild(el('dd', null, 'UsePod — ' + (laneMode === 'x402' ? 'wallet x402, paid per call' : 'prepaid token balance')));
-      const bal = (d.credential_discovery || {}).balance;
-      kv.appendChild(el('dt', null, 'Balance'));
-      const balanceLine = el('dd', 'usepod-spend-balance');
-      if (bal && bal.state === 'reported') {
-        const age = bal.observed_at ? Math.max(0, Math.round(Date.now() / 1000 - Number(bal.observed_at))) : null;
-        balanceLine.textContent = usepodDisplayAmount(bal.usdc_balance_microunits, 'USDC') + (age == null ? '' : (age < 60 ? ' — checked just now' : ' — checked ' + Math.round(age / 60) + ' min ago'))
-          + (age != null && age > 900 ? ' · older than 15 minutes; it is re-read before sending' : '');
-      } else if (bal) {
-        balanceLine.textContent = 'Not verified (' + String(bal.state) + (bal.http_status ? ', HTTP ' + bal.http_status : (bal.error_code ? ', ' + bal.error_code : '')) + ') — sending is refused until UsePod confirms a balance.';
-      } else {
-        balanceLine.textContent = 'Not read yet — it is read before your first request.';
-      }
-      kv.appendChild(balanceLine);
-      summary.appendChild(kv);
-      const checkLine = el('div', 'inline');
-      const checkBtn = el('button', 'btn usepod-balance-check', 'Check balance now'); checkBtn.type = 'button';
-      const checkState = el('span', 'subtle usepod-balance-check-state', '');
-      checkBtn.addEventListener('click', async () => {
-        checkBtn.disabled = true; checkState.textContent = 'Reading the balance once (no inference, no spend)…';
-        const { ok, body: j } = await usepodPost('/api/cloud/usepod/balance', { max_age_seconds: 0 });
-        say(ok && j.state === 'reported' ? 'saved' : 'failed', ok && j.state === 'reported'
-          ? 'Balance ' + usepodDisplayAmount(j.usdc_balance_microunits, 'USDC') + ' confirmed by UsePod.'
-          : 'Balance not verified — ' + String(j.state || j.error || 'refused') + (j.http_status ? ' (HTTP ' + j.http_status + ')' : '') + '.');
-        await draw();
-      });
-      checkLine.appendChild(checkBtn); checkLine.appendChild(checkState); summary.appendChild(checkLine);
-      body.appendChild(summary);
-    }
-    body.appendChild(el('div', 'row-label', spendingOnly ? '2. Choose your budget' : 'UsePod spending approval'));
-    if (spendingOnly && !payCred.configured && payLane.transport_mode !== 'x402') {
-      body.appendChild(el('p', null, 'Connect your funded UsePod token first. It stays on this device.'));
-      const connect = el('button', 'btn primary', 'Connect UsePod');
-      connect.addEventListener('click', () => { location.hash = '#keys'; });
-      body.appendChild(connect); return;
-    }
-    const approvalBox = el('div', 'stack usepod-spend-approval');
-    body.appendChild(approvalBox);
-    const drawApproval = async () => {
-      approvalBox.textContent = '';
-      const consent = d.spend_approval;
-      if (consent && consent.facts && consent.state) {
-        const facts = consent.facts;
-        const kv = el('dl', 'kv');
-        const headline = {
-          pending: 'Awaiting YOUR approval — Allow or Deny it here',
-          approved: 'You approved this budget; finish enabling it below',
-          denied: 'You DENIED this consent; nothing was enabled',
-          expired: 'Previous approval expired. Choose a new budget below.',
-          minted: consent.grant && consent.grant.expired ? 'Spending approval expired — allow a fresh budget below' : (facts.budget_mode && facts.budget_mode !== 'once' ? (consent.grant && consent.grant.state === 'revoked' ? 'Budget disabled' : 'UsePod budget enabled') : 'One paid call was enabled by this consent; remaining availability is checked before sending'),
-          invalid: 'This consent record is incomplete; it cannot be used',
-        }[consent.state] || consent.state;
-        kv.appendChild(el('dt', null, 'Consent')); kv.appendChild(el('dd', null, headline));
-        if (consent.state !== 'minted' && facts && Object.keys(facts).length) {
-          kv.appendChild(el('dt', null, 'Exactly')); kv.appendChild(el('dd', null, usepodBudgetScope(facts)));
-          kv.appendChild(el('dt', null, 'Account')); kv.appendChild(el('dd', 'mono', String(facts.account)));
-          kv.appendChild(el('dt', null, 'Principal asset')); kv.appendChild(el('dd', null, String(facts.asset) + ' on ' + String(facts.network)));
-          if (facts.x402) {
-            /* The fee rail is a SEPARATE monetary fact the operator consents to. */
-            kv.appendChild(el('dt', null, 'Fee asset')); kv.appendChild(el('dd', null, String(facts.x402.fee_asset) + ' on ' + String(facts.x402.fee_network) + ' — up to ' + usepodAmount(facts.x402.fee_max_atomic, String(facts.x402.fee_asset) === 'SOL' ? 'lamport' : 'usdc_microunit') + ' per call'));
-          }
-          if (facts.expiry_epoch) {
-            kv.appendChild(el('dt', null, 'Spending window ends'));
-            kv.appendChild(el('dd', null, new Date(Number(facts.expiry_epoch) * 1000).toLocaleString()));
-          }
-          kv.appendChild(el('dt', null, 'Models')); kv.appendChild(el('dd', 'mono', (facts.models || []).join(', ') || (facts.budget_mode && facts.budget_mode !== 'once' ? 'All UsePod models' : 'None')));
-        }
-        if (consent.grant) {
-          kv.appendChild(el('dt', null, 'Grant'));
-          kv.appendChild(el('dd', 'mono', String(consent.grant.grant_id) + ' · ' + String(consent.grant.state)));
-        }
-        if (spendingOnly) {
-          approvalBox.appendChild(el('div', 'row-label', headline));
-          approvalBox.appendChild(el('div', null, usepodBudgetScope(facts)));
-          if (facts.x402) approvalBox.appendChild(el('div', null, 'Network fee: up to ' + usepodAmount(facts.x402.fee_max_atomic, String(facts.x402.fee_asset) === 'SOL' ? 'lamport' : 'usdc_microunit')));
-          const details = el('details'); details.appendChild(el('summary', null, 'Approval details')); details.appendChild(kv); approvalBox.appendChild(details);
-        } else approvalBox.appendChild(kv);
-        if (consent.grant && consent.grant.kind === 'provider_budget' && consent.grant.state === 'active') {
-          const remaining = consent.grant.headroom || {};
-          approvalBox.appendChild(el('div', null, 'Remaining budget: ' + usepodDisplayAmount(remaining.principal_left_atomic, 'USDC')
-            + (consent.grant.renews_at ? ' · resets ' + usepodTime(consent.grant.renews_at) : '')));
-          const disable = el('button', 'btn danger usepod-budget-disable', 'Disable UsePod budget');
-          disable.addEventListener('click', async () => {
-            disable.disabled = true;
-            const result = await usepodPost('/api/money/grants/revoke', {grant_id: consent.grant.grant_id, reason:'Disabled in UsePod Settings'});
-            say(result.ok ? 'saved' : 'failed', result.ok ? 'Budget disabled. No new paid requests are authorized.' : 'Could not disable budget.'); await draw();
-          }); approvalBox.appendChild(disable);
-        }
-        if (consent.state === 'pending') {
-          /* The operator's OWN Allow/Deny, through the same trusted resolution door the chat
-             approval buttons use. Visible controls; denial mints nothing. */
-          const line = el('div', 'inline');
-          const allowBtn = el('button', 'btn primary usepod-spend-allow', facts.budget_mode && facts.budget_mode !== 'once' ? 'Approve UsePod budget' : (spendingOnly ? 'Approve one paid call' : 'Allow')); allowBtn.type = 'button';
-          const denyBtn = el('button', 'btn danger usepod-spend-deny', 'Deny'); denyBtn.type = 'button';
-          const ast = el('span', 'subtle usepod-spend-allow-state', '');
-          let resolving = false;
-          const resolve = async (decision) => {
-            if (resolving) return; resolving = true;
-            allowBtn.disabled = true; denyBtn.disabled = true; ast.textContent = 'Recording your ' + decision + '…';
-            try {
-            const r = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'resolve_approval', approval_id: consent.approval_id, decision: decision, session_id: 'openclaw:settings-operator' }) });
-            const j = await r.json().catch(() => ({}));
-            ast.textContent = r.ok ? ('Consent ' + decision + 'ed.') : ('Not recorded — ' + (j.error || 'HTTP ' + r.status) + '.');
-            if (r.ok && decision === 'allow') {
-              const result = await usepodPost('/api/cloud/usepod/spend-approval/confirm', { approval_id: consent.approval_id });
-              say(result.ok ? 'saved' : 'failed', result.ok ? 'Budget enabled. Return to chat to send; eligible tasks already queued can start automatically.' : 'Approval recorded, but enabling failed — ' + (result.body.error || 'retry below') + '.');
-            }
-            if (!r.ok) say('failed', 'Approval not recorded — ' + (j.error || 'HTTP ' + r.status) + '.');
-            await draw();
-            } catch (e) {
-              say('failed', 'Could not finish this approval. Checking its saved state — ' + e.message);
-              await draw();
-            } finally { resolving = false; allowBtn.disabled = false; denyBtn.disabled = false; }
-          };
-          allowBtn.addEventListener('click', () => resolve('allow'));
-          denyBtn.addEventListener('click', () => resolve('deny'));
-          line.appendChild(allowBtn); line.appendChild(denyBtn); line.appendChild(ast);
-          approvalBox.appendChild(line);
-          return;
-        }
-        if (consent.state === 'approved') {
-          const line = el('div', 'inline');
-          const confirmBtn = el('button', 'btn primary usepod-spend-confirm', 'Enable approved budget'); confirmBtn.type = 'button';
-          const cst = el('span', 'subtle usepod-spend-confirm-state', '');
-          confirmBtn.addEventListener('click', async () => {
-            confirmBtn.disabled = true; cst.textContent = 'Enabling…';
-            const { ok, body: j } = await usepodPost('/api/cloud/usepod/spend-approval/confirm', { approval_id: consent.approval_id });
-            /* The outcome rides the persistent note: the redraw below replaces this branch. */
-            if (ok) say('saved', 'Enabled: ' + String(j.grant_id) + (j.idempotent ? ' (already enabled)' : '') + '. ' + usepodBudgetScope(facts));
-            else say('failed', 'Not enabled — ' + (j.error || 'refused') + '.');
-            await draw();
-          });
-          line.appendChild(confirmBtn); line.appendChild(cst); approvalBox.appendChild(line);
-          return;
-        }
-        /* expired, invalid, denied and a used (or revoked) mint are all dead ends for THIS
-           consent: the only recovery is a FRESH proposal, which needs a NEW explicit Allow. */
-        if (consent.state !== 'pending' && facts.x402) {
-          const line = el('div', 'inline');
-          const againBtn = el('button', 'btn usepod-spend-propose-again', spendingOnly ? 'Review a new approval' : 'Enable one paid call — start a fresh approval'); againBtn.type = 'button';
-          const ast2 = el('span', 'subtle usepod-spend-again-state', '');
-          againBtn.addEventListener('click', async () => {
-            againBtn.disabled = true; ast2.textContent = 'Requesting a fresh approval…';
-            /* The ceilings the expired consent named are pre-filled as the starting point, not
-               carried as authority: the operator re-reads and re-allows everything. */
-            const per = facts && facts.per_call_atomic ? String(facts.per_call_atomic) : '';
-            const tot = facts && facts.max_total_atomic ? String(facts.max_total_atomic) : '';
-            const again = { per_call_atomic: parseInt(per, 10) || 0, max_total_atomic: parseInt(tot, 10) || 0 };
-            if (facts && facts.x402 && facts.asset) again.asset = String(facts.asset);
-            const { ok, body: j } = await usepodPost('/api/cloud/usepod/spend-approval/propose', again);
-            if (!ok) { ast2.textContent = 'Not proposed — ' + (j.error || 'refused') + '.'; againBtn.disabled = false; return; }
-            say('saved', 'Fresh approval requested. Allow or deny it above — nothing is enabled until you do.');
-            await draw();
-          });
-          line.appendChild(againBtn); line.appendChild(ast2); approvalBox.appendChild(line);
-        }
-        /* A dead end for THIS consent is not the end of consenting: the form below proposes fresh ceilings (and, for
-           accountless x402, the asset) instead of repeating the old ones. */
-      }
-      const line = el('div', 'inline');
-      const perCall = document.createElement('input'); perCall.type = 'number'; perCall.min = '0.000001'; perCall.step = '0.000001'; perCall.placeholder = 'e.g. 3'; perCall.className = 'inp usepod-spend-percall'; perCall.setAttribute('aria-label', 'Maximum for this request');
-      const total = document.createElement('input'); total.type = 'number'; total.min = '0.000001'; total.step = '0.000001'; total.placeholder = 'e.g. 3'; total.className = 'inp usepod-spend-total'; total.setAttribute('aria-label', 'Total spending limit');
-      const hours = document.createElement('input'); hours.type = 'number'; hours.min = '1'; hours.max = '720'; hours.value = '24'; hours.className = 'inp usepod-spend-hours'; hours.setAttribute('aria-label', 'Approval lifetime in hours');
-      const proposeBtn = el('button', 'btn primary usepod-spend-propose', 'Review budget'); proposeBtn.type = 'button';
-      const pst = el('span', 'subtle usepod-spend-propose-state', '');
-      const accountlessLane = String((d.lane || {}).transport_mode || '') === 'x402';
-      const assetSelect = el('select', 'inp usepod-spend-asset'); assetSelect.setAttribute('aria-label', 'Asset this consent pays in');
-      [['USDC', 'USDC'], ['SOL', 'SOL']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; assetSelect.appendChild(o); });
-      const budgetMode = el('select', 'inp usepod-budget-mode'); budgetMode.setAttribute('aria-label', 'Budget type');
-      [['daily','Every 24 hours — renew while enabled'],['total','Total budget — until used or disabled']].forEach(([v,t])=>{const o=el('option',null,t);o.value=v;budgetMode.appendChild(o);});
-      budgetMode.value = 'daily';
-      const unitHint = el('span', 'subtle usepod-spend-unit', 'Amounts in USDC');
-      assetSelect.addEventListener('change', () => {
-        const asset = assetSelect.value === 'SOL' ? 'SOL' : 'USDC';
-        unitHint.textContent = 'Amounts in ' + asset;
-        perCall.min = total.min = perCall.step = total.step = asset === 'SOL' ? '0.000000001' : '0.000001';
-      });
-      proposeBtn.addEventListener('click', async () => {
-        proposeBtn.disabled = true; pst.textContent = 'Registering the approval…';
-        const asset = accountlessLane && assetSelect.value === 'SOL' ? 'SOL' : 'USDC';
-        const tot = usepodAtomicAmount(total.value || perCall.value, asset), per = usepodAtomicAmount(perCall.value || total.value, asset), hrs = Number(hours.value);
-        if (!per || !tot || (accountlessLane && (!Number.isInteger(hrs) || hrs < 1 || hrs > 720))) {
-          pst.textContent = accountlessLane ? 'Enter a positive amount in ' + asset + ' and a validity of 1–720 whole hours.' : 'Enter a positive budget in USDC.'; proposeBtn.disabled = false; return;
-        }
-        const proposal = { per_call_atomic: per, max_total_atomic: tot, expiry_epoch: Math.floor(Date.now() / 1000) + hrs * 3600 };
-        if (accountlessLane) proposal.asset = assetSelect.value;
-        else { proposal.budget_mode = budgetMode.value; proposal.expiry_epoch = 0; }
-        const { ok, body: j } = await usepodPost('/api/cloud/usepod/spend-approval/propose', proposal);
-        if (!ok) { pst.textContent = 'Not proposed — ' + (j.error || 'refused') + '.'; proposeBtn.disabled = false; return; }
-        say('saved', 'Review the budget above, then approve or deny it. Nothing is enabled yet.');
-        await draw();
-        /* The redraw replaced the form; a refusal written into it would never be seen. */
-      });
-      if (accountlessLane) line.appendChild(assetSelect);
-      line.appendChild(unitHint);
-      const field = (text, input) => { const label = el('label', 'stack', text); label.appendChild(input); line.appendChild(label); };
-      if (!accountlessLane) field('Budget type', budgetMode);
-      field(accountlessLane ? 'Total spending limit' : 'Budget (USDC)', total);
-      const advanced = el('details', 'usepod-budget-advanced'); advanced.appendChild(el('summary', null, 'Advanced limits'));
-      const perLabel = el('label', 'stack', 'Maximum per request (USDC; optional)'); perLabel.appendChild(perCall); advanced.appendChild(perLabel); line.appendChild(advanced);
-      if (accountlessLane) field('Valid for (hours)', hours);
-      line.appendChild(proposeBtn); line.appendChild(pst);
-      if (spendingOnly && consent && consent.facts) {
-        const change = el('details'); change.open = !accountlessLane && (!consent.facts.budget_mode || consent.facts.budget_mode === 'once' || consent.state !== 'minted' || (consent.grant && consent.grant.state !== 'active')); change.appendChild(el('summary', null, 'Change spending limits')); change.appendChild(line); approvalBox.appendChild(change);
-      } else approvalBox.appendChild(line);
-      approvalBox.appendChild(el('div', 'subtle', accountlessLane ? 'This approval covers one wallet-paid request.' : 'One approval covers all UsePod models and chats on this prepaid account. A 24-hour budget renews while enabled; a total budget stops when used. New limits replace the previous budget. Disable it here at any time. Price limits still apply; eligible tasks already queued can start automatically.'));
-    };
-    drawApproval();
-    const waitBox = el('details', 'stack usepod-price-wait'); waitBox.appendChild(el('summary', null, 'Advanced: wait for a lower price'));
-    waitBox.appendChild(el('p', 'subtle', 'Save a start price for a model, then select it in chat and send your task. VOOL keeps the task queued until both prices fit. Keep VOOL open; pending tasks survive a restart. You can cancel from the chat. Optional: allow a price rise during this task. Above that limit VOOL pauses before the next model call and continues automatically when prices fit. An already-sent call finishes. Keep VOOL open while paused; closing it does not preserve an active model-call continuation. Every call still requires your available budget.'));
-    const waitModel = el('input', 'inp usepod-wait-model'); waitModel.placeholder = 'Model ID, e.g. gpt-6-astra'; waitModel.setAttribute('aria-label','Price-wait model');
-    const waitInput = el('input', 'inp usepod-wait-input'); waitInput.type='number';waitInput.min='0.000001';waitInput.step='0.000001';waitInput.placeholder='e.g. 0.8';
-    const waitOutput = el('input', 'inp usepod-wait-output'); waitOutput.type='number';waitOutput.min='0.000001';waitOutput.step='0.000001';waitOutput.placeholder='e.g. 4';
-    const waitTolerance = el('input', 'inp usepod-wait-tolerance');waitTolerance.type='number';waitTolerance.min='0';waitTolerance.max='1000';waitTolerance.step='1';waitTolerance.placeholder='e.g. 10';
-    const waitInterval = el('input', 'inp usepod-wait-interval');waitInterval.type='number';waitInterval.min='1';waitInterval.max='60';waitInterval.value='5';
-    const waitField=(label,input)=>{const field=el('label','stack',label);field.appendChild(input);waitBox.appendChild(field);};
-    waitField('Model',waitModel);waitField('Maximum input price · USDC per 1M tokens',waitInput);waitField('Maximum output price · USDC per 1M tokens',waitOutput);waitField('Check every (minutes)',waitInterval);waitField('Allowed price rise during task (%) — blank means budget only',waitTolerance);
-    const waitSave=el('button','btn usepod-wait-save','Save start-price rule');
-    waitSave.addEventListener('click',async()=>{waitSave.disabled=true;const result=await usepodPost('/api/cloud/usepod/price-wait/save',{model_id:waitModel.value.trim(),max_input_usdc:waitInput.value,max_output_usdc:waitOutput.value,poll_minutes:Number(waitInterval.value),active_price_tolerance_percent:waitTolerance.value.trim()===''?null:Number(waitTolerance.value)});say(result.ok?'saved':'failed',result.ok?'Start-price rule saved. No task or payment was sent.':(result.body.error||'Could not save the rule'));if(result.ok)await draw();waitSave.disabled=false;});waitBox.appendChild(waitSave);
-    Object.entries(d.approved_routes || {}).forEach(([id,bound])=>{if(!bound.wait_poll_seconds)return;const row=el('div','stack');row.appendChild(el('div',null,id+' · input '+bound.max_input_usdc_per_million+' / output '+bound.max_output_usdc_per_million+' USDC per 1M · every '+bound.wait_poll_seconds/60+' minutes' + (bound.active_price_tolerance_percent == null ? ' · active task limited by budget' : ' · pause above +'+bound.active_price_tolerance_percent+'%')));const stop=el('button','btn','Remove price rule');stop.addEventListener('click',async()=>{await usepodPost('/api/cloud/usepod/forget-route',{model_id:id});say('saved','Price rule removed. Previously queued tasks remain paused; cancel them in chat. Select the model again to approve current prices.');await draw();});row.appendChild(stop);waitBox.appendChild(row);});
-    body.appendChild(waitBox);
-    if (spendingOnly) {
-      body.appendChild(el('div', 'subtle', 'Your chat and draft are unchanged. Return to VOOL to send your draft. Tasks you already queued can start when their price and budget conditions are met.'));
-      $('#pane').scrollTop = 0;
-      return;
-    }
-
-    /* -- paid calls waiting for an answer: an accountless call that was paid but whose answer never arrived (a lost
-       answer, or the app stopping mid-call). Resume sends the recorded request and payment proof once more: never a
-       new quote, never a second payment. */
-    body.appendChild(el('div', 'row-label', 'Paid calls waiting for an answer'));
-    const unresolvedBox = el('div', 'stack usepod-x402-unresolved');
-    body.appendChild(unresolvedBox);
-    getJSON('/api/cloud/usepod/x402/unresolved').then(u => {
-      const ops = (u && u.operations) || [];
-      if (!ops.length) { unresolvedBox.appendChild(el('div', 'subtle', 'None: every paid call has its answer.')); return; }
-      ops.forEach(op => {
-        const row = el('div', 'inline usepod-x402-operation');
-        row.setAttribute('data-operation', String(op.operation_id));
-        row.appendChild(el('span', 'mono', String(op.model_id || '?') + ' · ' + String(op.state || '?').replace(/_/g, ' ') + ' · liability ' + String(op.liability_state || '?') + ' · signature ' + String(op.proof_signature || '').slice(0, 10) + '…'));
-        if (op.resumable) {
-          const resumeBtn = el('button', 'btn usepod-x402-resume', 'Resume'); resumeBtn.type = 'button';
-          resumeBtn.addEventListener('click', async () => {
-            resumeBtn.disabled = true;
-            const { ok, body: j } = await usepodPost('/api/cloud/usepod/x402/resume', { operation_id: op.operation_id });
-            const answer = String(j.answer || '');
-            say(ok ? 'saved' : 'failed', ok
-              ? ('Resumed: the paid call answered — ' + answer.slice(0, 160) + (answer.length > 160 ? '…' : '') + ' (' + String(j.settlement_recording || '').replace(/_/g, ' ') + ')')
-              : ('Not resumed — ' + (j.code || j.error || 'refused') + (j.http_status ? ' (provider HTTP ' + j.http_status + ')' : '') + '. Nothing was paid again.'));
-            await draw();
-          });
-          row.appendChild(resumeBtn);
-        }
-        unresolvedBox.appendChild(row);
-      });
-    }).catch(e => { unresolvedBox.appendChild(el('div', 'subtle', 'Unavailable — ' + e.message)); });
-
-    /* -- money state: what has actually been reserved, settled or held unknown, from the
-       owner-local money projection. A read; it grants nothing. */
-    body.appendChild(el('div', 'row-label', 'Money state (reserved · settled · unknown)'));
-    const moneyState = el('div', 'stack usepod-money-state');
-    body.appendChild(moneyState);
-    getJSON('/api/money/projection?provider_id=usepod').then(p => {
-      const proj = (p && p.projection) || {};
-      const usdcBuckets = (buckets) => Object.entries(buckets || {}).map(([k, v]) => {
-        const parts = [];
-        if (Number(v.settled_exact) > 0) parts.push('settled ' + usepodUsdc(v.settled_exact));
-        if (Number(v.settled_bounded) > 0) parts.push('settled ≤' + usepodUsdc(v.settled_bounded));
-        if (Number(v.held) > 0) parts.push('held ' + usepodUsdc(v.held));
-        if (Number(v.unknown) > 0) parts.push('unknown ' + usepodUsdc(v.unknown));
-        return parts.length ? k + ': ' + parts.join(', ') : '';
-      }).filter(Boolean);
-      const lines = [].concat(usdcBuckets(proj.inference_expense), usdcBuckets(proj.provider_credit_debits));
-      if (lines.length) lines.forEach(l => moneyState.appendChild(el('div', 'subtle mono', l)));
-      else moneyState.appendChild(el('div', 'subtle', 'No UsePod money has moved through the money law yet.'));
-      const unknown = (proj.unknown_liabilities || []).length;
-      if (unknown) moneyState.appendChild(el('div', 'state failed', unknown + ' liability(ies) held UNKNOWN — they keep their maximum until evidence closes them; never read as free.'));
-    }).catch(() => { moneyState.appendChild(el('div', 'subtle', 'The money projection is not readable right now.')); });
-
-    /* -- lane: the wire protocol and how calls are paid. Separate from price approvals on purpose. */
-    body.appendChild(el('div', 'row-label', 'Lane: protocol & payment transport'));
-    const lane = d.lane || {};
-    const laneLine = el('div', 'inline');
-    const proto = el('select', 'inp usepod-protocol'); proto.setAttribute('aria-label', 'UsePod wire protocol');
-    [['openai', 'OpenAI-compatible (chat completions)'], ['anthropic', 'Anthropic-compatible (messages)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (lane.protocol === v) o.selected = true; proto.appendChild(o); });
-    const transport = el('select', 'inp usepod-transport'); transport.setAttribute('aria-label', 'UsePod payment transport');
-    [['prepaid_token', 'Prepaid (token in the proxy URL)'], ['x402', 'Accountless x402 (pay per call)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (lane.transport_mode === v) o.selected = true; transport.appendChild(o); });
-    const laneBtn = el('button', 'btn usepod-lane-save', 'Save lane'); laneBtn.type = 'button';
-    const lst = el('span', 'subtle usepod-lane-state', '');
-    laneBtn.addEventListener('click', async () => {
-      laneBtn.disabled = true; lst.textContent = 'Saving…';
-      const { ok: ok2, body: j } = await usepodPost('/api/cloud/usepod/lane', { protocol: proto.value, transport_mode: transport.value });
-      if (!ok2) { lst.textContent = 'Not saved — ' + (j.error || j.code || 'refused') + '.'; laneBtn.disabled = false; return; }
-      say('saved', 'Lane saved; ' + ((j.refreshed_lanes || []).length) + ' registered lane(s) refreshed.');
-      await draw();
-    });
-    laneLine.appendChild(proto); laneLine.appendChild(transport); laneLine.appendChild(laneBtn); laneLine.appendChild(lst);
-    body.appendChild(laneLine);
-    const laneWarn = el('div', 'subtle usepod-lane-warn', '');
-    const syncLaneWarn = () => {
-      const hasGrant = (money.grants || []).length > 0;
-      laneWarn.textContent = transport.value === 'x402' && !pay.installed
-        ? 'x402 selected, but no wallet payment authority is integrated: x402 turns refuse at the pick — before any reservation, quote or payment — until one is (Settings → Wallet).'
-        : transport.value === 'x402' && !(pay.verified_networks || []).length
-          ? 'x402 selected, but the wallet pays on no network now: x402 turns refuse at the pick (wallet_payment_network_unverified) — before any reservation, quote or payment — until Crypto is on with a ready Crypto Pilot wallet on Solana Mainnet (Settings → Wallet).'
-        : transport.value === 'prepaid_token' && money.installed && !hasGrant && !String(money.label || '').startsWith('test_double:')
-          ? 'Prepaid selected on the money law, but no spend grant exists yet: paid turns refuse with MONEY_AUTHORITY_INVALID until an operator grants one.'
-          : 'Protocol and transport do not change prices; an approved route bound survives a lane change.';
-    };
-    transport.addEventListener('change', syncLaneWarn);
-    syncLaneWarn();
-    body.appendChild(laneWarn);
-
-    /* -- routing policy: what dispatch will ask for, and the ceilings that bind it. */
-    body.appendChild(el('div', 'row-label', 'Routing policy'));
-    const policy = d.route_policy || {};
-    const pline1 = el('div', 'inline');
-    const mode = el('select', 'inp usepod-policy-mode'); mode.setAttribute('aria-label', 'UsePod routing mode');
-    [['marketplace-only', 'Marketplace only'], ['centralized-only', 'Centralized only'], ['auto', 'Auto (marketplace, then centralized)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (policy.mode === v) o.selected = true; mode.appendChild(o); });
-    /* The checkbox sits inside its label (no .inp width), so box and words stay together. */
-    const fallback = el('input', 'usepod-policy-fallback'); fallback.type = 'checkbox'; fallback.id = 'usepodFallback'; fallback.checked = !!policy.allow_centralized_fallback;
-    const fbLabel = el('label', 'inline'); fbLabel.htmlFor = 'usepodFallback';
-    fbLabel.appendChild(fallback); fbLabel.appendChild(el('span', null, 'allow centralized fallback'));
-    pline1.appendChild(mode); pline1.appendChild(fbLabel);
-    body.appendChild(pline1);
-    const pline2 = el('div', 'inline');
-    const pins = el('input', 'inp usepod-policy-pins'); pins.type = 'text'; pins.placeholder = 'Providers, comma-separated'; pins.value = (policy.pinned_providers || []).join(','); pins.setAttribute('aria-label', 'Pinned centralized providers');
-    pline2.appendChild(pins); body.appendChild(pline2);
-    const pline3 = el('div', 'inline');
-    const cin = el('input', 'inp usepod-policy-ceiling-in'); cin.type = 'number'; cin.min = '1'; cin.placeholder = 'no explicit ceiling'; cin.value = policy.max_input_microunits_per_million ?? ''; cin.setAttribute('aria-label', 'Input price ceiling in µUSDC per million tokens');
-    const cout = el('input', 'inp usepod-policy-ceiling-out'); cout.type = 'number'; cout.min = '1'; cout.placeholder = 'no explicit ceiling'; cout.value = policy.max_output_microunits_per_million ?? ''; cout.setAttribute('aria-label', 'Output price ceiling in µUSDC per million tokens');
-    pline3.appendChild(el('span', 'subtle', 'Ceilings, µUSDC per Mtok — input')); pline3.appendChild(cin); pline3.appendChild(el('span', 'subtle', 'output')); pline3.appendChild(cout);
-    body.appendChild(pline3);
-    const polBtn = el('button', 'btn usepod-policy-save', 'Save policy'); polBtn.type = 'button';
-    const pst = el('span', 'subtle usepod-policy-state', '');
-    polBtn.addEventListener('click', async () => {
-      polBtn.disabled = true; pst.textContent = 'Saving…';
-      const payload = { mode: mode.value, allow_centralized_fallback: !!fallback.checked,
-        pinned_providers: pins.value.split(',').map(s => s.trim()).filter(Boolean) };
-      if (cin.value.trim() !== '') payload.max_input_microunits_per_million = parseInt(cin.value.trim(), 10);
-      if (cout.value.trim() !== '') payload.max_output_microunits_per_million = parseInt(cout.value.trim(), 10);
-      const { ok: ok2, body: j } = await usepodPost('/api/cloud/usepod/route-policy', payload);
-      if (!ok2) { pst.textContent = 'Not saved — ' + (j.error || j.code || 'refused') + '.'; polBtn.disabled = false; return; }
-      say('saved', 'Policy saved. Existing route approvals bound to the previous policy will refuse (route_policy_changed_since_approval) until re-approved.');
-      await draw();
-    });
-    const pline4 = el('div', 'inline'); pline4.appendChild(polBtn); pline4.appendChild(pst); body.appendChild(pline4);
-    if (d.route_store_error) body.appendChild(el('div', 'state failed', 'Route store error — ' + d.route_store_error));
-    body.appendChild(el('div', 'subtle', 'A pin names centralized providers only; marketplace-only with a pin is refused upstream. Ceilings are maxima per million tokens in integer µUSDC; dispatch re-checks the live price against them before every send.'));
-
-    /* -- models: prices with source and age, and the approval that gates paid dispatch. */
-    body.appendChild(el('div', 'row-label', 'Models'));
-    const search = el('input', 'inp usepod-model-search'); search.type = 'search'; search.placeholder = 'filter by model id'; search.setAttribute('aria-label', 'Filter UsePod models');
-    const modelList = el('div', 'stack usepod-models');
-    const renderModels = () => {
-      modelList.textContent = '';
-      const q = search.value.trim().toLowerCase();
-      const rows = (d.models || []).filter(m => !q || modelSearchKey(m.model_id).includes(modelSearchKey(q)));
-      if (!(d.models || []).length) {
-        modelList.appendChild(el('div', 'empty', hasSnapshot ? 'No usable rows in the cached feed.' : 'No prices cached. Use Refresh to fetch the public feed first.'));
-        return;
-      }
-      if (!rows.length) { modelList.appendChild(el('div', 'empty', 'No model id matches “' + search.value.trim() + '”.')); return; }
-      rows.forEach(m => modelList.appendChild(usepodModelRow(m, d, say, draw)));
-    };
-    search.addEventListener('input', renderModels);
-    const searchLine = el('div', 'inline'); searchLine.appendChild(search);
-    body.appendChild(searchLine); body.appendChild(modelList);
-    renderModels();
-    body.appendChild(el('div', 'subtle',
-      'Approving a route is not choosing a model: the pin above (Model) picks what a turn asks for; an approval here is what you have agreed to PAY for that model. Dispatch needs both, and re-checks the live route and price against the approval before every send.'));
-  };
-  draw();
-}
-/* One model row: exact prices with their route source, spendability, and the approval state.
-   The Approve confirm names exactly what will be bound — model, ceilings (and where each ceiling
-   came from), route classes, origin — so the operator approves a fact, not a hope. */
-function usepodModelRow(m, d, say, draw) {
-  const rowEl = el('div', 'stack profile-item usepod-model');
-  const head = el('div', 'inline');
-  head.appendChild(el('span', 'profile-value mono', String(m.model_id || '?')));
-  if (m.listed_for_this_credential === true) head.appendChild(el('span', 'pill on', 'listed for this token'));
-  else if (m.listed_for_this_credential === false) head.appendChild(el('span', 'pill', 'not listed for this token'));
-  else head.appendChild(el('span', 'pill', 'listing not observed'));
-  if (m.unusable_reason) head.appendChild(el('span', 'pill', 'not usable: ' + m.unusable_reason));
-  else head.appendChild(el('span', 'pill on', 'usable for spend'));
-  rowEl.appendChild(head);
-  const priceLine = (label, price) => {
-    if (!price) return;
-    rowEl.appendChild(el('div', 'subtle mono', label + ': ' + usepodRate(price)));
-  };
-  priceLine('marketplace', m.marketplace);
-  priceLine('cheapest centralized', m.centralized_cheapest);
-  priceLine('best available', m.best_available);
-  if (m.request_price_microunits != null) rowEl.appendChild(el('div', 'subtle', 'per-request price ' + m.request_price_microunits + ' µUSDC — per-request billing cannot bound a token-billed call'));
-  (m.problems || []).forEach(p => rowEl.appendChild(el('div', 'state failed', 'price row problem: ' + p)));
-
-  const bound = m.approved_route;
-  if (bound) {
-    const kv = el('dl', 'kv');
-    kv.appendChild(el('dt', null, 'Approved'));
-    kv.appendChild(el('dd', null, usepodTime(bound.approved_at) + ' · ' + String(bound.approval_id || '?')));
-    kv.appendChild(el('dt', null, 'Ceiling'));
-    kv.appendChild(el('dd', null, 'in ≤ ' + bound.max_input_microunits_per_million + ' (' + bound.input_basis + '), out ≤ ' + bound.max_output_microunits_per_million + ' (' + bound.output_basis + ') µUSDC/Mtok'));
-    kv.appendChild(el('dt', null, 'Routes')); kv.appendChild(el('dd', null, (bound.allowed_route_classes || []).join(', ') || '?'));
-    kv.appendChild(el('dt', null, 'Priced from')); kv.appendChild(el('dd', null, 'snapshot ' + String(bound.snapshot_sha256 || '').slice(0, 12) + '… fetched ' + usepodTime(bound.snapshot_fetched_at) + (bound.origin ? ' · origin ' + bound.origin : '')));
-    rowEl.appendChild(kv);
-    const policy = d.route_policy || {};
-    if (bound.policy && (String(bound.policy.mode) !== String(policy.mode) || !!bound.policy.allow_centralized_fallback !== !!policy.allow_centralized_fallback)) {
-      rowEl.appendChild(el('div', 'state stale', 'The routing policy changed after this approval — dispatch will refuse (route_policy_changed_since_approval) until you re-approve.'));
-    }
-    const line = el('div', 'inline');
-    const forget = el('button', 'btn danger usepod-route-forget', 'Withdraw approval'); forget.type = 'button';
-    const fst = el('span', 'subtle', '');
-    forget.addEventListener('click', async () => {
-      forget.disabled = true; fst.textContent = 'Withdrawing…';
-      const { ok, body: j } = await usepodPost('/api/cloud/usepod/forget-route', { model_id: m.model_id });
-      if (!ok) { fst.textContent = 'Not withdrawn — ' + (j.error || 'refused') + '.'; forget.disabled = false; return; }
-      say('saved', 'Route approval for ' + m.model_id + ' withdrawn. Paid turns on it refuse immediately.');
-      await draw();
-    });
-    line.appendChild(forget); line.appendChild(fst); rowEl.appendChild(line);
-  } else if (!m.unusable_reason) {
-    const line = el('div', 'inline');
-    const approve = el('button', 'btn primary usepod-route-approve', 'Approve route'); approve.type = 'button';
-    const ast = el('span', 'subtle', '');
-    approve.addEventListener('click', async () => {
-      const policy = d.route_policy || {};
-      const what = 'Approve paid dispatch for ' + m.model_id + '?\n\n' +
-        'Route: ' + String(policy.mode || '?') + (policy.allow_centralized_fallback ? ' (centralized fallback allowed)' : '') + '\n' +
-        'Price ceilings: the cheaper of the policy ceilings and the prices below, in integer µUSDC per million tokens.\n' +
-        (m.marketplace ? 'Marketplace ' + usepodRate(m.marketplace) + '\n' : '') +
-        (m.centralized_cheapest ? 'Centralized ' + usepodRate(m.centralized_cheapest) + '\n' : '') +
-        'Origin: ' + String((d.credential || {}).origin || USEPOD_ORIGIN_DEFAULT) + '\n\n' +
-        'Spend caps still apply on top. You can withdraw this at any time and paid turns refuse immediately.';
-      if (!window.confirm(what)) { ast.textContent = 'Not approved.'; return; }
-      approve.disabled = true; ast.textContent = 'Approving at current prices…';
-      const { ok, status, body: j } = await usepodPost('/api/cloud/usepod/approve-route', { model_id: m.model_id });
-      if (!ok) {
-        ast.textContent = 'Not approved — ' + (status === 409 ? 'no route can be approved at current prices (' + (j.code || '?') + ')' : (j.error || 'refused')) + '.';
-        approve.disabled = false; return;
-      }
-      const b = j.approved_route || {};
-      say('saved', 'Route approved for ' + m.model_id + ': in ≤ ' + (b.max_input_microunits_per_million ?? '?') + ' / out ≤ ' + (b.max_output_microunits_per_million ?? '?') + ' µUSDC/Mtok.');
-      await draw();
-    });
-    line.appendChild(approve); line.appendChild(ast); rowEl.appendChild(line);
-  }
-  return rowEl;
-}
-
 /* --- Answer language. The value is one Operator Profile item in the `language` category, written
    through POST /api/profile/remember and cleared through /api/profile/forget -- the same authority
    the Memory list uses, not a second store. The options come from the policy's OWN table, so the
@@ -5135,7 +5150,12 @@ function boundarySwitchWidget(stack, cfg) {
     note.style.display = r.localOnly ? '' : 'none';
   };
   paint(first);
-  const reread = async () => paint((await readSource(WEB_LOOKUPS_URL)) ? reading() : null);
+  /* A switch here can change what other rows allow (the Browser switch needs Web lookups), so every
+     read-back after a press tells the page at once instead of leaving those rows to the idle poll. */
+  const reread = async () => {
+    paint((await readSource(WEB_LOOKUPS_URL)) ? reading() : null);
+    document.dispatchEvent(new CustomEvent('vool:boundary-changed', {detail: {key: cfg.key}}));
+  };
 
   sw.addEventListener('click', async () => {
     if (sw.disabled) return;
@@ -5189,12 +5209,27 @@ function widgetLiveBrowser(stack) {
   const button = el('button', 'sw'); button.type = 'button'; button.setAttribute('role', 'switch');
   button.setAttribute('aria-label', T('settings.row.live_browser.label', 'Browser'));
   const note = el('div', 'subtle'); const status = el('div', 'state idle'); status.setAttribute('role', 'status');
+  const link = el('a', '', T('settings.row.live_browser.open', 'Open the browser')); link.href = '/browser?chat=browser'; link.target = '_blank'; link.rel = 'noopener';
+  /* Where VOOL's own browser steps run: a tab of the person's VOOL browser window, or the separate view. */
+  const inWindowLabel = T('settings.row.live_browser.in_window', 'VOOL works in my browser window');
+  const inWindowBox = el('div', ''); const inWindow = el('button', 'sw'); inWindow.type = 'button'; inWindow.setAttribute('role', 'switch');
+  inWindow.setAttribute('aria-label', inWindowLabel);
+  /* The words and their switch on one line, like every other switch on the page. */
+  const inWindowLine = el('div', 'inline'); inWindowLine.appendChild(el('span', '', inWindowLabel)); inWindowLine.appendChild(inWindow);
+  inWindowBox.appendChild(inWindowLine);
+  inWindowBox.appendChild(el('div', 'subtle', T('settings.row.live_browser.in_window_help', 'VOOL uses a tab of your VOOL browser window, with the sites you are signed in to, and still asks before it acts. When this is off, VOOL uses a separate view: page scripts stay off and nothing is kept.')));
   let current = data, busy = false;
   const paint = back => {
     current = back;
+    inWindowBox.hidden = back.enabled !== true; inWindow.disabled = busy;
+    inWindow.setAttribute('aria-checked', back.agent_in_window === true ? 'true' : 'false');
     button.setAttribute('aria-checked', back.enabled === true ? 'true' : 'false');
     button.disabled = busy || (!back.enabled && (back.local_only || !back.web_enabled));
-    note.textContent = back.local_only || !back.web_enabled ? T('vcs.state.egress_refused', 'Network access is off') : '';
+    /* Name the one thing that keeps it off, so the person knows what to change: the browser needs Web lookups. */
+    note.textContent = back.enabled ? ''
+      : back.local_only ? T('settings.row.web_lookups.local_only_note', LOCAL_ONLY_NOTE_EN)
+      : !back.web_enabled ? T('settings.row.live_browser.needs_web', 'Turn on Web lookups above first.') : '';
+    link.hidden = back.enabled !== true;
   };
   const reread = async () => {
     const r = await fetch('/api/browser/settings', {cache:'no-store'}); const back = await r.json();
@@ -5212,9 +5247,94 @@ function widgetLiveBrowser(stack) {
     } catch(e) { status.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
     busy = false; paint(current);
   };
+  inWindow.onclick = async () => {
+    busy = true; inWindow.disabled = true;
+    const want = current.agent_in_window !== true; status.textContent = T('settings.switch.saving', 'Saving…');
+    try {
+      const r = await fetch('/api/browser/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({agent_in_window:want})});
+      const back = await reread();
+      status.textContent = r.ok && back.agent_in_window === want ? T('settings.switch.saved', 'Saved') : T('settings.switch.no_answer', 'Not saved — VOOL did not answer.');
+    } catch(e) { status.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
+    busy = false; paint(current);
+  };
   stack.appendChild(button); stack.appendChild(note); stack.appendChild(status);
-  const link = el('a', '', T('live.browser', 'Browser')); link.href = '/browser?chat=browser'; link.target = '_blank'; link.rel = 'noopener'; stack.appendChild(link);
-  const timer = setInterval(() => { if (!button.isConnected) { clearInterval(timer); return; } if (!busy) reread().catch(() => { button.disabled = true; }); }, 1500);
+  stack.appendChild(link); stack.appendChild(inWindowBox);
+  /* Re-read on the shared poll scheduler's idle heartbeat (core/page_poll_scheduler.py), paused while
+     Settings is hidden and read again when it is shown; a press reads back at once (above). */
+  const recheck = () => { if (!button.isConnected) { job.stop(); return; } if (!busy) return reread().catch(() => { button.disabled = true; }); };
+  const job = window.VoolPoll ? window.VoolPoll.every('live-browser-switch', recheck, {duringTurn: false, immediate: false})
+    : (() => { const timer = setInterval(() => { if (!button.isConnected) { clearInterval(timer); return; } recheck(); }, 1500); return {stop: () => clearInterval(timer)}; })();
+  /* Web lookups turned on or off on this page: the switch follows at once, not on the next idle beat. */
+  const followBoundary = () => { if (!button.isConnected) { document.removeEventListener('vool:boundary-changed', followBoundary); return; } recheck(); };
+  document.addEventListener('vool:boundary-changed', followBoundary);
+}
+function widgetPrivateWeb(stack) {
+  const data = state.sources['/api/private-web'];
+  if (!data || typeof data.route !== 'string') { stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return; }
+  const choices = [
+    ['off', T('settings.private_web.off', 'Off')],
+    ['tor', T('settings.private_web.tor', 'Tor (slower)')],
+    ['wireguard', T('settings.private_web.wireguard', 'My VPN file')],
+    ['system_vpn', T('settings.private_web.system_vpn', 'My VPN app on this computer')],
+  ];
+  const pick = el('select', 'inp'); pick.setAttribute('aria-label', T('settings.row.private_web.label', 'Private web'));
+  for (const [value, label] of choices) { const o = el('option', '', label); o.value = value; pick.appendChild(o); }
+  const line = el('div', 'subtle'); line.setAttribute('role', 'status');
+  const fileRow = el('div', '');
+  const fileNote = el('div', 'subtle');
+  const fileInput = el('input', ''); fileInput.type = 'file'; fileInput.accept = '.conf,text/plain';
+  fileInput.setAttribute('aria-label', T('settings.private_web.add_file', 'Add the WireGuard file from your VPN'));
+  const forget = el('button', 'btn', T('settings.private_web.forget_file', 'Remove VPN file')); forget.type = 'button';
+  const status = el('div', 'state idle'); status.setAttribute('role', 'status');
+  let current = data, busy = false;
+  const words = {
+    off: T('settings.private_web.state.off', 'Off. Web traffic leaves from your own connection.'),
+    on: T('settings.private_web.state.on', 'On. Web traffic goes only through this route.'),
+    starting: T('settings.private_web.state.starting', 'Connecting. Until it is ready, nothing goes online.'),
+    down: T('settings.private_web.state.down', 'Not working right now, so nothing goes online.'),
+  };
+  const paint = back => {
+    current = back;
+    pick.value = back.route;
+    pick.disabled = busy || back.local_only;
+    let text = back.local_only ? T('settings.private_web.local_only', 'This computer is set to keep everything on it, so nothing goes online anyway.') : (words[back.state] || '');
+    if (back.detail && back.state !== 'on') text += ' ' + back.detail;
+    line.textContent = text;
+    fileRow.style.display = back.route === 'wireguard' ? '' : 'none';
+    fileNote.textContent = back.vpn_file ? T('settings.private_web.file_kept', 'A VPN file is added.') : T('settings.private_web.file_needed', 'Download a WireGuard file from your VPN account (Mullvad, Proton VPN, IVPN, NordVPN, Surfshark and others offer one) and add it here.');
+    forget.style.display = back.vpn_file ? '' : 'none';
+  };
+  const reread = async () => {
+    const r = await fetch('/api/private-web', {cache:'no-store'}); const back = await r.json();
+    if (!r.ok || !back.ok) throw new Error('unavailable');
+    paint(back); return back;
+  };
+  const send = async (action, body) => {
+    busy = true; paint(current); status.textContent = T('settings.switch.saving', 'Saving…');
+    try {
+      const r = await fetch('/api/private-web/' + action, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      const back = await r.json().catch(() => ({}));
+      status.textContent = r.ok ? T('settings.switch.saved', 'Saved') : (back.error && back.error.length > 12 ? back.error : T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'));
+    } catch (e) { status.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
+    busy = false;
+    try { await reread(); } catch (e) { paint(current); }
+  };
+  pick.onchange = () => send('settings', {route: pick.value});
+  fileInput.onchange = async () => {
+    const f = fileInput.files && fileInput.files[0]; if (!f) return;
+    if (f.size > 16384) { status.textContent = T('settings.private_web.bad_file', 'This does not look like a WireGuard file.'); return; }
+    await send('vpn_file', {text: await f.text()}); fileInput.value = '';
+  };
+  forget.onclick = () => send('forget_vpn_file', {});
+  paint(data);
+  fileRow.appendChild(fileNote); fileRow.appendChild(fileInput); fileRow.appendChild(forget);
+  stack.appendChild(pick); stack.appendChild(line); stack.appendChild(fileRow); stack.appendChild(status);
+  /* Every 2 s while the route is connecting or down (so "Connecting" turns into its result without a
+     reload), on the shared idle heartbeat otherwise; paused while Settings is hidden. */
+  const recheck = () => { if (!pick.isConnected) { job.stop(); return; } if (!busy) return reread().catch(() => {}); };
+  const settling = () => !!(current && !current.local_only && (current.state === 'starting' || current.state === 'down'));
+  const job = window.VoolPoll ? window.VoolPoll.every('private-web-route', recheck, {fast: 2000, hot: settling, duringTurn: false, immediate: false})
+    : (() => { const timer = setInterval(() => { if (!pick.isConnected) { clearInterval(timer); return; } recheck(); }, 2000); return {stop: () => clearInterval(timer)}; })();
 }
 function widgetWebLookups(stack) {
   return boundarySwitchWidget(stack, {
@@ -5233,10 +5353,727 @@ function widgetAutomaticChecks(stack) {
   });
 }
 
+let phoneSettingsNode = null, phoneSettingsReady = false, phoneSettingsLanguage = '';
+const phoneBotPairing = {};
+/* Names come from the chat app and can be any length: a card shows 17 characters and an ellipsis,
+   and the whole name sits in the tooltip. */
+function chatAppShort(value){const chars=Array.from(String(value||''));return chars.length>17?chars.slice(0,17).join('')+'…':chars.join('');}
+function chatAppLabel(value){const m=/^(.*?) \((@[^()]*)\)?$/.exec(String(value||''));return m?chatAppShort(m[1])+' (@'+chatAppShort(m[2].slice(1))+')':chatAppShort(value);}
+function chatAppNamed(node,full){if(full && chatAppLabel(full)!==String(full)) node.title=String(full);return node;}
+let phoneBotTab = 'telegram';
+const phoneBotSaved = {};
+let phoneBotOpen = '', phoneBotTimer = 0;
+/* While a chat app waits for its owner, Settings looks again every two seconds, so the row turns to
+   Connected by itself once Start is pressed in Telegram or the bot is added in Discord. */
+function phoneBotWatch() {
+  if (phoneBotTimer) return;
+  const url = '/api/mobile/settings';
+  phoneBotTimer = setInterval(async () => {
+    const now = Date.now(), known = state.sources[url] && state.sources[url].devices || [];
+    const waiting = Object.values(phoneBotPairing).some(p => p.expires > now)
+      || known.some(d => d.kind === 'bot' && d.status === 'active' && d.binding_state === 'waiting' && (d.pairing_expires_at || 0) * 1000 > now);
+    if (!waiting) {clearInterval(phoneBotTimer); phoneBotTimer = 0; if (!phoneBotOpen) redrawPhoneSettings(); return;}
+    try {
+      const back = await getJSON(url);
+      const before = JSON.stringify((state.sources[url] && state.sources[url].devices || []).map(d => [d.device_id, d.binding_state, d.status, d.pairing_candidate, d.discord_in_server]));
+      const after = JSON.stringify((back.devices || []).map(d => [d.device_id, d.binding_state, d.status, d.pairing_candidate, d.discord_in_server]));
+      if (before !== after) {state.sources[url] = back; redrawPhoneSettings();}
+    } catch (_) {}
+  }, 2000);
+}
+/* Each chat app's own mark on its brand colour, so the two cards are told apart at a glance. */
+const CHAT_APP_MARKS = {
+  telegram: {colour:'#229ED9', box:'0 0 24 24', path:'M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z'},
+  discord: {colour:'#5865F2', box:'0 0 24 24', path:'M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.058a.082.082 0 0 0 .031.056 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.1.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.182 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z'},
+};
+function chatAppMark(platform) {
+  const NS = 'http://www.w3.org/2000/svg', mark = CHAT_APP_MARKS[platform];
+  const tile = el('span', 'chat-app-mark'); tile.style.background = mark.colour; tile.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', mark.box);
+  const path = document.createElementNS(NS, 'path'); path.setAttribute('d', mark.path); path.setAttribute('fill', '#fff');
+  svg.appendChild(path); tile.appendChild(svg); return tile;
+}
+/* The offline QR generator the wallet uses, kept inside this function's scope. */
+const phoneQr = (function(){ /*__PHONE_QR_VENDOR__*/ return typeof qrcode === 'function' ? qrcode : null; })();
+function phoneQrCanvas(text, label) {
+  if (!phoneQr) return null;
+  try {
+    const qr = phoneQr(0, 'M'); qr.addData(String(text)); qr.make();
+    const n = qr.getModuleCount(), px = 4, quiet = 4; const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = (n + quiet * 2) * px; const ctx = canvas.getContext('2d'); if (!ctx) return null;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#111318';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label); canvas.className = 'phone-bot-qr'; return canvas;
+  } catch (_) { return null; }
+}
+/* The phone app's download page. A QR code cannot tell which phone scans it; the page it opens can,
+   so one code serves iPhone and Android alike. Drawn here offline; nothing is fetched by Settings. */
+const PHONE_APP_PAGE = 'https://parad0x-labs.github.io/vool/app/';
+function phoneMark() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const tile = el('span', 'chat-app-mark'); tile.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', 'M8 1.5h8A2.5 2.5 0 0 1 18.5 4v16a2.5 2.5 0 0 1-2.5 2.5H8A2.5 2.5 0 0 1 5.5 20V4A2.5 2.5 0 0 1 8 1.5zm0 2a.5.5 0 0 0-.5.5v16a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5V4a.5.5 0 0 0-.5-.5h-1.2l-.4.8h-3.8l-.4-.8H8zm4 14a1 1 0 1 1 0 2 1 1 0 0 1 0-2z');
+  path.setAttribute('fill', '#fff'); svg.appendChild(path); tile.appendChild(svg); return tile;
+}
+/* Set when the pairing page hands over a phone that was just paired: its setup opens first. */
+let setupFor = (()=>{try{return new URLSearchParams(location.search).get('phone_setup') || '';}catch(_){return '';}})();
+const phonePrepared = {};
+/* Phones whose quick setup the owner opened again with Change. */
+const phoneEditing = {};
+function redrawPhoneSettings() {
+  const host = phoneSettingsNode && phoneSettingsNode.parentElement;
+  if (host) {phoneSettingsNode=null; host.replaceChildren(); widgetPhoneAccess(host);}
+}
+function widgetPhoneAccess(host) {
+  const url = '/api/mobile/settings';
+  const src = state.sources[url];
+  const language = document.documentElement.lang;
+  if (src && phoneSettingsNode && phoneSettingsReady && phoneSettingsLanguage === language) {host.appendChild(phoneSettingsNode);return;}
+  const stack = el('div', 'phone-settings-panel'); host.appendChild(stack);
+  phoneSettingsNode=stack; phoneSettingsReady=!!src && !state.sourceErr[url]; phoneSettingsLanguage=language;
+  if (!src || state.sourceErr[url]) {
+    stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return;
+  }
+  /* The phone comes first and says what it is for, then its two steps: get the app, pair it. */
+  const phonesPaired = (src.devices || []).filter(d => d.kind !== 'bot' && d.status === 'active').length;
+  const hero = el('section', 'phone-hero'); stack.appendChild(hero);
+  const heroHead = el('div', 'chat-app-head'); hero.appendChild(heroHead); heroHead.appendChild(phoneMark());
+  const heroTitle = el('div', 'chat-app-title'); heroHead.appendChild(heroTitle);
+  heroTitle.appendChild(el('h3', '', T('phone.hero.title', 'VOOL on your phone')));
+  const heroPill = el('span', 'chat-app-pill', phonesPaired ? T('phone.hero.ready', 'Ready') : T('phone.hero.not_set_up', 'Not set up yet'));
+  heroPill.dataset.stage = phonesPaired ? 'on' : 'off'; heroTitle.appendChild(heroPill);
+  hero.appendChild(el('p', 'phone-hero-lead', T('phone.hero.lead', 'Your own VOOL in your pocket. It runs on this computer, so your chats and files stay here.')));
+  const heroPoints = el('ul', 'phone-hero-points'); hero.appendChild(heroPoints);
+  [['phone.hero.point_private', 'Private: your phone talks only to this computer, and every message is sealed on the way.'],
+   ['phone.hero.point_files', 'Your files: ask for a file or a photo from this computer and it shows right in the chat.'],
+   ['phone.hero.point_camera', 'Private camera: photos and videos go straight into VOOL and are kept locked on this computer, not in your phone\u2019s gallery.'],
+   ['phone.hero.point_away', 'Away from home: reach this computer over mobile data through a private route, with nothing to set up.'],
+   ['phone.hero.point_choice', 'You decide: each phone may do only what you allow here, and you can change it at any time.']]
+    .forEach(([key, text]) => heroPoints.appendChild(el('li', '', T(key, text))));
+  const heroSteps = el('div', 'phone-hero-steps'); hero.appendChild(heroSteps);
+  const getStep = el('div', 'phone-hero-step'); heroSteps.appendChild(getStep);
+  getStep.appendChild(el('h4', '', T('phone.hero.get_title', '1. Get the app')));
+  const appQr = phoneQrCanvas(PHONE_APP_PAGE, T('phone.hero.get_qr', 'Code that opens the VOOL phone app page'));
+  if (appQr) getStep.appendChild(appQr);
+  getStep.appendChild(el('p', 'help', T('phone.hero.get_help', 'Scan this with your phone\u2019s camera. The page that opens picks iPhone or Android for you.')));
+  const appLink = el('a', '', PHONE_APP_PAGE.replace(/^https:\/\//, '')); appLink.href = PHONE_APP_PAGE; appLink.target = '_blank'; appLink.rel = 'noopener';
+  getStep.appendChild(appLink);
+  const pairStep = el('div', 'phone-hero-step'); heroSteps.appendChild(pairStep);
+  pairStep.appendChild(el('h4', '', T('phone.hero.pair_title', '2. Pair it with this computer')));
+  pairStep.appendChild(el('p', 'help', T('phone.hero.pair_help', 'Switch on phone access, press Pair a phone, then scan the code with the VOOL app.')));
+  const network = el('select', 'inp');
+  network.setAttribute('aria-label', T('phone.network', 'Computer\u2019s address on your home network'));
+  const addresses = [...new Set([src.address, ...(src.addresses || [])].filter(Boolean))];
+  addresses.forEach(a => { const option = el('option', '', a); option.value = a; network.appendChild(option); });
+  if (src.address) network.value = src.address;
+  network.disabled = !!src.enabled;
+  /* A bare address in a box means nothing to most people: say what it is. */
+  const netLabel = el('label', 'phone-cap', T('phone.network', 'Computer\u2019s address on your home network'));
+  netLabel.appendChild(network);
+  pairStep.appendChild(netLabel);
+  const line = el('div', 'inline');
+  const toggle = el('button', 'sw'); toggle.type = 'button'; toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-label', T('settings.row.phone_access.label', 'Use VOOL from my phone'));
+  toggle.setAttribute('aria-checked', src.enabled ? 'true' : 'false'); line.appendChild(toggle);
+  const pair = el('button', 'btn', T('phone.pair', 'Pair a phone')); pair.type = 'button'; pair.disabled = !src.running;
+  line.appendChild(pair); pairStep.appendChild(line);
+  const note = el('div', 'state idle'); note.setAttribute('role', 'status'); pairStep.appendChild(note);
+  // Away from home: off until the owner switches it on. It adds a private route; home stays as it is.
+  const awayLine = el('div', 'inline');
+  const awayToggle = el('button', 'sw'); awayToggle.type = 'button'; awayToggle.setAttribute('role', 'switch');
+  awayToggle.setAttribute('aria-label', T('phone.away.label', 'Also use VOOL away from home'));
+  awayToggle.setAttribute('aria-checked', src.away ? 'true' : 'false'); awayToggle.disabled = !src.running || src.mode === 'relay';
+  awayLine.appendChild(awayToggle); awayLine.appendChild(el('span', '', T('phone.away.label', 'Also use VOOL away from home')));
+  pairStep.appendChild(awayLine);
+  pairStep.appendChild(el('p', 'help', src.away && !src.away_address
+    ? T('phone.away.failed', 'The private route could not start. Home Wi-Fi still works. Switch this off and on to try again.')
+    : T('phone.away.help', 'Your phone reaches this computer over mobile data through a private route. Nothing to set up: switch it on, then pair or scan the code again. Messages stay sealed. The first connection away from home takes a little longer.')));
+  awayToggle.onclick = async () => {
+    awayToggle.disabled = true;
+    try {
+      const wanted = !src.away;
+      const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled:true,address:src.address,port:src.port,away:wanted})});
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error();
+      state.sources[url] = await getJSON(url); redrawPhoneSettings();
+    } catch (_) {note.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); awayToggle.disabled = false;}
+  };
+  toggle.onclick = async () => {
+    toggle.disabled = true;
+    try {
+      const wanted = !src.enabled;
+      const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled:wanted,address:network.value,away:!!src.away})});
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error();
+      const back = await getJSON(url);
+      if (back.enabled !== wanted) throw new Error();
+      state.sources[url] = back; redrawPhoneSettings();
+    } catch (_) { note.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); toggle.disabled = false; }
+  };
+  /* Refresh and Freeze act on paired phones; with phone access off there is nothing for them to do, so they are not shown. */
+  const phoneLive = !!src.enabled;
+  const refresh = el('button','btn',T('phone.refresh','Refresh permissions')); refresh.type='button'; refresh.hidden = !phoneLive; stack.appendChild(refresh);
+  refresh.onclick=async()=>{refresh.disabled=true;try{state.sources[url]=await getJSON(url);redrawPhoneSettings();}catch(e){console.warn(e);note.textContent=T('fault.unknown.message','Something went wrong on this machine while handling that. You can try again.');refresh.disabled=false;}};
+  const frozen = el('button', 'btn', src.frozen ? T('phone.unfreeze', 'Unfreeze payments') : T('phone.freeze', 'Freeze payments'));
+  frozen.type = 'button'; frozen.hidden = !phoneLive && !src.frozen; stack.appendChild(frozen);
+  const accounts = (src.wallet_accounts || []).filter(a => a.seal_policy === 'pilot-v3' && a.setup_state === 'ready');
+  function accountSelect(value) {
+    const select = el('select', 'inp'); select.setAttribute('aria-label', T('phone.account', 'Wallet account'));
+    accounts.forEach(a => {const option = el('option', '', (a.label || a.display_network || a.network) + ' · ' + (a.native_asset || '')); option.value = a.wallet_id; select.appendChild(option);});
+    if (value) select.value = value;
+    return select;
+  }
+  // A failed phone-settings action shows the server's own reason when it sent one, else one keyed sentence;
+  // the raw error only goes to the console.
+  const phoneFailWords=(e,key,fallback)=>{console.warn(e);return (e&&e.plain)||T(key||'settings.switch.no_answer',fallback||'Not saved \u2014 VOOL did not answer.');};
+  const phoneFail=(said)=>{const err=new Error(said||'not saved');err.plain=said||'';return err;};
+  async function save(body) {
+    const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const j = await r.json(); if (!r.ok || !j.ok) throw phoneFail(j.error);
+    state.sources[url] = await getJSON(url); redrawPhoneSettings();
+  }
+  /* Telegram and Discord: one card per app, with its own mark and a plain state (not connected, finish setup,
+     connected). Setting up happens inside the card, one step at a time; a pasted key connects on its own and
+     pairing is Telegram's Start button or Discord's invite (core/mobile_companion/bot_runtime.py). */
+  const chatApps=el('section','phone-bot-connect'); stack.prepend(chatApps);
+  stack.prepend(hero); // the phone app leads; Telegram and Discord follow it
+  chatApps.appendChild(el('h3','',T('phone.bot_title','Telegram and Discord')));
+  chatApps.appendChild(el('p','help',T('phone.bot_privacy','Telegram and Discord can read messages sent through them. Use a private conversation.')));
+  const botCardsBox=el('div','chat-app-cards'); chatApps.appendChild(botCardsBox);
+  const botGuide={
+    telegram:{name:'Telegram',open:'https://t.me/BotFather',openKey:'phone.bot_open_botfather',openText:'Open BotFather',
+      stepKey:'phone.bot_steps_telegram',stepText:'In Telegram, send /newbot to BotFather, then choose a name and a username. BotFather answers with a key. Copy it.',
+      aboutKey:'phone.bot_about_telegram',aboutText:'Chat with your VOOL from Telegram.',
+      connectKey:'phone.bot_connect_telegram',connectText:'Connect Telegram',
+      shape:/^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$/},
+    discord:{name:'Discord',open:'https://discord.com/developers/applications',openKey:'phone.bot_open_discord',openText:'Open Discord developer page',
+      stepKey:'phone.bot_steps_discord',stepText:'Press New Application and give it a name. Open Bot, press Reset and copy the key.',
+      aboutKey:'phone.bot_about_discord',aboutText:'Chat with your VOOL in a private Discord chat.',
+      connectKey:'phone.bot_connect_discord',connectText:'Connect Discord',
+      shape:/^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/}};
+  const botCards={};
+  ['telegram','discord'].forEach(platform=>{
+    const guide=botGuide[platform];
+    const device=(src.devices || []).find(d=>d.device_id==='bot:'+platform && d.status==='active');
+    /* A wait that ran out is not a half-done setup: the card offers Connect again. */
+    const lapsed=device && device.binding_state!=='bound' && device.pairing_expires_at && device.pairing_expires_at*1000<=Date.now();
+    const stage=!device||lapsed?'off':(device.binding_state==='bound'?'on':'waiting');
+    const card=el('section','chat-app-card'); card.dataset.app=platform; card.dataset.stage=stage;
+    const head=el('div','chat-app-head'); card.appendChild(head);
+    head.appendChild(chatAppMark(platform));
+    const title=el('div','chat-app-title'); head.appendChild(title);
+    title.appendChild(el('h4','',guide.name));
+    const pill=el('span','chat-app-pill',stage==='on'?T('vcs.state.connected','Connected'):stage==='waiting'?T('chat.setup_line_open','Finish setup'):T('phone.bot_status_off','Not connected'));
+    pill.dataset.stage=stage; title.appendChild(pill);
+    const body=el('div','chat-app-body'); card.appendChild(body);
+    const say=el('p','note phone-bot-note'); say.setAttribute('role','status');
+    const actions=el('div','chat-app-actions');
+    botCards[platform]={card,body,say,actions,device};
+    if(stage==='off'){
+      body.appendChild(el('p','help',lapsed?T('phone.bot_pair_expired','This connection timed out. Paste the key again to get a new link.'):T(guide.aboutKey,guide.aboutText)));
+      const steps=el('div','phone-bot-steps'); body.appendChild(steps);
+      const start=el('button','btn primary',T(guide.connectKey,guide.connectText)); start.type='button'; start.dataset.botPlatform=platform; actions.appendChild(start);
+      start.onclick=()=>{phoneBotOpen=platform;redrawPhoneSettings();};
+      if(phoneBotOpen===platform){start.hidden=true;botForm(platform,steps,say,actions);}
+    } else if(stage==='on'){
+      body.appendChild(chatAppNamed(el('p','help phone-bot-connected',device.owner_label?T('phone.bot_connected_to','Connected to {name}. Only this account can use this bot.').replace('{name}',chatAppLabel(device.owner_label)):T('phone.bot_connected','Connected. Chat with your VOOL there.')),device.owner_label));
+      if(device.bot_name) body.appendChild(chatAppNamed(el('p','help chat-app-bot',(platform==='telegram'?'@':'')+chatAppShort(device.bot_name)),device.bot_name));
+      body.appendChild(el('p','help',platform==='discord'?T('phone.bot_discord_dm_only','Talk to VOOL in your private messages with the bot. No @ needed. VOOL does not read server channels, so nobody else there can use it.'):T('phone.bot_telegram_dm_only','Talk to VOOL in your private chat with the bot. No @ needed. VOOL does not read group chats, so nobody else can use it.')));
+      const open=el('a','btn primary',platform==='telegram'?T('phone.bot_open_telegram','Open in Telegram'):T('phone.bot_open_discord_app','Open Discord'));
+      open.href=platform==='telegram'&&device.bot_name?'https://t.me/'+device.bot_name:(platform==='telegram'?'https://t.me/':'https://discord.com/channels/@me');
+      open.target='_blank'; open.rel='noopener noreferrer'; actions.appendChild(open);
+    }
+    body.appendChild(say); card.appendChild(actions);
+    if(device && !lapsed){
+      const off=el('button','btn',stage==='on'?T('phone.bot_disconnect','Disconnect chat app'):T('dialog.cancel','Cancel')); off.type='button'; off.dataset.botOff=platform; actions.appendChild(off);
+      off.onclick=async()=>{off.disabled=true;say.textContent='';try {
+        const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'bot_disconnect',platform})});if(!r.ok)throw new Error();
+        delete phoneBotPairing[platform];state.sources[url]=await getJSON(url);redrawPhoneSettings();
+      }catch(_){say.textContent=T('settings.switch.no_answer','Not saved — VOOL did not answer.');off.disabled=false;}};
+    }
+    botCardsBox.appendChild(card);
+  });
+  /* Permissions: one panel, a tab per app. The open tab joins the panel, and the panel carries that
+     app's mark faintly behind it, so it is always clear whose permissions are being changed. */
+  if(!botGuide[phoneBotTab]) phoneBotTab='telegram';
+  if(!botCards[phoneBotTab].device && (src.devices || []).some(d=>d.kind==='bot'&&d.status==='active'&&d.binding_state==='bound')){
+    const other=phoneBotTab==='telegram'?'discord':'telegram'; if(botCards[other].device && botCards[other].device.binding_state==='bound') phoneBotTab=other;
+  }
+  const perms=el('section','chat-app-perms'); chatApps.appendChild(perms);
+  perms.appendChild(el('h4','chat-app-perms-title',T('phone.bot_permissions','What this bot may do')));
+  const tabs=el('div','chat-app-tabs'); tabs.setAttribute('role','tablist'); perms.appendChild(tabs);
+  const permsPanel=el('div','chat-app-perms-panel'); permsPanel.setAttribute('role','tabpanel'); permsPanel.dataset.app=phoneBotTab; perms.appendChild(permsPanel);
+  const watermark=chatAppMark(phoneBotTab); watermark.className='chat-app-watermark'; watermark.style.background='transparent';
+  watermark.querySelector('path').setAttribute('fill',CHAT_APP_MARKS[phoneBotTab].colour); permsPanel.appendChild(watermark);
+  ['telegram','discord'].forEach(platform=>{
+    const tab=el('button','chat-app-tab'); tab.type='button'; tab.setAttribute('role','tab'); tab.dataset.app=platform;
+    tab.setAttribute('aria-selected',String(platform===phoneBotTab));
+    const mini=chatAppMark(platform); mini.className='chat-app-mark chat-app-tab-mark'; tab.appendChild(mini);
+    tab.appendChild(document.createTextNode(botGuide[platform].name));
+    const bound=botCards[platform].device && botCards[platform].device.binding_state==='bound';
+    tab.appendChild(el('span','chat-app-tab-dot'+(bound?' on':'')));
+    tab.onclick=()=>{if(phoneBotTab!==platform){phoneBotTab=platform;redrawPhoneSettings();}};
+    tabs.appendChild(tab);
+  });
+  const tabDevice=botCards[phoneBotTab].device;
+  if(!tabDevice || tabDevice.binding_state!=='bound')
+    permsPanel.appendChild(el('p','help chat-app-perms-empty',T('phone.bot_perms_first','Connect this app first, then choose here what it may do.')));
+  function botForm(platform,botSteps,botSay,actions){
+    botSteps.replaceChildren(); botSay.textContent='';
+    const guide=botGuide[platform];
+    /* One computer, one step at a time: VOOL says what to do next and picks up the rest itself. */
+    botSteps.appendChild(el('h4','phone-bot-step',T('phone.bot_step1','Step 1 of 3: make your bot')));
+    const one=el('p','help',T(guide.stepKey,guide.stepText)); botSteps.appendChild(one);
+    const open=el('a','btn',T(guide.openKey,guide.openText)); open.href=guide.open; open.target='_blank'; open.rel='noopener noreferrer'; botSteps.appendChild(open);
+    botSteps.appendChild(el('h4','phone-bot-step',T('phone.bot_step2','Step 2 of 3: bring the key here')));
+    botSteps.appendChild(el('p','help',T('phone.bot_step2_help','Copy the key, then come back here. VOOL picks it up from the clipboard when your browser allows it, or paste it below.')));
+    const keyLabel=el('label','phone-cap',T('phone.bot_token','Bot key (from Telegram or Discord)'));const key=el('input','inp');key.type='password';key.autocomplete='off';
+    key.placeholder=T('phone.bot_paste','Paste the key here');keyLabel.appendChild(key);botSteps.appendChild(keyLabel);
+    const fromClip=el('button','btn',T('phone.bot_paste_button','Paste from clipboard'));fromClip.type='button';botSteps.appendChild(fromClip);
+    /* The clipboard is read only when it holds a whole key of this app's shape; anything else is left alone and never shown. */
+    async function takeClipboard(asked){
+      if(busy||!navigator.clipboard||!navigator.clipboard.readText)return;
+      try{const value=(await navigator.clipboard.readText()||'').trim();
+        if(guide.shape.test(value)){key.value=value;connect();}
+        else if(asked)botSay.textContent=T('phone.bot_clip_empty','The clipboard does not hold a bot key yet. Copy the whole key, then try again.');
+      }catch(_){if(asked)botSay.textContent=T('phone.bot_clip_blocked','The browser did not allow reading the clipboard. Paste the key into the box instead.');}
+    }
+    fromClip.onclick=()=>takeClipboard(true);
+    const onBack=()=>{if(document.visibilityState!=='hidden'&&key.isConnected&&!key.value)takeClipboard(false);};
+    window.addEventListener('focus',onBack);
+    let link=null;
+    if(platform==='discord'){
+      const other=el('details','phone-bot-other');other.appendChild(el('summary','',T('phone.bot_other_way','Another way')));
+      const dmLabel=el('label','phone-cap',T('phone.bot_dm','Private Discord conversation link'));link=el('input','inp');dmLabel.appendChild(link);other.appendChild(dmLabel);botSteps.appendChild(other);
+    }
+    const go=el('button','btn primary',T('phone.bot_connect','Connect chat app'));go.type='button';actions.appendChild(go);
+    const stop=el('button','btn',T('dialog.cancel','Cancel'));stop.type='button';actions.appendChild(stop);
+    stop.onclick=()=>{window.removeEventListener('focus',onBack);phoneBotOpen='';redrawPhoneSettings();};
+    let busy=false;
+    async function connect(){
+      if(busy)return; const token=key.value.trim(); if(!token){botSay.textContent=T('phone.bot_need_key','Paste the bot key first.');return;}
+      busy=true;go.disabled=true;key.disabled=true;botSay.classList.remove('failed');botSay.textContent=T('phone.bot_checking','Checking the key…');
+      try{
+        const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'bot_connect',platform,token,channel_link:link?link.value:''})});
+        const j=await r.json();if(!r.ok||!j.ok)throw phoneFail(j.error);
+        key.value='';window.removeEventListener('focus',onBack);
+        phoneBotPairing[j.platform]={code:j.code,start:j.start_link||'',invite:j.invite_url||'',expires:Date.now()+j.expires_in*1000};
+        phoneBotOpen=''; state.sources[url]=await getJSON(url); redrawPhoneSettings(); phoneBotWatch();
+      }catch(e){botSay.classList.add('failed');botSay.textContent=phoneFailWords(e);busy=false;go.disabled=false;key.disabled=false;key.focus();}
+    }
+    go.onclick=connect;
+    /* A whole key pasted connects at once: no extra click. */
+    key.addEventListener('input',()=>{if(guide.shape.test(key.value.trim()))connect();});
+    key.focus();
+  }
+  const relayForm=el('details','phone-relay'); stack.appendChild(relayForm);
+  relayForm.appendChild(el('summary','',T('phone.relay_title','Connect away from home (advanced)')));
+  relayForm.appendChild(el('p','help',T('phone.relay_help','Your own server passes encrypted messages between phone and computer. It can see when they connect. Pair at home first.')));
+  function relayInput(key, fallback, value, secret) {
+    const label=el('label','phone-cap',T(key,fallback)); const input=el('input','inp');
+    input.type=secret?'password':'text'; input.autocomplete='off'; input.value=value || ''; label.appendChild(input); relayForm.appendChild(label); return input;
+  }
+  const relayAddress=relayInput('phone.relay_address','Server address',src.relay_endpoint);
+  const relayRoom=relayInput('phone.relay_room','Room code',src.relay_room);
+  const relayToken=relayInput('phone.relay_token','Computer key','',true);
+  const relayEnable=el('button','btn',T('phone.relay_enable','Connect through my server')); relayEnable.type='button';
+  relayEnable.disabled=!(src.devices || []).some(d=>d.status==='active'); relayForm.appendChild(relayEnable);
+  relayEnable.onclick=()=>{const token=relayToken.value; relayToken.value=''; relayEnable.disabled=true;
+    save({operation:'relay',endpoint:relayAddress.value,room:relayRoom.value,token}).catch(e=>{note.textContent=phoneFailWords(e);relayEnable.disabled=false;});};
+  if (src.mode==='relay') relayForm.appendChild(el('p','help',T('phone.relay_phone','Phone connection address')+': '+src.relay_endpoint+'/rooms/'+src.relay_room));
+  frozen.onclick = () => {
+    if (!src.frozen) {frozen.disabled = true; save({operation:'freeze'}).catch(e => {note.textContent=phoneFailWords(e); frozen.disabled=false;}); return;}
+    const form = el('div', 'phone-unfreeze'); const account = accountSelect(); const credential = el('input', 'inp');
+    credential.type='password'; credential.autocomplete='off'; credential.placeholder=T('phone.credential', 'Wallet PIN or password');
+    const button = el('button','btn',T('phone.unfreeze','Unfreeze payments')); button.type='button'; form.append(account, credential, button); stack.appendChild(form);
+    button.onclick = () => {const secret=credential.value; credential.value=''; button.disabled=true; save({operation:'unfreeze',wallet_id:account.value,credential:secret}).catch(e=>{note.textContent=phoneFailWords(e);button.disabled=false;});};
+  };
+  const names = {chat:'Chat', history:'Read chat history', attachments:'Send attachments', tool_approval:'Approve actions', alerts:'Alerts',
+    wallet_view:'Wallet balances and receipts', payment_propose:'Propose payments', payment_approve:'Approve payments', camera:'Camera', photos:'Photos', location:'Location', microphone:'Voice', media:'See protected media (VOOL Vault)',
+    computer_tools:'Use tools on my computer', paid_services:'Look things up online'};
+  const noticeNames={task_completed:'Task finished',task_failed:'Task failed',task_pending_approval:'VOOL needs an approval',
+    task_cancelled:'Task stopped',payment_pending:'Payment waiting for approval',payment_done:'Payment done',payment_refused:'Payment refused or failed',
+    desktop_inbox:'New item in your computer’s inbox',calendar_alert:'Calendar alert',calendar_catch_up:'Missed calendar alerts',reminder:'Reminder',model_offer:'Model price offer',model_market:'New model available',market_watch:'Market watch'};
+  function botNotices(row,device) {
+    const choices=JSON.parse(JSON.stringify(device.notification_preferences));
+    const section=el('fieldset','phone-bot-notifications');section.appendChild(el('legend','',T('phone.right.alerts','Alerts')));row.appendChild(section);
+    const preset=el('select','inp');preset.setAttribute('aria-label',T('phone.right.alerts','Alerts'));
+    ['everything','important','off','custom'].forEach(value=>{const option=el('option','',T('phone.event.preset_'+value,{everything:'Everything',important:'Important only',off:'Off',custom:'Custom'}[value]));option.value=value;preset.appendChild(option);});
+    preset.value=choices.preset;section.appendChild(preset);
+    const boxes={};Object.entries(choices.types).forEach(([kind,value])=>{
+      const line=el('label','phone-right');const box=el('input');box.type='checkbox';box.checked=value.enabled;box.dataset.notificationType=kind;boxes[kind]=box;
+      line.append(box,document.createTextNode(' '+T('phone.event.'+kind,noticeNames[kind]||kind)));section.appendChild(line);box.onchange=()=>{preset.value='custom';};
+    });
+    preset.onchange=()=>{const configured=src.notification_presets[preset.value];if(configured)Object.entries(boxes).forEach(([kind,box])=>{box.checked=configured.types[kind].enabled;});};
+    function quietSwitch(key,label) {const line=el('label','phone-right');const box=el('input');box.type='checkbox';box.checked=choices.quiet[key];line.append(box,document.createTextNode(' '+T('phone.event.'+label[0],label[1])));section.appendChild(line);return box;}
+    const quiet=quietSwitch('enabled',['quiet','Quiet hours']);
+    function quietTime(key,label) {const line=el('label','phone-expiry',T('phone.event.quiet_'+key,label));const input=el('input','inp');input.type='time';input.value=choices.quiet[key];line.appendChild(input);section.appendChild(line);return input;}
+    const start=quietTime('start','Quiet hours start'),end=quietTime('end','Quiet hours end');
+    const approvals=quietSwitch('approvals_through',['approvals_through','Allow approvals through']);
+    const payments=quietSwitch('payments_through',['payments_through','Allow payments through']);
+    /* Saved together with the permissions by the one Save at the foot of the app's tab. */
+    return ()=>{
+      const preferences={quiet:{enabled:quiet.checked,start:start.value,end:end.value,offset_minutes:-new Date().getTimezoneOffset(),approvals_through:approvals.checked,payments_through:payments.checked}};
+      if(preset.value==='custom')preferences.types=Object.fromEntries(Object.entries(boxes).map(([kind,box])=>[kind,{enabled:box.checked}]));else preferences.preset=preset.value;
+      return preferences;
+    };
+  }
+  /* Quick setup: models, files, payments, then Done. Saved through the same device_rules door as Advanced. */
+  function phoneQuickSetup(device) {
+    const rules=device.rules || {}, until=device.right_expiry || {};
+    const on=name=>!!rules[name] && !(until[name] && until[name]*1000<=Date.now());
+    /* A phone that is set up shows one plain line and Change; the choices and Done open only for a new phone or on Change. */
+    const scopeNow=device.file_scope || {}, preparedNow=phonePrepared[device.device_id];
+    const settled=!preparedNow || (!preparedNow.checking && !preparedNow.failed && !(preparedNow.folders || []).some(f=>f.state!=='ready'));
+    if(on('chat') && setupFor!==device.device_id && !phoneEditing[device.device_id] && settled) {
+      const done=el('div','phone-quick phone-quick-set');
+      const files=!on('computer_tools')?T('phone.setup.files_none','None'):(scopeNow.mode==='folders'?T('phone.setup.files_folders','Only the folders I choose'):T('phone.setup.files_all','Everything on this computer'));
+      done.appendChild(el('p','phone-quick-lead',T('phone.setup.is_ready','Ready to use.')));
+      done.appendChild(el('p','help',[T('phone.setup.models','Online lookups')+': '+(on('paid_services')?T('phone.setup.models_cloud','Look things up online'):T('phone.setup.models_local','Off')),
+        T('phone.setup.files','Files')+': '+files,
+        T('phone.setup.payments','Payments')+': '+(on('payment_propose')?T('phone.setup.payments_on','On, with limits'):T('phone.setup.payments_off','Off'))].join(' · ')));
+      const change=el('button','btn',T('phone.setup.change','Change'));change.type='button';
+      change.onclick=()=>{phoneEditing[device.device_id]=true;delete phonePrepared[device.device_id];redrawPhoneSettings();};
+      const changeRow=el('div','phone-actions');changeRow.appendChild(change);done.appendChild(changeRow);
+      return done;
+    }
+    const box=el('div','phone-quick');
+    if(setupFor===device.device_id) box.appendChild(el('p','phone-quick-lead',T('phone.setup.connected','Your phone is connected. Choose what it may do, then press Done.')));
+    let groupCount=0;
+    function group(title,choices,current) {
+      const set=el('fieldset','phone-quick-group'); set.appendChild(el('legend','',title)); box.appendChild(set);
+      const name='phone-quick-'+device.device_id+'-'+(groupCount++); const radios={};
+      choices.forEach(([value,label])=>{const line=el('label','phone-right');const radio=el('input');radio.type='radio';radio.name=name;radio.value=value;radio.checked=value===current;radios[value]=radio;line.append(radio,document.createTextNode(' '+label));set.appendChild(line);});
+      return {set,radios,value:()=>Object.keys(radios).find(k=>radios[k].checked)};
+    }
+    function field(set,label,input,wide) {const line=el('label',wide?'phone-expiry':'phone-cap',label);line.appendChild(input);set.appendChild(line);return line;}
+    const models=group(T('phone.setup.models','Online lookups'),[['local',T('phone.setup.models_local','Off')],['cloud',T('phone.setup.models_cloud','Look things up online')]],on('paid_services')?'cloud':'local');
+    models.set.appendChild(el('p','help',T('phone.setup.models_help','Lookups use free web sources only. Your paid models and keys are only used from the computer itself.')));
+    const scope=device.file_scope || {};
+    const files=group(T('phone.setup.files','Files'),[['none',T('phone.setup.files_none','None')],['folders',T('phone.setup.files_folders','Only the folders I choose')],['all',T('phone.setup.files_all','Everything on this computer')]],
+      !on('computer_tools')?'none':(scope.mode==='folders'?'folders':'all'));
+    const folders=el('textarea','inp');folders.rows=3;folders.value=(scope.folders || []).join('\n');folders.placeholder='~/Documents';
+    folders.setAttribute('aria-label',T('phone.setup.folders','Folders, one per line'));
+    const folderLine=field(files.set,T('phone.setup.folders','Folders, one per line'),folders,true);
+    const quickAdd=el('div','phone-actions');['~/Documents','~/Desktop','~/Downloads'].forEach(path=>{const add=el('button','btn',path);add.type='button';add.onclick=()=>{const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.includes(path))list.push(path);folders.value=list.join('\n');};quickAdd.appendChild(add);});
+    files.set.appendChild(quickAdd);
+    files.set.appendChild(el('p','help',T('phone.setup.files_help','Only the folders I choose: the phone can open and change files there, and nothing else. Everything: files, apps, commands and your accounts on this computer.')));
+    const pays=group(T('phone.setup.payments','Payments'),[['off',T('phone.setup.payments_off','Off')],['on',T('phone.setup.payments_on','On, with limits')]],on('payment_propose')?'on':'off');
+    const payBox=el('div','phone-quick-pay');pays.set.appendChild(payBox);
+    const payAccount=accountSelect((device.payment_cap || {}).wallet_id);payBox.appendChild(payAccount);
+    const cap=device.payment_cap_display || {};
+    function amountInput(label,value){const input=el('input','inp');input.inputMode='decimal';input.value=value || '';field(payBox,label,input);return input;}
+    const per=amountInput(T('phone.per_payment','Per-payment maximum'),cap.per_payment), daily=amountInput(T('phone.per_day','Daily maximum'),cap.daily);
+    const pin=el('input','inp');pin.type='password';pin.autocomplete='off';pin.placeholder=T('phone.credential','Wallet PIN or password');payBox.appendChild(pin);
+    payBox.appendChild(el('p','help',T('phone.setup.payments_help','Payments start in the phone’s Wallet tab and are approved on this computer. Your wallet PIN confirms the limits.')));
+    function sync(){folderLine.hidden=quickAdd.hidden=files.value()!=='folders';payBox.hidden=pays.value()!=='on';}
+    [models,files,pays].forEach(g=>Object.values(g.radios).forEach(r=>r.addEventListener('change',sync)));sync();
+    box.appendChild(el('p','help',T('phone.setup.basics','Chat, chat history, attachments and alerts are on from pairing. Change any single permission under Advanced.')));
+    const prepared=phonePrepared[device.device_id];
+    if(prepared){
+      const report=el('div','phone-quick-ready');report.setAttribute('role','status');box.appendChild(report);
+      if(prepared.checking)report.appendChild(el('p','help',T('phone.setup.checking','Checking the folders. If your computer asks whether VOOL may use a folder, press Allow, so your phone never has to wait for it.')));
+      else if(prepared.failed)report.appendChild(el('p','help',T('phone.setup.check_failed','VOOL could not check the folders. Press Done again to retry.')));
+      else {
+        const waiting=(prepared.folders || []).filter(f=>f.state!=='ready');
+        report.appendChild(el('p','help',waiting.length?T('phone.setup.not_ready','These folders are not open to VOOL yet. On a Mac, allow VOOL in System Settings, under Privacy & Security, Files and Folders, then press Done again:'):T('phone.setup.ready','Saved. Your phone is ready.')));
+        waiting.forEach(f=>report.appendChild(el('p','help',f.folder)));
+      }
+    }
+    const done=el('button','btn primary',T('phone.setup.done','Done'));done.type='button';box.appendChild(done);
+    const say=el('div','state idle');say.setAttribute('role','status');box.appendChild(say);
+    done.onclick=()=>{
+      say.textContent='';
+      const payOn=pays.value()==='on', cloud=models.value()==='cloud', fileChoice=files.value();
+      const body={operation:'device_rules',device_id:device.device_id,expected_permission_revision:device.permission_revision || 0,
+        rules:{chat:true,history:true,attachments:true,alerts:true,paid_services:cloud,computer_tools:fileChoice!=='none',payment_propose:payOn,wallet_view:payOn || on('wallet_view')}};
+      if(fileChoice==='all')body.file_scope={mode:'all'};
+      if(fileChoice==='folders'){const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.length){say.textContent=T('phone.setup.need_folder','Add at least one folder.');return;}body.file_scope={mode:'folders',folders:list};}
+      if(payOn && (!on('payment_propose') || per.value!==(cap.per_payment || '') || daily.value!==(cap.daily || '') || payAccount.value!==((device.payment_cap || {}).wallet_id || '') || pin.value)){
+        const selected=accounts.find(a=>a.wallet_id===payAccount.value);if(!selected){say.textContent=T('phone.setup_wallet','Set up a wallet on your computer first.');return;}
+        body.credential=pin.value;body.payment_cap_human={wallet_id:payAccount.value,network:selected.network,per_payment:per.value,daily:daily.value};
+      }
+      pin.value='';done.disabled=true;
+      save(body).then(async()=>{
+        setupFor='';delete phoneEditing[device.device_id];
+        if(fileChoice==='none')return;
+        phonePrepared[device.device_id]={checking:true};redrawPhoneSettings();
+        try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'prepare_folders',device_id:device.device_id})});const j=await r.json();
+          phonePrepared[device.device_id]=r.ok&&j.ok?{folders:j.folders}:{failed:true};}catch(_){phonePrepared[device.device_id]={failed:true};}
+        redrawPhoneSettings();
+      }).catch(e=>{say.textContent=phoneFailWords(e);done.disabled=false;});
+    };
+    return box;
+  }
+  (src.devices || []).forEach(device => {
+    const isBot=device.kind==='bot';
+    /* A chat app lives in its own card above; its permissions sit under its tab below. */
+    const appCard=isBot?botCards[device.platform]:null;
+    if (isBot && (!appCard || appCard.device!==device)) return;
+    const row=isBot?el('div','chat-app-rights'):el('section','phone-device');
+    row.dataset.device=device.device_id;
+    if (!isBot) {
+      row.appendChild(el('h3','',device.name || T('phone.device','Phone')));
+      row.appendChild(el('p','help', T('phone.paired','Paired') + ': ' + (device.paired_at ? new Date(device.paired_at).toLocaleString() : '') + ' · ' + T('phone.last_seen','Last seen') + ': ' + (device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : '')));
+      if(device.app_update_available) row.appendChild(el('p','help', T('phone.newer_app','A newer VOOL app is available for this phone.')));
+      if (device.status !== 'active') {row.appendChild(el('p','help',T('phone.unpaired','Unpaired'))); stack.appendChild(row); return;}
+    }
+    /* A phone opens on the three plain choices; every single right stays under Advanced. */
+    const holder=isBot?row:el('details','phone-advanced');
+    if(!isBot){row.appendChild(phoneQuickSetup(device));holder.appendChild(el('summary','',T('phone.setup.advanced','Advanced')));row.appendChild(holder);}
+    const rightsGrid=el('div','phone-rights'); holder.appendChild(rightsGrid);
+    if (isBot && device.binding_state==='waiting') {
+      const kept=phoneBotPairing[device.platform];
+      const pairing=kept && kept.expires>Date.now()?kept:{code:'',start:device.platform==='telegram'&&device.bot_name?'https://t.me/'+device.bot_name:'',invite:device.invite_url||'',expires:(device.pairing_expires_at||0)*1000};
+      if (pairing.expires<=Date.now()) return;
+      const box=el('div','phone-bot-pairing'); appCard.body.insertBefore(box, appCard.say);
+      box.appendChild(el('h4','phone-bot-step',T('phone.bot_step3','Step 3 of 3: say hello')));
+      if (device.pairing_candidate!==null && device.pairing_candidate!==undefined) {
+        /* Someone pressed Start without the code (the plain bot link): the owner says whether it was them. */
+        box.appendChild(chatAppNamed(el('p','help',T('phone.bot_candidate','{name} pressed Start in Telegram. Is this you?').replace('{name}',device.pairing_candidate?chatAppLabel(device.pairing_candidate):T('phone.bot_someone','Someone'))),device.pairing_candidate));
+        const answer=(operation)=>async()=>{yes.disabled=true;no.disabled=true;try{
+          const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,platform:device.platform})});const j=await r.json();if(!r.ok||!j.ok)throw phoneFail(j.error);
+          state.sources[url]=await getJSON(url);redrawPhoneSettings();
+        }catch(e){appCard.say.textContent=phoneFailWords(e);yes.disabled=false;no.disabled=false;}};
+        const yes=el('button','btn',T('phone.bot_allow','Yes, that’s me'));yes.type='button';yes.onclick=answer('bot_allow');
+        const no=el('button','btn',T('phone.bot_not_me','Not me'));no.type='button';no.onclick=answer('bot_not_me');
+        const line=el('div','inline');line.append(yes,no);box.appendChild(line);
+        phoneBotWatch();
+      } else if (!pairing || pairing.expires<=Date.now()) {
+        box.appendChild(el('p','help',T('phone.bot_pair_expired','This connection timed out. Paste the key again to get a new link.')));
+      } else if (device.platform==='telegram' && pairing.start) {
+        box.appendChild(el('p','help',T('phone.bot_pair_telegram','Open your bot in Telegram and press Start. Use the button on this computer, or scan the code with your phone.')));
+        const open=el('a','btn primary',T('phone.bot_open_telegram','Open in Telegram')); open.href=pairing.start; open.target='_blank'; open.rel='noopener noreferrer'; box.appendChild(open);
+        const qr=phoneQrCanvas(pairing.start,T('phone.bot_qr','QR code that opens your bot in Telegram')); if (qr) box.appendChild(qr);
+        if (pairing.code) box.appendChild(el('p','help',T('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.').replace('{code}',pairing.code)));
+        phoneBotWatch();
+      } else if (device.platform==='discord' && pairing.invite) {
+        if (device.discord_in_server && device.bot_user_id) {
+          /* The bot is in a server but Discord will not let it write first: one button opens the bot in
+             Discord, where Message is one press. The owner's hello finishes the pairing. */
+          box.appendChild(el('p','help',T('phone.bot_discord_in_server','VOOL is in your server. Discord wants you to say hi first.')));
+          const hi=el('a','btn primary',T('phone.bot_discord_say_hi','Say hi to VOOL')); hi.href='https://discord.com/users/'+device.bot_user_id; hi.target='_blank'; hi.rel='noopener noreferrer'; box.appendChild(hi);
+          box.appendChild(el('p','help',T('phone.bot_discord_say_hi_help','Discord opens VOOL. Press Message, send hi, then come back. This page changes to Connected by itself.')));
+        } else {
+          box.appendChild(el('p','help',T('phone.bot_pair_discord','Add the bot to a Discord server you manage. VOOL then opens your private chat with it.')));
+          const open=el('a','btn primary',T('phone.bot_add_discord','Add to Discord')); open.href=pairing.invite; open.target='_blank'; open.rel='noopener noreferrer'; box.appendChild(open);
+          box.appendChild(el('p','help',T('phone.bot_discord_server','No server yet? In Discord, press + and create one, then come back.')));
+        }
+        phoneBotWatch();
+      } else {
+        box.appendChild(el('p','help',T('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.').replace('{code}',pairing.code)));
+        phoneBotWatch();
+      }
+    }
+    if (isBot && (device.binding_state!=='bound' || device.platform!==phoneBotTab)) return;
+    const boxes={}, expiryInputs={}; Object.entries(names).forEach(([name,label])=> {
+      if (isBot && ['camera','photos','location','microphone','media','tool_approval','payment_approve','computer_tools','paid_services','everyday_tools','mail','cloud_models'].includes(name)) return;
+      const line=el('label','phone-right'); const box=el('input'); box.type='checkbox';
+      /* An expired right shows as off, so saving anything else never sends it back on. */
+      const until=(device.right_expiry || {})[name]; box.checked=!!(device.rules || {})[name] && !(until && until*1000<=Date.now());
+      box.dataset.right=name; box.disabled=name==='tool_approval' || name==='payment_approve'; boxes[name]=box;
+      line.append(box, document.createTextNode(' '+T('phone.right.'+name,label))); rightsGrid.appendChild(line);
+      const expiry=el('input','inp');expiry.type='datetime-local';expiry.setAttribute('aria-label',T('phone.right_expiry','Expires')+' · '+T('phone.right.'+name,label));
+      const epoch=(device.right_expiry || {})[name];if(epoch)expiry.value=new Date(epoch*1000-new Date(epoch*1000).getTimezoneOffset()*60000).toISOString().slice(0,16);
+      expiry.dataset.initial=expiry.value;
+      expiry.disabled=box.disabled;expiryInputs[name]=expiry;const expiryLabel=el('label','phone-expiry',T('phone.right_expiry','Expires'));expiryLabel.appendChild(expiry);rightsGrid.appendChild(expiryLabel);
+    });
+    /* Files for a chat app: off until the owner turns it on and names the folders; never the whole computer. */
+    let botFolders=null, botAll=null;
+    if(isBot){
+      const filesBox=el('div','chat-app-files'); holder.appendChild(filesBox);
+      const line=el('label','phone-right'); const box=el('input'); box.type='checkbox'; box.dataset.right='computer_tools';
+      const until=(device.right_expiry || {}).computer_tools; box.checked=!!(device.rules || {}).computer_tools && !(until && until*1000<=Date.now());
+      boxes.computer_tools=box; line.append(box,document.createTextNode(' '+T('phone.bot_files','Files in chosen folders'))); filesBox.appendChild(line);
+      const appName=device.platform==='discord'?'Discord':'Telegram';
+      filesBox.appendChild(el('p','help',T('phone.bot_files_help','VOOL can find files in these folders and send them to you in this chat. A file sent here is kept by {app}. Nothing else on this computer is reachable. On for 30 days at a time.').replace('{app}',appName)));
+      const more=el('div','chat-app-folders'); filesBox.appendChild(more);
+      botFolders=el('textarea','inp'); botFolders.rows=3; botFolders.placeholder='~/Downloads';
+      const scope=device.file_scope || {}; botFolders.value=(scope.mode==='folders'?(scope.folders || []):[]).join('\n');
+      botFolders.setAttribute('aria-label',T('phone.setup.folders','Folders, one per line'));
+      /* "All folders": the owner's choice past a plain warning; still files only, never the system's own folders. */
+      const allLine=el('label','phone-right'); botAll=el('input'); botAll.type='checkbox'; botAll.className='chat-app-all-folders'; botAll.checked=scope.mode==='all';
+      allLine.append(botAll,document.createTextNode(' '+T('phone.bot_files_all','All my folders'))); more.appendChild(allLine);
+      const allWarning=el('p','help chat-app-all-warning',T('phone.bot_files_all_warning','All my folders: VOOL can find, read and send any file in your home folder from {app}, and so can anyone who gets into your {app} account. A file sent here is kept by {app}. The system’s own folders and your home Library (keychains, mail, app settings) stay closed, and apps, commands and accounts stay on this computer. What VOOL can open also depends on this computer: on a Mac, folders like Documents and Downloads open only after you allow VOOL in System Settings, under Privacy & Security, Files and Folders; on Linux, only what your user account can read. Choose folders instead unless you need all of them.').split('{app}').join(appName));
+      allWarning.setAttribute('role','note'); more.appendChild(allWarning);
+      const folderLine=el('label','phone-expiry',T('phone.setup.folders','Folders, one per line')); folderLine.appendChild(botFolders); more.appendChild(folderLine);
+      const quick=el('div','phone-actions'); ['~/Downloads','~/Pictures','~/Documents','~/Desktop'].forEach(path=>{const add=el('button','btn',path);add.type='button';add.onclick=()=>{const list=botFolders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.includes(path))list.push(path);botFolders.value=list.join('\n');row.dispatchEvent(new Event('change'));};quick.appendChild(add);});
+      more.appendChild(quick);
+      const syncAll=()=>{allWarning.hidden=!botAll.checked;folderLine.hidden=quick.hidden=botAll.checked;}; botAll.addEventListener('change',syncAll); syncAll();
+      const waiting=(phonePrepared[device.device_id] || {}).folders;
+      if(waiting){const blocked=waiting.filter(f=>f.state!=='ready');if(blocked.length){more.appendChild(el('p','help',T('phone.bot_files_not_ready','These folders are not open to VOOL yet. On a Mac, allow VOOL in System Settings, under Privacy & Security, Files and Folders, then press Save permissions again:')));blocked.forEach(f=>more.appendChild(el('p','help',f.folder)));}}
+      const syncFiles=()=>{more.hidden=!box.checked;}; box.addEventListener('change',syncFiles); syncFiles();
+      /* The owner's own organiser for a chat app: reminders, calendar, notes and contacts. Off until turned on. */
+      const everydayBox=el('div','chat-app-everyday'); holder.appendChild(everydayBox);
+      const everydayLine=el('label','phone-right'); const everyday=el('input'); everyday.type='checkbox'; everyday.dataset.right='everyday_tools';
+      const everydayUntil=(device.right_expiry || {}).everyday_tools; everyday.checked=!!(device.rules || {}).everyday_tools && !(everydayUntil && everydayUntil*1000<=Date.now());
+      boxes.everyday_tools=everyday; everydayLine.append(everyday,document.createTextNode(' '+T('phone.bot_everyday','Reminders, calendar, notes and contacts'))); everydayBox.appendChild(everydayLine);
+      everydayBox.appendChild(el('p','help',T('phone.bot_everyday_help','VOOL can read and change your reminders, calendar, notes and contacts from {app}. Deleting contacts, apps, commands, email and money stay on your computer. On for 30 days at a time.').replace('{app}',appName)));
+      /* Mail for a chat app: its own switch, off until turned on (the owner, 2026-11-27). Reading mail here puts the
+         mail's text in the chat app; sending always asks on the computer, as every action a bot raises does. */
+      const mailLine=el('label','phone-right'); const mail=el('input'); mail.type='checkbox'; mail.dataset.right='mail';
+      const mailUntil=(device.right_expiry || {}).mail; mail.checked=!!(device.rules || {}).mail && !(mailUntil && mailUntil*1000<=Date.now());
+      boxes.mail=mail; mailLine.append(mail,document.createTextNode(' '+T('phone.bot_mail','Read my mail'))); everydayBox.appendChild(mailLine);
+      everydayBox.appendChild(el('p','help chat-app-mail-help',T('phone.bot_mail_help','VOOL can read and search your connected mail from {app}. What it shows you there, like senders, subjects and message text, passes through {app} and is kept by it. Sending or replying always asks on your computer. On for 30 days at a time.').replace('{app}',appName)));
+      /* Cloud models for a chat app: off until turned on; paid answers are held to the AI spending limits. */
+      const cloudLine=el('label','phone-right'); const cloud=el('input'); cloud.type='checkbox'; cloud.dataset.right='cloud_models';
+      const cloudUntil=(device.right_expiry || {}).cloud_models; cloud.checked=!!(device.rules || {}).cloud_models && !(cloudUntil && cloudUntil*1000<=Date.now());
+      boxes.cloud_models=cloud; cloudLine.append(cloud,document.createTextNode(' '+T('phone.bot_cloud','Answer with my cloud models'))); everydayBox.appendChild(cloudLine);
+      everydayBox.appendChild(el('p','help',T('phone.bot_cloud_help','Answers in {app} may use your cloud models, like a chat on this computer. Paid answers count toward your AI spending limits and stop when a limit is reached. On for 30 days at a time.').replace('{app}',appName)));
+    }
+    if(!isBot)holder.appendChild(el('p','help',T('phone.tools_help','Tools: files, apps, commands and your accounts on this computer. Online lookups: free web sources only — your paid models and paid search never run from the phone. Neither can send money; payments stay in the phone’s Wallet tab. What the phone sets up, like watches or saved files, stays after you switch a right off.')));
+    holder.appendChild(el('p','help',isBot?T('phone.bot_approve_pc','Bots can never approve payments or actions. Approve on your computer.'):T('phone.setup.approvals','Payments are approved on your computer. Actions your phone asked for can be allowed on the phone.')));
+    const noticeChoices=isBot?botNotices(row,device):null;
+    /* A chat app's payment limits only matter once it may propose payments, so they show with that box. */
+    const payHolder=isBot?el('div','chat-app-pay'):holder; if(isBot)holder.appendChild(payHolder);
+    const account=accountSelect((device.payment_cap || {}).wallet_id); payHolder.appendChild(account);
+    function amount(label,value) {const line=el('label','phone-cap',label); const input=el('input','inp'); input.inputMode='decimal'; input.value=value || ''; line.appendChild(input); payHolder.appendChild(line); return input;}
+    const cap=device.payment_cap_display || {};
+    const per=amount(T('phone.per_payment','Per-payment maximum'),cap.per_payment);
+    const daily=amount(T('phone.per_day','Daily maximum'),cap.daily);
+    payHolder.appendChild(el('p','help',T('phone.cap_help','Enter amounts in the account’s own currency. Both limits must be lower than your wallet’s limits.')));
+    const credential=el('input','inp'); credential.type='password'; credential.autocomplete='off'; credential.placeholder=T('phone.credential','Wallet PIN or password'); payHolder.appendChild(credential);
+    if(isBot && boxes.payment_propose){const syncPay=()=>{payHolder.hidden=!boxes.payment_propose.checked;};boxes.payment_propose.addEventListener('change',syncPay);syncPay();}
+    const saveActions=el('div',isBot?'chat-app-save':'phone-actions'); holder.appendChild(saveActions);
+    const saveButton=el('button',isBot?'btn primary':'btn',T('phone.save_rights','Save permissions')); saveButton.type='button'; saveActions.appendChild(saveButton);
+    /* Said beside the button, and kept across the redraw that follows a save, so the owner sees it landed. */
+    const saved=el('span','chat-app-saved'); saved.setAttribute('role','status'); if(isBot)saveActions.appendChild(saved);
+    if(isBot && phoneBotSaved[device.platform]){saved.textContent=T('settings.switch.saved','Saved');saved.classList.add('ok');}
+    if(isBot)row.addEventListener('change',()=>{delete phoneBotSaved[device.platform];saved.textContent='';saved.className='chat-app-saved';});
+    const actions=el('div','phone-actions'); if(!isBot)row.appendChild(actions);
+    saveButton.onclick=()=> {
+      const rules=Object.fromEntries(Object.entries(boxes).map(([k,v])=>[k,v.checked]));
+      const body={operation:'device_rules',device_id:device.device_id,rules,expected_permission_revision:device.permission_revision || 0};
+      const changedExpiry={};Object.entries(expiryInputs).forEach(([name,input])=>{if(input.value!==input.dataset.initial)changedExpiry[name]=input.value?new Date(input.value).getTime()/1000:0;});
+      if(Object.keys(changedExpiry).length)body.right_expiry=changedExpiry;
+      if (isBot && rules.computer_tools && botAll.checked) body.file_scope={mode:'all'};
+      else if (isBot && rules.computer_tools) {
+        const list=botFolders.value.split('\n').map(v=>v.trim()).filter(Boolean);
+        if(!list.length){saved.className='chat-app-saved failed';saved.textContent=T('phone.setup.need_folder','Add at least one folder.');return;}
+        body.file_scope={mode:'folders',folders:list};
+      }
+      if (rules.payment_propose) {
+        const selected=accounts.find(a=>a.wallet_id===account.value); if (!selected) {const said=T('phone.setup_wallet','Set up a wallet on your computer first.');if(isBot){saved.className='chat-app-saved failed';saved.textContent=said;}else note.textContent=said;return;}
+        body.credential=credential.value; body.payment_cap_human={wallet_id:account.value,network:selected.network,per_payment:per.value,daily:daily.value};
+      }
+      credential.value=''; saveButton.disabled=true;
+      if(!isBot){save(body).catch(e=>{note.textContent=phoneFailWords(e);saveButton.disabled=false;});return;}
+      saved.className='chat-app-saved';saved.textContent=T('settings.switch.saving','Saving…');
+      (async()=>{
+        const post=async(payload)=>{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(!r.ok||!j.ok)throw phoneFail(j.error);return j;};
+        await post(body);
+        await post({operation:'bot_notifications',device_id:device.device_id,preferences:noticeChoices()});
+        /* The first look into each folder happens now, while the owner is here to answer the Mac's question. */
+        if(rules.computer_tools){try{const j=await post({operation:'prepare_folders',device_id:device.device_id});phonePrepared[device.device_id]={folders:j.folders};}catch(_){delete phonePrepared[device.device_id];}}
+        else delete phonePrepared[device.device_id];
+        phoneBotSaved[device.platform]=true;state.sources[url]=await getJSON(url);redrawPhoneSettings();
+      })().catch(e=>{saved.className='chat-app-saved failed';saved.textContent=phoneFailWords(e);saveButton.disabled=false;});
+    };
+    if (isBot) {permsPanel.appendChild(row); return;}
+    const revoke=el('button','btn',T('phone.revoke','Unpair this phone')); revoke.type='button'; actions.appendChild(revoke);
+    revoke.onclick=async()=>{revoke.disabled=true;try {const r=await fetch('/api/mobile/devices/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:device.device_id})});if(!r.ok)throw new Error();state.sources[url]=await getJSON(url);redrawPhoneSettings();}catch(_){note.textContent=T('settings.switch.no_answer','Not saved — VOOL did not answer.');revoke.disabled=false;}};
+    stack.appendChild(row);
+    if(setupFor===device.device_id) setTimeout(()=>row.scrollIntoView({block:'start'}),0);
+  });
+  pair.onclick = async () => {
+    pair.disabled = true;
+    try {
+      const r = await fetch('/api/mobile/pairing/start', {method:'POST', headers:{'Content-Type':'application/json'},body:'{}'});
+      const j = await r.json(); if (!r.ok || !j.pairing_page) throw new Error();
+      /* The code page opens in this same window (or frame), never a new one: VOOL's own desktop window drops
+         windows opened from script without a word, so a new window left the click showing nothing. The page
+         has its own way back here, and once the phone is in it comes back to this phone's setup. */
+      window.location.href = j.pairing_page;
+      return;
+    } catch (_) { note.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
+    pair.disabled = !src.running;
+  };
+}
+
+/* --- The special web addresses switch (Advanced). One boolean at /api/web0/settings, written the same way.
+   Same consent-control discipline as the boundary switches: an unreadable answer draws no
+   switch (never a guessed state), a failed write re-reads and says so in plain words, and
+   the confirmed state comes from the authority's own answer, not the optimistic one. */
+const WEB0_SETTINGS_URL = '/api/web0/settings';
+function widgetWeb0(stack) {
+  const readFailed = () => T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.');
+  const reading = () => {
+    const src = state.sources[WEB0_SETTINGS_URL];
+    if (!src || src.ok === false) return null;
+    return typeof src.enabled === 'boolean' ? { on: src.enabled } : null;
+  };
+  if (state.sourceErr[WEB0_SETTINGS_URL]) { stack.appendChild(el('div', 'empty', readFailed())); return; }
+  if (!state.sources[WEB0_SETTINGS_URL]) { stack.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
+  const first = reading();
+  if (!first) { stack.appendChild(el('div', 'empty', readFailed())); return; }
+
+  const st = el('div', 'state idle');
+  st.setAttribute('role', 'status');
+  const line = el('div', 'inline');
+  const sw = el('button', 'sw');
+  sw.type = 'button';
+  sw.setAttribute('role', 'switch');
+  sw.setAttribute('aria-label', T('settings.row.web0.label', 'Special web addresses'));
+  const note = el('div', 'subtle', T('settings.row.web0.note',
+    'Off by default. On lets VOOL open special web addresses on their own page and run the background work they need. Off starts none of it.'));
+  line.appendChild(sw);
+  stack.appendChild(line);
+  stack.appendChild(note);
+  stack.appendChild(st);
+  const paint = (r) => {
+    if (!r) { sw.disabled = true; sw.setAttribute('aria-checked', 'false'); return; }
+    sw.setAttribute('aria-checked', r.on ? 'true' : 'false');
+  };
+  paint(first);
+  const reread = async () => paint((await readSource(WEB0_SETTINGS_URL)) ? reading() : null);
+
+  sw.addEventListener('click', async () => {
+    if (sw.disabled) return;
+    const now = reading();
+    if (!now) { paint(null); return; }
+    const want = !now.on;
+    sw.disabled = true;
+    st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
+    try {
+      const r = await fetch(WEB0_SETTINGS_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: want }),
+      });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.ok === false) {
+        await reread();
+        st.className = 'state failed';
+        st.textContent = tfmt('settings.switch.not_saved', 'Not saved — {reason}', {
+          reason: T('settings.row.web0.retry_note', 'VOOL could not change this right now. Try again in a moment.'),
+        });
+        return;
+      }
+      await reread();
+      const back = state.sourceErr[WEB0_SETTINGS_URL] ? null : reading();
+      if (!back || back.on !== want) {
+        st.className = 'state stale';
+        st.textContent = T('settings.switch.unconfirmed', 'Sent, but VOOL could not confirm it. Reopen Settings to check.');
+        return;
+      }
+      st.className = 'state saved'; st.textContent = T('settings.switch.saved', 'Saved');
+      setTimeout(() => { if (st.className === 'state saved') { st.className = 'state idle'; st.textContent = ''; } }, 2600);
+    } catch (e) {
+      await reread();
+      st.className = 'state failed';
+      st.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.');
+    } finally {
+      sw.disabled = false;
+      paint(reading());
+    }
+  });
+}
+
 function widgetAnswerLanguage(stack) {
   const src = state.sources['/api/profile'];
   const err = state.sourceErr['/api/profile'];
-  if (err) { stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
+  if (err) { console.warn('settings read failed:', err); stack.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
   if (!src) { stack.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
 
   const items = (src.items || []).filter(i => i.category === 'language' && i.status !== 'deleted');
@@ -5286,18 +6123,19 @@ function widgetAnswerLanguage(stack) {
         body: JSON.stringify({ category: 'language', value: value, scope: 'global', replace: true }),
       });
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j || j.ok === false) throw new Error((j && (j.error || (j.change && j.change.report))) || ('HTTP ' + r.status));
+      if (!r.ok || !j || j.ok === false) { console.warn('answer language change refused:', r.status, (j && (j.error || (j.change && j.change.report))) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       await readSource('/api/profile');
       const back = (state.sources['/api/profile'].items || []).find(i => i.category === 'language' && i.scope === 'global');
       if (!back || String(back.value) !== value) {
+        console.warn('answer language stored differs from the sent value:', back ? back.value : null);
         st.className = 'state stale';
-        st.textContent = 'Sent, but VOOL reports ' + JSON.stringify(back ? back.value : null) + '.';
+        st.textContent = T('settings.store_mismatch', 'What Settings stored does not match what was saved. Try again.');
         renderPane();
         return;
       }
       widgetCache.answerLanguageNote = 'Saved';
       renderPane();
-    } catch (e) { fail('Not saved — ' + profileWords(e.message)); }
+    } catch (e) { console.warn(e); fail(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
   });
 
   clear.addEventListener('click', async () => {
@@ -5309,9 +6147,9 @@ function widgetAnswerLanguage(stack) {
         body: JSON.stringify({ item_id: global_.item_id, expected_revision: global_.revision }),
       });
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j || j.ok === false) throw new Error((j && (j.error || (j.change && j.change.report))) || ('HTTP ' + r.status));
+      if (!r.ok || !j || j.ok === false) { console.warn('answer language clear refused:', r.status, (j && (j.error || (j.change && j.change.report))) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       await refresh();
-    } catch (e) { fail('Not cleared — ' + e.message); }
+    } catch (e) { console.warn(e); fail(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
   });
 
   /* What is actually in force, stated rather than implied. */
@@ -5350,20 +6188,20 @@ const EMAIL_SETUP_FIELDS = {
 };
 const EMAIL_SETUP_ERRORS = {
   invalid: () => T('emailadd.err.invalid', 'Some details are missing or not valid. Nothing was saved.'),
-  password_charset: () => T('emailadd.err.password_charset', 'This password has characters a mail server sign-in cannot carry. If your provider offers app passwords, create one and use it here. Nothing was saved.'),
+  password_charset: () => T('emailadd.err.password_charset', 'This password has characters a mail server sign-in cannot carry. If your email service offers app passwords, create one and use it here. Nothing was saved.'),
   local_only: () => T('emailadd.err.local_only', 'Local Only is on, so VOOL did not contact this mail server. Nothing was saved.'),
   exists: () => T('emailadd.err.exists', 'This email account is already set up. Tick replace to save the new details.'),
   conflict: () => T('emailadd.err.conflict', 'Another mailbox is already saved under this account name, so nothing was changed.'),
-  managed_elsewhere: () => T('emailadd.err.managed_elsewhere', "This account was connected through its provider's sign-in, so it is changed there, not here."),
-  auth_failed: () => T('emailadd.err.auth_failed', 'The incoming mail server did not accept this username and password. Some providers need an app password, and some do not allow password sign-in for other apps at all. Nothing was saved.'),
+  managed_elsewhere: () => T('emailadd.err.managed_elsewhere', "This account was connected through its email service's sign-in, so it is changed there, not here."),
+  auth_failed: () => T('emailadd.err.auth_failed', 'The incoming mail server did not accept this username and password. Some email services need an app password, and some do not allow password sign-in for other apps at all. Nothing was saved.'),
   cannot_reach: () => T('emailadd.err.cannot_reach', 'VOOL could not reach the incoming mail server. Check the server name and port. Nothing was saved.'),
   tls_failed: () => T('emailadd.err.tls_failed', "The incoming mail server's secure connection could not be verified, so VOOL did not send the password. Nothing was saved."),
   timeout: () => T('emailadd.err.timeout', 'The incoming mail server did not answer in time. Nothing was saved.'),
-  smtp_auth_failed: () => T('emailadd.err.smtp_auth_failed', 'The outgoing mail server did not accept this username and password. Some providers need an app password, and some do not allow password sign-in for other apps at all. Nothing was saved.'),
+  smtp_auth_failed: () => T('emailadd.err.smtp_auth_failed', 'The outgoing mail server did not accept this username and password. Some email services need an app password, and some do not allow password sign-in for other apps at all. Nothing was saved.'),
   smtp_cannot_reach: () => T('emailadd.err.smtp_cannot_reach', 'VOOL could not reach the outgoing mail server. Check the server name and port. Nothing was saved.'),
   smtp_tls_failed: () => T('emailadd.err.smtp_tls_failed', "The outgoing mail server's secure connection could not be verified, so VOOL did not send the password. Nothing was saved."),
   smtp_timeout: () => T('emailadd.err.smtp_timeout', 'The outgoing mail server did not answer in time. Nothing was saved.'),
-  store_failed: () => T('emailadd.err.store_failed', 'VOOL could not save the change securely on this machine. Check local storage and try again.'),
+  store_failed: () => T('emailadd.err.store_failed', 'VOOL could not save the change securely on this machine. Please try again.'),
   not_found: () => T('emailadd.err.not_found', 'There is no such email account.'),
   owner_local_required: () => T('emailadd.err.forbidden', 'Email accounts can only be changed inside the VOOL app on this machine.'),
 };
@@ -5386,19 +6224,60 @@ function emailSetupError(res) {
 /* The ports whose usual security is STARTTLS; any other port suggests SSL/TLS. Only a suggestion: a
    choice the person makes in the menu is kept. Mirrors core/email_setup.py default_security. */
 const EMAIL_STARTTLS_PORTS = { imap: [143], smtp: [25, 587] };
+/* The big mail providers, so a person picks "Gmail" instead of typing server names they have never seen
+   (fresh-user test, 2026-10-29: a raw IMAP/SMTP form with example.com placeholders, which a
+   non-technical person could not finish). Each fills the servers and says how to get the app password
+   that provider requires; the server fields stay reachable under Server settings. Recognised from the
+   address as it is typed, unless the person picked a provider themselves. */
+const EMAIL_PROVIDERS = [
+  { id: 'gmail', name: 'Gmail', domains: /^(gmail|googlemail)\.com$/i,
+    imap: ['imap.gmail.com', 993, 'ssl'], smtp: ['smtp.gmail.com', 465, 'ssl'],
+    steps: () => T('emailadd.steps.gmail', 'Gmail needs an app password, not your usual password. Turn on 2-Step Verification in your Google Account, then open App passwords, create one named VOOL, and paste it below.'),
+    link: 'https://myaccount.google.com/apppasswords' },
+  { id: 'icloud', name: 'iCloud Mail', domains: /^(icloud|me|mac)\.com$/i,
+    imap: ['imap.mail.me.com', 993, 'ssl'], smtp: ['smtp.mail.me.com', 587, 'starttls'],
+    steps: () => T('emailadd.steps.icloud', 'iCloud Mail needs an app-specific password. Sign in to your Apple Account, open Sign-In and Security, choose App-Specific Passwords, create one named VOOL, and paste it below.'),
+    link: 'https://account.apple.com' },
+  { id: 'yahoo', name: 'Yahoo Mail', domains: /^(yahoo\.[a-z.]+|ymail\.com|rocketmail\.com)$/i,
+    imap: ['imap.mail.yahoo.com', 993, 'ssl'], smtp: ['smtp.mail.yahoo.com', 465, 'ssl'],
+    steps: () => T('emailadd.steps.yahoo', 'Yahoo Mail needs an app password. Open Account Security in your Yahoo account, choose Generate app password, name it VOOL, and paste it below.'),
+    link: 'https://login.yahoo.com/account/security' },
+];
+/* Outlook, Hotmail and Live mailboxes refuse password and app-password sign-in from other apps:
+   Microsoft requires its own sign-in, which VOOL does not have yet ("Outlook and other apps are
+   unable to connect to Outlook.com when using Basic authentication"). A preset would only fail at
+   the check, so these addresses get a plain note instead. */
+const EMAIL_MICROSOFT_DOMAINS = /^(outlook|hotmail|live|msn)\.[a-z.]+$/i;
+function emailDomain(address) {
+  return String(address || '').trim().split('@')[1] || '';
+}
+function emailProviderForAddress(address) {
+  const domain = emailDomain(address);
+  return EMAIL_PROVIDERS.find(p => p.domains.test(domain)) || null;
+}
+/* The service a person picked, by the name the preset table already carries -- never the internal
+   provider id ("graph", "imap") the account authority reports. The preset names are the one mapping;
+   Microsoft's sign-in is not a preset (it cannot be added here yet), and anything unknown still gets
+   a plain name instead of its id. */
+function emailServiceName(provider) {
+  const preset = EMAIL_PROVIDERS.find(p => p.id === provider);
+  if (preset) return preset.name;
+  if (provider === 'graph') return 'Outlook';
+  return T('emailadd.service.other', 'Other email');
+}
 function openEmailAddDialog(onSaved) {
   document.querySelector('dialog.email-add-dialog')?.remove();
   const dlg = document.createElement('dialog'); dlg.className = 'key-setup-dialog email-add-dialog';
   dlg.setAttribute('aria-label', T('emailadd.dialog_title', 'Add an email account'));
   dlg.appendChild(el('h3', null, T('emailadd.dialog_title', 'Add an email account')));
   dlg.appendChild(el('p', 'subtle', T('emailadd.intro', 'VOOL signs in to your mail server once to check these details. They are saved on this machine only after the server accepts them.')));
-  dlg.appendChild(el('p', 'subtle', T('emailadd.app_password_hint', "Some providers need an app password, and some do not allow password sign-in for other apps at all. Your provider's security settings say which.")));
   const form = document.createElement('form'); form.className = 'stack email-add-form'; form.noValidate = true;
+  let into = form;
   const labelled = (name, control) => {
     const wrap = el('label', 'stack');
     wrap.appendChild(el('span', null, EMAIL_SETUP_FIELDS[name]()));
     control.name = name; control.setAttribute('aria-label', EMAIL_SETUP_FIELDS[name]());
-    wrap.appendChild(control); form.appendChild(wrap);
+    wrap.appendChild(control); into.appendChild(wrap);
     return control;
   };
   const field = (name, type, value, placeholder) => {
@@ -5418,8 +6297,21 @@ function openEmailAddDialog(onSaved) {
     return labelled(name, select);
   };
   const address = field('address', 'email', '', 'name@example.com');
+  /* Which provider: one tap fills the servers and shows that provider's own app-password steps. */
+  const providerRow = el('div', 'inline email-provider'); providerRow.setAttribute('role', 'group');
+  providerRow.setAttribute('aria-label', T('emailadd.provider_label', 'Which email do you use?'));
+  form.appendChild(el('span', null, T('emailadd.provider_label', 'Which email do you use?')));
+  form.appendChild(providerRow);
+  const help = el('div', 'subtle email-provider-help'); help.setAttribute('role', 'note');
+  form.appendChild(help);
   const username = field('username', 'text');
   const password = field('password', 'password');
+  const servers = document.createElement('details'); servers.className = 'email-servers';
+  const serversSummary = document.createElement('summary'); serversSummary.textContent = T('emailadd.servers', 'Server settings');
+  servers.appendChild(serversSummary);
+  const serversNote = el('p', 'subtle email-servers-note'); servers.appendChild(serversNote);
+  form.appendChild(servers);
+  into = servers;
   const imapHost = field('imap_host', 'text', '', 'imap.example.com');
   const imapPort = field('imap_port', 'number', '993');
   const imapSecurity = securityMenu('imap_security');
@@ -5433,7 +6325,52 @@ function openEmailAddDialog(onSaved) {
   };
   followPort('imap', imapPort, imapSecurity);
   followPort('smtp', smtpPort, smtpSecurity);
-  form.appendChild(el('p', 'subtle', T('emailadd.smtp_note', 'Without an outgoing server, VOOL can read this mailbox but not send from it.')));
+  servers.appendChild(el('p', 'subtle', T('emailadd.smtp_note', 'Without an outgoing server, VOOL can read this mailbox but not send from it.')));
+  into = form;
+  let provider = null, pickedByHand = false;
+  const providerButtons = new Map();
+  const fill = (host, port, menu, [h, n, sec]) => { host.value = h; port.value = String(n); menu.value = sec; menu.dataset.chosen = ''; };
+  const choose = (next) => {
+    if (!next && provider) {
+      /* Leaving a provider: its servers are not this mailbox's servers. */
+      imapHost.value = ''; smtpHost.value = ''; imapPort.value = '993'; smtpPort.value = '465';
+      imapSecurity.value = 'ssl'; smtpSecurity.value = 'ssl';
+    }
+    provider = next;
+    providerButtons.forEach((button, id) => button.setAttribute('aria-pressed', String(id === (next ? next.id : 'other'))));
+    help.replaceChildren();
+    if (next) {
+      fill(imapHost, imapPort, imapSecurity, next.imap);
+      fill(smtpHost, smtpPort, smtpSecurity, next.smtp);
+      help.appendChild(el('p', null, next.steps()));
+      const link = el('a', null, T('emailadd.steps_link', 'Open the app password page'));
+      link.href = next.link; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      help.appendChild(link);
+      serversNote.textContent = tfmt('emailadd.servers_filled', 'Filled in for {provider}. Change them only if your email service tells you to.', { provider: next.name });
+      servers.open = false;
+    } else if (EMAIL_MICROSOFT_DOMAINS.test(emailDomain(address.value))) {
+      help.appendChild(el('p', null, T('emailadd.microsoft_not_yet', "Outlook, Hotmail and Live addresses can't be added here yet. Microsoft only lets other apps in through its own sign-in, which VOOL does not have yet.")));
+      serversNote.textContent = T('emailadd.other_help', "Your email service's help pages list these settings: search for its name with “IMAP settings”.");
+      servers.open = true;
+    } else {
+      help.appendChild(el('p', null, T('emailadd.app_password_hint', "Some email services need an app password, and some do not allow password sign-in for other apps at all. Your email service's security settings say which.")));
+      serversNote.textContent = T('emailadd.other_help', "Your email service's help pages list these settings: search for its name with “IMAP settings”.");
+      servers.open = true;
+    }
+  };
+  [...EMAIL_PROVIDERS, null].forEach((p) => {
+    const button = el('button', 'btn chip', p ? p.name : T('emailadd.provider_other', 'Other'));
+    button.type = 'button'; button.dataset.provider = p ? p.id : 'other';
+    button.addEventListener('click', () => { pickedByHand = true; choose(p); });
+    providerButtons.set(p ? p.id : 'other', button); providerRow.appendChild(button);
+  });
+  address.addEventListener('input', () => {
+    if (pickedByHand) return;
+    const found = emailProviderForAddress(address.value);
+    /* Other's note depends on the address too: a Microsoft address cannot be added yet. */
+    if (found !== provider || !found) choose(found);
+  });
+  choose(null);
   const replaceWrap = el('label', 'inline');
   const replace = el('input'); replace.type = 'checkbox'; replace.name = 'replace';
   replaceWrap.appendChild(replace); replaceWrap.appendChild(el('span', null, EMAIL_SETUP_FIELDS.replace()));
@@ -5482,21 +6419,32 @@ function openEmailAddDialog(onSaved) {
    default is ONE Operator Profile item (default_account.email, an opaque credential NAME), written through
    the same POST /api/profile/remember the profile widget uses and cleared through POST /api/profile/forget;
    the listing is re-read after every action, so the page shows only what the authority reports. */
+/* Every state in words a person can read, keyed (email.state.*); the word "grant" never appears --
+   needs_reconnect says plainly that the sign-in is no longer stored. */
 const EMAIL_STATE_TEXT = {
-  configured: 'ready',
-  needs_reconnect: 'needs reconnect: its grant is no longer stored',
-  send_only: 'send only: it has no way to read',
-  read_only: 'read only: it has no way to send',
-  mismatch: 'not one mailbox: its send and read entries name different mailboxes',
-  unreadable: 'could not be read as an account'
+  configured: () => T('email.state.configured', 'ready'),
+  needs_reconnect: () => T('email.state.needs_reconnect', 'needs reconnect: its sign-in is no longer stored'),
+  send_only: () => T('email.state.send_only', 'send only: it has no way to read'),
+  read_only: () => T('email.state.read_only', 'read only: it has no way to send'),
+  mismatch: () => T('email.state.mismatch', 'not one mailbox: its sending and its reading name different mailboxes'),
+  unreadable: () => T('email.state.unreadable', 'could not be read as an account')
 };
-/* Why an account is the one in use, in words; the internal source ids never reach the page. */
+/* A state this page does not know still gets ONE plain sentence -- never the raw state id. */
+function emailStateText(state) {
+  return EMAIL_STATE_TEXT[state] ? EMAIL_STATE_TEXT[state]() : T('email.state.unknown', 'This account is in a state VOOL does not recognise.');
+}
+/* Why an account is the one in use, in words, keyed (emailadd.source.*); the internal source
+   ids never reach the page -- same shape as EMAIL_STATE_TEXT above. */
 const EMAIL_SOURCE_TEXT = {
-  global: 'your default',
-  chat: 'chosen for this chat',
-  only_account: 'the only account',
-  legacy_default: 'used because it is named “default”'
+  global: () => T('emailadd.source.global', 'your default'),
+  chat: () => T('emailadd.source.chat', 'chosen for this chat'),
+  only_account: () => T('emailadd.source.only_account', 'the only account'),
+  legacy_default: () => T('emailadd.source.legacy_default', 'used because it is named “default”')
 };
+/* A source this page does not know still gets words -- never the raw source id. */
+function emailSourceText(source) {
+  return EMAIL_SOURCE_TEXT[source] ? EMAIL_SOURCE_TEXT[source]() : T('emailadd.source.other', 'chosen another way');
+}
 function widgetEmailAccounts(stack) {
   const src = state.sources['/api/email/accounts'];
   const err = state.sourceErr['/api/email/accounts'];
@@ -5514,8 +6462,8 @@ function widgetEmailAccounts(stack) {
   stack.appendChild(body);
   stack.appendChild(addRow);
   stack.appendChild(status);
-  if (err) { body.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
-  if (!src) { body.appendChild(el('div', 'empty', 'Loading…')); return; }
+  if (err) { console.warn('settings read failed:', err); body.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
+  if (!src) { body.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
   const say = (msg, bad) => { status.className = 'state ' + (bad ? 'failed' : 'saved'); status.textContent = msg; };
   const refresh = async () => { await readSource('/api/email/accounts'); renderPane(); };
   const post = async (action, payload) => {
@@ -5544,23 +6492,23 @@ function widgetEmailAccounts(stack) {
     const derived = !!a.address && /-[0-9a-f]{10}$/.test(a.account);
     pill.appendChild(el('span', 'email-account-name', derived ? a.address : a.account + (a.address ? ' · ' + a.address : '')));
     rowEl.appendChild(pill);
-    rowEl.appendChild(el('span', 'subtle mono', a.provider));
+    rowEl.appendChild(el('span', 'subtle email-account-service', emailServiceName(a.provider)));
     rowEl.appendChild(el('span', 'subtle', (a.read ? 'reads' : 'cannot read') + ' · ' + (a.send ? 'sends' : 'cannot send')));
-    const st = el('span', 'subtle email-account-state', EMAIL_STATE_TEXT[a.state] || a.state); st.dataset.state = a.state;
+    const st = el('span', 'subtle email-account-state', emailStateText(a.state)); st.dataset.state = a.state;
     rowEl.appendChild(st);
     if (a.is_default) {
-      rowEl.appendChild(el('span', 'pill email-default-badge', 'default' + (def.source && def.source !== 'global' ? ' · ' + def.source : '')));
+      rowEl.appendChild(el('span', 'pill email-default-badge', 'default' + (def.source && def.source !== 'global' ? ' · ' + emailSourceText(def.source) : '')));
     } else if (a.state !== 'unreadable') {
       /* One profile item, one authority: the value is the credential NAME the account authority names. */
-      const use = el('button', 'btn email-use-default', 'Use as default'); use.type = 'button'; use.dataset.account = a.account;
+      const use = el('button', 'btn email-use-default', T('emailadd.use_default', 'Use as default')); use.type = 'button'; use.dataset.account = a.account;
       use.addEventListener('click', async () => {
-        use.disabled = true; say('Choosing ' + a.account + ' as the default…');
+        use.disabled = true; say(tfmt('emailadd.default_choosing', 'Choosing {account} as the default…', { account: a.account }));
         const res = await post('remember', { category: 'default_account.email', value: a.binding_ref, scope: 'global', replace: true });
-        if (!res.ok) { use.disabled = false; say('Not chosen — ' + why(res, 'the profile refused it'), true); return; }
+        if (!res.ok) { use.disabled = false; console.warn('default email choice refused:', why(res, '')); say(tfmt('emailadd.default_not_chosen', 'Not chosen — {reason}', { reason: why(res, T('emailadd.default_refused', 'VOOL could not save that choice.')) }), true); return; }
         await refresh();
         const back = ((state.sources['/api/email/accounts'] || {}).default || {}).account;
-        if (back === a.account) say('Default email account: ' + a.account + '.');
-        else say('VOOL stored ' + JSON.stringify(back) + ' as the default instead.', true);
+        if (back === a.account) say(tfmt('emailadd.default_set', 'Default email account: {account}.', { account: a.account }));
+        else { console.warn('default email account stored differs from the choice:', back); say(T('emailadd.default_not_made', 'VOOL could not make it the default email account.'), true); }
       });
       rowEl.appendChild(use);
     }
@@ -5583,13 +6531,13 @@ function widgetEmailAccounts(stack) {
   });
   const chosen = el('div', 'subtle email-default-summary'); chosen.id = 'emailDefaultSummary';
   if (def.account) {
-    chosen.textContent = 'Default: ' + def.account + ' (' + (def.source || 'global') + ' scope)' + (def.configured ? '.' : ' — that account is not configured any more.');
+    chosen.textContent = 'Default: ' + def.account + ' (' + emailSourceText(def.source || 'global') + ')' + (def.configured ? '.' : ' — that account is not configured any more.');
     if (def.item_id) {
       const clear = el('button', 'btn danger email-clear-default', 'Clear default'); clear.type = 'button';
       clear.addEventListener('click', async () => {
         clear.disabled = true; say('Clearing the default…');
         const res = await post('forget', { item_id: def.item_id });
-        if (!res.ok) { clear.disabled = false; say('Not cleared — ' + why(res, 'the profile refused it'), true); return; }
+        if (!res.ok) { clear.disabled = false; console.warn('default email clear refused:', why(res, '')); say(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."), true); return; }
         await refresh(); say('Default cleared. With several accounts VOOL asks which one instead of guessing.');
       });
       chosen.appendChild(document.createTextNode(' ')); chosen.appendChild(clear);
@@ -5606,7 +6554,9 @@ function widgetEmailAccounts(stack) {
     const s = sel[kind] || {};
     const line = el('div', 'subtle email-selection'); line.dataset.kind = kind;
     const name = s.account === 'default' ? 'the account named “default”' : s.account;
-    line.textContent = label + ': ' + (s.ok ? (name + (s.address ? ' (' + s.address + ')' : '') + (EMAIL_SOURCE_TEXT[s.source] ? ' — ' + EMAIL_SOURCE_TEXT[s.source] : '')) : ('none — ' + (s.message || 'no account can do this')));
+    /* The server's reason a lane has no account is diagnosis: the plain sentence names the state. */
+    if (!s.ok && s.message) console.warn('email selection status:', s.message);
+    line.textContent = label + ': ' + (s.ok ? (name + (s.address ? ' (' + s.address + ')' : '') + (s.source ? ' — ' + emailSourceText(s.source) : '')) : ('none — ' + (s.message || 'no account can do this')));
     body.appendChild(line);
   });
 }
@@ -5625,8 +6575,8 @@ function widgetEmailRecovery(stack) {
   const status = el('div', 'state idle'); status.id = 'emailRecoveryStatus'; status.setAttribute('role', 'status');
   stack.appendChild(body);
   stack.appendChild(status);
-  if (err) { body.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', 'Unavailable — {error}', { error: err }))); return; }
-  if (!src) { body.appendChild(el('div', 'empty', 'Loading…')); return; }
+  if (err) { console.warn('settings read failed:', err); body.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
+  if (!src) { body.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
   const say = (msg, bad) => { status.className = 'state ' + (bad ? 'failed' : 'saved'); status.textContent = msg; };
   const refresh = async () => { await readSource('/api/email/recovery'); renderPane(); };
   const post = async (path, payload) => {
@@ -5666,7 +6616,8 @@ function widgetEmailRecovery(stack) {
         check.disabled = true; outcome.textContent = 'Asking the account\'s sent view…';
         const res = await post('/api/email/recovery/check', { message_id: mid });
         const c = (res.data && res.data.check) || {};
-        outcome.textContent = c.status ? (c.status + (c.account ? ' in ' + c.account : '') + ' — ' + c.message) : ('Check failed — ' + (res.data.message || res.data.error || ('HTTP ' + res.http)));
+        if (!c.status) console.warn('sent-view check refused:', res.http || 0, (res.data && (res.data.message || res.data.error)) || '');
+        outcome.textContent = c.status ? (c.status + (c.account ? ' in ' + c.account : '') + ' — ' + c.message) : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.");
         check.disabled = false;
         if (c.status) await refresh();
       });
@@ -5701,7 +6652,8 @@ function widgetEmailRecovery(stack) {
       say('This page is out of date: the store was recovered again since it loaded. Reloading the current hold.', true);
       await readSource('/api/email/recovery', true); renderPane(); return;
     }
-    say('Not released — ' + (d.message || d.error || ('HTTP ' + res.http)), true);
+    console.warn('sending release refused:', res.http || 0, d.message || d.error || '');
+    say(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."), true);
     ack.disabled = !tick.checked;
   });
   body.appendChild(ack);
@@ -5747,7 +6699,7 @@ function widgetProfile(stack) {
     body.appendChild(el('div', 'empty', T('settings.profile.reading', 'Reading what VOOL remembers…')));
     let p;
     try { p = await getJSON('/api/profile'); }
-    catch (e) { body.textContent = ''; body.appendChild(el('div', 'empty', 'Unavailable — ' + e.message)); return; }
+    catch (e) { console.warn('settings read failed:', e); body.textContent = ''; body.appendChild(el('div', 'empty', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
     current = p;
     /* The answer-language row in General reads the same profile from the page cache: keep it current,
        so a pause or an edit made here is seen there without a reload. */
@@ -5760,7 +6712,7 @@ function widgetProfile(stack) {
     pause.addEventListener('click', async () => {
       pause.disabled = true;
       const res = await post('pause', { paused: !p.paused });
-      if (!res.ok) { pause.disabled = false; say('Not changed — ' + report(res, 'HTTP ' + res.status), true); return; }
+      if (!res.ok) { pause.disabled = false; console.warn('memory pause change refused:', res.status, report(res, '')); say(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."), true); return; }
       await draw();
       say(res.data.paused ? T('settings.profile.paused_note', 'Memory paused: VOOL keeps what it knows and learns nothing new until you resume.') : T('settings.profile.resumed_note', 'Memory resumed: VOOL learns from conversation again.'));
     });
@@ -5779,7 +6731,7 @@ function widgetProfile(stack) {
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         say('Saved as a file: ' + a.download + '. It holds what VOOL remembers, never a key or password.');
-      } catch (e) { say('Could not export — ' + e.message, true); }
+      } catch (e) { console.warn(e); say(T('settings.export_failed', "Couldn\u2019t export this chat. Try again."), true); }
       exp.disabled = false;
     });
     /* The exported document stays folded away; it is there to look at on request, and closes again. */
@@ -5791,6 +6743,7 @@ function widgetProfile(stack) {
     body.appendChild(out);
     const items = (p.items || []).filter(it => it.status !== 'deleted');
     body.appendChild(profileNameField(items, !!p.paused));
+    body.appendChild(profileSignatureField(items, !!p.paused));
     if (!items.length) { body.appendChild(el('div', 'empty', T('settings.profile.empty', 'Nothing remembered yet. As you chat, what VOOL learns about you is listed here, and you can edit or forget any of it.'))); return; }
     /* Scopes an item can be moved to from here. A chat- or project-scoped move needs the chat or
        project it belongs to, which Settings does not have -- those two are done where they apply. */
@@ -5824,16 +6777,55 @@ function widgetProfile(stack) {
       try {
         const r = await fetch('/api/settings/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_address: value }) });
         const j = await r.json().catch(() => null);
-        if (!r.ok || (j && j.error)) throw new Error(profileWords((j && j.error) || ('HTTP ' + r.status)));
+        if (!r.ok || (j && j.error)) { console.warn('name save refused:', r.status, profileWords((j && j.error) || '')); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
         widgetCache.profileNote = value ? tfmt('settings.profile.name_saved', 'Saved. VOOL will call you {name}.', { name: value }) : T('settings.profile.name_cleared', 'Name cleared.');
         await draw();
-      } catch (e) { save.disabled = false; st.className = 'state failed'; st.textContent = 'Not saved — ' + e.message; }
+      } catch (e) { save.disabled = false; st.className = 'state failed'; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
     };
     save.addEventListener('click', send);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
     if (widgetCache.profileNote) { st.className = 'state saved'; st.textContent = widgetCache.profileNote; widgetCache.profileNote = ''; }
     line.appendChild(input); line.appendChild(save); line.appendChild(st);
     wrap.appendChild(line);
+    return wrap;
+  }
+
+  /* The email signature the email tools add (core/user_preferences.email_signature reads the Operator Profile).
+     It is set here through the same profile door as any remembered item (POST /api/profile/remember, replace);
+     an empty box forgets it. Before this field existed, Settings only said the signature "is kept here" with
+     no way to set it. */
+  function profileSignatureField(items, paused) {
+    const wrap = el('div', 'stack profile-signature');
+    const sigItem = items.find(it => it.category === 'email_signature' && (it.scope || 'global') === 'global');
+    wrap.appendChild(el('div', 'row-label', T('settings.profile.signature_label', 'Email signature')));
+    wrap.appendChild(el('div', 'subtle', T('settings.profile.signature_hint', 'Added at the end of emails VOOL writes for you.')));
+    const box = document.createElement('textarea'); box.className = 'inp'; box.id = 'profileSignatureInput'; box.rows = 3;
+    box.maxLength = 400; box.setAttribute('aria-label', T('settings.profile.signature_label', 'Email signature'));
+    box.value = sigItem ? String(sigItem.value_text || sigItem.value || '') : '';
+    const line = el('div', 'inline');
+    const save = el('button', 'btn', T('notif.save', 'Save')); save.type = 'button'; save.id = 'profileSignatureSave';
+    const st = el('span', 'state idle'); st.setAttribute('role', 'status');
+    if (paused) { box.disabled = true; save.disabled = true; }
+    save.addEventListener('click', async () => {
+      const value = box.value.trim();
+      save.disabled = true; st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
+      let res;
+      try {
+        const body = value
+          ? { url: '/api/profile/remember', payload: { category: 'email_signature', value, scope: 'global', replace: true } }
+          : (sigItem ? { url: '/api/profile/forget', payload: { item_id: sigItem.item_id, expected_revision: sigItem.revision } } : null);
+        if (body) {
+          const r = await fetch(body.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body.payload) });
+          const j = await r.json().catch(() => null);
+          if (!r.ok || !j || j.ok === false) { console.warn('signature save refused:', r.status, j); throw new Error('refused'); }
+        }
+        widgetCache.profileSigNote = T('settings.profile.saved', 'Saved.');
+        await draw();
+      } catch (e) { save.disabled = false; st.className = 'state failed'; st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
+    });
+    if (widgetCache.profileSigNote) { st.className = 'state saved'; st.textContent = widgetCache.profileSigNote; widgetCache.profileSigNote = ''; }
+    line.appendChild(save); line.appendChild(st);
+    wrap.appendChild(box); wrap.appendChild(line);
     return wrap;
   }
 
@@ -5851,7 +6843,9 @@ function widgetProfile(stack) {
     const run = async (label, action, payload, okText, plainOk) => {
       const res = await post(action, payload);
       if (res.status === 409) { say(T('settings.profile.changed_elsewhere', 'This item changed elsewhere. The list was reloaded; try again.'), true); await draw(); return; }
-      say(res.ok && plainOk ? okText : report(res, res.ok ? okText : ('Could not ' + label.toLowerCase() + '.')), !res.ok);
+      /* A refusal's server report is diagnosis: the person reads the keyed sentence. */
+      if (!res.ok) console.warn('profile ' + label.toLowerCase() + ' refused:', report(res, ''));
+      say(res.ok ? (plainOk ? okText : report(res, okText)) : T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."), !res.ok);
       if (res.ok) await draw();
     };
     const acts = el('div', 'inline');
@@ -5887,7 +6881,8 @@ function widgetProfile(stack) {
       undo.addEventListener('click', async () => {
         undo.remove();
         const res = await post('restore', { item_id: it.item_id });
-        say(res.ok ? T('settings.profile.brought_back', 'Brought back.') : (T('settings.profile.undo_failed', 'Could not undo.') + ' ' + report(res, 'HTTP ' + res.status)), !res.ok);
+        if (!res.ok) console.warn('profile restore refused:', res.status, report(res, ''));
+        say(res.ok ? T('settings.profile.brought_back', 'Brought back.') : (T('settings.profile.undo_failed', 'Could not undo.') + ' ' + T('settings.retry', 'Retry')), !res.ok);
         if (res.ok) await draw();
       });
       status.appendChild(document.createTextNode(' ')); status.appendChild(undo);
@@ -5917,21 +6912,30 @@ function widgetProfile(stack) {
    open group is re-read: a row the user has not edited follows the runtime, and a row they HAVE
    edited keeps their text and is told the stored value moved. */
 async function reconcile() {
+  let navChanged = false;
+  const group = state.group;
+  /* What the open group was drawn from; when a re-read brings back exactly the same, nothing is repainted, so
+     coming back to the window (after a Keychain prompt, or copying a wallet's backup elsewhere) never flickers
+     the page or moves it. Taken before ANY re-read, the setup state's included, so a step finished elsewhere
+     still repaints the open Setup group. */
+  const drawnFrom = () => JSON.stringify(urlsForGroup(group).map(u => [state.sources[u], state.sourceErr[u]]));
+  const drawn = drawnFrom();
   if (MODEL.some(g => g.id === 'setup')) {
     await readSource(SETUP_STATE_URL);
     const setup = state.sources[SETUP_STATE_URL];
-    if (!setup || !setup.show_entry) { removeSetupGroup(); renderNav(); }
+    if (!setup || !setup.show_entry) { removeSetupGroup(); renderNav(); navChanged = true; }
   }
   const before = {};
-  ALL_ROWS.filter(r => r.group === state.group && r.read).forEach(r => { before[r.id] = valueOf(r); });
-  await ensureGroupSources(state.group, true);
-  ALL_ROWS.filter(r => r.group === state.group && r.read).forEach(r => {
+  ALL_ROWS.filter(r => r.group === group && r.read).forEach(r => { before[r.id] = valueOf(r); });
+  await ensureGroupSources(group, true, true);
+  ALL_ROWS.filter(r => r.group === group && r.read).forEach(r => {
     const st = rowState(r.id);
     const now = valueOf(r);
     if (same(before[r.id], now)) return;
     if (st.dirty !== undefined && !same(st.dirty, now)) setState(r.id, 'stale', 'Changed elsewhere to ' + JSON.stringify(now) + '.');
     else if (st.status !== 'saving') setState(r.id, 'idle', '');
   });
+  if (!navChanged && group === state.group && drawnFrom() === drawn) return;
   renderPane();
 }
 
@@ -5957,6 +6961,20 @@ function installKeys() {
     if (e.key === 'Escape') { search.value = ''; onSearch(''); }
     if (e.key === 'Enter') { e.preventDefault(); $('#pane').focus(); }
   });
+
+  /* The narrow-window drawer (CSS at the bottom of the style block): the section list overlays
+     the page, so it carries its own way out — the scrim, Escape (escapeClosesInnermost treats it
+     as the innermost open thing) and any section choice. Opening it puts focus on the search,
+     the first thing a hand reaches for in that list. */
+  const toggle = $('#sideToggle');
+  const scrim = $('#sideScrim');
+  if (toggle) toggle.addEventListener('click', () => {
+    const open = document.body.classList.toggle('side-open');
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { search.focus(); search.select(); } else $('#pane').focus();
+  });
+  if (scrim) scrim.addEventListener('click', closeSide);
+  window.matchMedia('(max-width: 720px)').addEventListener('change', (e) => { if (!e.matches) closeSide(); });
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '');
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); search.focus(); search.select(); return; }
@@ -5980,6 +6998,11 @@ function installKeys() {
    <dialog> closes itself), then nothing at all while focus sits on a control or a field in the
    content. Settings itself closes on Escape only when nothing is open and focus is on the page or
    the section list, and never while a field in the pane holds typed text. Returns whether it acted. */
+function closeSide() {
+  document.body.classList.remove('side-open');
+  const toggle = $('#sideToggle');
+  if (toggle) toggle.setAttribute('aria-expanded', 'false');
+}
 function escapeClosesInnermost(typing) {
   if (document.querySelector('dialog[open]')) return false;           /* the dialog handles its own Escape */
   const sheets = [...document.querySelectorAll('.mp-sheet, [role="dialog"], [aria-modal="true"]')]
@@ -5990,6 +7013,7 @@ function escapeClosesInnermost(typing) {
     if (close) close.click();
     return true;
   }
+  if (document.body.classList.contains('side-open')) { closeSide(); return true; }   /* the drawer, under any sheet */
   if (typing) return false;
   const a = document.activeElement;
   const onPage = !a || a === document.body || a === document.documentElement || a.id === 'pane'
@@ -6037,7 +7061,43 @@ function sectionFromHash() {
   return group ? group.id : '';
 }
 
+/* Every switch says On or Off in words beside it, the ones a panel draws itself included
+   (Web lookups, Browser, Go online on its own, phone, special web addresses). */
+function switchWordFor(holder, on) {
+  let word = holder.nextElementSibling;
+  if (!word || !word.classList.contains('sw-state')) {
+    word = el('span', 'sw-state'); word.appendChild(el('span', 'sw-dot')); word.appendChild(document.createTextNode(''));
+    const parent = holder.parentElement;
+    const inline = parent && /flex|grid/.test(getComputedStyle(parent).display) && getComputedStyle(parent).flexDirection !== 'column'
+      && !parent.classList.contains('stack');
+    if (inline || !parent) holder.after(word);
+    else {
+      /* In a column the word would drop under the switch: the two share one line instead. */
+      const pair = el('span', 'sw-row vs-sw-pair');
+      holder.replaceWith(pair); pair.appendChild(holder); pair.appendChild(word);
+    }
+  }
+  word.classList.toggle('on', on); word.classList.toggle('off', !on);
+  word.lastChild.textContent = on ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off');
+}
+function switchWord(sw) {
+  if (!sw.parentElement || LEGACY_GROUPS.has(state.group)) return;   /* Crypto keeps its own look */
+  const own = sw.parentElement.classList.contains('sw-row') && !sw.parentElement.classList.contains('vs-sw-pair');
+  if (own) return;   /* an ordinary row paints its own word */
+  switchWordFor(sw, sw.getAttribute('aria-checked') === 'true');
+}
+function installSwitchWords() {
+  const scan = (root) => {
+    if (root.matches && root.matches('button.sw')) switchWord(root);
+    if (root.querySelectorAll) root.querySelectorAll('button.sw').forEach(switchWord);
+  };
+  new MutationObserver(list => list.forEach(m => {
+    if (m.type === 'attributes') { if (m.target.matches && m.target.matches('button.sw')) switchWord(m.target); }
+    else m.addedNodes.forEach(n => { if (n.nodeType === 1) scan(n); });
+  })).observe($('#pane'), { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked'] });
+}
 async function boot() {
+  installSwitchWords();
   $('#back').addEventListener('click', closeSettingsWindow);
   $('#offlineRetry').addEventListener('click', () => { reconcile(); recheckUnsure(true); });
   $('#skipToPane').addEventListener('click', e => { e.preventDefault(); $('#pane').focus(); });
@@ -6055,10 +7115,13 @@ async function boot() {
     if (!setup || !setup.show_entry) removeSetupGroup();
   }
   const deep = sectionFromHash();
+  /* The first paint below consumes the linked setting; the paint after the group's reads rebuilds the pane, so it
+     is handed the setting again (or it would land at the top, with the cursor nowhere). */
+  const deepRow = state.focusRow;
   if (deep) state.group = deep;
   renderNav();
   renderPane();
-  await go(state.group);          /* reads ONLY the first group's sources */
+  await go(state.group, deepRow);  /* reads ONLY the first group's sources */
   const late = sectionFromHash();  /* the hash may have arrived during that await */
   if (late && late !== state.group) await go(late);
 }
@@ -6101,7 +7164,7 @@ def _ui_locale_head(ui_locale: str) -> tuple[str, str, str]:
 
 
 def _locale_coverage_note(tag: str) -> str:
-    """The honest completeness line for the selected locale, computed from the real catalog.
+    """The completeness line for the selected locale, computed from the real catalog.
 
     A locale with a shipped catalog serves its strings; anything the catalog does not carry
     falls back to English VISIBLY (the i18n engine's law). The line states exactly that, so
@@ -6190,10 +7253,12 @@ def _localized_settings_groups(ui_locale: str) -> list[dict]:
         group["title"] = resolved(f"settings.group.{group['id']}.title", group["title"])
         if group.get("blurb"):
             group["blurb"] = resolved(f"settings.group.{group['id']}.blurb", group["blurb"])
+        for card in group.get("cards") or []:
+            card["title"] = resolved(f"settings.card.{group['id']}.{card['id']}.title", card["title"])
         for row in group.get("rows", []):
             rid = row["id"]
             row["label"] = resolved(f"settings.row.{rid}.label", row["label"])
-            for field in ("help", "placeholder", "effect"):
+            for field in ("help", "hint", "placeholder", "effect"):
                 if row.get(field):
                     row[field] = resolved(f"settings.row.{rid}.{field}", row[field])
             for option in row.get("options") or []:
@@ -6211,18 +7276,33 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
     from core.addon_store_fragment import render_addon_store_fragment
     from core.calendar_settings_fragment import render_calendar_settings_fragment
     from core.chat_import_settings_fragment import render_chat_import_settings_fragment
-    from core.notification_settings_fragment import render_notification_settings_fragment
-    from core.provider_key_guide import provider_key_guide
-    from core.settings_extras_fragment import render_settings_extras_fragment
-    from core.wallet_fragment import render_wallet_fragment
+    from core.disclosure.settings_fragment import render_settings_fragment
+    from core.drop_settings_fragment import render_drop_settings_fragment
+    from core.lend_fragment import render_lend_fragment
 
     # the wallet section and the settings extras (learned facts, privacy disclosure, Toolbelt) live
     # here: each fragment renders itself into the host its group provides
-    page = (_SETTINGS_HTML + _SETTINGS_JS + _SETTINGS_JS2).replace(
-        "__VOOL_PALETTE_CSS__", DARK_PALETTE_CSS + "\n" + LIGHT_PALETTE_CSS + "\n" + ICON_CSS
-    ).replace("/*__VOOL_APPEARANCE_JS__*/", APPEARANCE_JS, 1).replace(
-        "</body>", render_addon_store_fragment() + "\n" + render_wallet_fragment() + "\n" + render_settings_extras_fragment() + "\n" + render_calendar_settings_fragment()
-        + "\n" + render_notification_settings_fragment() + "\n" + render_chat_import_settings_fragment() + "\n</body>", 1
+    from core.local_model_picker_fragment import LOCAL_MODEL_PICKER_CSS, LOCAL_MODEL_PICKER_JS
+    from core.my_things_fragment import render_my_things_fragment
+    from core.notification_settings_fragment import render_notification_settings_fragment
+    from core.page_poll_scheduler import POLL_SCHEDULER_JS
+    from core.plugin_migration import retired_slots
+    from core.provider_key_guide import provider_key_guide
+    from core.routines_fragment import render_routines_fragment
+    from core.seasonal_fragment import SEASONAL_JS
+    from core.settings_extras_fragment import render_settings_extras_fragment
+    from core.settings_ui_kit import SETTINGS_KIT_CSS
+    from core.wallet_fragment import _qr_vendor_js, render_wallet_fragment
+    from core.x_settings_fragment import X_FEATURES_JS
+    from core.x_social_fragment import render_x_social_fragment
+
+    page = (_SETTINGS_HTML + _SETTINGS_JS + _SETTINGS_JS2).replace("/*__X_FEATURES__*/", X_FEATURES_JS, 1).replace(
+        "/*__PHONE_QR_VENDOR__*/", _qr_vendor_js(), 1
+    ).replace(
+        "__VOOL_PALETTE_CSS__", DARK_PALETTE_CSS + "\n" + LIGHT_PALETTE_CSS + "\n" + ICON_CSS + "\n" + SETTINGS_KIT_CSS
+    ).replace("/*__VOOL_APPEARANCE_JS__*/", APPEARANCE_JS + "\n" + SEASONAL_JS, 1).replace(
+        "</body>", "<style>" + LOCAL_MODEL_PICKER_CSS + "</style>\n<script>" + LOCAL_MODEL_PICKER_JS + "</script>\n" + render_addon_store_fragment() + "\n" + render_settings_fragment() + "\n" + render_wallet_fragment() + "\n" + render_settings_extras_fragment() + "\n" + render_calendar_settings_fragment()
+        + "\n" + render_x_social_fragment() + "\n" + render_my_things_fragment() + "\n" + render_routines_fragment() + "\n" + render_notification_settings_fragment() + "\n" + render_chat_import_settings_fragment() + "\n" + render_drop_settings_fragment() + "\n" + render_lend_fragment() + "\n</body>", 1
     )
     tag, direction, bootstrap = _ui_locale_head(ui_locale)
     # The same VOOL mark the chat tab uses, inline, so the Settings tab is recognisable and the
@@ -6236,12 +7316,15 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
         page.replace("__SETTINGS_MODEL__", model)
         .replace("__VOOL_LOGO_URI__", logo_uri, 1)
         .replace("__LANGUAGE_CATALOG__", catalog)
+        .replace("__PLUGIN_MANAGED_SLOTS__", json.dumps(retired_slots()))
         .replace("__KEY_PROVIDER_GUIDE__", json.dumps(provider_key_guide(tag), ensure_ascii=False).replace("<", "\\u003c"))
         .replace("__PAGE_BUILD_COMMIT__", str(build_commit or "").strip())
         # The i18n bootstrap must run before the page's own script: it defines VOOLT.
+        # The shared poll scheduler (window.VoolPoll) comes next, before the page's own script and
+        # every appended fragment, which register their reads with it.
         .replace(
             "<script>\nconst MODEL",
-            bootstrap + "\n<script>\nconst MODEL",
+            bootstrap + "\n<script>" + POLL_SCHEDULER_JS + "</script>\n<script>\nconst MODEL",
             1,
         )
         .replace('<html lang="en">', f'<html lang="{tag}" dir="{direction}"{appearance_html_attrs(appearance)}>')

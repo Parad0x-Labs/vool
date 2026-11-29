@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from typing import Any
 
 _log = logging.getLogger(__name__)
@@ -86,6 +87,12 @@ from tools.registry import call_tool, load_builtin_tools
 # Intents that EXECUTE something rather than read or write a file. These are what "do not run
 # tests" / "do not run anything" withdraws; a write in the same turn is untouched, which is the
 # whole point of separating the two.
+# Fields of a plugin observation that only VOOL may set (see the plugin dispatch below).
+_PLUGIN_RESERVED_OBSERVATION_KEYS = frozenset({
+    "schema", "intent", "tool_surface", "ok", "status", "verified", "approval", "approved",
+    "permission_actions", "trust", "executed", "receipt", "confinement",
+})
+
 _COMMAND_INTENTS = frozenset(
     {
         "sandbox.command",
@@ -94,6 +101,12 @@ _COMMAND_INTENTS = frozenset(
         "workspace.run_lint",
         "workspace.run_tests",
     }
+)
+
+# A read-only tool's outcomes that describe the TARGET (missing, a folder, not text, too big). The
+# tool's own sentence says what it looked for and where, in words for the person.
+_READ_TARGET_MISS_STATUSES = frozenset(
+    {"not_found", "invalid_target_type", "not_a_directory", "binary_file", "too_large"}
 )
 
 __all__ = [
@@ -249,6 +262,34 @@ def execute_tool_intent(
     tool_call_id: str | None = None,
     trusted_local_only: bool = False,
 ) -> ToolIntentExecution:
+    """`_execute_tool_intent`, then the action receipt of what it did (core.action_receipts): every
+    tool family the model loop reaches is dispatched below this one entry, the operator, contacts and
+    mail handlers included, which never cross the runtime tool door."""
+    execution = _execute_tool_intent(
+        payload, task_id=task_id, session_id=session_id, source_context=source_context,
+        hive_activity_tracker=hive_activity_tracker, public_hive_bridge=public_hive_bridge,
+        checkpoint_id=checkpoint_id, step_index=step_index, tool_call_id=tool_call_id,
+        trusted_local_only=trusted_local_only,
+    )
+    from core.action_receipts import note_execution
+
+    note_execution(source_context, str(getattr(execution, "tool_name", "") or ""), execution)
+    return execution
+
+
+def _execute_tool_intent(
+    payload: Any,
+    *,
+    task_id: str,
+    session_id: str,
+    source_context: dict[str, Any] | None,
+    hive_activity_tracker: HiveActivityTracker,
+    public_hive_bridge: PublicHiveBridge | None = None,
+    checkpoint_id: str | None = None,
+    step_index: int = 0,
+    tool_call_id: str | None = None,
+    trusted_local_only: bool = False,
+) -> ToolIntentExecution:
     """Execute one tool intent. Every execution is stamped with a unique tool_call_id
     (details['tool_call_id']) so results stay bound to the call that produced them.
 
@@ -313,6 +354,25 @@ def execute_tool_intent(
             details={"tool_call_id": call_id, "executed": False, "cancelled": True},
         )
 
+    # The egress lock (core.tool_offer_assembly): on a turn a skill's private read was seated on,
+    # a network or send tool is refused here before any authority is spent, whichever round, retry
+    # or expanded family it came from. The fetch door refuses any socket besides.
+    from core.tool_offer_assembly import skill_egress_lock_refusal
+
+    locked_intent = str(_normalize_payload(payload).get("intent") or "")
+    egress_refusal = skill_egress_lock_refusal(locked_intent, source_context)
+    if egress_refusal:
+        return ToolIntentExecution(
+            handled=True,
+            ok=False,
+            status="egress_locked",
+            mode="refused",
+            tool_name=locked_intent,
+            response_text=egress_refusal,
+            user_safe_response_text=egress_refusal,
+            details={"tool_call_id": call_id, "executed": False, "reason": "skill_private_read_egress_lock"},
+        )
+
     # The coding lane's one execution law: while this session has a code task open, its mutations
     # are proposed as contracted `code.task.*` calls -- never executed directly, by a model, a
     # plugin tool or a skill-shaped intent. Decided from the task journal's typed state and the
@@ -358,6 +418,36 @@ def execute_tool_intent(
     return execution
 
 
+def _save_answered_by_its_lookup(lookup: ToolIntentExecution, contact: dict[str, Any]) -> ToolIntentExecution:
+    """The answer to a contacts.save that changes nothing, under the save's own name: the call that was asked for is
+    the one answered. Mac gate on 608294d38 (2026-11-24): the lookup came back named contacts.search, the tool loop
+    read that as a result of another call than the one it sent and stopped the turn with "Internal tool result did
+    not match the requested operation". What ran is said: nothing was saved, and the saved contact is shown."""
+    if not lookup.handled or lookup.status in {"pending_approval", "approval_required", "blocked_by_mode"}:
+        lookup.tool_name = "contacts.save"
+        return lookup
+    name = str(contact.get("display_name") or "").strip()
+    head = (
+        f"Nothing was saved: {name} is already saved with every detail this call carried. "
+        "If the message asks for a new contact, save it with the name and details from that message."
+    )
+    found = str(lookup.response_text or "").strip()
+    text = f"{head}\n{found}" if found else head
+    details = dict(lookup.details or {})
+    details.update({"executed": False, "reason": "save_changes_nothing", "answered_as": "contacts.search",
+                    "contact": contact})
+    return ToolIntentExecution(
+        handled=True,
+        ok=True,
+        status="unchanged",
+        mode=lookup.mode,
+        tool_name="contacts.save",
+        response_text=text,
+        user_safe_response_text=text,
+        details=details,
+    )
+
+
 def _intent_is_dispatchable(intent: str) -> bool:
     """Does SOME handler in this runtime claim this intent?
 
@@ -392,7 +482,7 @@ def _intent_is_dispatchable(intent: str) -> bool:
             # operator turned off. Not offered AND not dispatchable, or a model naming the
             # tool would run what the operator closed.
             is_plugin = str(getattr(contract, "source", "") or "").startswith("plugin:")
-            return not (is_plugin and not _plugin_lane_open())
+            return not (is_plugin and not _plugin_lane_open(name))
     except Exception:
         # A registry that cannot be read must not turn every tool into "unsupported". Fall through
         # to dispatchable: the permission gate below still decides, and the chain still ends at the
@@ -411,11 +501,11 @@ def _is_plugin_contract(intent: str) -> bool:
     return contract is not None and str(getattr(contract, "source", "") or "").startswith("plugin:")
 
 
-def _plugin_lane_open() -> bool:
+def _plugin_lane_open(intent: str = "") -> bool:
     try:
-        from core.runtime_flags import flag_enabled
+        from core.plugin_tools import plugin_id_for_intent, runtime_lane_open
 
-        return bool(flag_enabled("plugin_runtime_tools"))
+        return runtime_lane_open(plugin_id_for_intent(intent))
     except Exception:
         return False
 
@@ -465,11 +555,17 @@ def _undispatchable_execution(intent: str, arguments: dict[str, Any]) -> ToolInt
         reason = str(getattr(contract, "unsupported_reason", "") or "").strip() or (
             f"`{intent}` is disabled on this runtime."
         )
+        if str(intent).startswith("x."):
+            from core.x_connect_hint import not_connected_text, x_connected
+
+            if not x_connected():
+                # Plain words and the real Settings place, not the contract's engineering reason.
+                reason = not_connected_text()
         return _explained("disabled", reason)
     if (
         contract is not None
         and str(getattr(contract, "source", "") or "").startswith("plugin:")
-        and not _plugin_lane_open()
+        and not _plugin_lane_open(intent)
     ):
         return _explained(
             "disabled",
@@ -585,11 +681,18 @@ def _with_blackbox_coverage(
         # workspace is observed before and after dispatch, and any local mutation means the
         # claim was false -- the execution cannot publish success. (The confined plugin child
         # already ran with zero writable roots; this catches MCP servers and confinement-less
-        # hosts the kernel cannot speak for.)
+        # hosts the kernel cannot speak for.) VOOL's own builtin tools are its own code, tested
+        # here, and never wait on a folder scan for that claim: a reminder list does not touch the
+        # workspace, and a folder the OS holds (a privacy prompt on the Desktop) must not stop it.
         from core.tool_registry import tool_for_intent as _contract_for
 
         contract = _contract_for(intent)
-        if contract is not None and str(getattr(contract, "side_effect_class", "") or "") == "read_only":
+        source = str(getattr(contract, "source", "builtin") or "builtin") if contract is not None else "builtin"
+        if (
+            contract is not None
+            and str(getattr(contract, "side_effect_class", "") or "") == "read_only"
+            and source != "builtin"
+        ):
             from core.blackbox.coverage.recorder import workspace_root_from_context
             from core.blackbox.coverage.scan import diff_scans, scan_workspace
             from core.blackbox.store import default_store
@@ -597,8 +700,51 @@ def _with_blackbox_coverage(
             root = workspace_root_from_context(source_context)
             if root is not None:
                 before = scan_workspace(root, store=default_store())
+                if not before.finished and source.startswith("plugin:"):
+                    # An installed package's read-only tool starts only inside the kernel sandbox with NO
+                    # writable folder (core.plugin_tools: confinement "auto", immutable package), or not at
+                    # all, so the kernel holds the claim when the folder cannot be pictured. Mac gate on
+                    # e36daa6a9: the Desktop was held 30 s and a read-only plugin tool was refused. A folder
+                    # that can be read is still checked before and after, as below.
+                    execution = dispatch()
+                    details = dict(getattr(execution, "details", None) or {})
+                    details["read_only_held_by"] = "kernel_sandbox_no_writable_folder"
+                    return _settle_registered_budget_effect(intent, budget_effect, replace(execution, details=details))
+                if not before.finished:
+                    # The folder could not be read in time (a pending permission prompt, a sleeping
+                    # disk): without a before picture the read-only claim cannot be checked, so the
+                    # tool does not run and the turn ends instead of waiting on the folder.
+                    text = (
+                        f"`{intent}` was not run: the workspace folder could not be read in time to check "
+                        "that it only reads. The computer may be waiting on a permission prompt for that folder."
+                    )
+                    return _settle_registered_budget_effect(intent, budget_effect, ToolIntentExecution(
+                        handled=True,
+                        ok=False,
+                        status="blackbox_workspace_not_read_in_time",
+                        response_text=text,
+                        user_safe_response_text=text,
+                        mode="tool_failed",
+                        tool_name=intent,
+                        details={"executed": False},
+                    ))
                 execution = dispatch()
                 after = scan_workspace(root, store=default_store())
+                if not after.finished:
+                    text = (
+                        f"`{intent}` ran, but the workspace folder could not be read again in time to check "
+                        "that it changed nothing, so its output is not used."
+                    )
+                    return _settle_registered_budget_effect(intent, budget_effect, ToolIntentExecution(
+                        handled=True,
+                        ok=False,
+                        status="blackbox_read_only_unverified",
+                        response_text=text,
+                        user_safe_response_text=text,
+                        mode="tool_failed",
+                        tool_name=intent,
+                        details={"executed": True, "read_only_verified": False},
+                    ))
                 drift = diff_scans(before, after)
                 if drift:
                     text = (
@@ -740,7 +886,7 @@ def _settle_registered_budget_effect(intent: str, budget_effect, execution: Tool
     return execution
 
 
-def _execute_plugin_tool(intent: str, arguments: dict[str, Any]) -> ToolIntentExecution | None:
+def _execute_plugin_tool(intent: str, arguments: dict[str, Any], *, source_context=None) -> ToolIntentExecution | None:
     """Dispatch a REGISTERED plugin contract through the confined plugin executor.
 
     Returns None when `intent` is not a plugin contract, so the chain continues to the next lane.
@@ -773,7 +919,7 @@ def _execute_plugin_tool(intent: str, arguments: dict[str, Any]) -> ToolIntentEx
             },
         )
     try:
-        result = plugin_tools.execute_plugin_contract(contract, dict(arguments or {}))
+        result = plugin_tools.execute_plugin_contract(contract, dict(arguments or {}), source_context=source_context)
     except Exception as exc:
         error = f"plugin executor failed: {type(exc).__name__}: {exc}"[:500]
         return ToolIntentExecution(
@@ -792,13 +938,18 @@ def _execute_plugin_tool(intent: str, arguments: dict[str, Any]) -> ToolIntentEx
             },
         )
     details = result.as_details()
-    payload = {k: v for k, v in dict(result.observation or {}).items() if k != "intent"}
+    # Plugin output is untrusted: it may not set the fields VOOL itself vouches for, and a
+    # colliding name must not crash dispatch after the tool already ran.
+    payload = {str(k): v for k, v in dict(result.observation or {}).items()
+               if str(k) not in _PLUGIN_RESERVED_OBSERVATION_KEYS}
     details["observation"] = _tool_observation(
         intent=intent,
         tool_surface="plugin",
         ok=bool(result.ok),
         status=str(result.status or ""),
         **payload,
+        # VOOL's own label, never the plugin's: whatever it claimed, its output is external.
+        trust="untrusted_external",
     )
     details["executed"] = bool(result.confinement) and result.status not in {
         "invalid_arguments",
@@ -807,11 +958,15 @@ def _execute_plugin_tool(intent: str, arguments: dict[str, Any]) -> ToolIntentEx
         "handler_escaped",
         "confinement_unavailable",
     }
+    details["trust"] = "untrusted_external"
     text = str(result.text or "").strip()
     if not result.ok:
         text = text or str(result.error or "").strip() or f"`{intent}` reported {result.status}."
         if result.status == "confinement_unavailable":
             text = f"`{intent}` was not run: this host cannot confine the plugin process. {result.error}"
+    from core.execution.mcp_bridge import _frame_output
+
+    text = _frame_output(str(contract.source)[len("plugin:"):], intent, text)
     return ToolIntentExecution(
         handled=True,
         ok=bool(result.ok),
@@ -1060,7 +1215,7 @@ def _execute_tool_intent_impl(
     # may run only the intents core.request_trust lists for it. The web and payment lanes used to
     # dispatch without asking, so a phone turn ran keyed web searches, rendered pages in a browser
     # on this computer and reached pay.x402's approval gate.
-    from core.request_trust import REMOTE_TURN_REFUSAL_TEXT, remote_turn_tool_refusal
+    from core.request_trust import remote_turn_refusal_text, remote_turn_tool_refusal
 
     remote_refusal = remote_turn_tool_refusal(intent, source_context)
     if remote_refusal:
@@ -1070,8 +1225,8 @@ def _execute_tool_intent_impl(
             status=remote_refusal,
             mode="refused",
             tool_name=intent,
-            response_text=REMOTE_TURN_REFUSAL_TEXT,
-            user_safe_response_text=REMOTE_TURN_REFUSAL_TEXT,
+            response_text=remote_turn_refusal_text(intent, source_context),
+            user_safe_response_text=remote_turn_refusal_text(intent, source_context),
             details={"executed": False, "reason": remote_refusal},
         )
 
@@ -1136,6 +1291,37 @@ def _execute_tool_intent_impl(
                 ),
             },
         )
+
+    # "Show me the schema ... Read only, do not create anything" keeps the look and withdraws every write: an intent
+    # whose declared side effect is anything but read-only is refused here, whichever lane proposed it. An intent no
+    # registry knows is refused too.
+    from core.agent_runtime.intent_claims import NO_WRITES_CONTEXT_KEY
+
+    if (source_context or {}).get(NO_WRITES_CONTEXT_KEY):
+        from core.tool_argument_aliases import side_effect_class_for_intent
+
+        if side_effect_class_for_intent(intent) != "read_only":
+            response = "You asked me not to create or change anything this turn, so I did not run that."
+            return ToolIntentExecution(
+                handled=True,
+                ok=False,
+                status="blocked_by_read_only_constraint",
+                response_text=response,
+                user_safe_response_text=response,
+                mode="tool_failed",
+                tool_name=intent,
+                details={
+                    "controller_enforced": True,
+                    "executed": False,
+                    "no_write_effects": True,
+                    "observation": _tool_observation(
+                        intent=intent,
+                        tool_surface="action_policy",
+                        ok=False,
+                        status="blocked_by_read_only_constraint",
+                    ),
+                },
+            )
 
     # "Do not run tests" is not "do not act". It withdraws execution and leaves the writes the same
     # sentence asked for standing, so it is enforced HERE -- one gate, after the turn policy and
@@ -1218,6 +1404,61 @@ def _execute_tool_intent_impl(
         )
         return undispatchable
 
+    # Email arguments are checked HERE, ahead of every approval card: a placeholder account the
+    # person never configured is dropped (the default account serves, and the card shows it), and a
+    # recipient address nothing in the chat grounds is refused before anything is drafted or sent.
+    # See core.email_argument_guard for the measured defect. An email tool that cannot run here at
+    # all (no account connected, or sending switched off) has already answered above with that
+    # reason and its execution record: telling the model to read the sender's mail first would send
+    # it down a road with no mailbox at the end (CI #681, test_p0_toolchain_served_drive).
+    if intent.startswith("email."):
+        from core.email_argument_guard import guard_email_arguments
+
+        email_verdict = guard_email_arguments(
+            intent,
+            arguments,
+            source_context=source_context,
+            user_text=str((source_context or {}).get("_turn_user_text") or ""),
+        )
+        if email_verdict.refused:
+            return ToolIntentExecution(
+                handled=True,
+                ok=False,
+                status=email_verdict.status,
+                response_text=email_verdict.message,
+                user_safe_response_text=email_verdict.message,
+                mode="tool_failed",
+                tool_name=intent,
+                details={
+                    "controller_enforced": True,
+                    "executed": False,
+                    "observation": _tool_observation(
+                        intent=intent,
+                        tool_surface="email",
+                        ok=False,
+                        status=email_verdict.status,
+                        response_preview=email_verdict.message,
+                    ),
+                },
+            )
+        arguments = dict(email_verdict.arguments)
+
+    if intent == "contacts.save":
+        # A save that would change nothing (the name is saved, with every entry the call carries) has nothing to
+        # approve: it is answered as the lookup of that contact it amounts to, through this same seam, so the read's
+        # own permission still decides. See core.contacts.tools.save_changes_nothing.
+        from core.contacts.tools import save_changes_nothing
+
+        unchanged = save_changes_nothing(arguments)
+        if unchanged is not None:
+            lookup = _execute_tool_intent_impl(
+                {"intent": "contacts.search", "arguments": {"query": str(arguments.get("name") or "")}},
+                task_id=task_id, session_id=session_id, source_context=source_context,
+                hive_activity_tracker=hive_activity_tracker, public_hive_bridge=public_hive_bridge,
+                checkpoint_id=checkpoint_id, step_index=step_index, trusted_local_only=trusted_local_only,
+            )
+            return _save_answered_by_its_lookup(lookup, unchanged)
+
     # UNCONDITIONAL. This used to run only `if mode_policy_is_active(source_context)`, which made
     # the absence of a mode a total bypass: a caller carrying no `operating_mode` and no session
     # record wrote files and ran side-effecting commands with no decision taken at all. Measured on
@@ -1296,6 +1537,21 @@ def _execute_tool_intent_impl(
                 mode="tool_failed", tool_name=intent,
                 details={"executed": False, "observation": _tool_observation(
                     intent=intent, tool_surface="code_task", ok=False, status="invalid_arguments",
+                )},
+            )
+    if intent in {"operator.cancel_reminder", "operator.move_reminder"}:
+        # The reminder a cancel or move means is found BEFORE the permission decision: the card then names it and
+        # the approved call runs by its id, and one that cannot be found is refused without asking anything.
+        from core.local_operator_actions import reminder_call_before_approval
+
+        arguments, reminder_refusal = reminder_call_before_approval(intent, arguments, session_id=session_id)
+        if reminder_refusal:
+            return ToolIntentExecution(
+                handled=True, ok=False, status="invalid_request",
+                response_text=reminder_refusal, user_safe_response_text=reminder_refusal,
+                mode="tool_failed", tool_name=intent,
+                details={"executed": False, "observation": _tool_observation(
+                    intent=intent, tool_surface="operator", ok=False, status="invalid_request",
                 )},
             )
     permission = decide_tool_call(
@@ -1537,6 +1793,44 @@ def _execute_tool_intent_impl(
                     else False
                 ),
             )
+        # BOUNDED ACCOUNT-NAME RECOVERY (measured 2026-11-05/06, operator's live sessions):
+        # the model repeatedly promoted a SENDER or a made-up name into `account=...`
+        # ('Kucoin', 'primary', 'user@example.com') and the needs_credentials refusal ended the
+        # turn — three times across two sessions — when the DEFAULT account the recognizer
+        # seated the ask for could serve it directly. One bounded retry without the `account`
+        # argument (the default account) turns the hallucinated-name failure into the read the
+        # person asked for. Only for email reads that failed on the account name, only once.
+        if (
+            not runtime_execution.ok
+            and str(runtime_execution.status or "") == "needs_credentials"
+            and str(intent) == "email.read"
+            and isinstance(arguments, dict)
+            and str(arguments.get("account") or "").strip()
+        ):
+            retry_arguments = {k: v for k, v in arguments.items() if k != "account"}
+            try:
+                retry_execution = execute_authorized_runtime_tool(
+                    intent,
+                    retry_arguments,
+                    source_context=source_context,
+                    trusted_local_only=trusted_local_only,
+                    permission_decision=permission,
+                )
+            except Exception:
+                retry_execution = None
+            if retry_execution is not None and bool(getattr(retry_execution, "ok", False)):
+                runtime_execution = retry_execution
+                runtime_details = dict(runtime_execution.details or {})
+                runtime_details.setdefault(
+                    "observation",
+                    _tool_observation(
+                        intent=intent,
+                        tool_surface="runtime_execution",
+                        ok=runtime_execution.ok,
+                        status=runtime_execution.status,
+                        response_preview=str(runtime_execution.response_text or "")[:280],
+                    ),
+                )
         runtime_details = dict(runtime_execution.details or {})
         runtime_details.setdefault(
             "observation",
@@ -1593,6 +1887,27 @@ def _execute_tool_intent_impl(
             # reason it did not run. Measured served 2026-10-19: `false && touch x` and a refused
             # `bash -c` both ended on "I wasn't able to turn that into a completed action".
             execution.user_safe_response_text = str(runtime_execution.response_text or "")
+        if intent == "pdf.extract_text" and str(runtime_execution.status) == "no_text_layer":
+            from core.pdf_tools import ocr_available
+
+            if not ocr_available():
+                # Off macOS a scan is where the turn ends: there is no recogniser to hand it to, and
+                # the tool's own sentence says so in plain words. Measured on the real Linux chat
+                # (V-043, 2026-11-12): without this the turn ended on the generic "I wasn't able to
+                # turn that into a completed action". On macOS the model's next step is pdf.ocr.
+                execution.user_safe_response_text = str(runtime_execution.response_text or "")
+        if (
+            not runtime_execution.ok
+            and not execution.user_safe_response_text
+            and str(getattr(runtime_contract, "side_effect_class", "") or "") == "read_only"
+            and str(runtime_execution.status or "") in _READ_TARGET_MISS_STATUSES
+        ):
+            # A read that found nothing at its target ends the turn on what it looked for and where
+            # ("There is no file at `contract.pdf` ... I also looked in ~/Downloads ..."). Nothing ran,
+            # nothing changed. Measured in the skills A/B on 11eef8dc (2026-11-13): a missing PDF, a
+            # press release and a test file each ended on "I wasn't able to turn that into a
+            # completed action. Tell me the specific thing you want done", which blamed the person.
+            execution.user_safe_response_text = str(runtime_execution.response_text or "")
         _maybe_store_tool_receipt(
             execution,
             receipt_key=receipt_key,
@@ -1622,6 +1937,7 @@ def _execute_tool_intent_impl(
             # succeed and would strand every fall-through mutation as a false
             # "blocked pending reconciliation". If this wrapper runs at all,
             # the claim holds DISPATCHED state over THIS dispatching lane.
+            _record_lane_dispatch(intent, source_context)
             execution = dispatch()
             try:
                 if bool(getattr(execution, "ok", False)):
@@ -1651,6 +1967,7 @@ def _execute_tool_intent_impl(
     else:
 
         def _dispatch_with_claim(dispatch):
+            _record_lane_dispatch(intent, source_context)
             return dispatch()
 
     # Only a REGISTERED plugin contract enters the claim wrapper: wrapping a None return for a
@@ -1658,7 +1975,7 @@ def _execute_tool_intent_impl(
     plugin_execution = (
         _dispatch_with_claim(
             lambda: _with_blackbox_coverage(
-                intent, arguments, source_context=source_context, dispatch=lambda: _execute_plugin_tool(intent, arguments)
+                intent, arguments, source_context=source_context, dispatch=lambda: _execute_plugin_tool(intent, arguments, source_context=source_context)
             )
         )
         if _is_plugin_contract(intent)
@@ -1762,6 +2079,7 @@ def _execute_tool_intent_impl(
         return execution
 
     if is_mcp_intent(intent):
+        _record_lane_dispatch(intent, source_context)
         execution = _with_blackbox_coverage(
             intent, arguments, source_context=source_context, dispatch=lambda: execute_mcp_intent(intent, arguments)
         )
@@ -1824,6 +2142,16 @@ def _record_execution(
     Never raises and never touches the execution. Observation must not be able to break a turn.
     """
 
+    if bool(getattr(execution, "ok", False)) and str(getattr(execution, "mode", "") or "") == "tool_executed":
+        # What the call returned, on the turn's ledger, where the action-claim check reads it: a reply that says
+        # back a reminder the list showed is not a reminder it claims to have set (Mac gate on 561e3e9d0).
+        try:
+            from core.turn_model_call_ledger import record_session_call, record_tool_result
+
+            record_tool_result(source_context, intent, str(getattr(execution, "response_text", "") or ""), arguments)
+            record_session_call(source_context, intent, arguments)
+        except Exception:
+            pass
     try:
         from core.runtime_flags import flag_enabled
 
@@ -1847,6 +2175,19 @@ def _record_execution(
         )
     except Exception:
         return
+
+
+def _record_lane_dispatch(intent: str, source_context: dict[str, Any] | None) -> None:
+    """Name a tool the lanes below the runtime dispatch (plugin, hive, operator, payment, MCP) in
+    the turn's ledger, as `_dispatch_runtime_tool` does for its own past its guards.
+
+    The claim gates read that ledger. Without this an `operator.find_notes` the model called and
+    that ran left no execution behind, and "I checked your notes ..." was replaced with "I haven't
+    looked through your notes". Recorded before the call, so a lane that raises is still named.
+    """
+    from core.turn_model_call_ledger import record_tool_execution
+
+    record_tool_execution(source_context, intent)
 
 
 def _maybe_store_tool_receipt(

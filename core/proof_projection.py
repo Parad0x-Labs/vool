@@ -122,18 +122,19 @@ def _find_binding_row(session_id: str, request_id: str) -> dict[str, Any] | None
     This is the join that makes every other read bound: without it there is no served turn
     here, and the projection refuses rather than falling back to any other row.
     """
-    from core.memory.files import conversation_log_path, load_jsonl
+    from core.memory.files import conversation_log_path, newest_served_jsonl_row
+
+    def binds(row: Any) -> bool:
+        return (
+            isinstance(row, dict)
+            and _clean(row.get("session_id")) == session_id
+            and _clean(row.get("request_id")) == request_id
+        )
 
     try:
-        rows = load_jsonl(conversation_log_path())
+        return newest_served_jsonl_row(conversation_log_path(), binds)
     except Exception:
         return None
-    for row in reversed(rows):
-        if not isinstance(row, dict):
-            continue
-        if _clean(row.get("session_id")) == session_id and _clean(row.get("request_id")) == request_id:
-            return row
-    return None
 
 
 def _read_finalization(request_id: str, principal: str) -> dict[str, Any]:
@@ -209,6 +210,9 @@ _UNFULFILLED_EVENT_TYPES: dict[str, str] = {
     "task_failed": "task_failed",
     "ambiguity_adjudication_unresolved": "unresolved_adjudication",
     "stale_result_rejected": "synthesis_rejected",
+    # The reply claimed an action no step of the turn performed (core.agent_runtime.action_honesty_validator): the
+    # bytes may hash-match, but the work the reply named did not happen, so the record is not VERIFIED.
+    "action_claim_unbacked": "action_claim_unbacked",
 }
 _UNANSWERED_LEDGER_MARKERS = ("could not be answered:", "not answered:", "unavailable:")
 
@@ -378,22 +382,31 @@ def _coverage_of(observations: list[dict[str, Any]]) -> dict[str, Any]:
     derived_failed = sum(1 for row in derived if not row.get("ok"))
     unbound = sum(1 for row in derived if row.get("ok") and not row.get("bound"))
     noun = "lookup" if total == 1 else "lookups"
+    # Each part carries its catalog key and placeholder values beside the English, so the chip
+    # can say it in the app language; the English label is exactly the parts joined.
     if total == 0:
-        label = "no lookups"
+        parts = [_label_part("proof.coverage.none", "no lookups")]
     elif pending:
-        label = f"{pending} of {total} {noun} pending"
+        parts = [_label_part("proof.coverage.pending", f"{pending} of {total} {noun} pending", n=pending, total=total)]
     elif failed:
-        label = f"{failed} of {total} {noun} failed"
+        parts = [_label_part("proof.coverage.failed", f"{failed} of {total} {noun} failed", n=failed, total=total)]
     else:
-        label = f"{ok_count}/{total} {noun}"
+        parts = [_label_part("proof.coverage.done", f"{ok_count}/{total} {noun}", n=ok_count, total=total)]
     # A derived step that FAILED (or never ran) is named as failed, distinct from one that ran
     # but whose operand is not a lookup of this turn (unbound). The two were conflated: a
     # deadline-expired derivation counted as "unbound", which reads as a provenance gap rather
     # than an unanswered ask.
     if derived_failed:
-        label += f" · {derived_failed} of {len(derived)} derived step{'s' if len(derived) != 1 else ''} failed"
+        parts.append(_label_part(
+            "proof.coverage.derived_failed",
+            f"{derived_failed} of {len(derived)} derived step{'s' if len(derived) != 1 else ''} failed",
+            n=derived_failed, total=len(derived),
+        ))
     if unbound:
-        label += f" · {unbound} derived step{'s' if unbound != 1 else ''} unbound"
+        parts.append(_label_part(
+            "proof.coverage.unbound", f"{unbound} derived step{'s' if unbound != 1 else ''} unbound", n=unbound
+        ))
+    label = " · ".join(part["text"] for part in parts)
     return {
         "observations": {"total": total, "succeeded": ok_count, "failed": failed, "cached": cached, "pending": pending},
         "derived": {
@@ -403,7 +416,12 @@ def _coverage_of(observations: list[dict[str, Any]]) -> dict[str, Any]:
             "failed": derived_failed,
         },
         "label": label,
+        "label_parts": parts,
     }
+
+
+def _label_part(key: str, text: str, **params: int) -> dict[str, Any]:
+    return {"key": key, "params": params, "text": text}
 
 
 #: Stage windows read from event identities the runtime already emits. Each window is the span
@@ -439,6 +457,7 @@ def _timeline_of(turn_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _projection_of_events(turn_events: list[dict[str, Any]]) -> dict[str, Any]:
     """Model/provider, cost, source and lookup readings from the turn's OWN event rows."""
     model = ""
+    answer_model = ""
     provider = ""
     tokens: int | None = None
     usage_details: list[dict[str, Any]] = []
@@ -501,6 +520,13 @@ def _projection_of_events(turn_events: list[dict[str, Any]]) -> dict[str, Any]:
             candidate = _clean(event.get("model_id")) or _clean(event.get("model_name"))
             if event_type.startswith("model_") and candidate:
                 model = candidate
+        if event_type == "model_lane_completed":
+            # The lane whose output the turn went on with. The first model row above may be a
+            # lane that was only selected, or one that failed over; the reply was written by the
+            # lane that completed last.
+            candidate = _clean(event.get("model_id")) or _clean(event.get("selected_model"))
+            if candidate:
+                answer_model = candidate
         if not provider:
             candidate = _clean(event.get("provider_id"))
             if event_type.startswith("model_") and candidate:
@@ -659,6 +685,7 @@ def _projection_of_events(turn_events: list[dict[str, Any]]) -> dict[str, Any]:
     elapsed_ms = _iso_ms(min(stamps), max(stamps)) if len(set(stamps)) >= 2 else None
     return {
         "model": model,
+        "answer_model": answer_model,
         "provider": provider,
         "tokens": (sum(int(d["input_tokens"]) + int(d["output_tokens"]) for d in usage_details)
                    if usage_details and all(d.get("input_tokens") is not None and d.get("output_tokens") is not None for d in usage_details)
@@ -674,6 +701,28 @@ def _projection_of_events(turn_events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _answered_by(answer_model: str, route: dict[str, Any]) -> str:
+    """The one model that wrote this reply: the lane that completed last, else the one model the
+    turn sent anything to (a reply the runtime composed from one model's reading of the ask).
+    Two or more models and no completed lane name no one, rather than picking one of them."""
+    named = _bare_model(answer_model)
+    if named:
+        return named
+    models = {_bare_model(str(call.get("model") or "")) for call in route.get("calls") or [] if isinstance(call, dict)}
+    models.discard("")
+    return next(iter(models)) if len(models) == 1 else ""
+
+
+def _bare_model(model_id: str) -> str:
+    """A model id as the person installed it: the local server's registration prefix is not part
+    of its name (`ollama-local:qwen3:8b` and `qwen3:8b` are the same weights)."""
+    text = _clean(model_id)
+    for prefix in ("ollama-local:", "ollama:"):
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
+
+
 def build_turn_proof(
     *,
     session_id: str,
@@ -681,7 +730,28 @@ def build_turn_proof(
     principal: str = "owner_local",
     turn_key: str = "",
 ) -> dict[str, Any]:
-    """Project one bound turn's proof. Raises ProofNotBound when the pair binds to nothing."""
+    """Project one bound turn's proof. Raises ProofNotBound when the pair binds to nothing.
+
+    Runs under ONE governance read scope: the session's event window and the witness's window
+    overlap, and every string of both passes the serve gate. Inside the scope a verdict is read
+    once and reused only until any other connection commits (an erase or withhold midway is
+    seen by the next check); a store error is never kept and fails that string closed.
+    """
+    from core.finalization import availability_read_scope
+
+    with availability_read_scope():
+        return _build_turn_proof(
+            session_id=session_id, request_id=request_id, principal=principal, turn_key=turn_key
+        )
+
+
+def _build_turn_proof(
+    *,
+    session_id: str,
+    request_id: str,
+    principal: str,
+    turn_key: str,
+) -> dict[str, Any]:
     session = _clean(session_id)
     request = _clean(request_id)
     if not session or not request:
@@ -808,7 +878,42 @@ def build_turn_proof(
     if projections["claims"] and projections["claims"].get("evidence_set_id"):
         receipts.append("evidence_set:" + str(projections["claims"]["evidence_set_id"]))
 
-    from core.response_usage_details import usage_display_segments
+    from core.answer_route import route_of_events
+    from core.response_usage_details import usage_display_parts
+
+    # Where this answer was processed, from the turn's own dispatch receipts (core.answer_route).
+    route = route_of_events(turn_events)
+    answered_by = _answered_by(projections["answer_model"], route)
+    from core.action_receipts import receipts_of_events
+
+    # What each consequential action did, read from its own result and checked (core.action_receipts).
+    action_receipts = receipts_of_events(turn_events)
+    from core.ai_spend import answer_spend
+
+    # What this answer's paid calls cost, from their own settlement receipts (core.ai_spend): the
+    # provider's bill, VOOL's estimate, or held while the bill is unknown. A paid answer also carries
+    # where the day and month stand when either is near or at its limit, so the warning comes before
+    # the limit refuses a call.
+    spend = answer_spend(turn_events)
+    if spend is not None:
+        try:
+            from core.ai_spend import overview
+
+            standing = overview()
+            spend["alerts"] = standing["alerts"]
+            spend["day_resets_at"] = standing["day_resets_at"]
+        except Exception:
+            spend["alerts"] = []
+    cost_parts = usage_display_parts(projections["usage_details"])
+    if spend and spend["estimated_usd"] > 0 and not spend["held_usd"]:
+        # The provider reported no price for these calls, but VOOL priced their tokens and the
+        # ledger settled at that: say the estimate, as an estimate, instead of "cost unreported".
+        amount = f"{spend['estimated_usd'] + spend['billed_usd']:.6f}".rstrip("0").rstrip(".") or "0"
+        cost_parts = [part for part in cost_parts
+                      if part.get("key") not in {"proof.usage.unreported", "proof.usage.unreported_some"}
+                      and not str(part.get("key") or "").startswith("proof.usage.charged")]
+        cost_parts.append({"key": "proof.usage.estimated", "params": {"amount": amount, "currency": "USD"},
+                           "text": f"about {amount} USD (estimate)"})
 
     proof = {
         "schema": SCHEMA,
@@ -828,12 +933,25 @@ def build_turn_proof(
             "cost": {
                 "tokens": projections["tokens"],
                 "usd": None,
-                "display": " · ".join(usage_display_segments(projections["usage_details"])),
+                "display": " · ".join(part["text"] for part in cost_parts),
+                "parts": cost_parts,
                 "source": "provider_usage_events" if projections["tokens"] is not None else "",
             },
             "state": state,
             "state_label": "Record " + state.lower(),
+            "state_key": "proof.state." + state.lower(),
             "coverage": projections["coverage"],
+            "action_receipts": _redact_tree(action_receipts),
+            "spend": spend,
+            # The model that wrote this reply, said beside the answer itself so a person never has
+            # to open the record to learn it. "" when the record cannot name one model.
+            "model": _redact_text(answered_by),
+            "route": {
+                "summary": route["summary"],
+                "own_network": any(row["where"] == "own_network" for row in route["calls"]),
+                "online_bytes": route["online_bytes"],
+                "carried_online": route["carried_online"],
+            },
         },
         "expanded": {
             "turn_keys": turn_keys,
@@ -845,6 +963,7 @@ def build_turn_proof(
             "coverage": projections["coverage"],
             "claims": _redact_tree(projections["claims"]),
             "refusals": _redact_tree(refusals),
+            "route": _redact_tree(route),
             "elapsed_ms": projections["elapsed_ms"],
             "timeline": projections["timeline"],
             "receipts": _redact_tree(receipts),

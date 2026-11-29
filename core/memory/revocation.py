@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import contextvars
 import dataclasses
 import functools
 import inspect
@@ -170,6 +171,23 @@ def serialized(runtime_home=None):
                 _funlock(lock)
 
 
+@contextlib.contextmanager
+def fence_first(runtime_home=None):
+    """The fence's place in the process's one lock order, for a module lock taken inside it.
+
+    A forget holds `serialized()` for its whole run and takes module locks inside it (the chat
+    attachment store's, the memory entries'). Any path that holds such a lock and may then enter
+    the fence (a fenced write, a ledger read) takes this first, at its outer call; entering the
+    fence under the module lock deadlocks against a forget in another thread. The process-wide lock
+    is held even when the ledger's file lock cannot be taken: the fenced read or write inside then
+    raises as it always did (fail closed), and the order still holds."""
+    with _LOCK, contextlib.ExitStack() as fence:
+        # The fenced read or write inside reports a fence that could not be taken, typed.
+        with contextlib.suppress(Exception):
+            fence.enter_context(serialized(runtime_home))
+        yield
+
+
 def _read(directory: Path) -> dict:
     value = json.loads((directory / 'ledger.json').read_text(encoding='utf-8'))
     if (not isinstance(value, dict) or set(value) != {'version', 'operations'}
@@ -214,10 +232,26 @@ def _authority_set(runtime_home=None, chat_id=None) -> dict[Path, dict]:
         directory = _directory(home)
         data = _read(directory)
         _check_leases(directory)
+        _load_mark_key(home)
         authorities[home] = data
         if data['version'] == 2:
             pending.update(_dependencies(home, chat_id) - authorities.keys())
     return authorities
+
+
+def _load_mark_key(home: Path) -> None:
+    """Read this home's forget list key, so the marks its ledger and its stores hold can be read here."""
+    from core.memory.forget_marks import home_key
+
+    home_key(home)
+
+
+def _make_mark_key(home: Path) -> None:
+    """Give an open authority its forget list key with the ledger, never during a forget: a forget that is refused
+    before its first durable write leaves the authority exactly as it found it."""
+    from core.memory.forget_marks import home_key
+
+    home_key(home, create=True)
 
 
 def _bind_homes(homes: set[Path], chat_id) -> None:
@@ -450,6 +484,9 @@ def prepare(runtime_home=None, *, allow_initialize=False, arm=True,
         if data['version'] == 1:
             _durable_write(directory / 'dependencies.json', {'version': 1, 'scopes': {}})
             _durable_write(directory / 'ledger.json', {**data, 'version': 2})
+            data = {**data, 'version': 2}
+        _make_mark_key(_home(runtime_home))
+        _ledger_to_marks(directory, data)
         _dependencies(_home(runtime_home))
         _check_leases(directory)
         if arm and directory not in _LEASES:
@@ -466,6 +503,27 @@ def prepare(runtime_home=None, *, allow_initialize=False, arm=True,
                 lease.close()
                 _POISONED.add(directory)
                 raise
+
+
+def _ledger_to_marks(directory: Path, data: dict) -> None:
+    """Rewrite a ledger that still holds forgotten words (written before the forget list kept fingerprints,
+    `core.memory.forget_marks`) with the fingerprints instead, each operation keeping its id, chat, kind and status.
+    Called under `serialized`. A ledger that cannot be rewritten keeps its words, and every reader still reads it."""
+    from core.memory.forget_marks import forget_mark, is_forget_mark
+
+    plain = [row for row in data['operations'].values() if not is_forget_mark(row['token'])]
+    if not plain:
+        return
+    try:
+        rewritten = {'version': data['version'], 'operations': {
+            operation_id: {**row, 'token': forget_mark(row['token'], directory.parent)} for operation_id, row in data['operations'].items()}}
+        _durable_write(directory / 'ledger.json', rewritten)
+        if _read(directory) != rewritten:
+            raise RuntimeError('forget list rewrite could not be verified')
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).warning('forget list still holds words: %s', type(exc).__name__)
 
 
 @_authority_errors
@@ -494,7 +552,7 @@ def _disarm(directory: Path) -> None:
 
 
 def begin(chat_id, token, runtime_home=None, *, _kind='forget') -> str:
-    from core.vool_memory import _normalize_forget_token
+    from core.memory.forget_marks import forget_mark
     directory = _directory(runtime_home)
     operation_id = uuid.uuid4().hex
     started = directory in _LEASES
@@ -506,7 +564,7 @@ def begin(chat_id, token, runtime_home=None, *, _kind='forget') -> str:
             else:
                 _check_leases(directory)
             data = _read(directory)
-            data['operations'][operation_id] = {'chat': str(chat_id or ''), 'token': _normalize_forget_token(token), 'status': 'pending'}
+            data['operations'][operation_id] = {'chat': str(chat_id or ''), 'token': forget_mark(token, runtime_home), 'status': 'pending'}
             if _kind != 'forget':
                 if _kind != 'admission':
                     raise ValueError('unknown forget operation kind')
@@ -576,8 +634,45 @@ def generation(chat_id=None, runtime_home=None) -> str:
         return json.dumps({str(home): data for home, data in _authority_set(runtime_home, chat_id).items()}, sort_keys=True)
 
 
+#: One reader check's view of the revocations, per (chat, home). Set only by `one_check_snapshot`.
+_SNAPSHOT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("vool_revocation_snapshot", default=None)
+
+
+@contextlib.contextmanager
+def one_check_snapshot():
+    """Read the revocation authority once per (chat, home) for the duration of ONE output check.
+
+    A serving reader re-checks every row it returns, and each check took the authority's lock and
+    opened both memory stores. Measured 2026-11-11 on the installed build with ~130 chats: the
+    sidebar's GET /api/chat/sessions did that 2x per chat, the page polls it, and the requests
+    piled up behind the lock -- no answer for over 180 s while /healthz answered in 1 ms and the
+    process sat at 100% CPU. The snapshot is taken at the same point the per-row reads happened
+    (after the reader produced its result), so it sees every forget those reads would have seen."""
+    cache: dict = {}
+    token = _SNAPSHOT.set(cache)
+    try:
+        yield
+    finally:
+        _SNAPSHOT.reset(token)
+        for key, value in cache.items():
+            if isinstance(key, tuple) and key and key[0] == "__stores__":
+                for memory in value:
+                    with contextlib.suppress(Exception):
+                        memory.close()
+
+
 def revoked_tokens(chat_id=None, runtime_home=None, *, owner_memory=None) -> tuple[str, ...]:
     """One authority for independent barriers and every selected owner ledger."""
+    cache = _SNAPSHOT.get()
+    if cache is not None:
+        key = (str(chat_id or ""), str(runtime_home or ""), id(owner_memory) if owner_memory is not None else 0)
+        if key not in cache:
+            cache[key] = _revoked_tokens_uncached(chat_id, runtime_home, owner_memory=owner_memory)
+        return cache[key]
+    return _revoked_tokens_uncached(chat_id, runtime_home, owner_memory=owner_memory)
+
+
+def _revoked_tokens_uncached(chat_id=None, runtime_home=None, *, owner_memory=None) -> tuple[str, ...]:
     homes = {_home(runtime_home)}
     if owner_memory is None:
         homes.add(_home())
@@ -594,12 +689,19 @@ def _revoked_tokens_locked(chat_id=None, runtime_home=None, *, owner_memory=None
     try:
         memories = [owner_memory] if owner_memory is not None else []
         if owner_memory is None:
-            for opener in (lambda: cr._open_memory_for_runtime(runtime_home), cr._open_memory):
-                memory = opener()
-                if memory is None:
-                    raise RuntimeError('owner revocation authority is unavailable')
-                opened.append(memory)
-                memories.append(memory)
+            cache = _SNAPSHOT.get()
+            shared = cache.setdefault(("__stores__", str(runtime_home or "")), []) if cache is not None else None
+            if shared:
+                # Inside one output check the two stores stay open: reopening them per chat ran the
+                # schema migration 312 times for a 156-chat list (8.4 of its 9 s).
+                memories.extend(shared)
+            else:
+                for opener in (lambda: cr._open_memory_for_runtime(runtime_home), cr._open_memory):
+                    memory = opener()
+                    if memory is None:
+                        raise RuntimeError('owner revocation authority is unavailable')
+                    (shared if shared is not None else opened).append(memory)
+                    memories.append(memory)
         for memory in memories:
             tokens.update(snapshot(chat_id, memory._authority_home))
             tokens.update(memory.revoked_tokens(chat_id, strict=True, include_pending=True))

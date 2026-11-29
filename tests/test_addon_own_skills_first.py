@@ -56,7 +56,11 @@ def test_skill_codex_lists_the_teams_skills_first_even_above_an_editors_pick(wor
     team_steps(world, "team vool-team 202\neditors-pick alice/notes\n")
     run(world)
     _, token, csrf = creator(world, "202", "bob")
-    draft(world, token, csrf, "vool-team/meeting-notes")
+    upload = draft(world, token, csrf, "vool-team/meeting-notes").json()
+    # A team upload is signed only once a team-admit line names its exact bytes.
+    assert run(world)["admitted"] == []
+    team_steps(world, "team vool-team 202\neditors-pick alice/notes\n"
+                      "team-admit vool-team/meeting-notes " + upload["sha256"] + "\n")
     assert run(world)["admitted"] == ["vool-team/meeting-notes 1.0.0"]
     rows = app_rows(world)
     assert list(rows) == ["vool-team/meeting-notes", "alice/notes"]
@@ -102,7 +106,7 @@ def test_browse_shows_the_vool_collection_and_its_cards_first(rig, monkeypatch, 
         page.locator("#homeToggle").click()
         page.get_by_role("button", name="Skills & Plugins", exact=True).click()
         page.locator("#addonNav").get_by_role("button", name="Browse", exact=True).click()
-        page.get_by_role("button", name="View add-on").first.wait_for()
+        page.locator('.addon-card-open').first.wait_for()
         assert page.locator(".addon-collections strong").all_inner_texts()[0] == "VOOL"
         titles = page.locator("#pluginsBody .addon-card h3").all_inner_texts()
         assert titles[0] == "Zz own skill" and "Aa lookalike" in titles[1:]

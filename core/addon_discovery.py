@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -13,7 +14,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import PurePosixPath
 from urllib.parse import quote, urlencode, urlsplit
 
-from core.eyebrow_client import AddonError, fetch_bytes
+from core.addon_security import AddonError, fetch_bytes
 
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}\Z")
 _REF = re.compile(r"[0-9a-f]{40}\Z")
@@ -90,7 +91,27 @@ def _rate_error(deadline: float) -> AddonError:
     minutes = max(1, int((deadline - time.time() + 59) // 60))
     return AddonError('github_rate_limited',
                       f'GitHub’s public download limit was reached. Try again in {minutes} minute(s). '
-                      'Ready-to-scan store add-ons still work. Eyebrow has not scanned this request.', 429)
+                      'Ready-to-scan store add-ons still work. Nothing was scanned for this request.', 429)
+
+
+#: An optional GitHub token, read from the environment of the process at each request. Without one,
+#: lookups use GitHub's anonymous allowance, which is counted per network address: everyone behind
+#: the same address (an office, a carrier's shared address, a CI runner pool) draws on the same 60 an
+#: hour, and a person who did nothing gets "limit reached". CI on 4b39b40d5 and b19b37bce (2026-11-24):
+#: the real-GitHub add-on journey met that limit on a shared runner address.
+GITHUB_TOKEN_ENV = 'VOOL_GITHUB_TOKEN'
+
+
+def _github_headers(url: str) -> dict[str, str]:
+    """Request headers for ``url``; the token goes to GitHub's API host over https and nowhere else.
+
+    fetch_bytes follows no redirect, so a reply cannot carry the token to another host."""
+    headers = {'Accept': 'application/vnd.github+json'}
+    parts = urlsplit(url)
+    token = os.environ.get(GITHUB_TOKEN_ENV, '').strip()
+    if token and parts.scheme == 'https' and parts.hostname == 'api.github.com' and parts.port in (None, 443):
+        headers['Authorization'] = 'Bearer ' + token
+    return headers
 
 
 def _request(url: str, limit: int) -> bytes:
@@ -101,7 +122,7 @@ def _request(url: str, limit: int) -> bytes:
     if not _SLOTS.acquire(blocking=False):
         raise AddonError('github_busy', 'Another catalogue lookup is running. Try again when it finishes.', 429)
     try:
-        raw, _ = fetch_bytes(url, headers={'Accept': 'application/vnd.github+json'}, limit=limit)
+        raw, _ = fetch_bytes(url, headers=_github_headers(url), limit=limit)
         return raw
     except urllib.error.HTTPError as exc:
         headers = {k.lower(): v for k, v in (exc.headers or {}).items()}
@@ -127,7 +148,7 @@ def _request(url: str, limit: int) -> bytes:
             raise _rate_error(until) from None
         if exc.code == 403:
             raise AddonError('github_access_denied', 'GitHub refused access to this source. '
-                             'Choose a public source you can open in your browser. Eyebrow has not scanned it.', 403) from None
+                             'Choose a public source you can open in your browser. Nothing was scanned.', 403) from None
         if exc.code == 404:
             raise AddonError('github_not_found', 'That public repository or version was not found.', 404) from None
         raise AddonError('github_unavailable', 'GitHub could not complete the lookup. Nothing was installed.', 502) from None
@@ -266,11 +287,52 @@ def inspect(repository_name_input: str, ref: str, path: str) -> dict:
     return result
 
 
+#: Pictures a skill folder may carry in assets/ (an icon or banner). They are never installed or run.
+_PICTURE_SUFFIXES = frozenset({'.png', '.jpg', '.jpeg', '.webp', '.svg'})
+_PICTURE_MAX_BYTES = 1024 * 1024
+
+
+def _picture_asset(item: dict, prefix: str) -> bool:
+    """A plain image file directly inside the skill's assets/ folder, at most 1 MB."""
+    rel = str(item.get('path', ''))[len(prefix):]
+    parts = PurePosixPath(rel).parts
+    size = item.get('size')
+    return (item.get('type') == 'blob' and item.get('mode') == '100644'
+            and len(parts) == 2 and parts[0] == 'assets'
+            and PurePosixPath(rel).suffix.lower() in _PICTURE_SUFFIXES
+            and isinstance(size, int) and not isinstance(size, bool) and 0 < size <= _PICTURE_MAX_BYTES)
+
+
+def _vool_tool_list(row: dict, front: dict) -> tuple[tuple[str, ...], str]:
+    """A skill's ``allowed-tools``: (the names, "") when VOOL can list it, else ((), why not).
+
+    Only VOOL's own skills repository writes its lists in VOOL's tool names, so only its lists are
+    read, and only when every name is a tool this VOOL has. Any other repository's list was written
+    for another host and stays refused: it is never mapped or trusted as VOOL names. A list read
+    here grants nothing; on the turns the skill is used it only narrows what VOOL already offers
+    (core.skill_origin), and every call still goes through the person's approvals.
+    """
+    if not is_own(row):
+        return (), 'This skill declares a host-specific tool list that needs a VOOL mapping.'
+    tools = front.get('allowed-tools') or front.get('allowed_tools')
+    if not isinstance(tools, list) or not all(isinstance(t, str) and t.strip() == t and t for t in tools):
+        return (), 'This skill’s tool list is not a plain list of VOOL tool names.'
+    try:
+        from core.runtime_tool_contracts import runtime_tool_contract_map
+
+        known = set(runtime_tool_contract_map())
+    except Exception:
+        return (), 'VOOL could not check the tool names this skill lists.'
+    unknown = [t for t in tools if t not in known]
+    if unknown:
+        return (), 'This skill names tools this VOOL does not have: ' + ', '.join(unknown[:12]) + '.'
+    return tuple(dict.fromkeys(tools)), ''
+
+
 def inspect_source(source: dict, path: str, read_file) -> dict:
     """One compatibility law for public discovery and release-time catalogue snapshots."""
-    import yaml
-
     from core.plugin_skills import _FRONTMATTER_RE, _MAX_BODY_CHARS
+    from core.skill_frontmatter import FrontmatterRefused, load_header
     path = safe_path(path)
     row = next((dict(r) for r in source['entries'] if r['skill_path'] == path), None)
     if not row:
@@ -281,27 +343,47 @@ def inspect_source(source: dict, path: str, read_file) -> dict:
     except UnicodeError:
         raise AddonError('github_skill_encoding', 'The skill is not valid UTF-8 text.') from None
     match = _FRONTMATTER_RE.match(text)
-    try:
-        front = yaml.safe_load(match.group(1)) if match else {}
-    except yaml.YAMLError:
-        front = {}
-    front = front if isinstance(front, dict) else {}
     reasons = []
+    header_refused = False
+    try:
+        # The one bounded header reader: a header of YAML aliases is refused here, before any value
+        # is turned into text (red team t11: 548 bytes from GitHub ran out of memory on inspect).
+        front = load_header(match.group(1)) if match else {}
+    except FrontmatterRefused as refused:
+        front, header_refused = {}, True
+        reasons.append(refused.message)
     if not match or not isinstance(front.get('name'), str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}',front['name']):
         reasons.append('The skill needs a valid name and SKILL.md header before VOOL can load it.')
     if not isinstance(front.get('description'), str) or not front.get('description','').strip():
         reasons.append('The skill has no usable description for matching it to tasks.')
     if match and len(match.group(2).strip()) > _MAX_BODY_CHARS:
         reasons.append('This skill is larger than VOOL’s instruction limit. It needs adaptation; VOOL will not silently cut it short.')
+    tools: tuple[str, ...] = ()
     if front.get('allowed-tools') or front.get('allowed_tools'):
-        reasons.append('This skill declares a host-specific tool list that needs a VOOL mapping.')
+        tools, refused = _vool_tool_list(row, front)
+        if refused:
+            reasons.append(refused)
+    from core.skill_tools import content_problem, reserved_name_reason, typed_keys_problem
+    typed = typed_keys_problem(front)
+    if typed:
+        reasons.append(typed)
+    if isinstance(front.get('name'), str):
+        reserved = reserved_name_reason(front['name'])
+        if reserved:
+            reasons.append(reserved)
+    if match and not header_refused:
+        # The Skill Codex's own text checks, so a skill from GitHub is held to what a published one is.
+        problem = content_problem(text)
+        if problem:
+            reasons.append(problem)
     folder = str(PurePosixPath(path).parent)
     files = {i['path']:i for i in source['tree'] if i.get('type') == 'blob'}
     prefix = '' if folder == '.' else folder+'/'
     extras = [i['path'] for i in source['tree'] if i.get('type') in {'blob','commit'}
               and i['path'].startswith(prefix) and i['path'] != path
               and not (str(PurePosixPath(i['path']).parent) == folder
-                       and PurePosixPath(i['path']).name.lower() in {'license','license.txt','license.md'})]
+                       and PurePosixPath(i['path']).name.lower() in {'license','license.txt','license.md'})
+              and not _picture_asset(i, prefix)]
     if extras:
         reasons.append('This skill includes supporting files or scripts. The current importer only installs complete standalone instruction skills.')
     licence = b''
@@ -325,11 +407,13 @@ def inspect_source(source: dict, path: str, read_file) -> dict:
         reasons.append('A supported permissive licence has not been established for this skill.')
     # Other-host declarations are shown, never transformed into grants or install commands.
     requirements = front.get('metadata') or front.get('required_environment_variables') or {}
+    uses = ('Uses these VOOL tools on the turns it is picked: ' + ', '.join(tools) + '. It grants nothing: '
+            'each call goes through your usual approvals, and a tool that is off stays off.') if tools else ''
     row.update(name=front.get('name') if isinstance(front.get('name'),str) else row['name'],
                description=front.get('description')[:1200] if isinstance(front.get('description'),str) else row['description'],
                skill_name=front.get('name') if isinstance(front.get('name'),str) else row['skill_name'],
                license=licence_id, license_path=licence_path, sha256=hashlib.sha256(content).hexdigest(),
                license_sha256=hashlib.sha256(licence).hexdigest(), discovery_only=False,
                import_ready=not reasons, compatibility=' '.join(reasons) if reasons else 'Standalone instruction format supported. Required external tools/accounts are not installed or verified.',
-               requirements=json.dumps(requirements,ensure_ascii=False,default=str)[:2000] if requirements else 'Uses the existing model and permitted tools. No executable dependencies are installed.')
+               requirements=json.dumps(requirements,ensure_ascii=False,default=str)[:2000] if requirements else (uses or 'Uses the existing model and permitted tools. No executable dependencies are installed.'))
     return {'ok':True,'entry':row,'reasons':reasons}

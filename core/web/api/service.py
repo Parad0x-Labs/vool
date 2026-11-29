@@ -14,7 +14,7 @@ from pathlib import Path as _Path
 from typing import Any
 
 from core.adaptation_autopilot import get_adaptation_autopilot_status, schedule_adaptation_autopilot_tick
-from core.agent_runtime.action_honesty_validator import enforce_final_action_honesty
+from core.agent_runtime.action_honesty_validator import enforce_final_action_honesty, sealed_turn_context
 from core.control_plane_workspace import collect_control_plane_status
 from core.error_surface import safe_error_text
 from core.mode_permission_policy import (
@@ -36,7 +36,6 @@ from core.runtime_operator_snapshot import (
 from core.runtime_task_events import (
     emit_runtime_event,
     list_recent_runtime_session_events,
-    list_runtime_session_events,
     list_runtime_sessions,
 )
 from core.runtime_task_rail import render_runtime_task_rail_html
@@ -175,6 +174,23 @@ def text_response(status: int, text: str, *, headers: dict[str, str] | None = No
 
 #: The pages that host wallet controls (chat approval cards, Settings) may be framed only by this origin.
 WALLET_PAGE_FRAMING_HEADERS: dict[str, str] = {"Content-Security-Policy": "frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN"}
+#: What ``/api/files/raw`` sends with a picture or a video: never read as another type, never a document
+#: that runs or loads anything, and not readable by any other origin.
+RAW_FILE_HEADERS: dict[str, str] = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+#: The chat page also loads images only from VOOL itself (``img-src``). An answer is model text, and
+#: the model may have read a web page, a pasted article or a file someone else wrote: any image
+#: address in it that the page fetched on its own would carry what the model put in that address
+#: off this computer with no click (security review 2026-11-13). VOOL's own pictures are inline
+#: data, blobs, or files VOOL saved and serves at ``/api/files/raw``; a cloud image VOOL made is
+#: saved first (``core.media_tools``). A frame drawn from ``srcdoc`` keeps this policy as well.
+CHAT_PAGE_HEADERS: dict[str, str] = {
+    **WALLET_PAGE_FRAMING_HEADERS,
+    "Content-Security-Policy": "frame-ancestors 'self'; img-src 'self' data: blob:",
+}
 
 
 def html_response(status: int, html: str, *, headers: dict[str, str] | None = None) -> ApiResponse:
@@ -277,6 +293,34 @@ def _attach_profile_frame(payload: dict, *, result: dict) -> dict:
     payload = dict(payload)
     payload["vool_profile"] = frame
     return payload
+
+
+def _disclosure_pending(source_context: dict[str, Any]) -> list[dict[str, Any]]:
+    """Previews this turn stopped at because its caller cannot show them (see core.disclosure.wire)."""
+    from core.disclosure.wire import PENDING_HOLDER_KEY
+
+    holder = (source_context or {}).get(PENDING_HOLDER_KEY)
+    return [dict(item) for item in holder if isinstance(item, dict)] if isinstance(holder, list) else []
+
+
+def _with_disclosure_pending(payload: dict[str, Any], pending: list[dict[str, Any]]) -> dict[str, Any]:
+    """The typed "preview needed" result: what is waiting, and where the owner approves it."""
+    if not pending:
+        return payload
+    from core.disclosure.wire import PREVIEW_NEEDED_DETAIL
+
+    return {**payload, "vool_pending": {"type": "disclosure_preview", "detail": PREVIEW_NEEDED_DETAIL,
+                                        "approve_at": "chat_page", "previews": pending}}
+
+
+def _stream_disclosure_pending(chunks: Iterator[Any], source_context: dict[str, Any]) -> Iterator[Any]:
+    """Close a streamed turn that stopped at a preview with the same typed pending frame
+    (a ``{"vool_pending": ...}`` line, which the SSE lane passes through as an extension event)."""
+    yield from chunks
+    pending = _disclosure_pending(source_context)
+    if pending:
+        line = json.dumps(_with_disclosure_pending({}, pending), ensure_ascii=False) + "\n"
+        yield line.encode("utf-8")
 
 
 def _attach_work_receipt(
@@ -432,7 +476,9 @@ def _web0_resolve_response(query: dict[str, list[str]]) -> ApiResponse:
     """Read-only: resolve a .null NAME to its Arweave content URL for the /web0 browser.
 
     Public on-chain read + a public gateway URL. No key, no signing, no payment.
-    Honors local_only_mode (a hard no-remote switch).
+    Honors local_only_mode (a hard no-remote switch). The route that serves this
+    refuses first while the Web0 switch is off; if the helper is reached anyway,
+    the resolver's own door refuses and this answers the same 403 web0_off.
     """
     from core import policy_engine
 
@@ -445,14 +491,18 @@ def _web0_resolve_response(query: dict[str, list[str]]) -> ApiResponse:
             403,
             {"ok": False, "name": name, "error": "local_only_mode is on; remote .null resolution is disabled"},
         )
+    from core.web0_settings import Web0OffError
+
     try:
         from core.null_resolver import resolve_null_domain
 
         record = resolve_null_domain(name)
+    except Web0OffError as exc:
+        return json_response(403, {"ok": False, "name": name, "code": "web0_off", "error": str(exc)})
     except Exception as exc:
         return json_response(502, {"ok": False, "name": name, "error": f"resolver error: {exc}"})
     if record is None:
-        return json_response(404, {"ok": False, "name": name, "error": "unregistered or RPC unreachable"})
+        return json_response(404, {"ok": False, "name": name, "error": "That name is not registered, or the lookup service could not be reached. Check the name and try again."})
     txid = getattr(record, "arweave_txid", None) or ""
     gateways = _web0_gateway_urls(txid)
     return json_response(
@@ -582,36 +632,41 @@ def runtime_model_status_response(
     from core.auto_local_only_mode import is_auto_selection
 
     selected = str(requested_model or "").strip()
+    # Plain words for the person, in the app and in chat apps alike: no internal names (pins,
+    # lanes, footers) and no code marks, which a chat app shows raw. The line under each answer
+    # (the app's model line, a chat app's where-it-ran line) stays what says which model gave it.
     if selected and not is_auto_selection(selected):
         return {
             "response": (
-                f"- Selected model for this turn: `{selected}`.\n"
-                "- This explicit composer pin overrides VOOL Auto/local model routing for the "
-                "model call. Local tools and safety/control commands can still execute locally.\n"
-                "- The provider/model footer on the completed reply remains the execution receipt."
+                f"You picked {selected} for this chat, so answers go to that model.\n"
+                "Tools on this computer and safety checks still run here.\n"
+                "The line under each answer says which model gave it."
             ),
             "confidence": 1.0,
             "source": "selected_model_status",
             "deterministic": True,
             "requested_model": selected,
         }
-    default_model = str(runtime.runtime_model_tag or "").strip() or "unknown"
+    from core.local_model_readiness import model_in_use
+
+    default_model = model_in_use(str(runtime.runtime_model_tag or "").strip()) or "unknown"
     lanes = _runtime_text_model_lanes(runtime)
     largest = max(lanes, key=parameter_count_for_model) if lanes else default_model
-    lane_text = ", ".join(f"`{item}`" for item in lanes) if lanes else "`none`"
+    others = [item for item in lanes if item != default_model]
+    size = parameter_size_for_model(default_model)
+    lines = [f"Answers on this computer come from the local model {default_model}" + (f" ({size})." if size else ".")]
+    if others:
+        lines.append("Also installed: " + ", ".join(others) + ".")
     if largest and largest != default_model:
-        router_line = f"- Routing can select `{largest}` for heavier local turns; no larger local text model is installed right now."
+        lines.append(
+            f"There is no single fixed model: VOOL picks one per message, the smallest for small talk, "
+            f"{default_model} for most questions and {largest} for heavy ones."
+        )
     else:
-        router_line = "- No separate larger local text model is installed right now."
+        lines.append("No larger local model is installed, so this one answers the heavy questions too.")
+    lines.append("The line under each answer says which model gave it.")
     return {
-        "response": (
-            f"- Boot/default local model: `{default_model}` ({parameter_size_for_model(default_model)}).\n"
-            f"- Visible local text lanes: {lane_text}.\n"
-            f"{router_line}\n"
-            "- There is no single fixed model: routing picks one per turn (small talk uses the smallest, "
-            "normal turns the daily model, heavy turns the largest). The footer under each reply shows "
-            "the model that actually ran — that is the source of truth, not this default."
-        ),
+        "response": "\n".join(lines),
         "confidence": 1.0,
         "source": "runtime_model_status",
         "deterministic": True,
@@ -641,8 +696,14 @@ def _looks_like_runtime_version_question(text: str) -> bool:
         # The user named an OS, so they are asking about the OS -- unless they named this product
         # too ("which VOOL build am I running on Windows?"), where the build really is the subject.
         return False
-    has_version_term = any(term in clean for term in ("version", "which build", "what build", "release version", "build number"))
-    has_subject = any(term in clean for term in ("vool", "you", "your", "running", "installed", "this build", "this version"))
+    words = set(re.findall(r"[a-z']+", clean))
+    has_version_term = any(term in clean for term in ("version", "which build", "what build", "release version", "build number")) or (
+        "vool" in words and "build" in words
+    )
+    # Chat shorthand for "you" ("what version r u", "ur version?") is the same subject.
+    has_subject = any(term in clean for term in ("vool", "you", "your", "running", "installed", "this build", "this version")) or bool(
+        words & {"u", "ur"}
+    )
     # Live incident, 2026-08-06, session openclaw:2fd81093adaf0eb4d1d1: a 150-word correctness-audit
     # brief was answered with the build stamp instead of ever reaching the agent, because "historical
     # Git versions" supplied `version` and "you may run safe read-only commands" supplied `you` -- two
@@ -655,23 +716,66 @@ def _looks_like_runtime_version_question(text: str) -> bool:
     return has_version_term and has_subject and looks_like_a_short_question
 
 
+_UPDATE_QUESTION_RE = re.compile(
+    r"\b(?:(?:am\s+i|are\s+(?:you|we)|is\s+(?:this|vool|it))\s+(?:on|running|using)?\s*(?:the\s+)?(?:latest|newest|most\s+recent)"
+    r"|up\s*to\s*date|is\s+there\s+(?:an?\s+)?(?:new\s+)?(?:update|upgrade|newer\s+version)|any\s+updates?\b"
+    r"|(?:new|newer)\s+(?:version|release|build)(?:\s+of\s+(?:vool|you|u|this\s+app))?\s+(?:out|available|released))",
+    re.IGNORECASE,
+)
+
+
+def _update_status_sentence(release: str) -> str:
+    """What the updater itself knows, in plain words; never a guess (0.7.8 sweep block 3: "is there an
+    update?" was answered "No" by a model while update checks were off)."""
+    try:
+        from core.updater.runtime import get_update_subsystem
+
+        subsystem = get_update_subsystem()
+        status = dict(subsystem.status_payload() or {}) if subsystem is not None else {}
+    except Exception:
+        status = {}
+    if not status or not status.get("configured") or not status.get("online_access"):
+        return ("Update checks are off on this computer, so I can't tell whether a newer version exists. "
+                "You can turn them on in Settings under Updates.")
+    target = str(status.get("target_version") or "").strip()
+    if target and target != release:
+        return f"Version {target} is available. You can install it from Settings under Updates."
+    return "No newer version has been found. Settings under Updates can check again now."
+
+
+_UPDATE_SUBJECT_RE = re.compile(r"\b(?:vool|you|u|ur|app|version|software|build|release)\b", re.IGNORECASE)
+
+
+def _asks_about_vool_updates(text: str) -> bool:
+    """An update question about VOOL itself. "any updates on my order?" or "is my passport up to
+    date?" are someone else's updates: they need VOOL as the subject, or a bare short ask
+    ("is there an update?")."""
+    compact = " ".join(str(text or "").split())
+    if not _UPDATE_QUESTION_RE.search(compact):
+        return False
+    return bool(_UPDATE_SUBJECT_RE.search(compact)) or len(re.findall(r"[\w']+", compact)) <= 4
+
+
 def runtime_version_response(text: str, runtime: RuntimeServices) -> dict[str, Any] | None:
     """Deterministic answer to 'what version are you running' -- reports the exact VOOL build
     the API headers report, so version-correlated issues can be debugged from what the user sees."""
-    if not _looks_like_runtime_version_question(text):
+    asks_update = _asks_about_vool_updates(text)
+    if not asks_update and not _looks_like_runtime_version_question(text):
         return None
     stamp = dict(runtime.runtime_version_stamp or {})
     release = str(stamp.get("release_version") or "unknown")
     build = str(stamp.get("build_id") or "unknown")
-    commit = str(stamp.get("commit") or "")
     channel = str(stamp.get("channel_name") or "")
-    lines = [f"- VOOL release: `{release}`" + (f" (channel `{channel}`)" if channel else "")]
-    lines.append(f"- Build: `{build}`" + (" (uncommitted changes)" if bool(stamp.get("dirty")) else ""))
-    if commit:
-        lines.append(f"- Commit: `{commit}`")
-    model = str(runtime.runtime_model_tag or "").strip()
-    if model:
-        lines.append(f"- Local model: `{model}`")
+    # Plain words for the person: the version and channel. The build id and commit stay in the
+    # response headers and diagnostics (0.7.8 sweep block 3: the hash read as noise).
+    lines = [f"You're on VOOL {release}" + (f" ({channel} channel)." if channel else ".")]
+    if asks_update:
+        lines.append(_update_status_sentence(release))
+    from core.local_model_readiness import model_in_use
+
+    model = model_in_use(str(runtime.runtime_model_tag or "").strip())
+    if model and not asks_update:
+        lines.append(f"Answers on this computer come from the local model {model}.")
     return {
         "response": "\n".join(lines),
         "confidence": 1.0,
@@ -863,6 +967,17 @@ def _ollama_tag_payload(*, capability_snapshot: dict[str, Any], model_name: str,
     return {"models": models}
 
 
+def _registered_local_server_models() -> list[dict[str, Any]]:
+    """Models added from other model apps on this computer; an unreadable store lists none."""
+    try:
+        from core.local_model_servers import registered_server_models
+
+        return registered_server_models()
+    except Exception:
+        logging.getLogger("vool.api").exception("local server models could not be read")
+        return []
+
+
 def _openai_models_payload(*, capability_snapshot: dict[str, Any], model_name: str) -> dict[str, Any]:
     data = []
     for entry in _runtime_model_catalog(capability_snapshot=capability_snapshot, default_model_name=model_name):
@@ -976,6 +1091,14 @@ def _dispatch_get(
     if owner_refusal is not None:
         return apply_runtime_headers(owner_refusal, runtime)
 
+    if normalized_path == "/api/private-web":
+        from core.web.api import private_web_api
+
+        if not is_loopback_host(client_host) or str((headers or {}).get("Sec-Fetch-Site", (headers or {}).get("sec-fetch-site", ""))) not in {"", "same-origin", "none"}:
+            return json_response(403, {"ok": False, "error": "owner_local_required"})
+        return private_web_api.get(normalized_path, query)
+
+
     if normalized_path == "/browser" or normalized_path.startswith("/api/browser/"):
         from core.vool_browser.live import BrowserFault
         from core.web.api import browser_api
@@ -991,6 +1114,42 @@ def _dispatch_get(
             )
         except BrowserFault as exc:
             return json_response(409, {"ok": False, "error": str(exc)})
+
+    if normalized_path == "/media":
+        from core.media_library_fragment import render_media_page
+
+        return apply_runtime_headers(html_response(200, render_media_page(resolve_page_locale(query, headers)), headers={"Cache-Control": "no-store"}), runtime)
+    if normalized_path == "/api/media/item":
+        from core.media_library.api import item as media_item
+
+        _mi_status, _mi_type, _mi_body, _mi_headers = media_item(query, headers=headers or {}, client_host=client_host)
+        if isinstance(_mi_body, (bytes, bytearray)):
+            return apply_runtime_headers(ApiResponse(status=_mi_status, content_type=_mi_type, body=bytes(_mi_body), headers=_mi_headers), runtime)
+        return apply_runtime_headers(ApiResponse(status=_mi_status, content_type=_mi_type, stream=_mi_body, headers=_mi_headers), runtime)
+    if normalized_path == "/my-things":
+        from core.my_things_fragment import render_my_things_page
+
+        return apply_runtime_headers(html_response(200, render_my_things_page(resolve_page_locale(query, headers)), headers={"Cache-Control": "no-store"}), runtime)
+    if normalized_path == "/api/my-things" or normalized_path.startswith("/api/my-things/"):
+        from core.my_things.api import get as things_get
+
+        return apply_runtime_headers(things_get(normalized_path, client_host, headers), runtime)
+    if normalized_path == "/routines":
+        from core.routines_fragment import render_routines_page
+
+        return apply_runtime_headers(html_response(200, render_routines_page(resolve_page_locale(query, headers)), headers={"Cache-Control": "no-store"}), runtime)
+    if normalized_path == "/api/routines" or normalized_path.startswith("/api/routines/"):
+        from core.routines.api import get as routines_get
+
+        return apply_runtime_headers(routines_get(normalized_path, query, client_host, headers), runtime)
+
+    if normalized_path.startswith("/api/disclosure/"):
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"error": "owner_local_required"}), runtime)
+        from core.disclosure.api import handle_get
+
+        status, payload = handle_get(normalized_path, query)
+        return apply_runtime_headers(json_response(status, payload, headers={"Cache-Control": "no-store"}), runtime)
 
     if normalized_path.startswith("/chat-assets/"):
         from core.web.api.chat_assets_api import handle_chat_asset_get
@@ -1043,7 +1202,14 @@ def _dispatch_get(
         try:
             if normalized_path == "/api/calendar/accounts":
                 from core.operator import calendar_accounts
+                from core.operator.calendar_alerts import refresh_on_this_computer
 
+                # A calendar on this computer is read before its card is shown when its state is not a fresh good
+                # read, so access granted a moment ago shows as Connected now. The panel still opens if it fails.
+                try:
+                    refresh_on_this_computer()
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("calendar refresh before Settings failed (%s)", type(exc).__name__)
                 view = calendar_accounts.settings_view()
             else:
                 from core.operator import notification_center
@@ -1078,6 +1244,20 @@ def _dispatch_get(
         except Exception as exc:
             return apply_runtime_headers(
                 json_response(500, {"ok": False, "error": "market_watch_unavailable", "reason": type(exc).__name__}), runtime
+            )
+        return apply_runtime_headers(json_response(200, view), runtime)
+    # New-mail alerts (core/mail_watch.py): the top mail icon's count and the Settings line. Stored state only:
+    # this read never contacts a mail server. Owner-local, like the bell's own read.
+    if normalized_path == "/api/mail/alerts":
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import mail_watch
+
+        try:
+            view = mail_watch.status_view()
+        except Exception as exc:
+            return apply_runtime_headers(
+                json_response(500, {"ok": False, "error": "mail_watch_unavailable", "reason": type(exc).__name__}), runtime
             )
         return apply_runtime_headers(json_response(200, view), runtime)
     if normalized_path == "/api/calendar/alerts":
@@ -1147,7 +1327,7 @@ def _dispatch_get(
     if normalized_path.startswith("/api/mobile/"):
         from core.web.api.mobile_companion_api import handle_mobile_companion_get
 
-        return handle_mobile_companion_get(normalized_path, query, runtime=runtime, model_name=model_name, client_host=client_host)
+        return handle_mobile_companion_get(normalized_path, query, runtime=runtime, model_name=model_name, client_host=client_host, headers=headers)
     if normalized_path.startswith("/api/zcash/"):
         from core.zcash.page import handle_zcash_get
 
@@ -1214,7 +1394,7 @@ def _dispatch_get(
                 headers={
                     "X-Vool-Workstation-Version": VOOL_WORKSTATION_DEPLOYMENT_VERSION,
                     "X-Vool-Workstation-Surface": "chat",
-                    **WALLET_PAGE_FRAMING_HEADERS,
+                    **CHAT_PAGE_HEADERS,
                 },
             ),
             runtime,
@@ -1279,6 +1459,34 @@ def _dispatch_get(
 
         return apply_runtime_headers(json_response(200, screen_privacy.config()), runtime)
 
+    if normalized_path == "/api/today":
+        # Today in VOOL (core/today_view.py): reminders, today's calendar, open to-dos and unfinished
+        # goals, read fresh from the stores that own them. Owner-local: it names the person's plans.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import today_view
+
+        return apply_runtime_headers(json_response(200, today_view.today()), runtime)
+
+    if normalized_path == "/api/spend":
+        # AI spending (core/ai_spend.py): paid model spend from the ledger the caps are enforced on,
+        # against the limits that ledger enforces, for today, this month and one chat.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import ai_spend
+
+        session_q = str((query.get("session_id") or [""])[0] or "").strip()[:200]
+        return apply_runtime_headers(json_response(200, ai_spend.overview(session_id=session_q)), runtime)
+
+    if normalized_path == "/api/doctor":
+        # VOOL Doctor (core/vool_doctor.py): each part VOOL depends on, read fresh from its owner, with
+        # its repair. Nothing goes online. Owner-local: it names this computer's folders and devices.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import vool_doctor
+
+        return apply_runtime_headers(json_response(200, vool_doctor.run_checks(runtime)), runtime)
+
     if normalized_path == "/api/setup/state":
         # The derived first-run setup state (core/setup_progress.py): which steps are really done,
         # read fresh from the authorities that own each value. A plain local read -- no provider,
@@ -1305,7 +1513,9 @@ def _dispatch_get(
         return apply_runtime_headers(
             html_response(
                 200,
-                render_null_browser_html(),
+                # The page speaks the person's UI language: same precedence as every page
+                # render (?ui_locale= > the picker's cookie > en). Display only.
+                render_null_browser_html(locale=resolve_page_locale(query, headers)),
                 headers={
                     "X-Vool-Workstation-Version": VOOL_WORKSTATION_DEPLOYMENT_VERSION,
                     "X-Vool-Workstation-Surface": "web0-browser",
@@ -1314,10 +1524,34 @@ def _dispatch_get(
             runtime,
         )
 
+    if normalized_path == "/api/web0/settings":
+        # The Web0 switch's read side (Settings > Advanced reads this). The state
+        # file lives in the daemon-owned data area; the write side is the POST
+        # below. Same Host-header guard as every other settings route.
+        # settings.web0.show owns the read.
+        from core.command_registry.legacy import forward as _cr_forward
+
+        _w0_status, _w0_payload = _cr_forward("settings.web0.show", {})
+        return apply_runtime_headers(json_response(_w0_status, _w0_payload), runtime)
+
     if normalized_path == "/api/web0/resolve":
         # Read-only: a .null NAME -> its Arweave content URL, so the /web0 browser can
         # load the live site. This is a public on-chain read + a public Arweave gateway
         # URL; no key, no signing, no payment (distinct from the /api/null dial path).
+        # The product's Web0 switch lives HERE, at the boundary: while it is off the
+        # lookup refuses before any resolver or RPC work (core.web0_settings).
+        from core.web0_settings import WEB0_OFF_MESSAGE, web0_enabled
+
+        if not web0_enabled():
+            values = query.get("name") or query.get("q") or []
+            name = _normalize_web0_name(str(values[0]) if values else "")
+            return apply_runtime_headers(
+                json_response(
+                    403,
+                    {"ok": False, "name": name, "code": "web0_off", "error": WEB0_OFF_MESSAGE},
+                ),
+                runtime,
+            )
         return apply_runtime_headers(_web0_resolve_response(query), runtime)
 
     if normalized_path == "/":
@@ -1416,28 +1650,35 @@ def _dispatch_get(
         # the page; both were wrong about the chats. Counts are computed over every chat and sent
         # alongside, keyed by project id with "" for unbound, and archived rows are excluded to
         # match what the sidebar groups.
-        every_session = list_conversation_sessions(limit=1_000_000)
-        counts: dict[str, int] = {}
-        for row in every_session:
-            if row.get("archived"):
-                continue
-            counts[str(row.get("project_id") or "")] = (
-                counts.get(str(row.get("project_id") or ""), 0) + 1
-            )
-        # Pinned chats ride along whatever their recency: a chat pinned months ago is exactly the
-        # one that would otherwise fall outside the 100-row page.
-        from core.chat_housekeeping import pinned_chat_ids_from
+        # While a restart's store read can still fail, the answer is "starting" and the page
+        # retries -- an empty "no chats" list is only ever sent over a read that happened.
+        try:
+            every_session = list_conversation_sessions(limit=1_000_000)
+            counts: dict[str, int] = {}
+            for row in every_session:
+                if row.get("archived"):
+                    continue
+                counts[str(row.get("project_id") or "")] = (
+                    counts.get(str(row.get("project_id") or ""), 0) + 1
+                )
+            # Pinned chats ride along whatever their recency: a chat pinned months ago is exactly the
+            # one that would otherwise fall outside the 100-row page.
+            from core.chat_housekeeping import pinned_chat_ids_from
 
-        pinned_at = pinned_chat_ids_from({str(r.get("session_id") or ""): r for r in every_session})
-        for row in every_session:
-            sid = str(row.get("session_id") or "")
-            row["pinned"] = sid in pinned_at
-            row["pinned_at"] = pinned_at.get(sid, "")
-        page = [r for r in every_session if r["pinned"]] + [r for r in every_session if not r["pinned"]][:100]
+            pinned_at = pinned_chat_ids_from({str(r.get("session_id") or ""): r for r in every_session})
+            for row in every_session:
+                sid = str(row.get("session_id") or "")
+                row["pinned"] = sid in pinned_at
+                row["pinned_at"] = pinned_at.get(sid, "")
+            page = [r for r in every_session if r["pinned"]] + [r for r in every_session if not r["pinned"]][:100]
+        except Exception:
+            # Fail closed with plain words: no traceback, no error text riding the body.
+            return apply_runtime_headers(json_response(503, {"ok": False, "state": "starting"}), runtime)
         return apply_runtime_headers(
             json_response(
                 200,
                 {
+                    "state": "ready",
                     "sessions": page,
                     "counts": counts,
                     "total": sum(counts.values()),
@@ -1447,7 +1688,7 @@ def _dispatch_get(
             runtime,
         )
 
-    if normalized_path in ("/api/chat/import/sources", "/api/chat/import/status"):
+    if normalized_path in ("/api/chat/import/sources", "/api/chat/import/status", "/api/chat/import/batches"):
         # Bring chats from other AI apps (Settings): which local apps are present (existence
         # checks only) and how a running import is going. Owner-only, same guards as X setup.
         from core.web.api.chat_import_api import handle_get as _chat_import_get
@@ -1585,9 +1826,14 @@ def _dispatch_get(
             # `include_artifacts=True` is what makes this the TRANSCRIPT reader rather than
             # a recall reader: assistant-authored artifacts (a council verdict card) are
             # part of what the chat log shows and part of nothing the model is fed.
+            # One group of messages per transcript row, so a mid-task exchange can be placed inside
+            # the turn it happened in (interleave_followup_messages below).
+            _row_spans: list[tuple[dict[str, Any], int]] = []
+            _rows_base = len(messages)
             for event in recent_conversation_events(
                 session_id, limit=max(1, min(limit, 500)), include_artifacts=True
             ):
+                _row_spans.append((event, len(messages)))
                 # Background refresh uses the same governed transcript projection,
                 # with only reminder artifacts crossing the wire.
                 # one kind, or several comma-separated (reminders and paid AI answers share the idle refresh)
@@ -1652,6 +1898,7 @@ def _dispatch_get(
                         AVAILABILITY_WITHHELD,
                         get_finalization_by_content,
                         get_finalization_by_request_id,
+                        owner_view_principal,
                         payload_availability_for_text,
                     )
 
@@ -1659,8 +1906,11 @@ def _dispatch_get(
                     binding = None
                     if event_request_id:
                         try:
+                            # A turn sent from the owner's paired phone or chat app is read as that
+                            # device's own: its answer is judged by its own record, never by every
+                            # answer that shares its words (core.finalization.owner_view_principal).
                             binding = get_finalization_by_request_id(
-                                event_request_id, principal="owner_local"
+                                event_request_id, principal=owner_view_principal(event_request_id)
                             )
                         except Exception:
                             binding = None
@@ -1718,6 +1968,23 @@ def _dispatch_get(
                             **(artifact_meta if isinstance(artifact_meta, dict) else {}),
                         }
                     messages.append(assistant_message)
+            if any(str(_ev.get("followup_of_request_id") or "").strip() for _ev, _ in _row_spans):
+                from core.web.api.runtime import interleave_followup_messages
+
+                _bounds = [start for _, start in _row_spans] + [len(messages)]
+                messages[_rows_base:] = interleave_followup_messages(
+                    [(_ev, messages[_bounds[k] : _bounds[k + 1]]) for k, (_ev, _) in enumerate(_row_spans)]
+                )
+        # A turn cut off by VOOL stopping (a restart mid-reply) left nothing in the transcript: the
+        # exchange is written only when its reply finalizes, so the chat reopened empty and the
+        # question was lost (0.7.8 sweep block 3, INTERRUPT-01). The runtime's interrupted-turn
+        # record supplies the question, marked `interrupted` so the page shows it with Ask again
+        # and never sends it to a model as context. Only when the cut-off turn is the chat's last:
+        # a turn finished after it means the person already moved on.
+        if session_id and not str((query.get("event_kind") or [""])[0]):
+            interrupted_row = _interrupted_question_row(session_id, messages)
+            if interrupted_row is not None:
+                messages.append(interrupted_row)
         # Private chat (core.private_chat): the page shows the ghost while the chat is private.
         # Present only when it is, so an ordinary chat's history is byte-identical.
         history_payload: dict[str, Any] = {"session_id": session_id, "messages": messages}
@@ -1747,10 +2014,12 @@ def _dispatch_get(
                 runtime,
             )
         try:
+            from core.finalization import owner_view_principal
+
             proof_payload = build_turn_proof(
                 session_id=proof_session,
                 request_id=proof_request,
-                principal="owner_local",
+                principal=owner_view_principal(proof_request),
             )
         except ProofNotBound as exc:
             return apply_runtime_headers(
@@ -1964,30 +2233,10 @@ def _dispatch_get(
              "key_from_environment": _env_keyed(cfg)}
             for cfg in PROVIDERS.values()
         ]
+        from core.plugin_providers import provider_rows as plugin_provider_rows
+
+        provider_rows.extend(plugin_provider_rows())
         return apply_runtime_headers(json_response(200, {"providers": provider_rows}), runtime)
-
-    if normalized_path == "/api/cloud/usepod/discovery":
-        # What the UsePod settings panel shows, from caches only: the marketplace snapshot with its
-        # provenance and staleness, what this credential was observed to see, the routing policy,
-        # approved price bounds, route trust and the evidence behind each capability. No network.
-        from core.usepod.discovery import discovery_view
-
-        _ud_filter = str((query.get("q") or [""])[0] or "")[:128]
-        view = discovery_view(limit=_qint(query, "limit", 250), model_filter=_ud_filter)
-        if _ud_filter:
-            from core.usepod.spend_approval import prepaid_spend_readiness
-            try:
-                view["spend_readiness"] = prepaid_spend_readiness(_ud_filter)
-            except Exception:
-                view["spend_readiness"] = {"available": False, "state": "unavailable"}
-        return apply_runtime_headers(json_response(200, view), runtime)
-
-    if normalized_path == "/api/cloud/usepod/x402/unresolved":
-        # Paid accountless calls whose answer never arrived: public facts and the liability state, never the request
-        # bytes. A row is resumable once the money law holds its liability as unknown.
-        from core.usepod.money_law import unresolved_x402_operations
-
-        return apply_runtime_headers(json_response(200, {"operations": unresolved_x402_operations()}), runtime)
 
     if normalized_path == "/api/search/providers":
         # The web-search BYOK catalog for Settings: which providers exist, whether each currently
@@ -2054,9 +2303,13 @@ def _dispatch_get(
         # state, and the typed reason when it is not available (prerequisite missing,
         # capability unavailable, contract invalid). Read-only and fail-soft; the catalog the
         # toolbelt console already reads carries the same rows under the native-library entry.
-        from core.native_skill_library import skill_inventory
+        # Skills the person added from Browse have no typed contract; they are listed too, with the
+        # same On/Off that POST /api/skills/enable changes.
+        from core.native_skill_library import added_skill_rows, skill_inventory
 
-        return apply_runtime_headers(json_response(200, {"skills": skill_inventory()}), runtime)
+        rows = skill_inventory()
+        rows += added_skill_rows({str(row.get("id") or "") for row in rows})
+        return apply_runtime_headers(json_response(200, {"skills": rows}), runtime)
 
     if normalized_path == "/api/projects":
         # Codex-style projects: the folders a chat can be bound to for an isolated workspace + context.
@@ -2146,6 +2399,7 @@ def _dispatch_get(
         # invisible to every other surface -- this listing is what makes it addressable at all.
         from core.local_compute_budget import apple_silicon_build_notice
         from core.local_model_policy import resolve_local_model_policy
+        from core.local_model_readiness import plain_readiness, recommended_local_model
         from core.local_model_tool_certification import certification_status
         from core.model_registry import ModelRegistry
         from core.web.api.runtime import installed_ollama_model_inventory, is_text_generation_ollama_model
@@ -2158,33 +2412,123 @@ def _dispatch_get(
                 inventory = installed_ollama_model_inventory(timeout_seconds=5.0)
             except Exception:
                 inventory = []
+            # Which of them the local server holds in memory right now (`ollama ps`): the model
+            # that is running, and the one using this computer's memory. A read only; nothing is
+            # loaded or unloaded by asking. An unreadable answer marks none as loaded.
+            try:
+                from core.local_ollama_inventory import loaded_ollama_model_names
+
+                loaded_now = set(loaded_ollama_model_names(timeout_seconds=2.0))
+            except Exception:
+                loaded_now = set()
             for item in inventory:
                 if not is_text_generation_ollama_model(item.name):
                     continue
                 manifest = registry.get_manifest("ollama-local", item.name)
                 entry: dict[str, Any] = {
                     "model_name": item.name,
-                    "size_gb": round(float(item.size_bytes or 0) / (1024.0 ** 3), 2),
+                    "loaded": item.name in loaded_now,
+                    # Decimal GB, as Ollama and the Download button count it, so the model the
+                    # button fetched shows the size it said (3.3 GB, not 3.1 "GB" of GiB).
+                    "size_gb": round(float(item.size_bytes or 0) / 1e9, 1),
                     "registered": manifest is not None,
                     "enabled": bool(getattr(manifest, "enabled", False)),
                 }
+                entry["readiness"] = plain_readiness(None)
                 if manifest is not None:
                     with contextlib.suppress(Exception):
-                        entry["certification_state"] = str(
-                            certification_status(manifest).get("state") or "unknown"
-                        )
+                        _status = certification_status(manifest)
+                        entry["certification_state"] = str(_status.get("state") or "unknown")
+                        entry["readiness"] = plain_readiness(_status)
                 models.append(entry)
+            # A model picked by hand may be bigger than this computer runs smoothly: each row says
+            # so (core/local_model_fit.py, the router's own fit gate), and the chat's model menu
+            # warns before it is used. Nothing is loaded or downloaded by asking.
+            with contextlib.suppress(Exception):
+                from core.local_model_fit import lag_for_listed_models
+
+                sizes = {m["model_name"]: float(m.get("size_gb") or 0.0) for m in models}
+                lag = lag_for_listed_models(
+                    models, loaded={name: sizes.get(name, 0.0) for name in loaded_now}
+                )
+                for m in models:
+                    m["lag"] = lag.get(m["model_name"], "")
+        recommended = None if policy.local_models_disabled else recommended_local_model()
+        if isinstance(recommended, dict) and isinstance(recommended.get("bigger"), dict):
+            with contextlib.suppress(Exception):
+                from core.local_model_fit import local_model_lag
+
+                big = recommended["bigger"]
+                big["lag"] = local_model_lag(str(big.get("model_name") or ""), size_gb=float(big.get("download_gb") or 0.0))
         return apply_runtime_headers(
             json_response(
                 200,
                 {
                     "models": models,
+                    # Models added from other model apps on this computer (LM Studio, llama.cpp, ...):
+                    # read from the stored lanes only. Nothing is probed by reading this page.
+                    "servers": [] if policy.local_models_disabled else _registered_local_server_models(),
                     "local_models_disabled": bool(policy.local_models_disabled),
                     "apple_silicon_notice": apple_silicon_build_notice(),
+                    "recommended": recommended,
                 },
             ),
             runtime,
         )
+
+    if normalized_path == "/api/models/local/auto":
+        # The local model an Auto turn answers with right now, for the chat's model pill before this
+        # chat has a reply: the same choice the turn makes (core.clean_loop.brain.resolve_local_manifest,
+        # auto branch, over the ready local manifests). A read only: nothing is loaded. "" when no local
+        # model is ready, local models are off, or Auto would not answer locally.
+        model = ""
+        with contextlib.suppress(Exception):
+            from types import SimpleNamespace
+
+            from core.clean_loop.brain import resolve_local_manifest
+            from core.model_registry import ModelRegistry
+
+            manifest = resolve_local_manifest(SimpleNamespace(registry=ModelRegistry()), {})
+            model = str(getattr(manifest, "model_name", "") or "") if manifest is not None else ""
+        return apply_runtime_headers(json_response(200, {"model": model}), runtime)
+
+    if normalized_path == "/api/models/local/choices":
+        # The first-run picker's list: the free local models that fit this computer, the one VOOL
+        # would pick ticked, bigger ones with their lag reason. A read only: nothing is downloaded
+        # until the person presses Download (POST /api/models/local/pull, one model at a time).
+        from core.local_model_policy import resolve_local_model_policy
+
+        if resolve_local_model_policy().local_models_disabled:
+            return apply_runtime_headers(json_response(200, {"options": [], "local_models_disabled": True}), runtime)
+        from core.local_model_fit import first_run_choices
+
+        try:
+            choices = first_run_choices()
+        except Exception:
+            choices = {"options": [], "unavailable": True}
+        return apply_runtime_headers(json_response(200, {**choices, "local_models_disabled": False}), runtime)
+
+    if normalized_path == "/api/models/local/pull":
+        # Live progress of a recommended-model download Settings started; reads memory only.
+        from core.local_model_readiness import pull_status
+
+        return apply_runtime_headers(
+            json_response(200, pull_status(str((query.get("model_name") or [""])[0] or ""))), runtime
+        )
+
+    if normalized_path == "/api/x/oauth/callback":
+        from core import x_oauth2
+
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False}), runtime)
+        try:
+            if len(query.get("state", [])) != 1 or (not query.get("error") and len(query.get("code", [])) != 1):
+                raise x_oauth2.OAuthFailure("invalid_callback")
+            x_oauth2.finish(state=query["state"][0], code=(query.get("code") or [""])[0], denied=bool(query.get("error")))
+        except x_oauth2.OAuthFailure:
+            pass
+        return apply_runtime_headers(ApiResponse(status=303, content_type="text/plain", body=b"",
+            headers={"Location": "/settings#keys/x", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}), runtime)
 
     if normalized_path == "/api/oauth/status":
         # Redacted view of a pending vool:// OAuth callback (provider, state, has_code, age) — never
@@ -2209,14 +2553,6 @@ def _dispatch_get(
             if str(cloud.get("state") or "") != "no_key":
                 conns.append({"id": "cloud", "label": str(cloud.get("label") or "Cloud"),
                               "provider": cloud.get("provider"), "state": str(cloud.get("state") or "untested")})
-            else:
-                # No key anywhere, but a lane that needs none may still be usable now: UsePod paid per call from the
-                # wallet (accountless x402) once the wallet authority verifies a network.
-                from core.usepod.discovery import accountless_x402_ready
-
-                ready = accountless_x402_ready()
-                if ready:
-                    conns.append({"id": "cloud", "label": ready["label"], "provider": "usepod", "state": "ok", "mode": "accountless_x402"})
         except Exception:
             pass
         try:
@@ -2231,14 +2567,23 @@ def _dispatch_get(
         # an http page). Read-only + hard-confined to the known Files roots via path_is_allowed.
         from core import generated_files
 
+        # Only VOOL's own page asks this door, and only for a picture or a video to draw: a page from
+        # another site may not use it to learn which files the person has, and nothing it serves is
+        # ever a document that runs (security review 2026-11-13: a planted .html in a Files root ran
+        # on VOOL's origin and read owner doors).
+        if _header_value(headers, "sec-fetch-site") not in {"", "same-origin", "none"}:
+            return apply_runtime_headers(json_response(403, {"error": "not a known file"}), runtime)
         raw_path = str((query.get("path") or [""])[0] or "")
         if not raw_path or not generated_files.path_is_allowed(raw_path):
             return apply_runtime_headers(json_response(403, {"error": "not a known file"}), runtime)
+        content_type = generated_files.content_type_for(raw_path)
+        if not content_type.startswith(("image/", "video/")):
+            return apply_runtime_headers(json_response(415, {"error": "not a picture or a video"}), runtime)
         data = generated_files.read_file_bytes(raw_path)
         if data is None:
             return apply_runtime_headers(json_response(404, {"error": "file not found"}), runtime)
         return apply_runtime_headers(
-            ApiResponse(status=200, content_type=generated_files.content_type_for(raw_path), body=data), runtime
+            ApiResponse(status=200, content_type=content_type, body=data, headers=dict(RAW_FILE_HEADERS)), runtime
         )
 
     if normalized_path == "/api/cloud/status":
@@ -2413,6 +2758,25 @@ def _dispatch_get(
             preferences = {}
         return apply_runtime_headers(json_response(200, {"ok": True, "preferences": preferences}), runtime)
 
+    if normalized_path in {"/api/coordinator/watches", "/api/coordinator/status", "/api/coordinator/decisions"}:
+        # Standing coordinator reads: the watched teams, one team's agents/spend/questions, and
+        # the decisions it remembers. Owner-local: they name agents, spend and the owner's answers.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        if normalized_path == "/api/coordinator/status":
+            _co_team = str((query.get("team") or [""])[0] or "").strip()
+            if not _co_team:
+                return apply_runtime_headers(json_response(400, {"ok": False, "error": "missing team parameter"}), runtime)
+            _co_status, _co_payload = _cr_forward("coordinator.status", {"team_id": _co_team})
+        elif normalized_path == "/api/coordinator/decisions":
+            _co_all = str((query.get("all") or ["0"])[0] or "0").strip() == "1"
+            _co_status, _co_payload = _cr_forward("coordinator.decisions", {"include_superseded": _co_all})
+        else:
+            _co_status, _co_payload = _cr_forward("coordinator.watches", {})
+        return apply_runtime_headers(json_response(_co_status, _co_payload), runtime)
+
     if normalized_path in {
         "/api/council/runs", "/api/council/status", "/api/council/events",
         "/api/council/lock", "/api/council/scorecard",
@@ -2548,8 +2912,8 @@ def _dispatch_get(
 
     if normalized_path == "/api/cloud/spend-limits":
         # D4 (read-only): the four VOOL-wide paid-call ceilings the reservation enforces for
-        # non-UsePod paid picks (per call/task/day/month USD). Distinct from provider credits and
-        # from any UsePod grant; surfaced so the Models & Providers overview can show the limits
+        # paid picks (per call/task/day/month USD). Distinct from provider credits; surfaced so
+        # the Models & Providers overview can show the limits
         # that actually bind, instead of them existing only inside the ledger.
         from core.paid_call_reservation import spend_limits
 
@@ -2564,7 +2928,7 @@ def _dispatch_get(
                         "daily_usd": float(getattr(limits, "daily_usd", 0.0) or 0.0),
                         "monthly_usd": float(getattr(limits, "monthly_usd", 0.0) or 0.0),
                     },
-                    "scope": "VOOL-wide paid calls (legacy USD ledger; does not include UsePod grants)",
+                    "scope": "VOOL-wide paid calls",
                     "enforced_by": "core.model_spend_ledger at reservation",
                 },
             ),
@@ -2581,10 +2945,7 @@ def _dispatch_get(
         provider_q = str((query.get("provider") or [""])[0] or "").strip().lower()
         prov = provider_q or active_provider()
         if not prov:
-            # No provider holds a key: an accountless lane that is usable now is the one to list, else the legacy default.
-            from core.usepod.discovery import accountless_x402_ready
-
-            prov = "usepod" if accountless_x402_ready() else "openrouter"
+            prov = "openrouter"
         order = str((query.get("order") or ["featured"])[0] or "featured").strip().lower()
         if order not in {"name", "context", "featured"}:
             order = "featured"
@@ -2649,60 +3010,15 @@ def _dispatch_get(
                 payload["refresh"] = refresh_result
             return apply_runtime_headers(json_response(200, payload), runtime)
 
-        if prov == "usepod":
-            # A dynamic marketplace: rows come from the cached live feed (?refresh=1 fetches it),
-            # carrying exact integer prices per route and the snapshot's provenance and staleness.
-            # Display floats are for the picker only; nothing here authorizes spend.
-            from core.usepod import pricing as _usepod_pricing
-            from core.usepod.discovery import configured_origin as _usepod_origin
-            from core.usepod.discovery import resolve_credential as _usepod_credential
+        if prov.startswith("plugin-"):
+            from core.plugin_providers import cached_models, usable_provider
 
-            _up_credential = _usepod_credential()
-            _up_origin = _up_credential.origin if _up_credential else _usepod_origin()
-            _up_refresh: dict[str, Any] | None = None
-            if str((query.get("refresh") or [""])[0] or "").strip() in {"1", "true", "yes"}:
-                try:
-                    _usepod_pricing.fetch_marketplace_snapshot(origin=_up_origin)
-                    _up_refresh = {"state": "fetched"}
-                except _usepod_pricing.MarketplaceFeedError as exc:
-                    _up_refresh = {"state": "unavailable", "error_code": exc.code}
-            _up_snapshot = _usepod_pricing.load_cached_snapshot(origin=_up_origin)
-
-            def _up_per_m(value: int | None) -> float | None:
-                return None if value is None else value / _usepod_pricing.MICROUNITS_PER_USDC
-
-            _up_rows: list[dict[str, Any]] = []
-            for _up_id in sorted(_up_snapshot.models) if _up_snapshot else []:
-                _up_model = _up_snapshot.models[_up_id]
-                _up_price = _up_model.marketplace or _up_model.best_available
-                _up_rows.append(
-                    {
-                        "id": _up_id,
-                        "name": _up_id,
-                        "context_length": 0,
-                        "free": False,
-                        "coding": False,
-                        "prompt_usd_per_m": _up_per_m(_up_price.input_microunits_per_million) if _up_price else None,
-                        "completion_usd_per_m": _up_per_m(_up_price.output_microunits_per_million) if _up_price else None,
-                        "provider": "usepod",
-                        "supports_images": False,
-                        "usable_for_spend": not _up_model.unusable_reason,
-                        "unusable_reason": _up_model.unusable_reason,
-                        "route_prices": _up_model.as_dict(),
-                    }
-                )
-            _up_payload: dict[str, Any] = {
-                "provider": "usepod",
-                "label": config_for("usepod").label if config_for("usepod") else "UsePod",
-                "models": _up_rows,
-                "free_count": 0,
-                "age_seconds": _up_snapshot.age_seconds() if _up_snapshot else None,
-                "order": "name",
-                "price_source": _up_snapshot.provenance() if _up_snapshot else {"state": "no_cached_snapshot"},
-            }
-            if _up_refresh is not None:
-                _up_payload["refresh"] = _up_refresh
-            return apply_runtime_headers(json_response(200, _up_payload), runtime)
+            if not usable_provider(prov):
+                return apply_runtime_headers(json_response(409, {"error": "Enable this provider plugin and refresh its model list in Add-ons."}), runtime)
+            rows = cached_models(prov.removeprefix("plugin-"))
+            return apply_runtime_headers(json_response(200, {"provider": prov, "models": [
+                {**row, "provider": prov, "free": False, "supports_images": False,
+                 "prompt_usd_per_m": None, "completion_usd_per_m": None} for row in rows], "free_count": 0}), runtime)
 
         if prov == "custom":
             # The operator's own endpoint has no curated list: its catalogue is what capability
@@ -2822,43 +3138,23 @@ def _dispatch_get(
         return apply_runtime_headers(json_response(200, usage_payload), runtime)
 
     if normalized_path == "/api/runtime/events":
-        session_id = str((query.get("session") or [""])[0] or "").strip()
-        after_seq = _qint(query, "after", 0)
-        limit = _qint(query, "limit", 120)
-        events = list_runtime_session_events(session_id, after_seq=after_seq, limit=limit)
-        next_after = after_seq
-        if events:
-            next_after = max(int(item.get("seq") or 0) for item in events)
-        # The authoritative answer to "did this turn execute anything", served alongside the raw
-        # events instead of left for the panel to infer. Activity used to decide by scanning the
-        # ledger for `tool_executed`/`tool_selected`, which is a fifth independent reconstruction of
-        # execution truth and got it wrong on 80 turns whose retrieval was recorded under a
-        # different event type -- rendering "No tool ran -- answered directly" over turns that had
-        # really gone out to the network. Derived from the same facts the signed receipts use.
-        # Keyed by the `turn_key` the emit path already stamped -- deliberately NOT re-derived from
-        # each row. A reader re-deriving has no source context, falls to different fallbacks than the
-        # writer did, and files the same event under a different key; that produced twenty turn keys
-        # (checkpoint ids, request ids) for a session with three real turns. A row with no stamped
-        # key has no canonical identity and is skipped rather than given an invented one.
-        execution_truth: dict[str, object] = {}
-        try:
-            from core.execution_truth import turn_execution_summary
+        # The authoritative answer to "did this turn execute anything" is served alongside the raw
+        # events instead of left for the panel to infer: Activity used to decide by scanning the
+        # ledger for `tool_executed`/`tool_selected`, a fifth independent reconstruction of
+        # execution truth that got it wrong on 80 turns whose retrieval was recorded under a
+        # different event type. Derived from the same facts the signed receipts use, keyed by the
+        # stamped `turn_key`, all under one governance read scope (core.execution_truth).
+        from core.execution_truth import served_events_page
 
-            for item in events:
-                turn_key = str(item.get("turn_key") or "").strip()
-                if turn_key and turn_key not in execution_truth:
-                    execution_truth[turn_key] = turn_execution_summary(turn_key, session_id=session_id)
-        except Exception:
-            execution_truth = {}
+        session_id = str((query.get("session") or [""])[0] or "").strip()
         return apply_runtime_headers(
             json_response(
                 200,
-                {
-                    "session_id": session_id,
-                    "events": events,
-                    "next_after": next_after,
-                    "execution_truth": execution_truth,
-                },
+                served_events_page(
+                    session_id,
+                    after_seq=_qint(query, "after", 0),
+                    limit=_qint(query, "limit", 120),
+                ),
             ),
             runtime,
         )
@@ -2926,6 +3222,20 @@ def _dispatch_get(
             )
             payload["turn_active_other"] = chat_slot_held_by_other(session_id, mine)
         return apply_runtime_headers(json_response(200, payload), runtime)
+
+    if normalized_path == "/api/chat/approvals":
+        # This chat's open approval prompts, so the page can offer Allow / Deny after a reload or
+        # for a turn it did not send itself. Owner-local, like the prompt it rebuilds: answering
+        # one still goes through /api/mode resolve_approval and its exact-action check.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.mode_permission_policy import pending_approvals_for_session
+
+        session_id = str((query.get("session") or [""])[0] or "").strip()
+        approvals = pending_approvals_for_session(session_id) if session_id else []
+        return apply_runtime_headers(
+            json_response(200, {"session_id": session_id, "approvals": approvals}), runtime
+        )
 
     if normalized_path == "/api/bug-report/status":
         # Bug-report draft status (owner-local read of the local store).
@@ -3259,6 +3569,76 @@ _CHAT_SLOT_HELD: contextvars.ContextVar[tuple[str, str] | None] = contextvars.Co
 _CONSUMED_QUEUE_ITEM: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
     "vool_consumed_queue_item", default=None
 )
+# The one-line, plain-words folder notice a turn's dispatch produced by binding (or failing to
+# bind) the chat to a project folder the person named in words. Set by the chat dispatch once it
+# knows the binding; read and cleared by dispatch_post at the request's end so the streamed reply
+# says which folder VOOL is working in before the model's own answer starts.
+_WORKSPACE_WORDS_NOTICE: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "vool_workspace_words_notice", default=""
+)
+
+
+def _verify_buffered_seal(
+    result: dict[str, Any] | None,
+    *,
+    user_text: str,
+    session_id: str,
+    source_context: dict[str, Any],
+) -> dict[str, Any]:
+    """K-08 at the buffered door, with the same ONE legal completion the streamed door has.
+
+    ORDERING-FROZEN verify-only assert (R-0/A-11): transforms ran inside the sealing context BEFORE
+    admission; the boundary re-derives them against the UNFOOTERED canonical bytes --
+    `_finalize_turn_usage` appends the provenance footer after the seal, so comparing raw
+    `result["response"]` here crashes every exact-contract turn. Exact-response-control must
+    re-derive byte for byte for every result, or the turn is refused loudly.
+
+    The honesty verify follows the streamed lane's `_k08_verify_immutable`: a result that carries
+    `vool_response_commit` keeps the strict verify, and a result that arrived without one is
+    COMPLETED here -- the door's application stands. The buffered door used to raise for both,
+    so the same turn served streamed was answered and served buffered died as a bare HTTP 500
+    (skills A/B on 11eef8dc, 2026-11-13: "Turn this into an X article" with every tool failing).
+    """
+    from core.response_provenance import strip_provenance_footer as _r0_strip
+
+    commit = (result or {}).get("vool_response_commit")
+    arrived_unsealed = not isinstance(commit, dict)
+    _canonical_served = _r0_strip(str((result or {}).get("response") or ""))
+    if not arrived_unsealed and commit.get("canonical_content"):
+        _canonical_served = str(commit["canonical_content"])
+    _controlled = apply_exact_response_control(
+        {**dict(result or {}), "response": _canonical_served}, user_text
+    )
+    if str(_controlled.get("response") or "") != _canonical_served:
+        raise RuntimeError(
+            "K-08 violation: exact-response-control would mutate post-admission bytes"
+        )
+    # Honesty against the same unfootered canonical bytes, judged under the turn key the in-turn
+    # seal used: this door's context never saw the turn id minted inside the run, and under the
+    # request id a command that really ran looks unbacked.
+    _guarded = enforce_final_action_honesty(
+        {**dict(result or {}), "response": _canonical_served},
+        user_input=user_text,
+        effective_input=user_text,
+        session_id=session_id,
+        source_context=sealed_turn_context(result, source_context),
+    )
+    if str(_guarded.get("response") or "") == _canonical_served:
+        return dict(result or {})
+    if not arrived_unsealed:
+        raise RuntimeError(
+            "K-08 violation: final-action-honesty would mutate post-admission bytes"
+        )
+    # Operator-side only: the door completed an uncommitted reply. For an admitted model reply this
+    # means the in-turn seal and the door judged differently; say why, so the next run names the
+    # cause instead of a bare status code.
+    logging.getLogger("vool.api").warning(
+        "buffered door completed an uncommitted reply (session=%s, admitted=%s): %s",
+        session_id,
+        "_semantic_admission" in (result or {}),
+        dict(_guarded.get("action_honesty_validator") or {}).get("reason") or "unknown",
+    )
+    return _guarded
 
 
 def dispatch_post(
@@ -3281,6 +3661,13 @@ def dispatch_post(
 ) -> ApiResponse:
     normalized_path = path.rstrip("/") or "/"
 
+    if normalized_path.startswith("/api/private-web/"):
+        from core.web.api import private_web_api
+
+        if _credential_page_refusal(headers, client_host):
+            return json_response(403, {"ok": False, "error": "owner_local_required"})
+        return private_web_api.post(normalized_path, body, headers=headers, client_host=client_host)
+
     if normalized_path.startswith("/api/browser/"):
         from core.web.api import browser_api
 
@@ -3297,6 +3684,72 @@ def dispatch_post(
     if owner_refusal is not None:
         return apply_runtime_headers(owner_refusal, runtime)
 
+
+    if normalized_path == "/api/spend/limits":
+        # The person's limits for paid models. Raising one lets more money be spent, so the write is
+        # held to the same door as a credential: this app's own page, as JSON, from this computer.
+        if _credential_page_refusal(headers, client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import ai_spend
+
+        saved, payload = ai_spend.set_limits(body.get("limits") if isinstance(body.get("limits"), dict) else {})
+        if not saved:
+            return apply_runtime_headers(json_response(400, {"ok": False, **payload}), runtime)
+        return apply_runtime_headers(json_response(200, ai_spend.overview()), runtime)
+
+    if normalized_path == "/api/spend/keep-defaults":
+        # The new chat screen's "keep these" on the spending limits card: only this computer's own page.
+        if _credential_page_refusal(headers, client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core import ai_spend
+
+        ai_spend.keep_default_limits()
+        return apply_runtime_headers(json_response(200, ai_spend.overview()), runtime)
+
+    if normalized_path == "/api/lend":
+        from core.lend.api import handle
+
+        status, payload = handle(body, headers=headers, client_host=client_host)
+        return apply_runtime_headers(json_response(status, payload), runtime)
+
+    if normalized_path == "/api/media":
+        from core.media_library.api import handle as media_handle
+
+        status, payload = media_handle(body, headers=headers, client_host=client_host)
+        return apply_runtime_headers(json_response(status, payload), runtime)
+
+    if normalized_path == "/api/drop":
+        from core.web.api.drop_api import handle
+
+        status, payload = handle(body, headers=headers, client_host=client_host)
+        return apply_runtime_headers(json_response(status, payload), runtime)
+
+    if normalized_path.startswith("/api/my-things/"):
+        from core.my_things.api import post as things_post
+
+        return apply_runtime_headers(things_post(normalized_path, body, headers, client_host), runtime)
+
+    if normalized_path.startswith("/api/routines/"):
+        from core.routines.api import post as routines_post
+
+        return apply_runtime_headers(routines_post(normalized_path, body, headers, client_host), runtime)
+
+    if normalized_path.startswith("/api/disclosure/"):
+        from core.web.api.runtime import host_header_allowed as _disclosure_host_allowed
+
+        _disclosure_headers = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+        _disclosure_origin = _disclosure_headers.get("origin", "")
+        if (_disclosure_origin and not _disclosure_host_allowed(_disclosure_origin.split("://", 1)[-1])) or _disclosure_headers.get("sec-fetch-site") == "cross-site":
+            return apply_runtime_headers(json_response(403, {"error": "cross_origin_refused"}), runtime)
+        if "application/json" not in _disclosure_headers.get("content-type", "").lower():
+            return apply_runtime_headers(json_response(415, {"error": "json_required"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"error": "owner_local_required"}), runtime)
+        from core.disclosure.api import handle_post
+
+        status, payload = handle_post(normalized_path, body)
+        return apply_runtime_headers(json_response(status, payload, headers={"Cache-Control": "no-store"}), runtime)
+
     if normalized_path == "/api/addons":
         from core.web.api.addon_api import handle_addon_post
         status, payload = handle_addon_post(body, headers, client_host)
@@ -3305,8 +3758,10 @@ def dispatch_post(
     # ---- Command registry projection (owner command centre): the one dispatch ----
     if normalized_path == "/api/commands/dispatch":
         from core.command_registry.api import handle_commands_dispatch
+        from core.mobile_companion.runtime_context import runtime_scope
 
-        status, payload = handle_commands_dispatch(body, client_host=client_host, headers=headers)
+        with runtime_scope(runtime):
+            status, payload = handle_commands_dispatch(body, client_host=client_host, headers=headers)
         return apply_runtime_headers(json_response(status, payload), runtime)
     # ---- Signed-updater operations (2026-09-01 amendment): one authority, two presses.
     if normalized_path == "/api/update/check":
@@ -3321,6 +3776,16 @@ def dispatch_post(
             payload = dict(payload)
             payload.setdefault("ok", bool(payload.get("check_ok", _uc_status == 200)))
         return apply_runtime_headers(json_response(_uc_status, payload), runtime)
+
+    # The Mac's own System Settings, opened on one allowlisted privacy pane for a permission step.
+    if normalized_path == "/api/system/open-mac-settings":
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.mac_settings import open_pane
+
+        result = open_pane(str(body.get("pane") or ""))
+        status_code = 200 if result.get("ok") else 400 if result.get("error") == "unknown_pane" else 409
+        return apply_runtime_headers(json_response(status_code, result), runtime)
 
     # Calendar and notifications lane: owner-local actions on the notification centre, its preferences and the
     # calendar alert policy. Each changes this runtime's own schedule and history only; the one route that reaches
@@ -3672,6 +4137,14 @@ def dispatch_post(
             # transcript flush, so the queue row finishes only after the answer is recorded.
             _response.stream = _finish_consumed_queue_item_after(_consumed_queue_record, _response.stream)
             _consumed_queue_record = None
+        # The folder-naming notice the dispatch produced, if any, rides the stream's own head so
+        # the reply says once, in plain words, which folder VOOL is working in (or why none was
+        # bound) before the model's answer starts. Read-and-clear here: the contextvar is this
+        # request's, and a buffered reply has no stream to carry it.
+        _words_notice = _WORKSPACE_WORDS_NOTICE.get("")
+        _WORKSPACE_WORDS_NOTICE.set("")
+        if _words_notice and getattr(_response, "stream", None) is not None:
+            _response.stream = _prepend_workspace_notice_after(_words_notice, str(model_name or "").strip(), _response.stream)
         return _response
     finally:
         reset_turn_locale(_turn_locale_token)
@@ -3801,15 +4274,26 @@ BUNDLE_UPLOAD_CEILING = 256 * 1024 * 1024
 #: An export zip of chats from another AI app (core.web.api.chat_import_api).
 CHAT_IMPORT_UPLOAD_PATH = "/api/chat/import/upload"
 
+#: One slice of a file going into the protected media library (core.media_library.api).
+MEDIA_UPLOAD_PATH = "/api/media/upload"
+
 
 def is_raw_upload_path(path: str) -> bool:
-    return (str(path or "").rstrip("/") or "/") in (RAW_UPLOAD_PATH, BUNDLE_UPLOAD_PATH, CHAT_IMPORT_UPLOAD_PATH)
+    return (str(path or "").rstrip("/") or "/") in (RAW_UPLOAD_PATH, BUNDLE_UPLOAD_PATH, CHAT_IMPORT_UPLOAD_PATH, "/api/drop/send", "/api/lend/send", MEDIA_UPLOAD_PATH)
 
 
 def raw_upload_body_ceiling(path: str = "") -> int:
     """The largest body the raw door will hold whole: the per-file limit plus header slack,
     or the bundle ceiling for the session-bundle door, or the export-zip ceiling for the chat
     import door."""
+    if (str(path or "").rstrip("/") or "/") in {"/api/drop/send", "/api/lend/send"}:
+        from core.drop.service import MAX_FILE
+
+        return MAX_FILE
+    if (str(path or "").rstrip("/") or "/") == MEDIA_UPLOAD_PATH:
+        from core.media_library.api import SLICE_BYTES
+
+        return SLICE_BYTES + 64 * 1024
     if (str(path or "").rstrip("/") or "/") == BUNDLE_UPLOAD_PATH:
         return BUNDLE_UPLOAD_CEILING
     if (str(path or "").rstrip("/") or "/") == CHAT_IMPORT_UPLOAD_PATH:
@@ -3871,6 +4355,24 @@ def dispatch_upload(
     # owner's data: owner-local first, whatever each door checks after.
     if not is_loopback_host(client_host):
         return _out(json_response(403, {"ok": False, "error": "owner_local_required"}))
+
+    if path == "/api/lend/send":
+        from core.lend.api import upload
+
+        status, payload = upload(raw_body, headers=headers, client_host=client_host)
+        return _out(json_response(status, payload))
+
+    if path == MEDIA_UPLOAD_PATH:
+        from core.media_library.api import upload as media_upload
+
+        status, payload = media_upload(raw_body, headers=headers, client_host=client_host)
+        return _out(json_response(status, payload))
+
+    if path == "/api/drop/send":
+        from core.web.api.drop_api import upload
+
+        status, payload = upload(raw_body, headers=headers, client_host=client_host)
+        return _out(json_response(status, payload))
 
     if path == "/api/chat/import/upload":
         # An export zip of chats from another AI app, picked in Settings: kept owner-only under
@@ -4096,7 +4598,7 @@ def _release_turn_attachments(session_id: str, turn_id: str) -> None:
         _attachment_event(
             session_id,
             event_type="attachment_released",
-            message=f"Released {entry['name']}: {entry['outcome']}",
+            message=f"Finished with {entry['name']}: {entry['outcome']}",
             details={
                 "attachment_id": entry["id"],
                 "kind": entry["kind"],
@@ -4210,6 +4712,35 @@ def _release_admission_after(admission: Any, stream: Iterable[bytes]) -> Iterato
         admission.release()
 
 
+def _prepend_workspace_notice_after(notice: str, model: str, stream: Iterable[bytes]) -> Iterator[bytes]:
+    """Yield the folder-naming notice ahead of ``stream``, then the stream unchanged.
+
+    The notice is one plain-words line ("I'm working in your garden planner folder." or why
+    no folder was bound). It rides the same NDJSON chat-frame shape the streamed answer uses
+    (a non-terminal assistant chunk), plus one typed activity record, so a client that
+    concatenates content sees it once at the head of the reply and the live activity lane can
+    show it without parsing the answer. The stream itself -- including its sealed commit
+    frames -- passes through byte for byte.
+    """
+    import datetime as _dt
+
+    from core.web.api.runtime import ollama_stream_chunk, task_event_line
+
+    now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    text = " ".join(str(notice or "").split())
+    if text:
+        text = text + " "
+        yield ollama_stream_chunk(model=str(model or ""), content=text, created_at=now, done=False)
+        yield task_event_line(
+            {
+                "event_type": "workspace_binding_notice",
+                "message": text.strip(),
+            },
+            created_at=now,
+        )
+    yield from stream
+
+
 def _iterate_under_ingress_context(context: Any, iterator: Iterable[bytes]) -> Iterator[bytes]:
     """F-01: pull `iterator` one item at a time under the captured ingress
     context so generator-frame finalization sees the A0/A2 binding."""
@@ -4289,243 +4820,6 @@ def _hashlast_serve_gate(commit: dict[str, Any]) -> str:
     if actual != expected:
         return f"canonical_content hashes {actual} != committed {expected}"
     return ""
-
-
-def _usepod_balance_public(observation: dict[str, Any]) -> dict[str, Any]:
-    """The secret-free balance observation for the page: integer microunits AND the exact decimal
-    USDC string (3000000 -> "3.000000"), so no surface has to divide -- or mistake 3,000,000 µUSDC
-    for three million dollars. Missing is named, never zero."""
-    from core.usepod.discovery import BALANCE_REUSE_SECONDS
-
-    amount = observation.get("usdc_balance_microunits")
-    reported = str(observation.get("state") or "") == "reported" and isinstance(amount, int) and not isinstance(amount, bool)
-    return {
-        "state": str(observation.get("state") or "not_observed"),
-        "usdc_balance_microunits": int(amount) if reported else None,
-        "usdc_balance": f"{int(amount) // 1_000_000}.{int(amount) % 1_000_000:06d}" if reported else None,
-        "unit": "usdc_microunit",
-        "observed_at": observation.get("observed_at"),
-        "age_seconds": observation.get("age_seconds"),
-        "evidence": str(observation.get("evidence") or ""),
-        "fingerprint": str(observation.get("fingerprint") or ""),
-        "http_status": observation.get("http_status"),
-        "error_code": observation.get("error_code"),
-        "previous": observation.get("previous"),
-        "reuse_seconds": float(BALANCE_REUSE_SECONDS),
-    }
-
-
-def _usepod_owner_action(normalized_path: str, body: dict[str, Any], headers: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
-    """One UsePod owner action, behind the same guard suite as the other state-changing POSTs."""
-    import json as _json
-
-    from core.web.api.runtime import host_header_allowed
-
-    content_type = _header_value(headers, "content-type").lower()
-    if content_type and "json" not in content_type:
-        return 415, {"error": "content-type must be application/json"}
-    origin = _header_value(headers, "origin").strip()
-    if origin and not host_header_allowed(origin.split("://", 1)[-1]):
-        return 403, {"error": "cross-origin request not allowed"}
-    try:
-        if len(_json.dumps(body)) > 65536:
-            return 413, {"error": "request body too large"}
-    except (TypeError, ValueError):
-        return 400, {"error": "unserializable body"}
-
-    from core.usepod import discovery, routing
-
-    def _routes(state: Any) -> dict[str, Any]:
-        return {
-            "route_policy": state.policy.to_dict(),
-            "approved_routes": {model_id: bound.to_dict() for model_id, bound in state.bounds.items()},
-            "route_store_error": state.error,
-        }
-
-    if normalized_path.startswith("/api/cloud/usepod/price-wait/"):
-        from core.usepod import price_wait
-        try:
-            if normalized_path.endswith("/save"):
-                return 200, {"bound": price_wait.save_target(**body).to_dict()}
-            if normalized_path.endswith("/check"):
-                return 200, price_wait.check(str(body.get("model_id") or ""))
-            if normalized_path.endswith("/pending"):
-                from core.runtime_continuity import price_wait_sessions
-                return 200, {"sessions": price_wait_sessions()}
-        except (ValueError, TypeError, routing.RouteUnavailableError) as exc:
-            return 400, {"error": str(exc), "code": "price_wait_refused"}
-    if normalized_path == "/api/cloud/usepod/refresh":
-        if body:
-            return 400, {"error": f"unknown fields: {sorted(body)}", "code": "unknown_fields"}
-        return 200, discovery.refresh_discovery()
-    if normalized_path == "/api/cloud/usepod/balance":
-        # ONE read-only balance observation for the stored credential, through the same door the
-        # dispatch reservation reads (core.usepod.discovery.observe_balance): the record while it is
-        # fresh, otherwise one GET of /proxy/<token>/balance. No inference, no spend, no authority --
-        # the composer preflight and the Settings budget panel verify liquidity here BEFORE a draft is
-        # consumed, so a send never fails on a balance nobody read. ``max_age_seconds: 0`` reads now.
-        unknown = sorted(set(body) - {"max_age_seconds"})
-        if unknown:
-            return 400, {"error": f"unknown fields: {unknown}", "code": "unknown_fields"}
-        raw_age = body.get("max_age_seconds")
-        if raw_age is None:
-            max_age: float | None = discovery.BALANCE_REUSE_SECONDS
-        elif isinstance(raw_age, bool) or not isinstance(raw_age, (int, float)) or raw_age < 0 or raw_age > 900:
-            return 400, {"error": "max_age_seconds must be a number of seconds from 0 to 900", "code": "max_age_invalid"}
-        else:
-            max_age = float(raw_age)
-        try:
-            observation = discovery.observe_balance(max_age_seconds=max_age, strict=True)
-        except discovery.UsePodCredentialPairUnavailableError as exc:
-            return 409, {"state": "credential_pair_unresolved", "code": exc.code, "error": str(exc)}
-        return 200, _usepod_balance_public(observation)
-    if normalized_path == "/api/cloud/usepod/route-policy":
-        try:
-            state = routing.save_route_policy(routing.RoutePolicy.from_dict(body))
-        except ValueError as exc:
-            return 400, {"error": "routing policy refused", "code": str(getattr(exc, "code", "") or "route_policy_invalid")}
-        return 200, _routes(state)
-    if normalized_path in {"/api/cloud/usepod/approve-route", "/api/cloud/usepod/forget-route"}:
-        unknown = sorted(set(body) - {"model_id", "max_input_usdc_per_million", "max_output_usdc_per_million"})
-        if unknown:
-            return 400, {"error": f"unknown fields: {unknown}", "code": "unknown_fields"}
-        model_id = body.get("model_id")
-        if not isinstance(model_id, str) or not model_id.strip():
-            return 400, {"error": "missing model_id", "code": "model_id_required"}
-        if normalized_path.endswith("/forget-route"):
-            return 200, _routes(routing.forget_approved_bound(model_id.strip()))
-        # The two-axis reviewed maxima from the price review: exact decimal USDC-per-1M strings,
-        # both axes together or neither. Conversion and validation happen in the owner
-        # (core.usepod.discovery.approve_model_route) through the exact decimal utility; a bad
-        # value is refused with its typed code and nothing is written.
-        max_input = body.get("max_input_usdc_per_million")
-        max_output = body.get("max_output_usdc_per_million")
-        if (max_input is None) != (max_output is None):
-            return 400, {"error": "the reviewed price review is two-axis: give both maximum input and output prices", "code": "owner_review_requires_both_axes"}
-        try:
-            bound = discovery.approve_model_route(
-                model_id.strip(),
-                max_input_usdc_per_million=max_input,
-                max_output_usdc_per_million=max_output,
-            )
-        except routing.RouteUnavailableError as exc:
-            return 409, {"error": "no route can be approved at current prices", "code": exc.code, "evidence": exc.evidence}
-        except ValueError as exc:
-            return 400, {"error": "routing policy refused", "code": str(getattr(exc, "code", "") or "route_policy_invalid")}
-        return 200, {"approved_route": bound.to_dict()}
-    if normalized_path in {"/api/cloud/usepod/spend-approval/propose", "/api/cloud/usepod/spend-approval/confirm", "/api/cloud/usepod/spend-approval/pending"}:
-        # The trusted spend-consent bridge (core.usepod.spend_approval): propose registers a
-        # PENDING approval in the SAME approval store the tool gate uses; the OPERATOR resolves
-        # it through the existing approval door; confirm mints the grant from the recorded facts
-        # through the real operator authority. /api/money widening stays refused. Route approval
-        # and spend consent remain separate facts.
-        from core.usepod import spend_approval
-
-        if normalized_path.endswith("/pending"):
-            if body:
-                return 400, {"error": f"unknown fields: {sorted(body)}", "code": "unknown_fields"}
-            return 200, {"pending": spend_approval.pending_spend_approval()}
-        if normalized_path.endswith("/propose"):
-            unknown = sorted(set(body) - {"per_call_atomic", "max_total_atomic", "expiry_epoch", "asset", "budget_mode"})
-            if unknown:
-                return 400, {"error": f"unknown fields: {unknown}", "code": "unknown_fields"}
-            try:
-                return 200, spend_approval.propose_spend_grant(
-                    per_call_atomic=int(body.get("per_call_atomic") or 0),
-                    max_total_atomic=int(body.get("max_total_atomic") or 0),
-                    expiry_epoch=float(body.get("expiry_epoch") or 0.0),
-                    asset=str(body.get("asset") or "USDC"),
-                    budget_mode=str(body.get("budget_mode") or "once"),
-                )
-            except (ValueError, TypeError) as exc:
-                return 400, {"error": str(exc), "code": "spend_proposal_refused"}
-        unknown = sorted(set(body) - {"approval_id"})
-        if unknown:
-            return 400, {"error": f"unknown fields: {unknown}", "code": "unknown_fields"}
-        if not isinstance(body.get("approval_id"), str) or not body["approval_id"].strip():
-            return 400, {"error": "missing approval_id", "code": "approval_id_required"}
-        try:
-            return 200, spend_approval.confirm_spend_grant(body["approval_id"].strip())
-        except PermissionError as exc:
-            return 403, {"error": str(exc), "code": "spend_approval_not_granted"}
-        except Exception as exc:
-            return 400, {"error": f"grant mint refused: {exc}", "code": "spend_grant_refused"}
-    if normalized_path == "/api/cloud/usepod/lane":
-        from core.runtime_provider_defaults import refresh_path_token_lanes
-        from core.usepod import discovery as usepod_discovery
-        from core.usepod.lane import LanePreference, save_lane_preference
-
-        fields = dict(body or {})
-        try:
-            requested = LanePreference.from_dict({key: value for key, value in fields.items() if key != "origin"})
-        except ValueError:
-            return 400, {"error": "lane refused", "code": "lane_invalid"}
-        if "origin" in fields:
-            # Accountless x402 only: with no UsePod token stored the owner may choose another origin explicitly (a
-            # staging gateway, a local stand-in); an empty value returns to the documented one. A stored token's
-            # origin belongs to its credential pair and is refused here.
-            try:
-                usepod_discovery.save_accountless_origin(str(fields.get("origin") or ""))
-            except usepod_discovery.AccountlessOriginRefusedError as exc:
-                return exc.http_status, {"error": str(exc), "code": exc.code}
-        preference = save_lane_preference(requested)
-        return 200, {"lane": preference.to_dict(), "origin": usepod_discovery.configured_origin(), "refreshed_lanes": refresh_path_token_lanes("usepod")}
-    if normalized_path == "/api/cloud/usepod/x402/resume":
-        # The owner finishes ONE paid accountless call whose answer never arrived: the recorded bytes and proof are resent
-        # once, never a new quote or a second payment. The conversation that asked has ended, so the answer comes back here.
-        unknown = sorted(set(body) - {"operation_id"})
-        if unknown:
-            return 400, {"error": f"unknown fields: {unknown}", "code": "unknown_fields"}
-        operation_id = str(body.get("operation_id") or "").strip()
-        if not operation_id:
-            return 400, {"error": "missing operation_id", "code": "operation_id_required"}
-        from adapters.usepod_adapter import (
-            UsePodDispatchRefusedError,
-            UsePodRouteNotCompliantError,
-            resume_x402_operation,
-        )
-        from core.usepod.transport import UsePodTransportError, X402OperationStateError
-
-        try:
-            return 200, resume_x402_operation(operation_id)
-        except X402OperationStateError as exc:
-            return 409, {"error": "resume refused", "code": str(getattr(exc, "code", "") or "resume_refused")}
-        except UsePodDispatchRefusedError as exc:
-            return 409, {"error": "resume refused", "code": str(getattr(exc, "code", "") or "resume_refused")}
-        except UsePodRouteNotCompliantError:
-            return 409, {"error": "the answer came from a route nobody approved; its liability is retained", "code": "route_not_compliant"}
-        except UsePodTransportError as exc:
-            # The HTTP status comes from TYPED dispatch facts, not a blanket 502:
-            # - a request that never left this machine (dispatch_state=not_sent) is a
-            #   400 contract refusal -- claiming a transport failure would be fake;
-            # - a genuine x402 payment challenge keeps its protocol HTTP 402;
-            # - upstream throttling surfaces as 429; an unanswered send is a 504;
-            # - an upstream that answered and refused/failed is a 502 carrying the
-            #   upstream's REAL status as data (served contracts read ``http_status``).
-            resume_status, resume_condition = diagnostics.gateway_condition(exc.dispatch_state, exc.http_status)
-            resume_payload = {
-                "error": (
-                    "the resend was refused before anything was sent; the liability stays held"
-                    if resume_status == 400
-                    else "the resend did not complete; the liability stays held"
-                ),
-                "code": exc.code,
-                "dispatch_state": exc.dispatch_state,
-                "http_status": exc.http_status,
-                "detail": exc.detail,
-            }
-            return resume_status, diagnostics.with_diagnostic(
-                resume_payload,
-                diagnostics.diagnostic_envelope(
-                    resume_condition,
-                    detail=exc.detail,
-                    correlation_id=operation_id,
-                    http_status=resume_status,
-                    upstream_status=exc.http_status,
-                    retry_after_seconds=getattr(exc, "retry_after_seconds", None),
-                ),
-            )
-    return 404, {"error": "unknown UsePod action", "code": "unknown_action"}
 
 
 def _submit_http_status(result) -> int:
@@ -4644,6 +4938,9 @@ def _dispatch_post_inner(
     if normalized_path.startswith("/api/mobile/"):
         from core.web.api.mobile_companion_api import handle_mobile_companion_post
 
+        if not is_loopback_host(client_host):
+            return json_response(403, {"ok": False, "code": "companion_listener_required",
+                                       "error": "Use the paired phone connection."})
         return handle_mobile_companion_post(
             normalized_path,
             body,
@@ -4719,7 +5016,161 @@ def _dispatch_post_inner(
                 ),
                 runtime,
             )
+        from core.local_model_readiness import plain_readiness
+
+        result = {**result, "readiness": plain_readiness(result)}
         return apply_runtime_headers(json_response(200, result), runtime)
+
+    if normalized_path == "/api/models/local/pull":
+        # One-click download of a model VOOL recommends, started by the person's own button.
+        # Same guard suite as registration; limited to the recommended tags and to an Ollama on
+        # this machine. The model still has to pass its check before it may answer.
+        from core.web.api.runtime import host_header_allowed
+
+        def _pull_header(name: str) -> str:
+            for key, value in (headers or {}).items():
+                if str(key).lower() == name:
+                    return str(value or "")
+            return ""
+
+        ctype = _pull_header("content-type").lower()
+        if ctype and "json" not in ctype:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        origin = _pull_header("origin").strip()
+        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(
+                json_response(403, {"error": "local models can only be downloaded from your own local session"}),
+                runtime,
+            )
+        unknown = set(body.keys()) - {"model_name"}
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        from urllib.parse import urlparse
+
+        from core.local_model_policy import resolve_local_model_policy
+        from core.local_model_readiness import is_recommended_tag, start_recommended_pull
+        from core.web.api.runtime import ollama_base_url
+
+        model_name = str(body.get("model_name") or "").strip()
+        if not is_recommended_tag(model_name):
+            return apply_runtime_headers(
+                json_response(400, {"error": "only a recommended model can be downloaded here"}), runtime
+            )
+        if resolve_local_model_policy().local_models_disabled:
+            return apply_runtime_headers(
+                json_response(409, {"error": "local models are disabled by policy on this runtime"}), runtime
+            )
+        if not is_loopback_host(str(urlparse(ollama_base_url()).hostname or "")):
+            return apply_runtime_headers(
+                json_response(409, {"error": "downloads go only to an Ollama on this computer"}), runtime
+            )
+        return apply_runtime_headers(json_response(202, start_recommended_pull(model_name)), runtime)
+
+    if normalized_path in {"/api/models/local/servers/find", "/api/models/local/servers/add"}:
+        # Other model apps on this computer (LM Studio, llama.cpp's server, vLLM, Jan, KoboldCpp,
+        # text-generation-webui, or any OpenAI-compatible server). `find` probes the usual ports on
+        # 127.0.0.1, or one typed address, only because the person pressed the button; `add`
+        # re-reads that server's own list and registers one model through
+        # `register_local_server_model`. The model still has to pass the tool check
+        # (`/api/model-tool-certification/run`) before it may write an answer. Same guard suite as
+        # the Ollama door: JSON only, same origin, this computer's own session.
+        from core.web.api.runtime import host_header_allowed
+
+        def _srv_header(name: str) -> str:
+            for key, value in (headers or {}).items():
+                if str(key).lower() == name:
+                    return str(value or "")
+            return ""
+
+        ctype = _srv_header("content-type").lower()
+        if ctype and "json" not in ctype:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        origin = _srv_header("origin").strip()
+        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(
+                json_response(403, {"error": "local servers can only be added from your own local session"}),
+                runtime,
+            )
+        from core.local_model_policy import resolve_local_model_policy
+
+        if resolve_local_model_policy().local_models_disabled:
+            return apply_runtime_headers(
+                json_response(409, {"error": "local models are disabled by policy on this runtime"}), runtime
+            )
+        from core import local_model_servers as _servers
+
+        own_port: int | None = None
+        with contextlib.suppress(ValueError, IndexError):
+            _host_value = _srv_header("host").strip()
+            if _host_value and not _host_value.endswith("]") and ":" in _host_value:
+                own_port = int(_host_value.rsplit(":", 1)[1])
+        if normalized_path == "/api/models/local/servers/find":
+            unknown = set(body.keys()) - {"address"}
+            if unknown:
+                return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+            address = str(body.get("address") or "").strip()
+            if not address:
+                found = _servers.find_local_servers(own_port=own_port)
+                return apply_runtime_headers(
+                    json_response(200, {"ok": True, "servers": [probe.to_dict() for probe in found]}), runtime
+                )
+            try:
+                probe = _servers.check_address(address, own_port=own_port)
+            except _servers.AddressRefused as refused:
+                return apply_runtime_headers(json_response(200, {"ok": True, "refused": refused.code, "servers": []}), runtime)
+            return apply_runtime_headers(json_response(200, {"ok": True, "servers": [probe.to_dict()]}), runtime)
+        unknown = set(body.keys()) - {"base_url", "model_name"}
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        model_name = str(body.get("model_name") or "").strip()
+        try:
+            base_url = _servers.normalize_address(str(body.get("base_url") or ""))
+        except _servers.AddressRefused as refused:
+            return apply_runtime_headers(json_response(400, {"error": "address refused", "refused": refused.code}), runtime)
+        if not model_name:
+            return apply_runtime_headers(json_response(400, {"error": "model_name is required"}), runtime)
+        # The server's own list right now, not the page's memory of it: a model must be served to be added.
+        probe = _servers.probe_server(base_url)
+        if probe.status != "found" or model_name not in probe.models:
+            return apply_runtime_headers(
+                json_response(404, {"error": "model is not served there", "status": probe.status, "model_name": model_name}),
+                runtime,
+            )
+        from core.model_registry import ModelRegistry
+        from core.runtime_provider_defaults import register_local_server_model
+
+        manifest = register_local_server_model(
+            ModelRegistry(),
+            base_url=base_url,
+            model_name=model_name,
+            kind=probe.kind,
+            context_window=probe.context_windows.get(model_name, 0),
+        )
+        if manifest is None:
+            return apply_runtime_headers(
+                json_response(500, {"error": "registration did not persist", "model_name": model_name}), runtime
+            )
+        with contextlib.suppress(Exception):
+            from core.local_model_presence import reset_cache
+
+            reset_cache()
+        return apply_runtime_headers(
+            json_response(
+                200,
+                {
+                    "ok": True,
+                    "provider_name": manifest.provider_name,
+                    "provider_id": manifest.provider_id,
+                    "model_name": manifest.model_name,
+                    "certification_url": "/api/model-tool-certification/run",
+                },
+            ),
+            runtime,
+        )
 
     if normalized_path == "/api/models/local/register":
         # The write side of the local-model door: register ONE installed Ollama model as a lane
@@ -4940,7 +5391,11 @@ def _dispatch_post_inner(
                                     "error": (
                                         "the workspace in the request does not match this chat's "
                                         "actual workspace; reload the page and approve again"
-                                    )
+                                    ),
+                                    # Typed, so the page shows its own keyed sentence for it
+                                    # (bypass.readiness.workspace_changed), never these words.
+                                    "reason": "bypass_workspace_required",
+                                    "workspace_reason": "workspace_changed",
                                 },
                             ),
                             runtime,
@@ -5082,7 +5537,11 @@ def _dispatch_post_inner(
                                     "error": (
                                         "the workspace in the request does not match this chat's "
                                         "actual workspace; reload the page and approve again"
-                                    )
+                                    ),
+                                    # Typed, so the page shows its own keyed sentence for it
+                                    # (bypass.readiness.workspace_changed), never these words.
+                                    "reason": "bypass_workspace_required",
+                                    "workspace_reason": "workspace_changed",
                                 },
                             ),
                             runtime,
@@ -5349,23 +5808,12 @@ def _dispatch_post_inner(
                         runtime,
                     )
             payload = {"text": text, "attachments": queued_attachments}
-            if body.get("price_wait_model"):
-                from core.usepod.price_wait import queued_target
-                try:
-                    payload["price_wait"] = queued_target(str(body["price_wait_model"]))
-                except ValueError as exc:
-                    return apply_runtime_headers(json_response(409, {"error": str(exc)}), runtime)
             item = enqueue_message(session_id=q_session, payload=payload, idempotency_key=idem)
             position = len(list_queued_messages(q_session, statuses=("pending",)))
             return apply_runtime_headers(json_response(200, {"item": item, "position": position}), runtime)
         if op == "claim":
             pending = list_queued_messages(q_session, statuses=("pending",))
             expected = str(pending[0]["queue_item_id"]) if pending else ""
-            if pending and pending[0].get("payload", {}).get("price_wait"):
-                from core.usepod.price_wait import check_queued
-                gate = check_queued(pending[0]["payload"]["price_wait"])
-                if not gate.get("ready"):
-                    return apply_runtime_headers(json_response(200, {"item": None, "waiting": gate}), runtime)
             item = claim_next_message(q_session, expected_queue_item_id=expected, lease_owner=str(body.get("lease_owner") or "").strip()[:80], turn_id=str(body.get("turn_id") or "").strip()[:80])
             if item is None and chat_turn_active(q_session):
                 # An empty claim because the chat's slot is taken, not because the queue is:
@@ -5415,15 +5863,6 @@ def _dispatch_post_inner(
             return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
         _cr_status, _cr_payload = _cr_forward("settings.credentials.set", {"payload": dict(body)}, client_host=client_host, headers=headers)
         return apply_runtime_headers(json_response(_cr_status, _cr_payload), runtime)
-
-    if normalized_path.startswith("/api/cloud/usepod/"):
-        # UsePod owner actions from Settings: refresh discovery, save the routing policy, approve or
-        # forget a model's price bound, choose the lane's dialect and payment transport. Owner-local;
-        # none runs inference or spends, and every refusal carries a stable code and no credential.
-        if not is_loopback_host(client_host):
-            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
-        _up_status, _up_payload = _usepod_owner_action(normalized_path, body, headers)
-        return apply_runtime_headers(json_response(_up_status, _up_payload), runtime)
 
     if normalized_path == "/api/cloud/test":
         # Live auth test of the cloud key against the provider ("Test connection" button and the
@@ -5576,13 +6015,48 @@ def _dispatch_post_inner(
         _ct_status, _ct_payload = _cr_forward("chain.test", {"provider": _cp.strip().lower()}, client_host=client_host)
         return apply_runtime_headers(json_response(_ct_status, _ct_payload), runtime)
 
-    if normalized_path in ("/api/chat/import/preview", "/api/chat/import/start", "/api/chat/import/discard"):
+    if normalized_path in ("/api/chat/import/preview", "/api/chat/import/start", "/api/chat/import/discard", "/api/chat/import/undo", "/api/chat/import/context"):
         # Bring chats from other AI apps (Settings): preview a source the user picked, import the
         # chats they ticked, or drop the preview. Owner-only, same guards as /api/x/setup below.
         from core.web.api.chat_import_api import handle_post as _chat_import_post
 
         _ci_status, _ci_payload = _chat_import_post(normalized_path, body, headers=headers, client_host=client_host)
         return apply_runtime_headers(json_response(_ci_status, _ci_payload), runtime)
+
+    if normalized_path == "/api/x/capabilities":
+        import json as _json
+
+        _xc_refusal = _credential_page_refusal(headers, client_host)
+        if _xc_refusal:
+            return apply_runtime_headers(json_response(
+                415 if _xc_refusal == "content_type" else 403,
+                {"ok": False, "error": "owner_local_json_required"}), runtime)
+        try:
+            if len(_json.dumps(body, allow_nan=False).encode()) > 131072:
+                return apply_runtime_headers(json_response(413, {"ok": False, "error": "request_too_large"}), runtime)
+        except (ValueError, TypeError):
+            return apply_runtime_headers(json_response(400, {"ok": False, "error": "invalid_json"}), runtime)
+        from core import x_capabilities
+
+        _xc_status, _xc_payload = x_capabilities.handle(body)
+        return apply_runtime_headers(json_response(_xc_status, _xc_payload), runtime)
+    if normalized_path == "/api/x/oauth":
+        from urllib.parse import urlsplit
+
+        from core import x_oauth2
+
+        refusal = _credential_page_refusal(headers, client_host)
+        if refusal:
+            return apply_runtime_headers(json_response(403 if refusal != "content_type" else 415,
+                {"ok": False, "state": "refused"}), runtime)
+        if set(body) - {"action", "client_id"} or len(json.dumps(body)) > 4096:
+            return apply_runtime_headers(json_response(400, {"ok": False, "state": "invalid_request"}), runtime)
+        hdr = {str(key).lower(): str(value or "") for key, value in headers.items()}
+        origin = hdr.get("origin") or ("http://" + hdr.get("host", ""))
+        if hdr.get("origin") and hdr.get("host") and urlsplit(origin).netloc.lower() != hdr["host"].lower():
+            return apply_runtime_headers(json_response(403, {"ok": False, "state": "refused"}), runtime)
+        status, payload = x_oauth2.handle(body, origin)
+        return apply_runtime_headers(json_response(status, payload, headers={"Cache-Control": "no-store"}), runtime)
 
     if normalized_path == "/api/x/setup":
         # Guided X (Twitter) connection from Settings: check, save, test or remove the user's own X
@@ -5612,6 +6086,28 @@ def _dispatch_post_inner(
         _xs_status, _xs_payload = _cr_forward("x.setup", dict(body), client_host=client_host)
         return apply_runtime_headers(json_response(_xs_status, _xs_payload), runtime)
 
+    if normalized_path == "/api/x/cards":
+        refusal = _credential_page_refusal(headers, client_host)
+        if refusal:
+            return apply_runtime_headers(json_response(403, {"ok": False, "cards": []}), runtime)
+        from core.x_actions import valid_card_origin
+
+        if not valid_card_origin(body):
+            return apply_runtime_headers(json_response(400, {"ok": False, "cards": []}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        code, payload = _cr_forward("x.cards", dict(body), client_host=client_host, headers=headers)
+        return apply_runtime_headers(json_response(code, payload), runtime)
+
+    if normalized_path == "/api/x/feedback":
+        refusal = _credential_page_refusal(headers, client_host)
+        if refusal:
+            return apply_runtime_headers(json_response(403, {"ok": False, "status": "owner_local_required"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        code, payload = _cr_forward("x.feedback.manage", dict(body), client_host=client_host, headers=headers)
+        return apply_runtime_headers(json_response(code, payload), runtime)
+
     if normalized_path == "/api/x/activity":
         # X usage, limits and approvals from Settings. "approve" is the user's own approval of one
         # proposed X action (core/x_actions.py) and the ONLY path that sends it; the model can never
@@ -5638,10 +6134,10 @@ def _dispatch_post_inner(
                 return apply_runtime_headers(json_response(413, {"error": "request body too large"}), runtime)
         except (TypeError, ValueError):
             return apply_runtime_headers(json_response(400, {"error": "unserializable body"}), runtime)
-        unknown = set(body.keys()) - {"action", "action_id", "hash", "monthly_reads", "monthly_actions"}
+        unknown = set(body.keys()) - {"action", "action_id", "hash", "monthly_reads", "monthly_actions", "ui_locale"}
         if unknown:
             return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
-        if body.get("action") not in {"overview", "set_limits", "reset_usage", "approve", "decline"}:
+        if body.get("action") not in {"overview", "set_limits", "reset_usage", "approve", "decline", "cleanup_request"}:
             return apply_runtime_headers(json_response(400, {"error": "unknown action"}), runtime)
         from core.command_registry.legacy import forward as _cr_forward
 
@@ -5988,6 +6484,10 @@ def _dispatch_post_inner(
             return apply_runtime_headers(
                 json_response(403, {"ok": False, "error": "owner_local_required"}), runtime
             )
+        from core.web.api.addon_api import same_origin_json_refusal
+
+        if refusal := same_origin_json_refusal(headers):
+            return apply_runtime_headers(json_response(refusal[0], {"ok": False, **refusal[1]}), runtime)
         from core.web.api.repoops_api import plugin_lifecycle_action
 
         payload = plugin_lifecycle_action(
@@ -6026,20 +6526,11 @@ def _dispatch_post_inner(
         import json as _json
 
         from core.plugin_catalog import set_plugin_enabled
-        from core.web.api.runtime import host_header_allowed
+        from core.web.api.addon_api import same_origin_json_refusal
 
-        def _plugin_header(name: str) -> str:
-            for key, value in (headers or {}).items():
-                if str(key).lower() == name:
-                    return str(value or "")
-            return ""
-
-        ctype = _plugin_header("content-type").lower()
-        if ctype and "json" not in ctype:
-            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
-        origin = _plugin_header("origin").strip()
-        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
-            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        # The same exact-origin JSON rule as /api/addons: a page on another local port is another site.
+        if refusal := same_origin_json_refusal(headers):
+            return apply_runtime_headers(json_response(refusal[0], refusal[1]), runtime)
         if not is_loopback_host(client_host):
             return apply_runtime_headers(json_response(403, {"error": "plugins can only be changed from your own local session"}), runtime)
         try:
@@ -6144,6 +6635,30 @@ def _dispatch_post_inner(
 
         _cm_status, _cm_payload = _cr_forward("models.pin", {"payload": dict(body)}, client_host=client_host, headers=headers)
         return apply_runtime_headers(json_response(_cm_status, _cm_payload), runtime)
+
+    if normalized_path in {
+        "/api/coordinator/watch", "/api/coordinator/unwatch",
+        "/api/coordinator/decide", "/api/coordinator/forget",
+    }:
+        # Standing coordinator controls: watch or unwatch a team, answer a waiting agent (optionally
+        # remembered for later agents), forget a remembered decision. Owner-local plus the POST guards;
+        # the authority refuses unknown fields itself.
+        from core.web.api.runtime import host_header_allowed as _co_host_allowed
+
+        _co_headers = {str(k).lower(): str(v or "") for k, v in (headers or {}).items()}
+        _co_ct = _co_headers.get("content-type", "").lower()
+        if _co_ct and "json" not in _co_ct:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        _co_origin = _co_headers.get("origin", "").strip()
+        if _co_origin and not _co_host_allowed(_co_origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        _co_command = "coordinator." + normalized_path.rsplit("/", 1)[-1]
+        _co_status, _co_payload = _cr_forward(_co_command, {"payload": dict(body)})
+        return apply_runtime_headers(json_response(_co_status, _co_payload), runtime)
 
     if normalized_path in {
         "/api/council/convene", "/api/council/stop",
@@ -6656,6 +7171,21 @@ def _dispatch_post_inner(
             return apply_runtime_headers(json_response(_pr_status, {"error": "request rejected by transport guards"}), runtime)
         return apply_runtime_headers(json_response(_pr_status, _pr_payload), runtime)
 
+    if normalized_path == "/api/web0/settings":
+        # The Web0 switch's write side (Settings > Advanced). A strict {"enabled": bool}
+        # body only; turning it on starts the background work now, turning it off stops
+        # the poller at its next tick (core.runtime_backbone honors the same flag).
+        # settings.web0.set owns the write.
+        from core.command_registry.legacy import forward as _cr_forward
+
+        if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+            return apply_runtime_headers(
+                json_response(400, {"ok": False, "error": "body must be {\"enabled\": true|false}"}), runtime)
+        _w0_status, _w0_payload = _cr_forward(
+            "settings.web0.set", {"enabled": body["enabled"]}, client_host=client_host, headers=headers
+        )
+        return apply_runtime_headers(json_response(_w0_status, _w0_payload), runtime)
+
     if normalized_path == "/api/contacts/create":
         # OPERATOR: save a contact the owner typed in Contacts. contacts.book.create owns the action (owner-local, JSON,
         # same origin, bounded body); the model's contacts.save tool is a separate path bounded by request provenance.
@@ -6952,8 +7482,7 @@ def _dispatch_post_inner(
         # task the route is `run_now`. Owner-local with the same transport guards as cancel.
         if not is_loopback_host(client_host):
             return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
-        from core.followup_continuity import handle_followup
-        from core.web.api.runtime import host_header_allowed
+        from core.web.api.runtime import host_header_allowed, serve_followup
 
         def _ph_followup(name: str) -> str:
             for key, value in (headers or {}).items():
@@ -6970,7 +7499,7 @@ def _dispatch_post_inner(
         unknown = set(body.keys()) - {"session_id", "text", "idempotency_key"}
         if unknown:
             return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
-        outcome = handle_followup(
+        outcome = serve_followup(
             str(body.get("session_id") or ""),
             str(body.get("text") or ""),
             idempotency_key=str(body.get("idempotency_key") or ""),
@@ -7428,6 +7957,9 @@ def _dispatch_post_inner(
                     )
                 else:
                     deleted = delete_conversation_session(session_id)
+                    from core.disclosure.wire import close_chat as close_disclosure_chat
+
+                    close_disclosure_chat(session_id)
                     _erase_session_attachments(session_id)
                     from core import message_pins
 
@@ -7575,6 +8107,9 @@ def _dispatch_post_inner(
             if namespace is not None and namespace.lifecycle_state != "deleted":
                 set_chat_namespace_state(session_id, "deleted")
             deleted = delete_conversation_session(session_id)
+            from core.disclosure.wire import close_chat as close_disclosure_chat
+
+            close_disclosure_chat(session_id)
             _erase_session_attachments(session_id)
             from core import message_pins
 
@@ -7902,6 +8437,18 @@ def _dispatch_post_inner(
         user_text = extract_user_message_provider(messages)
         if not user_text:
             return apply_runtime_headers(json_response(400, {"error": "no user message found"}), runtime)
+        # Keep a long ordinary message's exact document bytes. Transport scaffolding still
+        # uses the existing normalized request, and empty messages retain their existing refusal.
+        from core.chat_attachments import DOCUMENT_THRESHOLD_CHARS
+
+        for _message in reversed(messages):
+            if not isinstance(_message, dict) or str(_message.get("role") or "").strip().lower() != "user":
+                continue
+            _raw_text = _message.get("content")
+            if (isinstance(_raw_text, str) and len(_raw_text) >= DOCUMENT_THRESHOLD_CHARS
+                    and _raw_text.strip() == user_text):
+                user_text = _raw_text
+            break
 
         model = body.get("model", model_name)
         stream = body.get("stream", False)
@@ -7930,6 +8477,12 @@ def _dispatch_post_inner(
             is_loopback_host(client_host)
             and resolved_surface != "channel"
         )
+        # Desktop is UI provenance, not a worker/model execution surface.
+        # Overwrite the inbound marker here: it grants nothing without the actual
+        # owner-local peer and must never be inherited from a relayed request.
+        desktop_ui_request = resolved_surface == "desktop" and owner_local
+        if resolved_surface == "desktop":
+            resolved_surface = "api"
         session_id = stable_openclaw_session_id_provider(
             body=body,
             history=client_history,
@@ -7939,6 +8492,15 @@ def _dispatch_post_inner(
             # existing desktop namespace by presenting a guessed canonical id.
             allow_canonical_resume=owner_local,
         )
+        from core.chat_import.store import context_pending
+
+        if context_pending(session_id):
+            from core.i18n import catalog_for
+
+            return apply_runtime_headers(json_response(409, {
+                "error": "import_context_incomplete",
+                "detail": catalog_for(request_ui_locale(headers)).text("chatimport.error.incomplete"),
+            }), runtime)
         # Private chat (core.private_chat), decided at the door before anything below can record the
         # turn: a chat already private, or a message turning it on, makes this whole request private.
         from core.private_chat import observe_private_door
@@ -8008,6 +8570,15 @@ def _dispatch_post_inner(
                     ),
                     runtime,
                 )
+        # "continue" after a typed "pause": the task the user set aside is what they mean, so its
+        # own request runs again (and resumes from its checkpoint where one was kept). In-process
+        # and owner-local, like the pause that recorded it; with nothing paused this is a no-op.
+        if owner_local and not _side_answer and not _brake:
+            from core import followup_continuity as _fc_parked
+
+            _parked_request = _fc_parked.take_parked_request(session_id, user_text)
+            if _parked_request:
+                user_text = _parked_request
         history = _augment_history_from_session_log(
             client_history,
             session_id=session_id,
@@ -8020,10 +8591,40 @@ def _dispatch_post_inner(
 
         client_history = redacted_copy(client_history)
         history = redacted_copy(history)
+        # The page re-sends the messages that carried a word this chat has since forgotten: they are
+        # dropped here, as the prompt drops them, so no record of this turn writes the words back.
+        from core.web.api.runtime import history_without_forgotten_words
+
+        client_history = history_without_forgotten_words(
+            client_history, chat_id=session_id, current_user_text=user_text
+        )
+        history = history_without_forgotten_words(history, chat_id=session_id, current_user_text=user_text)
         # The client sends a per-turn id it also uses to cancel; stamp it so stream_agent_with_events
         # registers a cancel Event under (session_id, turn_id) for this turn.
-        inbound_source_context["price_wait_queue_id"] = str(body.get("queue_item_id") or "").strip()[:200] if owner_local else ""
-        inbound_source_context["cancel_turn_id"] = str(body.get("turn_id") or "").strip()[:80]
+        # A caller that sends no turn id (a script, a bridge, a phone plug) still sends ONE turn, and
+        # its execution record, its approval prompts and this door's final honesty check must all name
+        # it the same way, so the request id this door already minted stands in. Measured on 1cbf433:
+        # with no turn id an Auto write recorded itself under the runtime's own turn id, the final
+        # check read the turn by request id, found no write, and the person got a bare HTTP 500 after
+        # the file was written; a Manual prompt stored with no task could never be allowed.
+        _client_turn = str(body.get("turn_id") or "").strip()[:80]
+        _request_turn = str(request_id or "").strip()
+        if not _client_turn and len(_request_turn) > 80:
+            # A request id may be longer than a turn id holds. Cut short, two ids sharing their
+            # first 80 characters would become ONE task: one's grants, cancel and follow-ups
+            # landing on the other. A digest keeps every distinct id distinct.
+            _request_turn = "rq-" + hashlib.sha256(_request_turn.encode("utf-8")).hexdigest()[:40]
+        # An approved resume that sends no turn id is still the turn that asked: the approval names
+        # it. With the request id standing in, the resume (a new request) was a different task, so
+        # the allowed approval could never be spent and the same write was asked again (CI #681:
+        # the code-task and builder served journeys).
+        # Only the approval's own identity moves: the turn's record and final check stay on this
+        # request's id, which is what they read.
+        inbound_source_context.pop("approval_turn_id", None)
+        _approval_turn = "" if _client_turn else _turn_named_by_approval(session_id, body.get("approval_token"))
+        if _approval_turn:
+            inbound_source_context["approval_turn_id"] = _approval_turn
+        inbound_source_context["cancel_turn_id"] = _client_turn or _request_turn
         # A question asked while a task runs in this chat is answered beside it, not after it. The
         # side-answer marker is server-owned: a caller-sent copy is always dropped, and the page's
         # request for one is honoured only while this chat really has a live task (owner-local).
@@ -8032,11 +8633,16 @@ def _dispatch_post_inner(
         inbound_source_context.pop(_followups.SIDE_ANSWER_CONTEXT_KEY, None)
         inbound_source_context.pop(_followups.SIDE_ANSWER_SNAPSHOT_KEY, None)
         inbound_source_context.pop(_followups.FOLLOWUP_NOTES_CONTEXT_KEY, None)
+        inbound_source_context.pop(_followups.FOLLOWUP_OF_REQUEST_KEY, None)
         if owner_local and str(body.get("followup_mode") or "").strip() == "side_answer":
             _active_snapshot = _followups.task_snapshot(session_id)
             if _active_snapshot is not None:
                 inbound_source_context[_followups.SIDE_ANSWER_CONTEXT_KEY] = True
                 inbound_source_context[_followups.SIDE_ANSWER_SNAPSHOT_KEY] = _active_snapshot
+                # The side answer's transcript row says which turn it was asked inside.
+                inbound_source_context[_followups.FOLLOWUP_OF_REQUEST_KEY] = str(
+                    _active_snapshot.get("request_id") or ""
+                )
         requested_workspace = str(
             body.get("workspace")
             or body.get("workspace_root")
@@ -8068,6 +8674,21 @@ def _dispatch_post_inner(
             if existing_namespace is not None
             else persisted_project_id
         )
+        council_disclosure_scope = None
+        if _header_value(headers, "x-vool-council-dispatch"):
+            from core.council.api import disclosure_scope
+            council_disclosure_scope = disclosure_scope(
+                _header_value(headers, "x-vool-council-dispatch"),
+                owner_local=is_loopback_host(client_host),
+            )
+            if council_disclosure_scope is None:
+                return apply_runtime_headers(json_response(409, {"error": "The Council run closed. Nothing was sent."}), runtime)
+            try:
+                council_disclosure_scope.verify()
+            except (RuntimeError, ValueError) as exc:
+                return apply_runtime_headers(json_response(409, {"error": str(exc)}), runtime)
+            namespace_project_id = council_disclosure_scope.project_id
+            requested_workspace = council_disclosure_scope.workspace
         context_namespace = ensure_chat_namespace(
             session_id,
             project_id=namespace_project_id,
@@ -8089,11 +8710,63 @@ def _dispatch_post_inner(
                 runtime,
             )
         bound_project_id = context_namespace.project_id
+        words_status = ""
+        # A chat that names the person's own project folder in words gets bound to it here, so
+        # this turn and every later one work in that folder instead of the empty default
+        # workspace. Owner-local turns only; a remote channel turn never binds. Binding follows
+        # the project endpoints' own path and authority (core.workspace_from_words), gives the
+        # workspace only -- writes keep their approval cards -- and says once, in plain words,
+        # which folder VOOL is working in (the notice rides this request's stream).
+        if owner_local and not requested_workspace and not bound_project_id:
+            try:
+                from core.workspace_from_words import apply_workspace_words_binding
+
+                words_binding = apply_workspace_words_binding(
+                    session_id,
+                    user_text,
+                    home=str(_Path.home()),
+                    owner_local=True,
+                )
+            except Exception:
+                words_binding = None
+            if isinstance(words_binding, dict):
+                words_status = str(words_binding.get("status") or "")
+                if words_binding.get("bound"):
+                    bound_project_id = str(words_binding.get("project_id") or "").strip()
+                notice = str(words_binding.get("notice") or "").strip()
+                if notice:
+                    _WORKSPACE_WORDS_NOTICE.set(notice)
         project_workspace = (
             project_store.project_root(bound_project_id) or ""
             if bound_project_id and not requested_workspace
             else ""
         )
+        if (
+            not requested_workspace
+            and not bound_project_id
+            and owner_local
+            # The words resolver above decides first. When it refused a folder or found several,
+            # its plain notice stands and nothing is bound; only when it saw no work ask, or found
+            # no folder, may a registered project or an exactly-named project folder bind here.
+            and words_status in {"", "no_ask", "none"}
+        ):
+            # A chat bound to no project that NAMES one ("plan.py in the garden planner project")
+            # is bound to it here, so this turn and every follow-up work in that folder. Measured
+            # on 1cbf433: the turn ran in the default workspace and answered "There is no file at
+            # plan.py". A bound chat is never moved: project folders isolate chats from each other.
+            from core.named_project_binding import bind_chat_to_named_project
+
+            try:
+                named = bind_chat_to_named_project(session_id, user_text)
+            except Exception:
+                logging.getLogger("vool.api").exception("named project binding failed (session=%s)", session_id)
+                named = None
+            if named:
+                bound_project_id = str(named["project_id"])
+                project_workspace = str(named["root"])
+                if words_status == "none":
+                    # The resolver's "couldn't find a folder" line would now be wrong.
+                    _WORKSPACE_WORDS_NOTICE.set(f"I'm working in your {named['name']} folder now.")
         effective_workspace = requested_workspace or project_workspace or default_workspace
         workspace_binding = (
             "explicit"
@@ -8116,6 +8789,7 @@ def _dispatch_post_inner(
             "transcript_commit_boundary": True,
             **inbound_source_context,
             "surface": resolved_surface,
+            "_desktop_ui_request": desktop_ui_request,
             "platform": str(inbound_source_context.get("platform") or body.get("platform") or "api").strip() or "api",
             OWNER_LOCAL_KEY: owner_local,
             "client_conversation_history": client_history,
@@ -8133,7 +8807,32 @@ def _dispatch_post_inner(
         from core.request_trust import TURN_AUTHOR_KEY, turn_author_from_request
 
         source_context[TURN_AUTHOR_KEY] = turn_author_from_request(body, inbound_source_context)
+        # A paired phone's turn names its device (server-stamped, never from the body) so the phone's
+        # rights on the computer decide what its tools may do (core.request_trust.remote_turn_has_grant).
+        from core.request_trust import stamp_remote_device
+
+        stamp_remote_device(source_context)
         source_context["chat_id"] = context_namespace.chat_id
+        from core.disclosure.sources import SourceCatalog
+
+        source_context["_disclosure_sources"] = SourceCatalog()
+        if council_disclosure_scope is not None:
+            source_context["_council_disclosure_scope"] = council_disclosure_scope
+            source_context["_disclosure_sources"] = council_disclosure_scope.catalog
+            source_context[TURN_AUTHOR_KEY] = "agent"
+        else:
+            source_context["_disclosure_sources"].add(user_text, "conversation", context_namespace.chat_id)
+        # Who answers a cloud preview while this turn waits. Only the chat page declares it (the
+        # same way it declares ``on_busy``): it shows the preview and the owner answers there.
+        # Every other caller -- a script, the CLI, a phone, a channel bridge -- is answered at once
+        # with a typed "preview needed" result and the preview stays open on the chat page.
+        # Stamped unconditionally, so a caller-sent copy never survives.
+        from core.disclosure.wire import PENDING_HOLDER_KEY, REVIEW_WAITS_KEY
+
+        source_context[REVIEW_WAITS_KEY] = (
+            "wait" if owner_local and str(body.get(REVIEW_WAITS_KEY) or "").strip() == "wait" else ""
+        )
+        source_context[PENDING_HOLDER_KEY] = []
         # The page's app language, server-read from its cookie (never a body field): a reply VOOL
         # writes itself, such as a private chat switch, answers in it (core.private_chat_languages).
         from core.private_chat_languages import UI_LOCALE_KEY
@@ -8141,6 +8840,23 @@ def _dispatch_post_inner(
         source_context[UI_LOCALE_KEY] = request_ui_locale(headers)
         if context_namespace.project_id:
             source_context["_trusted_project_id"] = context_namespace.project_id
+        # The folder-naming notice for this turn, in plain words the reply carries once.
+        workspace_words_notice = _WORKSPACE_WORDS_NOTICE.get("")
+        if workspace_words_notice:
+            source_context["workspace_binding_notice"] = workspace_words_notice
+        local_retry = str(body.get("disclosure_local_retry") or "")
+        if local_retry:
+            from core.disclosure.local_choice import consume_retry
+            try:
+                if not owner_local:
+                    raise ValueError("Local retry needs this computer's owner session.")
+                consume_retry(local_retry, session_id=session_id, project_id=bound_project_id,
+                              model=str(model or ""), question=user_text, workspace=effective_workspace,
+                              attachments=body.get("attachments"))
+            except (KeyError, ValueError, RuntimeError) as exc:
+                return apply_runtime_headers(json_response(409, {"error": str(exc)}), runtime)
+            from core.auto_local_only_mode import CONTEXT_KEY
+            source_context[CONTEXT_KEY] = True
         requested_model = str(model or "").strip()
         # Cloud-only machines: an owner-local Auto turn takes the cloud model the owner saved in
         # setup, but only while no local model is reachable (core.cloud_only_default).
@@ -8153,6 +8869,12 @@ def _dispatch_post_inner(
         )
         if requested_model and requested_model not in {str(model_name or "").strip(), f"{str(model_name or '').strip()}:latest"}:
             source_context["requested_model"] = requested_model
+            if not cloud_only_default_applied:
+                # A model the person picked that Ollama has but VOOL never registered is registered now, as
+                # Settings -> Models -> Use this model would, instead of every turn refusing it as unavailable.
+                from core.runtime_provider_defaults import adopt_installed_local_pick
+
+                adopt_installed_local_pick(requested_model)
             # Advisory only, and only ever loosening: "sticky" tells the router this concrete id
             # came from Auto's per-chat stickiness, not an operator pin, so an unresolvable name
             # degrades to auto routing instead of the pinned refusal (MF-22). A forged value can
@@ -8164,6 +8886,15 @@ def _dispatch_post_inner(
                 # The owner named this model in setup: it is a pin, not Auto's guess.
                 source_context["model_selection"] = "pin"
                 source_context["cloud_only_default_applied"] = True
+        # The local model this computer answers with now (the one made ready, else the one being made ready, else the
+        # boot pick): a chat's first message is judged by it before any final-answer check has passed
+        # (core.agent_runtime.turn_judge).
+        try:
+            from core.local_model_readiness import model_in_use
+
+            source_context["runtime_model_in_use"] = model_in_use(str(getattr(runtime, "runtime_model_tag", "") or ""))
+        except Exception:
+            pass
         # Bind the Auto lane for this turn BEFORE any routing runs. The flag is stamped into
         # `source_context`, which is what survives the shallow copies and the thread-pool hops the
         # provider calls take — see `core.auto_local_only_mode`. Stamped server-side from the
@@ -8227,7 +8958,15 @@ def _dispatch_post_inner(
             # An EXPLICIT bypass request that cannot be honoured is refused out loud, exactly as
             # before. Silently serving Manual would leave the operator believing bypass is live.
             return apply_runtime_headers(
-                json_response(409, {"error": "Bypass permissions needs a current, explicitly confirmed grant."}),
+                json_response(
+                    409,
+                    {
+                        "error": "Bypass permissions needs a current, explicitly confirmed grant.",
+                        # Typed, so the page can tell this refusal from the others by its field:
+                        # it drops the stale grant and sends the message again under its own mode.
+                        "reason": "bypass_grant_not_current",
+                    },
+                ),
                 runtime,
             )
         source_context["operating_mode"] = mode_state["mode"]
@@ -8366,11 +9105,17 @@ def _dispatch_post_inner(
         source_context.pop("attachment_delivery", None)
         _attachment_turn = ""
         _raw_attachment_ids = body.get("attachments")
-        if _raw_attachment_ids not in (None, [], ()):
+        if (_raw_attachment_ids not in (None, [], ())
+                or len(user_text) >= _chat_attachments.DOCUMENT_THRESHOLD_CHARS):
+            # Inline documents bind inside the agent, after its admission gates. Give them
+            # this door's existing attachment identity before the runtime copies its context,
+            # so both response lanes release that same turn on completion or disconnect.
             _attachment_turn = (
                 str(body.get("turn_id") or "").strip()[:80]
                 or ("req:" + str(request_id or uuid.uuid4().hex).strip())[:80]
             )
+            source_context["attachment_turn_id"] = _attachment_turn
+        if _raw_attachment_ids not in (None, [], ()):
             try:
                 if not isinstance(_raw_attachment_ids, list):
                     raise _chat_attachments.AttachmentRefused("invalid_id", "attachments must be a list of attachment ids.", http_status=400)
@@ -8623,6 +9368,7 @@ def _dispatch_post_inner(
             # S1: the single task.finalizing event, emitted only in front of the real
             # response-commit frame, only when the typed channel is on for this turn.
             stream_iter = _inject_task_finalizing_event(stream_iter, emit_task_events)
+            stream_iter = _stream_disclosure_pending(stream_iter, source_context)
             if _attachment_turn:
                 # Outermost on purpose: the turn's attachments are released only once every
                 # byte has left (or the client has), never while a frame is still being built.
@@ -8660,7 +9406,11 @@ def _dispatch_post_inner(
         if _buf_cancel_turn:
             source_context["cancel_event"] = _buf_register_turn(session_id, _buf_cancel_turn)
         if _buf_task_turn:
-            _buf_followups.begin_task(session_id, _buf_cancel_turn, user_text)
+            from core.semantic.semantic_admissions import current_request_id as _buf_request_id
+
+            _buf_followups.begin_task(
+                session_id, _buf_cancel_turn, user_text, request_id=str(_buf_request_id() or "")
+            )
         _buf_queue_status = "failed"
         try:
             with _update_turn_guard(source_context, session_id):
@@ -8677,6 +9427,13 @@ def _dispatch_post_inner(
             # 2026-09-03: a concurrent-edit journey lost one turn to a FileNotFoundError and
             # the daemon log recorded nothing, so the flake looked environmental for a day.
             # The traceback is operator-side only; the client still gets the safe text.
+            pending = _disclosure_pending(source_context)
+            if pending:
+                # Nothing was sent: the turn stopped at a preview this caller cannot show.
+                _release_turn_admission()
+                return apply_runtime_headers(json_response(200, _with_disclosure_pending(
+                    no_answer_chat_response(exc, str(model), openai_shape=normalized_path.startswith("/v1/")),
+                    pending)), runtime)
             logging.getLogger("vool.api").exception("served chat turn failed (session=%s)", session_id)
             _release_turn_admission()  # the turn is over, however it ended: free the slot
             return apply_runtime_headers(json_response(500, {"error": safe_error_text(exc)}), runtime)
@@ -8695,36 +9452,8 @@ def _dispatch_post_inner(
             # The buffered lane's turn is over here, answered or failed: release its attachments.
             if _attachment_turn:
                 _release_turn_attachments(session_id, _attachment_turn)
-        # K-08 ORDERING-FROZEN verify-only assert (R-0/A-11): transforms ran
-        # inside the sealing context BEFORE admission; the boundary re-derives
-        # them against the UNFOOTERED canonical bytes — `_finalize_turn_usage`
-        # appends the provenance footer after the seal, so comparing raw
-        # `result["response"]` here crashes every exact-contract turn.
-        from core.response_provenance import strip_provenance_footer as _r0_strip
-
-        _canonical_served = _r0_strip(str((result or {}).get("response") or ""))
-        commit = (result or {}).get("vool_response_commit") or {}
-        if commit.get("canonical_content"):
-            _canonical_served = str(commit["canonical_content"])
-        _controlled = apply_exact_response_control(
-            {**dict(result or {}), "response": _canonical_served}, user_text
-        )
-        if str(_controlled.get("response") or "") != _canonical_served:
-            raise RuntimeError(
-                "K-08 violation: exact-response-control would mutate post-admission bytes"
-            )
-        # Honesty seal verify-only against the same unfootered canonical bytes.
-        _guarded = enforce_final_action_honesty(
-            {**dict(result or {}), "response": _canonical_served},
-            user_input=user_text,
-            effective_input=user_text,
-            session_id=session_id,
-            source_context=source_context,
-        )
-        if str(_guarded.get("response") or "") != _canonical_served:
-            raise RuntimeError(
-                "K-08 violation: final-action-honesty would mutate post-admission bytes"
-            )
+        result = _verify_buffered_seal(result, user_text=user_text, session_id=session_id,
+                                       source_context=source_context)
         # ---- VOOL School post-turn gate (buffered student lane) ------------
         # Assistance publication gate + quota settle + ledger events, BEFORE
         # the response is shaped for the wire. May replace the response text
@@ -8756,12 +9485,16 @@ def _dispatch_post_inner(
             return apply_runtime_headers(
                 json_response(
                     200,
-                    no_answer_chat_response(exc, str(model), openai_shape=normalized_path.startswith("/v1/")),
+                    _with_disclosure_pending(
+                        no_answer_chat_response(exc, str(model), openai_shape=normalized_path.startswith("/v1/")),
+                        _disclosure_pending(source_context),
+                    ),
                 ),
                 runtime,
             )
         payload = _attach_work_receipt(payload, result=result, session_id=session_id)
         payload = _attach_profile_frame(payload, result=result)
+        payload = _with_disclosure_pending(payload, _disclosure_pending(source_context))
         # R-7 (A-6): buffered lanes mark ATTEMPTED_UNKNOWN before the bytes
         # leave - the handoff row asserts what actually happened.
         try:
@@ -8897,3 +9630,62 @@ def _dispatch_post_inner(
         return apply_runtime_headers(json_response(200, resp_payload), runtime)
 
     return apply_runtime_headers(json_response(404, {"error": "not found"}), runtime)
+
+
+def _interrupted_question_row(session_id: str, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    try:
+        from core.memory.revocation import authorize_payload
+        from core.runtime_continuity import interrupted_chat_requests
+
+        info = interrupted_chat_requests().get(session_id) or {}
+    except Exception:
+        return None
+    asked = " ".join(str(info.get("request_preview") or "").split())
+    if not asked:
+        return None
+    cut_at = _parse_iso(str(info.get("updated_at") or ""))
+    last_ts = next((m.get("ts") for m in reversed(messages) if m.get("ts")), None)
+    finished_at = _parse_iso(str(last_ts or ""))
+    if finished_at is not None and (cut_at is None or finished_at >= cut_at):
+        return None
+    last_user = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
+    if " ".join(str(last_user or "").split()) == asked:
+        return None
+    try:
+        if not authorize_payload(asked, chat_id=session_id):
+            return None
+    except Exception:
+        return None
+    return {"role": "user", "content": asked, "interrupted": True}
+
+
+def _parse_iso(value: str):
+    from datetime import datetime, timezone
+
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _turn_named_by_approval(session_id: Any, approval_token: Any) -> str:
+    """The turn an allowed approval was asked under, for a resume that names no turn of its own."""
+    token = str(approval_token or "").strip()
+    session = str(session_id or "").strip()
+    if not token or len(token) > 128 or not session:
+        return ""
+    try:
+        from core.chat_session_identity import canonical_chat_session_id
+        from core.mode_permission_policy import pending_approval_record
+
+        for candidate in dict.fromkeys((session, canonical_chat_session_id(session))):
+            record = pending_approval_record(candidate, token, include_approved=True)
+            if record and str(record.get("task_id") or "").strip():
+                return str(record["task_id"]).strip()[:80]
+    except Exception:
+        return ""
+    return ""

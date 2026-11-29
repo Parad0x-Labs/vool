@@ -111,6 +111,8 @@ def drive(tmp_path_factory):
     env_extra = {
         "PYTHONPATH": os.pathsep.join([str(SHIM), str(rig.REPO_ROOT), str(rig.READER_DEPS)]),
         "VOOL_FIXTURE_TRANSPORT_MANIFEST": str(MANIFEST),
+        # Web lookups on: the fixture transport answers every lookup, nothing leaves the machine.
+        "VOOL_ENABLE_WEB": "1",
         "VOOL_FIXTURE_TRANSPORT_LOG": str(tmp_path / "transport.log"),
         "ALLOW_BROWSER_FALLBACK": "0",
         "WEB_SEARCH_PROVIDER_ORDER": "google_html",
@@ -121,6 +123,7 @@ def drive(tmp_path_factory):
     provider = rig.CapturingProvider(default="Nothing further was found in the sources available for this request.")
     provider.__enter__()
     daemon = rig.ServedDaemon(tmp_path / "home", provider=provider, env_extra=env_extra)
+    daemon.switch_web_lookups_on()
     daemon.register_provider()
     daemon.start()
     try:

@@ -18,15 +18,8 @@ from pathlib import Path
 
 from core.addon_catalog import CATALOG
 from core.addon_discovery import is_own
-from core.eyebrow_client import (
-    KEY_NAME,
-    AddonError,
-    fetch_bytes,
-    request_api,
-    scan_skill,
-    valid_version_report,
-    validate_report,
-)
+from core.addon_security import AddonError, fetch_bytes, validate_report
+from core.plugin_scanners import scan_skill, scanners
 
 _LOCK = threading.RLock()
 PREFIX = "discover-"
@@ -105,18 +98,18 @@ def _read(path: Path) -> dict:
 
 def _entry(identifier: str) -> dict:
     identifier = _safe_component(identifier, r"github-[a-f0-9]{24}|" + _COMPONENT_ID,
-                                 "addon_unknown", "This add-on is not in the curated catalogue.", 404)
+                                 "addon_unknown", "This add-on isn't in VOOL's list.", 404)
     if re.fullmatch(r"github-[a-f0-9]{24}", identifier):
         path = _lookup("discovered", identifier)
         if path is not None:
             value = _read(path)
             if value.get("id") != identifier:
-                raise AddonError("review_untrusted", "The saved source identity changed. Inspect it again.")
+                raise AddonError("review_untrusted", "Where this add-on comes from has changed. Check it again.")
             return value
     for entry in CATALOG:
         if entry["id"] == identifier:
             return dict(entry)
-    raise AddonError("addon_unknown", "This add-on is not in the curated catalogue.", 404)
+    raise AddonError("addon_unknown", "This add-on isn't in VOOL's list.", 404)
 
 
 def _entries() -> list[dict]:
@@ -157,14 +150,14 @@ def assert_reviewed(plugin_id: str, pack: Path) -> None:
     # The initial format has no executable/resource files. Refuse additions outside its contract.
     allowed = {".codex-plugin/plugin.json", "skills/" + record["entry"]["skill_name"] + "/SKILL.md", "LICENSE.txt"}
     if any(p.is_symlink() or (p.is_file() and p.relative_to(pack).as_posix() not in allowed) for p in pack.rglob("*")):
-        raise AddonError("addon_changed", "Files were added outside the reviewed standalone skill. A new review is required.")
+        raise AddonError("addon_changed", "Files changed after the check. Check it again.")
     if hashlib.sha256((pack / "LICENSE.txt").read_bytes()).hexdigest() != record["entry"]["license_sha256"]:
         raise AddonError("addon_changed", "The add-on’s licence file changed after review.")
 
 
 def _accepted_review(receipt: dict) -> bool:
     """A scan verdict and the owner's version-specific decision remain separate truths."""
-    report = validate_report(receipt['entry']['skill_name'], receipt['report'])
+    report = _receipt_report(receipt)
     if report['eligible']:
         return True  # Includes existing, authenticated clean-scan installation receipts.
     decision = receipt.get('acceptance', {})
@@ -209,7 +202,7 @@ def reviewed_skill(plugin_id: str, pack: Path):
 
 def _local_report_path(identifier: str, *, create: bool = False) -> Path:
     identifier = _safe_component(identifier, _LOCAL_REPORT_ID.pattern,
-                                 "addon_unknown", "This add-on is not in the curated catalogue.", 404)
+                                 "addon_unknown", "This add-on isn't in VOOL's list.", 404)
     found = _lookup("local-reports", identifier)
     if found is not None:
         return found
@@ -221,8 +214,8 @@ def _local_report_path(identifier: str, *, create: bool = False) -> Path:
 def local_check(identifier: str) -> dict:
     """One VOOL-local static check of the exact pinned bytes; advisory evidence only.
 
-    No Eyebrow key or call, no installation effect and no permission change. The
-    bytes come from the same integrity-checked source owner as the Eyebrow scan;
+    No remote scanner key or call, no installation effect and no permission change. The
+    bytes come from the same integrity-checked source owner as the remote scanner scan;
     bundled sources make this check entirely offline.
     """
     entry = _entry(identifier)
@@ -241,7 +234,7 @@ def local_check(identifier: str) -> dict:
 def local_report_saved(identifier: str) -> dict:
     """Show a saved local report only while it still describes the current source
     bytes AND was produced by the current scanner/ruleset; otherwise ask for a
-    recheck. Eyebrow reports, installation receipts and permissions live in
+    recheck. Remote scanner reports, installation receipts and permissions live in
     separate records and are never altered by this staleness."""
     from core import local_scan
     entry = _entry(identifier)
@@ -262,8 +255,17 @@ def local_report_saved(identifier: str) -> dict:
     return {"ok": True, "state": "current", "local_check": {"checked_at": record["checked_at"], **saved}}
 
 
+def _recall_status() -> dict | None:
+    """The owner's saved daily-check choice for the Add-ons page; None when it cannot be read, and the switch stays locked."""
+    try:
+        from core.registry import recall
+
+        return recall.status()
+    except Exception:
+        return None
+
+
 def catalog() -> dict:
-    from core.credential_store import credential_is_indexed
     from core.plugin_catalog import _disabled_ids
     from core.plugin_lifecycle import record_for
     rows = []
@@ -272,7 +274,7 @@ def catalog() -> dict:
         plugin_id = PREFIX + item["id"]
         record = record_for(plugin_id)
         row.update(plugin_id=plugin_id, installed=bool(record and record.stage != "uninstalled"), enabled=False, scan="not_checked",
-                   first_party=is_own(item))
+                   first_party=is_own(item), local_install=is_vool_bundled(item))
         if row["installed"]:
             row["enabled"] = plugin_id not in _disabled_ids() and available(plugin_id, Path(record.root))
             row["stage"] = record.stage
@@ -280,9 +282,14 @@ def catalog() -> dict:
                 assert_reviewed(plugin_id, Path(record.root))
                 receipt = _read(_installed_receipt(plugin_id))
                 mode = receipt.get('acceptance', {}).get('mode', 'scan_passed')
-                row.update(scan="risks_accepted" if mode == 'risks_accepted' else "checked",
-                           checked_at=receipt["checked_at"], engine=receipt["report"]["engine"],
-                           scan_verdict=receipt['report']['verdict'], acceptance=receipt.get('acceptance', {}))
+                if receipt.get("check") == LOCAL_CHECK:
+                    row.update(scan="risks_accepted" if mode == 'risks_accepted' else "checked_local",
+                               checked_at=receipt["checked_at"], engine="VOOL local check",
+                               scan_verdict=str(receipt["report"].get("status", "")), acceptance=receipt.get('acceptance', {}))
+                else:
+                    row.update(scan="risks_accepted" if mode == 'risks_accepted' else "checked",
+                               checked_at=receipt["checked_at"], engine=receipt["report"]["engine"],
+                               scan_verdict=receipt['report']['verdict'], acceptance=receipt.get('acceptance', {}))
             except Exception:
                 row["scan"] = "changed_or_unverifiable"
         rows.append(row)
@@ -303,32 +310,95 @@ def catalog() -> dict:
     pending.sort(key=lambda item: item["checked_at"], reverse=True)
     # VOOL's own skills come first; the rest keep their catalogue order.
     rows.sort(key=lambda row: not row["first_party"])
-    return {"entries": rows, "reviews": pending, "eyebrow": {"configured": credential_is_indexed(KEY_NAME)}, "supported": "Standalone instruction skills. Executable plugin and MCP imports are not offered yet."}
+    from core.plugin_manager import inventory
+    from core.plugin_migration import notices
+    from core.plugin_tools import plugin_tools_on
+
+    plugins = inventory()
+    _team_badges(rows, plugins)
+    return {"entries": rows, "reviews": pending, "plugins": plugins, "plugin_notices": notices(),
+            "scanners": scanners(), "plugin_tools_enabled": plugin_tools_on(), "registry_recall": _recall_status(),
+            "supported": "Skills and explicitly reviewed plugins."}
+
+
+def _team_badges(rows: list[dict], plugins: list[dict]) -> None:
+    """Set "Tested by VOOL" and "Editor's Choice" from the signed badge document VOOL verified, and from nothing else.
+
+    A row read from disk never brings a badge of its own: whatever it carries is dropped first. A bundled
+    skill matches by the checksum of its SKILL.md, a plugin by the checksum of its files as they are now.
+    """
+    from core.plugin_catalog import package_badges
+    from core.registry.badges import badges_for
+    from core.registry.client import local_badges
+
+    index = local_badges()
+    for row in rows:
+        row["badges"] = badges_for(index, "skill-file", row.get("sha256"), kind="skill", package_id=row.get("id"))
+    for row in plugins:
+        # A plugin whose files changed since its review carries a reason, and no badge.
+        row["badges"] = [] if row.get("reason") else package_badges(str(row.get("id") or ""), index=index)
+    from core import plugin_lifecycle
+    from core.registry.client import installed_facts
+
+    for row in plugins:
+        # An installed plugin from the Skill Codex: whether it can be rated, and the team's notice if there is one.
+        record = plugin_lifecycle.record_for(str(row.get("id") or ""))
+        if record is not None and str(record.source).startswith("registry:"):
+            row["registry"] = installed_facts(str(record.source)[len("registry:"):])
 
 
 def security_action(action: str, value: str = "") -> dict:
-    if action == "save_key":
-        raise AddonError('shared_key_setup_required','Add or replace this key in Settings → API Keys.',409)
-    if action == "remove_key":
-        from core.credential_intelligence.provider_registry import default_registry
-        from core.credential_intelligence.store import CredentialStore
-        CredentialStore(default_registry()).delete('eyebrow')
-        return {"ok": True, "message": "Eyebrow key removed."}
-    if action == "test_key":
-        report, quota = request_api("/v1/version")
-        if not valid_version_report(report):
-            raise AddonError("eyebrow_invalid_report", "Eyebrow did not return version information.")
-        return {"ok": True, "message": "Eyebrow accepted the key.", "engine": str(report["engine"].get("version", ""))[:80], "quota_remaining": quota}
-    raise AddonError("unsupported_action", "Unknown security action.")
+    raise AddonError("scanner_settings_moved", "Manage scanner plugins and their keys in My add-ons → Plugins.", 409)
+
+
+def _shipped(entry: dict) -> bool:
+    """Whether these exact bytes ship inside VOOL (release-time reviewed), not fetched from GitHub."""
+    return bool(entry.get('bundled_source')) or any(
+        item['id'] == entry.get('id') and item.get('bundled_source')
+        and all(item.get(key) == entry.get(key) for key in ('repository', 'ref', 'sha256', 'license_sha256'))
+        for item in CATALOG)
+
+
+def _content_refusal(entry: dict, content: bytes) -> None:
+    """Hold a skill fetched from GitHub to the Skill Codex's own text checks, failing closed.
+
+    Shipped catalogue files were checked when the release was made and are pinned by digest; a
+    GitHub one was only inspected when it was found, so it is checked again on these exact bytes
+    before its review is saved and again before it is installed.
+    """
+    if _shipped(entry):
+        return
+    from core.skill_tools import content_problem
+    try:
+        problem = content_problem(content.decode("utf-8"))
+    except UnicodeDecodeError:
+        problem = "The skill is not plain text."
+    if problem:
+        raise AddonError("addon_failed_safety_check", problem + " Nothing was installed.")
+
+
+def _validation_refusal(verdict: dict) -> AddonError:
+    """The plain refusal for a skill file the validator did not pass.
+
+    A file that fails the Skill Codex's text checks is refused as a safety problem, with the line,
+    the reason and what to write instead, the same words every other way in uses. Saying "a format
+    or tools unavailable in this VOOL version" there named the wrong problem.
+    """
+    from core.skill_tools import SAFETY_LEAD
+
+    problems = [str(item).strip() for item in (verdict.get("problems") or []) if str(item).strip()]
+    safety = next((item for item in problems if item.startswith(SAFETY_LEAD)), "")
+    if safety:
+        return AddonError("addon_failed_safety_check",
+                          "This skill did not pass VOOL's safety check, so it was not added. "
+                          + safety[len(SAFETY_LEAD):] + " Nothing was installed.")
+    return AddonError("addon_incompatible", "This skill requires a format or tools unavailable in this VOOL version.")
 
 
 def _download(entry: dict, filename: str, expected: str) -> bytes:
     # All URL components are shipped catalogue constants, never caller-supplied paths.
     try:
-        shipped = next((item for item in CATALOG if item['id'] == entry['id']
-                        and item.get('bundled_source') and all(item.get(key) == entry.get(key)
-                        for key in ('repository','ref','sha256','license_sha256'))), None)
-        if entry.get('bundled_source') or shipped:
+        if _shipped(entry):
             from core.addon_packages import source
             data = source(expected)
         elif entry.get('skill_path'):
@@ -341,7 +411,7 @@ def _download(entry: dict, filename: str, expected: str) -> bytes:
     except AddonError:
         raise
     except Exception:
-        raise AddonError("addon_download_failed", "Could not download the pinned public add-on. Nothing was installed.", 502) from None
+        raise AddonError("addon_download_failed", "Couldn't download this add-on. Nothing was installed.", 502) from None
     if hashlib.sha256(data).hexdigest() != expected:
         raise AddonError("addon_source_changed", "Downloaded contents do not match the reviewed catalogue version. Nothing was installed.")
     return data
@@ -349,13 +419,10 @@ def _download(entry: dict, filename: str, expected: str) -> bytes:
 
 def prepare(identifier: str, *, approved: bool) -> dict:
     if approved is not True:
-        raise AddonError("scan_consent_required", "Approve downloading this public skill and sending it to Eyebrow for one scan first.")
+        raise AddonError("scan_consent_required", "Approve checking this public skill before installing it. An enabled scanner plugin may also receive its contents.")
     entry = _entry(identifier)
     if entry.get('discovery_only') or entry.get('import_ready') is False:
         raise AddonError('addon_needs_compatibility', 'Inspect this skill’s licence and compatibility before scanning. ' + entry.get('compatibility', ''))
-    from core.credential_store import has_credential
-    if not has_credential(KEY_NAME):
-        raise AddonError("eyebrow_key_missing", "Add your Eyebrow key in Settings → API Keys first.")
     content = _download(entry, "SKILL.md", entry["sha256"])
     licence = _download(entry, "LICENSE.txt", entry["license_sha256"])
     with _LOCK:
@@ -370,7 +437,8 @@ def prepare(identifier: str, *, approved: bool) -> dict:
             match = _FRONTMATTER_RE.match(text)
             if not match or len(match.group(2).strip()) > _MAX_BODY_CHARS:
                 raise AddonError("addon_incompatible", "This skill cannot be loaded in full by this VOOL version.")
-            result = validate_skill(str(stage / "SKILL.md"))
+            _content_refusal(entry, content)
+            result = validate_skill(str(stage / "SKILL.md"), content_checks=False)
             if result.get("status") != "ok":
                 raise AddonError("addon_incompatible", "This skill requires a format or tools unavailable in this VOOL version.")
             report = scan_skill(entry["skill_name"], text)
@@ -383,15 +451,15 @@ def prepare(identifier: str, *, approved: bool) -> dict:
 
 
 def _stage(review_id: str) -> Path:
-    review_id = _safe_component(review_id, r"[a-f0-9]{32}", "invalid_review", "Invalid review identity.")
+    review_id = _safe_component(review_id, r"[a-f0-9]{32}", "invalid_review", "That check can't be found. Start the check again.")
     pending = _root() / "pending"
     if pending.is_dir():
         for path in pending.iterdir():
             if path.name == review_id:   # compare only; the path itself comes from the listing
                 if path.is_symlink():
-                    raise AddonError("invalid_review", "Invalid review location.")
+                    raise AddonError("invalid_review", "That check can't be opened. Start the check again.")
                 return path
-    raise AddonError("invalid_review", "Invalid review identity.")
+    raise AddonError("invalid_review", "That check can't be found. Start the check again.")
 
 
 def reject(review_id: str) -> dict:
@@ -400,6 +468,97 @@ def reject(review_id: str) -> dict:
         if stage.exists():
             shutil.rmtree(stage)
     return {"ok": True, "message": "Review discarded. Nothing was installed."}
+
+
+# ---- VOOL's own bundled skills: the free local check, no key, no network ---------------------
+#
+# A Browse row from VOOL's own skills repository whose file ships inside the app
+# (core/addon_packages.json, sha256-pinned in core/addon_directory.json and reviewed at release)
+# can be added with VOOL's local check alone. Every other row -- other publishers, GitHub
+# pastes, saved discoveries -- keeps its installation checks exactly as before. The bytes are checked
+# against the shipped pin when they are staged, again before install (_review_material), and on
+# every load (assert_reviewed's pack digest and reviewed_skill's SKILL.md digest).
+
+LOCAL_CHECK = "vool_local"
+NOT_VOOL_SKILL = ("Only skills made by VOOL can be added this way. "
+                  "A skill from another maker needs its installation checks first.")
+BUNDLED_CHANGED = ("This VOOL skill's file doesn't match the copy that came with VOOL, so it was not added. "
+                   "Update or reinstall VOOL to repair it.")
+
+
+def is_vool_bundled(entry: dict) -> bool:
+    """Whether this row is one of VOOL's own skills shipped inside the app, as shipped."""
+    if not isinstance(entry, dict) or not entry.get("bundled_source") or not is_own(entry):
+        return False
+    shipped = next((item for item in CATALOG if item.get("id") == entry.get("id")), None)
+    return bool(shipped and shipped.get("bundled_source") and is_own(shipped)
+                and all(shipped.get(key) == entry.get(key)
+                        for key in ("repository", "ref", "sha256", "license_sha256", "skill_name")))
+
+
+def _local_verdict(report: dict) -> dict:
+    if not isinstance(report, dict) or report.get("scanner") != "vool-local":
+        raise AddonError("review_untrusted", "The saved check is missing or changed. Check the skill again.")
+    return {"eligible": report.get("status") == "clean"}
+
+
+def _receipt_report(receipt: dict) -> dict:
+    if receipt.get("check") == LOCAL_CHECK:
+        return _local_verdict(receipt.get("report"))
+    return validate_report(receipt['entry']['skill_name'], receipt['report'])
+
+
+def _bundled_bytes(digest: str) -> bytes:
+    """The shipped file for this pin, from the app bundle only. Never a network call."""
+    from core.addon_packages import source
+    try:
+        data = source(digest)
+    except AddonError as exc:
+        if exc.code == "addon_source_changed":
+            raise AddonError("addon_bundled_changed", BUNDLED_CHANGED) from None
+        raise
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise AddonError("addon_bundled_changed", BUNDLED_CHANGED)
+    return data
+
+
+def prepare_local(identifier: str, *, approved: bool) -> dict:
+    """Stage one of VOOL's own bundled skills with the local check; the person still decides."""
+    if approved is not True:
+        raise AddonError("install_consent_required", "Press Add this skill to check and add it.")
+    entry = _entry(identifier)
+    if not is_vool_bundled(entry):
+        raise AddonError("local_install_not_offered", NOT_VOOL_SKILL)
+    if entry.get('discovery_only') or entry.get('import_ready') is False:
+        raise AddonError('addon_needs_compatibility', 'This skill needs compatibility work before it can be added.')
+    content = _bundled_bytes(entry["sha256"])
+    licence = _bundled_bytes(entry["license_sha256"])
+    from core.local_scan import scan_bytes
+    from core.plugin_skills import _FRONTMATTER_RE, _MAX_BODY_CHARS
+    from core.skill_tools import validate_skill
+    with _LOCK:
+        stage = _root() / "pending" / uuid.uuid4().hex
+        stage.mkdir(parents=True, mode=0o700)
+        try:
+            (stage / "SKILL.md").write_bytes(content)
+            (stage / "LICENSE.txt").write_bytes(licence)
+            match = _FRONTMATTER_RE.match(content.decode("utf-8"))
+            if not match or len(match.group(2).strip()) > _MAX_BODY_CHARS:
+                raise AddonError("addon_incompatible", "This skill cannot be loaded in full by this VOOL version.")
+            verdict = validate_skill(str(stage / "SKILL.md"))
+            if verdict.get("status") != "ok":
+                raise _validation_refusal(verdict)
+            report = scan_bytes(entry["skill_name"], content)
+            now = time.time()
+            _write(stage / "review.json", {"entry": entry, "report": report, "check": LOCAL_CHECK,
+                                           "checked_at": now, "review_id": stage.name})
+            # The same result is the skill's saved local report, so its page shows it too.
+            _write(_local_report_path(entry["id"], create=True),
+                   {"id": entry["id"], "source_sha256": entry["sha256"], "checked_at": now, "report": report})
+            return review_saved(stage.name)
+        except Exception:
+            shutil.rmtree(stage)
+            raise
 
 
 def _review_identity(entry: dict) -> dict:
@@ -424,24 +583,27 @@ def _review_material(stage: Path, receipt: dict) -> tuple[bytes, bytes, dict]:
         raise AddonError("addon_source_changed", "The selected version changed. Inspect and scan that version before installing.")
     if entry.get('discovery_only') or entry.get('import_ready') is False:
         raise AddonError("addon_incompatible", "This package needs compatibility or licence work before it can be installed.")
-    report = validate_report(entry['skill_name'], receipt['report'])
+    if receipt.get("check") == LOCAL_CHECK and not is_vool_bundled(current):
+        raise AddonError("local_install_not_offered", NOT_VOOL_SKILL)
+    report = _receipt_report(receipt)
     files = []
     try:
         for name, digest in (("SKILL.md", "sha256"), ("LICENSE.txt", "license_sha256")):
             path = stage / name
             if path.is_symlink():
-                raise AddonError("addon_changed", "A downloaded file was replaced with a link. Scan the original files again.")
+                raise AddonError("addon_changed", "Files changed after the check. Check it again.")
             content = path.read_bytes()
             if hashlib.sha256(content).hexdigest() != entry[digest]:
                 raise AddonError("addon_changed", "The downloaded files changed after the scan. Scan again.")
             files.append(content)
     except OSError:
         raise AddonError("addon_files_missing", "The downloaded files are missing or unreadable. Download and scan again.") from None
+    _content_refusal(entry, files[0])
     return files[0], files[1], report
 
 
 def review_saved(review_id: str) -> dict:
-    """Eyebrow findings are evidence; VOOL reports its separate installation checks."""
+    """Scanner findings are evidence; VOOL reports its separate installation checks."""
     with _LOCK:
         stage = _stage(review_id)
         receipt = _read(stage / "review.json")
@@ -452,10 +614,16 @@ def review_saved(review_id: str) -> dict:
                     "reason": exc.message,
                     "vool_check": {"status": "blocked", "code": exc.code, "message": exc.message}}
         clear = report['eligible']
-        message = ("The scanned files are unchanged and this standalone skill can be installed."
-                   if clear else "The scanned files are unchanged and the format is supported. VOOL requires an explicit risk acceptance because the Eyebrow report is not clear.")
+        if receipt.get("check") == LOCAL_CHECK:
+            message = ("The file matches the copy that came with VOOL, and VOOL's local check found nothing in it. You can add it."
+                       if clear else "The file matches the copy that came with VOOL, but VOOL's local check flagged something in it. Read the findings; adding it needs your separate OK.")
+            why = "" if clear else "VOOL's local check flagged something. Adding this skill needs your separate OK."
+        else:
+            message = ("The scanned files are unchanged and this standalone skill can be installed."
+                       if clear else "The scanned files are unchanged and the format is supported. VOOL requires an explicit risk acceptance because the scan report is not clear.")
+            why = "" if clear else "The scanner reported findings or a failed scan policy. Installation requires your separate risk acceptance."
         return {"ok": True, **receipt, "can_install": clear, "can_override": not clear,
-                "reason": "" if clear else "Eyebrow reported findings or a failed scan policy. Installation requires your separate risk acceptance.",
+                "reason": why,
                 "vool_check": {"status": "passed", "code": "ready" if clear else "risk_acceptance_required", "message": message}}
 
 
@@ -470,7 +638,7 @@ def install_review(review_id: str, *, accepted: bool, risk_override: bool = Fals
         receipt = _read(stage / "review.json")
         content, licence, report = _review_material(stage, receipt)
         if not report['eligible'] and not (risk_override is True and risk_acknowledged is True):
-            raise AddonError("risk_acceptance_required", "Review Eyebrow's findings and explicitly acknowledge the risks for this version before installing.")
+            raise AddonError("risk_acceptance_required", "Review the scanner's findings and explicitly acknowledge the risks for this version before installing.")
         entry = receipt["entry"]
         receipt['acceptance'] = {
             'mode': 'scan_passed' if report['eligible'] else 'risks_accepted',
@@ -485,6 +653,14 @@ def install_review(review_id: str, *, accepted: bool, risk_override: bool = Fals
         safe_skill_name = _safe_component(entry["skill_name"], _COMPONENT_ID,
                                           "addon_changed", "The reviewed skill name is not usable.")
         plugin_id = PREFIX + safe_entry_id
+        if not is_own(entry):
+            # A skill from another maker is shown under the name and maker its page gave. Both are held to the
+            # rule a plugin's are: no VOOL name, no word or mark that says someone checked or chose it.
+            from core.plugin_identity import identity_refusal
+
+            refusal = identity_refusal({"name": plugin_id, "vool": {"name": entry["name"], "publisher": entry["publisher"]}})
+            if refusal:
+                raise AddonError("addon_identity_refused", refusal)
         target = configured_plugins_root() / "plugins" / plugin_id
         if target.exists():
             raise AddonError("addon_already_installed", "This add-on is already present. Existing files were preserved.")
@@ -501,7 +677,8 @@ def install_review(review_id: str, *, accepted: bool, risk_override: bool = Fals
             (target / ".codex-plugin" / "plugin.json").write_text(json.dumps(manifest, sort_keys=True))
             receipt.update(plugin_id=plugin_id, pack_digest=lifecycle.manifest_digest(target))
             _write(_installed_receipt(plugin_id, create=True), receipt)
-            lifecycle.install(plugin_id, root=target, source="eyebrow-catalog:" + safe_entry_id)
+            origin = "vool-bundled:" if receipt.get("check") == LOCAL_CHECK else "addon-catalog:"
+            lifecycle.install(plugin_id, root=target, source=origin + safe_entry_id)
             lifecycle.verify(plugin_id, root=target, expected_digest=receipt["pack_digest"])
             lifecycle.enable(plugin_id)
             invalidate_storage_listing()

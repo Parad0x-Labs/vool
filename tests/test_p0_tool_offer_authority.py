@@ -416,6 +416,14 @@ def test_expansion_reseats_the_requested_family() -> None:
 # ---------------------------------------------------------------------------
 
 
+#: One plain ask per wording-seated tool that an expanded family may step down (the WORDING path
+#: in the census below). Test meaning OK by sls 2026-11-13.
+_WORDING_PATH_ASKS = (
+    "remind me to call mom at 5pm tomorrow",
+    "cancel my reminder to call mom",
+)
+
+
 def test_every_enabled_contracted_tool_has_a_legal_path(tmp_path, monkeypatch) -> None:
     """Hint seating ∪ lone-family expansion ∪ STATEFUL session seats covers every enabled,
     model-visible contract; owner-only contracts are covered by their owner-local surface.
@@ -424,19 +432,29 @@ def test_every_enabled_contracted_tool_has_a_legal_path(tmp_path, monkeypatch) -
     added and no family can ever seat it, this fails instead of shipping the
     silent unreachability the census found (33 of 79 at a6c8e3c4).
 
-    Two paths are modelled beyond the family hints, matching how the runtime actually seats
+    Three paths are modelled beyond the family hints, matching how the runtime actually seats
     tools: an OPEN RepoOps session seats its stage's control-plane tools (journal-read, the
     same mechanism the served journeys exercise), and an owner-only contract
     (`model_visible=False`, e.g. an operator authorization mint) is counted under its
     owner-local path -- a model must never be offered it, which the negative test below
-    pins separately.
+    pins separately. A wording-seated tool an expanded family steps down is proven through its
+    own plain ask (`_WORDING_PATH_ASKS`).
     """
     import json as _json
     from datetime import datetime, timezone
 
+    import core.capability_graph as _graph
     from core.capability_graph import _CANONICAL_FAMILIES
+    from core.command_registry.registry import registry as _command_registry
     from core.runtime_tool_contracts import runtime_tool_contracts
     from core.tool_offer_state import record_family_expansion, reset_offer_state
+
+    # The running app's state, whatever ran before in this process: the command registry is
+    # built and its model-offerable reads are projected into the families. Left to test order,
+    # this census passed or failed depending on whether an earlier test had built that registry
+    # (and whether a tool-registry reset had dropped its reads again).
+    _command_registry()
+    _graph.refresh_from_registry()
 
     enabled = {
         c.intent
@@ -495,6 +513,33 @@ def test_every_enabled_contracted_tool_has_a_legal_path(tmp_path, monkeypatch) -
                                     source_context={"session_id": "census-chat"})
         union |= set(offer.intents)
         monkeypatch.delenv("VOOL_REPOOPS_DIR")
+
+    # The WORDING path: a family tool its own wording seats (capability_graph
+    # _WORDING_SEATED_INTENTS). An expanded operator family steps the reminder writes down first
+    # because these seats can always seat them again (Job 6d; the command reads keep their seats,
+    # pinned by test_expand_family_offer_order E01), so they are proven here through the real
+    # offer, one plain ask each, never assumed from the set.
+    for ask in _WORDING_PATH_ASKS:
+        union |= set(assemble_tool_offer(user_text=ask, source_context={}).intents)
+    # The JUDGE path: on the owner's own local turn the turn's judge reads an ask for one of VOOL's personal tools in
+    # any language (core.plugin_ask.BUILTIN_CHOICES) and seats that choice's tools. Some are seated by nothing else
+    # (the reminder move, My things), so each choice is proven through the real offer with the judge scripted to
+    # pick it, never assumed from the choice list.
+    from core import intent_arbiter, plugin_ask
+    from core.request_trust import OWNER_LOCAL_KEY
+
+    owner = {OWNER_LOCAL_KEY: True, "surface": "openclaw", "platform": "openclaw", "session_id": "census-judge"}
+    keys = [key for key, _description, _seats in plugin_ask.BUILTIN_CHOICES]
+    monkeypatch.setattr(plugin_ask, "_installed_with_tools", lambda: [])
+    # A web pick is kept only when its own yes/no agrees (core.plugin_ask._web_confirmed); scripted to agree here.
+    monkeypatch.setattr(intent_arbiter, "arbitrate_web_ask", lambda *_a, **_kw: "yes")
+    for index, key in enumerate(keys, start=1):
+        ask = f"could you help me with this one, number {index}"
+        monkeypatch.setattr(intent_arbiter, "arbitrate_plugin_ask", lambda _m, _c, _pick=index, **_kw: (_pick,))
+        plugin_ask.judge_turn(ask, source_context=owner, session_id="census-judge")
+        assert plugin_ask.judged_builtins(ask) == (key,), (key, ask)
+        union |= set(assemble_tool_offer(user_text=ask, source_context=owner).intents)
+    plugin_ask.forget()
 
     never = sorted(enabled - union)
     assert not never, f"enabled contracted tools with no legal selection path: {never}"

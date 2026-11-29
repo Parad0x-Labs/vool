@@ -471,7 +471,13 @@ class TestPairingSurface:
                     runtime=runtime, client_host=PHONE_HOST).status == 403
 
     def test_pairing_page_unknown_session(self, runtime):
-        assert _get("/api/mobile/pairing/page", {"pairing_id": ["pair_nope"]}, runtime=runtime).status == 404
+        r = _get("/api/mobile/pairing/page", {"pairing_id": ["pair_nope"]}, runtime=runtime)
+        assert r.status == 404
+        # An old or bookmarked link opens in a browser: a page in words with a way on, not raw JSON.
+        assert r.content_type.startswith("text/html")
+        html = r.body.decode("utf-8")
+        assert "pairing_unknown" not in html and "no such pairing session" not in html
+        assert '"status": "missing"' in html and "Make a new code" in html
 
 
 # ---------------------------------------------------------------------------
@@ -673,6 +679,44 @@ class TestJourneyActions:
         messages = _body(history)["result"]["messages"]
         assert any(m.get("role") == "user" and "hello from the phone" in str(m.get("content")) for m in messages)
 
+    def test_phone_renames_archives_restores_and_deletes_a_chat(self, runtime):
+        claim = _body(_pair(runtime)[0])
+        chat_id = _body(_companion(claim, "chats.prepare", runtime=runtime))["result"]["chat_id"]
+        sent = _companion(claim, "chats.send", {"chat_id": chat_id, "message": "plan the garden"}, runtime=runtime)
+        assert sent.status == 200, _body(sent)
+        canonical = _body(sent)["result"]["canonical_chat_id"]
+
+        def listed():
+            rows = _body(_companion(claim, "chats.list", runtime=runtime))["result"]["chats"]
+            return {row["chat_id"]: row for row in rows}
+
+        assert canonical in listed()
+        # The phone's own handle and the listed id both reach the same chat.
+        r = _companion(claim, "chats.rename", {"chat_id": chat_id, "title": "  Garden   plan "}, runtime=runtime)
+        assert r.status == 200, _body(r)
+        assert listed()[canonical]["title"] == "Garden plan"
+        assert _companion(claim, "chats.rename", {"chat_id": canonical, "title": "   "}, runtime=runtime).status == 400
+
+        assert _companion(claim, "chats.archive", {"chat_id": canonical, "on": True}, runtime=runtime).status == 200
+        assert listed()[canonical]["archived"] is True
+        assert _companion(claim, "chats.archive", {"chat_id": canonical, "on": "yes"}, runtime=runtime).status == 400
+        assert _companion(claim, "chats.archive", {"chat_id": canonical, "on": False}, runtime=runtime).status == 200
+        assert listed()[canonical]["archived"] is False
+
+        r = _companion(claim, "chats.delete", {"chat_id": canonical}, runtime=runtime)
+        assert r.status == 200, _body(r)
+        assert _body(r)["result"]["deleted"] is True
+        assert canonical not in listed()
+        history = _body(_companion(claim, "chats.history", {"chat_id": canonical}, runtime=runtime))["result"]
+        assert not any("plan the garden" in str(m.get("content")) for m in history.get("messages") or [])
+        # A chat that is not there cannot be renamed.
+        assert _companion(claim, "chats.rename", {"chat_id": canonical, "title": "x"}, runtime=runtime).status == 404
+
+    def test_chat_management_needs_the_history_right(self):
+        from core.mobile_companion.policy import ACTIONS
+
+        assert {ACTIONS[a] for a in ("chats.rename", "chats.archive", "chats.delete")} == {"history"}
+
     def test_approvals_pending_and_resolve(self, runtime, tmp_path):
         # Mint a REAL pending approval through the product's own permission gate.
         session = "chat-mobile-unit"
@@ -690,46 +734,23 @@ class TestJourneyActions:
         claim = _body(_pair(runtime)[0])
         pending = _companion(claim, "approvals.pending", runtime=runtime)
         assert pending.status == 200
-        result = _body(pending)["result"]
-        assert result["needs_approval"] is True
-        row = next(a for a in result["approvals"] if a["approval_id"] == token)
-        assert row["intent"] == "workspace.write_file"
-
-        resolved = _companion(claim, "approvals.resolve", {
-            "approval_id": token, "decision": "allow", "scope": "once",
-        }, runtime=runtime)
-        assert resolved.status == 200
-        assert _body(resolved)["result"]["approval"]["status"] == "approved"
-        # Consumed: a second resolve is a typed conflict.
-        double = _companion(claim, "approvals.resolve", {
-            "approval_id": token, "decision": "deny",
-        }, runtime=runtime)
-        assert double.status == 409
-
-        # The REFUSE leg: a second real pending approval, denied from the phone.
-        denied_decision = decide_tool_call(
-            intent="workspace.write_file",
-            arguments={"path": "notes/refused.txt", "content": "y"},
-            task_id="turn-unit-2",
-            source_context={"runtime_session_id": session, "operating_mode": "manual",
-                            "workspace_root": str(tmp_path)},
-        )
-        denied_token = denied_decision.approval_request["approval_id"]
-        refused = _companion(claim, "approvals.resolve", {
-            "approval_id": denied_token, "decision": "deny",
-        }, runtime=runtime)
-        assert refused.status == 200
-        assert _body(refused)["result"]["approval"]["status"] == "denied"
-        # A denial never widens scope.
-        assert _body(refused)["result"]["approval"]["scope"] == "once"
-        still_gone = _companion(claim, "approvals.pending", runtime=runtime)
-        assert not any(a["approval_id"] == denied_token
-                       for a in _body(still_gone)["result"]["approvals"])
+        # The desktop raised it, so the phone neither sees it (security review 2026-10-29: it names paths
+        # and carries a diff preview) nor answers it (sls 14:13Z Oct 27: a phone answers only what its own
+        # chats asked for).
+        assert not any(a["approval_id"] == token for a in _body(pending)["result"]["approvals"])
+        for decision_text in ("allow", "deny"):
+            refused = _companion(claim, "approvals.resolve", {
+                "approval_id": token, "decision": decision_text, "scope": "once",
+            }, runtime=runtime)
+            assert refused.status == 403
+            assert _body(refused)["code"] == "approve_on_computer"
+        import core.mode_permission_policy as mpp
+        assert mpp._APPROVALS[token]["status"] == "pending"
 
     def test_hide_name_on_screen_reaches_the_phone_and_never_the_stored_approval(self, runtime, tmp_path, monkeypatch):
         """The phone shows what the desktop shows: with "Hide my name on screen" on, a pending
         approval naming a file in the home folder reads ~/... on the phone, the approval itself
-        keeps the real path, and the phone can still resolve it by id."""
+        keeps the real path, and the phone still cannot answer it without "Use tools on my computer"."""
         from core import screen_privacy
         from core.user_preferences import load_preferences, save_preferences
 
@@ -737,14 +758,18 @@ class TestJourneyActions:
         monkeypatch.setattr(screen_privacy, "_machine_identity", lambda: (str(home), ("rivermaple",), ()))
         session = "chat-mobile-mask"
         set_active_mode(session, "manual", project_id="", client_turn_id="turn-mask")
+        claim = _body(_pair(runtime)[0])
+        from core.request_trust import REMOTE_DEVICE_KEY
+
+        # The phone's own chat raised it: a phone sees only its own approvals (security review 2026-10-29).
         decision = decide_tool_call(
             intent="workspace.write_file",
             arguments={"path": "notes/rivermaple-plan.txt", "content": "x"},
             task_id="turn-mask",
-            source_context={"runtime_session_id": session, "operating_mode": "manual", "workspace_root": str(home)},
+            source_context={"runtime_session_id": session, "operating_mode": "manual", "workspace_root": str(home),
+                            REMOTE_DEVICE_KEY: claim["device_id"]},
         )
         token = decision.approval_request["approval_id"]
-        claim = _body(_pair(runtime)[0])
 
         def shown() -> str:
             rows = _body(_companion(claim, "approvals.pending", runtime=runtime))["result"]["approvals"]
@@ -758,8 +783,50 @@ class TestJourneyActions:
         assert "rivermaple" not in masked.lower() and "\\u2022\\u2022\\u2022" in masked
         import core.mode_permission_policy as mpp
         assert "rivermaple" in json.dumps(mpp._APPROVALS[token], default=str)   # stored bytes unchanged
+        # No "Use tools on my computer" right on this phone: the answer stays on the computer.
+        refused = _companion(claim, "approvals.resolve", {"approval_id": token, "decision": "deny"}, runtime=runtime)
+        assert refused.status == 403 and _body(refused)["code"] == "approve_on_computer"
+
+    def test_hide_name_on_screen_reaches_the_phone_and_never_the_stored_approval(self, runtime, tmp_path, monkeypatch):
+        """The phone shows what the desktop shows: with "Hide my name on screen" on, a pending
+        approval naming a file in the home folder reads ~/... on the phone, the approval itself
+        keeps the real path, and the phone can still resolve it by id."""
+        from core import screen_privacy
+        from core.user_preferences import load_preferences, save_preferences
+
+        home = tmp_path / "rivermaple"
+        monkeypatch.setattr(screen_privacy, "_machine_identity", lambda: (str(home), ("rivermaple",), ()))
+        session = "chat-mobile-mask"
+        set_active_mode(session, "manual", project_id="", client_turn_id="turn-mask")
+        # A phone sees only the approvals its own chats raised, so this one is raised by the paired phone.
+        from core.request_trust import REMOTE_DEVICE_KEY
+
+        claim = _body(_pair(runtime)[0])
+        decision = decide_tool_call(
+            intent="workspace.write_file",
+            arguments={"path": "notes/rivermaple-plan.txt", "content": "x"},
+            task_id="turn-mask",
+            source_context={"runtime_session_id": session, "operating_mode": "manual", "workspace_root": str(home),
+                            REMOTE_DEVICE_KEY: claim["device_id"]},
+        )
+        token = decision.approval_request["approval_id"]
+
+        def shown() -> str:
+            rows = _body(_companion(claim, "approvals.pending", runtime=runtime))["result"]["approvals"]
+            return json.dumps(next(a for a in rows if a["approval_id"] == token))
+
+        assert "rivermaple" in shown()                       # off by default: the real text
+        prefs = load_preferences()
+        prefs.hide_name_on_screen = True
+        save_preferences(prefs)
+        masked = shown()
+        assert "rivermaple" not in masked.lower() and "\\u2022\\u2022\\u2022" in masked
+        import core.mode_permission_policy as mpp
+        assert "rivermaple" in json.dumps(mpp._APPROVALS[token], default=str)   # stored bytes unchanged
+        # The id still names the approval from the phone. This phone has no "Use tools on my computer"
+        # right, so the answer itself stays on the computer.
         resolved = _companion(claim, "approvals.resolve", {"approval_id": token, "decision": "deny"}, runtime=runtime)
-        assert resolved.status == 200 and _body(resolved)["result"]["approval"]["status"] == "denied"
+        assert resolved.status == 403 and _body(resolved)["code"] == "approve_on_computer"
 
     def test_notifications_poll_classifies_completion_and_failure(self, runtime):
         from core.runtime_task_events import emit_runtime_event

@@ -31,7 +31,7 @@ from core.ui_palette import APPEARANCE_JS, DARK_PALETTE_CSS, LIGHT_PALETTE_CSS, 
 
 COPY = {
     "title": "Set up VOOL",
-    "lead": "Four quick steps. Skip any of them — VOOL already works.",
+    "lead": "Five quick steps. Skip any of them — VOOL already works.",
     "later": "Do this later",
     "back": "Back",
     "next": "Next",
@@ -49,10 +49,11 @@ COPY = {
 
 # Per-step caption: the text alternative for the animated example (the mock itself is aria-hidden).
 CAPTIONS = {
-    "thinking": "The pointer clicks “On my Mac”. A tick appears — nothing you type leaves this computer.",
+    "thinking": "The pointer clicks “On this computer”. A tick appears — nothing you type leaves this computer.",
     "folder": "The pointer clicks “+ Project”, picks the Documents folder, and the folder appears in the list.",
     "permissions": "The pointer opens the list and picks “Ask me first”. It saves right away.",
     "name": "The pointer clicks the box, types a name, and presses Save.",
+    "tryit": "Three asks go into the chat one by one, and each gets a tick when it really ran.",
     # With no private model on this computer the example picks the choice that can work here.
     "thinking_online": "The pointer clicks “Online”. A tick appears — then you paste a key from a company you pay.",
 }
@@ -194,6 +195,10 @@ h2 { margin:0 0 6px; font-size:28px; font-weight:700; letter-spacing:-.3px; line
 .mock[data-step="name"] .mk-caret { animation-name:caret; animation-timing-function:step-end; }
 .mock[data-step="name"] .mk-save { animation-name:save-hot; }
 .mock[data-step="name"] .mk-saved { animation-name:saved-in; }
+@keyframes cur-tryit { 0% { left:82%; top:86%; } 30%,100% { left:62%; top:90%; } }
+.mock[data-step="tryit"] .cursor { animation-name:cur-tryit; }
+.mock[data-step="tryit"] .cursor::after { animation-name:click; }
+.mock[data-step="tryit"] .mk-saved { animation-name:saved-in; }
 
 /* Reduced motion: the final frame, static, until the person asks for the example to play. */
 @media (prefers-reduced-motion: reduce) {
@@ -209,6 +214,11 @@ h2 { margin:0 0 6px; font-size:28px; font-weight:700; letter-spacing:-.3px; line
 /* ---- the real control ---- */
 .control { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:12px; }
 .choices { display:flex; gap:10px; flex-wrap:wrap; }
+.tries { display:flex; flex-direction:column; gap:10px; }
+.try { display:flex; flex-direction:column; gap:4px; border:1px solid var(--border); border-radius:10px; padding:12px 14px; background:var(--bg); }
+.try .btn { align-self:flex-start; margin-top:4px; }
+.try-state.done { color:var(--ok, inherit); }
+.try-state.failed { color:var(--warn, inherit); }
 .choice { flex:1 1 170px; text-align:left; border:1px solid var(--border); border-radius:10px; padding:12px 14px; background:var(--bg); color:var(--ink); cursor:pointer; }
 .choice:hover { border-color:var(--accent); }
 .choice b { display:block; font-size:15px; margin-bottom:2px; }
@@ -296,7 +306,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const live = (msg) => { const l = $('#live'); if (l) l.textContent = msg; };
 // Catalog lookup: the deterministic i18n bundle resolves the key when the UI locale
-// carries it; the inline English is the honest fallback when no bundle shipped.
+// carries it; the inline English is the fallback when no bundle shipped.
 function T(key, fallback) {
   try {
     if (typeof VOOLT === 'function') { const t = VOOLT(key); if (t && t !== key) return t; }
@@ -307,11 +317,10 @@ const framed = () => { try { return window.top !== window.self; } catch (e) { re
 const reducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 const fmt = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (vars[k] == null ? '' : vars[k]));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// Not on a Mac, the words that name "this Mac" come from their "_pc" twins ("this computer").
+// These words say "this computer" on every platform; off a Mac the catalog lookups also read
+// the "_pc" twins, which carry the same words.
 const PC = (key) => (ON_MAC ? key : key + '_pc');
-const PC_WORDS = ON_MAC
-  ? { local_title: 'On my Mac', online_sub: 'Smarter answers. You paste a key from a company you pay; it is kept only on this Mac.', saved_thinking: 'Saved: VOOL thinks on this Mac.' }
-  : { local_title: 'On this computer', online_sub: 'Smarter answers. You paste a key from a company you pay; it is kept only on this computer.', saved_thinking: 'Saved: VOOL thinks on this computer.' };
+const PC_WORDS = { local_title: 'On this computer', online_sub: 'Smarter answers. You paste a key from a company you pay; it is kept only on this computer.', saved_thinking: 'Saved: VOOL thinks on this computer.' };
 const OFFLINE = () => T('setup.status.offline', 'VOOL isn’t running right now, so nothing was saved. Open VOOL again and try once more.');
 
 /* One visible message slot per step (#stepNote): a newer message replaces the older one instead of
@@ -320,7 +329,10 @@ view.notes = {};
 function paintNote() {
   const n = $('#stepNote'); if (!n) return;
   const step = current();
-  const note = view.summary ? null : (view.offline && !view.snap ? { kind: 'failed', text: OFFLINE() } : view.notes[step.id]);
+  // A failed state read is never "no state": one calm retry line instead of a wizard that reads as
+  // "nothing done yet" -- while VOOL restarts that would read as lost progress. Only a real
+  // failure says it; the shell paint before the first answer stays quiet.
+  const note = view.summary ? null : (!view.snap && view.loadFailed ? { kind: 'failed', text: T('load.unreachable', 'Can\u2019t reach VOOL right now, trying again\u2026') } : view.notes[step.id]);
   n.className = 'status note' + (note ? ' ' + note.kind : '');
   n.textContent = note ? note.text : '';
 }
@@ -384,13 +396,25 @@ async function postJSON(url, body) {
   return { ok: ok, status: r.status, json: j };
 }
 
+/* A failed state read is never "no state": until the FIRST real answer the page holds one calm
+   retry line and pulls again on a growing delay; after a first success a later transient failure
+   keeps the last good snapshot, so progress already made never reads as undone. */
+let setupRetryTimer = null;
+let setupRetryDelayMs = 1000;
+const SETUP_RETRY_MAX_MS = 15000;
+function scheduleSetupRetry() {
+  clearTimeout(setupRetryTimer);
+  setupRetryTimer = setTimeout(refresh, setupRetryDelayMs);
+  setupRetryDelayMs = Math.min(Math.round(setupRetryDelayMs * 1.6), SETUP_RETRY_MAX_MS);
+}
 async function refresh() {
   try {
-    view.snap = await getJSON('/api/setup/state'); view.offline = false;
+    view.snap = await getJSON('/api/setup/state'); view.offline = false; view.loadFailed = false;
     // VOOL answers again: a stored "VOOL isn't running" note is no longer true on any step.
     Object.keys(view.notes).forEach((id) => { const n = view.notes[id]; if (n && n.text === OFFLINE()) view.notes[id] = null; });
+    clearTimeout(setupRetryTimer); setupRetryTimer = null; setupRetryDelayMs = 1000;
   }
-  catch (e) { view.snap = null; view.offline = !!(e && e.offline); }
+  catch (e) { view.offline = !!(e && e.offline); view.loadFailed = true; if (!view.snap) scheduleSetupRetry(); }
   render();
   return view.snap;
 }
@@ -452,6 +476,7 @@ function mockBody(id, onlineExample) {
   }
   if (id === 'permissions') return '<div class="mk-row"><b>' + esc(T('setup.step.permissions.title', 'What may it do alone?')) + '</b><span class="mk-select"><span class="mk-sel-a">' + esc(AUTONOMY[2].title) + '</span><span class="mk-sel-b">' + esc(AUTONOMY[0].title) + '</span></span><div class="mk-menu"><div>' + esc(AUTONOMY[2].title) + '</div><div>' + esc(AUTONOMY[1].title) + '</div><div class="pick">' + esc(AUTONOMY[0].title) + '</div></div></div><span class="mk-saved">' + M('saved', 'Saved') + ' &#10003;</span>';
   if (id === 'name') return '<div class="mk-field"><span class="mk-input"><span class="mk-typed">' + M('name', 'Sam') + '</span><span class="mk-caret"></span></span><span class="mk-save">' + M('save', 'Save') + '</span></div><span class="mk-saved">' + M('saved', 'Saved') + ' &#10003;</span>';
+  if (id === 'tryit') return TRIES.map((t) => '<div class="mk-row"><b>' + esc(t.title) + '</b> <span class="mk-saved">&#10003;</span></div>').join('');
   return '<div class="mk-row"><b>' + M('pick_folder', 'Pick a folder') + '</b></div>';
 }
 function renderMock(id, onlineExample) {
@@ -502,7 +527,7 @@ function render() {
     dots.appendChild(li);
   });
   $('#stepTitle').textContent = step.title;
-  // The page's own step model words the sentence for this computer ("this Mac" only on a Mac).
+  // The page's own step model words the sentence for this computer on every platform.
   $('#stepSentence').textContent = (STEPS.find((s) => s.id === step.id) || step).sentence;
   // The thinking example shows a click that succeeds. With no private model here, clicking the private
   // choice cannot succeed, so the example picks "Online" instead of promising it.
@@ -566,6 +591,7 @@ function renderControl(step) {
   if (step.id === 'folder') return controlFolder(host, step);
   if (step.id === 'permissions') return controlPermissions(host, step);
   if (step.id === 'name') return controlName(host, step);
+  if (step.id === 'tryit') return controlTryit(host, step);
 }
 // One error slot per step: the newest reason replaces the last one (it never stacks).
 function fail(host, msg) { setNote('failed', msg); }
@@ -600,10 +626,27 @@ function controlThinking(host, step) {
   });
   online.addEventListener('click', () => openSettings('keys'));
   row.appendChild(local); row.appendChild(online);
+  // No private model yet: offer the free ones that fit this computer before anything else.
+  // Once used, the picker stays on the step, so its result (ready, or why not) stays readable.
+  if (unavailable || view.pickerEl) controlModelPicker(host);
   const cloud = view.snap && view.snap.cloud_default;
   if (cloud && cloud.local_model_running === false) controlCloudDefault(host, cloud);
   host.appendChild(row);
   host.appendChild(el('p', 'hint', T('setup.thinking.hint', 'You can switch between the two whenever you like.')));
+}
+/* ------------------------------------------------------------------ first-run model picker
+   The shared picker (core/local_model_picker_fragment.py): the same list, warnings and one-click
+   download Settings and the model menu open later. Mounted once; a redraw re-appends the same node,
+   so a download in progress keeps its place. */
+function controlModelPicker(host) {
+  if (!window.VoolModelPicker) return;
+  if (!view.pickerEl) {
+    view.pickerEl = window.VoolModelPicker.mount(null, {
+      readyText: () => fmt(T('setup.picker.ready', 'Your private model is ready. Choose “{local}”.'), { local: T(PC('setup.thinking.local_title'), PC_WORDS.local_title) }),
+      onFinished: () => { refresh(); },
+    });
+  }
+  host.appendChild(view.pickerEl);
 }
 // No local model answers on this computer (no Ollama, or local models off). Auto stays opt-in:
 // the owner names the cloud model once, and Auto uses it only while no local model runs.
@@ -683,24 +726,48 @@ function controlFolder(host, step) {
   };
   choose.addEventListener('click', async () => {
     const picked = await pickFolder();
-    if (picked) { path.value = picked; await bind(picked); }
+    if (picked && picked !== "NO_BRIDGE") { path.value = picked; await bind(picked); }
+    else if (picked === "NO_BRIDGE") { path.focus(); setNote('info', T('setup.folder.no_bridge', 'No folder picker in this window: open VOOL in its app window and press Choose a folder… again, or type the folder path.')); }
     else { path.focus(); setNote('info', T('setup.folder.none_chosen', 'No folder was chosen. You can type its path instead.')); }
   });
   use.addEventListener('click', () => bind(path.value));
   path.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bind(path.value); } });
-  // A browser tab has no folder picker: offer only what works there, and say how to do it.
-  if (hasFolderPicker()) row.appendChild(choose);
+  // The Browse button ALWAYS renders. In a plain browser tab no web API can hand over a real
+  // folder path (by browser design), so the click resolves to an honest note instead of a
+  // hidden button (measured 2026-11-05: the operator saw manual-typing only). hasFolderPicker()
+  // still gates the non-picker hint text below.
+  row.appendChild(choose);
   row.appendChild(path); row.appendChild(use);
   host.appendChild(row);
-  if (!hasFolderPicker()) host.appendChild(el('p', 'hint', T('setup.folder.type_help', 'Type the folder’s path, for example ~/Documents. VOOL shows the full folder once it is saved.')));
+  // The typed-path hint is now the CLICK-TIME failure path (no bridge here), not a render-time
+  // guess: the Browse button always renders and resolves its own capability on press.
   host.appendChild(el('p', 'hint', T('setup.folder.hint', 'Pick a normal folder such as Documents. Not your whole disk.')));
 }
-function pickFolder() {
-  // Own native window: the bridge is right here. Framed inside the chat: ask the host, which has it.
-  return new Promise((resolve) => {
+async function awaitNativeBridge(timeoutMs) {
+  // pywebview injects its bridge ASYNCHRONOUSLY after the page loads. A control that renders
+  // before the injection and checks once would hide the Browse button forever in the very
+  // window that has the picker (measured 2026-11-05: the operator saw manual-typing only).
+  // Wait a bounded moment for the bridge before concluding it is absent.
+  const deadline = Date.now() + (Number(timeoutMs) || 3000);
+  while (Date.now() < deadline) {
     try {
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder) {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder) return true;
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder);
+}
+function pickFolder() {
+  // Own native window: the bridge is right here (once injected). Framed inside the chat: ask the host, which has it.
+  return new Promise(async (resolve) => {
+    try {
+      if (framed()) {
+        // framed path below; fall through
+      } else if (await awaitNativeBridge(3000)) {
         window.pywebview.api.pick_folder().then((res) => resolve(res && res.ok && res.path ? res.path : null)).catch(() => resolve(null));
+        return;
+      } else {
+        resolve("NO_BRIDGE");
         return;
       }
     } catch (e) {}
@@ -777,6 +844,66 @@ function controlName(host, step) {
   host.appendChild(row);
   host.appendChild(el('p', 'hint', T('setup.name.hint', 'Kept as one remembered item you can edit or forget in Settings.')));
 }
+
+
+/* The first three tries. Each one is a real ask the person sends in the chat themselves; this page
+   only hands the words to the chat box. A tick comes from what really ran (the state feed reads the
+   ledger of executed tools and the stores they write), never from a click here. */
+const TRIES = [
+  { id: 'remember', title: T('setup.tryit.remember.title', 'Remember something about you'), example: T('setup.tryit.remember.example', 'Remember that I like short answers.') },
+  { id: 'reminder', title: T('setup.tryit.reminder.title', 'Set a reminder'), example: T('setup.tryit.reminder.example', 'Remind me tomorrow at 9 to stretch.') },
+  { id: 'find', title: T('setup.tryit.find.title', 'Find a file'), example: T('setup.tryit.find.example', 'Find a file called notes on my computer.') },
+];
+function sendToChat(text) {
+  try { localStorage.setItem('vool.setupTry', JSON.stringify({ text: text, at: Date.now() })); } catch (e) {}
+  if (framed()) {
+    try { window.parent.postMessage({ type: 'vool-setup-try', text: text }, window.location.origin); } catch (e) {}
+    return;
+  }
+  try { if (window.opener && !window.opener.closed) window.opener.focus(); } catch (e) {}
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.close_setup) { window.pywebview.api.close_setup(); return; }
+  } catch (e) {}
+  if (!window.opener) window.location.href = '/chat';
+}
+function controlTryit(host, step) {
+  const info = (view.snap && view.snap.first_tries) || {};
+  const byId = {};
+  (info.tries || []).forEach((t) => { byId[t.id] = t; });
+  const needsModel = (info.needs || []).indexOf('model') >= 0;
+  if (needsModel) {
+    const box = el('div', 'cloud-default'); box.id = 'tryNeedsModel';
+    box.appendChild(el('p', null, T('setup.tryit.needs_model', 'Nothing can answer yet. Choose where VOOL thinks first, then come back.')));
+    const back = el('button', 'btn', T('setup.step.thinking.title', 'Where should it think?')); back.type = 'button';
+    back.addEventListener('click', () => go(0, true));
+    const row = el('div', 'inline'); row.appendChild(back); box.appendChild(row);
+    host.appendChild(box);
+  }
+  const list = el('div', 'tries'); list.id = 'tries';
+  TRIES.forEach((t) => {
+    const got = byId[t.id] || {};
+    const item = el('div', 'try'); item.dataset.try = t.id;
+    item.appendChild(el('b', null, (got.done ? '✓ ' : '') + t.title));
+    let state;
+    if (got.check_failed) state = T('setup.tryit.state.unknown', 'VOOL could not read whether this ran. Try again in a moment.');
+    else if (got.done) state = T('setup.tryit.state.done', 'Done. It really ran.');
+    else if (got.last_failure) state = fmt(T('setup.tryit.state.failed', 'Last try did not work: {reason}'), { reason: got.last_failure });
+    else state = T('setup.tryit.state.not_yet', 'Not tried yet.');
+    const line = el('span', 'try-state' + (got.done ? ' done' : (got.last_failure ? ' failed' : '')), state);
+    item.appendChild(line);
+    const ex = el('span', 'hint', '“' + t.example + '”');
+    item.appendChild(ex);
+    const go2 = el('button', 'btn' + (got.done ? '' : ' primary'), T('setup.tryit.open_chat', 'Put it in the chat')); go2.type = 'button'; go2.dataset.tryOpen = t.id;
+    go2.addEventListener('click', () => sendToChat(t.example));
+    item.appendChild(go2);
+    list.appendChild(item);
+  });
+  host.appendChild(list);
+  host.appendChild(el('p', 'hint', T('setup.tryit.hint', 'You press Send yourself. Change the words if you like, in any language.')));
+}
+// Back from the chat: read again, so a try that just ran shows its tick.
+window.addEventListener('focus', () => { if (current().id === 'tryit') refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && current().id === 'tryit') refresh(); });
 
 /* ------------------------------------------------------------------ navigation */
 // push=true adds a history entry, so the browser's Back button walks back through the steps.
@@ -859,7 +986,8 @@ window.__voolSetup = {
 """
 
 
-# Keys whose words name "this Mac". Off a Mac the page uses their "_pc" twin, which says "this computer".
+# Keys that once carried "this Mac" wording. Base key and "_pc" twin now both say "this computer",
+# so the twin swap below is a no-op for the words; it stays so older catalogs resolve identically.
 _MAC_WORDED_KEYS = frozenset({"setup.step.thinking.sentence", "setup.step.name.sentence", "setup.caption.thinking"})
 # The page says "you can change this any time in {later}"; the folder step's shared wording ("the “+ Project”
 # button in the chat sidebar") does not follow "in", so the page names the place instead.
@@ -948,6 +1076,9 @@ def render_vool_setup_html(*, build_commit: str = "", ui_locale: str = "en", app
     # "Same as this computer" with a light operating system -- the same choice the chat follows.
     page = (_SETUP_HTML + _SETUP_JS).replace("__VOOL_PALETTE_CSS__", DARK_PALETTE_CSS + "\n" + LIGHT_PALETTE_CSS)
     page = page.replace("/*__VOOL_APPEARANCE_JS__*/", APPEARANCE_JS, 1)
+    from core.local_model_picker_fragment import LOCAL_MODEL_PICKER_CSS, LOCAL_MODEL_PICKER_JS
+
+    page = page.replace("</head>", "<style>" + LOCAL_MODEL_PICKER_CSS + "</style>\n<script>" + LOCAL_MODEL_PICKER_JS + "</script>\n</head>", 1)
     return (
         page.replace("__SETUP_STEPS__", json.dumps(setup_steps_model(ui_locale), separators=(",", ":"), ensure_ascii=False))
         .replace("__SETUP_COPY__", json.dumps(_localized_copy(ui_locale), separators=(",", ":"), ensure_ascii=False))

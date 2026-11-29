@@ -458,6 +458,15 @@ def record_assistant_dialogue_turn(*, session_id: str, assistant_output: str) ->
     )
 
 
+def _takes_back(text: str) -> bool:
+    try:
+        from core.memory.everyday_remember import takes_back
+
+        return takes_back(text)
+    except Exception:
+        return False
+
+
 def auto_capture_memory(*, session_id: str, user_input: str, project_id: str | None = None) -> None:
     if not should_auto_extract(user_input):
         return
@@ -479,8 +488,8 @@ def auto_capture_memory(*, session_id: str, user_input: str, project_id: str | N
     )
     for candidate in extract_memory_candidates(admission_text):
         text = memory_entries.sanitize_fact(str(candidate.get("text") or ""))
-        if not text:
-            continue
+        if not text or _takes_back(text):
+            continue  # "never mind, don't keep that one" was kept as a fact (review of job 19, C2)
         lowered = text.lower()
         if lowered in seen:
             continue
@@ -683,7 +692,14 @@ def update_session_summary(
         access_policy=resolved_policy,
         limit=2,
     )
-    last_assistant = memory_entries.sanitize_fact(assistant_output) or memory_entries.sanitize_fact(str(recent[-1].get("assistant") or ""))
+    from core.context_history_authority import assistant_text_is_no_answer
+
+    def _outcome(text: str) -> str:
+        # The runtime's own no-answer notice or refusal is not an outcome of the chat: a summary that
+        # quotes it is served to other chats as what happened here (Database run 14a, 2026-11-12).
+        return "" if assistant_text_is_no_answer(text) else memory_entries.sanitize_fact(text)
+
+    last_assistant = _outcome(assistant_output) or _outcome(str(recent[-1].get("assistant") or ""))
 
     # Recent asks (verbatim) are the truthful signal — a keyword-token "Session topics" line was dropped:
     # it surfaced filler and typos ("hey, check, pls, waht") as if they were topics.
@@ -1217,9 +1233,21 @@ def should_auto_extract(text: str) -> bool:
     return len(lowered) >= 12
 
 
+#: A question or a request typed without its "?" ("remind me which bakery i like most") is not a
+#: fact about the owner: battery v9 saved exactly that sentence as an active "preference".
+_ASKS_NOT_TELLS_RE = re.compile(
+    r"^(?:(?:what|whats|what's|which|where|wheres|where's|who|whose|why)\b|when\s+(?:is|are|was|do|does|did|will)\b|how\s+(?:do|does|did|many|much|long|old|far|is|are|can|should)\b|"
+    r"(?:do|does|did|can|could|would|will|is|are)\s+(?:you|u|i|we|my)\b|"
+    r"(?:remind|tell|show|give|find|get|check|list)\s+(?:me|us)\b)",
+    re.IGNORECASE,
+)
+
+
 def should_skip_memory_sentence(sentence: str) -> bool:
     lowered = sentence.lower()
     if sentence.endswith("?") or len(sentence) < 12:
+        return True
+    if _ASKS_NOT_TELLS_RE.match(lowered.strip()):
         return True
     return any(hint in lowered for hint in _EPHEMERAL_HINTS)
 

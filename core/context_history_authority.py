@@ -125,6 +125,10 @@ _RUNTIME_FAILURE_NOTICE_RE = re.compile(
     r"|usepod\s+answered\s+http\s+\d+"
     r"|`[^`\n]+`\s+was\s+the\s+only\s+model\s+this\s+turn\s+was\s+allowed\s+to\s+use"
     r"|`[^`\n]+`\s+failed,\s+and\s+this\s+turn's\s+fallback\s+time\s+budget\s+ran\s+out"
+    # The plain-words notices (memory_runtime NO_ANSWER_LEAD / UNFINISHED_ANSWER_LEAD, app bugs
+    # 2026-11-12). The older wordings above and the signature clause below stay: chats already
+    # hold them.
+    r"|i\s+couldn['’]t\s+(?:get\s+an\s+answer\s+this\s+time|finish\s+this\s+answer)\s*:"
     r")"
     r"|no\s+cached\s+or\s+remembered\s+text\s+was\s+substituted",
     re.IGNORECASE,
@@ -153,17 +157,52 @@ def assistant_text_is_runtime_failure_notice(text: Any) -> bool:
 
     return bool(_RUNTIME_FAILURE_NOTICE_RE.search(str(text or "").strip()))
 
+
+def assistant_text_is_no_answer(text: Any) -> bool:
+    """Whether an assistant row says that no answer exists: a runtime NO-ANSWER notice or a refusal.
+
+    The two families the prompt-history gate already keeps out of the next prompt: the notices
+    above (the failed-exchange marker) and every refusal `core.grounding_publication` lists in
+    `is_typed_refusal_text` (the closed marker, `_assistant_text_unavailable`). Memory keeps them out
+    of recall for the same reason. Stored as "assistant said", a refusal ("I can't publish this
+    answer: ... `qwen3:4b` is not certified to author on this runtime ...") was served beside a later
+    question as a fact of the chat, and the model answered that it had no context (Database run
+    14a, 2026-11-12). The person's own words from that turn are kept. Self-recognition only: the
+    runtime's own leads, never a model's wording, so an answer that explains a failure stays.
+    """
+    if assistant_text_is_runtime_failure_notice(text):
+        return True
+    try:
+        from core.grounding_publication import is_typed_refusal_text
+
+        return bool(is_typed_refusal_text(str(text or "")))
+    except Exception:
+        return False
+
 _SAME_CHAT_HISTORY_RECALL_RE = re.compile(
-    r"^\s*(?:can|could|would\s+you\s+)?(?:"
+    r"^\s*(?:(?:great|perfect|nice|cool|awesome|thanks|thank\s+you)[,!\s]+|"
+    r"can|could|would\s+you\s+)?(?:"
     r"what|which|list|show|repeat|recall|remind|summarize|tell\s+me"
     r")\b[^\n]{0,240}\b(?:"
     r"earlier|before|above|history|this\s+(?:chat|conversation)|"
-    r"(?:did|have)\s+(?:we|i|you)\s+(?:ask|answer|say|calculate)"
+    r"(?:did|have)\s+(?:we|i|you)\s+(?:ask|answer|say|calculate)|"
+    r"(?:my|our)\s+first\s+(?:question|thing|message|ask|request)|"
+    r"(?:question|thing|message|ask|request)\s+(?:i|we)\s+(?:asked|said|typed|wrote|sent)|"
+    r"what\s+(?:i|we)\s+(?:asked|said|typed|wrote|sent)\b[^.!?]{0,20}\bfirst\b"
     r")\b",
     re.IGNORECASE,
 )
+# Bare follow-ups that resolve against the reply they follow ("the one before that?",
+# "before that?"). Whole-message anchored: a sentence that merely mentions "the one
+# before the shelf" keeps its ordinary reading.
+_BARE_PREVIOUS_REFERENCE_RE = re.compile(
+    r"^\s*(?:and\s+|so\s+|then\s+|ok(?:ay)?[,.]?\s+|what\s+about\s+|how\s+about\s+)*"
+    r"(?:the\s+)?one\s+before(?:\s+(?:that|this|it))?\s*[?.]?\s*$"
+    r"|^\s*(?:and\s+|so\s+|then\s+|ok(?:ay)?[,.]?\s+)*before\s+that\s*[?.]?\s*$",
+    re.IGNORECASE,
+)
 _DIRECT_TRANSCRIPT_RECALL_HEAD_RE = re.compile(
-    r"^(?:(?:and|also|ok|okay|so|then)\s+)*(?:"
+    r"^(?:(?:and|also|ok|okay|so|then|great|perfect|nice|cool|awesome|thanks|thank\s+you)[,!\s]+)*(?:"
     r"what|which|show|list|repeat|recall|remind|tell\s+me|part\s+[a-z0-9]+|"
     r"(?:list\s+)?item\s+\d+"
     r")\b",
@@ -209,6 +248,128 @@ class ContextHistorySelection:
         return self.transcript_allowed and self.max_messages > ADJACENCY_FLOOR_MESSAGES
 
 
+#: What "we" worked out in a conversation -- settled, decided, agreed, chose, planned -- is in that
+#: conversation's earlier turns, VOOL's own replies included ("We settled it: the tide table first").
+JOINT_DECISION_RE = re.compile(
+    r"\b(?:we|us)\b[^?.!]{0,40}?\b(?:settl\w*|decid\w*|agree\w*|conclu\w*|chose|choos\w*|pick\w*|"
+    r"went\s+with|go(?:ing)?\s+with|land(?:ed)?\s+on|plann?\w*|figur\w*\s+out|work\w*\s+out|sort\w*\s+out)\b",
+    re.IGNORECASE,
+)
+#: "where did we leave off?", "where were we?", "what were we working on?": the conversation's own course.
+RESUME_RE = re.compile(
+    r"\b(?:where\s+(?:did|had|have)\s+we\s+(?:leave|left|stop(?:ped)?|get|got)\b|where\s+were\s+we\b|"
+    r"what\s+were\s+we\s+(?:doing|working\s+on|talking\s+about|discussing|up\s+to)\b|"
+    r"what\s+(?:did|have)\s+we\s+(?:talk(?:ed)?|chat(?:ted)?)\s+about\b)",
+    re.IGNORECASE,
+)
+_CONVERSATION_QUESTION_HEAD_RE = re.compile(
+    r"^\s*(?:(?:and|so|ok|okay|also|then|remind\s+me|tell\s+me|can\s+you\s+remind\s+me)\s*,?\s+)*"
+    r"(?:what|which|how|where|when|did|have|had)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_about_this_conversation(text: str) -> bool:
+    """A question about what "we" worked out in this conversation, or where it left off.
+
+    Such a question continues the conversation it is asked in: its answer is in the earlier turns,
+    so the model reads them, not just the last exchange. Measured on the real chat (chat import
+    run 4, 2026-11-12): "What did we settle last time?", asked one exchange after a continued
+    chat's decision, reached the model with only that last exchange, and the decision was not in it.
+    A quoted example is content, as in ``is_same_chat_history_recall``.
+    """
+
+    raw = " ".join(str(text or "").split())
+    if not raw or raw.startswith(('"', "'", "`", "\u201c", "\u2018")):
+        return False
+    return bool(RESUME_RE.search(raw) or (JOINT_DECISION_RE.search(raw) and _CONVERSATION_QUESTION_HEAD_RE.match(raw)))
+
+
+#: The words an order-of-asking question is made of. A slip of one ("frist", "quesiton", "lsat") still asks it: "ok what
+#: did i ask frist here thx" was answered by the model from the wrong message (real-app check v3 on fe98e849, 2026-11-22).
+#: Folded by the runtime's one typo budget (core.typo_fold).
+_ORDER_ASK_WORDS = ("first", "last", "previous", "question", "questions", "asked", "message", "messages")
+#: A lead-in before the ask ("um what was my last question", "ok what did i ask first here"): up to three words with
+#: no "I"/"my" of their own. "I wonder what my last question to the doctor should be" keeps its lead and stays prose.
+_ASK_LEAD_IN_RE = re.compile(
+    r"^\s*(?P<lead>(?:(?!(?:what|which|whats|show|list|repeat|recall|remind|tell|summari[sz]e)\b)[a-z]+[,!.:;-]*\s+){1,3}?)"
+    r"(?=(?:what|which|whats|what's|show|list|repeat|recall|remind|tell|summari[sz]e)\b)",
+    re.IGNORECASE,
+)
+_ASK_LEAD_IN_OWNER_RE = re.compile(r"\b(?:i|i'm|me|my|we|our|us)\b", re.IGNORECASE)
+#: "what was my last question", "what did I just ask", "remind me my previous message": the person's own latest message
+#: in this chat, read from the transcript (core.agent_runtime.same_chat_recall). Left to the model, "um what was my last
+#: question :)" was answered with the message before it (real-app check v3 on fe98e849, 2026-11-22).
+_LAST_OWN_MESSAGE_RE = re.compile(
+    r"^\s*(?:(?:what|which)(?:'s|s)?\s+(?:was|were|is)?\s*(?:my|our|the)\s+(?:last|previous|latest|most\s+recent)\s+"
+    r"(?:question|message|ask|request)\b(?!\s+(?:to|for|about|on|of)\b)"
+    # The message just before the one being written: "what was the question right before this one", "which message
+    # came before this", "what did i ask just before this". "This" is the current message, so what it names is the
+    # person's own latest message (real-app gate on the v0.8 line, Nov 24: the model quoted the current message back).
+    r"|(?:(?:remind|tell)\s+me[,:]?\s+)?(?:what|which)(?:'s|s)?\s+(?:was|were|is|came)?\s*(?:my|our|the)\s+(?:question|message|ask|request)\s+"
+    r"(?:(?:i|we)\s+(?:asked|sent|wrote|typed)\s+)?(?:(?:right|just|directly|immediately)\s+)?before\s+(?:this|that)"
+    r"(?:\s+one)?\s*(?:[?.!]|$|\s+(?:please|pls|thanks|thank\s+you|ty|thx)\b)"
+    r"|(?:(?:remind|tell)\s+me[,:]?\s+)?(?:what|which)\s+did\s+(?:i|we)\s+(?:ask|say|type|write|send)\s+(?:(?:right|just|directly|immediately)\s+)?"
+    r"before\s+this(?:\s+one)?\b"
+    r"|(?:(?:remind|tell)\s+me[,:]?\s+)?(?:what|which)\s+(?:question|message|ask|request)\s+(?:came|was)\s+(?:(?:right|just|directly|immediately)\s+)?"
+    r"before\s+this(?:\s+one)?\s*(?:[?.!]|$)"
+    r"|(?:what|which)\s+did\s+(?:i|we)\s+(?:just\s+|last\s+)(?:ask|say|type|write|send)\b"
+    r"|(?:remind|tell)\s+me\s+(?:what\s+)?(?:my|our)\s+(?:last|previous)\s+(?:question|message)\s+was\b)",
+    re.IGNORECASE,
+)
+
+
+def plain_order_ask(text: str) -> str:
+    """The ask with a slip of its order words mended and a lead-in of its own words dropped."""
+    from core.typo_fold import fold_near_miss_tokens
+
+    clean = fold_near_miss_tokens(" ".join(str(text or "").split()), _ORDER_ASK_WORDS)
+    lead = _ASK_LEAD_IN_RE.match(clean)
+    if lead is not None and not _ASK_LEAD_IN_OWNER_RE.search(lead.group("lead")):
+        clean = clean[lead.end():]
+    return clean
+
+
+def asks_for_last_own_message(text: str) -> bool:
+    """Whether the ask is for the person's own latest message in this chat ("what was my last question?")."""
+    return bool(_LAST_OWN_MESSAGE_RE.search(plain_order_ask(text)))
+
+
+#: The conversation itself named as the thing asked about: "this chat", "here so far", "what we covered / discussed /
+#: talked about / went over". A "we" verb followed by a place or a third party ("we discussed at the meeting", "we
+#: covered with the landlord") is about another conversation and is left alone.
+_THIS_CONVERSATION_RE = re.compile(
+    r"\bthis\s+(?:chat|conversation|thread|session)\b(?!\s+(?:with|between|from)\b)"
+    r"|\b(?:in\s+)?here\s+so\s+far\b|\bso\s+far\s+(?:in\s+)?(?:here|this\s+chat)\b"
+    r"|\b(?:we|i|you)\s+(?:have\s+|'ve\s+|already\s+|just\s+)?"
+    r"(?:covered|discussed|talked\s+about|went\s+over|gone\s+over|went\s+through|gone\s+through|chatted\s+about|"
+    r"spoke\s+about|done|did|asked\s+about|asked)\b(?!\s+(?:at|during|with|in\s+(?:the|my|our|a)|on\s+the)\b)"
+    r"(?=[^.?!]{0,20}(?:\b(?:here|today|so\s+far|in\s+this\s+chat|now)\b|[?.!]|$))",
+    re.IGNORECASE,
+)
+#: Asking for the conversation back, in summary or as a list: recap, summary, sum up, go over, list, run through.
+_RECAP_ASK_RE = re.compile(
+    r"\b(?:recap|summar(?:y|ies|i[sz]e|i[sz]ing)|sum\s+(?:it\s+|this\s+|that\s+)?up|go\s+(?:back\s+)?over|"
+    r"run\s+(?:me\s+)?through|rundown|overview|list|everything|all\s+(?:the\s+)?(?:things|stuff|topics))\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_chat_recap(text: str) -> bool:
+    """A request to have THIS conversation recapped or listed back ("so recap this chat for me ty", "list all the things
+    we covered here please", "can you sum up what we've discussed so far?").
+
+    The answer is the chat's own transcript, never a tool, a file search or a memory lookup. Recognised by its two
+    parts, wherever they sit and whatever wraps them: an ask for a recap or a list, and the conversation named as its
+    object. Real-app gate on the v0.8 line (Nov 24): "list all the things we covered here please" was routed to the
+    tool list and answered with "Tool families on this runtime"; "so recap this chat for me ty" was not seen as a
+    question about the chat at all. A quoted example is content, as in ``is_same_chat_history_recall``."""
+    raw = " ".join(str(text or "").split())
+    if not raw or raw.startswith(('"', "'", "`", "\u201c", "\u2018")):
+        return False
+    return bool(_RECAP_ASK_RE.search(raw) and _THIS_CONVERSATION_RE.search(raw))
+
+
 def is_same_chat_history_recall(text: str) -> bool:
     """Recognize a direct request to inspect earlier turns in the current chat.
 
@@ -221,8 +382,12 @@ def is_same_chat_history_recall(text: str) -> bool:
     # A quoted/code example is content to discuss, not authority to inspect private transcript.
     if not raw or raw.startswith(('"', "'", "`", "“", "‘")):
         return False
-    normalized = " ".join(raw.split())
+    if asks_for_chat_recap(raw):
+        return True
+    normalized = plain_order_ask(raw)
     if _SAME_CHAT_HISTORY_RECALL_RE.search(normalized):
+        return True
+    if _BARE_PREVIOUS_REFERENCE_RE.match(normalized):
         return True
     typo_folded = " ".join(
         _DIRECT_RECALL_TYPO_WORDS.get(word.casefold(), word.casefold())
@@ -677,7 +842,11 @@ __all__ = [
     "CONTINUATION_CARRY_HISTORY_MAX_CHARS",
     "EXPANDED_HISTORY_MESSAGES",
     "HISTORY_MAX_CHARS",
+    "JOINT_DECISION_RE",
+    "RESUME_RE",
     "ContextHistorySelection",
+    "asks_about_this_conversation",
+    "assistant_text_is_no_answer",
     "closed_exchange_marker",
     "enforce_history_budget",
     "history_authority_for_source",

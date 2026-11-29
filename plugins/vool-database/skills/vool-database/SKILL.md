@@ -6,10 +6,11 @@ license: MIT
 author: sls_0x
 status: p1
 type: capability_skill
+audience: developer
 id: database
 risk-class: workspace_write
 priority: 20
-triggers: [database, sqlite, sql, schema, query the data, explain plan, index, migration, migrate the schema, backup, restore, table, rows]
+triggers: [database, sqlite, sql, schema, query plan, query the data, explain plan, database migration, schema migration, migrate the schema, database backup, backup the database, back up the database, restore the database, add an index, create an index, index the data]
 allowed-tools: [vool-database.connect, vool-database.db.create, vool-database.schema, vool-database.query, vool-database.explain, vool-database.migrate.preview, vool-database.migrate.apply, vool-database.backup, vool-database.restore]
 # capabilities: intentionally none. `database.*` are not capability ids this runtime's
 # ontology defines, so declaring them made _unmet_capabilities return all four on every
@@ -42,8 +43,10 @@ IS the answer the user needs — report it exactly, do not route around it.
 
 1. **Connect first.** `vool-database.connect` with the bare database name.
    It returns the engine identity and integrity snapshot. A database that does
-   not exist is `unknown_database`: offer to create a disposable one with
-   `vool-database.db.create` — never assume contents.
+   not exist is `unknown_database`: say so and name the databases that do exist.
+   From chat you read and preview only: you cannot create a database or add,
+   change or delete rows, so never say you did, and never offer to — say plainly
+   that it cannot be done from chat. Never assume contents.
 2. **Inspect before you query.** `vool-database.schema` gives tables, columns,
    types, primary/foreign keys, unique constraints, indexes and row counts.
    Read it before writing SQL; a query against the wrong shape wastes a turn.

@@ -496,9 +496,9 @@ def test_symlink_escape_writes_nothing(make_agent, tmp_path: Path) -> None:
 def test_mixed_write_and_weather_preserves_both_demands(make_agent, tmp_path: Path) -> None:
     """The audit's mixed shape: the write is deterministic; the live unit gets a typed outcome.
 
-    In this harness fallback retrieval is disabled and no model is available. The composite
-    must name the unanswered weather demand alongside the completed write. A fast-path
-    refusal alone is not terminal: other typed retrieval lanes may still serve the demand.
+    In this harness Web lookups are off and no model is available. The composite must answer the
+    weather demand alongside the completed write: with the switch off that answer is the plain
+    switch sentence (owner decision 2026-11-12: nothing is fetched live with Web lookups off).
     """
     agent = _make_agent(make_agent)
     result = _run(
@@ -512,8 +512,10 @@ def test_mixed_write_and_weather_preserves_both_demands(make_agent, tmp_path: Pa
     assert target.exists(), f"the write demand was lost; served result said: {result.get('response')!r}"
     assert target.read_text(encoding="utf-8") == "hello", "the question text must not leak into the file"
     answer = str(result.get("response") or "")
-    assert "I could not answer this part of your message:" in answer, answer
-    assert "tell me the weather in Kaunas" in answer, answer
+    from core.remote_fetch_policy import WEB_OFF_TEXT
+
+    assert answer.startswith("I wrote `notes.txt`"), answer
+    assert WEB_OFF_TEXT in answer, answer
 
 
 def test_mixed_write_and_weather_serves_the_observed_reading(make_agent, tmp_path, monkeypatch, enable_web):
@@ -755,6 +757,33 @@ def test_separator_runs_skip_per_suffix_prohibition_analysis(script):
 def test_repeated_anchors_and_separators_stay_bounded(script):
     subprocess.run([sys.executable, "-c", script], check=True, timeout=10,
                    env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+
+@pytest.mark.parametrize("script", [
+    # Every "x. " is a list-label candidate. Deciding whether a label opens a line used to slice
+    # the whole turn before it, once per label: 80000 labels took about 30 s.
+    "from core.turn_ir import parse_turn_ir; "
+    "parse_turn_ir('create file a.py with line: x. ' * 80000, response_shape_parser=None)",
+    "from core.turn_ir import parse_turn_ir; "
+    "parse_turn_ir('a) b ' * 120000, response_shape_parser=None)",
+])
+def test_a_long_run_of_list_labels_is_read_once(script):
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=10,
+                   env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def test_list_labels_still_split_where_they_did():
+    from core.turn_ir import parse_turn_ir
+
+    for text, labels in (
+        ("1. fix the bug. 2. write tests.", ["1", "2"]),
+        ("Two jobs: 1) fix the bug; 2) write tests", ["1", "2"]),
+        ("a) summarise the file. b) list the risks.", ["a", "b"]),
+        # a label after a word rather than after a stop is not a marker
+        ("look at plan a. then b. ok", [None]),
+    ):
+        doc = parse_turn_ir(text, response_shape_parser=None)
+        assert [clause.label for clause in doc.clauses] == labels, text
 
 
 @pytest.mark.parametrize("text,prohibited,kind,clause_count", [

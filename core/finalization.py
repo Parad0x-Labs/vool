@@ -22,6 +22,7 @@ Laws enforced by this module:
 """
 from __future__ import annotations
 
+import asyncio as _asyncio
 import contextlib
 import contextvars
 import hashlib
@@ -182,18 +183,118 @@ RSS_REASON_ANSWERED_IN_PART = (
 )
 
 
+def _withheld_claims_target(slot_text: str, withheld_claims: tuple[str, ...] | list[str]) -> bool:
+    """Whether a withheld statement belongs to THIS slot's answer.
+
+    The gate removes the statement's own words from the answer; those words name what the slot
+    asked about ("Rome: Overcast, 24 C" against a slot asking about Rome's weather). The same
+    anchor machinery the satisfaction ladder uses decides the overlap: a slot whose anchors the
+    withheld statement carries is the slot that lost words. Measured 2026-11-05 (build
+    0a9ffad3): a withheld runtime-status line ("Running clean") carried no Rome anchor, yet both
+    slots were stamped answered-in-part by echo-absence — the blanket this helper ends. Case
+    notes: a slot whose anchors the statement cannot name is not accused; a slot with no
+    anchors at all (it names nothing) is likewise never accused by this path.
+    """
+    from core.agent_runtime.answer_coverage import unit_anchors
+
+    cleaned = [str(claim or "").strip().lower() for claim in (withheld_claims or ()) if str(claim or "").strip()]
+    if not cleaned:
+        return False
+    slot_lower = str(slot_text or "").strip().lower()
+    if not slot_lower:
+        return False
+    try:
+        anchors = [str(anchor or "").strip().lower() for anchor in unit_anchors(slot_lower) if str(anchor or "").strip()]
+    except Exception:
+        return False
+    # RED-TEAM FIX (2026-11-05): raw substring matching false-attributed — anchor "us"
+    # (from "emails from US banks") matched inside "because", stamping an unrelated slot
+    # answered-in-part. Anchors match at word boundaries only, as whole words or phrases.
+    import re
+
+    for anchor in anchors:
+        pattern = re.compile(r"\b" + re.escape(anchor) + r"\b")
+        for claim in cleaned:
+            if pattern.search(claim):
+                return True
+    return False
+
+
+_NOT_A_DEMAND_RE = __import__("re").compile(
+    r"^\s*(?:(?:thanks?|thank\s+you|thx|ty|cheers|ok(?:ay)?|cool|great|nice|perfect|awesome|hi|hello|hey|please|pls|"
+    r"sure|yes|yeah|no|nope|got\s+it|sounds\s+good|sorry|oops|my\s+bad|pardon|hmm+|um+|ah|oh|right|alright|so|and|also)[\s,!.]*)+$"
+    r"|^\s*(?:according\s+to|as\s+per|per|from|on|in)\s+(?:the\s+)?[\w .'-]{1,40}?[\s,:]*$"
+    # How to answer, not something to answer: "just the count", "only the number", "short answer".
+    r"|^\s*(?:just|only)\s+(?:the\s+|a\s+)?(?:count|number|total|names?|list|answer|yes\s+or\s+no)(?:\s+please|\s+pls)?[\s.!]*$"
+    r"|^\s*(?:(?:keep\s+it\s+)?short|brief(?:ly)?|one\s+word|no\s+explanation|count\s+only)[\s.!]*$"
+    # A status remark that comes with the ask: "i turned on web, whats the tallest building in europe"
+    # (red team R1-17 listed "i turned on web" under Could not be answered).
+    r"|^\s*(?:ok(?:ay)?[,\s]+)?(?:i(?:'ve|\s+have)?\s+)?(?:turned|switched|put)\s+(?:on|off)\s+(?:the\s+)?[\w ]{1,30}?[\s,.!]*$"
+    r"|^\s*(?:ok(?:ay)?[,\s]+)?(?:i(?:'ve|\s+have)?\s+)?(?:fixed|enabled|allowed|granted)\s+(?:the\s+)?[\w ]{1,30}?[\s,.!]*$"
+    r"|^\s*(?:ok(?:ay)?[,\s]+)?(?:the\s+)?(?:web|internet|it|tools?|access|permissions?)\s+(?:is|are)\s+(?:on|off|fixed|enabled)(?:\s+now)?[\s,.!]*$",
+    __import__("re").IGNORECASE,
+)
+
+
+def _is_a_demand(text: str) -> bool:
+    """A courtesy ("thanks,") or a bare source attribution ("according to wikipedia") is part of how
+    the person asked, not something to answer. Listing them under "Could not be answered" told the
+    person a "thanks" had failed (database run 8; sweep block 2, 2026-11-12)."""
+    return not _NOT_A_DEMAND_RE.match(str(text or ""))
+
+
+#: What the person reads for the ledger's evidence reasons. The ledger keeps its own wording (it
+#: names the record the claim was read from, e.g. "dispatched, failed (receipt demand:u2)"); the
+#: answer must not. Measured on the first-day sweep (Nov 21): "* and tell me a joke please —
+#: dispatched, failed (receipt demand:u2)" reached the chat.
+_READER_REASONS: tuple[tuple[str, str], ...] = (
+    ("dispatched, failed", "I tried this part and it failed"),
+    ("dispatched, unverifiable", "nothing confirmed an answer to this part"),
+    ("not dispatched", "I did not get to this part"),
+    ("no answering lane claimed this part of the request", "nothing I can use here answers this part"),
+)
+
+
+def _reader_reason(reason: Any) -> str:
+    text = str(reason or "").strip()
+    for prefix, words in _READER_REASONS:
+        if text == prefix or text.startswith(prefix + " ("):
+            return words
+    return text
+
+
+def without_closure_section(text: str) -> str:
+    """``text`` without the closure section this module appends ("Could not be answered:" /
+    "Answered in part:" and their rows).
+
+    Those rows are the runtime's own record of the turn, not the answer, so a check of whether
+    the ANSWER was cut off must not read them. A row's reason can end on a preposition ("nothing
+    in it was something this step could work on"), and read as answer text it was taken for a
+    sentence cut off mid-clause: gate on the v0.8 line (Nov 24) served "4827 * 63 = 304101." with
+    "(Incomplete: the last sentence ends mid-clause ...)" glued after the runtime's own row.
+    """
+    value = str(text or "")
+    cut = len(value)
+    for header in (RSS_UNAVAILABLE_HEADER, RSS_PARTIAL_HEADER):
+        index = value.find("\n\n" + header)
+        if index >= 0:
+            cut = min(cut, index)
+    return value[:cut]
+
+
 def _render_closure_rows(pending: list[dict[str, Any]], content: str) -> str:
     """The closure section: unanswered slots under one header, partially answered under another."""
+    pending = [row for row in pending if _is_a_demand(str(row.get("text") or ""))]
     unanswered = [row for row in pending if not row.get("answered_in_part")]
     partial = [row for row in pending if row.get("answered_in_part")]
     blocks: list[str] = []
     if unanswered:
         lines = [] if RSS_UNAVAILABLE_HEADER in content else [RSS_UNAVAILABLE_HEADER]
-        lines += [f"* {str(row.get('text') or '').strip()} — {row.get('reason')}" for row in unanswered]
+        lines += [f"* {str(row.get('text') or '').strip()} — {_reader_reason(row.get('reason'))}" for row in unanswered]
         blocks.append("\n".join(lines))
     if partial:
         lines = [] if RSS_PARTIAL_HEADER in content else [RSS_PARTIAL_HEADER]
-        lines += [f"* {str(row.get('text') or '').strip()} — {row.get('reason')}" for row in partial]
+        lines += [f"* {str(row.get('text') or '').strip()} — {_reader_reason(row.get('reason'))}" for row in partial]
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -574,6 +675,16 @@ def _rss_closure_sweep(
             #
             # Only slots the answer does not otherwise carry, and only on a turn that actually
             # withheld something, so a normal turn renders exactly what it did before.
+            #
+            # MEASURED 2026-11-05 (build 0a9ffad3, operator's live test): "hows going? whats the
+            # weather like in Rome now?" — the weather lookup SUCCEEDED 1/1, the answer carried
+            # the sourced Rome reading — and BOTH slots were stamped "answered in part" because
+            # the append below read `state != DEMAND_SATISFIED`, and the text ladder had graded
+            # both `indeterminate`: the answer "Rome: Partly cloudy, 18 C" never echoes the
+            # asking word "weather", and absence of echo asserts nothing (the ladder's own law).
+            # A slot is "answered in part" only when a WITHHELD statement belongs to it — the
+            # gate removed that slot's words — or the slot is provably unanswered. Indeterminate
+            # with nothing withheld against it stays silent, exactly as the ladder's law says.
             already = {str(row.get("text") or "") for row in pending}
             pending += [
                 {
@@ -582,7 +693,10 @@ def _rss_closure_sweep(
                     **({"answered_in_part": True} if published_in_part else {}),
                 }
                 for row in rows
-                if row.get("state") != DEMAND_SATISFIED
+                if (
+                    row.get("state") == DEMAND_UNANSWERED
+                    or _withheld_claims_target(str(row.get("text") or ""), withheld_claims)
+                )
                 and str(row.get("text") or "") not in already
                 and not unit_is_disclosed_in(str(row.get("text") or ""), content)
             ]
@@ -888,6 +1002,27 @@ def finalize_answer(
             "execution-claim gate produced no publishable bytes: the reply presented a tool run "
             "this turn did not perform and nothing else in it survived"
         )
+    # ACTION AND READ CLAIMS. The same evidence, for the plain-sentence forms: "I'll nudge you in
+    # 20 minutes", "your appointment is scheduled", "No new emails ... - Checked email inbox".
+    # Without a matching tool result this turn, the reply becomes a plain line saying it was not
+    # done or read, naming a missing connection first. Fail-open like the gates above.
+    from core.action_claim_gate import gate_action_claims
+    try:
+        _claim_request = ""
+        if isinstance(_selection_context, dict):
+            for _key in ("turn_request", "user_input", "effective_input", "request_text"):
+                _value = _selection_context.get(_key)
+                if isinstance(_value, str) and _value.strip():
+                    _claim_request = _value
+                    break
+        content, _action_record = gate_action_claims(
+            content, turn_id=turn_id, source_context=_selection_context, request_text=_claim_request
+        )
+    except Exception:  # pragma: no cover - the check must not end a working turn
+        _log.exception("action-claim gate failed; publishing ungated")
+        _action_record = {}
+    if _action_record.get("publication") == "action_claims_corrected":
+        _authorship_record = {**dict(_authorship_record or {}), "action_claims": _action_record}
     # F45 ENFORCEMENT — unresolved entity ambiguity withholds introduced precise numerics.
     # THE CONSUMER: this seam. The probe's replied-without-verdict state was previously only
     # RECORDED on the context (a fact, not a fence) and the ordinary answer published as if
@@ -949,10 +1084,9 @@ def finalize_answer(
                     content = f"{_body}\n\n{_notice}"
                 else:
                     content = (
-                        "I couldn't complete my check for whether this question has a single "
-                        "well-known answer, and the reply I drafted rested on exact figures I "
-                        "can't stand behind without it. Tell me which place, person or thing you "
-                        "mean, and I'll answer precisely."
+                        "I couldn't complete my check on which one you mean, and the reply I "
+                        "drafted rested on exact figures I can't stand behind without it. Tell me "
+                        "which place, person or thing you mean, and I'll answer precisely."
                     )
     except Exception:  # pragma: no cover — enforcement may not kill a working answer
         _log.exception("ambiguity-adjudication enforcement failed; publishing ungated")
@@ -1094,6 +1228,9 @@ def finalize_answer(
     _bound = False
     try:
         if _stopped_first:
+            logging.getLogger(__name__).info(
+                "turn %s published as cancelled (cancel marker %s, seal claimed %s)", bound_request_id,
+                _turn_cancel_marker_fired(_cancel_context), _seal_claimed)
             # The operator cancelled this turn and the cancel was acknowledged. Whatever the lanes
             # composed afterwards is not published: the committed bytes are the typed cancel notice --
             # decided AFTER every gate and the closure sweep so nothing rewrites it -- and the typed
@@ -1427,6 +1564,35 @@ def get_finalization_by_request_id(
         conn.close()
 
 
+#: The principals of the owner's own paired devices: a paired phone and a chat app the owner bound.
+#: Their turns are the owner's own chats, shown on the owner's computer.
+OWNER_DEVICE_PRINCIPAL_PREFIXES = ("channel:http:mobile:", "channel:http:bot:")
+
+
+def owner_view_principal(request_id: str) -> str:
+    """The principal an owner-local door reads ``request_id``'s committed truth as.
+
+    A turn the owner sent from a paired phone or a bound chat app was accepted under that device's
+    principal, and a replay read is bound to the principal that owns the request. The owner's own
+    doors (the chat history and the Proof Chip on the computer) read such a turn as its own device,
+    so its answer is judged by its own record: read as owner_local the lookup was refused, the
+    history fell back to judging the answer by its words, and a fixed sentence erased with another
+    chat blanked it (phone, 2026-11-23); the chip said "Record unverified". Any other principal
+    (another host, an unknown class) stays as it was: owner_local, which that request refuses.
+    """
+    clean = str(request_id or "").strip()
+    if not clean:
+        return "owner_local"
+    try:
+        from core.invocation.ledger import get_invocation
+
+        invocation = get_invocation(clean)
+    except Exception:
+        return "owner_local"
+    owner = str((invocation or {}).get("principal") or "").strip()
+    return owner if owner.startswith(OWNER_DEVICE_PRINCIPAL_PREFIXES) else "owner_local"
+
+
 def get_finalization_by_semantic_id(semantic_result_id: str) -> dict[str, Any] | None:
     """TRUE_REPLAY read path: existing immutable truth keyed by admitted identity.
 
@@ -1484,9 +1650,17 @@ _AVAILABILITY_READ_SCOPE = contextvars.ContextVar("availability_read_scope", def
 def availability_read_scope():
     """Reuse a connection only during one synchronous projection operation.
 
-    Verdicts are never cached and no read transaction is held: each check sees
-    current committed governance. The connection closes before the response
-    leaves this scope, preserving storage's no-idle-connection contract.
+    No read transaction is held: each check sees current committed governance. A
+    verdict is reused within the scope only while the store reports no commit
+    from any other connection since it was read (`PRAGMA data_version`), so a
+    revocation committed midway is seen by the very next check. The legacy
+    tombstone rewrite runs once per scope. Nothing outlives the scope: the
+    connection and the verdicts close before the response leaves it, preserving
+    storage's no-idle-connection contract.
+
+    Measured on the owner's iMac (2026-11-27): the activity list checked 68,982
+    strings per call, 5,375 of them distinct, each check rescanning governance
+    for the tombstone rewrite -- 45-60 s of CPU on every chat open.
     """
     from storage.db import active_default_db_path
 
@@ -1497,7 +1671,9 @@ def availability_read_scope():
         # connection and leaves closing it to the scope that opened it.
         yield
         return
-    state = [path, None]
+    # [db path, connection, {hash: verdict}, data_version the verdicts were read at, rewrite done,
+    #  the home token the path was resolved under]
+    state = [path, None, {}, None, False, _home_token()]
     token = _AVAILABILITY_READ_SCOPE.set(state)
     try:
         yield
@@ -1507,12 +1683,31 @@ def availability_read_scope():
             state[1].close()
 
 
-@contextlib.contextmanager
-def _availability_connection():
+def _home_token() -> tuple[int, str]:
+    """A cheap stand-in for "the active store is still the one resolved": the runtime-home
+    generation (advanced by every home switch) and the store override."""
+    import storage.db as _store_db
+    from core.runtime_paths import runtime_home_generation
+
+    return (runtime_home_generation(), str(_store_db._DEFAULT_DB_PATH_OVERRIDE or ""))
+
+
+def _active_store_path() -> str:
+    """The active store's path. Inside a read scope whose home has not switched since it opened,
+    the path the scope resolved: resolving it walks the filesystem (three realpaths), and a chat
+    open checks tens of thousands of strings."""
     from storage.db import active_default_db_path
 
     state = _AVAILABILITY_READ_SCOPE.get()
-    if state is None or state[0] != active_default_db_path():
+    if state is not None and state[5] == _home_token():
+        return state[0]
+    return active_default_db_path()
+
+
+@contextlib.contextmanager
+def _availability_connection():
+    state = _AVAILABILITY_READ_SCOPE.get()
+    if state is None or state[0] != _active_store_path():
         with contextlib.closing(get_connection()) as conn:
             yield conn
     else:
@@ -1535,93 +1730,119 @@ def payload_availability_for_hash(content_hash: str) -> str | None:
     - None means no governed truth is known for these bytes (honest legacy).
 
     Fail-closed on ambiguity is the caller's law; this helper only reports
-    truth. Reads re-verify per call — no read-once-trust.
+    truth. Reads re-verify per call — no read-once-trust — except that inside one
+    `availability_read_scope` a verdict is reused while no other connection has
+    committed since it was read.
     """
     clean = str(content_hash or "").strip()
     if not clean:
         return None
+    scope = _AVAILABILITY_READ_SCOPE.get()
+    if scope is not None and scope[0] != _active_store_path():
+        scope = None
     with _availability_connection() as conn:
+        if scope is not None:
+            # Verdicts read in this scope stand only while no other connection has committed
+            # since: `data_version` moves on any such commit (an erase, a withhold, a new row).
+            version = conn.execute("PRAGMA data_version").fetchone()[0]
+            if scope[3] != version:
+                scope[2].clear()
+                scope[3] = version
+            elif clean in scope[2]:
+                return scope[2][clean]
+            if not scope[4]:
+                _migrate_legacy_digest_tombstones(conn)
+                scope[4] = True
+            verdict = _availability_verdict(conn, clean)
+            # A store error raised above and was never stored: only a read verdict is reused.
+            scope[2][clean] = verdict
+            return verdict
         _migrate_legacy_digest_tombstones(conn)
-        # CONVERGENCE 2026-09-02 (F18 fail-open): `LIMIT 1` picked ONE of the rows carrying
-        # these bytes, and with no ORDER BY that is whichever row the store happens to hand
-        # back -- usually the oldest. Byte-identical payloads DO get admitted more than once
-        # (two turns, two finalizations, the same canonical text), and when one of them was
-        # withheld while a sibling stayed AVAILABLE, the arbitrary pick disclosed the withheld
-        # bytes. Whether it disclosed them depended on row order, which is why it surfaced as
-        # an intermittent leak rather than a stable one.
-        #
-        # The dominance rule this function already applies to bound derivatives is the same
-        # rule these siblings need, and it is the rule the module docstring states: ERASED >
-        # WITHHELD > anything else. Resolve across EVERY row holding this hash, most
-        # restrictive wins. Ambiguous ownership never resolves into disclosure.
-        sibling_verdicts = {
-            str(candidate["availability"] or "")
-            for candidate in conn.execute(
-                "SELECT availability FROM a7_finalizations WHERE content_hash = ?",
-                (clean,),
-            ).fetchall()
-        }
-        row: dict[str, str] | None = None
-        if AVAILABILITY_ERASED in sibling_verdicts:
-            row = {"availability": AVAILABILITY_ERASED}
-        elif AVAILABILITY_WITHHELD in sibling_verdicts:
-            row = {"availability": AVAILABILITY_WITHHELD}
-        elif sibling_verdicts:
-            row = {"availability": sorted(sibling_verdicts)[0]}
-        # A9 RC-8 pass-003 (F1/F8 dominance): a live AVAILABLE row sharing this
-        # key must NOT outvote a governed binding — differently-governed
-        # sources can produce byte-identical canonical derivatives, and the
-        # fail-closed direction is to withhold. Ambiguous ownership never
-        # resolves into disclosure.
-        if (
-            row is not None
-            and str(row["availability"] or "") not in _UNSERVEABLE_AVAILABILITY
-        ):
-            dominated = conn.execute(
-                """
-                SELECT f.availability AS availability
-                FROM a8_governed_derivatives d
-                JOIN a7_finalizations f ON f.finalization_id = d.finalization_id
-                WHERE d.value_key = ?
-                  AND f.availability IN (?, ?)
-                LIMIT 1
-                """,
-                (clean, *_UNSERVEABLE_AVAILABILITY),
-            ).fetchone()
-            if dominated is not None:
-                return str(dominated["availability"] or "")
-        if row is not None:
-            return str(row["availability"] or "") or None
-        tomb = conn.execute(
-            "SELECT 1 FROM a7_governance_events "
-            "WHERE event_kind = ? AND reason IN (?, ?) LIMIT 1",
-            (
-                EVENT_KIND_ERASURE_DIGEST_TOMBSTONE,
-                clean,
-                _keyed_tombstone_value(clean),
-            ),
-        ).fetchone()
-        if tomb is not None:
-            return AVAILABILITY_ERASED
-        # A8 PASS004 (NCE-F1/F2): governed derivative lineage. A bound fragment
-        # resolves to its governing finalization's LIVE availability — ownership
-        # is read from registry identity, never re-derived from text or hash
-        # guesses. A registry hit whose governing row cannot resolve fails
-        # closed (ERASED), never discloses.
-        reg = conn.execute(
-            "SELECT finalization_id FROM a8_governed_derivatives "
-            "WHERE value_key = ? LIMIT 1",
+        return _availability_verdict(conn, clean)
+
+
+def _availability_verdict(conn: sqlite3.Connection, clean: str) -> str | None:
+    """The verdict itself, read from `conn` now (see `payload_availability_for_hash`)."""
+    # CONVERGENCE 2026-09-02 (F18 fail-open): `LIMIT 1` picked ONE of the rows carrying
+    # these bytes, and with no ORDER BY that is whichever row the store happens to hand
+    # back -- usually the oldest. Byte-identical payloads DO get admitted more than once
+    # (two turns, two finalizations, the same canonical text), and when one of them was
+    # withheld while a sibling stayed AVAILABLE, the arbitrary pick disclosed the withheld
+    # bytes. Whether it disclosed them depended on row order, which is why it surfaced as
+    # an intermittent leak rather than a stable one.
+    #
+    # The dominance rule this function already applies to bound derivatives is the same
+    # rule these siblings need, and it is the rule the module docstring states: ERASED >
+    # WITHHELD > anything else. Resolve across EVERY row holding this hash, most
+    # restrictive wins. Ambiguous ownership never resolves into disclosure.
+    sibling_verdicts = {
+        str(candidate["availability"] or "")
+        for candidate in conn.execute(
+            "SELECT availability FROM a7_finalizations WHERE content_hash = ?",
             (clean,),
+        ).fetchall()
+    }
+    row: dict[str, str] | None = None
+    if AVAILABILITY_ERASED in sibling_verdicts:
+        row = {"availability": AVAILABILITY_ERASED}
+    elif AVAILABILITY_WITHHELD in sibling_verdicts:
+        row = {"availability": AVAILABILITY_WITHHELD}
+    elif sibling_verdicts:
+        row = {"availability": sorted(sibling_verdicts)[0]}
+    # A9 RC-8 pass-003 (F1/F8 dominance): a live AVAILABLE row sharing this
+    # key must NOT outvote a governed binding — differently-governed
+    # sources can produce byte-identical canonical derivatives, and the
+    # fail-closed direction is to withhold. Ambiguous ownership never
+    # resolves into disclosure.
+    if (
+        row is not None
+        and str(row["availability"] or "") not in _UNSERVEABLE_AVAILABILITY
+    ):
+        dominated = conn.execute(
+            """
+            SELECT f.availability AS availability
+            FROM a8_governed_derivatives d
+            JOIN a7_finalizations f ON f.finalization_id = d.finalization_id
+            WHERE d.value_key = ?
+              AND f.availability IN (?, ?)
+            LIMIT 1
+            """,
+            (clean, *_UNSERVEABLE_AVAILABILITY),
         ).fetchone()
-        if reg is not None:
-            grow = conn.execute(
-                "SELECT availability FROM a7_finalizations "
-                "WHERE finalization_id = ? LIMIT 1",
-                (str(reg["finalization_id"]),),
-            ).fetchone()
-            resolved = str(grow["availability"] or "").strip() if grow else ""
-            return resolved if resolved in (*_UNSERVEABLE_AVAILABILITY, AVAILABILITY_AVAILABLE, AVAILABILITY_LEGACY_UNKNOWN) else AVAILABILITY_ERASED
-        return None
+        if dominated is not None:
+            return str(dominated["availability"] or "")
+    if row is not None:
+        return str(row["availability"] or "") or None
+    tomb = conn.execute(
+        "SELECT 1 FROM a7_governance_events "
+        "WHERE event_kind = ? AND reason IN (?, ?) LIMIT 1",
+        (
+            EVENT_KIND_ERASURE_DIGEST_TOMBSTONE,
+            clean,
+            _keyed_tombstone_value(clean),
+        ),
+    ).fetchone()
+    if tomb is not None:
+        return AVAILABILITY_ERASED
+    # A8 PASS004 (NCE-F1/F2): governed derivative lineage. A bound fragment
+    # resolves to its governing finalization's LIVE availability — ownership
+    # is read from registry identity, never re-derived from text or hash
+    # guesses. A registry hit whose governing row cannot resolve fails
+    # closed (ERASED), never discloses.
+    reg = conn.execute(
+        "SELECT finalization_id FROM a8_governed_derivatives "
+        "WHERE value_key = ? LIMIT 1",
+        (clean,),
+    ).fetchone()
+    if reg is not None:
+        grow = conn.execute(
+            "SELECT availability FROM a7_finalizations "
+            "WHERE finalization_id = ? LIMIT 1",
+            (str(reg["finalization_id"]),),
+        ).fetchone()
+        resolved = str(grow["availability"] or "").strip() if grow else ""
+        return resolved if resolved in (*_UNSERVEABLE_AVAILABILITY, AVAILABILITY_AVAILABLE, AVAILABILITY_LEGACY_UNKNOWN) else AVAILABILITY_ERASED
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1661,9 +1882,7 @@ _a8_digest_key_cache: tuple[tuple[int, str, str], bytes] | None = None
 
 def _governance_cache_stale() -> bool:
     """True when the cached verdict/key were proven under a different store."""
-    from storage.db import active_default_db_path
-
-    return _governance_cache_db_path != active_default_db_path()
+    return _governance_cache_db_path != _active_store_path()
 
 GOVERNANCE_STORE_READY = "READY"
 GOVERNANCE_STORE_ABSENT = "ABSENT"
@@ -1899,7 +2118,122 @@ def _migrate_legacy_digest_tombstones(conn: sqlite3.Connection) -> None:
 #: pass-002 TOCTOU closure.)
 import threading as _threading
 
-A8_TRAVERSAL_LOCK = _threading.RLock()
+
+class _A8TraversalGate:
+    """Writer-reentrant, async-compatible gate for public governed reads and writes."""
+
+    def __init__(self) -> None:
+        self._condition = _threading.Condition(_threading.Lock())
+        self._writer_owner: int | None = None
+        self._writer_depth = 0
+        self._waiting_writers = 0
+        self._readers = 0
+
+    def acquire(self) -> None:
+        owner = _threading.get_ident()
+        with self._condition:
+            if self._writer_owner == owner:
+                self._writer_depth += 1
+                return
+            self._waiting_writers += 1
+            try:
+                while self._writer_owner is not None or self._readers:
+                    self._condition.wait()
+                self._writer_owner = owner
+                self._writer_depth = 1
+            finally:
+                self._waiting_writers -= 1
+
+    def release(self) -> None:
+        owner = _threading.get_ident()
+        with self._condition:
+            if self._writer_owner != owner or self._writer_depth <= 0:
+                raise RuntimeError("A8 traversal write gate released by a non-owner")
+            self._writer_depth -= 1
+            if self._writer_depth == 0:
+                self._writer_owner = None
+                self._condition.notify_all()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        del exc_type, exc, traceback
+        self.release()
+
+    def acquire_read(self) -> None:
+        with self._condition:
+            while self._writer_owner is not None or self._waiting_writers:
+                self._condition.wait()
+            self._readers += 1
+
+    def release_read(self) -> None:
+        with self._condition:
+            if self._readers <= 0:
+                raise RuntimeError("A8 traversal read gate released without an active reader")
+            self._readers -= 1
+            if self._readers == 0:
+                self._condition.notify_all()
+
+    @contextlib.contextmanager
+    def read_scope(self):
+        self.acquire_read()
+        try:
+            yield
+        finally:
+            self.release_read()
+
+    @contextlib.asynccontextmanager
+    async def async_read_scope(self):
+        # Waiting for a writer must not block the ASGI event loop. Reader ownership is a shared
+        # count, so the loop thread may safely release the acquisition made by this worker.
+        await _asyncio.to_thread(self.acquire_read)
+        try:
+            yield
+        finally:
+            self.release_read()
+
+
+A8_TRAVERSAL_LOCK = _A8TraversalGate()
+
+
+@contextlib.contextmanager
+def public_governed_read_scope():
+    """Linearize a public governed read through response delivery against WITHHOLD/ERASE.
+
+    Availability checks alone linearize when a row is read, but an HTTP handler can hold that
+    already-approved body in memory while a WITHHOLD commits, then send it afterward. Public
+    handlers wrap projection and response writing in this scope so the transition waits for any
+    earlier response to finish, and later responses observe the committed restriction.
+    """
+    with A8_TRAVERSAL_LOCK.read_scope():
+        yield
+
+
+@contextlib.asynccontextmanager
+async def public_governed_async_read_scope():
+    """Async counterpart held until the ASGI response has finished sending."""
+    async with A8_TRAVERSAL_LOCK.async_read_scope():
+        yield
+
+
+@contextlib.contextmanager
+def _a8_traversal():
+    """`A8_TRAVERSAL_LOCK` for the erase path, always taken inside the forget fence.
+
+    A forget holds the fence (`revocation.serialized()`) for its whole run and erases the chat's
+    finalizations inside it, so it takes this lock under the fence. The derivative sweep reaches
+    the fence under this lock (its memory step: `sweep_governed_memory_rows` ->
+    `initialize_memory_home`), so it takes the fence first (`revocation.fence_first`): a chat
+    delete or a finalization erase then cannot deadlock against a forget in another thread. Inside
+    a forget the fence is already held and this re-enters it. The transition (`set_availability`)
+    never enters the fence under this lock and keeps the bare lock, so public writers that take it
+    (`create_post_record`) do not wait for the fence either."""
+    from core.memory.revocation import fence_first
+
+    with fence_first(), A8_TRAVERSAL_LOCK:
+        yield
 
 
 def text_is_unserveable_on(conn: sqlite3.Connection, text: str) -> bool:
@@ -1945,6 +2279,70 @@ def text_is_unserveable_on(conn: sqlite3.Connection, text: str) -> bool:
     return row is not None
 
 
+def erased_only_before(text: str, cutoff_iso: str) -> bool:
+    """True when every privacy truth that keeps these bytes from being served is an erasure that
+    ran before ``cutoff_iso``: no withheld row or withheld derivative carries them, and every
+    erasure that covers them (a digest tombstone, an erased derivative) is older than the writer.
+
+    Lineage, not likeness: an erasure removes what was written; a writer that began AFTER the
+    erasure and produces the same bytes (a new chat asking the deleted chat's question, a fresh
+    answer that happens to match) is not resurrecting anything. Measured on the 0.7.8 sweep
+    (2026-11-12): deleting a chat made the next chat's identical question unwritable.
+
+    A live row or a live derivative with the same bytes is no veto: it is servable truth, and
+    counting it made the THIRD chat that asked the question lose its answer once a second chat had
+    written the same words (ledger V-058). A row born ERASED with these bytes holds no bytes of its
+    own; the erasure it was bound to is one of the tombstones read here. A withheld payload is not
+    an erasure and always keeps the veto, as does a derivative whose governing row is withheld or
+    missing. Any read failure answers False, so the caller keeps its fail-closed veto."""
+    clean = _sha256_hex(str(text or ""))
+    cutoff = str(cutoff_iso or "").strip()
+    if not clean or not cutoff:
+        return False
+    try:
+        with _availability_connection() as conn:
+            if conn.execute(
+                "SELECT 1 FROM a7_finalizations WHERE content_hash = ? AND availability = ? LIMIT 1",
+                (clean, AVAILABILITY_WITHHELD),
+            ).fetchone():
+                return False
+            if conn.execute(
+                """
+                SELECT 1 FROM a8_governed_derivatives d
+                LEFT JOIN a7_finalizations f ON f.finalization_id = d.finalization_id
+                WHERE d.value_key = ? AND (f.finalization_id IS NULL OR f.availability = ?)
+                LIMIT 1
+                """,
+                (clean, AVAILABILITY_WITHHELD),
+            ).fetchone():
+                return False
+            # An erased derivative counts from the moment its governing row was erased.
+            erased_derivatives = conn.execute(
+                """
+                SELECT d.finalization_id AS fid,
+                       (SELECT MAX(e.created_at) FROM a7_governance_events e
+                         WHERE e.finalization_id = d.finalization_id
+                           AND e.event_kind = 'availability_transition'
+                           AND e.new_state = ?) AS erased_at
+                FROM a8_governed_derivatives d
+                JOIN a7_finalizations f ON f.finalization_id = d.finalization_id
+                WHERE d.value_key = ? AND f.availability = ?
+                """,
+                (AVAILABILITY_ERASED, clean, AVAILABILITY_ERASED),
+            ).fetchall()
+            rows = conn.execute(
+                "SELECT created_at FROM a7_governance_events WHERE event_kind = ? AND reason IN (?, ?)",
+                (EVENT_KIND_ERASURE_DIGEST_TOMBSTONE, clean, _keyed_tombstone_value(clean)),
+            ).fetchall()
+    except Exception:
+        return False
+    times = [str(row["created_at"] or "") for row in rows]
+    derivative_times = [str(row["erased_at"] or "") for row in erased_derivatives]
+    if not times:
+        return False
+    return all(t and t < cutoff for t in (*times, *derivative_times))
+
+
 def payload_availability_for_text(text: str) -> str | None:
     """Serve-time availability verdict for payload-derived text (see
     payload_availability_for_hash)."""
@@ -1976,6 +2374,59 @@ def payload_availability_for_request_id(request_id: str) -> str | None:
         return AVAILABILITY_WITHHELD
     if verdicts:
         return sorted(verdicts)[0]
+    return None
+
+
+def request_lineage_governed_state(request_id: str) -> str | None:
+    """WITHHELD / ERASED when a payload this request governs was ITSELF put in that state.
+
+    ``payload_availability_for_request_id`` reports the stored column, and that column is also
+    set at BIRTH: a fresh finalization whose bytes equal an already-erased payload is bound to
+    that payload's privacy state (PASS003 inheritance), so the erased bytes cannot be minted
+    AVAILABLE again. That is a fact about the BYTES of the reply. It is not an act on this
+    request: nobody withheld or erased this turn.
+
+    A derivative that records what the PERSON said in a turn (an operator-profile item) must
+    gate on acts against its own turn. Measured 2026-11-11 on the chat page: say your name,
+    delete that chat, say it again in a new chat -- the acknowledgement was byte-identical to the
+    erased one, the new request was born ERASED, and the name VOOL had just said it would
+    remember was unservable from the first read.
+
+    So this reads the governance record: a state counts only when a transition INTO it was
+    recorded for one of this request's finalizations. The value bytes of the derivative are
+    still judged separately by ``writer_may_persist_text``, and erasing this request later still
+    sweeps its derivatives (``erase_finalization_payload`` runs the sweep for an already-erased
+    row). With no governance record to read, the stored column decides (fail closed).
+    """
+    clean = str(request_id or "").strip()
+    if not clean:
+        return None
+    conn = get_connection()
+    try:
+        try:
+            rows = conn.execute(
+                """
+                SELECT f.availability AS availability
+                  FROM a7_finalizations f
+                 WHERE f.request_id = ? AND f.availability IN (?, ?)
+                   AND EXISTS (
+                       SELECT 1 FROM a7_governance_events e
+                        WHERE e.finalization_id = f.finalization_id
+                          AND e.event_kind = 'availability_transition'
+                          AND e.new_state = f.availability
+                   )
+                """,
+                (clean, AVAILABILITY_WITHHELD, AVAILABILITY_ERASED),
+            ).fetchall()
+        except Exception:
+            return payload_availability_for_request_id(clean)
+    finally:
+        conn.close()
+    verdicts = {str(row["availability"] or "") for row in rows}
+    if AVAILABILITY_ERASED in verdicts:
+        return AVAILABILITY_ERASED
+    if AVAILABILITY_WITHHELD in verdicts:
+        return AVAILABILITY_WITHHELD
     return None
 
 
@@ -2349,7 +2800,9 @@ def set_availability(
     # Lock ordering is unchanged and uniform — A8_TRAVERSAL_LOCK is always taken BEFORE any
     # sqlite transaction, never after — so this introduces no inversion. The lock is an RLock,
     # so an erase path that re-enters through here on the same thread still proceeds. Both
-    # critical sections are short and hold no network or model call.
+    # critical sections are short and hold no network or model call. The transition itself never
+    # enters the forget fence under this lock, so it needs no fence of its own; the sweep, which
+    # does, takes the fence first (`_a8_traversal`).
     with A8_TRAVERSAL_LOCK:
         return _set_availability_locked(
             clean_fid,
@@ -2595,6 +3048,32 @@ def _private_chat_still_on(source_context: dict[str, Any]) -> bool:
         return True
 
 
+def _turn_began_after_its_erasure(commit: dict[str, Any]) -> bool:
+    """True when this answer's turn was accepted after the only erasure that covers its bytes.
+
+    Erase lineage (owner decision 2026-11-12): a deletion binds to the chats that existed when it
+    ran. Deleting a chat left a tombstone keyed by its answer's bytes, and a later chat that
+    produced the same bytes ("31 * 17 = 527.", the same weather reading) was born ERASED: it showed
+    once, then a reload served nothing and the export said "unavailable by privacy policy" (ledger
+    V-058). The turn's start is its request's ``accepted_at`` in the invocation ledger, the moment
+    the person sent it; :func:`erased_only_before` keeps the veto for a live or withheld row, a
+    governed derivative that is not erased, and any turn that was already running when the
+    erasure ran. No request, or anything unreadable, keeps the inherited verdict (fail closed).
+    """
+    request_id = str(commit.get("request_id") or "").strip()
+    if not request_id:
+        return False
+    try:
+        from core.invocation.ledger import get_invocation
+
+        began = str((get_invocation(request_id) or {}).get("accepted_at") or "")
+    except Exception:
+        return False
+    if not began:
+        return False
+    return erased_only_before(str(commit.get("canonical_content") or ""), began)
+
+
 def _bind_durably(commit: dict[str, Any], *, private: bool = False) -> str:
     """Engine-enforced durable binding (immutable-first-insert).
 
@@ -2651,6 +3130,10 @@ def _bind_durably(commit: dict[str, Any], *, private: bool = False) -> str:
                 )
             except Exception:
                 _inherited = AVAILABILITY_ERASED  # fail closed on live-store outage
+            if _inherited == AVAILABILITY_ERASED and _turn_began_after_its_erasure(commit):
+                # Erase lineage: the bytes match only an erasure from before this turn was
+                # accepted, so they are this turn's own answer, not a resurrection.
+                _inherited = ""
             _inherit_unavailable = _inherited in _UNSERVEABLE_AVAILABILITY
             _availability = (
                 _inherited if _inherit_unavailable else AVAILABILITY_AVAILABLE
@@ -3813,8 +4296,9 @@ def _run_derivative_sweep(
     failed = False
     # ERASE dominates late writers: no in-flight writer that consults this
     # lock can slip a durable write between its eligibility check and commit
-    # while the traversal runs (mirror publish TOCTOU closure).
-    with A8_TRAVERSAL_LOCK:
+    # while the traversal runs (mirror publish TOCTOU closure). The forget fence is taken first
+    # (`_a8_traversal`): the memory step enters it, and a forget holds it while it takes this lock.
+    with _a8_traversal():
         for store_name, step in steps:
             try:
                 outcome = str(step() or _SWEEP_STEP_OK)

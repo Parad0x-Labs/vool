@@ -69,6 +69,21 @@ def runtime_capability_ledger(
         and public_hive_write_enabled_fn(public_hive_cfg)
     )
     web_enabled = bool(allow_web_fallback_fn())
+    web_unsupported_reason = _web_unsupported_reason()
+    if web_enabled:
+        # Private web on but its route down: lookups are unavailable for THAT reason, and the
+        # reply should say so plainly instead of claiming web lookups are switched off.
+        try:
+            from core import private_web
+
+            _route_problem = private_web.route_problem()
+        except Exception:
+            _route_problem = None
+        if _route_problem:
+            web_enabled = False
+            web_unsupported_reason = (
+                f"{_route_problem} Check Settings > Privacy & Permissions > Private web, or turn it off."
+            )
     browser_enabled = bool(allow_browser_fallback_fn()) and bool(policy_engine.browser_runtime_enabled())
     web_intents = sorted(item for item in _WEB_TOOL_INTENTS if item != "browser.render")
     entries: list[dict[str, Any]] = [
@@ -79,10 +94,7 @@ def runtime_capability_ledger(
             "supported": web_enabled,
             "support_level": "supported" if web_enabled else "unsupported",
             "availability_state": "ready" if web_enabled else "unavailable",
-            "unsupported_reason": (
-                "Web lookups are off. Turn them on in Settings > Privacy & Permissions > Web lookups. "
-                "(Command line: web lookup is opt-in; enable with VOOL_ENABLE_WEB=1.)"
-            ),
+            "unsupported_reason": web_unsupported_reason,
             "intents": web_intents,
             "public_tag": "web.live_lookup",
         },
@@ -612,8 +624,9 @@ def _plugin_available(source: str) -> bool:
         return False
     try:
         from core.plugin_lifecycle import is_available
+        from core.plugin_tools import runtime_lane_open
 
-        return bool(is_available(plugin_id))
+        return bool(is_available(plugin_id) and runtime_lane_open(plugin_id))
     except Exception:
         # An unreadable lifecycle store offers nothing. The old store failed OPEN, which on a
         # permission surface is the wrong direction.
@@ -627,14 +640,11 @@ def _plugin_tool_specs() -> list[dict[str, Any]]:
     tool is indistinguishable from a built-in — same native schema, same permission derivation,
     same execution record, same answer binding. Nothing downstream branches on where it came from.
 
-    Behind a flag and fail-soft: a broken plugin must never cost the user their built-in tools.
+    Every package needs the plugin-tools feature switch. A v1 package also needs its explicit
+    verified lifecycle consent; a broken plugin never costs the user built-in tools.
     """
 
     try:
-        from core.runtime_flags import flag_enabled
-
-        if not flag_enabled("plugin_runtime_tools"):
-            return []
         from core.tool_registry import registered_tools
 
         return [
@@ -815,3 +825,19 @@ def _operator_argument_schema(tool_id: str) -> dict[str, str]:
             "duration_minutes": "integer optional",
         }
     return {}
+
+
+def _web_unsupported_reason() -> str:
+    """Why web lookup is unavailable, for THIS turn. An Offline chat (or a machine kept fully
+    local) gets its own words: measured 2026-11-12 on the Mac, an Offline chat told the user to
+    switch Web lookups on and to set an environment variable, which would not have helped."""
+    try:
+        from core.remote_fetch_policy import local_only_active, web_unavailable_reason
+
+        if local_only_active():
+            return web_unavailable_reason()
+    except Exception:
+        pass
+    # Chat words only: the 0.7.8 sweep (2026-11-12) flagged the environment-variable hint here
+    # as engineering text in a chat reply.
+    return "Web lookups are off. You can turn them on in Settings, Privacy & Permissions."

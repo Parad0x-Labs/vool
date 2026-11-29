@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.request_trust import turn_is_remote
+from core.request_trust import REMOTE_GRANT_PAID, remote_turn_lacks
 
 from .fast_live_info_runtime_dispatch import build_live_info_response_result
 from .fast_live_info_runtime_preflight import prepare_live_info_request
@@ -55,7 +55,15 @@ def record_live_info_observation(
 
     if not isinstance(source_context, dict):
         return False
-    clean = [note for note in list(notes or []) if isinstance(note, dict)]
+    # A `_weather_no_result` placeholder is the lane SAYING a place came back empty, not a row it
+    # retrieved: counting one as a result made a turn whose every note was a placeholder record
+    # ok=True and mint observation support from a dict with no source, no summary, no url. The
+    # docstring's own contract (a failed lookup records ok=False and mints nothing) starts here.
+    clean = [
+        note
+        for note in list(notes or [])
+        if isinstance(note, dict) and not note.get("_weather_no_result")
+    ]
     observation = {
         "schema": "tool_observation_v1",
         "intent": "live_info.lookup",
@@ -89,6 +97,43 @@ def record_live_info_observation(
     return True
 
 
+def _phone_without_paid_services_answer(
+    agent: Any,
+    user_input: str,
+    *,
+    session_id: str,
+    source_context: dict[str, object] | None,
+    interpretation: Any,
+) -> dict[str, Any] | None:
+    """A paired phone without "Look things up online" asked for the weather, news or a price.
+
+    The lane used to stand down without a word and the model, offered no live tools, answered from memory. Say
+    what the phone may not do and where the owner turns it on, as the file asks of a phone without the computer
+    right are answered. Any other turn that lacks the right (an unpaired caller) still just stands down.
+    """
+    from core.request_trust import REMOTE_GRANT_REFUSAL_TEXT, remote_turn_device
+
+    if remote_turn_device(source_context) is None:
+        return None
+    live_mode, _query, preflight_result = prepare_live_info_request(
+        agent, user_input, session_id=session_id, source_context=source_context, interpretation=interpretation,
+    )
+    if not live_mode:
+        return None
+    if preflight_result is not None:
+        return preflight_result  # live lookups are off on this computer: that answer comes first
+    from core.request_trust import seal_remote_grant_refusal
+
+    return seal_remote_grant_refusal(agent._fast_path_result(
+        session_id=session_id,
+        user_input=user_input,
+        response=REMOTE_GRANT_REFUSAL_TEXT[REMOTE_GRANT_PAID],
+        confidence=0.95,
+        source_context=source_context,
+        reason="phone_without_paid_services",
+    ), REMOTE_GRANT_PAID)
+
+
 def maybe_handle_live_info_fast_path(
     agent: Any,
     user_input: str,
@@ -98,8 +143,10 @@ def maybe_handle_live_info_fast_path(
     interpretation: Any,
     response_class: Any,
 ) -> dict[str, Any] | None:
-    if turn_is_remote(source_context):
-        return None
+    if remote_turn_lacks(source_context, REMOTE_GRANT_PAID):
+        return _phone_without_paid_services_answer(
+            agent, user_input, session_id=session_id, source_context=source_context, interpretation=interpretation,
+        )
     live_mode, query, preflight_result = prepare_live_info_request(
         agent,
         user_input,
@@ -207,6 +254,26 @@ def maybe_handle_live_info_fast_path(
     # branch (`chat_truth_live_info_result`, the unresolved-price road, the failure text) can be the
     # one that forgets.
     record_live_info_observation(source_context, notes)
+    # The answer below is written FROM these notes: bind them, through the same binder the
+    # prefetch lane uses for evidence a pre-model lane retrieved, so the grounding gate can see
+    # that the sources reached the writing call. Measured on the 0.7.8 sweep (block 2): "look up
+    # online how tall the eiffel tower is" retrieved 3 sources, answered "330 m", and was refused
+    # at bound_to_synthesis because nothing recorded the binding. The gate itself is unchanged:
+    # an answer the bound sources do not support is still refused.
+    if notes:
+        try:
+            from types import SimpleNamespace
+
+            from core.agent_runtime.current_evidence_prefetch import _bind_existing_notes
+
+            _bind_existing_notes(
+                [dict(note) for note in notes if isinstance(note, dict)],
+                task=SimpleNamespace(task_id=str((source_context or {}).get("task_id") or "")),
+                effective_input=user_input,
+                source_context=source_context if isinstance(source_context, dict) else None,
+            )
+        except Exception:
+            pass
     return build_live_info_response_result(
         agent,
         session_id=session_id,

@@ -12,6 +12,7 @@ from core.brain_hive_artifacts import store_artifact_manifest
 from core.brain_hive_research import is_disposable_research_topic
 from core.candidate_knowledge_lane import get_candidate_by_id
 from core.curiosity_roamer import CuriosityRoamer
+from core.disclosure.direct import received_headers, request_options
 from core.hive_activity_tracker import HiveActivityTracker
 from core.provider_invocation_gateway import (
     seal_direct_provider_invocation,
@@ -1068,13 +1069,28 @@ def _generate_refinement_queries(
         from core.hardware_tier import recommended_ollama_model
 
         model = recommended_ollama_model()
+        # Ollama's own chat door with the model's shared runner options and residency, the way the first research
+        # pass posts (core.brain_hive_research): the OpenAI-compatible door takes no window, so this second pass
+        # loaded the model again at the server's own context and evicted the runner the first pass had just used.
+        from core.agent_runtime.builder.controller import is_thinking_capable_model
+        from core.runtime_provider_defaults import ollama_direct_residency_fields, ollama_direct_runner_options
+
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.8,
-            "max_tokens": 300,
+            "stream": False,
+            "options": {
+                "temperature": 0.8,
+                "num_predict": 300,
+                **ollama_direct_runner_options(model, bundle_role="general"),
+            },
+            **ollama_direct_residency_fields(),
         }
+        if is_thinking_capable_model(model):
+            payload["think"] = False
+        _disclosure_endpoint = f"{base_url.rstrip('/')}/api/chat"
         permit = seal_direct_provider_invocation(
+            destination_url=_disclosure_endpoint,
             provider_id="ollama:research-refinement",
             model_id=model,
             operation="research_query_refinement",
@@ -1097,13 +1113,15 @@ def _generate_refinement_queries(
             max_output_tokens=300,
             header_names=("Content-Type",),
         )
+        _disclosure_body = permit.consume()
         resp = __import__("requests").post(
-            f"{base_url}/v1/chat/completions",
-            json=permit.consume(),
+            _disclosure_endpoint,
+            **request_options(_disclosure_body, _disclosure_endpoint),
             timeout=25,
         )
+        received_headers(_disclosure_body)
         resp.raise_for_status()
-        text = resp.json()["choices"][0]["message"]["content"].strip()
+        text = str(((resp.json().get("message") or {}).get("content")) or "").strip()
         lines = [
             line.strip().lstrip("0123456789.-) ").strip()
             for line in text.splitlines()

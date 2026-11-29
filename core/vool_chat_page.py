@@ -94,6 +94,7 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-sy
 .plugins-empty { color:var(--muted); font-size:13px; }
 .modal.modal-lg { width:min(820px,94vw); height:min(615px,86vh); max-height:86vh; display:flex; flex-direction:column; }
 .modal.settings-frame-modal { padding:0; overflow:hidden; }
+.modal.settings-frame-modal.browser-surface { width:min(1280px,96vw); height:min(880px,92vh); max-height:92vh; }
 #settingsFrame { flex:1 1 auto; width:100%; min-height:0; border:0; background:var(--panel-solid); }
 .modal.modal-lg .modal-body { flex:1 1 auto; overflow:auto; min-height:0; }
 .plugins-search { width:100%; box-sizing:border-box; margin:2px 0 14px; padding:10px 13px; background:var(--bg); color:var(--ink); border:1px solid var(--border); border-radius:10px; font:inherit; font-size:14px; }
@@ -129,6 +130,17 @@ img.chat-img:hover { border-color:var(--accent); }
   text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 .chat-provenance .prov-more:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
 .chat-provenance .prov-raw[hidden] { display:none; }
+.chat-provenance.chat-skills-used { margin-top:6px; }
+.chat-campaign-card { margin:10px 0 0; padding:10px 12px; border:1px solid var(--border); border-radius:10px; max-width:520px; font-size:0.94em; }
+.chat-campaign-card .cc-title { margin:0 0 4px; font-weight:600; }
+.chat-campaign-card .cc-note { margin:0 0 8px; opacity:0.72; }
+.chat-campaign-card label { display:block; margin:6px 0 2px; opacity:0.85; }
+.chat-campaign-card input, .chat-campaign-card textarea { width:100%; box-sizing:border-box; font:inherit; padding:5px 7px; border:1px solid var(--border); border-radius:6px; background:transparent; color:inherit; }
+.chat-campaign-card textarea { min-height:3.2em; resize:vertical; }
+.chat-campaign-card .cc-row { display:flex; gap:8px; margin-top:10px; }
+.chat-campaign-card button { font:inherit; padding:5px 12px; border-radius:7px; border:1px solid var(--border); background:transparent; color:inherit; cursor:pointer; }
+.chat-campaign-card button.cc-save { color:var(--accent); font-weight:600; }
+.chat-campaign-card .cc-msg { margin:8px 0 0; }
 .chat-provenance.prov-open { white-space:normal; }
 .chat-provenance.prov-open .prov-raw { display:block; margin-top:4px; overflow-wrap:anywhere; }
 /* The Proof Chip: one served turn's evidence, projected read-only by the server and rendered
@@ -143,6 +155,21 @@ img.chat-img:hover { border-color:var(--accent); }
 .proof-chip-head > span { white-space:nowrap; }   /* narrow windows wrap whole items, never mid-word */
 .proof-chip-head:hover { color:var(--ink); border-color:var(--accent); }
 .proof-chip .pc-state { font-weight:700; letter-spacing:.4px; }
+.proof-chip .pc-route { font-weight:600; color:var(--ink); }
+.proof-chip .pc-model { font-weight:600; color:var(--ink); }
+.pop-item.is-loaded .pi-hint::before { content:''; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--ok); margin-inline-end:5px; vertical-align:middle; }
+.act-receipts { display:flex; flex-direction:column; gap:4px; margin:6px 0; }
+.spend-alert { margin:6px 0; }
+.spend-alert-line { font-size:12.5px; color:var(--ink); border-left:3px solid var(--warn); padding:3px 9px; }
+.spend-alert-line.spend-reached { border-left-color:var(--bad); }
+.spend-limits-btn { font:inherit; font-size:12px; background:none; border:1px solid var(--line, var(--muted)); color:var(--ink); border-radius:6px; padding:1px 8px; margin-left:6px; cursor:pointer; }
+.act-receipt { font-size:12.5px; color:var(--ink); border-left:3px solid var(--muted); padding:3px 9px; }
+.act-receipt .act-state { font-weight:700; margin-left:4px; }
+.act-receipt.act-checked, .act-receipt.act-sent, .act-receipt.act-done { border-left-color:var(--accent); }
+.act-receipt.act-waiting { border-left-color:var(--warn); }
+.act-receipt.act-failed, .act-receipt.act-mismatch { border-left-color:var(--bad); }
+.act-receipt .act-reason { color:var(--muted); margin-top:2px; }
+.proof-chip .pc-route-unknown { color:var(--warn); }
 .proof-chip .pc-state-verified { color:var(--muted); }
 .proof-chip .pc-state-recorded { color:var(--muted); }
 .proof-chip .pc-state-incomplete { color:var(--warn); }
@@ -293,29 +320,48 @@ code { background:var(--bg); border:1px solid var(--border); border-radius:5px; 
 #sessions .session { display:flex; align-items:center; gap:4px; background:transparent; color:var(--ink); border:1px solid transparent; border-radius:8px; padding:6px 8px; font-size:13px; }
 #sessions .session:hover { background:var(--user); }
 #sessions .session.active { background:var(--active); border-color:var(--border); }
+#sessions .session.deleting { opacity:.45; pointer-events:none; }
 #sessions .s-emoji { flex:0 0 auto; font-size:13px; line-height:1; }
 #sessions .s-emoji:empty { display:none; }
 #sessions .s-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
 /* Chats nest under their project/General header as a tree: indented, with a thin left guide line. */
 #sessions .session.nested { margin-left:11px; padding-left:12px; border-left:1px solid var(--border); border-top-left-radius:0; border-bottom-left-radius:0; }
 #sessions .session.nested.active { border-left-color:var(--accent); }
-#sessions .pin-head .proj-name::before { content:'\1F4CC  '; }
-#sessions .s-pin-mark { flex:0 0 auto; font-size:11px; opacity:.75; margin-left:4px; }
 #sessions .s-rename { flex:1; min-width:0; background:var(--bg); color:var(--ink); border:1px solid var(--accent); border-radius:6px; padding:2px 6px; font:inherit; font-size:13px; }
-#sessions .s-actions { display:none; gap:2px; flex:0 0 auto; }
-#sessions .session:hover .s-actions, #sessions .session:focus-within .s-actions { display:flex; }
+#sessions .s-actions { display:none; gap:1px; flex:0 0 auto; }
+/* Keyboard focus shows a row's actions; a mouse click on one of them does not keep them pinned open. */
+#sessions .session:hover .s-actions, #sessions .session:has(:focus-visible) .s-actions { display:flex; }
 #sessions .s-title:focus-visible { outline:2px solid var(--accent); outline-offset:1px; border-radius:4px; }
 #sessions .session { cursor:pointer; }
 /* Touch screens have no hover: the row actions are always there. */
 @media (hover: none) {   /* touch: a tap never reveals buttons under the finger; only the open chat and its project show theirs */
   #sessions .session .s-actions, .proj-head .proj-actions { display:none !important; }
   #sessions .session.active .s-actions, .proj-head.active .proj-actions { display:flex !important; }
+  #sessions .session.pinned:not(.active) .s-actions { display:flex !important; }
+  #sessions .session.pinned:not(.active) .s-actions > :not(.s-pin) { display:none; }
+  #sessions .session.more-open.active .s-actions > .s-act:not(.s-more-toggle) { display:none; }
 }
-#sessions .s-act { background:transparent; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:2px 5px; border-radius:4px; line-height:1; }
+#sessions .s-act { background:transparent; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:2px 3px; border-radius:4px; line-height:1; }
 #sessions .s-act:hover { color:var(--ink); background:var(--bg); }
+/* Row actions: pin, rename, archive, delete always; emoji/colour and move-to-project open from the
+   chevron. A pinned chat keeps its (filled) pin showing when the row is idle -- that one icon is
+   both the "pinned" mark and the unpin button. */
+#sessions .s-more { display:none; gap:2px; }
+#sessions .session.more-open .s-more { display:inline-flex; }
+/* Open, the chevron swaps the row's actions instead of adding to them, so the title keeps its room. */
+#sessions .session.more-open:is(:hover, :has(:focus-visible)) .s-actions > .s-act:not(.s-more-toggle) { display:none; }
+/* While the actions show, the wide "Needs you" pill steps aside for the title (it is back on leave). */
+#sessions .session:is(:hover, :has(:focus-visible)) .lc-badge.lc-needs { display:none; }
+#sessions .s-more-toggle::before { transition:transform .15s ease; }
+#sessions .session.more-open .s-more-toggle::before { transform:scaleX(-1); }
+#sessions .s-act.s-pin.on { color:var(--accent); }
+#sessions .session.pinned .s-actions { display:flex; }
+#sessions .session.pinned:not(:hover):not(:has(:focus-visible)) .s-actions > :not(.s-pin) { display:none; }
 #sessions .arch-head { color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; padding:12px 10px 4px; cursor:pointer; user-select:none; }
 #sessions .arch-head:hover { color:var(--ink); }
 #sessions .side-empty { color:var(--muted); font-size:12px; padding:8px 10px; }
+#sessions .side-loading { color:var(--muted); font-size:12px; padding:8px 10px; }
+.server-turn-working { color:var(--muted); }
 /* Chat/project lifecycle indicator: a compact, terminal-style status tag -- never a progress bar,
    never a percentage, only what the runtime has actually reported. Priority (highest first) is
    needs_user > working > complete_unseen, enforced in chatLifecycleState(), not here -- only one
@@ -502,8 +548,8 @@ header a:hover { text-decoration:underline; }
 .empty-greet { color:var(--ink); font-size:22px; font-weight:600; margin-bottom:4px; }
 .empty-sub { color:var(--ink); font-size:16px; margin-bottom:18px; }
 .empty-starts { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:0 auto 18px; }
-.empty-start { background:var(--panel); color:var(--ink); border:1px solid var(--border); border-radius:999px; padding:6px 14px; font:inherit; font-size:13px; cursor:pointer; }
-.empty-start:hover, .empty-start:focus-visible { border-color:var(--accent); }
+.empty-start, .spend-card-btn { background:var(--panel); color:var(--ink); border:1px solid var(--border); border-radius:999px; padding:6px 14px; font:inherit; font-size:13px; cursor:pointer; }
+.empty-start:hover, .empty-start:focus-visible, .spend-card-btn:hover, .spend-card-btn:focus-visible { border-color:var(--accent); }
 /* On a phone the starters stack on the left, clear of the pet's resting spot on the right, and stay
    under menus and panels (no z-index of their own). */
 @media (max-width:600px) { .empty-starts { flex-direction:column; align-items:flex-start; } }
@@ -511,6 +557,19 @@ header a:hover { text-decoration:underline; }
 #log.has-draft .empty-starts { visibility:hidden; }
 /* Shortcut labels read left to right in every language ("Ctrl+/" never turns into "/+Ctrl"). */
 kbd { direction:ltr; unicode-bidi:isolate; }
+.today-box { text-align:left; margin:22px auto 0; max-width:440px; border:1px solid var(--line, var(--muted)); border-radius:12px; padding:10px 14px; display:flex; flex-direction:column; gap:8px; font-size:13px; }
+.today-head { font-weight:700; }
+.spend-card { text-align:left; margin:12px auto 0; max-width:440px; border:1px solid var(--line, var(--muted)); border-radius:12px; padding:10px 14px; display:flex; flex-direction:column; gap:8px; font-size:13px; }
+.spend-card b { font-weight:700; }
+.spend-card-acts { display:flex; gap:8px; flex-wrap:wrap; }
+/* Both boxes set display:flex, which beats the hidden attribute: an empty box would show as a bare outline. */
+.today-box[hidden], .spend-card[hidden] { display:none; }
+.today-sec { display:flex; flex-direction:column; gap:3px; }
+.today-sec > b { font-size:12px; color:var(--muted); font-weight:600; }
+.today-row { color:var(--ink); }
+.today-when { color:var(--muted); font-variant-numeric:tabular-nums; }
+.today-late .today-when { color:var(--warn); }
+.today-off, .today-more { color:var(--muted); }
 .empty-hint { font-family:Georgia,'Times New Roman',serif; font-style:italic; font-size:14px; line-height:1.5; color:var(--ink); max-width:440px; margin:2px auto 0; }
 /* A size container: the control row's breakpoint has to key off the room the FOOTER actually has,
    not off the window. The sidebar and the Activity panel can take 900px of a 1280px window, so a
@@ -611,7 +670,7 @@ body.answer-pending footer { position: relative; z-index: 35; }
 .perm-ico { font-size:15px; flex:0 0 auto; }
 .perm-copy { flex:1 1 auto; min-width:0; }
 .perm-msg { font-weight:650; }
-.perm-meta { color:var(--muted); font-size:11px; line-height:1.45; margin-top:2px; }
+.perm-meta { color:var(--muted); font-size:11px; line-height:1.45; margin-top:2px; overflow-wrap:anywhere; }
 .perm-detail { margin-top:7px; padding:7px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--muted); font-size:11px; white-space:pre-wrap; max-height:160px; overflow:auto; }
 .perm-actions { flex:0 0 auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
 .perm-btn { font:inherit; font-size:12.5px; border:1px solid var(--border); background:var(--field); color:var(--ink); border-radius:8px; padding:5px 11px; cursor:pointer; white-space:nowrap; }
@@ -678,6 +737,19 @@ body.answer-pending footer { position: relative; z-index: 35; }
 .ctrl-btn:hover { border-color:var(--accent); }
 .ctrl-btn:disabled { opacity:.55; cursor:default; }
 .ctrl-btn .caret { flex:0 0 auto; color:var(--muted); font-size:10px; }
+/* Private web (Tor or a VPN) in the header: the onion alone while it is off, the route's name in colour while it is
+   on, amber while it connects, red when it is down. The same setting as Settings > Privacy > Going online. */
+#privWebBtn { border-radius:999px; padding:5px 9px; gap:5px; color:var(--muted); background:var(--field); }
+#privWebLbl:empty { display:none; }
+#privWebBtn .vi::before { width:1.15em; height:1.15em; }
+#privWebBtn[data-state="on"] { color:var(--accent); border-color:var(--accent); background:var(--accent-soft); }
+#privWebBtn[data-state="starting"] { color:var(--warn); border-color:var(--warn); }
+#privWebBtn[data-state="down"] { color:var(--bad); border-color:var(--bad); }
+#privWebLbl { font-size:12px; font-weight:700; white-space:nowrap; }
+#privWebPop { min-width:220px; }
+#privWebPop .pop-note { color:var(--muted); font-size:12px; padding:6px 8px 4px; max-width:260px; }
+@media (prefers-reduced-motion: no-preference) { #privWebBtn[data-state="starting"] .vi::before { animation:privWebPulse 1.1s ease-in-out infinite; } }
+@keyframes privWebPulse { 50% { opacity:.35; } }
 /* The character cap is applied in script (so the tooltip keeps the exact name); this is the layout
    backstop for a label that is still too wide for the room the row actually has. */
 .ctrl-btn { max-width:100%; min-width:0; }
@@ -821,6 +893,7 @@ body:not(.panel-open) #xpResize { display:none; }
 .pop-item .pi-icon { flex:0 0 auto; width:16px; color:var(--muted); font-size:12px; text-align:center; }
 .pop-item .pi-body { flex:1; min-width:0; }
 .pop-item .pi-hint { color:var(--muted); font-size:11px; }
+.pop-item .pi-hint.pi-lag { display:block; color:var(--warn); }
 .pop-item .pi-price { flex:0 0 auto; color:var(--muted); font-size:11px; margin-left:auto; padding-left:8px; }
 .pop-item .pi-price.free { color:var(--ok); }
 .pop-note, .pop-hint { color:var(--muted); font-size:11px; padding:5px 8px 4px; }
@@ -992,6 +1065,10 @@ mark.cs-hit.cs-active { background:var(--warn); color:#1a1205; }
 .tc-report { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
 .tc-report:hover { color:var(--ink); border-color:var(--accent); }
 body.vool-offline .tc-report { display:none; }
+/* "Try again" on a failed turn: the way forward, so it reads as the main action of the row. */
+.tc-retry { background:transparent; color:var(--accent); border:1px solid var(--accent); border-radius:8px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
+.tc-retry:hover { background:var(--field); }
+body.vool-offline .tc-retry { display:none; }
 /* One calm line while the VOOL service cannot be reached; it clears itself when VOOL is back. */
 .offline-bar { display:flex; align-items:center; gap:10px; flex-shrink:0; padding:7px 16px; border-bottom:1px solid var(--border); background:var(--field); color:var(--ink); font-size:13px; }
 .offline-bar[hidden] { display:none; }
@@ -1222,7 +1299,7 @@ body:not(.panel-open) #xpanel { display:none; }
   .no-model-actions .setup-line-open { font-size:13px; padding:6px 13px; }
 </style>
 </head>
-<body>
+<body data-vool-stage="chat">
 <aside id="sidebar">
   <div class="side-head">
     <span class="side-title" data-i18n="sidebar.chats">Chats</span>
@@ -1256,11 +1333,13 @@ body:not(.panel-open) #xpanel { display:none; }
     <div class="popover below" id="modelPop" role="menu" aria-label="Model" data-i18n-aria-label="header.model_popover_title">
       <div class="pop-title" id="runTitle" data-i18n="header.run_title">Where VOOL can run</div>
       <div class="run-switch" role="radiogroup" aria-labelledby="runTitle">
+        <button type="button" class="run-choice" role="radio" aria-checked="false" data-run-model="vool-offline"><b data-i18n="header.run_offline">Offline</b><small data-i18n="header.run_offline_hint">nothing goes online</small></button>
+        <button type="button" class="run-choice" role="radio" aria-checked="false" data-run-model="vool-local-only"><b data-i18n="header.run_computer_only">Computer + web</b><small data-i18n="header.run_computer_only_hint">no cloud AI</small></button>
         <button type="button" class="run-choice" role="radio" aria-checked="true" data-run-model="vool"><b data-i18n="header.run_local_first">Local first</b><small data-i18n="header.run_local_first_hint">free cloud only if needed</small></button>
-        <button type="button" class="run-choice" role="radio" aria-checked="false" data-run-model="vool-local-only"><b data-i18n="header.run_computer_only">This computer only</b><small data-i18n="header.run_computer_only_hint">cloud blocked</small></button>
       </div>
+      <div class="run-hint" id="runModeNote" data-i18n="header.run_local_first_explainer">Uses this computer first, and free cloud AI only if needed. Looks things up on the web when a question needs it.</div>
+      <div class="run-hint" id="runWebNote" hidden></div>
       <div class="run-hint" data-i18n="header.run_explainer">Auto never picks a paid model. Choosing a model below pins it.</div>
-      <div class="run-hint" id="runLocalDisclosure" hidden data-i18n="header.model_local_only_explainer">Local Only routes among the models and tools on this machine and never reaches a cloud provider — not paid, not free, not for planning.</div>
       <div class="pop-title" data-i18n="header.model_popover_title">Model</div>
       <div class="pop-prov" id="modelProv" hidden></div>
       <button type="button" class="pop-item" role="menuitemradio" aria-checked="false" data-model="vool"><span class="pi-check"></span><span class="pi-body"><span data-i18n="header.model_auto_option">VOOL Auto</span> <span class="pi-hint" data-i18n="header.model_auto_hint">local-first &middot; free</span></span></button>
@@ -1272,6 +1351,10 @@ body:not(.panel-open) #xpanel { display:none; }
         <div id="modelConnectionDetail"></div>
       </div>
     </div>
+  </div>
+  <div class="ctrl" id="privWebCtrl" hidden>
+    <button type="button" class="ctrl-btn" id="privWebBtn" data-state="off" aria-haspopup="menu" aria-expanded="false" aria-controls="privWebPop"><span class="vi" data-ico="onion" aria-hidden="true"></span><span id="privWebLbl"></span></button>
+    <div class="popover below" id="privWebPop" role="menu"></div>
   </div>
   <span class="spacer"></span>
   <button id="browserBtn" type="button" data-i18n="live.browser">Browser</button>
@@ -1299,7 +1382,7 @@ body:not(.panel-open) #xpanel { display:none; }
        unconditionally), so the element was permanently hidden. /web0 and /trace are reachable from
        Settings -> Advanced, which is a link that actually works. -->
 </header>
-<div id="offlineBar" class="offline-bar" role="status" hidden><span class="ob-text" id="offlineText">VOOL isn&rsquo;t running right now. Your chats are safe. Reconnecting&hellip;</span><button type="button" id="offlineRetry">Try again</button></div>
+<div id="offlineBar" class="offline-bar" role="status" hidden><span class="ob-text" id="offlineText" data-i18n="chat.offline_bar">VOOL isn&rsquo;t running right now. Your chats are safe. Reconnecting&hellip;</span><button type="button" id="offlineRetry" data-i18n="chat.offline_retry">Try again</button></div>
 <div id="searchBar" class="search-bar" role="search" hidden>
   <input type="search" id="searchInput" class="search-field" placeholder="Search this chat — messages, answers, tool results" autocomplete="off" spellcheck="false" aria-label="Search this chat" data-i18n-placeholder="header.search_placeholder" data-i18n-aria-label="header.search_aria">
   <span id="searchCount" class="search-count" aria-live="polite"></span>
@@ -1312,7 +1395,7 @@ body:not(.panel-open) #xpanel { display:none; }
 <div id="jumpLatestWrap"><button type="button" id="jumpLatest" hidden title="Jump to the latest message" aria-label="Jump to the latest message" data-i18n="chat.jump_latest" data-i18n-title="chat.jump_latest_title" data-i18n-aria-label="chat.jump_latest_title">&darr; Latest</button></div>
 <footer>
   <div id="setupLine" class="setup-line" role="status" hidden>
-    <span class="setup-line-text setup-line-plain" id="setupLineText" data-i18n="chat.setup_line_text">Finish setting up VOOL &mdash; four quick steps.</span>
+    <span class="setup-line-text setup-line-plain" id="setupLineText" data-i18n="chat.setup_line_text">Finish setting up VOOL &mdash; five quick steps.</span>
     <button type="button" class="setup-line-open setup-line-plain" id="setupLineOpen" data-i18n="chat.setup_line_open">Finish setup</button>
     <button type="button" class="setup-line-x setup-line-plain" id="setupLineHide" aria-label="Don&rsquo;t remind me" title="Don&rsquo;t remind me &mdash; you can still finish setup from Settings rows" data-i18n-aria-label="chat.setup_line_hide_aria" data-i18n-title="chat.setup_line_hide_title">&times;</button>
     <span class="setup-line-text no-model-part" id="noModelLineText" data-i18n="chat.no_model.line_text">VOOL needs an AI model before it can answer. Setting one up takes about two minutes.</span>
@@ -1580,7 +1663,7 @@ body:not(.panel-open) #xpanel { display:none; }
       <section class="set-sec">
         <h3>Limits <span class="set-sub">power-user caps</span></h3>
         <div class="set-field"><label for="setReserve">Keep free for me <span id="setReserveVal" class="set-num">20%</span> <span class="set-sub2">RAM heavy tasks won&rsquo;t touch</span></label><input type="range" id="setReserve" min="10" max="80" step="5" class="set-range"></div>
-        <div class="set-field row"><label for="setTokenBudget">Daily cloud token budget <span class="set-sub2">0 = unlimited</span></label><input type="number" id="setTokenBudget" class="set-input" min="0" step="1000" style="max-width:160px" placeholder="0"></div>
+        <div class="set-field row" id="setTokenBudgetRow"><label for="setTokenBudget">Daily cloud use guide <span class="set-sub2">0 = unlimited</span></label><input type="number" id="setTokenBudget" class="set-input" min="0" step="1000" style="max-width:160px" placeholder="0"></div>
         <p class="set-help">The RAM reserve is enforced live by the resource governor (a bigger reserve means VOOL leaves more for you). The token budget is a guide today &mdash; nothing enforces it yet and the Usage panel below does not chart against it. A hard daily cut-off is coming next.</p>
       </section>
       <div class="set-row" style="margin-bottom:14px">
@@ -1627,7 +1710,7 @@ body:not(.panel-open) #xpanel { display:none; }
         <div id="wsList" class="keys-list" aria-live="polite"></div>
       </section>
       <section class="set-sec">
-        <h3>Token usage <span class="set-sub">local free vs cloud paid</span></h3>
+        <h3>Usage <span class="set-sub">local free vs cloud paid</span></h3>
         <p class="set-help">How many tokens ran free on your local model vs a paid cloud lane, per model. Counts served responses on this machine.</p>
         <div class="usage-tabs" id="usageTabs" role="tablist">
           <button type="button" class="usage-tab" data-range="today" role="tab">Today</button>
@@ -1695,7 +1778,7 @@ function markTabTitle(kind) {
 // Mac shows the command sign and Linux/Windows show "Ctrl+". Unknown platforms keep the sign.
 const VOOL_IS_MAC = (() => {
   try {
-    const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+    const p = navigator.platform || (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || '';
     return !p || /mac|iphone|ipad|ipod/i.test(p);
   } catch (e) { return true; }
 })();
@@ -2074,12 +2157,19 @@ function reapplyActivitySearch() {
 // mode preference per chat only so a chat reopens consistently; the server remains authoritative.
 // Bypass is deliberately excluded from durable browser preferences and always expires server-side.
 const MODE_LABELS = { manual: pageT('mode.js.manual', 'Manual'), review_edits: pageT('mode.js.review_edits', 'Review edits'), plan: pageT('mode.js.plan', 'Plan'), auto: pageT('mode.js.auto', 'Auto'), bypass_permissions: pageT('mode.js.bypass_permissions', 'Bypass permissions') };
-const MODEL_LABELS = { 'vool': pageT('header.model_auto_option', 'VOOL Auto'), 'vool-local-only': pageT('header.model_local_only_option', 'VOOL Auto Local Only') };
+const MODEL_LABELS = { 'vool': pageT('header.model_auto_option', 'VOOL Auto'), 'vool-local-only': pageT('header.model_local_only_option', 'VOOL Auto Local Only'), 'vool-offline': pageT('header.model_auto_option', 'VOOL Auto') };
 // The Local Only lane, by the one value the server recognises. Kept as a named constant because
 // several checks below have to agree about it exactly: the cloud list is suppressed under it, the
 // no-key revert must not treat it as a stale cloud pin, and the footer disclosure keys off it.
 const LOCAL_ONLY_MODEL = 'vool-local-only';
-function isLocalOnlyMode() { return modelValue === LOCAL_ONLY_MODEL; }
+// The Offline lane: no cloud AI AND nothing goes online. Every "no cloud" check below treats it
+// exactly like Computer + web (isNoCloudModel); only the web note and the egress door differ.
+const OFFLINE_MODEL = 'vool-offline';
+// The three run modes, in menu order (arrow keys walk this list).
+const RUN_MODES = [OFFLINE_MODEL, LOCAL_ONLY_MODEL, 'vool'];
+function isNoCloudModel(m) { return m === LOCAL_ONLY_MODEL || m === OFFLINE_MODEL; }
+function isLocalOnlyMode() { return isNoCloudModel(modelValue); }
+function isOfflineMode() { return modelValue === OFFLINE_MODEL; }
 // A concrete cloud model id chosen from the dropdown: a bare id (gpt-4.1-mini, what the direct
 // providers use), a vendor/name[:tag] slug, or either with an optional provider: prefix. Friendly
 // labels are filled in as the catalog loads; the raw id is the safe fallback. NOTE: this matches
@@ -2131,7 +2221,7 @@ function armTryOnce(chatId, model, label) {
   // One-turn trials may serve a turn even under an explicit pin (the click IS operator
   // intent), but they never REPLACE it: the grant dies with its one turn and the pin
   // is untouched. The send-time paid-ack gate still evaluates the trial model itself.
-  if (modelForChat(chatId) === LOCAL_ONLY_MODEL && !isLocalModel(model)) setModelValue('vool', chatId);
+  if (isNoCloudModel(modelForChat(chatId)) && !isLocalModel(model)) setModelValue('vool', chatId);
   tryOnceGrant = { chatId: String(chatId), model: String(model), label: String(label || model), consumed: false };
   return true;
 }
@@ -2247,6 +2337,9 @@ function newChatState(chatId) {
     mode: 'manual',
     projectId: '',
     pins: [],
+    // False until a real /api/chat/pins answer set `pins`. The pin panel's "No pinned messages"
+    // row may appear only on that answer -- never from a failed read across a restart.
+    pinsKnown: false,
     stickyModel: '',
     bypassGrant: null,
     approvalToken: '',
@@ -2270,9 +2363,17 @@ function newChatState(chatId) {
     chatLedgerSeen: Object.create(null),
     chatLedgerBusy: false,
     chatLedgerTruncated: false,
+    // True while the chat's event ledger could not be read (fetch threw or answered non-OK) and
+    // nothing has rendered yet: the Activity panel then shows the calm retry row, never its
+    // "no activity" text, which a restart window would otherwise fabricate.
+    ledgerUnreachable: false,
     chatActivityOpen: {},
     recoveredTask: null,
     recoveredActivityOpen: {},
+    // The server's own record that THIS chat has a turn executing right now ({preview} or null),
+    // adopted when this page holds no run of its own -- after a reload or a restart. See
+    // adoptServerRunningTurn; the persisted transcript replaces it when the turn ends.
+    serverTurn: null,
   };
 }
 function chatState(chatId) {
@@ -2286,6 +2387,10 @@ function chatState(chatId) {
 // painted and which chat a NEW turn starts in -- never which chat an already-running turn belongs
 // to. Both are reassigned ONLY by setDisplayedChat().
 let displayedChat = '';
+// Per chat: the model that wrote its newest reply finished on this page (the proof chip names it).
+const lastAnswerModel = {};
+// The local model Auto answers the next message with (refreshAutoLocalModel); '' = none ready or unknown.
+let autoLocalModel = '';
 let view = chatState('');
 function setDisplayedChat(chatId) {
   const previousChat = displayedChat;
@@ -2296,6 +2401,7 @@ function setDisplayedChat(chatId) {
   try { if (CANONICAL.test(displayedChat) && location.hash !== '#' + displayedChat) history.replaceState(null, '', '#' + displayedChat); } catch (e) {}
   // Named fragment call site: per-chat composer state (drafts, accent) follows the ONE place the
   // displayed chat is allowed to change. Guarded — the fragment may not be mounted.
+  if (previousChat !== displayedChat && typeof refreshAutoLocalModel === 'function') refreshAutoLocalModel();
   if (window.VoolComposerExtras && previousChat !== displayedChat) {
     try { window.VoolComposerExtras.chatSwitched(previousChat, displayedChat); } catch (e) {}
   }
@@ -2331,6 +2437,9 @@ function isChatBusy(chatId) {
 }
 // Chats with a live run right now. Used for indicators and diagnostics -- never as a gate.
 function busyChatIds() { return Object.keys(chatStates).filter(isChatBusy); }
+// The shared poll scheduler's turn signal: while any chat of this page has a live run, the reads
+// a turn needs run at their fast cadence; with none, the page is idle and they ride the heartbeat.
+if (globalThis.VoolPoll) globalThis.VoolPoll.busyWhen(() => busyChatIds().length > 0);
 // Transcript writes are addressed by the RUN's chat, so an answer that arrives after the user has
 // moved on still lands in the chat that asked for it.
 function recordUserMessage(chatId, text, tsIso, attachments) {
@@ -2439,8 +2548,8 @@ function flushQueuedPatch(id) {
       return;
     }
     _patchRetry.delete(id);
-    toast(res.status === 0 ? "VOOL couldn't be reached, so the new chat name wasn't saved. Try renaming it again."
-      : "Couldn't save the new chat name. Try renaming it again.");
+    toast(res.status === 0 ? pageT('chat.rename_failed_offline', 'VOOL couldn’t be reached, so the new chat name wasn’t saved. Try renaming it again.')
+      : pageT('chat.rename_failed', 'Couldn’t save the new chat name. Try renaming it again.'));
     loadSessions();
   });
 }
@@ -2487,7 +2596,8 @@ function resumedTranscriptLength(run, owner) {
 function canonicalMessagesForModel(history) {
   // Messages brought in from another app are history to read, never model input: they are
   // left out here, so continuing such a chat sends only what was said in VOOL.
-  return (history || []).filter((m) => !(m && m.imported)).map((m) => ({ role: m.role, content: String((m && m.content) || '') }));
+  // A question whose reply was cut off by VOOL stopping is shown, not sent: Ask again sends it.
+  return (history || []).filter((m) => !(m && (m.imported || m.interrupted))).map((m) => ({ role: m.role, content: String((m && m.content) || '') }));
 }
 function applyResponseCommit(run, commit) {
   if (!run || !commit || commit.type !== 'response.commit' || Number(commit.version) < 1) return false;
@@ -2511,7 +2621,7 @@ function applyResponseCommit(run, commit) {
       _owner.history[run.historyIndex].request_id = commitRequest;
     }
     if (run.ended && run.assistantMsgEl && isDisplayed(run.chatId)) {
-      try { mountProofChip(run.assistantMsgEl, run.chatId, commitRequest, run.displayMetadata && run.displayMetadata.presentation_selection); } catch (e) {}
+      try { mountProofChip(run.assistantMsgEl, run.chatId, commitRequest, run.displayMetadata && run.displayMetadata.presentation_selection, true); } catch (e) {}
     }
   }
   return true;
@@ -2548,6 +2658,7 @@ function buildTurnRequestBody(run, modelId, modelSelection) {
     // Sent only while this tab shows private chat: if another tab ended it meanwhile, the server
     // still keeps this message unsaved, because the person sent it believing it would be.
     ...(owner.privateChat ? { private_chat: true } : {}),
+    surface: 'desktop',
     model: modelId,
     model_selection: selectionKind,
     // Only canonical role/content pairs cross the model boundary. Completion timestamps,
@@ -2563,6 +2674,9 @@ function buildTurnRequestBody(run, modelId, modelSelection) {
     // This page handles the chat's typed "a turn is already running" refusal (it reroutes the
     // message into the chat's queue), so it asks for it; a caller that does not ask waits its turn.
     on_busy: 'refuse',
+    // This page shows a cloud preview while its turn waits (the disclosure dialog), so it asks to
+    // wait; any caller that does not ask is told at once that a preview needs review here.
+    disclosure_review: 'wait',
     mode: owner.mode,
     autonomy: (owner.mode === 'auto' || owner.mode === 'bypass_permissions') ? 'auto' : '',
     approval_token: owner.approvalToken,
@@ -2668,11 +2782,10 @@ function maybeReloadForNewBuild(liveCommit) {
 }
 
 // A window can sit open for days, so the load-time check alone is not enough: keep an eye on the
-// daemon and pick up an upgrade within a minute of it happening.
-setInterval(() => {
-  fetch('/api/runtime/version').then((r) => r.json())
-    .then((v) => maybeReloadForNewBuild(v.commit || '')).catch(() => {});
-}, 60000);
+// daemon and pick up an upgrade within a minute of it happening (60000 ms on the shared poll
+// scheduler, core/page_poll_scheduler.py; a hidden window checks again the moment it is shown).
+if (globalThis.VoolPoll) globalThis.VoolPoll.every('runtime-version', () => fetch('/api/runtime/version').then((r) => r.json())
+  .then((v) => maybeReloadForNewBuild(v.commit || '')).catch(() => {}), { idle: 60000, duringTurn: false, immediate: false });
 
 function emptyT(key, fallback) {
   // The greeting/opener catalog keys (first_run.*) resolve through the page's i18n
@@ -2691,10 +2804,10 @@ function showLoadFailed(chatId) {
   const box = document.createElement('div');
   box.className = 'empty load-failed'; box.setAttribute('role', 'status');
   const h = document.createElement('div'); h.className = 'load-failed-title';
-  h.textContent = "Couldn\u2019t load this chat right now.";
+  h.textContent = pageT('chat.load_failed_title', 'Couldn’t load this chat right now.');
   const p = document.createElement('div'); p.className = 'load-failed-text';
-  p.textContent = "VOOL isn\u2019t reachable at the moment. Your chat is safe and will show again once VOOL is back.";
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'tc-view'; b.textContent = 'Try again';
+  p.textContent = pageT('chat.load_failed_text', 'VOOL isn’t reachable at the moment. Your chat is safe and will show again once VOOL is back.');
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'tc-view'; b.textContent = pageT('chat.load_failed_retry', 'Try again');
   b.addEventListener('click', () => openSession(chatId));
   box.appendChild(h); box.appendChild(p); box.appendChild(b);
   logEl.appendChild(box);
@@ -2702,11 +2815,11 @@ function showLoadFailed(chatId) {
 function showEmpty() {
   // Time-aware greeting + a rotating opener so a new chat never opens on a blank screen.
   const h = new Date().getHours();
-  const period = h < 5 ? ['first_run.greet_late_night', 'Still up?', ['🌙', '🦉']] : h < 12 ? ['first_run.greet_morning', 'Good morning', ['👋', '☀️', '☕']]
-    : h < 18 ? ['first_run.greet_afternoon', 'Good afternoon', ['👋', '🙂']] : h < 22 ? ['first_run.greet_evening', 'Good evening', ['👋', '🌆']] : ['first_run.greet_working_late', 'Working late?', ['🌙', '🦉']];
-  // A friendly emoji once in a while (not every open) — Codex-style "Good morning 👋".
-  let greet = emptyT(period[0], period[1]);
-  if (Math.random() < 0.45) greet += ' ' + period[2][Math.floor(Math.random() * period[2].length)];
+  const period = h < 5 ? ['first_run.greet_late_night', 'Still up?'] : h < 12 ? ['first_run.greet_morning', 'Good morning']
+    : h < 18 ? ['first_run.greet_afternoon', 'Good afternoon'] : h < 22 ? ['first_run.greet_evening', 'Good evening'] : ['first_run.greet_working_late', 'Working late?'];
+  // The greeting is the same words every time for the same hour: no colour emoji (VOOL's own text
+  // carries none), and nothing left to chance.
+  const greet = emptyT(period[0], period[1]);
   const openers = [
     ['first_run.opener_1', 'What are we working on today?'], ['first_run.opener_2', 'What’s the task?'],
     ['first_run.opener_3', 'What are you thinking about?'], ['first_run.opener_4', 'What should we build?'],
@@ -2750,13 +2863,122 @@ function showEmpty() {
     ['first_run.start_plan_my_day', 'Help me plan my day'],
     ['first_run.start_explain', 'Explain something to me simply'],
   ];
+  // A new chat screen drawn again (the chat list loading, a language change) keeps the box's last read
+  // until the fresh read below replaces it, so the box does not blink out and back.
+  const lastToday = logEl.querySelector('.today-box:not([hidden])');
+  const lastTodayHtml = lastToday ? lastToday.innerHTML : '';
   logEl.innerHTML = '<div class="empty">'
     + '<div class="empty-greet">' + esc(greet) + '</div>'
     + '<div class="empty-sub">' + esc(line) + '</div>'
     + '<div class="empty-starts">' + starts.map((st) => { const t = emptyT(st[0], st[1]); return '<button type="button" class="empty-start" data-start="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'
     + '<div class="empty-hint">“' + esc(emptyT(fact[0], fact[1])) + '”</div>'
+    + '<div class="today-box" data-testid="today"' + (lastTodayHtml ? '>' + lastTodayHtml : ' hidden>') + '</div>'
+    + '<div class="spend-card" data-testid="spend-card" hidden></div>'
     + '</div>';
+  loadToday();
+  loadSpendCard();
 }
+
+// ---- Spending limits card: shown on a new chat once money can be spent here (a cloud key or the wallet), until the
+// person sets limits of their own or keeps the built-in ones (core/ai_spend.py behind /api/spend). A computer that only
+// runs local models never sees it. The limits are enforced at their built-in values either way. ----
+async function loadSpendCard() {
+  const box = logEl && logEl.querySelector('.spend-card');
+  if (!box) return;
+  let got = null;
+  try { const r = await fetch('/api/spend', { cache: 'no-store' }); if (r.ok) got = await r.json(); }
+  catch (e) { /* not read: no card */ }
+  const live = logEl && logEl.querySelector('.spend-card');
+  if (!live) return;
+  if (!got || !got.ok || !got.limits_prompt_due) { live.hidden = true; live.innerHTML = ''; return; }
+  const money = (usd) => { const n = Number(usd) || 0; try { return new Intl.NumberFormat(appLocale(), { style: 'currency', currency: 'USD' }).format(n); } catch (e) { return '$' + n.toFixed(2); } };
+  live.innerHTML = '<b>' + esc(pageT('spend_card.title', 'Spending limits for paid models')) + '</b>'
+    + '<div>' + esc(pageTF('spend_card.body', 'You can use paid online models now. VOOL keeps them to {daily} a day and {monthly} a month, and never sends a paid answer past a limit. You can set your own limits.', { daily: money(got.limits.daily), monthly: money(got.limits.monthly) })) + '</div>'
+    + '<div class="spend-card-acts"><button type="button" class="spend-card-btn" data-spend-set>' + esc(pageT('spend_card.set', 'Set my limits')) + '</button>'
+    + '<button type="button" class="spend-card-btn" data-spend-keep>' + esc(pageT('spend_card.keep', 'Keep these')) + '</button></div>';
+  live.hidden = false;
+  live.querySelector('[data-spend-set]').addEventListener('click', () => openSettings('budgets/spend'));
+  live.querySelector('[data-spend-keep]').addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/spend/keep-defaults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (r.ok) { live.hidden = true; live.innerHTML = ''; }
+    } catch (e) { /* not saved: the card stays, so it can be pressed again */ }
+  });
+}
+
+// ---- Today in VOOL: reminders, today's calendar, open to-dos and unfinished goals (core/today_view.py
+// behind /api/today), read fresh on every new chat and when the window comes back. A source that could
+// not be read says so; nothing here is remembered between reads. ----
+let _todayInFlight = false;
+let _todayAgain = false;
+async function loadToday() {
+  const box = logEl && logEl.querySelector('.today-box');
+  if (!box) return;
+  // One read at a time; a read asked for meanwhile runs once this one lands, so a change made while a
+  // read was out is not missed.
+  if (_todayInFlight) { _todayAgain = true; return; }
+  _todayInFlight = true;
+  let got = null;
+  try { const r = await fetch('/api/today', { cache: 'no-store' }); if (r.ok) got = await r.json(); }
+  catch (e) { /* a failed read shows nothing rather than an old list */ }
+  finally { _todayInFlight = false; }
+  const live = logEl && logEl.querySelector('.today-box');
+  if (live) {
+    const html = got && got.ok ? todayHtml(got) : '';
+    live.innerHTML = html;
+    live.hidden = !html;
+  }
+  if (_todayAgain) { _todayAgain = false; loadToday(); }
+}
+function todayTime(iso, opts) {
+  try { const d = new Date(iso); if (isNaN(d.getTime())) return ''; return d.toLocaleString(appLocale(), opts); } catch (e) { return ''; }
+}
+function todayWhen(iso) {
+  const d = new Date(iso); if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  const time = todayTime(iso, { hour: '2-digit', minute: '2-digit' });
+  if (d < now) return pageTF('today.overdue_at', 'Was due {time}', { time: d.toDateString() === now.toDateString() ? time : todayTime(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) });
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  if (d.toDateString() === now.toDateString()) return time;
+  if (d.toDateString() === tomorrow.toDateString()) return pageTF('today.tomorrow_at', 'Tomorrow {time}', { time });
+  return todayTime(iso, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+const TODAY_JOB_STATES = {
+  running: ['today.job.running', 'Working'], planning: ['today.job.running', 'Working'], queued: ['today.job.queued', 'Waiting to start'],
+  paused: ['today.job.paused', 'Paused'], waiting_approval: ['today.job.waiting', 'Waiting for your OK'],
+  interrupted: ['today.job.interrupted', 'Stopped part way'],
+};
+function todayHtml(got) {
+  const parts = [];
+  const section = (title, rows, src) => {
+    if (src && src.state === 'unreadable') return '<div class="today-sec"><b>' + esc(title) + '</b><div class="today-row today-off">' + esc(pageT('today.unreadable', 'Could not be read right now.')) + '</div></div>';
+    if (!rows.length) return '';
+    return '<div class="today-sec"><b>' + esc(title) + '</b>' + rows.join('') + '</div>';
+  };
+  const more = (n) => n > 0 ? ['<div class="today-row today-more">' + esc(pageTF('today.more', 'and {n} more', { n })) + '</div>'] : [];
+  const rem = got.reminders || {};
+  parts.push(section(pageT('today.reminders', 'Reminders'), (rem.items || []).map((r) =>
+    '<div class="today-row' + (r.overdue ? ' today-late' : '') + '"><span class="today-when">' + esc(todayWhen(r.due_utc)) + '</span> ' + esc(r.note || '') + '</div>').concat(more(rem.more || 0)), rem));
+  const cal = got.calendar || {};
+  let calRows = (cal.items || []).map((e) => '<div class="today-row"><span class="today-when">'
+    + esc(e.all_day ? pageT('today.all_day', 'All day') : todayTime(e.start_local, { hour: '2-digit', minute: '2-digit' }) + (e.end_local ? '\u2013' + todayTime(e.end_local, { hour: '2-digit', minute: '2-digit' }) : ''))
+    + '</span> ' + esc(e.title || '') + '</div>').concat(more(cal.more || 0));
+  if (cal.stale) calRows = ['<div class="today-row today-off">' + esc(cal.last_sync_utc
+    ? pageTF('today.calendar_stale', 'Your calendar has not been read since {time}, so today\u2019s events are not shown.', { time: todayTime(cal.last_sync_utc, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })
+    : pageT('today.calendar_never', 'Your calendar has not been read yet.')) + '</div>'];
+  parts.push(section(pageT('today.calendar', 'Calendar'), calRows, cal));
+  const todos = got.todos || {};
+  parts.push(section(pageT('today.todos', 'To do'), (todos.items || []).map((t) => '<div class="today-row">' + esc(t.title || '') + '</div>').concat(more(todos.more || 0)), todos));
+  const jobs = got.jobs || {};
+  parts.push(section(pageT('today.jobs', 'Not finished yet'), (jobs.items || []).map((j) => {
+    const st = TODAY_JOB_STATES[j.state] || ['today.job.unfinished', 'Not finished'];
+    const steps = j.total ? ' \u00b7 ' + pageTF('today.job.steps', '{done} of {total} steps', { done: j.done, total: j.total }) : '';
+    return '<div class="today-row">' + esc(j.objective || '') + ' <span class="today-when">' + esc(pageT(st[0], st[1]) + steps) + '</span></div>';
+  }).concat(more(jobs.more || 0)), jobs));
+  const body = parts.filter(Boolean).join('');
+  return body ? '<div class="today-head">' + esc(pageT('today.title', 'Today')) + '</div>' + body : '';
+}
+window.addEventListener('focus', () => { if (logEl && logEl.querySelector('.today-box')) loadToday(); });
 
 // HH:mm in the viewer's own local timezone (Date's getHours/getMinutes already convert from the
 // UTC ISO string the server writes), never seconds. Returns '' for anything that doesn't parse --
@@ -2854,7 +3076,7 @@ function addMsg(role, text, tsIso, displayMetadata, attachments, requestId) {
     edit.addEventListener('click', () => resendFromBubble(el, false));
     actions.insertBefore(edit, actions.firstChild);
   }
-  // Pin: save this message to the chat so it's findable later (📌 in the header opens the pinned list).
+  // Pin: save this message to the chat so it's findable later (the pin button in the header opens the pinned list).
   const pin = document.createElement('button');
   pin.type = 'button'; pin.className = 'vi msg-act msg-pin'; pin.dataset.ico = 'pin';
   setPinBtn(pin, isPinnedLocal(role, text));
@@ -3020,7 +3242,7 @@ function resendFromBubble(el, sendNow) {
   inputEl.setSelectionRange(text.length, text.length);
 }
 
-// ---- Pinned messages: save an answer in a long chat, find it again from the header 📌 ----
+// ---- Pinned messages: save an answer in a long chat, find it again from the header pin ----
 function isPinnedLocal(role, text) { const t = (text || '').trim(); return view.pins.some((p) => p.role === role && p.text === t); }
 function setPinBtn(btn, on) { btn.textContent = on ? pageT('pin.pinned', 'Pinned') : pageT('pin.pin', 'Pin'); btn.title = on ? pageT('pin.unpin_title', 'Unpin this message') : pageT('pin.pin_title', 'Pin this message to the chat'); btn.classList.toggle('on', !!on); }
 function updatePinCount() {
@@ -3028,10 +3250,29 @@ function updatePinCount() {
   const n = view.pins.length; const nEl = b.querySelector('.pin-n'); if (nEl) nEl.textContent = n ? String(n) : '';
   b.classList.toggle('has', n > 0);
 }
+const pinsRetry = makeListRetry(function () { loadPins(); });
 async function loadPins() {
   const chatId = displayedChat, target = chatState(chatId);   // owner bound before the await
-  try { const r = await fetch('/api/chat/pins?session=' + encodeURIComponent(chatId)); target.pins = (await r.json()).pins || []; }
-  catch (e) { target.pins = []; }
+  // Only a real OK answer may set the pin list. A fetch that threw or answered non-OK is an
+  // unknown state -- writing [] there made a reload across a restart say "No pinned messages"
+  // for pins that exist. Before the first answer the panel holds the calm retry row; after a
+  // first answer a later failure keeps the last good pins.
+  const failed = function () {
+    if (target.pinsKnown) return;   // keep the last good list
+    pinsRetry.schedule();
+    const o = document.getElementById('pinOverlay');
+    if (o && !o.hidden) renderPinPanel();
+  };
+  try {
+    const r = await fetch('/api/chat/pins?session=' + encodeURIComponent(chatId));
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !Array.isArray(d.pins)) { failed(); }
+    else {
+      target.pins = d.pins; target.pinsKnown = true; pinsRetry.settled();
+      const o = document.getElementById('pinOverlay');
+      if (o && !o.hidden) renderPinPanel();   // a retry that lands repaints the open panel
+    }
+  } catch (e) { failed(); }
   updatePinCount();
 }
 async function togglePin(role, text, btn) {
@@ -3056,11 +3297,12 @@ function pinnedMessageEl(p) {
     return String(t.dataset.raw != null ? t.dataset.raw : t.textContent).trim() === want;
   }) || null;
 }
-function openPinPanel() { const o = document.getElementById('pinOverlay'); if (o) { o.hidden = false; renderPinPanel(); } }
+function openPinPanel() { const o = document.getElementById('pinOverlay'); if (o) { o.hidden = false; if (!view.pinsKnown) loadPins(); renderPinPanel(); } }
 function closePinPanel() { const o = document.getElementById('pinOverlay'); if (o) o.hidden = true; }
 function renderPinPanel() {
   const body = document.getElementById('pinBody'); if (!body) return;
   body.innerHTML = '';
+  if (!view.pinsKnown) { body.appendChild(listRetryRow('pin-empty')); return; }   // unknown, not empty
   if (!view.pins.length) {
     const e = document.createElement('div'); e.className = 'pin-empty';
     e.textContent = pageT('pin.empty', 'No pinned messages in this chat yet. Hover any message and hit Pin.');
@@ -3128,7 +3370,7 @@ function fallbackCopy(text, btn, done) {
 // hardcoded English "Copy"; remembered once so a second failure inside the window cannot stick.
 function copiedFail(btn) {
   if (btn.dataset.copyLabel == null) btn.dataset.copyLabel = btn.textContent;
-  btn.textContent = (typeof pageT === 'function') ? pageT('msg.copy_failed', 'Copy failed') : 'Copy failed';
+  btn.textContent = (typeof pageT === 'function') ? pageT('msg.copy_failed', 'Copy failed. Try again.') : 'Copy failed. Try again.';
   setTimeout(() => { btn.textContent = btn.dataset.copyLabel; }, 1200);
 }
 
@@ -3213,7 +3455,36 @@ function loadCollapsed() { return _jget('vool_project_collapsed', '{}'); }
 function saveCollapsed(c) { localStorage.setItem('vool_project_collapsed', JSON.stringify(c)); }
 let _serverProjects = {};   // {id: {id, name, root, exists}}
 let _lastSessions = [];
+// Whether the person opened the Archived list; kept for this page so a refresh does not fold it.
+let archivedListOpen = false;
+// The sidebar's FIRST answer is a state of its own: until it lands the list is unknown, not
+// empty -- a VOOL restart made that window read as data loss (fresh-test item 14). One quiet
+// row while the ask is out, a retry row when it failed, and the empty state only after the
+// server itself says there are none.
+let sessionsFirstLoadDone = false;   // synced with sessionsLoaded at the first real answer
+let sessionsLoadFailed = false;
+function paintSessionsLoadState() {
+  sessionsEl.innerHTML = '';
+  const row = document.createElement('div');
+  row.className = 'side-loading';
+  row.setAttribute('role', 'status');
+  row.textContent = sessionsLoadFailed
+    ? pageT('sidebar.load_retry', 'Could not load your chats yet, retrying')
+    : pageT('sidebar.loading', 'Loading your chats…');
+  sessionsEl.appendChild(row);
+}
+// The retry timer itself is the release scheduleSessionsRetry() below (one timer, one law);
+// the shadowed first-load variant was dropped in the 0.7.7 dry-run merge.
 let _sessionCounts = null;   // true per-group chat counts from the server; the page is capped
+// Across a VOOL restart the daemon rebinds its port and the sessions fetch fails or answers
+// "starting" while the store opens; an answer that is not a real list must never render as
+// "No past chats yet." (that reads as lost data). Until the FIRST real answer the list area
+// holds one calm row and loadSessions retries on a growing delay; after a first success a
+// later transient failure keeps the last good list -- same law as refreshProjects above.
+let sessionsLoaded = false;   // false until the first real /api/chat/sessions answer renders
+let sessionsRetryTimer = null;   // at most one pending retry; cleared the moment a real answer lands
+let sessionsRetryDelayMs = 1000;   // grows per failure, resets to 1 s after a real answer
+const SESSIONS_RETRY_MAX_MS = 15000;   // same cap as the connection watcher's healthz backoff
 function loadProjects() { return _serverProjects; }
 async function refreshProjects() {
   try {
@@ -3497,6 +3768,7 @@ function makeSessionItem(s, archived, nested) {
   // The whole row opens the chat, by mouse, touch or keyboard (the title is a focusable button;
   // the action buttons stop their own clicks).
   item.dataset.id = s.session_id;
+  if (_deletingChats && _deletingChats.has(s.session_id)) { item.classList.add('deleting'); item.setAttribute('aria-busy', 'true'); }
   title.setAttribute('role', 'button');
   title.tabIndex = 0;
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSession(s.session_id); } });
@@ -3511,22 +3783,49 @@ function makeSessionItem(s, archived, nested) {
   }
   const actions = document.createElement('div');
   actions.className = 's-actions';
+  // Always on the row: pin (one toggle), rename, archive, delete. The rarer two, emoji/colour and
+  // move-to-project, sit behind one chevron; open, it shows those two in place of the usual four.
+  const more = document.createElement('span');
+  more.className = 's-more';
   const semo = document.createElement('button');
   semo.type = 'button'; semo.className = 's-act vi'; semo.dataset.ico = 'palette'; semo.title = pageT('session.emoji_title', 'Set chat emoji or colour'); semo.setAttribute('aria-label', 'Emoji and colour for this chat');
   semo.addEventListener('click', (e) => { e.stopPropagation(); openSessionEmojiPicker(s.session_id, semo); });
-  actions.appendChild(semo);
+  more.appendChild(semo);
   if (!archived) {
     const move = document.createElement('button');
     move.type = 'button'; move.className = 's-act vi'; move.dataset.ico = 'move'; move.title = pageT('session.move_title', 'Move to project'); move.setAttribute('aria-label', 'Move chat to a project');
     move.addEventListener('click', (e) => { e.stopPropagation(); openProjectMenu(s.session_id, move); });
-    actions.appendChild(move);
+    more.appendChild(move);
   }
+  const moreB = document.createElement('button');
+  moreB.type = 'button'; moreB.className = 's-act s-more-toggle vi'; moreB.dataset.ico = 'chevron-left';
+  const setMoreOpen = (open) => {
+    item.classList.toggle('more-open', open);
+    moreB.setAttribute('aria-expanded', open ? 'true' : 'false');
+    moreB.title = open ? pageT('session.less_title', 'Fewer actions') : pageT('session.more_title', 'More: emoji, colour, move to project');
+    moreB.setAttribute('aria-label', moreB.title);
+  };
+  setMoreOpen(_sessionMoreOpen === s.session_id);   // survives the sidebar's own re-renders
+  moreB.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !item.classList.contains('more-open');
+    if (open) document.querySelectorAll('#sessions .session.more-open').forEach((row) => { if (row !== item) row.classList.remove('more-open'); });
+    _sessionMoreOpen = open ? s.session_id : '';
+    setMoreOpen(open);
+  });
+  actions.appendChild(more); actions.appendChild(moreB);
   if (!archived) {
+    // One pin control. Its state is the chat's: filled and always shown while pinned, a plain
+    // outline on hover while not. Clicking it flips that state.
     const pinB = document.createElement('button');
-    pinB.type = 'button'; pinB.className = 's-act'; pinB.textContent = s.pinned ? '\u{1F4CD}' : '\u{1F4CC}';
-    pinB.title = s.pinned ? 'Unpin chat' : 'Pin chat to the top';
+    pinB.type = 'button'; pinB.className = 's-act s-pin vi' + (s.pinned ? ' on' : '');
+    pinB.dataset.ico = s.pinned ? 'pin-filled' : 'pin';
+    pinB.title = s.pinned ? pageT('session.unpin_title', 'Unpin chat') : pageT('session.pin_title', 'Pin chat to the top');
+    pinB.setAttribute('aria-label', pinB.title);
+    pinB.setAttribute('aria-pressed', s.pinned ? 'true' : 'false');
     pinB.addEventListener('click', (e) => { e.stopPropagation(); setChatPinned(s.session_id, !s.pinned); });
     actions.appendChild(pinB);
+    if (s.pinned) item.classList.add('pinned');
   }
   const ren = document.createElement('button');
   ren.type = 'button'; ren.className = 's-act vi'; ren.dataset.ico = 'rename'; ren.title = pageT('session.rename_title', 'Rename'); ren.setAttribute('aria-label', 'Rename chat');
@@ -3541,15 +3840,22 @@ function makeSessionItem(s, archived, nested) {
   del.addEventListener('click', (e) => { e.stopPropagation(); deleteSession(s.session_id, s.title || ''); });
   actions.appendChild(ren); actions.appendChild(arch); actions.appendChild(del);
   item.appendChild(emo); item.appendChild(title);
-  if (s.pinned && !archived) { const pm = document.createElement('span'); pm.className = 's-pin-mark'; pm.textContent = '\u{1F4CC}'; pm.title = 'Pinned'; item.appendChild(pm); }
   if (!archived) appendLifecycleBadge(item, sidebarLifecycleState(s.session_id));
   item.appendChild(actions);
   return item;
 }
+// The one sidebar row whose chevron is open (emoji/colour and move showing), kept across re-renders.
+let _sessionMoreOpen = '';
 async function setChatPinned(sid, pinned) {
+  let ok = false, reached = true;
   try {
-    await fetch('/api/chat/pin-chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid, pinned: !!pinned }) });
-  } catch (e) {}
+    const res = await fetch('/api/chat/pin-chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: sid, pinned: !!pinned }) });
+    const data = await res.json().catch(() => ({}));
+    ok = res.ok && data.ok !== false;
+  } catch (e) { reached = false; }
+  // A refused or lost change is said out loud; the reload below shows the state the server kept.
+  if (!ok) toast(!reached ? pageT('session.pin_unreachable', "VOOL couldn't be reached, so the pin didn't change.")
+    : pageT('session.pin_failed', "Couldn't change this chat's pin. Try again in a moment."));
   await loadSessions();
 }
 // Stop a chat's own running turn the way its Stop button does: the server turn first (by its
@@ -3563,13 +3869,33 @@ async function cancelChatRun(chatId) {
   } catch (e) {}
   try { if (run.aborter) run.aborter.abort(); } catch (e) {}
 }
+// Chats whose delete was confirmed and has not been answered yet. Measured on the owner's Mac
+// (installed 0.8, 2026-11-21, memory in swap): a delete took 10-47 s to answer while the row sat
+// unchanged, so it looked like nothing happened and was confirmed four more times. The row now
+// shows at once that it is being deleted, and a second delete of the same chat is not sent.
+var _deletingChats = new Set();  // var: the sidebar may render before this line runs
+function markDeleting(sid, on) {
+  if (on) _deletingChats.add(sid); else _deletingChats.delete(sid);
+  document.querySelectorAll('#sessions .session').forEach((el) => {
+    if (el.dataset.id !== sid) return;
+    el.classList.toggle('deleting', !!on);
+    if (on) el.setAttribute('aria-busy', 'true'); else el.removeAttribute('aria-busy');
+  });
+}
 async function deleteSession(sid, title) {
-  if (!sid) return;
+  if (!sid || _deletingChats.has(sid)) return;
   const name = String(title || '').trim() || pageT('dialog.this_chat', 'this chat');
   if (!await requestConfirm(
     pageTF('dialog.delete_chat_title', 'Delete “{name}”?', { name: confirmName(name) }),
     pageT('dialog.delete_chat_detail', 'This permanently removes the chat and everything VOOL learned in it.'),
     pageT('dialog.delete', 'Delete'))) return;
+  if (_deletingChats.has(sid)) return;
+  markDeleting(sid, true);
+  try {
+    await deleteSessionConfirmed(sid);
+  } finally { markDeleting(sid, false); }
+}
+async function deleteSessionConfirmed(sid) {
   const wasRunning = isChatBusy(sid);
   const wasPending = _pendingSessions.has(sid);
   if (wasRunning) await cancelChatRun(sid);
@@ -3577,8 +3903,8 @@ async function deleteSession(sid, title) {
   // 404 on a chat whose first turn never finished is the expected answer (nothing on disk yet);
   // the tombstone covers the turn persisting it afterwards. Any other refusal keeps the row.
   if (!res.ok && !(res.status === 404 && (wasRunning || wasPending))) {
-    toast(res.status === 0 ? "VOOL couldn't be reached, so nothing was deleted. Try again in a moment."
-      : "Couldn't delete this chat yet. Try again in a moment.");
+    toast(res.status === 0 ? pageT('chat.delete_failed_offline', 'VOOL couldn’t be reached, so nothing was deleted. Try again in a moment.')
+      : pageT('chat.delete_failed', 'Couldn’t delete this chat yet. Try again in a moment.'));
     await loadSessions();
     return;
   }
@@ -3604,7 +3930,7 @@ function makeProjectHead(pid, name, count, collapsed, lcState) {
   const caret = document.createElement('span'); caret.className = 'proj-caret'; caret.textContent = collapsed ? '▸' : '▾';
   const emo = document.createElement('span'); emo.className = 'proj-emoji'; if (proj.emoji) emo.textContent = proj.emoji;
   const nameEl = document.createElement('span'); nameEl.className = 'proj-name';
-  nameEl.textContent = (proj.root && proj.exists === false) ? (name + ' ⚠') : name;
+  nameEl.textContent = (proj.root && proj.exists === false) ? (name + ' ✕') : name;
   nameEl.title = proj.root ? (proj.exists === false ? pageTF('session.project_folder_missing', 'Folder not found: {path}', { path: proj.root }) : proj.root) : name;
   const cnt = document.createElement('span'); cnt.className = 'proj-count'; cnt.textContent = count ? String(count) : '';
   const pact = document.createElement('div'); pact.className = 'proj-actions';
@@ -3962,6 +4288,7 @@ async function refreshSidebarActivity() {
     const data = await fetchSidebarLifecycle();
     sidebarActivityHistory = Array.isArray(data.sessions) ? data.sessions : sidebarActivityHistory;
   } catch (e) { /* transient; the next tick retries */ }
+  adoptServerRunningTurn(displayedChat);
   maybeRepaintSidebarLifecycle();
   await refreshReminderArtifacts(displayedChat);
   // The queue's bounded fallback wakeup. Common cases never reach here (the sending page's own
@@ -3984,6 +4311,15 @@ function pumpKnownQueuedChats() {
     if (!items.some((item) => item && item.status === 'pending')) continue;
     if (isChatBusy(chatId)) continue;
     pumpQueue(chatId);
+  }
+  // An approved turn whose pump found the chat's slot held on the server is still waiting to
+  // resume, and no turn of this page is running to resume it at its end. Pump that chat again:
+  // the claim runs a queued message first (its release resumes the approved turn), comes back
+  // empty with the slot free and resumes it, or finds the slot still held and leaves it for the
+  // next tick.
+  for (const chatId of Object.keys(chatStates)) {
+    const st = chatStates[chatId];
+    if (st.resumeApprovedTurn && st.approvalResume && !isChatBusy(chatId)) pumpQueue(chatId);
   }
 }
 
@@ -4034,6 +4370,10 @@ function groupCount(pid, pageLength) {
 }
 
 function renderSessions(sessions) {
+  // Until the server has answered the chat list even once, the list is unknown -- never painted
+  // as EMPTY: an empty render in that window shows the loading/retry row instead. Chats the page
+  // already holds (a re-render with real rows) are not an unknown list, so they paint as they are.
+  if (!sessionsFirstLoadDone && !(Array.isArray(sessions) && sessions.length) && !_pendingSessions.size) { paintSessionsLoadState(); return; }
   // A chat that has sent its first message but is not yet in the server's log is overlaid here, so
   // it survives every re-render until the server's own record replaces it.
   _lastSessions = mergePendingSessions(sessions);
@@ -4071,10 +4411,13 @@ function renderSessions(sessions) {
     const pinCollapsed = !!collapsed[PIN_KEY];
     const ph = document.createElement('div'); ph.className = 'proj-head pin-head' + (pinCollapsed ? ' collapsed' : '');
     const c = document.createElement('span'); c.className = 'proj-caret'; c.textContent = pinCollapsed ? '▸' : '▾';
-    const n = document.createElement('span'); n.className = 'proj-name'; n.textContent = 'Pinned';
+    const n = document.createElement('span'); n.className = 'proj-name vi'; n.dataset.ico = 'pin'; n.textContent = pageT('pin.pinned', 'Pinned');
     const cnt = document.createElement('span'); cnt.className = 'proj-count'; cnt.textContent = String(pinnedRows.length);
     ph.appendChild(c); ph.appendChild(n); ph.appendChild(cnt);
     ph.addEventListener('click', () => { const cc = loadCollapsed(); cc[PIN_KEY] = !cc[PIN_KEY]; saveCollapsed(cc); renderSessions(_lastSessions); });
+    // Reachable without a mouse, like a project head: the head is a button that opens/closes its group.
+    ph.tabIndex = 0; ph.setAttribute('role', 'button'); ph.setAttribute('aria-expanded', pinCollapsed ? 'false' : 'true');
+    ph.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === ph) { e.preventDefault(); ph.click(); } });
     sessionsEl.appendChild(ph);
     if (!pinCollapsed) { for (const s of pinnedRows) sessionsEl.appendChild(makeSessionItem(s, false, true)); }
   }
@@ -4090,6 +4433,9 @@ function renderSessions(sessions) {
     gh.appendChild(c); gh.appendChild(n); gh.appendChild(cnt);
     appendLifecycleBadge(gh, aggregateLifecycleState(general));
     gh.addEventListener('click', () => { const cc = loadCollapsed(); cc[GEN_KEY] = !cc[GEN_KEY]; saveCollapsed(cc); renderSessions(_lastSessions); });
+    // Reachable without a mouse, like a project head: the head is a button that opens/closes its group.
+    gh.tabIndex = 0; gh.setAttribute('role', 'button'); gh.setAttribute('aria-expanded', genCollapsed ? 'false' : 'true');
+    gh.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === gh) { e.preventDefault(); gh.click(); } });
     sessionsEl.appendChild(gh);
     if (!genCollapsed) { for (const s of general) sessionsEl.appendChild(makeSessionItem(s, false, projectIds.length > 0)); }
   }
@@ -4111,8 +4457,15 @@ function renderSessions(sessions) {
     head.className = 'arch-head';
     head.textContent = pageTF('session.archived_count', 'Archived ({n})', { n: archived.length });
     const box = document.createElement('div');
-    box.style.display = 'none';
-    head.addEventListener('click', () => { box.style.display = box.style.display === 'none' ? 'block' : 'none'; });
+    // Open stays open across sidebar refreshes: the list re-renders on every poll, archive and
+    // pin, and a box rebuilt closed folded the archived chats away under the person's pointer.
+    box.style.display = archivedListOpen ? 'block' : 'none';
+    head.setAttribute('role', 'button'); head.setAttribute('aria-expanded', archivedListOpen ? 'true' : 'false');
+    head.addEventListener('click', () => {
+      archivedListOpen = box.style.display === 'none';
+      box.style.display = archivedListOpen ? 'block' : 'none';
+      head.setAttribute('aria-expanded', archivedListOpen ? 'true' : 'false');
+    });
     for (const s of archived) box.appendChild(makeSessionItem(s, true, true));
     sessionsEl.appendChild(head);
     sessionsEl.appendChild(box);
@@ -4130,7 +4483,7 @@ function startRename(item, titleEl, id) {
     if (save && input.value.trim()) {
       const res = await postSession(id, { title: input.value });
       if (!res.ok) {
-        toast(res.status === 0 ? "VOOL couldn't be reached, so the new name wasn't saved." : "Couldn't rename this chat. Try again.");
+        toast(res.status === 0 ? pageT('chat.rename_failed_offline', 'VOOL couldn’t be reached, so the new chat name wasn’t saved. Try renaming it again.') : pageT('chat.rename_failed', 'Couldn’t save the new chat name. Try renaming it again.'));
         if (input.parentNode) input.parentNode.replaceChild(titleEl, input);   // the old name stays
         return;
       }
@@ -4187,8 +4540,8 @@ async function postSession(id, patch) {
 async function archiveSession(id, archived) {
   const res = await postSession(id, { archived: archived });   // persist the state change immediately
   if (!res.ok) {
-    toast(res.status === 0 ? (archived ? "VOOL couldn't be reached, so the chat wasn't archived." : "VOOL couldn't be reached, so the chat wasn't brought back.")
-      : (archived ? "Couldn't archive this chat. Try again in a moment." : "Couldn't bring this chat back. Try again in a moment."));
+    toast(res.status === 0 ? (archived ? pageT('chat.archive_failed_offline', 'VOOL couldn’t be reached, so the chat wasn’t archived.') : pageT('chat.unarchive_failed_offline', 'VOOL couldn’t be reached, so the chat wasn’t brought back.'))
+      : (archived ? pageT('chat.archive_failed', 'Couldn’t archive this chat. Try again in a moment.') : pageT('chat.unarchive_failed', 'Couldn’t bring this chat back. Try again in a moment.')));
     return;
   }
   // Archiving the ACTIVE thread mid-stream: leave the live output + currentSessionId untouched and
@@ -4199,15 +4552,79 @@ async function archiveSession(id, archived) {
   else loadSessions();
 }
 
+// One quiet row for the sessions area before the first real answer: 'loading' goes up before the
+// first fetch, 'retry' whenever that fetch failed or the store was still opening (the restart
+// window). Once a real answer has rendered, this does nothing -- a later transient failure keeps
+// the last good list rather than repainting over it. Clearing the area here is safe because it
+// only ever runs before the first successful load.
+function paintSessionsState(kind) {
+  if (sessionsLoaded) return;
+  const row = document.createElement('div');
+  if (kind === 'retry') { row.className = 'side-loading'; row.setAttribute('role', 'status'); }
+  else row.className = 'side-empty';
+  row.textContent = kind === 'retry'
+    ? pageT('sidebar.load_retry', 'Could not load your chats yet, retrying')
+    : pageT('sidebar.loading', 'Loading your chats…');
+  sessionsEl.innerHTML = '';
+  sessionsEl.appendChild(row);
+}
+// A failed or not-yet-real answer is never a "no chats" answer: pull the list again on a growing
+// delay (reset after a real answer) instead of leaving the area blank and waiting for the
+// connection watcher's slower healthz backoff to reload the page's data.
+function scheduleSessionsRetry() {
+  clearTimeout(sessionsRetryTimer);
+  sessionsRetryTimer = setTimeout(loadSessions, sessionsRetryDelayMs);
+  sessionsRetryDelayMs = Math.min(Math.round(sessionsRetryDelayMs * 1.6), SESSIONS_RETRY_MAX_MS);
+}
+// The same law, one helper for every other list/panel loader: a fetch that threw or answered
+// anything but a real list is an UNKNOWN state -- it must never render as the surface's empty
+// state, because during a restart that reads as lost data. Each surface owns one of these (one
+// pending timer at most, delay reset by a real answer) and re-runs its own loader on the tick.
+function makeListRetry(reload) {
+  const self = { timer: null, delayMs: 1000 };
+  self.schedule = function () {
+    clearTimeout(self.timer);
+    self.timer = setTimeout(function () { self.timer = null; try { reload(); } catch (e) {} }, self.delayMs);
+    self.delayMs = Math.min(Math.round(self.delayMs * 1.6), SESSIONS_RETRY_MAX_MS);
+  };
+  self.settled = function () { clearTimeout(self.timer); self.timer = null; self.delayMs = 1000; };
+  return self;
+}
+// The one calm row an unknown state paints, in the surface's own empty-row style. No list, no
+// "none yet" -- just that the answer has not landed and the page is asking again.
+function listRetryRow(emptyClass) {
+  const row = document.createElement('div');
+  row.className = emptyClass || 'side-empty';
+  row.setAttribute('role', 'status');
+  row.textContent = pageT('load.unreachable', 'Can\u2019t reach VOOL right now, trying again\u2026');
+  return row;
+}
 async function loadSessions() {
   try {
+    if (!sessionsLoaded) paintSessionsState('loading');   // a calm row before the first answer, painted BEFORE the projects await so the sidebar is never blank while it waits
     await refreshProjects();   // server-side project list drives the sidebar grouping
     const r = await fetch('/api/chat/sessions');
-    const data = await r.json();
+    const data = await r.json().catch(() => null);   // an unreadable body is not a list either
+    // Render only on a real answer. An HTTP error, a broken body, or a store still opening
+    // ("starting") must never render as an empty list -- that reads as lost data during a
+    // restart. Retry instead; after a first success the last good list simply stays.
+    if (!r.ok || !data || data.state === 'starting' || !Array.isArray(data.sessions)) {
+      if (!sessionsLoaded) { paintSessionsState('retry'); sessionsLoadFailed = true; }
+      scheduleSessionsRetry();
+      return;
+    }
+    sessionsLoaded = true;
+    sessionsFirstLoadDone = true; sessionsLoadFailed = false;
+    clearTimeout(sessionsRetryTimer); sessionsRetryTimer = null; sessionsRetryDelayMs = 1000;
     _sessionCounts = (data && typeof data.counts === 'object') ? data.counts : null;
-    renderSessions(data.sessions || []);
+    renderSessions(data.sessions);
     await restoreChatBypass(displayedChat);
-  } catch (e) {}
+  } catch (e) {
+    // The fetch itself threw -- the daemon is rebinding its port across a restart. Same law as
+    // above: never a fake-empty list, retry on the growing delay.
+    if (!sessionsLoaded) { paintSessionsState('retry'); sessionsLoadFailed = true; }
+    scheduleSessionsRetry();
+  }
 }
 
 // Paint a chat: its transcript from its OWN bucket, and -- if it owns a run -- that run's card,
@@ -4236,8 +4653,11 @@ function renderChat(chatId) {
   const run = st.run;
   if (run) detachRunDom(run);      // the old nodes are about to be thrown away
   logEl.innerHTML = '';
-  if (!st.history.length && !run) { showEmpty(); privateReloadNote(st); repaintCouncilCards(chatId, []); return; }
-  const councilRows = [];
+  if (!st.history.length && !run && !st.serverTurn) {
+    showEmpty(); privateReloadNote(st); repaintCouncilCards(chatId, []);
+    if (isDisplayed(chatId)) setupLineReflect();   // an empty chat is the setup line's one home
+    return;
+  }  const councilRows = [];
   st.history.forEach((m, i) => {
     const el = addMsg(m.role, m.content, m.ts, m.display_metadata, m.attachments, m.request_id);
     if (isPrivateEntry(m)) markPrivateMsg(el);
@@ -4251,16 +4671,72 @@ function renderChat(chatId) {
   });
   // A turn still in flight has no history entry yet: give it a live bubble seeded from run.text.
   if (run && !run.ended) attachRunDom(run, addMsg('assistant', run.text || '…'));
+  // A turn the SERVER is still executing (this page reloaded mid-answer): its request text and a
+  // working row come from the server's own record. Nothing here invents an answer; the persisted
+  // transcript replaces both rows when the turn ends.
+  if (st.serverTurn && !run) {
+    if (st.serverTurn.preview) addMsg('user', st.serverTurn.preview);
+    const working = addMsg('assistant', pageT('chat.turn_working', 'Working on your message…'));
+    if (working && working.classList) working.classList.add('server-turn-working');
+  }
   privateReloadNote(st);
   repaintCouncilCards(chatId, councilRows);
+  // A rebuilt transcript keeps its interrupted-reply note: a question cut off by a restart (boot
+  // restore included, which never loads the Activity list) shows with Ask again under it.
+  if (!run) { if (!st.recoveredTask) st.recoveredTask = interruptedQuestion(st); if (st.recoveredTask) paintRecoveryNote(st); }
+  if (window.VoolBrowserCard) { try { window.VoolBrowserCard.repaint(chatId); } catch (e) {} }
   followLog(true);   // opening a chat starts at its latest message
   // The transcript was just rebuilt, so any marks from an open search went with it.
   if (chatSearchOpen() && searchInputEl && searchInputEl.value.trim()) runChatSearch(true);
+  if (isDisplayed(chatId)) setupLineReflect();   // a chat with a transcript (or a live run) is not new
 }
 
 // Restore the single permission bar for the chat now on screen: show ITS pending request, or hide
 // the bar entirely. A grant raised in a background chat is held in that chat's bucket and painted
 // only when the user is actually looking at it.
+// A pending approval is the server's (core.mode_permission_policy keeps it, mirrored to disk), not
+// this page's: the stream that carried it ends with the turn. Rebuilt from the store when a chat
+// reaches the screen, so a reload, a restart or a turn sent from another window still offers
+// Allow / Deny. Measured on 1cbf433: after a reload the chat said "needs your approval" and no
+// button existed anywhere, the bell offered only Dismiss.
+async function restorePendingApproval(chatId) {
+  const owner = chatState(chatId);
+  if (owner.pendingApproval || (owner.run && !owner.run.ended)) return;
+  let rows = [];
+  try {
+    const data = await fetchJsonWithin('/api/chat/approvals?session=' + encodeURIComponent(chatId), null, 8000);
+    rows = Array.isArray(data && data.approvals) ? data.approvals : [];
+  } catch (e) { return; }
+  // The chat may have started a turn, or answered the prompt, while the read was out.
+  if (owner.pendingApproval || (owner.run && !owner.run.ended)) return;
+  owner.approvalAskedElsewhere = false;
+  for (let r = rows.length - 1; r >= 0; r--) {
+    const a = rows[r];
+    const asked = String(a.request_text || '').trim();
+    // A grant is bound to the turn that asked (its task id). A turn sent without one (another
+    // client) cannot be resumed from here under the same identity: Allow would only ask again.
+    if (!asked || !String(a.task_id || '')) { owner.approvalAskedElsewhere = true; continue; }
+    // Allow re-sends the message that asked, so it must be found exactly; a prompt whose message
+    // is not in this transcript is not offered (there would be nothing to resume).
+    let index = -1;
+    for (let i = owner.history.length - 1; i >= 0; i--) {
+      const h = owner.history[i];
+      if (h.role === 'user' && String(h.content || '').trim() === asked) { index = i; break; }
+    }
+    if (index < 0) { owner.approvalAskedElsewhere = true; continue; }
+    const reply = index + 1;
+    owner.pendingApprovalRun = {
+      promptEntry: owner.history[index],
+      turnId: String(a.task_id),
+      historyIndex: (reply < owner.history.length && owner.history[reply].role === 'assistant') ? reply : -1,
+    };
+    owner.approvalAskedElsewhere = false;
+    showPermBar(chatId, { approval: a });
+    if (isDisplayed(chatId)) paintRecoveryNote(owner);
+    return;
+  }
+  if (owner.approvalAskedElsewhere && isDisplayed(chatId)) paintRecoveryNote(owner);
+}
 function reflectPermBar() {
   const pending = view.pendingApproval;
   const run = view.run;
@@ -4305,16 +4781,19 @@ async function openSession(id) {
   if (!view.run && !view.history.length) {
     try {
       const r = await fetch('/api/chat/history?session=' + encodeURIComponent(id));
-      if (r.status >= 500) historyUnreachable = true;
-      const data = await r.json();
+      // Any non-OK answer or unreadable body is not a transcript. Rendering it as an empty chat
+      // would read as lost messages, so it routes to the load-failed state below instead.
+      if (!r.ok) historyUnreachable = true;
+      const data = await r.json().catch(() => null);
+      if (!data) historyUnreachable = true;
       chatState(id).privateChat = !!(data && data.private_chat);
-      if (isDisplayed(id) && !view.run && !view.history.length) for (const m of (data.messages || [])) {
+      if (data && isDisplayed(id) && !view.run && !view.history.length) for (const m of (data.messages || [])) {
         if (m.role === 'assistant') {
           const normalized = splitAssistantDisplayContent(m.content, m.display_metadata);
           view.history.push({ ...historyEntryFromServer(m), content: normalized.content, display_metadata: normalized.display_metadata });
         } else view.history.push(historyEntryFromServer(m));
       }
-    } catch (e) { if (isNetworkFailure(e)) historyUnreachable = true; }
+    } catch (e) { historyUnreachable = true; }
   }
   if (!isDisplayed(id)) return;   // the user moved on again while we were fetching
   restoreStagedAttachments(id);   // a draft left unsent in this chat comes back with the chat
@@ -4324,16 +4803,22 @@ async function openSession(id) {
   if (!isDisplayed(id)) return;
   reflectComposer();
   reflectPermBar();
+  // Not awaited: opening a chat never waits on this read. It paints only if the chat is still shown.
+  restorePendingApproval(id);
   document.body.classList.remove('sidebar-open');
   loadSessions();
   refreshQueue(id);
-  await loadRecoveredLedger(); await loadActivityHistory(); renderPanel();
-  inputEl.focus();
   // Opening a chat is itself a wakeup for its queue: items another tab left pending (or that
   // a closed page never pumped) execute now, without a second manual send -- the open is the
   // user asking for this chat, ahead of the heartbeat's slower sweep. The pump's own slot
-  // discipline makes this a no-op while a turn already runs in the chat.
+  // discipline makes this a no-op while a turn already runs in the chat. It goes once the
+  // transcript is shown, not after the activity reads below: those are up to nine more
+  // requests (the chat's whole event ledger, then the runtime's session list), and behind them
+  // the open claimed its pending message 4.4 s after the click on a loaded CI runner (CI on
+  // 35d8d094b, test_opening_a_chat_pumps_its_pending_queue).
   if (!isChatBusy(id)) pumpQueue(id);
+  await loadRecoveredLedger(); await loadActivityHistory(); renderPanel();
+  inputEl.focus();
 }
 
 // A chat address typed or pasted into this tab (/chat#<chat>) opens that chat.
@@ -4353,6 +4838,7 @@ function newChat() {
   if (view.run && !view.run.ended) detachRunDom(view.run);
   setDisplayedChat(mintSessionId());
   restoreChatModel(displayedChat);
+  carryLocalPick(displayedChat);
   localStorage.setItem('vool.sessionId', displayedChat);
   view.mode = loadModeForSession(displayedChat);
   reflectMode();
@@ -4361,9 +4847,10 @@ function newChat() {
   activityHistory = [];   // the cross-session Activity list is a panel-wide view, not chat state
   renderContextBar();   // fresh chat in General -> update the context chips
   updatePinCount();     // a new chat has no pins
-  reflectModel();       // a new chat starts back on local-first Auto (its bucket has no sticky)
+  reflectModel();       // a new chat starts on the last local pick, else local-first Auto (no sticky)
   reflectComposer(); hidePermBar();
   showEmpty();
+  setupLineReflect();   // a brand-new empty chat is where the setup line may appear
   document.body.classList.remove('sidebar-open');
   loadSessions();
   refreshQueue();
@@ -4378,12 +4865,28 @@ function modelForChat(chatId) {
 function restoreChatModel(chatId) {
   modelValue = modelForChat(chatId);
 }
+// The model a new chat starts on. The installed app reset every new chat to Auto, and the person
+// picked their local model again each time (chat-brag run on 6f5532699). A local model or a
+// no-cloud lane carries into the next new chat; a cloud pick never does (it could charge in a chat
+// where nobody chose it), so after one the next new chat starts on Auto.
+const NEW_CHAT_MODEL_KEY = 'vool_new_chat_model';
+function noteNewChatModel(m) {
+  try { localStorage.setItem(NEW_CHAT_MODEL_KEY, (isLocalModel(m) || isNoCloudModel(m)) ? String(m) : 'vool'); } catch (e) {}
+}
+function carryLocalPick(chatId) {
+  if (_jget('vool_chat_models_v1', '{}')[String(chatId)]) return;
+  let m = '';
+  try { m = localStorage.getItem(NEW_CHAT_MODEL_KEY) || ''; } catch (e) { m = ''; }
+  // Still installed (or a no-cloud lane) when the chat opens; a removed model is not pinned.
+  if (m && m !== 'vool' && (isLocalModel(m) || isNoCloudModel(m))) setModelValue(m, chatId);
+}
 function setModelValue(m, chatId = displayedChat) {
   const choices = _jget('vool_chat_models_v1', '{}');
   if (choices[String(chatId)] && choices[String(chatId)] !== (m || 'vool')) {
     try { paidPinAcknowledgements.delete(paidAckKey(chatId, choices[String(chatId)])); } catch (e) {}
   }
   choices[String(chatId)] = m || 'vool';
+  noteNewChatModel(m || 'vool');
   modelSelectionRevisions[String(chatId)] = (modelSelectionRevisions[String(chatId)] || 0) + 1;
   localStorage.setItem('vool_chat_models_v1', JSON.stringify(choices));
   if (isDisplayed(chatId)) {
@@ -4424,6 +4927,7 @@ async function newChatInProject(pid) {
   const sid = mintSessionId();
   setDisplayedChat(sid); localStorage.setItem('vool.sessionId', sid);
   restoreChatModel(sid);
+  carryLocalPick(sid);
   view.mode = loadModeForSession(displayedChat);
   reflectMode();
   activityHistory = [];   // panel-wide cross-session list, not chat state
@@ -4433,6 +4937,7 @@ async function newChatInProject(pid) {
   reflectModel();
   reflectComposer(); hidePermBar();
   showEmpty();
+  setupLineReflect();   // same law as newChat(): a minted chat starts empty
   document.body.classList.remove('sidebar-open');
   if (pid) {
     let bound = false;
@@ -4446,7 +4951,7 @@ async function newChatInProject(pid) {
       // project's memory into a chat the UI called isolated.
       view.projectId = '';
       renderContextBar();
-      toast(emptyT('chat.toast_project_failed', 'Could not put this chat in the project — it is NOT isolated. Try again.'));
+      toast(emptyT('chat.toast_project_failed', 'Could not put this chat in the project, so it is not isolated there. Try again.'));
     } else {
       if (isDisplayed(sid)) applyProjectModel(pid);
     }
@@ -4463,16 +4968,24 @@ let _toastTimer = null;
 function toast(text, action) {
   let t = document.getElementById('nToast');
   if (!t) { t = document.createElement('div'); t.id = 'nToast'; t.className = 'n-toast'; document.body.appendChild(t); }
-  t.textContent = text; t.classList.add('show');
-  // An optional single action (e.g. Undo) rides the same toast; the toast stays its usual time.
-  if (action && action.label && typeof action.run === 'function') {
+  t.textContent = text;
+  // Above the whole composer area (approval bar, mode/attach chips, the box itself), never over one of its controls:
+  // a fixed offset from the window's bottom sat on the chip row once the composer grew (CUT 60).
+  const foot = inputEl ? inputEl.closest('footer') : null;
+  const footTop = foot && !foot.hidden ? foot.getBoundingClientRect().top : 0;
+  t.style.bottom = footTop > 0 ? Math.max(12, Math.round(window.innerHeight - footTop + 10)) + 'px' : '';
+  t.classList.add('show');
+  // An optional single action (e.g. Undo) rides the same toast and keeps it up long enough to reach the button.
+  const acting = !!(action && action.label && typeof action.run === 'function');
+  if (acting) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'n-toast-act'; b.textContent = action.label;
     b.addEventListener('click', () => { t.classList.remove('show'); try { action.run(); } catch (e) {} });
     t.appendChild(b);
   }
+  // A plain confirmation is read at a glance and goes on its own (sls: 3 to 4 seconds at most).
   if (_toastTimer) clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(() => { t.classList.remove('show'); }, 6500);
+  _toastTimer = setTimeout(() => { t.classList.remove('show'); }, acting ? 6500 : 3500);
 }
 
 async function restoreCurrent() {
@@ -4480,7 +4993,14 @@ async function restoreCurrent() {
   const target = chatState(chatId);
   try {
     const r = await fetch('/api/chat/history?session=' + encodeURIComponent(chatId));
-    const data = await r.json();
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data) {
+      // A failed read is not an empty chat: boot across a restart used to fall through to the
+      // greeting here, which read as every chat lost. The load-failed state says what is true,
+      // and the connection watcher re-opens the chat once VOOL answers again.
+      if (isDisplayed(chatId) && !target.run && !target.history.length) showLoadFailed(chatId);
+      return;
+    }
     target.privateChat = !!(data && data.private_chat);
     if (isDisplayed(chatId)) reflectPrivate();
     // The operator may have sent a turn while this snapshot was in flight.
@@ -4492,14 +5012,16 @@ async function restoreCurrent() {
       for (const m of msgs) target.history.push(historyEntryFromServer(m));
       // One render path for every way a chat reaches the screen, so boot and re-open cannot drift.
       if (isDisplayed(chatId)) renderChat(chatId);
+      restorePendingApproval(chatId);
     } else if (isDisplayed(chatId)) {
-      showEmpty();  // fresh/empty session -> the time-aware greeting, never a blank static screen
+      showEmpty();  // a real OK answer with no messages: the greeting, never a blank static screen
       privateReloadNote(target);
     }
+    // Boot hydration just resolved this chat's emptiness: reflect it, so a restored transcript
+    // cannot keep (or flash) the line that the pre-hydration empty bucket allowed.
+    if (isDisplayed(chatId)) setupLineReflect();
   } catch (e) {
-    if (isDisplayed(chatId) && !target.run && !target.history.length) {
-      if (isNetworkFailure(e)) showLoadFailed(chatId); else showEmpty();
-    }
+    if (isDisplayed(chatId) && !target.run && !target.history.length) showLoadFailed(chatId);
   }
   restoreStagedAttachments(chatId);   // an unsent draft survives a reload with its chat
 }
@@ -4656,14 +5178,17 @@ function safeUrl(u) {
 // inline code. Escaping happens once, before any of this, so nothing here can inject markup.
 function renderInline(html) {
   // Inline images: ![alt](target). A local render path (file:// or /abs) is served via /api/files/raw
-  // (a browser can't load file:// from an http page); an https image (cloud) loads directly. Done
-  // BEFORE link handling so ![alt](https://img) becomes an <img>, not a link. The raw local path is
-  // kept in data-local for the right-click actions (open in Preview / reveal in Finder / copy).
+  // (a browser can't load file:// from an http page). Done BEFORE link handling. The raw local path
+  // is kept in data-local for the right-click actions (open in Preview / reveal in Finder / copy).
+  // An image on another site is NEVER drawn: the answer is model text, and the model may have read a
+  // page, a paste or a file someone else wrote, so an address the page fetched by itself would carry
+  // whatever was put in it off this computer with no click. It becomes an ordinary link the person
+  // may open (the page's img-src policy refuses it besides). VOOL's own cloud images are saved first.
   html = html.replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (m, alt, target) => {
     const t = target.replace(/&amp;/g, '&');
     let src = '';
     let local = '';
-    if (/^https?:\/\//i.test(t)) { src = t; }
+    if (/^https?:\/\//i.test(t)) { return '[' + (alt.trim() || 'image') + '](' + target + ')'; }
     else if (/^file:\/\//i.test(t)) { local = t.replace(/^file:\/\//, ''); src = '/api/files/raw?path=' + encodeURIComponent(local); }
     else if (t.charAt(0) === '/') { local = t; src = '/api/files/raw?path=' + encodeURIComponent(local); }
     if (!src) return m;
@@ -4825,7 +5350,7 @@ function provenancePlain(rawLine) {
     ? T('try_failed_cloud', 'a cloud model try failed') : T('try_failed', 'an AI model try failed'));
   for (const c of facts.cost) out.push(c);
   if (facts.costPartial) out.push(T('cost_partial', 'cost not fully reported'));
-  if (facts.localOnly) out.push(T('local_only', 'Local Only: cloud blocked'));
+  if (facts.localOnly) out.push(T('local_only', 'no cloud AI'));
   return out.join(' · ');
 }
 
@@ -5119,6 +5644,158 @@ function renderAssistantContent(el, text, displayMetadata) {
   el.dataset.raw = normalized.content;
 }
 
+// ---- "Skill used" note: which skill shaped THIS answer ----
+// Read from this turn's own ledger rows: `tool_offer_skills` is emitted when a skill's
+// instructions joined the turn's context (core.tool_offer_assembly.skill_provenance_rows), with
+// `details` flattened onto the row. Only rows stamped with THIS turn's id count -- an untagged or
+// other-turn row never lends its skill to this answer. A row whose body was dropped or cut
+// (`complete: false` / `dropped`) did not reach the model, so it is not named. Expert lenses and
+// the answer-style rule (lane `doctrine`) ride many turns automatically and are not named here.
+// Pure and DOM-free so a test can execute it under node.
+function skillsUsedFrom(events, turnId) {
+  const want = String(turnId || '');
+  if (!want) return [];
+  const seen = new Set();
+  const out = [];
+  for (const ev of (events || [])) {
+    if (!ev || String(ev.event_type || ev.type || '') !== 'tool_offer_skills') continue;
+    if (String(ev.client_turn_id || '') !== want) continue;
+    const rows = Array.isArray(ev.skills) ? ev.skills : ((ev.details && Array.isArray(ev.details.skills)) ? ev.details.skills : []);
+    for (const row of rows) {
+      if (!row || row.complete === false || row.dropped) continue;
+      if (String(row.lane || '') === 'doctrine') continue;
+      const words = String(row.name || '').replace(/^vool[-_]/i, '').replace(/[-_]+/g, ' ').trim();
+      if (!words) continue;
+      const title = words.charAt(0).toUpperCase() + words.slice(1);
+      const k = title.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(title);
+    }
+  }
+  return out;
+}
+function paintSkillsUsed(el, names) {
+  if (!el) return;
+  const old = el.querySelector(':scope > .chat-skills-used'); if (old) old.remove();
+  if (!names || !names.length) return;
+  const p = document.createElement('p'); p.className = 'chat-provenance chat-skills-used';
+  const label = names.length === 1 ? pageT('chat.skills_used_one', 'Skill used:') : pageT('chat.skills_used_many', 'Skills used:');
+  p.textContent = label + ' ' + names.join(', ');
+  p.title = pageT('chat.skills_used_title', 'This skill\u2019s instructions were part of how VOOL wrote this answer. Turn skills on or off in Skills & Plugins, under My add-ons.');
+  el.appendChild(p);
+}
+// After a turn ends: read its ledger rows (the same bounded reader the Activity tab uses) and
+// put the note under the answer. Nothing is shown when the turn used no skill, or when the
+// ledger cannot be read -- a missing note never claims "no skill".
+async function noteSkillsUsed(run) {
+  if (!run || !run.chatId || !run.turnId) return;
+  for (let tries = 0; tries < 3; tries++) {
+    try { await pollLedger(run); } catch (e) { /* the next try, or no note */ }
+    const owner = chatState(run.chatId);
+    if (!owner.chatLedgerBusy) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  const names = skillsUsedFrom(run.ledger, run.turnId);
+  if (!names.length) return;
+  run.skillsUsed = names;
+  withRunDom(run, () => { if (run.textEl) paintSkillsUsed(run.textEl, names); });
+  if (names.indexOf(CAMPAIGN_SKILL_TITLE) >= 0) {
+    const ask = (run.promptEntry && run.promptEntry.content) || '';
+    withRunDom(run, () => { if (run.textEl) paintCampaignCard(run.textEl, campaignDraftFromAsk(ask)); });
+  }
+}
+
+// ---- "Save this campaign?" card: the person saves, never the AI ----
+// Shown only under an answer the social content manager shaped. Nothing is saved until the person
+// presses Save; Save sends exactly the fields on the card to campaign.create as the person (the
+// same operator seam as the Cmd+K palette). The model has no path here: campaign.create stays
+// operator-only and refuses a model principal. The campaign is kept on this computer; nothing is
+// posted anywhere.
+const CAMPAIGN_SKILL_TITLE = 'Social content manager';
+const CAMPAIGN_PROJECT_ID = 'my-campaigns';
+const CAMPAIGN_PLATFORM_WORDS = [
+  ['x', /\bx\b|\btwitter\b/i], ['linkedin', /\blinked\s?in\b/i], ['bluesky', /\bblue\s?sky\b|\bbsky\b/i],
+  ['mastodon', /\bmastodon\b/i], ['threads', /\bthreads\b/i], ['telegram', /\btelegram\b/i],
+  ['discord', /\bdiscord\b/i], ['instagram', /\binstagram\b|\binsta\b/i], ['facebook', /\bfacebook\b/i],
+  ['tiktok', /\btik\s?tok\b/i], ['youtube', /\byou\s?tube\b/i], ['reddit', /\breddit\b/i],
+];
+// Pure and DOM-free so a test can execute it under node: the card's starting values from the ask.
+function campaignDraftFromAsk(text) {
+  const ask = String(text || '').replace(/\s+/g, ' ').trim();
+  const platforms = [];
+  for (const [name, re] of CAMPAIGN_PLATFORM_WORDS) if (re.test(ask)) platforms.push(name);
+  return { objective: ask.slice(0, 300), audience: '', platforms: platforms };
+}
+// Pure: the campaign.create request the Save button sends, from what is on the card.
+function campaignCreateRequest(fields) {
+  const f = fields || {};
+  const platforms = String(f.platforms || '').split(/[,;\n]+/).map((p) => p.trim().toLowerCase()).filter(Boolean);
+  return {
+    command_id: 'campaign.create',
+    input: { project_id: CAMPAIGN_PROJECT_ID, objective: String(f.objective || '').trim(),
+             audience: String(f.audience || '').trim(), platforms: platforms, guardrails: [] },
+  };
+}
+function paintCampaignCard(el, draft) {
+  if (!el) return;
+  const old = el.querySelector(':scope > .chat-campaign-card'); if (old) old.remove();
+  const d = draft || {};
+  const card = document.createElement('div'); card.className = 'chat-campaign-card';
+  card.setAttribute('role', 'group');
+  const title = document.createElement('p'); title.className = 'cc-title';
+  title.textContent = pageT('chat.campaign_card_title', 'Save this campaign?');
+  const note = document.createElement('p'); note.className = 'cc-note';
+  note.textContent = pageT('chat.campaign_card_note', 'VOOL keeps it on this computer. Nothing is posted.');
+  card.setAttribute('aria-label', title.textContent);
+  card.append(title, note);
+  const field = (key, label, value, multi) => {
+    const lab = document.createElement('label'); lab.textContent = label;
+    const input = document.createElement(multi ? 'textarea' : 'input');
+    input.dataset.ccField = key; input.value = value || '';
+    lab.appendChild(input); card.appendChild(lab);
+    return input;
+  };
+  field('objective', pageT('chat.campaign_card_goal', 'Goal'), d.objective, true);
+  const audience = field('audience', pageT('chat.campaign_card_audience', 'Who it is for'), d.audience, false);
+  field('platforms', pageT('chat.campaign_card_platforms', 'Where (for example X, LinkedIn)'), (d.platforms || []).join(', '), false);
+  const row = document.createElement('div'); row.className = 'cc-row';
+  const save = document.createElement('button'); save.type = 'button'; save.className = 'cc-save';
+  save.dataset.ccAction = 'save'; save.textContent = pageT('chat.campaign_card_save', 'Save campaign');
+  const skip = document.createElement('button'); skip.type = 'button';
+  skip.dataset.ccAction = 'dismiss'; skip.textContent = pageT('chat.campaign_card_dismiss', 'Not now');
+  row.append(save, skip); card.appendChild(row);
+  const msg = document.createElement('p'); msg.className = 'cc-msg'; msg.setAttribute('role', 'status'); msg.hidden = true;
+  card.appendChild(msg);
+  const show = (text) => { msg.hidden = false; msg.textContent = text; };
+  skip.addEventListener('click', () => card.remove());
+  save.addEventListener('click', async () => {
+    const values = {};
+    card.querySelectorAll('[data-cc-field]').forEach((i) => { values[i.dataset.ccField] = i.value; });
+    const req = campaignCreateRequest(values);
+    if (!req.input.objective || !req.input.audience || !req.input.platforms.length) {
+      show(pageT('chat.campaign_card_need', 'Add a goal, who it is for, and at least one place.'));
+      if (!req.input.audience) audience.focus();
+      return;
+    }
+    save.disabled = true; skip.disabled = true;
+    let env = null;
+    try {
+      const res = await fetch('/api/commands/dispatch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req) });
+      env = await res.json();
+    } catch (e) { env = null; }
+    if (env && env.ok) {
+      card.querySelectorAll('[data-cc-field]').forEach((i) => { i.disabled = true; });
+      row.remove();
+      card.dataset.ccSaved = String((env.data && env.data.campaign_id) || '1');
+      show(pageT('chat.campaign_card_saved', 'Campaign saved on this computer.'));
+    } else {
+      save.disabled = false; skip.disabled = false;
+      show(pageT('chat.campaign_card_failed', 'Could not save it.') + ((env && env.summary) ? ' ' + env.summary : ''));
+    }
+  });
+  el.appendChild(card);
+}
+
 // ---- Proof Chip: one served turn's evidence, beside the answer ----
 // Everything shown here is projected server-side (GET /api/chat/proof) from the stores that own
 // it, bound to the canonical (session, request) pair of THIS message. The page's only job is to
@@ -5133,6 +5810,7 @@ function mountAnswerReport(host, chatId, requestId) {
   const actions = host.querySelector('.msg-actions');
   if (!actions) return;
   host.dataset.requestId = requestId; host.dataset.chatId = chatId;
+  if(window.VoolDisclosure)window.VoolDisclosure.mount(host,chatId,requestId);
   const report = document.createElement('button');
   report.type = 'button'; report.className = 'vi msg-act msg-report'; report.dataset.ico = 'report';
   report.textContent = pageT('msg.report', 'Report');
@@ -5166,7 +5844,7 @@ function mountAnswerExport(host, chatId, requestId) {
       const nativeApi = window.pywebview && window.pywebview.api;
       if (nativeApi && typeof nativeApi.save_answer_pdf === 'function') {
         const result = await nativeApi.save_answer_pdf(chatId, requestId);
-        if (!result.ok && !result.cancelled) throw new Error(result.message || result.error || 'PDF save failed');
+        if (!result.ok && !result.cancelled) { throw new Error(label('msg.pdf_failed', 'PDF export failed. Try again.')); }
         status.textContent = result.cancelled ? label('msg.pdf_cancelled', 'Cancelled') : label('msg.pdf_saved', 'Saved');
       } else {
         const response = await fetch('/api/chat/export?session=' + encodeURIComponent(chatId)
@@ -5174,17 +5852,17 @@ function mountAnswerExport(host, chatId, requestId) {
           + '&ui_locale=' + encodeURIComponent(document.documentElement.lang || ''));
         if (!response.ok) {
           const refusal = await response.json();
-          throw new Error(refusal.message || refusal.error || label('msg.pdf_failed', 'PDF export failed'));
+          throw new Error(label('msg.pdf_failed', 'PDF export failed. Try again.'));
         }
         const blob = await response.blob();
-        if (!/^application\/pdf\b/i.test(blob.type)) throw new Error('The server did not return a PDF');
+        if (!/^application\/pdf\b/i.test(blob.type)) { throw new Error(label('msg.pdf_failed', 'PDF export failed. Try again.')); }
         const url = URL.createObjectURL(blob), link = document.createElement('a');
         link.href = url; link.download = downloadFilenameFrom(response.headers.get('Content-Disposition'), 'VOOL answer.pdf');
         document.body.appendChild(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
         status.textContent = label('msg.pdf_downloaded', 'Downloaded');
       }
-    } catch (error) { status.textContent = error.message || label('msg.pdf_failed', 'PDF export failed'); }
+    } catch (error) { status.textContent = label('msg.pdf_failed', 'PDF export failed. Try again.'); }
     finally { button.disabled = false; }
   });
   actions.appendChild(button); host.appendChild(status);
@@ -5207,7 +5885,10 @@ function downloadFilenameFrom(disposition, fallback) {
     .split(/[\\/]/).pop().replace(/^[.\s]+/, '').trim();
   return name || fallback;
 }
-async function mountProofChip(host, chatId, requestId, presentationSelection) {
+async function mountProofChip(host, chatId, requestId, presentationSelection, finished) {
+  // finished: an answer that just ended asks for its X cards even on a page drawn before X
+  // was connected; a history render (no flag) asks only when the page flag is on.
+  if (window.VoolXSocial && requestId) window.VoolXSocial.mount(host, chatId, requestId, finished === true);
   if (typeof mountAnswerExport === 'function') mountAnswerExport(host, chatId, requestId);
   const id = String(requestId || '');
   if (!host || !id) return null;
@@ -5228,22 +5909,49 @@ async function mountProofChip(host, chatId, requestId, presentationSelection) {
   head.className = 'proof-chip-head';
   head.title = pageT('msg.run_record_title', 'Run record — saved output integrity, actions, sources and cost; not an independent check of every answer claim');
   const cost = (typeof compact.cost === 'object' && compact.cost) || {};
-  const costText = cost.display ? String(cost.display) : cost.usd != null ? ('$' + Number(cost.usd).toFixed(4)) : (cost.tokens != null ? (compact.cost.tokens + ' tok') : 'cost not recorded');
+  // Every word on the chip is said in the app language: the server sends its usage line and its
+  // coverage as keyed parts beside its own English (measured 2026-10-12: a Japanese answer sat
+  // over an English line of tokens, tok/s, cost, sources, lookups and "Record verified").
+  const costText = proofPartsText(cost.parts) || (cost.display ? String(cost.display) : cost.usd != null ? ('$' + Number(cost.usd).toFixed(4)) : (cost.tokens != null ? pageTF('proof.tokens_count', '{n} tok', { n: cost.tokens }) : pageT('proof.cost_not_recorded', 'cost not recorded')));
   const seg = (cls, text) => { const span = document.createElement('span'); span.className = cls; span.textContent = text; return span; };
-  head.appendChild(seg('pc-actions', String(compact.actions == null ? 0 : compact.actions) + ' action' + (compact.actions === 1 ? '' : 's')));
+  // Where this answer was processed, read from the turn's own send receipts (core/answer_route.py).
+  // A summary the page does not know renders nothing: the chip never guesses a route.
+  const routeWord = proofRouteWord((typeof compact.route === 'object' && compact.route) || null);
+  // Which model wrote this reply, by the name it is installed under. The server names one model
+  // or none; the page never picks one from a list.
+  const answeredBy = typeof compact.model === 'string' ? compact.model.trim() : '';
+  if (answeredBy) {
+    head.appendChild(seg('pc-model', answeredBy));
+    head.appendChild(seg('pc-sep', '·'));
+    // The model that wrote the newest finished reply of a chat is what Auto used last there; the
+    // model menu says so (`paintAutoLastAnswer`).
+    if (finished === true && chatId) { lastAnswerModel[chatId] = answeredBy; if (chatId === displayedChat) paintAutoLastAnswer(); }
+  }
+  if (routeWord) {
+    head.appendChild(seg('pc-route pc-route-' + String(compact.route.summary), routeWord));
+    head.appendChild(seg('pc-sep', '·'));
+  }
+  const actionCount = compact.actions == null ? 0 : compact.actions;
+  const sourceCount = compact.sources == null ? 0 : compact.sources;
+  head.appendChild(seg('pc-actions', pageTF('activity.rollup.actions', actionCount === 1 ? '{n} action' : '{n} actions', { n: actionCount })));
   head.appendChild(seg('pc-sep', '·'));
-  head.appendChild(seg('pc-sources', String(compact.sources == null ? 0 : compact.sources) + ' source' + (compact.sources === 1 ? '' : 's')));
+  head.appendChild(seg('pc-sources', pageTF('proof.sources_count', sourceCount === 1 ? '{n} source' : '{n} sources', { n: sourceCount })));
   head.appendChild(seg('pc-sep', '·'));
   head.appendChild(seg('pc-cost', costText));
   head.appendChild(seg('pc-sep', '·'));
-  head.appendChild(seg('pc-state pc-state-' + String(state).toLowerCase(), String(compact.state_label || ('Record ' + state.toLowerCase()))));
+  const stateKey = /^proof\.state\.[a-z]+$/.test(String(compact.state_key || '')) ? String(compact.state_key) : ('proof.state.' + state.toLowerCase());
+  // The server's stock label for its state ("Record verified") is said in the app language; any
+  // other label the server sends is its own words and is shown exactly as sent, as text.
+  const stockStateLabel = 'Record ' + state.toLowerCase();
+  const serverStateLabel = String(compact.state_label || stockStateLabel);
+  head.appendChild(seg('pc-state pc-state-' + String(state).toLowerCase(), serverStateLabel === stockStateLabel ? pageT(stateKey, serverStateLabel) : serverStateLabel));
   // Coverage, verbatim from the server: what this turn looked up and whether every derived step
   // was fed by those lookups. The state word above certifies the bytes; this names their scope.
   // A projection without the field renders no segment -- the page never invents coverage.
   const coverage = (typeof compact.coverage === 'object' && compact.coverage) || null;
   if (coverage && coverage.label) {
     head.appendChild(seg('pc-sep', '·'));
-    head.appendChild(seg('pc-coverage', String(coverage.label)));
+    head.appendChild(seg('pc-coverage', proofPartsText(coverage.label_parts) || String(coverage.label)));
   }
   const body = document.createElement('div');
   body.className = 'proof-chip-body';
@@ -5255,13 +5963,120 @@ async function mountProofChip(host, chatId, requestId, presentationSelection) {
   });
   chip.appendChild(head);
   chip.appendChild(body);
+  // What each action actually did sits above the chip, always visible: a person should not have to
+  // open a record to learn when the reminder is set for or that the email did not go.
+  const receipts = Array.isArray(compact.action_receipts) ? compact.action_receipts : [];
+  host.querySelectorAll('.act-receipts').forEach((el) => el.remove());
+  if (receipts.length) {
+    const box = document.createElement('div');
+    box.className = 'act-receipts';
+    box.innerHTML = receipts.map(actionReceiptHtml).join('');
+    // An action that failed on a permission the person turns on in the Mac's System Settings carries that
+    // pane (mac_settings_pane): its receipt gets the one shared "Open Mac settings" button.
+    box.querySelectorAll('.act-receipt').forEach((line, i) => {
+      const pane = receipts[i] && receipts[i].mac_settings_pane;
+      const control = pane && window.VoolMacSettings ? window.VoolMacSettings.control(pane) : null;
+      if (control) line.appendChild(control);
+    });
+    host.appendChild(box);
+  }
+  // A paid answer that brought today or this month near its limit says so here, before the limit
+  // refuses the next paid answer. The amounts are the ledger's, which the limits are checked on.
+  host.querySelectorAll('.spend-alert').forEach((el) => el.remove());
+  const spendAlerts = (compact.spend && Array.isArray(compact.spend.alerts)) ? compact.spend.alerts : [];
+  if (spendAlerts.length) {
+    const box = document.createElement('div');
+    box.className = 'spend-alert';
+    box.innerHTML = spendAlerts.map((a) => spendAlertHtml(a, compact.spend)).join('');
+    box.querySelectorAll('[data-open-limits]').forEach((b) => b.addEventListener('click', () => openSettings('budgets/spend')));
+    host.appendChild(box);
+  }
   host.appendChild(chip);
   return chip;
 }
+function spendMoney(usd) {
+  const n = Number(usd) || 0;
+  try { return new Intl.NumberFormat(appLocale(), { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 }).format(n); }
+  catch (e) { return '$' + n.toFixed(2); }
+}
+function spendAlertHtml(a, spend) {
+  const reached = a.state === 'reached';
+  const today = a.window === 'today';
+  const key = 'spend.alert.' + (today ? 'day' : 'month') + '.' + (reached ? 'reached' : 'near');
+  const fallback = today
+    ? (reached ? 'Paid models have reached today\u2019s limit of {limit}. VOOL will not send another paid answer today unless you raise it.'
+               : 'Paid models have used {used} of today\u2019s {limit} limit.')
+    : (reached ? 'Paid models have reached this month\u2019s limit of {limit}. VOOL will not send another paid answer this month unless you raise it.'
+               : 'Paid models have used {used} of this month\u2019s {limit} limit.');
+  let text = pageTF(key, fallback, { used: spendMoney(a.counted_usd), limit: spendMoney(a.limit_usd) });
+  if (today && spend && spend.day_resets_at) {
+    try {
+      const at = new Date(Number(spend.day_resets_at) * 1000).toLocaleTimeString(appLocale(), { hour: '2-digit', minute: '2-digit' });
+      text += ' ' + pageTF('spend.resets', 'The day\u2019s count starts again at {time}.', { time: at });
+    } catch (e) {}
+  }
+  return '<div class="spend-alert-line spend-' + (reached ? 'reached' : 'near') + '">' + esc(text)
+    + ' <button type="button" class="spend-limits-btn" data-open-limits>' + esc(pageT('spend.alert.change', 'Change limits')) + '</button></div>';
+}
+const ACTION_STATE_WORDS = {
+  checked: ['receipt.state.checked', 'Done, checked'],
+  done: ['receipt.state.done', 'Done'],
+  sent: ['receipt.state.sent', 'Sent'],
+  waiting: ['receipt.state.waiting', 'Waiting for your OK'],
+  failed: ['receipt.state.failed', 'Not done'],
+  mismatch: ['receipt.state.mismatch', 'Reported done, but VOOL could not find it'],
+};
+// One receipt line: the action in everyday words, its facts as recorded, and its state. Every value
+// comes from the action's own result; the page only formats a time in the reader's language.
+function actionReceiptHtml(r) {
+  const state = ACTION_STATE_WORDS[r.state] ? r.state : 'done';
+  const action = pageT(String(r.action_key || ''), pageT('receipt.action_generic', 'An action'));
+  const bits = [action.charAt(0).toUpperCase() + action.slice(1)];
+  if (r.note) bits.push(String(r.note));
+  if (r.due_utc) {
+    let when = String(r.due_utc);
+    try {
+      const opts = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+      if (r.due_tz) opts.timeZone = String(r.due_tz);
+      when = new Date(r.due_utc).toLocaleString(appLocale(), opts);
+    } catch (e) {}
+    bits.push(when);
+  }
+  if (r.file) bits.push(pageTF('receipt.file_in', '{file} in {folder}', { file: String(r.file), folder: String(r.folder || '') }));
+  if (r.to) bits.push(pageTF('receipt.to', 'to {who}', { who: String(r.to) }));
+  const stateText = pageT(ACTION_STATE_WORDS[state][0], ACTION_STATE_WORDS[state][1]);
+  return '<div class="act-receipt act-' + esc(state) + '"><span class="act-what">' + esc(bits.join(' · ')) + '</span>'
+    + ' <span class="act-state">' + esc(stateText) + '</span>'
+    + (r.reason ? '<div class="act-reason">' + esc(String(r.reason)) + '</div>' : '') + '</div>';
+}
 
 function _proofRow(label, value) {
-  return '<div class="pc-row"><b>' + esc(label) + ':</b> ' + (value == null || value === '' ? '<span class="pc-none">not recorded</span>' : value) + '</div>';
+  return '<div class="pc-row"><b>' + esc(label) + ':</b> ' + (value == null || value === '' ? '<span class="pc-none">' + esc(pageT('proof.not_recorded', 'not recorded')) + '</span>' : value) + '</div>';
 }
+
+// Server-written chip text arrives as keyed parts, {key, params, text}: the key names a catalog
+// message, the params fill its placeholders, and `text` is the server's own English, shown when
+// the app language has no such message. Only proof.* keys are looked up.
+function proofPartsText(parts) {
+  if (!Array.isArray(parts) || !parts.length) return '';
+  const said = [];
+  for (const part of parts) {
+    if (!part || typeof part !== 'object') continue;
+    const text = String(part.text || '');
+    const key = String(part.key || '');
+    const params = (part.params && typeof part.params === 'object') ? part.params : {};
+    said.push(/^proof\.[a-z_.]+$/.test(key) ? pageTF(key, text, params) : text);
+  }
+  return said.filter(Boolean).join(' · ');
+}
+
+const PROOF_VERIFICATION_EXPLANATION = 'Checks saved output integrity and recorded execution evidence. These checks do not independently verify every factual or numerical claim.';
+const PROOF_STAGE_WORDS = Object.freeze({
+  total: ['run.total_word', 'total'],
+  classification: ['proof.stage.classification', 'classification'],
+  retrieval: ['proof.stage.retrieval', 'retrieval'],
+  synthesis: ['proof.stage.synthesis', 'synthesis'],
+});
 
 function _proofElapsed(ms) {
   if (ms == null) return '';
@@ -5270,17 +6085,64 @@ function _proofElapsed(ms) {
   return Math.round(ms / 60000) + 'm';
 }
 
+// The chip's first word: where the answer was processed. "Mixed" names both places, because a local
+// answer that also sent text online is not a local answer.
+function proofRouteWord(route) {
+  if (!route) return '';
+  const summary = String(route.summary || '');
+  if (summary === 'local') return route.own_network ? pageT('proof.route.own_network', 'On your own network') : pageT('proof.route.local', 'On this computer');
+  if (summary === 'cloud') return pageT('proof.route.cloud', 'Online');
+  if (summary === 'mixed') return pageT('proof.route.mixed', 'This computer + online');
+  if (summary === 'none') return pageT('proof.route.none', 'No AI model');
+  if (summary === 'unknown') return pageT('proof.route.unknown', 'Place not recorded');
+  return '';
+}
+const PROOF_CARRIED_WORDS = {
+  memory: ['proof.carried.memory', 'things VOOL remembers about you'],
+  history: ['proof.carried.history', 'this chat so far'],
+  tool_results: ['proof.carried.tool_results', 'results of tools VOOL used'],
+};
+// "Where this ran": one line per model and place, then one plain sentence on what left the computer.
+function proofRouteHtml(route) {
+  if (!route || typeof route !== 'object' || !Array.isArray(route.calls)) return '';
+  let html = '<div class="pc-head">' + esc(pageT('proof.head_route', 'Where this ran')) + '</div>';
+  if (!route.calls.length) return html + '<div class="pc-row pc-none">' + esc(pageT('proof.route.no_calls', 'No AI model was asked for this answer.')) + '</div>';
+  for (const call of route.calls) {
+    const place = call.where === 'this_computer' ? pageT('proof.where.this_computer', 'on this computer')
+      : call.where === 'own_network' ? pageTF('proof.where.own_network', 'on your own network ({host})', { host: String(call.host || '') })
+      : call.where === 'online' ? pageTF('proof.where.online', 'online ({host})', { host: String(call.host || '') })
+      : pageT('proof.where.unknown', 'place not recorded');
+    const bits = [String(call.model || call.provider || pageT('proof.route.a_model', 'an AI model')), place];
+    if (Number(call.calls) > 1) bits.push('×' + Number(call.calls));
+    if (call.where !== 'this_computer' && Number(call.bytes) > 0) bits.push(pageTF('proof.route.sent', '{size} sent', { size: fmtBytes(call.bytes) }));
+    const carried = (Array.isArray(call.carried) ? call.carried : []).filter((k) => PROOF_CARRIED_WORDS[k]);
+    if (call.where !== 'this_computer' && carried.length) {
+      bits.push(pageTF('proof.route.included', 'included {what}', { what: carried.map((k) => pageT(PROOF_CARRIED_WORDS[k][0], PROOF_CARRIED_WORDS[k][1])).join(', ') }));
+    }
+    html += '<div class="pc-row">' + esc(bits.join(' · ')) + '</div>';
+  }
+  const online = Number(route.online_bytes) || 0, unknown = Number(route.unknown_bytes) || 0;
+  let line;
+  if (online > 0) line = pageTF('proof.route.left_online', '{size} of text went online for this answer.', { size: fmtBytes(online) });
+  else if (unknown > 0) line = pageT('proof.route.left_unknown', 'Some text went to a place VOOL did not record. It may have left this computer.');
+  else if (route.calls.some((c) => c.where === 'own_network')) line = pageT('proof.route.stayed_network', 'Nothing you wrote went online. It stayed on your own network.');
+  else line = pageT('proof.route.stayed_local', 'Nothing you wrote left this computer.');
+  return html + '<div class="pc-row"><b>' + esc(line) + '</b></div>';
+}
 function renderProofChipBody(body, proof, presentationSelection) {
   const expanded = (proof && typeof proof.expanded === 'object' && proof.expanded) || {};
   const reasons = Array.isArray(proof.state_reasons) ? proof.state_reasons : [];
-  let html = _proofRow('Verification scope', esc(String(proof.verification_explanation ||
-    'Checks saved output integrity and recorded execution evidence. These checks do not independently verify every factual or numerical claim.')));
+  const explanation = String(proof.verification_explanation || PROOF_VERIFICATION_EXPLANATION);
+  // Where this answer ran comes first: it is the question the chip is opened for most.
+  let html = proofRouteHtml(expanded.route);
+  html += _proofRow(pageT('proof.verification_scope', 'Verification scope'), esc(explanation === PROOF_VERIFICATION_EXPLANATION
+    ? pageT('proof.verification_explanation', PROOF_VERIFICATION_EXPLANATION) : explanation));
   // C19 presentation-selection provenance, read-only beside the proof. The
   // record travels in this message's own display_metadata — a turn without
   // one (legacy row, replay) renders nothing here and never borrows.
   const selection = (presentationSelection && typeof presentationSelection === 'object' && presentationSelection.schema) ? presentationSelection : null;
   if (selection) {
-    html += '<div class="pc-head">Presentation</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_presentation', 'Presentation')) + '</div>';
     const shape = selection.disabled_by
       ? 'not elected (' + esc(String(selection.disabled_by)) + ')'
       : esc(String(selection.elected || 'prose')) + (selection.gap_detected ? ' (elected against prose)' : '');
@@ -5288,74 +6150,75 @@ function renderProofChipBody(body, proof, presentationSelection) {
       ? ' · trigger ' + esc(String(selection.trigger))
       : (selection.trigger === 'none_justified' ? ' · no shape justified' : '');
     const fell = selection.fallback ? ' · ' + esc(String(selection.fallback)) : '';
-    html += _proofRow('Automatic', shape + why + fell);
+    html += _proofRow(pageT('proof.automatic', 'Automatic'), shape + why + fell);
   }
-  html += _proofRow('Model', esc([expanded.provider, expanded.model].filter(Boolean).join(' / ')));
+  html += _proofRow(pageT('proof.model_row', 'Model'), esc([expanded.provider, expanded.model].filter(Boolean).join(' / ')));
   const actions = Array.isArray(expanded.actions) ? expanded.actions : [];
   if (actions.length) {
-    html += '<div class="pc-head">Actions</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_actions', 'Actions')) + '</div>';
     for (const action of actions) {
       html += '<div class="pc-row">' + esc(action.name || 'unnamed') + ' — <span>' + esc(action.outcome || (action.ok ? 'executed' : 'failed')) + '</span>'
         + (action.status && action.status !== action.outcome ? ' <span>(' + esc(action.status) + ')</span>' : '') + '</div>';
     }
   } else {
-    html += '<div class="pc-head">Actions</div><div class="pc-row pc-none">no tool or effect ran on this turn</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_actions', 'Actions')) + '</div><div class="pc-row pc-none">' + esc(pageT('proof.no_actions', 'no tool or effect ran on this turn')) + '</div>';
   }
   const sources = Array.isArray(expanded.sources) ? expanded.sources : [];
   if (sources.length) {
-    html += '<div class="pc-head">Sources</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_sources', 'Sources')) + '</div>';
     for (const source of sources) {
-      html += '<div class="pc-row">' + esc(source.host || 'local source') + (source.operation ? ' — ' + esc(source.operation) : '') + (source.status ? ' <span>(' + esc(source.status) + ')</span>' : '') + '</div>';
+      html += '<div class="pc-row">' + esc(source.host || pageT('proof.local_source', 'local source')) + (source.operation ? ' — ' + esc(source.operation) : '') + (source.status ? ' <span>(' + esc(source.status) + ')</span>' : '') + '</div>';
     }
   }
   const timeline = Array.isArray(expanded.timeline) ? expanded.timeline : [];
   if (timeline.length) {
     // Stage windows from the turn's own event stamps -- no first-token time is invented.
-    html += '<div class="pc-head">Timing</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_timing', 'Timing')) + '</div>';
     for (const row of timeline) {
-      html += '<div class="pc-row">' + esc(row.stage || 'stage') + ' — <span>' + (row.ms == null ? 'not recorded' : _proofElapsed(row.ms)) + '</span></div>';
+      const stageWord = PROOF_STAGE_WORDS[row.stage] ? pageT(PROOF_STAGE_WORDS[row.stage][0], PROOF_STAGE_WORDS[row.stage][1]) : (row.stage || 'stage');
+      html += '<div class="pc-row">' + esc(stageWord) + ' — <span>' + (row.ms == null ? esc(pageT('proof.not_recorded', 'not recorded')) : _proofElapsed(row.ms)) + '</span></div>';
     }
   }
   const lookups = Array.isArray(expanded.observations) ? expanded.observations : [];
   if (lookups.length) {
-    html += '<div class="pc-head">Lookups</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_lookups', 'Lookups')) + '</div>';
     for (const row of lookups) {
       let outcome;
-      if (row.pending) outcome = 'pending';
-      else if (!row.ok) outcome = 'failed' + (row.failure_code ? ' (' + esc(String(row.failure_code)) + ')' : '');
-      else if (row.kind === 'derived') outcome = row.bound ? 'bound to this turn\'s lookups' : 'unbound — an operand is not a lookup of this turn';
-      else outcome = 'observed';
+      if (row.pending) outcome = esc(pageT('proof.lookup.pending', 'pending'));
+      else if (!row.ok) outcome = esc(pageT('proof.lookup.failed', 'failed')) + (row.failure_code ? ' (' + esc(String(row.failure_code)) + ')' : '');
+      else if (row.kind === 'derived') outcome = row.bound ? esc(pageT('proof.lookup.bound', 'bound to this turn\'s lookups')) : esc(pageT('proof.lookup.unbound', 'unbound — an operand is not a lookup of this turn'));
+      else outcome = esc(pageT('proof.lookup.observed', 'observed'));
       const where = row.kind === 'derived'
-        ? (Array.isArray(row.depends_on) && row.depends_on.length ? 'from ' + esc(row.depends_on.join(', ')) : 'self-contained')
-        : esc(row.host || 'no external source');
+        ? (Array.isArray(row.depends_on) && row.depends_on.length ? esc(pageTF('proof.lookup.from', 'from {nodes}', { nodes: row.depends_on.join(', ') })) : esc(pageT('proof.lookup.self_contained', 'self-contained')))
+        : esc(row.host || pageT('proof.lookup.no_source', 'no external source'));
       const took = (typeof row.duration_s === 'number') ? ' · ' + _proofElapsed(Math.round(row.duration_s * 1000)) : '';
       html += '<div class="pc-row">' + esc(row.operation || row.node_id || 'node') + ' — ' + where + ' — <span>' + outcome + '</span>' + took + '</div>';
     }
   }
   const claims = (typeof expanded.claims === 'object' && expanded.claims) || null;
   if (claims) {
-    html += '<div class="pc-head">Claims</div>';
-    html += _proofRow('Supported by bound evidence', String(claims.supported_claim_count == null ? '' : claims.supported_claim_count));
+    html += '<div class="pc-head">' + esc(pageT('proof.head_claims', 'Claims')) + '</div>';
+    html += _proofRow(pageT('proof.supported_by_evidence', 'Supported by bound evidence'), String(claims.supported_claim_count == null ? '' : claims.supported_claim_count));
     const withheld = Array.isArray(claims.withheld_claims) ? claims.withheld_claims.filter(Boolean) : [];
-    if (withheld.length) html += _proofRow('Withheld (unsupported)', esc(withheld.join('; ')));
+    if (withheld.length) html += _proofRow(pageT('proof.withheld', 'Withheld (unsupported)'), esc(withheld.join('; ')));
   }
   const refusals = Array.isArray(expanded.refusals) ? expanded.refusals : [];
   if (refusals.length) {
-    html += '<div class="pc-head">Refusals</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_refusals', 'Refusals')) + '</div>';
     for (const refusal of refusals) html += '<div class="pc-row">' + esc(refusal.name || 'unnamed') + ' — ' + esc(refusal.status || 'refused') + '</div>';
   }
-  html += _proofRow('Elapsed', esc(_proofElapsed(expanded.elapsed_ms)));
+  html += _proofRow(pageT('proof.elapsed', 'Elapsed'), esc(_proofElapsed(expanded.elapsed_ms)));
   const finalization = (typeof expanded.finalization === 'object' && expanded.finalization) || {};
   if (finalization.finalization_id) {
-    html += _proofRow('Finalization', '<code>' + esc(finalization.finalization_id) + '</code>'
+    html += _proofRow(pageT('proof.finalization', 'Finalization'), '<code>' + esc(finalization.finalization_id) + '</code>'
       + (finalization.availability && finalization.availability !== 'available' ? ' <span>(' + esc(finalization.availability) + ')</span>' : ''));
   }
   const witness = (typeof expanded.witness === 'object' && expanded.witness) || {};
-  if (witness.consistent === false) html += _proofRow('Ledger witness', '<span>inconsistent — ' + esc((witness.missing || []).join(', ')) + '</span>');
-  if (reasons.length) html += _proofRow('Why ' + esc(String(proof.state)), esc(reasons.join(', ')));
+  if (witness.consistent === false) html += _proofRow(pageT('proof.ledger_witness', 'Ledger witness'), '<span>inconsistent — ' + esc((witness.missing || []).join(', ')) + '</span>');
+  if (reasons.length) html += _proofRow(pageTF('proof.why_state', 'Why {state}', { state: String(proof.state) }), esc(reasons.join(', ')));
   const receipts = Array.isArray(expanded.receipts) ? expanded.receipts.filter(Boolean) : [];
   if (receipts.length) {
-    html += '<div class="pc-head">Receipts</div>';
+    html += '<div class="pc-head">' + esc(pageT('proof.head_receipts', 'Receipts')) + '</div>';
     for (const receipt of receipts) html += '<div class="pc-row"><code>' + esc(receipt) + '</code></div>';
   }
   body.innerHTML = html;
@@ -5544,7 +6407,7 @@ function reflectComposer() {
   if (sendEl) {
     sendEl.disabled = locked;
     sendEl.textContent = locked ? pageT('composer.council', 'Council')
-      : (isChatBusy(displayedChat) ? pageT('composer.queue', 'Queue') : pageT('composer.send', 'Send'));
+      : (isChatBusy(displayedChat) ? pageT('composer.queue', 'Wait and send') : pageT('composer.send', 'Send'));
   }
   const lockEl = document.getElementById('councilLock');
   if (lockEl) {
@@ -5565,10 +6428,15 @@ function reflectComposer() {
 // when the turn starts, cleared once when it ends -- never on navigation.
 function startRunTimers(run) {
   if (run.timer || run.ledgerTimer) return;
+  // A turn started: the shared poll scheduler moves the reads a turn needs (an approval or a
+  // disclosure card, the sidebar) to their fast cadence now, without a burst of other reads.
+  if (globalThis.VoolPoll) globalThis.VoolPoll.wake();
   run.timer = setInterval(() => {
     if (run.ended) return;
+    // Named fragment call site: a browser request from this turn is answered in the chat itself.
+    if (window.VoolBrowserCard) { try { window.VoolBrowserCard.tick(run.chatId, isDisplayed(run.chatId)); } catch (e) {} }
     if (!run.refs) return;   // off screen: the clock still runs, there is just nothing to paint it on
-    run.refs.elapsed.innerHTML = '<b>' + fmtElapsed(Date.now() - run.start) + '</b> ' + pageT('run.elapsed_suffix', 'elapsed');
+    run.refs.elapsed.innerHTML = '<b>' + fmtElapsed(Date.now() - (run.turnStart || run.start)) + '</b> ' + pageT('run.elapsed_suffix', 'elapsed');
   }, 1000);
   // Poll the runtime ledger so the Activity panel shows the real timeline (scope, classify, model,
   // tools, timeouts, terminal), scoped to this turn. Only while the panel is open AND this run's
@@ -5581,6 +6449,7 @@ function startRunTimers(run) {
 function clearRunTimers(run) {
   if (run.timer) { clearInterval(run.timer); run.timer = null; }
   if (run.ledgerTimer) { clearInterval(run.ledgerTimer); run.ledgerTimer = null; }
+  if (globalThis.VoolPoll) globalThis.VoolPoll.wake();
 }
 
 // Drop this run's DOM without touching a byte of its state. Called when its chat leaves the screen:
@@ -5747,7 +6616,7 @@ function paintRunState(run) {
   if (run.textEl) {
     if (run.text) {
       if (run.assistantMsgEl) run.assistantMsgEl.classList.remove('pending');
-      if (run.ended) renderAssistantContent(run.textEl, run.text, run.displayMetadata);
+      if (run.ended) { renderAssistantContent(run.textEl, run.text, run.displayMetadata); if (run.skillsUsed) paintSkillsUsed(run.textEl, run.skillsUsed); }
       else {
         // The fresh node now shows everything so far: a batched paint still waiting is moot, and
         // the next piece paints straight into this node.
@@ -5823,7 +6692,7 @@ function buildCard(run, host) {
     + '</div>'
     + '<div class="tc-meta"><span class="tc-elapsed"></span><span class="tc-tokens"></span><span class="tc-steps"></span><span class="tc-cost"></span></div>'
     + '<div class="tc-recent"></div><div class="tc-last"></div><div class="tc-summary"></div>'
-    + '<div class="tc-actions"><button type="button" class="tc-view">View activity</button></div>'
+    + '<div class="tc-actions"><button type="button" class="tc-view">' + esc(pageT('run.view_activity', 'View activity')) + '</button></div>'
     + '<span class="sr-only"></span>';
   // One container per turn: append the status card INTO the assistant message (host), not as a
   // separate sibling in the log. So the answer + its live status/collapsed metadata are one block.
@@ -5832,6 +6701,9 @@ function buildCard(run, host) {
   const refs = { card, mark: q('.tc-mark'), title: q('.tc-titletext'), stage: q('.tc-stage'), mode: q('.tc-mode'), model: q('.tc-model'), recent: q('.tc-recent'),
     stop: q('.tc-stop'), elapsed: q('.tc-elapsed'), tokens: q('.tc-tokens'), steps: q('.tc-steps'), cost: q('.tc-cost'), last: q('.tc-last'),
     summary: q('.tc-summary'), view: q('.tc-view'), sr: q('.sr-only') };
+  // The Stop button's English is in the markup above; it is said in the app language here.
+  refs.stop.textContent = pageT('run.stop', 'Stop');
+  refs.stop.title = pageT('run.stop_title', 'Stop this turn — cancels the running task on your machine and stops the answer.');
   // The stopping look: the button says so and cannot be pressed again, and the mark holds. Kept
   // on the run, so a card re-built while the stop is being decided shows it too.
   const showStopping = () => {
@@ -5930,7 +6802,8 @@ const HUMAN_ACTIVITY_STATES = {
 function humanActivityState(run) {
   if (run.permission) return pageT('run.stage_waiting_approval', 'Waiting for approval');
   const stage = String(run.stage || '').trim();
-  return HUMAN_ACTIVITY_STATES[stage] || pageT('run.stage_working', 'Working');
+  const word = HUMAN_ACTIVITY_STATES[stage] || pageT('run.stage_working', 'Working');
+  return run.autoModel ? word + ' · ' + compactModelName(run.autoModel) : word;
 }
 function recordedModelProvider(model) {
   if (!model) return '';
@@ -6004,7 +6877,7 @@ function renderCard(run) {
   if (!run.ended) r.title.textContent = run.pricePaused ? pageT('run.paused_price', 'Paused — waiting for your price') : pageT('run.working_title', 'VOOL is working');
   r.stage.style.whiteSpace = run.pricePaused ? 'normal' : '';
   r.stage.style.overflow = run.pricePaused ? 'visible' : '';
-  r.elapsed.innerHTML = '<b>' + fmtElapsed(Date.now() - run.start) + '</b> ' + pageT('run.elapsed_suffix', 'elapsed');
+  r.elapsed.innerHTML = '<b>' + fmtElapsed(Date.now() - (run.turnStart || run.start)) + '</b> ' + pageT('run.elapsed_suffix', 'elapsed');
   r.steps.textContent = run.steps.length ? stepsRollupText(run.steps) : '';
   r.mode.textContent = MODE_LABELS[run.activeMode] || MODE_LABELS.manual;
   r.mode.classList.toggle('bypass', run.activeMode === 'bypass_permissions');
@@ -6072,15 +6945,22 @@ function setRunReviewState(run, state) {
 }
 function reviewStatePresentation(value) {
   const state = normalizeRunReviewState(value);
+  // Said in the app language; the English beside each key is the fallback and the source text.
+  const T = pageT;
+  const running = T('run.review.label.running', 'Model review running');
+  const unavailable = T('run.review.label.unavailable', 'Model review unavailable');
+  const flagged = T('run.review.label.flagged', 'Review flagged');
+  const degraded = T('run.review.label.degraded', 'Model review degraded');
+  const failedToRun = T('run.review.label.runtime_failed', 'Model review failed to run');
   const presentations = {
     not_run: { cls: '', icon: '', label: '', evidence: '', detail: '', meta: '' },
-    running: { cls: 'run', icon: '»', label: 'Model review running', evidence: 'Model review running', detail: 'no reviewer verdict recorded yet', meta: 'model review running' },
-    passed: { cls: 'ok', icon: '✓', label: 'Independent review passed', evidence: 'Model-reviewed — passed', detail: 'reviewer model returned PASS — this is not validation or answer proof', meta: 'model review passed' },
-    flagged: { cls: 'fail', icon: '⚠', label: 'Review flagged', evidence: 'Review flagged', detail: 'reviewer executed and returned a flagged verdict — this is not validation proof', meta: 'review flagged' },
-    blocked: { cls: 'fail', icon: '⚠', label: 'Model review unavailable', evidence: 'Model review unavailable', detail: 'review was blocked before a reviewer verdict was produced', meta: 'model review blocked' },
-    degraded: { cls: 'fail', icon: '⚠', label: 'Model review degraded', evidence: 'Model review degraded', detail: 'review path was degraded or unavailable; no reviewer verdict was produced', meta: 'model review degraded' },
-    runtime_failed: { cls: 'fail', icon: '⚠', label: 'Model review failed to run', evidence: 'Model review failed to run', detail: 'review execution failed before producing a valid verdict', meta: 'model review failed to run' },
-    unavailable: { cls: 'fail', icon: '⚠', label: 'Model review unavailable', evidence: 'Model review unavailable', detail: 'legacy review evidence is ambiguous; no reviewer verdict can be inferred', meta: 'model review unavailable' },
+    running: { cls: 'run', icon: '»', label: running, evidence: running, detail: T('run.review.detail.running', 'no reviewer verdict recorded yet'), meta: T('run.review.meta.running', 'model review running') },
+    passed: { cls: 'ok', icon: '✓', label: T('run.review.label.passed', 'Independent review passed'), evidence: T('run.review.evidence.passed', 'Model-reviewed — passed'), detail: T('run.review.detail.passed', 'reviewer model returned PASS — this is not validation or answer proof'), meta: T('run.review.meta.passed', 'model review passed') },
+    flagged: { cls: 'fail', icon: '✕', label: flagged, evidence: flagged, detail: T('run.review.detail.flagged', 'reviewer executed and returned a flagged verdict — this is not validation proof'), meta: T('run.review.meta.flagged', 'review flagged') },
+    blocked: { cls: 'fail', icon: '✕', label: unavailable, evidence: unavailable, detail: T('run.review.detail.blocked', 'review was blocked before a reviewer verdict was produced'), meta: T('run.review.meta.blocked', 'model review blocked') },
+    degraded: { cls: 'fail', icon: '✕', label: degraded, evidence: degraded, detail: T('run.review.detail.degraded', 'review path was degraded or unavailable; no reviewer verdict was produced'), meta: T('run.review.meta.degraded', 'model review degraded') },
+    runtime_failed: { cls: 'fail', icon: '✕', label: failedToRun, evidence: failedToRun, detail: T('run.review.detail.runtime_failed', 'review execution failed before producing a valid verdict'), meta: T('run.review.meta.runtime_failed', 'model review failed to run') },
+    unavailable: { cls: 'fail', icon: '✕', label: unavailable, evidence: unavailable, detail: T('run.review.detail.unavailable', 'legacy review evidence is ambiguous; no reviewer verdict can be inferred'), meta: T('run.review.meta.unavailable', 'model review unavailable') },
   };
   return presentations[state] || presentations.unavailable;
 }
@@ -6097,10 +6977,10 @@ function reviewPanelRow(run) {
 // test state can be shown alongside it rather than being hidden behind one generic verdict.
 function evidenceLabels(run) {
   const labels = [];
-  if (run.tests && run.tests.total > 0) labels.push(run.tests.failed ? 'Tested — issues found' : 'Tested — passed');
+  if (run.tests && run.tests.total > 0) labels.push(run.tests.failed ? pageT('run.evidence.tested_issues', 'Tested — issues found') : pageT('run.evidence.tested_passed', 'Tested — passed'));
   const review = reviewStatePresentation(reviewStateForRun(run));
   if (review.evidence) labels.push(review.evidence);
-  if (run.steps.some((step) => step.status === 'completed')) labels.push('Tool action completed');
+  if (run.steps.some((step) => step.status === 'completed')) labels.push(pageT('run.evidence.tool_completed', 'Tool action completed'));
   return labels;
 }
 function hasMeaningfulActivity(run) {
@@ -6116,7 +6996,7 @@ function applyResultSummary(run) {
   const evidence = evidenceLabels(run);
   run.resultLabelText = evidence.join(' · ');
   const bits = [];
-  if (actions) bits.push(actions + ' action' + (actions === 1 ? '' : 's'));
+  if (actions) bits.push(pageTF('activity.rollup.actions', actions === 1 ? '{n} action' : '{n} actions', { n: actions }));
   // Only authoritative locality may move model identity into the cloud-emphasis summary.
   if (run.model && String(run.model.locality || '').toLowerCase() === 'cloud') bits.push(modelProviderPresentation(run.model));
   const usd = fmtUsd(run.cost);
@@ -6126,7 +7006,7 @@ function applyResultSummary(run) {
     // beside "Model review unavailable" read as the review's price (2026-09-15 incident).
     const reviewState = reviewStateForRun(run);
     const reviewRan = reviewState === 'passed' || reviewState === 'flagged';
-    bits.push(usd + (reviewRan ? ' on answer + review' : ' on the model answer'));
+    bits.push(reviewRan ? pageTF('run.cost_on_answer_review', '{cost} on answer + review', { cost: usd }) : pageTF('run.cost_on_answer', '{cost} on the model answer', { cost: usd }));
   }
   const parts = evidence.concat(bits).filter(Boolean);
   run.resultParts = parts;
@@ -6136,7 +7016,7 @@ function applyResultSummary(run) {
   r.last.textContent = run.last || '';
   r.last.title = run.last || '';
   // A failed or stopped turn is never announced as "Done".
-  r.sr.textContent = parts.join(' · ') || (run.status === 'failed' ? (run.endSummary || "Didn't finish") : run.status === 'cancelled' ? 'Stopped' : pageT('run.sr_done', 'Done'));
+  r.sr.textContent = parts.join(' · ') || (run.status === 'failed' ? (run.endSummary || pageT('run.sr_didnt_finish', "Didn't finish")) : run.status === 'cancelled' ? pageT('run.status_stopped', 'Stopped') : pageT('run.sr_done', 'Done'));
   // Routing, approval, failure, review and ledger events are meaningful even when no tool completed.
   const hasActivity = hasMeaningfulActivity(run);
   if (r.view) r.view.style.display = hasActivity ? '' : 'none';
@@ -6146,21 +7026,62 @@ function applyResultSummary(run) {
 // End a run. The STATE half (status, end time, summary) is applied to the run and its owning chat
 // unconditionally; only the paint half is gated on that chat being on screen. A completion in a
 // background chat therefore lands in full, and touches nothing the displayed chat owns.
+// The closing words the server writes on a turn's last event are English sentences from a short,
+// fixed set; each is said in the app language here. Any other summary is shown as it came.
+const RUN_SUMMARY_KEYS = Object.freeze({
+  'Complete': 'run.complete',
+  'Stopped safely': 'run.summary.stopped_safely',
+  'Stopped safely after an internal error': 'run.summary.stopped_internal',
+  'Cancelled': 'run.summary.cancelled',
+  'Cancelled before publication': 'run.summary.cancelled_unpublished',
+  'No model was available to answer this message.': 'run.summary.no_model',
+  'Task did not meet its completion requirements.': 'run.summary.unfulfilled',
+});
+function runSummaryWords(text) {
+  const said = String(text || '');
+  const key = Object.prototype.hasOwnProperty.call(RUN_SUMMARY_KEYS, said.trim()) ? RUN_SUMMARY_KEYS[said.trim()] : '';
+  return key ? pageT(key, said) : said;
+}
 function finishRun(run, kind, summaryText, tsIso) {
   if (run.ended) return; run.ended = true; run.status = kind;
+  // A reply can change what Auto answers with next (a model loaded, memory used): ask again once.
+  if (typeof refreshAutoLocalModel === 'function') refreshAutoLocalModel();
   // A run that was not refused held the chat's slot itself: no other holder is known now.
   if (!run.slotRefused) ownerOf(run).slotHeldElsewhere = false;
   // The bubble's real completion time: the server's own ts on the terminal event when the stream
   // carried one, else the instant this client-detected end (stream close, abort, fetch error) is
   // actually happening right now -- never a re-guess for a message that finished earlier.
   run.endedAt = tsIso || new Date().toISOString();
-  run.endSummary = summaryText || '';
+  run.endSummary = runSummaryWords(summaryText);
+  // The pet hears every end of the chat's newest turn, not only the typed terminal events: a turn
+  // the page itself ended (connection lost, Stop, put back in the queue) would otherwise leave the
+  // pet on its last words for good. A typed end it already heard changes nothing (terminal truth is
+  // immutable there); an older run ending never speaks over a newer turn of the same chat; a turn
+  // that paused on an approval is not over.
+  const _companionEnd = { completed: 'task.completed', failed: 'task.failed', cancelled: 'task.cancelled' }[kind];
+  if (_companionEnd && ownerOf(run).run === run && typeof window !== 'undefined' && window.VoolCompanion) {
+    try { window.VoolCompanion.consume(run.chatId, { type: _companionEnd, ts: run.endedAt }, ''); } catch (e) {}
+  }
   // Stamp the transcript entry too, so re-opening this chat later shows the same completion time
   // the bubble showed live rather than losing it to the re-render.
   const _owner = ownerOf(run);
   if (run.historyIndex >= 0 && _owner.history[run.historyIndex]) _owner.history[run.historyIndex].ts = run.endedAt;
   clearRunTimers(run);
   if (kind !== 'awaiting_approval') applyResultSummary(run);
+  if (kind !== 'awaiting_approval' && typeof dropTaskBypassAfterItsTurn === 'function') dropTaskBypassAfterItsTurn(run);
+  // A turn that ended without a reply the person did not stop says so in plain words. Measured on
+  // the 0.7.8 sweep (2026-11-12): a second turn failed on the server, the bubble kept its "…" and
+  // the person waited 15 minutes for nothing. The bubble's own Try again stays under it.
+  if ((kind === 'failed' || kind === 'cancelled') && !run.stopRequested && !run.responseCommit
+      && !String(run.text || '').trim()) {
+    run.text = pageT('run.no_reply_retry', "I couldn't finish that reply. Press Try again, or ask it another way.");
+    const _entry = run.historyIndex >= 0 ? _owner.history[run.historyIndex] : null;
+    if (_entry && _entry.role === 'assistant') _entry.content = run.text;
+    withRunDom(run, () => {
+      if (run.assistantMsgEl) run.assistantMsgEl.classList.remove('pending');
+      if (run.textEl) run.textEl.textContent = run.text;
+    });
+  }
   // Terminal events (task_completed/failed/cancelled) land right at stream close -- one last drain
   // if this run's chat is the one on screen with the panel open (openPanel does its own fresh read
   // when it is opened later, and a re-opened chat catches up from the run's own cursor).
@@ -6207,16 +7128,32 @@ function paintFinishedCard(run) {
   const title = kind === 'completed' ? pageT('run.status_completed', 'Completed') : (kind === 'cancelled' ? pageT('run.status_stopped', 'Stopped') : (kind === 'awaiting_approval' ? pageT('run.status_waiting', 'Waiting for your approval') : pageT('run.failed_safely_label', 'Failed safely')));
   r.title.textContent = title;
   r.stage.textContent = run.endSummary || title;
-  r.elapsed.innerHTML = '<b>' + fmtElapsed((run.endedAtMs || (run.endedAtMs = Date.now())) - run.start) + '</b> ' + pageT('run.total_word', 'total');
+  r.elapsed.innerHTML = '<b>' + fmtElapsed((run.endedAtMs || (run.endedAtMs = Date.now())) - (run.turnStart || run.start)) + '</b> ' + pageT('run.total_word', 'total');
   // The Proof Chip for a turn that just finished (or re-opened after finishing off screen),
   // addressed by the commit's canonical request id — the same identity the server stamped on
   // the served bytes. No commit frame means no id, and no id means no chip.
   if (run.assistantMsgEl && isDisplayed(run.chatId)) {
-    try { mountProofChip(run.assistantMsgEl, run.chatId, run.responseCommit && run.responseCommit.request_id, run.displayMetadata && run.displayMetadata.presentation_selection); } catch (e) {}
+    try { mountProofChip(run.assistantMsgEl, run.chatId, run.responseCommit && run.responseCommit.request_id, run.displayMetadata && run.displayMetadata.presentation_selection, true); } catch (e) {}
   }
   if (kind !== 'awaiting_approval') applyResultSummary(run);
   if (kind === 'failed' && !run.card.dataset.brWired) {
     run.card.dataset.brWired = '1';
+    // A failed turn offers its way forward in plain sight: Try again sends the same question once
+    // more through the ordinary composer (the same rules, approvals, caps and receipts as any typed
+    // message), exactly as the answer's own Try again does. App bugs 2026-11-12: after a fault
+    // that persisted, the only buttons were View activity and Report a problem.
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'tc-retry';
+    again.textContent = pageT('msg.retry', 'Try again');
+    again.title = pageT('msg.retry_title', 'Ask the same question again as a new message');
+    again.addEventListener('click', () => {
+      const anchor = (run.userMsgEl && run.userMsgEl.isConnected) ? run.userMsgEl : (run.assistantMsgEl || run.card);
+      resendFromBubble(anchor, true);
+    });
+    const actionsRow = run.card.querySelector('.tc-actions');
+    if (actionsRow) actionsRow.insertBefore(again, actionsRow.firstChild);   // the way forward comes first
+    else run.card.appendChild(again);
     const link = document.createElement('button');
     link.type = 'button';
     link.className = 'tc-report';
@@ -6240,7 +7177,13 @@ function applyTaskEvent(run, ev) {
   // Companion layer consumes the SAME typed event (presentation only, never authority).
   // Placed before the switch because the terminal cases below return early. The typeof
   // guard keeps function-slicing harnesses (no DOM globals) running unchanged.
-  if (typeof window !== 'undefined' && window.VoolCompanion) window.VoolCompanion.consume(run.chatId, ev);
+  // What the card says for this event in plain words (runCardWords). The pet is given only those
+  // words, never the event's raw summary: a summary is engine text ("ollama-local:qwen3:8b used
+  // 997 tokens.", "Awaiting approval for action response: ...", both seen in the pet's bubble on
+  // the Mac). An event with no plain words leaves the pet on the previous step's words.
+  const plain = typeof runCardWords === 'function' ? runCardWords(ev) : '';
+  const said = plain || ev.summary;
+  if (typeof window !== 'undefined' && window.VoolCompanion) window.VoolCompanion.consume(run.chatId, ev, plain || '');
   // The goal card consumes the same durable event (also before the ended-gate: a goal event
   // that arrives after the carrying turn finished is still live goal truth).
   if (ev.type === 'goal.updated' && typeof window !== 'undefined' && window.VoolGoalCard) {
@@ -6248,8 +7191,6 @@ function applyTaskEvent(run, ev) {
   }
   run.events.push(ev);
   if (ev.stage) { run.stage = ev.stage; run.evented = true; }
-  // What the card says for this event (runCardWords), else the event's own summary.
-  const said = (typeof runCardWords === 'function' ? runCardWords(ev) : '') || ev.summary;
   if (said) { run.action = said; run.evented = true; }
   if (ev.model) { run.model = ev.model; rememberStickyModel(run.chatId, ev.model); }
   if (ev.cost) run.cost = Object.assign({}, run.cost, ev.cost);
@@ -6304,7 +7245,7 @@ function applyTaskEvent(run, ev) {
     case 'verification.completed': {
       const reviewState = setRunReviewState(run, reviewStateFromEvent(ev));
       const review = reviewStatePresentation(reviewState);
-      run.last = review.label || 'Model review outcome unavailable';
+      run.last = review.label || pageT('run.review.outcome_unavailable', 'Model review outcome unavailable');
       // The reviewer's OWN cause, when the event carried one: "Verifier was required, but no
       // verifier lane was available." is the fact the operator can act on, and the typed state
       // alone ("blocked") does not say which of the blocked shapes it was. A verdict state
@@ -6363,9 +7304,12 @@ function visibleTabs() {
   };
   return PANEL_TABS.filter((t) => has[t]);
 }
-// A tab's displayed name. PANEL_TABS entries are internal keys ('Event log' -> panel.tab_event_log).
+// A tab's displayed name. PANEL_TABS entries are internal keys ('Event log' -> panel.tab_event_log):
+// visibility, counts, copy and the catalog lookup all keep using the key, while a person reads the
+// plain word below it. A key with no entry here shows its own name, as before.
+const PANEL_TAB_PLAIN_WORDS = { 'Event log': 'History', 'Receipts': 'Records' };
 function panelTabLabel(name) {
-  return pageT('panel.tab_' + String(name || '').toLowerCase().replace(/ /g, '_'), name);
+  return pageT('panel.tab_' + String(name || '').toLowerCase().replace(/ /g, '_'), PANEL_TAB_PLAIN_WORDS[name] || name);
 }
 function buildTabs() {
   xpTabsEl.innerHTML = '';
@@ -6481,14 +7425,14 @@ const LEDGER_MAP = {
   model_lane_started:           ['run', '◆', 'Model running'],
   model_lane_completed:         ['ok',  '◆', 'Model answered'],
   model_verification_receipt:   ['meta', '≡', 'Model identity receipt'],
-  model_lane_failed:            ['fail','⚠', 'Model call failed'],
-  model_lane_contract_failed:   ['fail','⚠', 'Model output rejected'],
+  model_lane_failed:            ['fail','✕', 'Model call failed'],
+  model_lane_contract_failed:   ['fail','✕', 'Model output rejected'],
   model_lane_verifier_started:  ['run', '»', 'Model review running'],
   model_lane_verifier_completed:['ok',  '✓', 'Independent review passed'],
-  model_lane_verifier_degraded: ['fail','⚠', 'Model review degraded'],
-  model_lane_verifier_flagged:  ['fail','⚠', 'Review flagged'],
-  model_lane_verifier_blocked:  ['fail','⚠', 'Model review unavailable'],
-  model_lane_verifier_failed:   ['fail','⚠', 'Model review failed to run'],
+  model_lane_verifier_degraded: ['fail','✕', 'Model review degraded'],
+  model_lane_verifier_flagged:  ['fail','✕', 'Review flagged'],
+  model_lane_verifier_blocked:  ['fail','✕', 'Model review unavailable'],
+  model_lane_verifier_failed:   ['fail','✕', 'Model review failed to run'],
   // Attachment receipts (core/chat_attachments.py via the API door and the router): what was
   // attached, refused, sent with a message, read or withheld by a model, and released after.
   attachment_staged:            ['ok',  '\u{1F4CE}', 'Attached'],
@@ -6506,29 +7450,29 @@ const LEDGER_MAP = {
   tool_fallback_to_research:    ['run', '»', 'Falling back to research'],
   tool_loop_resumed:            ['run', '▸', 'Resumed tools'],
   tool_loop_completed:          ['ok',  '✓', 'Tools done'],
-  tool_repeat_blocked:          ['fail','⚠', 'Repeated tool blocked'],
+  tool_repeat_blocked:          ['fail','✕', 'Repeated tool blocked'],
   tool_synthesizing:            ['run', '»', 'Synthesizing'],
   workflow_planner_step:        ['run', '»', 'Plan step'],
   workflow_planner_stop:        ['ok',  '✓', 'Plan complete'],
   task_pending_approval:        ['wait','⏸', 'Waiting for approval'],
-  task_interrupted:             ['fail','⚠', 'Interrupted'],
+  task_interrupted:             ['fail','✕', 'Interrupted'],
   task_completed:               ['ok',  '✓', 'Completed'],
   task_failed:                  ['fail','✕', 'Failed'],
-  stale_result_rejected:        ['fail','⚠', 'Stale result rejected'],
-  model_routing_failed:         ['fail','⚠', 'Routing failed'],
+  stale_result_rejected:        ['fail','✕', 'Stale result rejected'],
+  model_routing_failed:         ['fail','✕', 'Routing failed'],
   // The canonical workspace-mutation receipts emitted by core/runtime_execution_tools.py. These are
   // the only events that testify a file on disk actually changed; without them keyed here they fell
   // to the ['run','•',''] default and rendered as an unlabelled bullet.
   workspace_mutation_completed:          ['ok',  '✎', 'File changed'],
   workspace_mutation_rollback_completed: ['ok',  '↩', 'Change rolled back'],
   workspace_mutation_failed:             ['fail','✕', 'File change failed'],
-  workspace_mutation_rollback_conflict:  ['fail','⚠', 'Rollback conflict'],
+  workspace_mutation_rollback_conflict:  ['fail','✕', 'Rollback conflict'],
   // The router emits TWO shapes: model_lane_* for the lane timeline and DOTTED model.call_* for each
   // per-adapter call. Only the underscore names were keyed here, so every dotted type fell to the
   // ['run','•',''] default and rendered as a bare bullet with no label and no sub-line.
   'model.call_started':              ['run', '◆', 'Model running'],
   'model.call_completed':            ['ok',  '◆', 'Model answered'],
-  'model.call_failed':               ['fail','⚠', 'Model call failed'],
+  'model.call_failed':               ['fail','✕', 'Model call failed'],
   'model.response_constraint_retry': ['run', '»', 'Retrying for output shape'],
   // Retrieval receipts (core/retrieval_observability.py, core/fresh_data/fx.py). Unkeyed, a FAILED
   // retrieval fell to ['run','•',''] and drew a neutral running bullet reading "Web retrieval
@@ -6793,9 +7737,9 @@ function ledgerSameText(a, b) {
 function humanToolTitle(e, eventType, map) {
   const tool = String(e.tool_name || '').trim();
   const category = activityCategoryFor(tool)[0];
-  const active = { tests: pageT('activity.tool.active.tests', 'Running tests'), reads: pageT('activity.tool.active.reads', 'Reading'), edits: pageT('activity.tool.active.edits', 'Editing'), searches: pageT('activity.tool.active.searches', 'Searching'), commands: pageT('activity.tool.active.commands', 'Running command'), tools: pageT('activity.tool.active.tools', 'Running tool') };
-  const finished = { tests: pageT('activity.tool.finished.tests', 'Test command finished'), reads: pageT('activity.tool.finished.reads', 'Read finished'), edits: pageT('activity.tool.finished.edits', 'Edit finished'), searches: pageT('activity.tool.finished.searches', 'Search finished'), commands: pageT('activity.tool.finished.commands', 'Command finished'), tools: pageT('activity.tool.finished.tools', 'Tool finished') };
-  const failed = { tests: pageT('activity.tool.failed.tests', 'Test command failed'), reads: pageT('activity.tool.failed.reads', 'Read failed'), edits: pageT('activity.tool.failed.edits', 'Edit failed'), searches: pageT('activity.tool.failed.searches', 'Search failed'), commands: pageT('activity.tool.failed.commands', 'Command failed'), tools: pageT('activity.tool.failed.tools', 'Tool failed') };
+  const active = { browser: pageT('activity.tool.active.browser', 'Using the browser'), tests: pageT('activity.tool.active.tests', 'Running tests'), reads: pageT('activity.tool.active.reads', 'Reading'), edits: pageT('activity.tool.active.edits', 'Editing'), searches: pageT('activity.tool.active.searches', 'Searching'), commands: pageT('activity.tool.active.commands', 'Running command'), tools: pageT('activity.tool.active.tools', 'Running tool') };
+  const finished = { browser: pageT('activity.tool.finished.browser', 'Browser step done'), tests: pageT('activity.tool.finished.tests', 'Test command finished'), reads: pageT('activity.tool.finished.reads', 'Read finished'), edits: pageT('activity.tool.finished.edits', 'Edit finished'), searches: pageT('activity.tool.finished.searches', 'Search finished'), commands: pageT('activity.tool.finished.commands', 'Command finished'), tools: pageT('activity.tool.finished.tools', 'Tool finished') };
+  const failed = { browser: pageT('activity.tool.failed.browser', 'Browser step did not run'), tests: pageT('activity.tool.failed.tests', 'Test command failed'), reads: pageT('activity.tool.failed.reads', 'Read failed'), edits: pageT('activity.tool.failed.edits', 'Edit failed'), searches: pageT('activity.tool.failed.searches', 'Search failed'), commands: pageT('activity.tool.failed.commands', 'Command failed'), tools: pageT('activity.tool.failed.tools', 'Tool failed') };
   if (eventType === 'tool_selected') return active[category] || pageT('activity.tool.active.running', 'Running');
   if (eventType === 'tool_failed') return failed[category] || pageT('activity.tool.failed.tools', 'Tool failed');
   if (eventType === 'tool_executed') return finished[category] || pageT('activity.tool.finished.tools', 'Tool finished');
@@ -6806,9 +7750,14 @@ function humanToolTitle(e, eventType, map) {
   // The map already holds the right label for these; use it.
   return (map && map[2]) || finished[category] || 'Tool finished';
 }
+// A row that carries a money receipt (what was paid, from which wallet, the fees) is a trusted
+// money surface: the class marks it so an app skin leaves it in VOOL's own look.
+function receiptClass(...events) {
+  return events.some((e) => e && ledgerUsePodReceipt(e)) ? ' xp-receipt' : '';
+}
 function renderLedgerRows(events) {
   let html = '';
-  for (const e of events) { const row = ledgerRow(e); if (row) html += panelRow(row.cls, row.icon, row.title, row.sub); }
+  for (const e of events) { const row = ledgerRow(e); if (row) html += panelRow(row.cls + receiptClass(e), row.icon, row.title, row.sub); }
   return html;
 }
 
@@ -6935,6 +7884,8 @@ function runExecutionTruth(run) {
 // calls"), not "Files changed". "Files changed" is built separately, from canonical mutation
 // receipts, in the `changes` category below.
 const ACTIVITY_CATEGORY_RULES = [
+  // Before "searches": vool-browser.* names contain "browse" but are browser steps, not searches.
+  [['vool-browser'], 'browser', 'Browser'],
   [['search', 'research', 'web', 'lookup', 'browse', 'find', 'grep', 'index'], 'searches', 'Searches'],
   [['read', 'fetch', 'open', 'inspect', 'view', 'cat', 'load'], 'reads', 'Files read'],
   [['edit', 'write', 'patch', 'apply', 'create_file', 'modify', 'format'], 'edits', 'Edit tool calls'],
@@ -7702,18 +8653,6 @@ function stepsRollupText(steps) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// Opening the price review from a refusal row only OPENS the gate: the operator edits and
-// explicitly confirms there, and confirmation saves limits -- it never retries or sends the
-// refused message. Delegated once, on the panel that renders the rows.
-document.addEventListener('click', function(ev) {
-  const button = ev.target && ev.target.closest ? ev.target.closest('[data-vool-price-review]') : null;
-  if (!button || !window.VoolPriceGate) return;
-  const id = String(button.getAttribute('data-vool-price-review-id') || '').trim();
-  if (!id) return;
-  ev.preventDefault();
-  const label = String(button.getAttribute('data-vool-price-review-label') || id);
-  window.VoolPriceGate.review({ kind: 'review', id: id, provider: String(button.getAttribute('data-vool-price-review-provider') || 'usepod'), label: label });
-});
 function activityKvHtml(lines) {
   if (!lines.length) return '';
   return '<div class="xp-kv">' + lines.map(([k, v]) => '<div class="xp-kv-row"><span class="xp-kv-k">' + esc(k) + '</span><span class="xp-kv-v mono">' + esc(v) + '</span></div>').join('') + '</div>';
@@ -7728,49 +8667,24 @@ function activityItemDetailLines(item, skipText) {
   }
   return lines;
 }
-// The typed pre-send price refusal a UsePod row can carry: the one failure whose recovery is
-// exactly this mission's price review. Matched on the event's own reason codes, never on prose.
-function priceReviewTargetForEvent(e) {
-  if (!e) return null;
-  const causes = [e.rejection_reason, e.reason, e.error, e.error_kind].map((v) => String(v == null ? '' : v));
-  const refused = causes.some((text) => text.indexOf('usepod_dispatch_refused:route_price_above_approved_bound') !== -1);
-  if (!refused) return null;
-  const model = String(e.requested_model || e.model_id || e.selected_model || '').trim();
-  if (!model) return null;
-  return { provider: 'usepod', id: model, label: model };
-}
 function activityItemHtml(item, openState) {
   // A tool call's state comes from its pairing; a step row (no pairing) is drawn the way its own
   // display says, so a failure there shows in the failure colour rather than as ordinary progress.
   const stepCls = item.display && (item.display.cls === 'ok' || item.display.cls === 'fail') ? item.display.cls : 'run';
-  const cls = item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'fail' : (item.status ? 'run' : stepCls);
+  const cls = (item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'fail' : (item.status ? 'run' : stepCls)) + receiptClass(item.startEvent, item.endEvent);
   const icon = item.display ? item.display.icon : '•';
   const title = item.display ? item.display.title : (item.tool || 'Action');
   const sub = item.display ? item.display.sub : '';
   const kv = activityItemDetailLines(item, title);
   const kvHtml = activityKvHtml(kv);
-  const review = priceReviewTargetForEvent(item.endEvent || item.startEvent);
-  // The review target travels as PLAIN data attributes, never as JSON: the panel's rendering
-  // re-serializes row markup, and a quoted JSON payload in a quoted attribute truncated at its
-  // first inner quote (measured: the attribute read back as "{"), the click's JSON.parse threw,
-  // and the action silently did nothing. Provider/model ids carry no quotes, so esc() is enough.
-  const reviewHtml = review
-    ? '<div class="xp-kv"><div class="xp-kv-row"><span class="xp-kv-k">' + esc(pageT('activity.field.action', 'action')) + '</span><span class="xp-kv-v">'
-      + '<button type="button" class="vg-btn" data-vool-price-review="1'
-      + '" data-vool-price-review-provider="' + esc(review.provider)
-      + '" data-vool-price-review-id="' + esc(review.id)
-      + '" data-vool-price-review-label="' + esc(review.label)
-      + '">' + esc(pageT('activity.review_prices', 'Review price limits')) + '</button>'
-      + ' ' + esc(pageT('activity.review_prices_note', '(opens the max input/output prices this model dispatches under; opening reviews nothing, sends nothing)')) + '</span></div></div>'
-    : '';
-  if (!kvHtml && !sub && !reviewHtml) {
+  if (!kvHtml && !sub) {
     // Nothing to drill into -- a plain row, not a disclosure triangle with nothing behind it.
     return '<div class="xp-row-flat ' + cls + '"><span class="ic">' + icon + '</span><div class="bd">' + esc(title) + '</div></div>';
   }
   const openAttr = openState[item.id] ? ' open' : '';
   return '<details class="xp-item ' + cls + '" data-node-id="' + esc(item.id) + '"' + openAttr + '>'
     + '<summary><span class="ic">' + icon + '</span><span class="bd">' + esc(title) + '</span></summary>'
-    + '<div class="xp-item-body">' + (sub ? '<div class="st">' + esc(sub) + '</div>' : '') + kvHtml + reviewHtml + '</div>'
+    + '<div class="xp-item-body">' + (sub ? '<div class="st">' + esc(sub) + '</div>' : '') + kvHtml + '</div>'
     + '</details>';
 }
 function activityCategoryHtml(cat, openState) {
@@ -8152,25 +9066,37 @@ function scopeCandidateSessionIds() {
 }
 async function loadScopedEvidence() {
   const key = scopeKey();
-  if (panelScope === 'chat') { scopedEvidence = { key: key, loading: false, sessions: [], dropped: 0 }; return; }
+  if (panelScope === 'chat') { scopedEvidence = { key: key, loading: false, sessions: [], dropped: 0, failedReads: 0, answered: 0 }; return; }
   if (scopedEvidence.key === key) return;                  // already loaded or loading for this scope
-  scopedEvidence = { key: key, loading: true, sessions: [], dropped: 0 };
+  scopedEvidence = { key: key, loading: true, sessions: [], dropped: 0, failedReads: 0, answered: 0 };
   const ids = scopeCandidateSessionIds();
   const capped = ids.slice(0, SCOPE_SESSION_CAP);
   const out = [];
+  let failedReads = 0, answered = 0;
   for (const sid of capped) {
     try {
       const r = await fetch('/api/runtime/events?session=' + encodeURIComponent(sid) + '&limit=200');
-      if (!r.ok) continue;
+      if (!r.ok) { failedReads++; continue; }
       const d = await r.json();
+      answered++;
       const events = d.events || [];
       if (events.length) out.push({ session_id: sid, title: chatTitleFor(sid), events: events });
-    } catch (e) { /* one unreadable chat must not empty the whole scope */ }
+    } catch (e) { failedReads++; /* one unreadable chat must not empty the whole scope */ }
   }
   if (scopeKey() !== key) return;                          // the user moved on mid-load
-  scopedEvidence = { key: key, loading: false, sessions: out, dropped: Math.max(0, ids.length - capped.length) };
+  scopedEvidence = { key: key, loading: false, sessions: out, dropped: Math.max(0, ids.length - capped.length), failedReads: failedReads, answered: answered };
+  // Every read in the scope failed: the events are unknown, not absent. Ask again on the growing
+  // delay rather than leaving a scope-empty text standing in for a panel VOOL never answered.
+  if (failedReads && !answered) scopedEvidenceRetry.schedule();
+  else scopedEvidenceRetry.settled();
   renderPanelBody();
 }
+// The wide-scope event sweep's own retry: a re-read has to clear the cached key first, or
+// loadScopedEvidence would treat the failed sweep as already loaded for this scope.
+const scopedEvidenceRetry = makeListRetry(function () {
+  scopedEvidence = { key: '', loading: false, sessions: [], dropped: 0, failedReads: 0, answered: 0 };
+  loadScopedEvidence();
+});
 function scopeNoteHtml() {
   const note = document.getElementById('xpScopeNote');
   if (!note) return;
@@ -8187,6 +9113,9 @@ function scopeNoteHtml() {
 // After a page refresh there's no view.run; rebuild the LAST turn's timeline from the ledger so the
 // Activity panel is never blank when the user looks back at what just happened.
 let activityHistory = [];
+// True once /api/runtime/sessions has really answered. Until then a wide-scope panel has NO
+// answer, and "no activity yet" would be fabricated from a failed fetch.
+let activityHistoryKnown = false;
 let sidebarActivityHistory = [];
 let sidebarLifecycleRequest = null;
 function fetchSidebarLifecycle() {
@@ -8195,6 +9124,50 @@ function fetchSidebarLifecycle() {
       .finally(() => { sidebarLifecycleRequest = null; });
   }
   return sidebarLifecycleRequest;
+}
+// A reload throws away every run this page held, but the server keeps executing the turn. The
+// lifecycle rows are the page's evidence: status 'running' with a live worker means a turn of
+// THIS chat is in flight right now, whatever this page's own state says.
+function serverRunningRow(chatId) {
+  const id = String(chatId || '');
+  if (!id) return null;
+  for (const row of (sidebarActivityHistory || [])) {
+    if (row && row.session_id === id && row.status === 'running' && row.worker_live === true) return row;
+  }
+  return null;
+}
+// Adopt the server's running turn for a chat this page cannot otherwise show. After a reload
+// mid-answer the transcript reads empty (a turn reaches the log only when it ends), so the chat
+// looked brand new and its queued message like an orphan on it. This paints the turn's own
+// request text plus a working row -- from the server's record, never invented words -- and keeps
+// a sidebar row for the chat until the server's chat list knows it. When the turn ends, the
+// transcript is re-read and the serverTurn painting is dropped.
+function adoptServerRunningTurn(chatId) {
+  const id = String(chatId || '');
+  if (!id) return;
+  const owner = chatState(id);
+  const row = serverRunningRow(id);
+  if (!row) {
+    if (!owner.serverTurn) return;
+    owner.serverTurn = null;
+    // Off the screen at once: the working row is gone the moment the server stops saying the
+    // turn runs. The finished words arrive with the re-reads below.
+    if (isDisplayed(id)) renderChat(id);
+    // The turn's log row can land just after the lifecycle flip, so read now and once more.
+    restoreCurrent(id);
+    setTimeout(function () { restoreCurrent(id); }, 3000);
+    loadSessions();
+    return;
+  }
+  // This page's own run paints the turn; a claim being decided may become one any moment.
+  if ((owner.run && !owner.run.ended) || owner.pumpHold) return;
+  if (!_lastSessions.some(function (s) { return s.session_id === id && !s.pending; })) {
+    ensureSessionInSidebar(id, String(row.request_preview || ''));
+  }
+  const preview = String(row.request_preview || '');
+  if (owner.serverTurn && owner.serverTurn.preview === preview) return;
+  owner.serverTurn = { preview: preview };
+  if (isDisplayed(id)) renderChat(id);
 }
 let runtimeActivityRequest = null;
 function fetchRuntimeActivity() {
@@ -8214,10 +9187,24 @@ async function loadActivityHistory() {
   try {
     const data = await fetchRuntimeActivity();
     activityHistory = Array.isArray(data.sessions) ? data.sessions : [];
-    target.recoveredTask = activityHistory.find((item) => item.session_id === chatId && item.resume_available) || null;
-  } catch (e) { activityHistory = []; target.recoveredTask = null; }
+    activityHistoryKnown = true;
+    target.recoveredTask = activityHistory.find((item) => item.session_id === chatId && item.resume_available)
+      || interruptedQuestion(target) || null;
+  } catch (e) {
+    // A failed read is not "no activity": keep the last good list (and the unknown mark until
+    // a first real answer lands, so the panel never claims an empty it did not read). A question
+    // this chat itself shows as cut off still gets its note.
+    if (!target.recoveredTask) target.recoveredTask = interruptedQuestion(target);
+  }
   renderPanel();
   if (isDisplayed(chatId)) paintRecoveryNote(target);
+}
+// The chat's last question had its reply cut off by VOOL stopping, and nothing of it is left to
+// resume: the history row the server marks `interrupted` (INTERRUPT-01). The note offers Ask again.
+function interruptedQuestion(st) {
+  const last = st && st.history && st.history[st.history.length - 1];
+  if (!last || last.role !== 'user' || !last.interrupted) return null;
+  return { request_preview: String(last.content || ''), interruptedOnly: true };
 }
 // A chat whose turn was cut off by VOOL stopping is badged "Needs you" (it can be resumed). The
 // way to answer that lives in the Activity panel, so the chat itself says what happened and opens
@@ -8226,20 +9213,64 @@ function paintRecoveryNote(st) {
   if (!logEl) return;
   const old = logEl.querySelector('.recovery-note');
   if (!st || !st.recoveredTask) { if (old) old.remove(); return; }
-  if (old) return;
   const h = st.recoveredTask.execution_history || {};
   const asked = String(h.request_preview || st.recoveredTask.request_preview || '').trim();
+  const waiting = String(st.recoveredTask.status || h.status || '') === 'pending_approval';
+  // A chat waiting for an OK was not interrupted: VOOL did not stop, it is asking, and the
+  // permission bar (restorePendingApproval) is where it is answered. No note competes with it.
+  if (waiting && st.pendingApproval) { if (old) old.remove(); return; }
+  // The note says what is true NOW: a restore that learns the prompt was asked elsewhere repaints it.
+  const state = !waiting ? 'interrupted' : (st.approvalAskedElsewhere ? 'elsewhere' : 'expired');
+  if (old && old.dataset.state === state) return;
+  if (old) old.remove();
   const note = document.createElement('div');
+  note.dataset.state = state;
   note.className = 'recovery-note'; note.setAttribute('role', 'status');
   const text = document.createElement('div');
-  text.textContent = 'This chat was interrupted when VOOL stopped.' + (asked ? ' You asked: \u201c' + asked.slice(0, 160) + '\u201d' : '') + ' You can resume it or cancel it.';
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'tc-view'; btn.textContent = 'Resume or cancel\u2026';
-  btn.addEventListener('click', () => openPanel());
-  note.appendChild(text); note.appendChild(btn);
+  const resumable = !st.recoveredTask.interruptedOnly;
+  // Every sentence of the note reads through the catalog, so it speaks the person's language.
+  const youAsked = (n) => ' ' + pageTF('recovery.you_asked', 'You asked: “{question}”', { question: asked.slice(0, n) });
+  if (!waiting) {
+    text.textContent = pageT('permissions.recovery_interrupted', 'Reply interrupted: VOOL stopped before it finished answering.')
+      + (asked && resumable ? youAsked(180) : '')
+      + ' ' + (resumable ? pageT('recovery.ask_again_or_resume', 'Ask again, or resume or cancel the saved work.')
+        : (asked.endsWith('...') ? pageT('recovery.ask_it_again', 'Ask it again to get the answer.')
+          : pageT('recovery.press_ask_again', 'Press Ask again to get the answer.')));
+  } else {
+    // A request that was waiting for an OK: say whether it can still be answered here.
+    const quoted = asked ? youAsked(160) : '';
+    text.textContent = st.approvalAskedElsewhere
+      ? pageT('recovery.waiting_elsewhere', 'This request is waiting for your OK, but it was sent from somewhere else, so it cannot be allowed here.') + quoted + ' ' + pageT('recovery.send_again', 'Send it again here to allow it, or cancel it.')
+      : pageT('recovery.waiting_expired', 'This request was waiting for your OK, and that question is no longer open.') + quoted + ' ' + pageT('recovery.resume_or_cancel', 'You can resume it or cancel it.');
+  }
+  note.appendChild(text);
+  if (resumable) {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'tc-view'; btn.textContent = pageT('permissions.recovery_resume_or_cancel', 'Resume or cancel…');
+    btn.addEventListener('click', () => openPanel());
+    note.appendChild(btn);
+  }
+  // The plain way back: send the same question again in this chat (the reply was cut off, so
+  // nothing of it was kept). Offered only when the question itself is known.
+  if (asked && !asked.endsWith('...')) {
+    const again = document.createElement('button');
+    again.type = 'button'; again.className = 'tc-view'; again.textContent = pageT('recovery.ask_again', 'Ask again');
+    again.addEventListener('click', async () => {
+      const sid = displayedChat;
+      if (isChatBusy(sid)) return;
+      st.recoveredTask = null; note.remove();
+      // The cut-off question row gives way to the same question sent again, so it shows once.
+      const last = st.history[st.history.length - 1];
+      if (last && last.interrupted && last.role === 'user') { st.history.pop(); if (isDisplayed(sid)) renderChat(sid); }
+      await runTurn(asked, null, { chatId: sid });
+    });
+    note.appendChild(again);
+  }
   const empty = logEl.querySelector('.empty');
   if (empty) empty.remove();
-  logEl.insertBefore(note, logEl.firstChild);
+  // Under the question it belongs to when the chat shows it; first in an otherwise empty chat.
+  if (st.recoveredTask.interruptedOnly) logEl.appendChild(note);
+  else logEl.insertBefore(note, logEl.firstChild);
 }
 function historyProjectLabel(sid) {
   const chat = _lastSessions.find((item) => item.session_id === sid) || {};
@@ -8262,7 +9293,9 @@ function renderActivityHistoryHtml() {
     const bounded = h.bounded_execution || {};
     const task = h.request_preview || item.request_preview || h.title || 'Task';
     const status = h.request_state_label || h.status || item.status || 'unknown';
-    const chatTitle = chat.title || String(item.session_id || '').slice(-8) || pageT('panel.chat_fallback', 'Chat');
+    // A session this page has no name for came from somewhere else: say that in words
+    // instead of leaking a slice of its session id.
+    const chatTitle = chat.title || pageT('permissions.activity_chat_fallback', 'Another window');
     const evidence = [];
     if (h.latest_tool) evidence.push('last action ' + h.latest_tool);
     if (Array.isArray(h.changed_paths) && h.changed_paths.length) evidence.push(h.changed_paths.length + ' file' + (h.changed_paths.length === 1 ? '' : 's') + ' changed');
@@ -8363,23 +9396,30 @@ function wireActivityPanelActions() {
       button.disabled = true;
       try {
         const r = await fetch('/api/task/recovery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: displayedChat, checkpoint_id: button.getAttribute('data-checkpoint') || '', action: 'cancel' }) });
-        const d = await r.json(); if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+        const d = await r.json(); if (!r.ok) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
         view.recoveredTask = null; toast(pageT('recovery.toast_cancelled', 'Interrupted task cancelled.')); await loadActivityHistory();
-      } catch (e) { button.disabled = false; toast(pageT('recovery.cancel_failed_prefix', 'Could not cancel recovered task: ') + e.message); }
+      } catch (e) { button.disabled = false; toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     }
   }));
 }
+const ledgerRetry = makeListRetry(function () { loadRecoveredLedger(); });
 async function loadRecoveredLedger() {
   const chatId = displayedChat;           // owner bound before the first await, as above
   const target = chatState(chatId);
   target.recoveredActivityOpen = {};
   try {
-    let cursor = 0, pages = 0, truncated = false;
+    let cursor = 0, pages = 0, truncated = false, readAny = false;
     while (pages < 8) {
       pages++;
       const res = await fetch('/api/runtime/events?session=' + encodeURIComponent(chatId) + '&after=' + cursor + '&limit=200');
-      if (!res.ok) break;
+      if (!res.ok) {
+        // A non-OK answer is not an empty ledger: while nothing has rendered, the panel must say
+        // the state is unknown (see ledgerUnreachable), not "no activity".
+        if (pages === 1 && !target.chatLedger.length) target.ledgerUnreachable = true;
+        break;
+      }
       const d = await res.json();
+      readAny = true;
       const more = d.events || [];
       for (const event of more) appendToChatLedger(target, event);
       if (typeof d.next_after === 'number') cursor = d.next_after;
@@ -8397,6 +9437,8 @@ async function loadRecoveredLedger() {
     let lastTurn = '';
     for (let i = events.length - 1; i >= 0; i--) { if (events[i].client_turn_id) { lastTurn = events[i].client_turn_id; break; } }
     target.recoveredLedger = lastTurn ? events.filter((e) => e.client_turn_id === lastTurn) : events.slice(-40);
+    if (readAny) { target.ledgerUnreachable = false; ledgerRetry.settled(); }
+    else if (target.ledgerUnreachable) ledgerRetry.schedule();
   } catch (e) {
     // Hydration is a merge into immutable runtime-event identity, not a destructive replacement.
     // A transient refresh failure must not erase live events already rendered for this chat.
@@ -8404,6 +9446,7 @@ async function loadRecoveredLedger() {
     let lastTurn = '';
     for (let i = existing.length - 1; i >= 0; i--) { if (existing[i].client_turn_id) { lastTurn = existing[i].client_turn_id; break; } }
     target.recoveredLedger = lastTurn ? existing.filter((event) => event.client_turn_id === lastTurn) : existing.slice(-40);
+    if (!existing.length) { target.ledgerUnreachable = true; ledgerRetry.schedule(); }
   }
 }
 function renderPanel() {
@@ -8415,11 +9458,20 @@ function renderPanel() {
   return renderPanelBody();
 }
 let lastActivityBodySig = '';
+// The panel's one-row fallback when nothing rendered: the calm retry row while the underlying
+// read failed (a failed read is not "no activity"), and the scope's true-empty text only after a
+// real answer. Chat scope reads the chat's own ledger; wider scopes read the runtime session list.
+function panelActivityEmptyRow() {
+  if (panelScope === 'chat' ? !!view.ledgerUnreachable : !activityHistoryKnown) return listRetryRow('xp-empty');
+  const e = document.createElement('div'); e.className = 'xp-empty';
+  e.textContent = emptyScopeText(pageT('panel.kind_activity', 'activity'));
+  return e;
+}
 function renderPanelBody() {
   updateTabCounts();
   if (!document.body.classList.contains('panel-open')) return;
   // The Activity tab is the panel's INTERACTIVE surface: expandable rows and per-row actions
-  // (Review price limits and the recovery buttons live inside it). Its content changes only when
+  // (the recovery buttons live inside it). Its content changes only when
   // the ledger grows or the turn moves, but the 1.4s ledger poll rebuilt it unconditionally --
   // replacing the exact nodes a pointer click had resolved, which killed the click mid-press
   // (observed as an automation stall, and equally a human's click target vanishing). Skip the
@@ -8431,6 +9483,7 @@ function renderPanelBody() {
       sigRun ? (sigRun.chatId + ':' + sigRun.start) : 'none',
       (view.chatLedger || []).length, (view.recoveredLedger || []).length,
       (view.activityHistory || []).length, (view.scopedEvidence && view.scopedEvidence.sessions ? view.scopedEvidence.sessions.length : 0),
+      !!view.ledgerUnreachable, activityHistoryKnown,
       sigRun ? (sigRun.ledger || []).length : 0, sigRun ? sigRun.steps.length : 0,
       sigRun ? (sigRun.ended ? ('end:' + sigRun.status) : 'live') : '',
       sigRun ? String(sigRun.model || '') : '',
@@ -8466,11 +9519,12 @@ function renderPanelBody() {
       // claimed. It used to be the last turn only.
       restored += renderChatActivity(view, { live: false });
       restored += renderActivityHistoryHtml();
-      body.innerHTML = restored || '<div class="xp-empty">' + esc(emptyScopeText(pageT('panel.kind_activity', 'activity'))) + '</div>';
+      body.innerHTML = restored;
+      if (!restored) body.appendChild(panelActivityEmptyRow());
       xpBodyEl.dataset.activityRendered = '1';
       wireActivityPanelActions(); return;
     }
-    body.innerHTML = '<div class="xp-empty">' + esc(emptyScopeText(pageT('panel.kind_activity', 'activity'))) + '</div>'; return;
+    body.appendChild(panelActivityEmptyRow()); return;
   }
   let html = '';
   if (panelTab === 'Steps') {
@@ -8640,6 +9694,9 @@ function renderAgents(body) {
 function renderEventLog(body) {
   if (panelScope !== 'chat') {
     if (scopedEvidence.loading) { body.innerHTML = '<div class="xp-empty">' + esc(pageTF('panel.reading_scope', 'Reading activity for {scope}\u2026', { scope: scopeWhere() })) + '</div>'; return; }
+    // A sweep where every read failed leaves the events unknown: the calm retry row, never the
+    // scope-empty text (a chat that really answered with no events keeps that text true).
+    if (!scopedEvidence.sessions.length && scopedEvidence.failedReads && !scopedEvidence.answered) { body.innerHTML = '<div class="xp-empty">' + esc(pageT('load.unreachable', 'Can\u2019t reach VOOL right now, trying again\u2026')) + '</div>'; return; }
     if (!scopedEvidence.sessions.length) { body.innerHTML = '<div class="xp-empty">' + esc(emptyScopeText(pageT('panel.kind_events', 'events'))) + '</div>'; return; }
   }
   const sections = eventLogSections();
@@ -8671,7 +9728,9 @@ async function renderReceipts(body) {
   if (panelScope !== 'chat') { renderScopedReceipts(body); return; }
   try {
     const r = await fetch('/api/runtime/receipts?session=' + encodeURIComponent(displayedChat));
-    const d = await r.json();
+    const d = await r.json().catch(() => null);
+    // A failed read is not "no receipts": only a real OK answer may show the empty state.
+    if (!r.ok || !d) { body.innerHTML = '<div class="xp-empty">' + esc(pageT('receipts.unavailable', 'Receipts are not available right now. Try again in a moment.')) + '</div>'; return; }
     const list = d.receipts || [];
     if (!list.length) { body.innerHTML = '<div class="xp-empty">' + esc(emptyScopeText(pageT('panel.kind_signed_receipts', 'signed receipts'))) + '</div>'; return; }
     let html = '<div class="xp-note">' + (d.chain_verified === true
@@ -8685,7 +9744,7 @@ async function renderReceipts(body) {
     list.slice().reverse().forEach((rc) => { html += receiptRowHtml(rc); });
     body.innerHTML = html;
     wireReceiptActions(body, list);
-  } catch (e) { body.innerHTML = '<div class="xp-empty">' + esc(pageT('receipts.unavailable', 'Receipts unavailable.')) + '</div>'; }
+  } catch (e) { body.innerHTML = '<div class="xp-empty">' + esc(pageT('receipts.unavailable', 'Receipts are not available right now. Try again in a moment.')) + '</div>'; }
 }
 // The store keeps issued_at as an epoch float. Shown raw it is not a time anyone can read, so it
 // is rendered as a local timestamp; the untouched receipt is still what "Copy receipt" hands over.
@@ -8694,16 +9753,19 @@ async function renderScopedReceipts(body) {
   const ids = scopeCandidateSessionIds();
   const capped = ids.slice(0, SCOPE_SESSION_CAP);
   const groups = [];
+  let failed = 0;
   for (const sid of capped) {
     try {
       const r = await fetch('/api/runtime/receipts?session=' + encodeURIComponent(sid));
-      if (!r.ok) continue;
+      if (!r.ok) { failed++; continue; }
       const d = await r.json();
       const list = d.receipts || [];
       if (list.length) groups.push({ session_id: sid, title: chatTitleFor(sid), receipts: list, chain_verified: d.chain_verified });
-    } catch (e) { /* one unreadable chat must not empty the panel */ }
+    } catch (e) { failed++; /* one unreadable chat must not empty the panel */ }
   }
   if (scopeKey() !== key || panelTab !== 'Receipts') return;   // the user moved on mid-load
+  // Every read failed: that is an unreachable panel, not a scope with no receipts.
+  if (!groups.length && failed && capped.length) { body.innerHTML = '<div class="xp-empty">' + esc(pageT('receipts.unavailable', 'Receipts are not available right now. Try again in a moment.')) + '</div>'; return; }
   if (!groups.length) { body.innerHTML = '<div class="xp-empty">' + esc(emptyScopeText(pageT('panel.kind_signed_receipts', 'signed receipts'))) + '</div>'; return; }
   const dropped = Math.max(0, ids.length - capped.length);
   let html = '<div class="xp-note">Receipts from ' + groups.length + ' chat' + (groups.length === 1 ? '' : 's')
@@ -8727,7 +9789,7 @@ function receiptRowHtml(rc) {
   const cls = rc.verdict === 'clean' ? 'ok' : (rc.verdict === 'blocked_false_claim' ? 'fail' : 'run');
   const rid = String(rc.receipt_id || '');
   return '<details class="rc-item ' + cls + '" data-receipt="' + esc(rid) + '">'
-    + '<summary class="rc-sum"><span class="ic">' + (rc.signed ? '🔏' : '•') + '</span>'
+    + '<summary class="rc-sum"><span class="ic">' + (rc.signed ? '✓' : '•') + '</span>'
     + '<span class="rc-hd">Turn ' + esc(rc.turn_index) + ' · ' + esc(rc.verdict || 'unrecorded verdict')
     + '<span class="rc-sub mono">' + esc(String(rc.content_hash || 'no content hash').slice(0, 16)) + '</span></span></summary>'
     + '<div class="rc-body">'
@@ -8817,6 +9879,7 @@ async function refreshQueue(forChatId) {
   const chatId = String(forChatId || displayedChat);   // bind the chat before any await
   try {
     const res = await fetch(queueReadUrl(chatId));
+    if (!res.ok) return null;   // a failed read is not an empty queue; the chips stay as they are
     const data = await res.json();
     const items = (data && data.queue) || [];
     noteServerSlot(chatId, data);
@@ -8879,7 +9942,7 @@ function renderQueue(items) {
     const label = document.createElement('span');
     label.className = 'qchip-text';
     const queuedAttachmentCount = ((item.payload && item.payload.attachments) || []).length;
-    label.textContent = (stale ? 'Interrupted, not sent: ' + preview : running ? pageTF('queue.item_running', 'Running: {preview}', { preview: preview }) : (item.payload && item.payload.price_wait ? pageTF('queue.item_price_wait', 'Waiting for price · {model}: {preview}', { model: item.payload.price_wait.model_id, preview: preview }) : pageTF('queue.item_queued', 'Queued {pos}: {preview}', { pos: pos, preview: preview }))) + (queuedAttachmentCount ? ' \u{1F4CE}' + queuedAttachmentCount : '');
+    label.textContent = (stale ? 'Interrupted, not sent: ' + preview : running ? pageTF('queue.item_running', 'Running: {preview}', { preview: preview }) : pageTF('queue.item_queued', 'Queued {pos}: {preview}', { pos: pos, preview: preview })) + (queuedAttachmentCount ? ' \u{1F4CE}' + queuedAttachmentCount : '');
     label.title = preview;
     chip.appendChild(label);
     if (stale) {
@@ -8919,7 +9982,7 @@ function renderQueue(items) {
     const less = document.createElement('button');
     less.type = 'button'; less.className = 'qchip qchip-more'; less.id = 'queueMore';
     less.textContent = pageT('queue.show_less', 'Show less');
-    less.title = pageT('queue.collapse_title', 'Collapse the queue'); less.setAttribute('aria-expanded', 'true');
+    less.title = pageT('queue.collapse_title', 'Fold up the waiting messages'); less.setAttribute('aria-expanded', 'true');
     less.addEventListener('click', function () {
       queueExpandedByChat.set(displayedChat, false);
       renderQueue(lastQueueItemsByChat.get(displayedChat) || []);
@@ -8937,10 +10000,13 @@ function queueWaitingState(chatId) {
   const live = items.some(function (i) { return i.status === 'in_flight' && !queueItemStale(i); });
   // Interrupted messages count too, in their original order, so one answer covers them all.
   const waiting = items.filter(function (i) {
-    return (i.status === 'pending' && !(i.payload && i.payload.price_wait)) || queueItemStale(i);
+    return i.status === 'pending' || queueItemStale(i);
   });
   const owner = chatState(chatId);
-  if (live || !waiting.length || isChatBusy(chatId) || owner.pumpHold) return [];
+  // A turn the server is executing for this chat (a reload took this page's own run away) means
+  // the chat is not idle: its queued item is waiting behind that turn by design, shown as this
+  // chat's own chip -- never as an orphan "waiting to send" banner.
+  if (live || !waiting.length || isChatBusy(chatId) || owner.pumpHold || serverRunningRow(chatId)) return [];
   return waiting;
 }
 function paintQueueWaiting(chatId) {
@@ -8979,7 +10045,7 @@ function scheduleQueueWaitingNotice(chatId) {
 async function resendWaiting(chatId) {
   chatId = String(chatId || displayedChat);
   const items = (lastQueueItemsByChat.get(chatId) || []).filter(function (i) {
-    return (i.status === 'pending' && !(i.payload && i.payload.price_wait)) || queueItemStale(i);
+    return i.status === 'pending' || queueItemStale(i);
   });
   const firstStale = items.findIndex(queueItemStale);
   if (firstStale < 0) { pumpQueue(chatId); return; }
@@ -9011,17 +10077,6 @@ async function resendWaiting(chatId) {
 }
 function resendStaleQueueItem(item) { return resendWaiting(String(item.session_id || displayedChat)); }
 
-let priceQueuePumpActive = false;
-async function pumpPriceWaitQueues() {
-  if (priceQueuePumpActive) return;
-  priceQueuePumpActive = true;
-  try {
-    const state = await postJsonWithin('/api/cloud/usepod/price-wait/pending', {}, 5000);
-    for (const chatId of ((state && state.sessions) || [])) { if (!isChatBusy(chatId)) await pumpQueue(chatId); }
-  } catch (e) { /* durable pending work remains queued; try on the next bounded tick */ }
-  finally { priceQueuePumpActive = false; }
-}
-setInterval(pumpPriceWaitQueues, 60000);
 // Pump the next queued message, but only once the current turn's stream truly closed. The
 // atomic server-side claim (compare-and-swap) guarantees exactly-once even if this races.
 async function pumpQueue(forChatId) {
@@ -9046,9 +10101,17 @@ async function pumpQueue(forChatId) {
       // tab's -- the server's live-turn registry is the truth here). Do not spin against it:
       // the running turn's completion pumps this queue again, and the sidebar heartbeat is the
       // fallback wakeup when that tab is gone. Nothing is lost -- the item stays pending in the
-      // durable queue and this page's record of it was just refreshed.
+      // durable queue and this page's record of it was just refreshed. An approved turn waiting
+      // to resume is not sent into that held slot either (the server would refuse it); the
+      // heartbeat pumps this chat again while it waits (pumpKnownQueuedChats).
       if (res && res.turn_active) { owner.pumpHold = false; refreshQueue(chatId); reflectComposer(); return; }
-      owner.pumpHold = false; refreshQueue(chatId); reflectComposer(); return;
+      owner.pumpHold = false; refreshQueue(chatId); reflectComposer();
+      // An approval granted while this empty claim held the slot found the chat busy and left its
+      // resume to whoever frees the slot next: that is this pump. Without this the grant was spent
+      // and the approved action never ran. Only a grant resolvePermission recorded (approvalResume
+      // names the turn that asked) is resumed here.
+      if (owner.resumeApprovedTurn && owner.approvalResume) resumeApprovedTurn(chatId);
+      return;
     }
     refreshQueue(chatId);
     // The attachments the queued item owns, by the ids the server stored; names come from this
@@ -9056,7 +10119,7 @@ async function pumpQueue(forChatId) {
     const queuedIds = (claimed.payload && Array.isArray(claimed.payload.attachments)) ? claimed.payload.attachments : [];
     const queuedMeta = queuedIds.map((id) => owner.queuedAttachmentMeta[id] || { id: id, name: 'attachment', kind: '', size_bytes: 0, previewUrl: '' });
     queuedIds.forEach((id) => { delete owner.queuedAttachmentMeta[id]; });
-    await runTurn((claimed.payload && claimed.payload.text) || '', claimed.queue_item_id, { chatId: chatId, attachments: queuedMeta, queuedModel: claimed.payload.price_wait ? 'usepod:' + claimed.payload.price_wait.model_id : '', priceWait: !!claimed.payload.price_wait });
+    await runTurn((claimed.payload && claimed.payload.text) || '', claimed.queue_item_id, { chatId: chatId, attachments: queuedMeta });
     return;
   }
 }
@@ -9072,7 +10135,7 @@ async function fetchJsonWithin(url, parentSignal, timeoutMs) {
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   try {
     const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error('Could not read runtime state (HTTP ' + response.status + ').');
+    if (!response.ok) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     return await response.json();
   } catch (error) {
     if (timedOut) throw new Error('Runtime state did not respond within ' + (timeoutMs / 1000) + ' seconds. Please retry.');
@@ -9106,6 +10169,7 @@ async function runTurn(text, queueItemId, opts) {
     const sentAt = new Date().toISOString();
     if (isDisplayed(chatId)) userMsgEl = addMsg('user', text, sentAt, null, turnAttachments);
     recordUserMessage(chatId, text, sentAt, turnAttachments);
+    if (isDisplayed(chatId)) setupLineReflect();   // the first message ends this chat's "new, empty"
     userHistoryIndex = owner.history.length - 1;
     // Marked private only when the server's commit for this turn says so (applyPrivateCommit).
     ensureSessionInSidebar(chatId, text);
@@ -9118,12 +10182,22 @@ async function runTurn(text, queueItemId, opts) {
   // The transcript entry this turn answers: the one it just recorded, or the one a resume names.
   run.promptEntry = opts.resend ? (opts.promptEntry || null) : (owner.history[userHistoryIndex] || null);
   run.approvalResume = !!opts.approvalResume;
+  // When the task was asked. A resume after "Allow" is the same task going on under the asking
+  // turn's id, so it keeps the asking turn's start: the elapsed line and the pet's "Done · 1m 6s"
+  // count the whole task, not the part after the last Allow (measured on the Mac: a 66 s task
+  // read "9s").
+  run.turnStart = (opts.approvalResume && Number(opts.turnStart) > 0) ? Number(opts.turnStart) : run.start;
   // The companion learns that a NEW turn opened on this lane from the page's own fact -- the
   // request left the composer -- not from the server's later `task.started`. Until that
   // acknowledgement arrived, the last card wore the previous turn's terminal phrase under a
   // `Working` header (measured 2026-09-06). `task.submitted` claims nothing about the server.
   if (typeof window !== 'undefined' && window.VoolCompanion) {
-    try { window.VoolCompanion.consume(chatId, { type: 'task.submitted', ts: run.start }); } catch (e) {}
+    // The user's own words ride the event so the companion's bubble follows the conversation
+    // ("as we go") instead of the frozen first-message chat title. Presentation only: the
+    // reducer bounds it, the screen-privacy mask covers it before it reaches the native pet.
+    // The card's own first words ("Request sent") ride along: the pet says what the card says
+    // while the server has acknowledged nothing yet, instead of standing idle beside it.
+    try { window.VoolCompanion.consume(chatId, { type: 'task.submitted', ts: run.turnStart, userText: text }, run.action); } catch (e) {}
   }
   run.attachments = turnAttachments;
   reflectComposer();   // the Send button follows the DISPLAYED chat, which may not be this one
@@ -9149,17 +10223,31 @@ async function runTurn(text, queueItemId, opts) {
     // Resolve the owning chat's pin before the paid gate and carry it into the request inputs.
     // Local Only must override queued or trial models without a later page-state lookup.
     const chatModel = modelForChat(chatId);
-    const selectedModel = chatModel === LOCAL_ONLY_MODEL ? LOCAL_ONLY_MODEL : (opts.queuedModel || effectiveModel(chatId, lastUser.content || ''));
+    const selectedModel = opts.disclosureRetry ? opts.disclosureRetry.model : isNoCloudModel(chatModel) ? chatModel : (opts.queuedModel || effectiveModel(chatId, lastUser.content || ''));
     // A try-once grant serving THIS turn reports "sticky" (a concrete id that degrades to
     // auto if unresolvable), never "pin" — it is not the operator's pin and must not
     // inherit the pin's hard-refusal semantics.
-    const trialServing = chatModel !== LOCAL_ONLY_MODEL && activeTryOnce(chatId, lastUser.content || '');
-    const modelSelection = chatModel === LOCAL_ONLY_MODEL ? 'pin' : opts.queuedModel ? 'pin' : trialServing ? 'sticky' : (chatModel !== 'vool') ? 'pin' : (selectedModel !== 'vool' ? 'sticky' : 'auto');
+    const trialServing = !isNoCloudModel(chatModel) && activeTryOnce(chatId, lastUser.content || '');
+    const modelSelection = isNoCloudModel(chatModel) ? 'pin' : opts.queuedModel ? 'pin' : trialServing ? 'sticky' : (chatModel !== 'vool') ? 'pin' : (selectedModel !== 'vool' ? 'sticky' : 'auto');
+    // The working line names the model the pill named: Auto's next local model, from the moment the turn starts.
+    run.autoModel = (selectedModel === 'vool' || isNoCloudModel(selectedModel)) ? autoLocalModel : '';
+    if (run.refs) renderCard(run);
     // Restored pins need an explicit decision in this app session. A successful paid selection
     // already supplies it for the selected conversation, so the first send never asks twice.
     let sendRequiresPaidAck = false;
     try {
-      const selJ = await fetchJsonWithin('/api/cloud/model?session_id=' + encodeURIComponent(chatId), run.aborter.signal, 5000);
+      // A loaded machine can take longer than 5 s to answer this small read (measured on the
+      // owner's Mac 2026-11-21: memory nearly all in swap while a local model answered, and every
+      // read took 3-17 s). One slow answer is not a refusal: ask once more with a longer limit,
+      // and only then give up -- in words that say so, with the message back in the box.
+      let selJ;
+      try {
+        selJ = await fetchJsonWithin('/api/cloud/model?session_id=' + encodeURIComponent(chatId), run.aborter.signal, 5000);
+      } catch (first) {
+        if (run.aborter.signal.aborted) throw first;
+        try { selJ = await fetchJsonWithin('/api/cloud/model?session_id=' + encodeURIComponent(chatId), run.aborter.signal, 20000); }
+        catch (second) { if (!run.aborter.signal.aborted) second.voolBusy = true; throw second; }
+      }
       if (!selJ || !selJ.ok) throw new Error('Model selection is unavailable. Please retry.');
       if (selJ && selJ.ok) {
         const serverPin = String(selJ.model || '').trim();
@@ -9186,7 +10274,10 @@ async function runTurn(text, queueItemId, opts) {
       // The outer handler shows the failure or cancellation and frees Send.
       throw e;
     }
-    if (sendRequiresPaidAck && !opts.priceWait && !paidPinAcked(String(selectedModel), chatId)) {
+    // A disclosure retry carries a one-use server capability bound to a verified free local
+    // model. The server validates it before routing and denies cloud fallback. A stale picker
+    // cache must not turn this local choice into a request for paid-cloud approval.
+    if (sendRequiresPaidAck && !opts.disclosureRetry && !paidPinAcked(String(selectedModel), chatId)) {
       // The typed gate makes this decision informed (real rates, catalog freshness); the bare
       // confirm remains the fallback so an unmounted fragment can never brick sending.
       const ok = window.VoolPriceGate
@@ -9206,7 +10297,7 @@ async function runTurn(text, queueItemId, opts) {
       signal: run.aborter.signal,
       // Every field of this body is read from the RUN's chat -- transcript, mode, autonomy,
       // approval grant, bypass grant -- never from the composer's current display.
-      body: JSON.stringify(buildTurnRequestBody(run, selectedModel, modelSelection)),
+      body: JSON.stringify({...buildTurnRequestBody(run, selectedModel, modelSelection), ...(opts.disclosureRetry ? {disclosure_local_retry:opts.disclosureRetry.token, workspace:opts.disclosureRetry.workspace} : {})}),
     });
     run.responseReceived = true;
     // The trial's one turn is now genuinely sent: retire the grant so the NEXT turn
@@ -9220,6 +10311,18 @@ async function runTurn(text, queueItemId, opts) {
     if (res.status === 409 && typeof res.clone === 'function') {
       let refusal = null;
       try { refusal = await res.clone().json(); } catch (e) { refusal = null; }
+      if (refusal && refusal.reason === 'bypass_grant_not_current' && !opts.bypassRefusedOnce) {
+        // The turn asked for a bypass grant the server no longer holds (its task ended, it expired,
+        // it was revoked elsewhere). Nothing ran: the chat drops back to its own mode and the same
+        // message is sent again once, as the same turn, under that mode.
+        const owner = ownerOf(run);
+        dropBypassGrant(chatId, owner, 'refused');
+        if (run.assistantMsgEl && typeof run.assistantMsgEl.remove === 'function') run.assistantMsgEl.remove();
+        // The refused run hands the chat's slot straight to the resend (no queue pump in between).
+        run.ended = true; run.released = true; run.status = 'cancelled'; clearRunTimers(run);
+        runTurn(text, queueItemId, { ...opts, resend: true, turnId: run.turnId, chatId: chatId, promptEntry: run.promptEntry, attachments: run.attachments || [], bypassRefusedOnce: true });
+        return;
+      }
       if (refusal && refusal.error === 'chat_turn_active') {
         const owner = ownerOf(run);
         // Another holder has the slot: later sends from this page go straight to the queue.
@@ -9236,7 +10339,7 @@ async function runTurn(text, queueItemId, opts) {
             run.text = pageT('run.queue_returned', 'Queued \u2014 waiting for this chat\u2019s current turn to finish.');
             if (run.assistantMsgEl) run.assistantMsgEl.classList.remove('pending');
             if (run.textEl) run.textEl.textContent = run.text;
-            finishRun(run, 'cancelled', pageT('run.queue_returned_summary', 'Returned to the queue behind the chat\u2019s active turn'));
+            finishRun(run, 'cancelled', pageT('run.queue_returned_summary', 'Put back to wait behind the reply VOOL is writing'));
             releaseComposer(run);
             refreshQueue(chatId);
             return;
@@ -9297,15 +10400,25 @@ async function runTurn(text, queueItemId, opts) {
         return;
       }
     }
-    // Any other refusal (an archived chat's 409, an outage) is the turn's answer: the server's own
-    // reason, never an empty stream read as "(no response)" and marked Completed.
+    // Any other refusal (an archived chat's 409, an outage) is the turn's answer: one keyed
+    // sentence, never an empty stream read as "(no response)" and marked Completed. The typed
+    // refusal words ride the machine field (run.error), not the person's transcript row; the page
+    // writes nothing to the browser console (tests/test_bug_report_chat_ui.py).
     if (!res.ok) {
       let refusal = null;
       try { refusal = await res.clone().json(); } catch (e) { refusal = null; }
       const reason = (refusal && (refusal.detail || refusal.error)) ? String(refusal.detail || refusal.error) : '';
-      run.text = reason
-        ? pageT('run.refused_reason', 'VOOL did not run this turn: {reason}').replace('{reason}', reason)
-        : pageT('run.refused_status', 'VOOL did not run this turn (HTTP {status}).').replace('{status}', String(res.status));
+      run.error = reason || String(res.status);
+      let refusedText = reason
+        ? pageT('run.refused_reason', 'VOOL did not run this turn.')
+        : pageT('run.refused_status', 'VOOL did not run this turn.');
+      // A known cause reads its own keyed reason, picked by the typed field, never the words:
+      // a chat that is not active (archived, deleted) by its lifecycle state, an outage by its
+      // 5xx status class. Anything else keeps the one keyed sentence above.
+      const lifecycle = (refusal && typeof refusal.lifecycle_state === 'string' && /^[a-z_]{1,32}$/.test(refusal.lifecycle_state)) ? refusal.lifecycle_state : '';
+      if (lifecycle && lifecycle !== 'active') refusedText = pageT('run.refused.chat_' + lifecycle, pageT('run.refused.chat_inactive', refusedText));
+      else if (res.status >= 500) refusedText = pageT('run.refused.unavailable', refusedText);
+      run.text = refusedText;
       if (run.assistantMsgEl) run.assistantMsgEl.classList.remove('pending');
       if (run.textEl) run.textEl.textContent = run.text;
       finishRun(run, 'failed', run.text);
@@ -9358,7 +10471,7 @@ async function runTurn(text, queueItemId, opts) {
           continue;
         }
         const chunk = obj && obj.message && obj.message.content ? obj.message.content : '';
-        if (chunk) {
+        if (chunk && !hasResponseCommit) {
           // State first, unconditionally: the answer accrues on the run whether or not anyone is
           // looking at this chat. Painting is the gated second step.
           assistant += chunk;
@@ -9387,12 +10500,15 @@ async function runTurn(text, queueItemId, opts) {
       if (!assistant) { run.text = pageT('run.stopped_showing', '(stopped showing this answer)'); withRunDom(run, () => { if (run.textEl) run.textEl.textContent = run.text; }); }
       finishRun(run, 'cancelled', pageT('run.cancelled', 'Stopped \u2014 cancelled the turn on your machine.'));
     }
-    else if (isNetworkFailure(e)) {
+    else if (isNetworkFailure(e) || (e && e.voolBusy)) {
       // The service itself could not be reached: say that in words, never the browser's
       // "Failed to fetch". Whether anything reached VOOL depends on whether a reply had begun.
-      VoolConnection.markOffline();
+      // A busy VOOL is still running: only an unreachable one is marked offline.
+      if (!(e && e.voolBusy)) VoolConnection.markOffline();
       const sentNothing = !run.responseReceived;
-      run.error = sentNothing
+      run.error = (e && e.voolBusy)
+        ? "This computer is answering too slowly for VOOL to take this message right now, so it wasn't sent. It's back in the message box: send it again in a moment."
+        : sentNothing
         ? "VOOL couldn't be reached, so this message wasn't answered. It's back in the message box: send it again when VOOL is running."
         : "The connection to VOOL was lost before this answer finished. Try again when VOOL is running.";
       run.text = assistant ? assistant : run.error;
@@ -9401,13 +10517,15 @@ async function runTurn(text, queueItemId, opts) {
         inputEl.value = text;
         inputEl.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      finishRun(run, 'failed', "Couldn't reach VOOL");
+      finishRun(run, 'failed', pageT('run.couldnt_reach', "Couldn't reach VOOL"));
     }
     else {
+      // The raw exception stays a machine field (cross-tab/queue state reads run.error);
+      // the transcript row the person reads carries one keyed sentence.
       run.error = (e && e.message ? e.message : String(e));
-      run.text = run.text || (pageT('run.error_prefix', 'Error: ') + run.error);
-      withRunDom(run, () => { if (run.textEl) run.textEl.textContent = pageT('run.error_prefix', 'Error: ') + run.error; });
-      finishRun(run, 'failed', pageT('run.connection_error', 'Connection error'));
+      run.text = run.text || pageT('chat.send_failed', 'The message could not be sent.');
+      withRunDom(run, () => { if (run.textEl) run.textEl.textContent = pageT('chat.send_failed', 'The message could not be sent.'); });
+      finishRun(run, 'failed', pageT('run.connection_error', 'Connection problem. Check the internet, then try again.'));
     }
   }
   // The stream is over: no batched repaint may land after the terminal paint below (or the error
@@ -9438,6 +10556,7 @@ async function runTurn(text, queueItemId, opts) {
       if (run.assistantMsgEl) run.assistantMsgEl.classList.remove('pending');
       renderAssistantContent(run.textEl, assistant, run.displayMetadata);
     });
+    noteSkillsUsed(run);
   }
   if (!run.ended) finishRun(run, run.permissionDenied ? 'failed' : (run.permission ? 'awaiting_approval' : (run.terminal ? 'failed' : 'completed')), run.permissionDenied ? pageT('run.permission_denied', 'Permission denied') : (run.permission ? pageT('run.review_action', 'Review the exact action below.') : (run.terminal ? (run.action || pageT('run.failed_safely_label', 'Failed safely')) : pageT('run.complete', 'Complete'))));
   // The turn ran to the end without asking again, so the server either matched the token or never
@@ -9481,7 +10600,6 @@ async function endOwnTools() {
   await refreshOwnToolsBanner();
 }
 
-let spendingPreflightPending = false;
 async function postJsonWithin(url, body, timeoutMs) {
   // The POST twin of fetchJsonWithin: a bounded owner-local read that answers with its body even
   // on a typed refusal (a 409 with a state is an answer, not an outage).
@@ -9492,70 +10610,13 @@ async function postJsonWithin(url, body, timeoutMs) {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: controller.signal });
     let data = null;
     try { data = await response.json(); } catch (e) { data = null; }
-    if (!response.ok && !(data && typeof data === 'object' && data.state)) throw new Error('Could not read runtime state (HTTP ' + response.status + ').');
+    if (!response.ok && !(data && typeof data === 'object' && data.state)) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     return data;
   } catch (error) {
     if (timedOut) throw new Error('Runtime state did not respond within ' + (timeoutMs / 1000) + ' seconds. Please retry.');
     throw error;
   } finally { clearTimeout(timer); }
 }
-// Why a verified balance cannot let this draft go, in the user's terms. '' when the balance is a
-// reported, non-empty amount. The money law refuses a debit against an unverified balance, so the
-// check happens BEFORE the draft is consumed; the states are the balance door's own
-// (core.usepod.discovery.observe_balance), never a guess at funds: missing is not zero.
-function usepodBalanceBlocker(balance) {
-  // The balance door's own state names drive the lookup; amounts and codes render as-is.
-  if (!balance || typeof balance !== 'object') return pageT('usepod.balance_unchecked', 'Your UsePod balance could not be checked.');
-  const state = String(balance.state || '');
-  if (state === 'reported') {
-    const amount = Number(balance.usdc_balance_microunits);
-    return Number.isFinite(amount) && amount > 0 ? '' : pageT('usepod.balance_zero', 'Your UsePod balance is 0 USDC. Top up the account, then send again.');
-  }
-  if (state === 'no_token') return pageT('usepod.no_account', 'Your UsePod account is not connected.');
-  if (state === 'credential_pair_unresolved') return pageT('usepod.token_saving', 'Your UsePod token is still being saved or removed; try again in a moment.');
-  if (state === 'unavailable') {
-    const where = balance.http_status ? ' (HTTP ' + balance.http_status + ')' : (balance.error_code ? ' (' + balance.error_code + ')' : '');
-    return pageT('usepod.unavailable', 'UsePod did not confirm your balance') + where + '.';
-  }
-  if (state === 'not_observed') return pageT('usepod.not_observed', 'Your UsePod balance has not been read yet.');
-  return pageT('usepod.unreadable_form', 'UsePod answered the balance check in a form this build cannot read (') + state + ').';
-}
-async function checkUsePodSpending(selected, chatId = displayedChat) {
-  if (!String(selected).startsWith('usepod:')) return true;
-  const model = String(selected).slice(7);
-  let readiness;
-  try {
-    const data = await fetchJsonWithin('/api/cloud/usepod/discovery?q=' + encodeURIComponent(model), undefined, 5000);
-    readiness = data && data.spend_readiness;
-  } catch (e) { readiness = null; }
-  if (!(readiness && readiness.available === true)) {
-    const reasons = {expired: pageT('usepod.approval_expired', 'Your spending approval expired.'), revoked: pageT('usepod.approval_revoked', 'Your spending approval was revoked.'),
-      spent: pageT('usepod.approval_spent', 'Your one-call spending approval has been used.'), missing: pageT('usepod.approval_missing', 'A spending budget needs your approval.'),
-      no_account: pageT('usepod.no_account', 'Your UsePod account is not connected.'), unavailable: pageT('usepod.approval_unchecked', 'Spending approval could not be checked.')};
-    const reason = reasons[readiness && readiness.state] || reasons.unavailable;
-    if (!readiness) toast(reason + pageT('usepod.nothing_sent', ' Nothing was sent.'));
-    openSettingsInFrame('models/usepod/spend');
-    return false;
-  }
-  if (readiness.budget_scope === 'provider') acknowledgePaidPin(chatId, selected, 'conversation');
-  // A wallet-paid lane (x402) has no prepaid account to read: its money authority carries
-  // credit_liquidity "not_required" and the payment card is the liquidity gate the operator
-  // answers. Demanding a prepaid balance here would block every wallet-paid send on a lane
-  // that legitimately has no token.
-  if (readiness.state === 'wallet_approval_required') return true;
-  // The second half of readiness: the balance the money law will judge. Obtained through the ONE
-  // balance door the dispatch reservation reads (a fresh record, else one read-only GET of
-  // /proxy/<token>/balance; no inference, no spend) BEFORE the draft is consumed -- so a send never
-  // fails on a balance nobody read since Settings was last refreshed (the 02:26 refusal).
-  let balance = null;
-  try { balance = await postJsonWithin('/api/cloud/usepod/balance', {}, 20000); } catch (e) { balance = null; }
-  const blocker = usepodBalanceBlocker(balance);
-  if (!blocker) return true;
-  toast(blocker + pageT('usepod.nothing_sent', ' Nothing was sent.'));
-  openSettingsInFrame('models/usepod/spend');
-  return false;
-}
-
 // The chat's slot, from the ONE place that knows it across tabs: the server's live-turn registry.
 // send() never waits on it: pressing Send must paint at once, never after a round trip with the
 // draft already cleared. It reads what the page already knows -- its own run, and the server's
@@ -9575,6 +10636,192 @@ async function chatSlotBusyOnServer(chatId) {
   } catch (e) { return false; }
 }
 
+window.VoolDisclosureActiveChat = () => displayedChat;
+window.VoolDisclosureLocalRetry = async function(retry) {
+  const deadline=Date.now()+30000;
+  while(isChatBusy(retry.session_id) && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,100));
+  if(isChatBusy(retry.session_id)) throw new Error(pageT('disclosure.retry_busy','The previous turn is still closing. Try again shortly.'));
+  const attachments=retry.attachments.map(id=>{
+    const record=(retry.attachment_meta||[]).find(item=>item.id===id);
+    if(!record)throw new Error(pageT('disclosure.expired','This request changed or expired. Prepare the task again.'));
+    return attachmentMeta(record);
+  });
+  await runTurn(retry.question, null, {chatId:retry.session_id,
+    attachments,
+    disclosureRetry:retry, queuedModel:retry.model});
+};
+// =========================== A message sent while this chat's task is still working ===========================
+// The server decides what such a message is (core/followup_continuity.py, POST /api/chat/followup):
+// a stop, a pause, "do this first", "do this instead", a question about the task, any other
+// question, or a change to the task. This side only shows the outcome where the person is looking.
+// It never decides: a message the door does not take (no live task, a door that cannot be reached,
+// a message with attachments) goes into the chat's queue exactly as before, so nothing is lost.
+
+// The working answer stays the LAST thing in the log: what was said meanwhile sits above it, in
+// the order it happened -- the same order a reload shows (the transcript reader places a mid-task
+// exchange inside its turn).
+function keepRunBubbleLast(run) {
+  if (!run || run.ended || !run.assistantMsgEl) return;
+  if (run.assistantMsgEl.parentNode === logEl && logEl.lastElementChild !== run.assistantMsgEl) logEl.appendChild(run.assistantMsgEl);
+}
+function paintFollowupExchange(chatId, text, reply, run) {
+  const sentAt = new Date().toISOString();
+  recordUserMessage(chatId, text, sentAt);
+  chatState(chatId).history.push({ role: 'assistant', content: String(reply || ''), ts: sentAt });
+  if (!isDisplayed(chatId)) return;
+  addMsg('user', text, sentAt);
+  addMsg('assistant', String(reply || ''), sentAt);
+  keepRunBubbleLast(run);
+  followLog(true);
+}
+// Ends the running turn's display the way the Stop button does (the server has already stopped
+// the turn; the button's own request finds that and settles the bubble and the card the same way).
+function showRunStopped(run) {
+  if (!run || run.ended) return;
+  if (run.refs && run.refs.stop && !run.stopRequested) { run.refs.stop.click(); return; }
+  if (!run.stopRequested) { run.stopRequested = true; try { if (run.aborter) run.aborter.abort(); } catch (e) {} }
+}
+// A question answered beside the running task. It is its own small turn: it takes no slot, cannot
+// act, and the task's run object is never touched -- the task keeps its stream, timers and bubble.
+async function runSideAnswer(chatId, text) {
+  const owner = chatState(chatId);
+  const taskRun = owner.run;
+  const sentAt = new Date().toISOString();
+  recordUserMessage(chatId, text, sentAt);
+  const entry = { role: 'assistant', content: '', ts: '' };
+  let msgEl = null, textEl = null;
+  if (isDisplayed(chatId)) {
+    addMsg('user', text, sentAt);
+    msgEl = addMsg('assistant', '…');
+    msgEl.classList.add('pending');
+    textEl = msgEl.querySelector('.msg-text');
+    keepRunBubbleLast(taskRun);
+    followLog(true);
+  }
+  const paint = (value, final, metadata) => {
+    if (!msgEl || !msgEl.isConnected || !textEl) return;
+    msgEl.classList.remove('pending');
+    if (final) { renderAssistantContent(textEl, value, metadata); setMsgTime(msgEl, new Date().toISOString()); }
+    else textEl.textContent = value;
+    followLog();
+  };
+  let answer = '', committed = false, metadata = null;
+  try {
+    const chatModel = modelForChat(chatId);
+    const selected = chatModel === LOCAL_ONLY_MODEL ? LOCAL_ONLY_MODEL : effectiveModel(chatId, text);
+    const selection = (chatModel === LOCAL_ONLY_MODEL || chatModel !== 'vool') ? 'pin' : (selected !== 'vool' ? 'sticky' : 'auto');
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(owner.privateChat ? { private_chat: true } : {}),
+        model: selected, model_selection: selection,
+        messages: canonicalMessagesForModel(owner.history),
+        stream: true, session_id: chatId,
+        turn_id: 'side-' + ((self.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2))),
+        followup_mode: 'side_answer', on_busy: 'refuse', mode: owner.mode,
+      }),
+    });
+    if (!res.ok) throw new Error('side answer not accepted');  // the catch below says it in plain words
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let obj; try { obj = JSON.parse(line); } catch (e) { continue; }
+        const commit = obj && obj.vool_response_commit;
+        if (commit && typeof commit.canonical_content === 'string') {
+          answer = commit.canonical_content; committed = true;
+          metadata = (commit.display_metadata && typeof commit.display_metadata === 'object') ? commit.display_metadata : null;
+          if (commit.request_id) entry.request_id = String(commit.request_id);
+          continue;
+        }
+        const chunk = obj && obj.message && obj.message.content ? obj.message.content : '';
+        if (chunk && !committed) { answer += chunk; paint(answer, false); }
+      }
+    }
+    if (!answer.trim()) throw new Error('empty');
+  } catch (e) {
+    // The question got no answer. Say so in its own bubble; the task is untouched either way.
+    answer = answer.trim() ? answer : pageT('followup.side_failed', 'I couldn’t answer that just now. The task is still running; ask again in a moment.');
+    metadata = null;
+  }
+  entry.content = answer; entry.ts = new Date().toISOString();
+  if (metadata) entry.display_metadata = metadata;
+  // After the question in the transcript, and before the task's own answer when that is still to
+  // come (the task records its answer when it finishes).
+  const at = owner.history.findIndex((m) => m && m.role === 'user' && m.content === text && m.ts === sentAt);
+  if (at >= 0) owner.history.splice(at + 1, 0, entry); else owner.history.push(entry);
+  if (taskRun && taskRun.historyIndex > at && at >= 0) taskRun.historyIndex += 1;
+  paint(answer, true, metadata);
+}
+function sideAnswerNeedsNoPaidConfirmation(chatId, text) {
+  try {
+    const chatModel = modelForChat(chatId);
+    if (chatModel === LOCAL_ONLY_MODEL) return true;
+    const selected = String(effectiveModel(chatId, text));
+    if (selected === 'vool' || isLocalModel(selected)) return true;
+    const row = CLOUD_CATALOG_BY_ID[selected];
+    if (row && row.free) return true;
+    return paidPinAcked(selected, chatId);
+  } catch (e) { return false; }
+}
+// True when the door took the message; false sends it down the ordinary queue path.
+async function sendFollowup(chatId, text, draftText) {
+  let out = null;
+  try {
+    const res = await fetch('/api/chat/followup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: String(chatId), text: text, idempotency_key: 'fu-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) }),
+    });
+    out = await res.json();
+  } catch (e) { return false; }
+  const owner = chatState(chatId);
+  const run = owner.run && !owner.run.released ? owner.run : null;
+  if (!out || !out.ok) {
+    if (out && out.task_stopped) {
+      // The task was stopped but the new message could not be queued: it goes back to the box.
+      showRunStopped(run);
+      if (window.VoolComposerExtras) window.VoolComposerExtras.restoreDraft(chatId, draftText);
+      toast(String(out.error || ''));
+      return true;
+    }
+    return false;
+  }
+  const route = String(out.route || '');
+  if (route === 'answer') {
+    // Money rule: a side answer never spends on a paid model the person has not confirmed for
+    // this chat. Without that it waits in the queue like any message, where the paid gate asks.
+    if (!sideAnswerNeedsNoPaidConfirmation(chatId, text)) return false;
+    runSideAnswer(chatId, text); return true;
+  }
+  if (route === 'switched' || route === 'replaced') {
+    // The message (and, for a switch, the task's own request behind it) is in this chat's queue:
+    // the chips show both, and the queue runs them as soon as the stopped turn has wound down.
+    showRunStopped(run);
+    toast(String(out.message || ''));
+    owner.queueArrivals++;
+    refreshQueue(chatId); pumpQueue(chatId);
+    return true;
+  }
+  if (route === 'stopped' || route === 'paused') {
+    showRunStopped(run);
+    paintFollowupExchange(chatId, text, out.message, null);
+    return true;
+  }
+  if (route === 'status' || route === 'ack' || route === 'note_added') {
+    paintFollowupExchange(chatId, text, out.message, run);
+    return true;
+  }
+  return false;   // run_now, passthrough, or a route this page does not know: the queue path
+}
+
 async function send() {
   // Refused BEFORE the draft is read or cleared: a disabled textarea is the visible half,
   // and a keyboard path or a stale handler must not get past it either -- nor eat what the
@@ -9592,34 +10839,7 @@ async function send() {
   // A message that is only the documents' markers carries no words of the user's own.
   if (!text || (draft.some((i) => i.document) && !textWithoutMarkers(text))) { toast(pageTF('attach.toast_say_what', 'Add a message saying what to do with the {kind}.', { kind: draft.some((i) => i.document) ? pageT('attach.document', 'document') : pageT('attach.attachment', 'attachment') })); inputEl.focus(); return; }
   const selected = effectiveModel(chatId, text);
-  if (String(selected).startsWith('usepod:') && !isChatBusy(chatId)) {
-    if (spendingPreflightPending) return;
-    spendingPreflightPending = true;
-    let available;
-    try { available = await checkUsePodSpending(selected, chatId); }
-    finally { spendingPreflightPending = false; }
-    if (!available) return;
-    // An edit or navigation during the read is not permission to submit a different draft.
-    if (!isDisplayed(chatId) || inputEl.value !== draftText || effectiveModel(chatId, text) !== selected) return;
-  }
   const attachments = draft.map((i) => attachmentMeta(i));
-  if (String(selected).startsWith('usepod:')) {
-    let target;
-    try { target = await postJsonWithin('/api/cloud/usepod/price-wait/check', {model_id:String(selected).slice(7)}, 20000); }
-    catch (e) { toast(pageT('send.price_check_unavailable', 'Price check unavailable. Your draft is unchanged.')); return; }
-    if (!isDisplayed(chatId) || inputEl.value !== draftText || effectiveModel(chatId, text) !== selected) return;
-    if (target && target.enabled) {
-      const queued = await queueOp('enqueue', chatId, {text, attachments:attachments.map(a=>a.id), price_wait_model:String(selected).slice(7), idempotency_key:'price-' + Date.now()});
-      if (!queued || !queued.item) { toast(pageT('send.price_queue_save_failed', 'Could not save this task to the price queue. Your draft is unchanged.')); return; }
-      // Same wakeup contract as the busy branch below: the arrival must survive an empty claim
-      // that was already on the wire when this item landed.
-      chatState(chatId).queueArrivals++;
-      inputEl.value = ''; if (window.VoolComposerExtras) window.VoolComposerExtras.draftConsumed(chatId);
-      const owner = chatState(chatId); attachments.forEach(a=>{owner.queuedAttachmentMeta[a.id]=a;});owner.attachments=[];renderAttachStrip();
-      await refreshQueue(); toast(target.ready ? pageT('send.price_ready_start', 'Price is available. Starting within your UsePod budget.') : pageT('send.task_saved_waiting', 'Task saved. Waiting for your price; keep VOOL open.'));
-      pumpQueue(chatId); return;
-    }
-  }
   inputEl.value = '';
   if (window.VoolComposerExtras) window.VoolComposerExtras.draftConsumed(chatId);
   // Busy is a property of THE CHAT, not of this page: this page's own run or claim window, or a
@@ -9627,6 +10847,10 @@ async function send() {
   // witness). Either way the message is stored durably and runs once the slot frees.
   const slotBusy = isChatBusy(chatId) || chatSlotBusyKnown(chatId);
   if (slotBusy) {
+    // First ask what this message is to the task that is working: a question is answered now, a
+    // change joins the task, a stop stops it. Only a message the door leaves alone is queued.
+    // A message with attachments is queued as before: its files belong to a turn of its own.
+    if (!attachments.length && await sendFollowup(chatId, text, draftText)) return;
     // Do not drop it -- persist it in THIS chat's queue and show a chip. Another chat being busy
     // is irrelevant here; only this chat's own slot decides run-now vs enqueue. The staged
     // attachments travel with the queued item by id; their names are remembered in this chat's
@@ -9784,7 +11008,7 @@ function buildDocPreview(chip, item) {
     try {
       const r = await fetch('/api/chat/attachments/preview?session=' + encodeURIComponent(cid) + '&id=' + encodeURIComponent(item.id));
       if (r.status === 410) { pre.textContent = pageT('attach.doc_erased', 'This document was erased from the chat; its name and size are all that remain.'); return; }
-      if (!r.ok) { pre.textContent = pageTF('attach.doc_gone_http', 'This document is no longer available (HTTP {status}).', { status: r.status }); return; }
+      if (!r.ok) { pre.textContent = pageT('attach.doc_gone_http', 'This document is no longer available.'); return; }
       paint(await r.text());
     } catch (e) { loaded = false; pre.textContent = pageT('attach.doc_preview_failed', 'The preview could not be loaded. Check the connection and try again.'); }
   }
@@ -9821,6 +11045,7 @@ function attachmentMeta(a) {
 function historyEntryFromServer(m) {
   const entry = { role: m.role, content: m.content, ts: m.ts, request_id: m.request_id || '' };
   if (m.imported === true) entry.imported = true;
+  if (m.interrupted === true) entry.interrupted = true;
   if (m.artifact && typeof m.artifact === 'object') entry.artifact = { ...m.artifact };
   if (m.role === 'user' && Array.isArray(m.attachments) && m.attachments.length) {
     entry.attachments = m.attachments.map((a) => Object.assign(attachmentMeta(a), { previewUrl: '' }));
@@ -9967,10 +11192,22 @@ async function uploadAttachment(item, chatId) {
       }
       item.state = 'ready'; item.retryable = false;
     } else {
-      // A validation refusal names its reason and is final for these bytes; a server or transport
-      // failure is retryable in place.
+      // A validation refusal is final for these bytes; a server or transport failure is retryable
+      // in place. The chip reads one keyed sentence, never the server's own words.
       item.state = 'failed';
-      item.error = (data && data.message) || pageTF('attach.upload_failed_http', 'Upload failed (HTTP {status}).', { status: res.status });
+      item.error = pageT('attach.upload_failed_http', 'The file could not be uploaded.');
+      // A known refusal reads its own keyed reason, picked by the door's typed code (too large,
+      // not what its name says, a secret inside...), filled from this page's own facts: the
+      // file's name and the limits it already shows. The door's words never reach the chip.
+      const refusalCode = (data && typeof data.error === 'string' && /^[a-z_]{1,64}$/.test(data.error)) ? data.error : '';
+      if (refusalCode) {
+        item.error = pageTF('attach.refused.' + refusalCode, item.error, {
+          name: item.name || (item.file && item.file.name) || pageT('attach.attachment', 'attachment'),
+          limit: fmtBytes(ATTACH_LIMITS.max_bytes_per_file),
+          total: fmtBytes(ATTACH_LIMITS.max_bytes_per_turn),
+          count: ATTACH_LIMITS.max_files_per_turn,
+        });
+      }
       item.retryable = !(data && data.error && res.status < 500 && data.error !== 'upload_failed');
       // A FINAL refusal (a secret, an unsupported type, over the limit) takes its marker home: the
       // composer returns to its pre-paste bytes; the chip stays, red, with the door's reason.
@@ -10022,12 +11259,18 @@ function retryAttachment(localId) {
   uploadAttachment(item, cid);
 }
 // What THIS chat staged and never sent, back on the strip after a reload or a chat switch.
+const stagedRetry = makeListRetry(function () { restoreStagedAttachments(displayedChat); });
 async function restoreStagedAttachments(chatId) {
   const cid = String(chatId || '');
   if (!cid) return;
+  // A failed read is not "nothing staged": a draft that silently vanished from the strip reads as
+  // lost, so the read retries quietly on the growing delay. The strip itself only ever paints
+  // real attachments -- no message row belongs under the composer.
   try {
     const r = await fetch('/api/chat/attachments?session=' + encodeURIComponent(cid));
-    const d = await r.json();
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) { stagedRetry.schedule(); return; }
+    stagedRetry.settled();
     const bucket = attachBucket(cid);
     const known = new Set(bucket.map((i) => i.id).filter(Boolean));
     ((d && d.attachments) || []).forEach((a) => {
@@ -10040,7 +11283,7 @@ async function restoreStagedAttachments(chatId) {
       });
     });
     if (isDisplayed(cid)) renderAttachStrip();
-  } catch (e) {}
+  } catch (e) { stagedRetry.schedule(); }
 }
 // Re-send the LAST turn of a chat after a failed send: same turn id, same attachments, no second
 // user bubble. The server treats the same turn as the same turn, so nothing is bound twice.
@@ -10177,6 +11420,12 @@ function dictationIdleTitle() {
   // The idle contract depends on the interaction mode: hold-to-talk while voice mode is on.
   return voiceMode() ? DICTATION_TITLE_PTT : DICTATION_TITLE_IDLE;
 }
+// A dictation refusal whose next step is in the Mac's System Settings (speech recognition not granted) carries
+// that pane (mac_settings_pane): the note under the composer gets the one shared "Open Mac settings" button.
+function offerDictationMacSettings(pane) {
+  const control = pane && dictationNoteEl && !dictationNoteEl.hidden && window.VoolMacSettings ? window.VoolMacSettings.control(pane) : null;
+  if (control) dictationNoteEl.appendChild(control);
+}
 function setDictationError(note) {
   showDictationNote(note);
   if (!dictateBtnEl) return;
@@ -10246,8 +11495,12 @@ async function beginDictationRecording() {
         if (inputEl && isDisplayed(chatId)) inputEl.dispatchEvent(new Event('input'));
         showDictationNote(data.complete ? '' : (data.disclosure || dictT('partial_transcript', 'The recording was longer than the transcription budget; only part was transcribed.')));
       } else {
-        // The server's typed truth: a missing dependency names itself and what would fix it.
-        setDictationError((data && (data.message + (data.remediation ? ' ' + data.remediation : ''))) || dictT('failed_http', 'Dictation failed (HTTP ' + res.status + ').', { status: res.status }));
+        // The server's typed truth names what is missing on THIS machine and how to fix it, in
+        // words written for the person (core/artifact_readers/speech_tool.py). A refusal without
+        // them reads one keyed sentence, never a status code.
+        const typed = data && data.message ? String(data.message) + (data.remediation ? ' ' + data.remediation : '') : '';
+        setDictationError(typed || dictT('failed_http', 'Dictation did not work. Try again.'));
+        if (typed) offerDictationMacSettings(data.mac_settings_pane);
       }
     } catch (e) {
       setDictationError(dictT('did_not_complete', 'Dictation did not complete. Check the connection and try again.'));
@@ -10308,7 +11561,11 @@ async function probeDictationAvailability() {
     .then((r) => r.json())
     .then((j) => {
       if (j && j.available === false) {
-        showDictationNote((j.message || 'Dictation is unavailable on this machine.') + (j.remediation ? ' ' + j.remediation : ''));
+        // The same typed words as a failed recording (reason, then remedy); a probe without them
+        // reads one keyed sentence.
+        showDictationNote(j.message ? String(j.message) + (j.remediation ? ' ' + j.remediation : '')
+          : dictT('unavailable', 'Dictation is not available on this machine. Type instead.'));
+        if (j.message) offerDictationMacSettings(j.mac_settings_pane);
       }
     })
     .catch(() => {});
@@ -10449,11 +11706,21 @@ function modeContext(chatId) {
   const owner = chatState(chatId);
   return { session_id: chatId, project_id: owner.projectId || '', turn_id: owner.run && !owner.run.ended ? owner.run.turnId : '' };
 }
-async function postMode(payload, context) {
+async function postMode(payload, context, timeoutMs) {
   const owner = context || modeContext(displayedChat);
-  const r = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ session_id: owner.session_id, project_id: owner.project_id, turn_id: owner.turn_id }, payload || {})) });
+  // A dialog that waits on this call bounds it: an answer that never comes is said in words, never
+  // left as a control that does nothing (Bypass dialog, installed 0.8, 2026-11-21).
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let r;
+  try {
+    r = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ session_id: owner.session_id, project_id: owner.project_id, turn_id: owner.turn_id }, payload || {})), signal: controller ? controller.signal : undefined });
+  } catch (e) {
+    if (controller && controller.signal.aborted) throw new Error(pageT('header.run_prov_unanswered', 'VOOL did not answer this check yet.'));
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
   let data = {}; try { data = await r.json(); } catch (e) {}
-  if (!r.ok) { const err = new Error((data && data.error) || ('HTTP ' + r.status)); err.body = data; throw err; }
+  if (!r.ok) { const err = new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); err.body = data; throw err; }
   return data;
 }
 async function setModeController(mode, bypassToken, context) {
@@ -10473,8 +11740,28 @@ async function syncModeController() {
   try { await setModeController(owner.mode, owner.bypassGrant && owner.bypassGrant.token); }
   catch (e) {
     if (owner.mode === 'bypass_permissions') { owner.bypassGrant = null; owner.mode = 'manual'; saveModeForSession(chatId, owner.mode); if (isDisplayed(chatId)) reflectMode(); }
-    toast(pageTF('mode.activate_failed', 'Could not activate {label}: {error}', { label: (MODE_LABELS[owner.mode] || owner.mode), error: e.message }));
+    toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.'));
   }
+}
+// A bypass grant with task scope belongs to ONE turn: the server honours it only for the turn it
+// was approved in (core.mode_permission_policy.validate_bypass_grant). Once that turn is over the
+// chat goes back to its own mode. Measured on the installed 0.8 (2026-11-21): the chat stayed in
+// Bypass after the approved task finished, every next message asked for a grant the server no
+// longer held, and each was refused with "VOOL did not run this turn." until the 15-minute timer.
+function dropBypassGrant(chatId, owner, why) {
+  if (!owner.bypassGrant) return false;
+  owner.bypassGrant = null;
+  owner.permissionRevision = (owner.permissionRevision || 0) + 1;
+  owner.mode = loadModeForSession(chatId);
+  if (isDisplayed(chatId)) reflectMode();
+  toast(pageTF('mode.changed_event', 'Mode changed to {label}.', { label: (MODE_LABELS[owner.mode] || owner.mode) }));
+  return true;
+}
+function dropTaskBypassAfterItsTurn(run) {
+  const owner = ownerOf(run), grant = owner.bypassGrant;
+  if (!grant || grant.until_off || String(grant.scope || 'task') !== 'task') return;
+  if (String(grant.task_id || '') !== String(run.turnId || '')) return;
+  dropBypassGrant(owner.chatId, owner, 'task_ended');
 }
 async function restoreChatBypass(chatId) {
   const owner = chatState(chatId), originalGrant = owner.bypassGrant, originalMode = owner.mode, revision = owner.permissionRevision || 0;
@@ -10492,11 +11779,13 @@ async function restoreChatBypass(chatId) {
 async function refreshBypassReadiness(context) {
   const hint = document.getElementById('bypassReadiness'), confirm = document.getElementById('bypassConfirm');
   const duration = document.getElementById('bypassDuration'), setup = document.getElementById('bypassWorkspaceSetup');
-  context.ready = false; if (confirm) confirm.disabled = true;
+  // Only "Until I turn it off" needs this chat's folder. A timed bypass never waits on the check:
+  // the button works from the moment the dialog opens, and the server checks again on activation.
+  context.ready = false; if (confirm) confirm.disabled = false;
   const option = duration.querySelector('option[value="until_off"]'); option.disabled = true;
   hint.textContent = pageT('bypass.readiness.checking', 'Checking this chat’s folder…'); setup.hidden = true;
   try {
-    const data = await postMode({ op: 'bypass_options' }, context);
+    const data = await postMode({ op: 'bypass_options' }, context, 10000);
     if (bypassDialogContext !== context) return;
     context.ready = true; context.untilOffAvailable = data.until_off_available;
     context.workspace_root = String(data.workspace_root || '');
@@ -10517,7 +11806,7 @@ async function refreshBypassReadiness(context) {
     Object.keys(_serverProjects).forEach((id) => add(id, _serverProjects[id].name || pageT('bypass.setup.project_fallback', 'Project')));
     add('__new', pageT('bypass.setup.new', 'Choose a new folder…'));
   } catch (e) {
-    if (bypassDialogContext === context) hint.textContent = pageTF('bypass.readiness.error', 'Could not check permissions: {error} Close and reopen to retry.', { error: e.message });
+    if (bypassDialogContext === context) { hint.textContent = pageTF('bypass.readiness.error', 'Could not check permissions: {error} Close and reopen to retry.', { error: String((e && e.message) || '') }); }
   }
 }
 function openBypassModal() {
@@ -10560,11 +11849,16 @@ async function linkBypassWorkspace() {
 }
 async function confirmBypass() {
   const context = bypassDialogContext;
-  if (!context || !context.ready || !isDisplayed(context.session_id)) return;
+  if (!context || !isDisplayed(context.session_id)) return;
   const scope = document.getElementById('bypassScope'), duration = document.getElementById('bypassDuration'), btn = document.getElementById('bypassConfirm');
   const customField = document.getElementById('bypassCustomField'), customMinutes = document.getElementById('bypassCustomMinutes');
   const untilOff = !!(duration && duration.value === 'until_off');
-  if (untilOff && !context.untilOffAvailable) return;
+  if (untilOff && !(context.ready && context.untilOffAvailable)) {
+    const error = document.getElementById('bypassError');
+    error.textContent = pageT('bypass.not_activated_prefix', 'Bypass was not activated: ') + (document.getElementById('bypassReadiness').textContent || '');
+    error.hidden = false;
+    return;
+  }
   if (untilOff && scope && scope.value !== 'session') { toast(pageT('bypass.until_off_chat_only', '“Until I turn it off” applies to this chat only — choose the This chat session scope.')); return; }
   if (scope && scope.value === 'task' && (!view.run || view.run.ended)) { toast(pageT('bypass.start_task_first', 'Start a task before choosing task-only bypass, or select this chat session.')); return; }
   let seconds = Number(duration && duration.value || 900);
@@ -10574,6 +11868,7 @@ async function confirmBypass() {
     seconds = minutes * 60;
   }
   if (btn) btn.disabled = true;
+  { const stale = document.getElementById('bypassError'); if (stale) stale.hidden = true; }
   try {
     const chatId = context.session_id, owner = chatState(chatId);
     const requestedScope = scope ? scope.value : 'task';
@@ -10587,7 +11882,7 @@ async function confirmBypass() {
       duration_seconds: untilOff ? 0 : seconds,
       until_off: untilOff,
       workspace_root: untilOff ? context.workspace_root : '',
-    }, context);
+    }, context, 15000);
     const data = await postMode({
       op: 'activate_bypass',
       scope: requestedScope,
@@ -10595,7 +11890,7 @@ async function confirmBypass() {
       until_off: untilOff,
       workspace_root: untilOff ? context.workspace_root : '',
       confirmation_id: minted.confirmation_id
-    }, context);
+    }, context, 15000);
     owner.bypassGrant = data.grant;
     await setModeController('bypass_permissions', owner.bypassGrant.token, context);
     if (bypassDialogContext === context) closeBypassModal();
@@ -10604,7 +11899,8 @@ async function confirmBypass() {
     // A refusal arrives as (reason, workspace_reason, error) — never parse the prose:
     // the typed reason picks the catalog presentation, the message stays the fallback.
     const refusal = e.body && e.body.reason === 'bypass_workspace_required' && e.body.workspace_reason;
-    const detail = refusal ? pageT('bypass.readiness.' + String(refusal), String(e.message || '')) : e.message;
+    const plain = pageT('chat.try_again', 'Couldn’t do that just now. Try again.');
+    const detail = refusal ? pageT('bypass.readiness.' + String(refusal), plain) : plain;
     if (bypassDialogContext === context) { const error = document.getElementById('bypassError'); error.textContent = pageT('bypass.not_activated_prefix', 'Bypass was not activated: ') + detail; error.hidden = false; }
     else toast(pageTF('bypass.not_activated_original', 'Bypass was not activated for its original chat: {error}', { error: detail }));
   }
@@ -10615,7 +11911,7 @@ async function revokeBypass() {
   const token = owner.bypassGrant && owner.bypassGrant.token;
   try { await postMode({ op: 'revoke_bypass', token: token || '' }, context); } catch (e) {}
   owner.bypassGrant = null; owner.mode = 'manual'; saveModeForSession(chatId, owner.mode); if (isDisplayed(chatId)) reflectMode();
-  try { await setModeController('manual', '', context); } catch (e) { toast(pageTF('bypass.sync_failed', 'Bypass ended locally; controller sync failed: {error}', { error: e.message })); }
+  try { await setModeController('manual', '', context); } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
 }
 // The composer shows a short label; the exact name lives on the tooltip and, unchanged, in
 // Activity, About and receipts. "NVIDIA: Nemotron 3 Ultra 550B A55B (free)" is 41 characters and
@@ -10630,12 +11926,12 @@ function compactLabel(text, max) {
 }
 function reflectModel() {
   // Label priority: known tier -> friendly cloud name -> the raw id itself (never blank).
-  const label = modelValue === LOCAL_ONLY_MODEL ? pageT('header.model_auto_option', 'VOOL Auto') : (MODEL_LABELS[modelValue] || CLOUD_MODEL_LABELS[modelValue] || modelValue || pageT('header.run_unknown', 'Unknown'));
+  const label = isLocalOnlyMode() ? pageT('header.model_auto_option', 'VOOL Auto') : (MODEL_LABELS[modelValue] || CLOUD_MODEL_LABELS[modelValue] || modelValue || pageT('header.run_unknown', 'Unknown'));
   reflectControl('modelPop', 'modelLbl', modelValue, { [modelValue]: label }, '');
-  // When Auto is sticking to this chat's cloud model, mark the pill (📌) so the switching-stop is visible.
+  // When Auto is sticking to this chat's cloud model, mark the pill so the switching-stop is visible.
   const btn = document.getElementById('modelBtn'); const lbl = document.getElementById('modelLbl');
   const lane = document.getElementById('modelLane');
-  const laneKind = (modelValue === 'vool' || modelValue === LOCAL_ONLY_MODEL) ? 'auto' : ((modelValue === LOCAL_ONLY_MODEL || isLocalModel(modelValue)) ? 'local' : 'cloud');
+  const laneKind = (modelValue === 'vool' || isLocalOnlyMode()) ? 'auto' : (isLocalModel(modelValue) ? 'local' : 'cloud');
   if (lane) { lane.textContent = pageT('header.lane_' + laneKind, laneKind); lane.className = 'model-lane ' + laneKind; }  // caps via CSS so the DOM i18n pass and this render agree
   if (lastConnectionSelection !== modelValue) {
     lastConnectionSelection = modelValue;
@@ -10649,11 +11945,15 @@ function reflectModel() {
   } else if (lbl) lbl.textContent = compactLabel(label);
   const where = document.getElementById('modelWhere');
   const known = !!modelValue && (MODEL_LABELS[modelValue] || isLocalModel(modelValue) || CLOUD_MODEL_ID_RE.test(modelValue));
-  if (where) where.textContent = isLocalOnlyMode()
-    ? pageT('header.run_computer_only', 'This computer only')
+  if (where) where.textContent = isOfflineMode()
+    ? pageT('header.run_offline', 'Offline')
+    : isLocalOnlyMode()
+    ? pageT('header.run_computer_only', 'Computer + web')
     : (known ? pageT('header.run_local_first', 'Local first') : String(modelValue || pageT('header.run_unknown', 'Unknown')));
   document.querySelectorAll('#modelPop .run-choice').forEach((it) => {
-    const checked = known && (it.getAttribute('data-run-model') === LOCAL_ONLY_MODEL) === isLocalOnlyMode();
+    const runModel = it.getAttribute('data-run-model');
+    // A concrete model pin (not one of the three run modes) shows under Local first, as before.
+    const checked = known && (RUN_MODES.includes(modelValue) ? runModel === modelValue : runModel === 'vool');
     it.setAttribute('aria-checked', checked ? 'true' : 'false'); it.tabIndex = checked || (!known && it.getAttribute('data-run-model') === 'vool') ? 0 : -1;
   });
   const autoRow = document.querySelector('#modelPop .pop-item[data-model="vool"]');
@@ -10661,14 +11961,68 @@ function reflectModel() {
     const auto = modelValue === 'vool' || isLocalOnlyMode();
     autoRow.setAttribute('aria-checked', auto ? 'true' : 'false');
     const check = autoRow.querySelector('.pi-check'); if (check) check.textContent = auto ? '✓' : '';
-    const hint = autoRow.querySelector('.pi-hint');
-    if (hint) hint.textContent = isLocalOnlyMode() ? pageT('header.run_computer_only_hint', 'cloud blocked') : pageT('header.model_auto_hint', 'local-first · free');
   }
-  const disclosure = document.getElementById('runLocalDisclosure'); if (disclosure) disclosure.hidden = !isLocalOnlyMode();
+  paintAutoLastAnswer();
+  paintRunModeNote();
   if (isLocalOnlyMode()) renderSelectionProvenance(null);
   renderConnections(lastConnectionRows || []);
   syncModelConnectionTitle();
-
+  paintAutoPill();
+}
+// The Auto row's hint: the run mode in a few words, then the model that wrote this chat's newest
+// reply, and on each local row whether it is that model. Auto picks per message, so this names what
+// it used, never what it will use next.
+function paintAutoLastAnswer() {
+  const autoRow = document.querySelector('#modelPop .pop-item[data-model="vool"]');
+  const hint = autoRow && autoRow.querySelector('.pi-hint');
+  const last = lastAnswerModel[displayedChat] || '';
+  if (hint) {
+    const mode = isOfflineMode() ? pageT('header.run_offline_hint', 'nothing goes online') : isLocalOnlyMode() ? pageT('header.run_computer_only_hint', 'no cloud AI') : pageT('header.model_auto_hint', 'local-first · free');
+    hint.textContent = last ? mode + ' · ' + pageTF('header.run_last_answer', 'last reply by {model}', { model: last }) : mode;
+  }
+  document.querySelectorAll('#modelPop .pop-item.local-dyn[data-model]').forEach((row) => {
+    const h = row.querySelector('.pi-hint');
+    const server = row.getAttribute('data-server') || '';
+    if (h) h.textContent = (server ? server + ' · ' : '') + localRowHint(row.getAttribute('data-model'), row.classList.contains('is-loaded'));
+  });
+  paintAutoPill();
+}
+// The pill names the model Auto will answer the NEXT message with, in any chat and before anything
+// is sent: GET /api/models/local/auto, the turn's own choice (core.clean_loop.brain). Asked again on
+// boot, on chat open, after each reply and when the model menu reads the installed models; never on a
+// timer. With no ready local model it stays "VOOL Auto". A pinned or cloud choice keeps its own label.
+async function refreshAutoLocalModel() {
+  try {
+    const r = await fetch('/api/models/local/auto');
+    if (!r.ok) return;
+    const j = await r.json();
+    autoLocalModel = (j && typeof j.model === 'string') ? j.model.trim() : '';
+  } catch (e) { return; }
+  paintAutoPill();
+}
+function paintAutoPill() {
+  const lbl = document.getElementById('modelLbl');
+  if (!lbl) return;
+  if (!(modelValue === 'vool' || isLocalOnlyMode())) { if (lbl.dataset.autoTitle) { lbl.removeAttribute('title'); delete lbl.dataset.autoTitle; } return; }
+  const raw = autoLocalModel;
+  const name = compactModelName(String(raw || '').indexOf('ollama-local:') === 0 ? String(raw).slice('ollama-local:'.length) : raw);
+  // Auto sticking to this chat's cloud model keeps its own pinned label (reflectModel): no local name.
+  if (modelValue === 'vool' && view.stickyModel) return;
+  // The AUTO badge beside the label already says Auto: the label is the model's own name.
+  const text = name || pageT('header.model_auto_option', 'VOOL Auto');
+  lbl.textContent = compactLabel(text);
+  // The static "VOOL Auto" key would repaint over a named model on the next language pass: it rides
+  // only while the pill says "VOOL Auto" itself.
+  if (name) lbl.removeAttribute('data-i18n'); else lbl.setAttribute('data-i18n', 'header.model_auto_option');
+  lbl.setAttribute('title', name ? pageTF('header.model_auto_using_title', 'Auto is answering with {model}', { model: name }) : text);
+  lbl.dataset.autoTitle = '1';
+}
+function localRowHint(id, loaded) {
+  const words = [];
+  if (loaded) words.push(pageT('header.run_local_loaded', 'running now'));
+  if (id && lastAnswerModel[displayedChat] === id) words.push(pageT('header.run_local_last_reply', 'wrote the last reply'));
+  words.push(pageT('header.run_local_pin', 'on this computer · free · exact pin'));
+  return words.join(' · ');
 }
 // Keep an open popover inside the visible window. Measured before the fix at a 900x620 window: the
 // model popover rendered 754px tall with its top 256px ABOVE the viewport, so VOOL Auto and the
@@ -10750,6 +12104,7 @@ function initComposerControls() {
           // box, 2026-09-10: test green, Quick Pick empty). Re-read the credential NAMES on
           // open — the same cheap GET boot already does; setCloudConnected renders when it flips.
           refreshCredentials();
+          refreshRunWebState();
         }
       }
     });
@@ -10775,7 +12130,7 @@ function initComposerControls() {
       e.stopPropagation();
       const requested = it.getAttribute('data-mode'); closePops(null);
       if (requested === 'bypass_permissions') { openBypassModal(); return; }
-      try { await setModeController(requested); } catch (err) { toast(pageTF('mode.change_failed', 'Mode was not changed: {error}', { error: err.message })); }
+      try { await setModeController(requested); } catch (err) { toast(pageTF('mode.change_failed', 'Mode was not changed: {error}', { error: pageT('chat.try_again', 'Couldn’t do that just now. Try again.') })); }
     });
   });
   const modeItems = Array.from(document.querySelectorAll('#modePop .pop-item'));
@@ -10816,7 +12171,9 @@ function initComposerControls() {
     it.addEventListener('keydown', (e) => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
       e.preventDefault();
-      const next = document.querySelector('#modelPop .run-choice[data-run-model="' + (isLocalOnlyMode() ? 'vool' : LOCAL_ONLY_MODEL) + '"]');
+      const at = Math.max(0, RUN_MODES.indexOf(RUN_MODES.includes(modelValue) ? modelValue : 'vool'));
+      const step = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
+      const next = document.querySelector('#modelPop .run-choice[data-run-model="' + RUN_MODES[(at + step + RUN_MODES.length) % RUN_MODES.length] + '"]');
       if (next) { next.click(); next.focus(); }
     });
   });
@@ -10825,7 +12182,7 @@ function initComposerControls() {
       e.stopPropagation();
       // Paid/OpenRouter tiers are disabled until a key is wired -- never select a dead tier.
       if (it.disabled || it.getAttribute('aria-disabled') === 'true') return;
-      modelValue = it.getAttribute('data-model') === 'vool' && isLocalOnlyMode() ? LOCAL_ONLY_MODEL : it.getAttribute('data-model');
+      modelValue = it.getAttribute('data-model') === 'vool' && isLocalOnlyMode() ? modelValue : it.getAttribute('data-model');
       rememberActiveModel();
       releaseServerChatPin(displayedChat);
       // Selecting (or leaving) Local Only changes which rows may be offered at all, so the cloud
@@ -10874,7 +12231,7 @@ async function loadProviderOptions() {
   try {
     const r = await fetch('/api/cloud/providers');
     const j = await r.json();
-    (j.providers || []).forEach((p) => {
+    (j.providers || []).filter((p) => !p.plugin_id).forEach((p) => {
       const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; orProviderEl.appendChild(o);
     });
     orProviderEl.dataset.loaded = '1';
@@ -10907,20 +12264,25 @@ var lastConnectionSelection = null, lastConnectionRows = [];
 // cloud provider/model, Auto sticking to a cloud model, a local model, Local Only, or plain Auto.
 // The header pill paints from this, so it can never show a provider as "this chat's" when the
 // chat is on Auto and would only reach that provider as Auto's default.
-const PROVIDER_LABELS = { usepod: 'UsePod', openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', groq: 'Groq', google: 'Google', deepseek: 'DeepSeek', moonshot: 'Moonshot', custom: 'Custom' };
+const PROVIDER_LABELS = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', groq: 'Groq', google: 'Google', deepseek: 'DeepSeek', moonshot: 'Moonshot', custom: 'Custom' };
+function providerLabel(provider) {
+  const rows = typeof cloudProviderRows === 'undefined' ? [] : cloudProviderRows;
+  const configured = rows.find(p => p.id === provider);
+  return (configured && configured.label) || PROVIDER_LABELS[provider] || provider;
+}
 function chatRoute() {
   const sticky = modelValue === 'vool' && !!view.stickyModel;
   const selected = sticky ? view.stickyModel : modelValue;
   if (selected === 'vool') return { kind: 'auto', provider: '', model: '' };
   if (!selected || (!MODEL_LABELS[selected] && !isLocalModel(selected) && !CLOUD_MODEL_ID_RE.test(selected))) return { kind:'unknown', provider:'', model:String(selected || '') };
-  if (selected === LOCAL_ONLY_MODEL) return { kind: 'local-only', provider: '', model: '' };
+  if (isNoCloudModel(selected)) return { kind: 'local-only', provider: '', model: '' };
   if (isLocalModel(selected) || MODEL_LABELS[selected]) return { kind: 'local', provider: '', model: String(selected) };
-  const match = String(selected).match(/^(openrouter|openai|anthropic|groq|google|deepseek|moonshot|usepod|custom):/);
+  const match = String(selected).match(/^(openrouter|openai|anthropic|groq|google|deepseek|moonshot|custom|plugin-[a-z0-9-]+):/);
   return { kind: sticky ? 'sticky' : 'pin', provider: match ? match[1] : 'openrouter', model: match ? String(selected).slice(match[0].length) : String(selected) };
 }
 function selectedCloudProvider() { return chatRoute().provider; }
 function selectRunMode(value) {
-  if (value !== 'vool' && value !== LOCAL_ONLY_MODEL) return;
+  if (!RUN_MODES.includes(value)) return;
   view.stickyModel = '';
   if (tryOnceGrant && tryOnceGrant.chatId === String(displayedChat)) tryOnceGrant = null;
   setModelValue(value);
@@ -10928,7 +12290,56 @@ function selectRunMode(value) {
   releaseServerChatPin(displayedChat);
   if (cloudKeyConnected) { if (isLocalOnlyMode()) clearCloudModels(); else renderCloudModels(); }
   reflectModel();
+  // Picking a mode that may go online IS the operator's opt-in to web lookups (owner decision
+  // 2026-11-11): a fresh install keeps Web lookups off until someone picks Computer + web or
+  // Local first here, and the Settings switch reads the same authority.
+  if (value !== OFFLINE_MODEL) ensureWebLookupsOn(); else refreshRunWebState();
   positionPopover(document.getElementById('modelPop'), document.getElementById('modelBtn'));
+}
+// The live web-lookups truth (same authority as Settings > Web lookups): null = not read yet / unreadable.
+let runWebState = null;
+let runWebJustEnabled = false;
+async function refreshRunWebState() {
+  try {
+    const r = await fetch('/api/onboarding/pact?view=boundary', { cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    runWebState = (r.ok && j && j.ok !== false && typeof j.allow_web_fallback === 'boolean' && typeof j.local_only_mode === 'boolean')
+      ? { web: j.allow_web_fallback && !j.local_only_mode, machineOffline: j.local_only_mode } : null;
+  } catch (e) { runWebState = null; }
+  paintRunModeNote();
+}
+async function ensureWebLookupsOn() {
+  await refreshRunWebState();
+  if (!runWebState || runWebState.web || runWebState.machineOffline) return;
+  try {
+    const r = await fetch('/api/onboarding/pact/boundary', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'web_lookups', value: true }),
+    });
+    const j = await r.json().catch(() => null);
+    runWebJustEnabled = !!(r.ok && j && j.ok !== false);
+  } catch (e) { runWebJustEnabled = false; }
+  await refreshRunWebState();
+}
+// The short notice under the three run modes: what the selected mode does, plus the live web state
+// when it changes what the mode can do. Never claims web access the authority did not report.
+function paintRunModeNote() {
+  const note = document.getElementById('runModeNote');
+  if (note) note.textContent = isOfflineMode()
+    ? pageT('header.run_offline_explainer', 'Nothing leaves this computer. No cloud AI, no web lookups.')
+    : isLocalOnlyMode()
+    ? pageT('header.run_computer_only_explainer', 'The AI runs on this computer. If a question needs fresh info like weather, prices or Wikipedia, VOOL looks it up online. Only the lookup itself goes out, not your chats or files.')
+    : pageT('header.run_local_first_explainer', 'Uses this computer first, and free cloud AI only if needed. Looks things up on the web when a question needs it.');
+  const web = document.getElementById('runWebNote');
+  if (!web) return;
+  let text = '';
+  if (!isOfflineMode() && runWebState) {
+    if (runWebState.machineOffline) text = pageT('header.run_web_machine_offline', 'This computer is set to keep everything on this machine, so VOOL stays offline in every mode.');
+    else if (!runWebState.web) text = pageT('header.run_web_off', 'Web lookups are off, so VOOL will not look things up online. Turn them on in Settings, Privacy & Permissions.');
+    else if (runWebJustEnabled) text = pageT('header.run_web_turned_on', 'Web lookups are now on.');
+  }
+  web.textContent = text;
+  web.hidden = !text;
 }
 function renderConnections(conns) {
   lastConnectionRows = conns || [];
@@ -10947,7 +12358,7 @@ function renderConnections(conns) {
   }
   if (selected) {
     const actual = lastConnectionRows.find(c => c.id === 'cloud' && c.provider === selected);
-    conns = [actual || {id:'cloud',provider:selected,label:({usepod:'UsePod',openrouter:'OpenRouter'}[selected] || selected),state:'untested'}];
+    conns = [actual || {id:'cloud',provider:selected,label:providerLabel(selected),state:'untested'}];
   }
   if (!cloudPillEl) return;
   cloudPillEl.classList.remove('ok', 'bad', 'warn');
@@ -10961,7 +12372,7 @@ function renderConnections(conns) {
     const d = document.createElement('span'); d.className = 'dot ok'; cloudPillEl.appendChild(d);
     const t = document.createElement('span'); t.className = 'cp-txt'; t.textContent = pageT('header.cloud_local', 'Local'); cloudPillEl.appendChild(t);
     cloudPillEl.title = route.kind === 'local-only'
-      ? pageT('header.run_blocked_title', 'This chat runs on this computer; cloud blocked. Click to choose a model.')
+      ? (isOfflineMode() ? pageT('header.run_offline_title', 'This chat is Offline: nothing leaves this computer. Click to choose a mode.') : pageT('header.run_blocked_title', 'The AI for this chat runs on this computer; it may look things up on the web. Click to choose a mode.'))
       : pageTF('header.run_local_title', 'This chat is pinned to the local model {model} — no cloud provider is used. Click to choose a model.', {model:route.model});
     syncModelConnectionTitle(); return;
   }
@@ -10987,17 +12398,17 @@ function renderConnections(conns) {
       ? c.label + ' — ' + word + (route.kind === 'sticky' ? pageT('header.run_sticky_suffix', ' — Auto is staying on ') : pageT('header.run_selected_suffix', ' — this chat’s selected model: ')) + route.model
       : c.label + ' — ' + word + (route.kind === 'auto' && c.id === 'cloud' ? pageT('header.run_default_suffix', ' — an Auto default, not this chat’s selection') : '');
     const dot = document.createElement('span'); dot.className = 'dot ' + _connStateClass(c.state);
-    const lbl = document.createElement('span'); lbl.className = 'cp-txt'; lbl.textContent = c.provider === 'usepod' ? 'UsePod' : c.label;
+    const lbl = document.createElement('span'); lbl.className = 'cp-txt'; lbl.textContent = c.label;
     chip.appendChild(dot); chip.appendChild(lbl); cloudPillEl.appendChild(chip);
   });
   cloudPillEl.title = selected
-    ? pageTF('header.run_sends_title', 'This chat sends to {provider} · {model} — click to choose a model', {provider:PROVIDER_LABELS[selected] || selected,model:route.model})
+    ? pageTF('header.run_sends_title', 'This chat sends to {provider} · {model} — click to choose a model', {provider:providerLabel(selected),model:route.model})
     : pageT('header.run_auto_defaults', 'This chat is on VOOL Auto — the connections listed are the defaults Auto may use, not a selection for this chat.');
   syncModelConnectionTitle();
 }
 function syncModelConnectionTitle() {
   const btn = document.getElementById('modelBtn'), where = document.getElementById('modelWhere');
-  const label = modelValue === 'vool' || modelValue === LOCAL_ONLY_MODEL ? pageT('header.model_auto_option', 'VOOL Auto') : (MODEL_LABELS[modelValue] || CLOUD_MODEL_LABELS[modelValue] || modelValue || pageT('header.run_unknown', 'Unknown'));
+  const label = modelValue === 'vool' || isLocalOnlyMode() ? pageT('header.model_auto_option', 'VOOL Auto') : (MODEL_LABELS[modelValue] || CLOUD_MODEL_LABELS[modelValue] || modelValue || pageT('header.run_unknown', 'Unknown'));
   const detail = document.getElementById('modelConnectionDetail');
   const sticky = modelValue === 'vool' && view.stickyModel ? pageT('header.run_sticky_suffix', ' — Auto is staying on ') + view.stickyModel : '';
   if (btn) btn.title = [label, where ? where.textContent : '', cloudPillEl ? cloudPillEl.title + sticky : '', detail ? detail.textContent : ''].filter(Boolean).join(' — ');
@@ -11015,6 +12426,7 @@ async function refreshCloudStatus(probe) {
   try {
     const selected = selectedCloudProvider();
     const r = await fetch('/api/connections?probe=' + (probe ? '1' : '0') + (selected ? '&provider=' + encodeURIComponent(selected) : ''));
+    if (!r.ok) return;   // a failed answer is not "no key connected"; the pill stays as it is
     const j = await r.json();
     if (selected !== selectedCloudProvider()) return;
     renderConnections(j.connections || []);
@@ -11035,7 +12447,7 @@ function setCloudConnected(on) {
   if (orKeyEl) orKeyEl.value = '';
   const note = document.querySelector('#modelPop .pop-note');
   if (note) note.textContent = isLocalOnlyMode()
-    ? pageT('header.model_local_only_explainer', 'Local Only never reaches a cloud provider.')
+    ? pageT('header.model_local_only_explainer', 'This chat never uses a cloud AI.')
     : (cloudKeyConnected ? pageT('header.run_explainer', 'Auto never picks a paid model. Choosing a model below pins it.') : pageT('header.model_connect_note', 'Connect a provider key in Settings.'));
   // Add the live model list when connected; strip it back to the static popover when not.
   // Only the false->true TRANSITION renders: renderCloudModels() clears the rows before its
@@ -11143,17 +12555,29 @@ function pinLocalModel(id, rowEl) {
 function makeLocalRow(m) {
   const it = document.createElement('button');
   it.type = 'button';
-  it.className = 'pop-item local-dyn';
+  it.className = 'pop-item local-dyn' + (m.loaded ? ' is-loaded' : '');
   it.setAttribute('role', 'menuitemradio');
   it.setAttribute('aria-checked', modelValue === m.id ? 'true' : 'false');
   it.setAttribute('data-model', m.id);
+  if (m.server) it.setAttribute('data-server', m.server);   // the model app that serves it (LM Studio, ...)
   const chk = document.createElement('span'); chk.className = 'pi-check'; chk.textContent = modelValue === m.id ? '✓' : '';
   const body = document.createElement('span'); body.className = 'pi-body'; body.textContent = m.name;
-  const hint = document.createElement('span'); hint.className = 'pi-hint'; hint.textContent = pageT('header.run_local_pin', 'on this computer · free · exact pin');
+  // A model the local server holds in memory now is the one running: its row says so (`ollama ps`).
+  const hint = document.createElement('span'); hint.className = 'pi-hint'; hint.textContent = (m.server ? m.server + ' · ' : '') + localRowHint(m.id, !!m.loaded);
   body.appendChild(hint);
+  // A model bigger than this computer runs smoothly says so before it is picked, and once more when
+  // it is (the server's lag reason: core/local_model_fit.py, the router's own fit gate).
+  const lagText = localLagText(m.lag);
+  if (lagText) { const w = document.createElement('span'); w.className = 'pi-hint pi-lag'; w.setAttribute('data-lag', m.lag); w.textContent = lagText; body.appendChild(w); }
   it.appendChild(chk); it.appendChild(body);
-  it.addEventListener('click', (e) => { e.stopPropagation(); pinLocalModel(m.id, it); });
+  it.addEventListener('click', (e) => { e.stopPropagation(); pinLocalModel(m.id, it); if (lagText) toast(pageTF('header.run_local_lag_picked', '{model} may make this computer lag. Auto picks a model that runs smoothly.', { model: m.name })); });
   return it;
+}
+function localLagText(lag) {
+  if (lag === 'too_big') return pageT('header.run_local_lag_too_big', 'Bigger than this computer runs smoothly: it may lag');
+  if (lag === 'beside_loaded') return pageT('header.run_local_lag_beside', 'Does not fit next to the models running now: it may lag');
+  if (lag === 'heavy') return pageT('header.run_local_lag_heavy', 'Heavy for everyday chat: it may lag');
+  return '';
 }
 async function renderLocalModels() {
   const pop = document.getElementById('modelPop');
@@ -11161,6 +12585,9 @@ async function renderLocalModels() {
   let data;
   try {
     const r = await fetch('/api/tags');
+    // A failed catalogue answer is not "No model on this computer yet": that row claims an
+    // inventory that was never read. Leave the popover as it was; the next open re-asks.
+    if (!r.ok) return;
     data = await r.json();
   } catch (e) { return; }   // fail-soft: leave the popover exactly as it was
   // /api/tags is the runtime's CONFIGURED catalogue: it always names the default tag, marked
@@ -11170,14 +12597,28 @@ async function renderLocalModels() {
   // counts: one /api/models/local reports as installed, or a tags row that is not the synthetic
   // runtime entry. An unreachable inventory proves nothing, so it adds nothing.
   let installed = new Set();
+  let loadedNow = new Set();
+  const lagBy = Object.create(null);
+  // Models added in Settings from other model apps on this computer (LM Studio, llama.cpp, ...).
+  // Each is pinned by its lane id, so two apps serving the same model name stay two rows.
+  let serverRows = [];
   try {
     const r2 = await fetch('/api/models/local');
     const inv = r2.ok ? await r2.json() : null;
     (inv && Array.isArray(inv.models) ? inv.models : []).forEach((m) => {
       const n = m && String(m.model_name || m.name || '').trim();
-      if (n) installed.add(n.indexOf('ollama-local:') === 0 ? n.slice('ollama-local:'.length) : n);
+      const bare = n && (n.indexOf('ollama-local:') === 0 ? n.slice('ollama-local:'.length) : n);
+      if (bare) installed.add(bare);
+      if (bare && m.loaded === true) loadedNow.add(bare);
+      if (bare && m.lag) lagBy[bare] = String(m.lag);
     });
-  } catch (e) { installed = new Set(); }
+    (inv && Array.isArray(inv.servers) ? inv.servers : []).forEach((m) => {
+      const id = m && String(m.provider_id || '').trim();
+      const name = m && String(m.model_name || '').trim();
+      if (!id || !name) return;
+      serverRows.push({ id, name, server: String(m.name || '') || pageTF('header.run_local_server', 'Model app at {address}', { address: String(m.address || '') }) });
+    });
+  } catch (e) { installed = new Set(); loadedNow = new Set(); serverRows = []; }
   const synthetic = (m) => m && m.digest === 'vool-runtime' && !Number(m.size || 0);
   const names = (data && Array.isArray(data.models)) ? data.models.map((m) => {
     const n = m && (m.name || m.model);
@@ -11187,6 +12628,9 @@ async function renderLocalModels() {
   }) : [];
   installed.forEach((n) => names.push(n));
   const rows = localModelRows(names);
+  rows.forEach((m) => { m.loaded = loadedNow.has(m.id); m.lag = lagBy[m.id] || ''; });
+  serverRows.forEach((m) => rows.push(m));
+  refreshAutoLocalModel();
   localModelIds = new Set(rows.map((m) => m.id));
   try { localStorage.setItem('vool_local_models', JSON.stringify([...localModelIds])); } catch (e) {}
   document.querySelectorAll('#modelPop .local-dyn').forEach((n) => n.remove());
@@ -11218,6 +12662,21 @@ async function renderLocalModels() {
   group.textContent = pageT('header.run_local_models', 'Local · installed on this computer');
   list.appendChild(group);
   rows.forEach((m) => list.appendChild(makeLocalRow(m)));
+  // More free models that fit this computer: the same picker setup shows, in Settings > Local models.
+  const find = document.createElement('button');
+  find.type = 'button'; find.className = 'pop-item local-find'; find.setAttribute('role', 'menuitem');
+  find.innerHTML = '<span class="pi-check"></span><span class="pi-body"></span>';
+  find.querySelector('.pi-body').textContent = pageT('header.find_local_models', 'Find local models');
+  const findHint = document.createElement('span'); findHint.className = 'pi-hint';
+  findHint.textContent = pageT('header.find_local_models_hint', 'free models that fit this computer');
+  find.querySelector('.pi-body').appendChild(findHint);
+  find.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const btn = document.getElementById('modelBtn');
+    pop.classList.remove('open'); if (btn) btn.setAttribute('aria-expanded', 'false');
+    openSettings('models/local_models/find');
+  });
+  list.appendChild(find);
   pop.insertBefore(list, anchor);
   reflectModel();
   positionPopover(pop, document.getElementById('modelBtn'));
@@ -11239,12 +12698,14 @@ function renderSelectionProvenance(sel) {
   if (!el) return;
   if (sel == null && isLocalOnlyMode()) {
     el.hidden = false;
-    el.innerHTML = '<span class="pp-row"><b>' + esc(pageT('header.run_title', 'Where VOOL can run')) + '</b><span>' + esc(pageT('header.run_prov_local_only', 'Local Only — this machine; cloud blocked')) + '</span></span>';
+    el.innerHTML = '<span class="pp-row"><b>' + esc(pageT('header.run_title', 'Where VOOL can run')) + '</b><span>' + esc(isOfflineMode() ? pageT('header.run_prov_offline', 'Offline — nothing leaves this computer') : pageT('header.run_prov_local_only', 'Computer + web — no cloud AI')) + '</span></span>';
     return;
   }
   if (!sel || !sel.ok) {
+    // A failed read states the strip's own UNKNOWN word (never a comforting default), then the
+    // plain sentence of why: the catalog keeps the sentence free of capitals.
     el.hidden = false;
-    el.innerHTML = '<span class="pp-row"><b>' + esc(pageT('header.run_prov_pin', 'Pinned')) + '</b><span class="pp-unknown">' + esc(document.body.classList.contains('vool-offline') ? "unknown \u2014 VOOL isn\u2019t running right now" : pageT('header.run_prov_unanswered', 'UNKNOWN — server did not answer')) + '</span></span>';
+    el.innerHTML = '<span class="pp-row"><b>' + esc(pageT('header.run_prov_pin', 'Pinned')) + '</b><span class="pp-unknown">' + esc(document.body.classList.contains('vool-offline') ? "unknown \u2014 VOOL isn\u2019t running right now" : pageT('header.run_prov_unknown', 'UNKNOWN') + ' \u2014 ' + pageT('header.run_prov_unanswered', 'VOOL did not answer this check yet.')) + '</span></span>';
     return;
   }
   const pin = String(sel.model || '').trim();
@@ -11261,7 +12722,7 @@ function renderSelectionProvenance(sel) {
   const rows = ['<span class="pp-row"><b>' + esc(pageT('header.run_prov_pin', 'Pinned')) + '</b><span>' + esc(pin ? (provider ? provider + ' · ' + pin : pin) : pageT('header.run_prov_none', 'none — VOOL Auto routing')) + '</span></span>',
     '<span class="pp-row"><b>' + esc(pageT('header.run_prov_cost', 'Spend class')) + '</b><span class="' + costCls + '">' + esc(costWord) + '</span></span>'];
   if (sel.free_cloud_enabled && sel.auto_free_model && sel.auto_free_model !== 'auto') {
-    rows.push('<span class="pp-row"><b>' + esc(pageT('header.run_prov_fallback', 'Auto free fallback')) + '</b><span>' + esc(String(sel.auto_free_model)) + '</span></span>');
+    rows.push('<span class="pp-row"><b>' + esc(pageT('header.run_prov_fallback', 'Auto free backup')) + '</b><span>' + esc(String(sel.auto_free_model)) + '</span></span>');
   }
   el.hidden = false;
   el.innerHTML = rows.join('');
@@ -11306,7 +12767,7 @@ function serverSelectionId(j) {
 }
 function isCloudPinId(id) {
   const value = String(id || '');
-  if (!value || value === 'vool' || value === LOCAL_ONLY_MODEL || MODEL_LABELS[value] || isLocalModel(value)) return false;
+  if (!value || value === 'vool' || isNoCloudModel(value) || MODEL_LABELS[value] || isLocalModel(value)) return false;
   return value.indexOf('openrouter') === 0 || CLOUD_MODEL_ID_RE.test(value);
 }
 // For a chat entered mid-session: a cloud pin the server holds for THIS chat is adopted, so the
@@ -11406,7 +12867,7 @@ async function modelSelectionPost(body) {
   const controller = new AbortController();
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('Model selection took too long. Check the connection and try selecting it again.')); }, 20000);
+    timer = setTimeout(() => { controller.abort(); reject(Object.assign(new Error('model selection timed out'), { voolSelectionTimeout: true })); }, 20000);
   });
   try {
     return await Promise.race([fetch('/api/cloud/model', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:controller.signal }).then(async r => ({r, j:await r.json()})), timeout]);
@@ -11476,16 +12937,27 @@ async function performCloudModelSwitch(id, name, rowEl, provider) {
       refreshSelectionProvenance();
       return true;
     }
-    throw new Error((j && (j.message || j.error)) || 'Could not select this model. Try again.');
+    const refused = new Error((j && (j.message || j.error)) || 'Could not select this model. Try again.');
+    // The typed refusal code picks a keyed reason; the server's words stay in the throw only.
+    refused.voolRefusalCode = (j && typeof j.code === 'string' && /^[a-z_]{1,64}$/.test(j.code)) ? j.code : '';
+    throw refused;
   } catch (e) {
     if (!stillCurrent()) return false;
-    const message = e.message || 'Could not select this model. Try again.';
+    // The server's own refusal words never reach the person: one keyed sentence.
+    // dataset.selectionError rides the row hint, so it carries the keyed sentence too.
+    // A pick that ran out of time says so (the 20 s wait above), so the person checks the
+    // connection instead of the model; a known refusal (a model the provider cannot resolve)
+    // reads its own keyed reason; every other failure keeps the one keyed sentence.
+    const message = pageT('chat.model_switch_failed', 'That model could not be picked. The old one stays.');
+    const shown = (e && e.voolSelectionTimeout)
+      ? pageT('chat.model_switch_timeout', 'Picking that model took too long. The old one stays. Check the connection and try again.')
+      : ((e && e.voolRefusalCode) ? pageT('chat.model_switch_refused.' + e.voolRefusalCode, message) : message);
     if (rowEl) {
-      rowEl.dataset.selectionError = message;
+      rowEl.dataset.selectionError = shown;
       const hint = rowEl.querySelector('.pi-hint');
-      if (hint) hint.textContent = message;
+      if (hint) hint.textContent = shown;
     }
-    toast(message);
+    toast(shown);
   }
   return false;
 }
@@ -11496,7 +12968,8 @@ async function switchAutoFreeModel(id, selectEl) {
     const j = await r.json();
     if (r.ok && j.ok) {
       autoFreeModel = j.model || id;
-      if (selectEl) selectEl.title = j.message || '';
+      // A tooltip carries no raw server words.
+      if (selectEl) selectEl.title = '';
       // Auto's fallback is one of the rows the provenance strip renders; refresh it from the
       // server rather than leaving the strip describing the previous fallback.
       refreshSelectionProvenance();
@@ -11572,7 +13045,7 @@ function buildCloudToolbar(onPricesChange) {
 
 function buildAutoFallbackControl(freeModels) {
   const bar = document.createElement('div'); bar.className = 'pop-order cloud-toolbar auto-fallback';
-  const lab = document.createElement('label'); lab.textContent = pageT('model.auto_fallback_label', 'Auto fallback');
+  const lab = document.createElement('label'); lab.textContent = pageT('model.auto_fallback_label', 'Auto backup');
   const sel = document.createElement('select');
   const best = document.createElement('option'); best.value = 'auto'; best.textContent = pageT('model.auto_best_free', 'Best verified free'); sel.appendChild(best);
   freeModels.forEach((m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name || m.id; sel.appendChild(o); });
@@ -11636,7 +13109,7 @@ async function renderCloudModels() {
   let fetchError = '';
   try {
     const r = await fetch(catalogUrl);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     data = await r.json();
   } catch (e) { fetchError = String(e && e.message ? e.message : e); }  // fail-soft: keep whatever is already shown
   if (!current()) return;
@@ -11659,8 +13132,8 @@ async function renderCloudModels() {
     row.className = 'pop-group cloud-dyn cloud-empty';
     const msg = document.createElement('span'); msg.className = 'pi-hint';
     const refreshInfo = data && typeof data.refresh === 'object' && data.refresh ? data.refresh : null;
-    if (fetchError) msg.textContent = pageTF('model.catalog_load_failed', 'Could not load the model catalog: {error}', { error: fetchError });
-    else if (refreshInfo && refreshInfo.ok === false) msg.textContent = 'Model catalog refresh failed' + (refreshInfo.error ? ': ' + refreshInfo.error : '') + '.';
+    if (fetchError) { msg.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.'); }
+    else if (refreshInfo && refreshInfo.ok === false) { msg.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.'); }
     else msg.textContent = 'No model catalog loaded yet. The connection test checks your key, not the catalog.';
     row.appendChild(msg);
     const retry = document.createElement('button');
@@ -11747,19 +13220,8 @@ async function refreshCredentials() {
     const slots = new Set((j.credentials || []).map((c) => c.name));
     // A key in a Settings slot or in the environment (the server reports the latter by presence
     // only): either way the lane routes on it, so the picker must offer it.
-    const configured = (jp.providers || []).filter((p) => p && p.id && (slots.has('llm.cloud.' + p.id) || p.key_from_environment === true));
-    let accountless = false;
-    // Include the wallet route even when another provider also has a saved key.
-    try {
-      const rc = await fetch('/api/connections');
-      const jc = await rc.json();
-      accountless = rc.ok && (jc.connections || []).some((c) => c && c.id === 'cloud' && c.mode === 'accountless_x402');
-    } catch (e) { accountless = false; }
+    const configured = (jp.providers || []).filter((p) => p && p.id && (p.plugin_id || slots.has('llm.cloud.' + p.id) || p.key_from_environment === true));
     if (revision !== cloudCredentialsRevision) return;
-    if (accountless && !configured.some((p) => p.id === 'usepod')) {
-      const walletProvider = (jp.providers || []).find((p) => p.id === 'usepod');
-      if (walletProvider) configured.push(walletProvider);
-    }
     cloudProviderRows = configured;
     if (!configured.some((p) => p.id === cloudBrowseProvider)) {
       const pinned = configured.find((p) => p.id !== 'openrouter' && modelValue.startsWith(p.id + ':'));
@@ -11798,7 +13260,8 @@ function closeBugReport() { if (bugReportOverlay) bugReportOverlay.hidden = true
 // ---- Wrong-answer report: one answer, chosen by the person -------------------------
 const BR_REASONS = [
   ['wrong', 'Wrong or made up'], ['outdated', 'Out of date'], ['not_what_i_asked', "Didn't do what I asked"],
-  ['unsafe', 'Unsafe or rude'], ['other', 'Other'],
+  ['wrong_memory', 'Remembered or recalled something wrong'], ['wrong_action', 'An action went wrong'],
+  ['poor_quality', 'Poor answer'], ['unsafe', 'Unsafe or rude'], ['other', 'Other'],
 ];
 function openAnswerReport(ref) {
   if (!bugReportOverlay || !ref || !ref.requestId) return;
@@ -11819,7 +13282,7 @@ function renderAnswerReportForm() {
     '<p class="br-status"><b>Report this answer.</b> Nothing is sent yet: you will see the exact report before anything leaves your computer.</p>' +
     '<div class="br-field"><label>What will be quoted</label>' + excerptHtml + '</div>' +
     '<div class="br-field br-reasons" role="radiogroup" aria-label="What was wrong"><label>What was wrong?</label>' +
-    BR_REASONS.map((r) => '<label><input type="radio" name="brReason" value="' + r[0] + '"' + (r[0] === ref.reason ? ' checked' : '') + '> ' + esc(r[1]) + '</label>').join('') + '</div>' +
+    BR_REASONS.map((r) => '<label><input type="radio" name="brReason" value="' + r[0] + '"' + (r[0] === ref.reason ? ' checked' : '') + '> ' + esc(pageT('report.reason.' + r[0], r[1])) + '</label>').join('') + '</div>' +
     '<div class="br-field"><label>Tell us more (optional)</label><textarea id="brWrong" placeholder="The total should be 3,000, not 5,000."></textarea></div>' +
     '<div class="br-field"><label>What should it have said? (optional)</label><textarea id="brShould"></textarea></div>' +
     '<label class="set-row"><input type="checkbox" id="brIncludeQuestion"> Include my question (off by default &mdash; check it in the preview)</label>' +
@@ -11853,7 +13316,7 @@ async function brCreateAnswerDraft() {
     brFlow.destination = (data.draft && data.draft.destination_repo) || brDefaultDestination;
     await renderBugReportReview();
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Could not build the report: ' + esc(e.message) + '</p>' +
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>' +
       '<div class="br-actions"><button type="button" class="set-btn" id="brBackAnswer">Back</button></div>';
     document.getElementById('brBackAnswer').addEventListener('click', renderAnswerReportForm);
   }
@@ -11916,10 +13379,10 @@ async function renderMyReports() {
   try {
     const res = await fetch('/api/bug-report/list');
     const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || 'list unavailable');
+    if (!res.ok || !data.ok) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     rows = data.reports || [];
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Could not load your reports: ' + esc(e.message) + '</p>';
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>';
     return;
   }
   const body = rows.length ? '<table class="br-mine"><tbody>' + rows.map((r) => {
@@ -11932,20 +13395,20 @@ async function renderMyReports() {
     '<div class="br-actions"><button type="button" class="set-btn" id="brMineClose">Close</button></div>';
   document.getElementById('brMineClose').addEventListener('click', closeBugReport);
   bugReportBody.querySelectorAll('.br-mine-del').forEach((b) => b.addEventListener('click', async () => {
-    try { await brPost('/api/bug-report/delete', { report_id: b.dataset.id }); } catch (e) { toast('Delete failed: ' + e.message); }
+    try { await brPost('/api/bug-report/delete', { report_id: b.dataset.id }); } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
     renderMyReports();
   }));
   bugReportBody.querySelectorAll('.br-mine-open').forEach((b) => b.addEventListener('click', async () => {
     try {
       const res = await fetch('/api/bug-report/status?report_id=' + encodeURIComponent(b.dataset.id));
       const st = await res.json();
-      if (!res.ok) throw new Error(st.error || 'not found');
+      if (!res.ok) { throw new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
       brFlow.reportId = st.report_id; brFlow.fingerprint = st.fingerprint || ''; brFlow.destination = st.destination_repo || '';
       brFlow.redaction = null; brFlow.approved = !!st.consent;
       brFlow.removedFields = st.consent ? (st.consent.removed_fields || []) : [];
       brFlow.removedAttachments = st.consent ? (st.consent.removed_attachments || []) : [];
       await renderBugReportReview();
-    } catch (e) { toast('Could not open the report: ' + e.message); }
+    } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
   }));
 }
 
@@ -11965,7 +13428,7 @@ async function brOpenOnGitHub() {
   let data;
   try {
     data = await brPost('/api/bug-report/handoff', { report_id: brFlow.reportId, method: 'browser' });
-  } catch (e) { toast('Could not prepare the GitHub page: ' + e.message); return; }
+  } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); return; }
   let pasteNote = '';
   if (!data.complete) {
     try { await brWriteClipboard(data.clipboard_text || ''); pasteNote = '<p class="br-status"><b>The report was too long for a link, so it is on your clipboard.</b> Paste it into the GitHub page.</p>'; }
@@ -11991,7 +13454,7 @@ async function brCopyReport(btn) {
     if (btn) { btn.textContent = pageT('msg.copied', 'Copied'); setTimeout(() => { btn.textContent = 'Copy report'; }, 1500); }
     toast('Report copied. Paste it wherever you want to send it.');
   } catch (e) {
-    toast('Copy failed (' + e.message + '). Use "Save a local copy" instead.');
+    toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.'));
   }
 }
 
@@ -12002,10 +13465,10 @@ async function brPost(path, body) {
   let data = null;
   try { data = await res.json(); } catch (e) { data = {}; }
   if (!res.ok) {
-    // Plain words first: the diagnostic envelope's message when the server sent one,
-    // technical detail kept for the expandable section.
+    // Plain words in the carrier; the diagnostic envelope's message and codes stay in
+    // err.diagnostic for the expandable section.
     const diag = data && data.diagnostic;
-    const err = new Error((diag && diag.message) || data.error || data.detail || ('HTTP ' + res.status));
+    const err = new Error(pageT('chat.try_again', 'Couldn’t do that just now. Try again.'));
     err.diagnostic = diag || null;
     err.httpStatus = res.status;
     throw err;
@@ -12035,7 +13498,7 @@ async function loadBugReportCandidates(turnId) {
     if (!res.ok || !data.ok) throw new Error(data.error || 'candidates unavailable');
     brFlow.candidates = data.candidates || [];
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Could not load failed turns: ' + esc(e.message) + '</p>';
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>';
     return;
   }
   let start = -1;
@@ -12133,7 +13596,7 @@ async function brCreateDraft() {
     brFlow.form = Object.assign({}, brFlow.form, { destination: brFlow.destination });
     await renderBugReportReview();
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Draft failed: ' + esc(e.message) + '</p><div class="br-actions"><button type="button" class="set-btn" id="brBackPick">Back</button></div>';
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p><div class="br-actions"><button type="button" class="set-btn" id="brBackPick">Back</button></div>';
     document.getElementById('brBackPick').addEventListener('click', () => renderBugReportPick(brFlow.selected));
   }
 }
@@ -12151,7 +13614,7 @@ async function brRefreshPreview() {
 async function renderBugReportReview() {
   bugReportBody.innerHTML = '<p class="br-status">Rendering the exact outbound preview&hellip;</p>';
   try { await brRefreshPreview(); } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Preview failed: ' + esc(e.message) + '</p>';
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>';
     return;
   }
   const p = brFlow.preview;
@@ -12191,7 +13654,8 @@ async function renderBugReportReview() {
     (brFlow.tokenAvailable ? '<button type="button" id="brSubmit" class="set-btn"' + (brFlow.approved && !brFlow.submitting ? '' : ' disabled') + '>Send with my GitHub token</button>' : '') +
     '</div>' +
     '<p class="br-status">Approve first, then &ldquo;Open on GitHub&rdquo; fills in a new report on GitHub in your browser &mdash; you press Submit there, and VOOL sends nothing itself. &ldquo;Copy report&rdquo; and &ldquo;Save a local copy&rdquo; never leave this computer.</p>' +
-    '<p class="br-note">We remove keys, passwords, PINs, card, bank and phone numbers, emails, wallet addresses, your user name and computer name. We can&rsquo;t spot names you typed &mdash; check the text above.</p>';
+    '<p class="br-note">We remove keys, passwords, PINs, card, bank and phone numbers, emails, wallet addresses, your user name and computer name. We can&rsquo;t spot names you typed &mdash; check the text above.</p>' +
+    '<p class="br-note">Each removed email, person, address or number keeps one marker throughout the report, such as [EMAIL_1] and [EMAIL_2], so it still reads clearly. Every removed key, password, PIN or card shows as [SECRET_REMOVED].</p>';
   bugReportBody.querySelectorAll('.br-rm-field').forEach((el) => el.addEventListener('change', brRemovalsChanged));
   bugReportBody.querySelectorAll('.br-rm-att').forEach((el) => el.addEventListener('change', brRemovalsChanged));
   document.getElementById('brEdit').addEventListener('click', brEditDraft);
@@ -12210,7 +13674,7 @@ async function brRevoke() {
     brFlow.approved = false;
     toast('Approval withdrawn. Nothing can be sent until you approve again.');
     await renderBugReportReview();
-  } catch (e) { toast('Withdraw failed: ' + e.message); }
+  } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
 }
 
 async function brExport() {
@@ -12229,7 +13693,7 @@ async function brExport() {
     document.getElementById('brBackReview').addEventListener('click', renderBugReportReview);
     document.getElementById('brDoneX').addEventListener('click', closeBugReport);
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Local save failed: ' + esc(e.message) + '</p>' +
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>' +
       '<div class="br-actions"><button type="button" class="set-btn" id="brBackReview">Back to preview</button></div>';
     document.getElementById('brBackReview').addEventListener('click', renderBugReportReview);
   }
@@ -12256,7 +13720,7 @@ async function brApprove() {
     brFlow.approved = true;
     toast('Approved. Open it on GitHub, copy it, or save it.');
     await renderBugReportReview();
-  } catch (e) { toast('Approval failed: ' + e.message); }
+  } catch (e) { toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')); }
 }
 
 function brEditDraft() {
@@ -12289,7 +13753,7 @@ async function brSaveEdit() {
     toast('Edits saved — approval was reset.');
     await renderBugReportReview();
   } catch (e) {
-    bugReportBody.innerHTML = '<p class="br-status br-bad">Edit failed: ' + esc(e.message) + '</p>';
+    bugReportBody.innerHTML = '<p class="br-status br-bad">' + esc(pageT('chat.try_again', 'Couldn’t do that just now. Try again.')) + '</p>';
   }
 }
 
@@ -12329,7 +13793,9 @@ function brRenderFailed(failure) {
   // Plain words first; the technical detail (code, hashes, upstream status) sits in an
   // expandable disclosure, not in the first sentence a worried user reads.
   const diag = failure.diagnostic || {};
-  const plain = failure.message || 'submission failed';
+  // The first sentence is keyed plain words; the caller's raw refusal (server detail,
+  // e.message) is not shown, and the machine diagnostic stays in the disclosure.
+  const plain = pageT('chat.try_again', 'Couldn’t do that just now. Try again.');
   const techBits = [];
   if (diag.code) techBits.push('code: ' + diag.code);
   if (diag.upstream_status) techBits.push('upstream HTTP ' + diag.upstream_status);
@@ -12392,17 +13858,153 @@ function openSettings(section) {
   openSettingsInFrame(section);
 }
 function openSettingsInFrame(section) { openSurfaceInFrame('/settings' + (section ? ('#' + section) : ''), 'VOOL Settings'); }
-document.getElementById('browserBtn').addEventListener('click', () => {
-  openSurfaceInFrame('/browser?chat=' + encodeURIComponent(displayedChat), pageT('live.browser', 'Browser'));
+// One browser, one window. When VOOL works in the person's VOOL browser window (Settings > Privacy & Permissions >
+// Browser), that window is the browser: the button opens it, or brings it to the front, and nothing else. The panel
+// showed a picture of a tab of that same window, so opening both put two browsers on screen. With that setting off,
+// the browser is the panel's separate view and the button opens the panel as before. If the window cannot be opened
+// (switched off, no engine, Private web down), the panel opens and says why.
+document.getElementById('browserBtn').addEventListener('click', async () => {
+  const openPanel = () => openSurfaceInFrame('/browser?chat=' + encodeURIComponent(displayedChat), pageT('live.browser', 'Browser'));
+  try {
+    const res = await fetch('/api/browser/settings', { cache: 'no-store' });
+    const s = await res.json();
+    if (res.ok && s && s.enabled === true && s.agent_in_window === true) {
+      const win = await fetch('/api/browser/window', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'open', url: '' }) });
+      const w = await win.json().catch(() => ({}));
+      if (win.ok && w && w.ok !== false) return;
+    }
+  } catch (e) { /* no answer: the panel below shows the browser's own state and words */ }
+  openPanel();
 });
+// Private web in the header. It reads and writes the one setting Settings > Privacy & Permissions > Going online >
+// Private web uses (/api/private-web), so the two always agree. One click turns Tor on or off; when a VPN is in use
+// or added, the click opens a short list of the routes instead. What it shows is what the runtime reports, never
+// what was last asked for: a route still connecting or not working says so.
+(function initPrivateWeb() {
+  const ctrl = document.getElementById('privWebCtrl'), btn = document.getElementById('privWebBtn');
+  const lbl = document.getElementById('privWebLbl'), pop = document.getElementById('privWebPop');
+  if (!ctrl || !btn || !lbl || !pop) return;
+  const name = () => pageT('settings.row.private_web.label', 'Private web');
+  const STATE_WORDS = {
+    off: ['settings.private_web.state.off', 'Off. Web traffic leaves from your own connection.'],
+    on: ['settings.private_web.state.on', 'On. Web traffic goes only through this route.'],
+    starting: ['settings.private_web.state.starting', 'Connecting. Until it is ready, nothing goes online.'],
+    down: ['settings.private_web.state.down', 'Not working right now, so nothing goes online.'],
+  };
+  const ROUTES = [
+    ['off', 'settings.private_web.off', 'Off'],
+    ['tor', 'settings.private_web.tor', 'Tor (slower)'],
+    ['wireguard', 'settings.private_web.wireguard', 'My VPN file'],
+    ['system_vpn', 'settings.private_web.system_vpn', 'My VPN app on this computer'],
+  ];
+  let cur = null, saving = false, failed = '', timer = 0;
+  const hasVpn = (r) => !!(r && (r.vpn_file || r.route === 'wireguard' || r.route === 'system_vpn'));
+  function paint() {
+    const r = cur;
+    ctrl.hidden = !r;
+    if (!r) return;
+    const state = r.local_only ? 'off' : (r.route === 'off' ? 'off' : (r.route === 'unknown' ? 'down' : r.state));
+    btn.dataset.state = failed ? 'down' : state;
+    lbl.textContent = r.route === 'tor' ? 'Tor' : (r.route === 'wireguard' || r.route === 'system_vpn') ? 'VPN' : '';
+    const w = STATE_WORDS[state] || STATE_WORDS.down;
+    let words = r.local_only ? pageT('settings.private_web.local_only', 'This computer is set to keep everything on it, so nothing goes online anyway.') : pageT(w[0], w[1]);
+    if (r.detail && state !== 'on' && !r.local_only) words += ' ' + r.detail;
+    if (failed) words = failed;
+    btn.title = name() + ': ' + words;
+    btn.setAttribute('aria-label', name() + ': ' + words);
+    btn.disabled = saving || !!r.local_only;
+    btn.setAttribute('aria-haspopup', hasVpn(r) ? 'menu' : 'false');
+  }
+  // Quick while a route is connecting or the list is open, slow otherwise; a hidden page asks nothing.
+  const quick = () => !!(cur && (cur.state === 'starting' || pop.classList.contains('open')));
+  // The shared poll scheduler (core/page_poll_scheduler.py) owns the cadence when the page has it:
+  // every 2 s while quick, on the idle heartbeat otherwise, paused while hidden, read again when shown.
+  const shared = globalThis.VoolPoll || null;
+  function schedule() {
+    if (shared) { shared.wake(); return; }
+    clearTimeout(timer);
+    timer = setTimeout(read, quick() ? 2000 : 15000);
+  }
+  async function read() {
+    if (document.hidden || saving) { if (!shared) schedule(); return; }
+    try {
+      const res = await fetch('/api/private-web', { cache: 'no-store' });
+      const j = await res.json();
+      if (res.ok && j && j.ok && typeof j.route === 'string') { cur = j; failed = ''; }
+    } catch (e) { /* keep the last state the runtime reported; the next read tries again */ }
+    paint(); if (pop.classList.contains('open')) fill(); if (!shared) schedule();
+  }
+  async function choose(route) {
+    closePop();
+    if (!cur || saving || route === cur.route) return;
+    saving = true; failed = ''; paint();
+    try {
+      const res = await fetch('/api/private-web/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j && j.ok) cur = j;
+      else failed = (j && typeof j.error === 'string' && j.error.length > 12) ? j.error : pageT('settings.switch.no_answer', 'Not saved — VOOL did not answer.');
+    } catch (e) { failed = pageT('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
+    saving = false; paint(); schedule();
+  }
+  function fill() {
+    pop.textContent = '';
+    ROUTES.forEach(([route, key, fallback]) => {
+      if (route === 'wireguard' && !(cur.vpn_file || cur.route === 'wireguard')) return;
+      const item = document.createElement('button');
+      item.type = 'button'; item.className = 'pop-item'; item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(cur.route === route));
+      const check = document.createElement('span'); check.className = 'pi-check'; check.textContent = cur.route === route ? '\u2713' : '';
+      const text = document.createElement('span'); text.textContent = pageT(key, fallback);
+      item.append(check, text);
+      item.addEventListener('click', (e) => { e.stopPropagation(); choose(route); });
+      pop.appendChild(item);
+    });
+    const note = document.createElement('div'); note.className = 'pop-note'; note.textContent = btn.title; pop.appendChild(note);
+  }
+  function closePop() { pop.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!cur || saving || cur.local_only) return;
+    if (hasVpn(cur)) {
+      const open = !pop.classList.contains('open');
+      if (!open) { closePop(); return; }
+      fill(); pop.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); positionPopover(pop, btn);
+      const sel = pop.querySelector('[aria-checked="true"]') || pop.querySelector('.pop-item'); if (sel) sel.focus();
+      return;
+    }
+    if (cur.route === 'off' && !cur.tor_available) {
+      // Tor is not on this computer: switching to it would only stop the web. Say so, and where to set a route up.
+      pop.textContent = '';
+      const note = document.createElement('div'); note.className = 'pop-note';
+      note.textContent = pageT('live.route_missing', 'Private web has no route it can use on this computer yet. Set one up in Settings.');
+      const go = document.createElement('button'); go.type = 'button'; go.className = 'pop-item'; go.setAttribute('role', 'menuitem');
+      go.textContent = pageT('sidebar.settings', 'Settings');
+      go.addEventListener('click', (ev) => { ev.stopPropagation(); closePop(); openSettingsInFrame('permissions'); });
+      pop.append(note, go); pop.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); positionPopover(pop, btn);
+      return;
+    }
+    choose(cur.route === 'off' ? 'tor' : 'off');
+  });
+  document.addEventListener('click', (e) => { if (!ctrl.contains(e.target)) closePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop.classList.contains('open')) { closePop(); btn.focus(); } });
+  if (shared) { globalThis.VoolPoll.every('private-web-pill', read, { fast: 2000, hot: quick, duringTurn: false }); return; }
+  window.addEventListener('focus', read);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) read(); });
+  read();
+})();
 // The SAME frame overlay carries any second surface of this runtime (Settings, guided setup): one
 // overlay, one close path (Back / Escape / click outside), the chat and its draft untouched.
 function openSurfaceInFrame(url, label) {
   if (!settingsFrameOverlay || !settingsFrame) return;
+  // A framed page that was hidden kept its document; its polls were paused (VoolPoll reads the
+  // hidden overlay). Shown again, it reads everything at once.
+  try { const w = settingsFrame.contentWindow; if (w && w.VoolPoll) setTimeout(() => { try { w.VoolPoll.kick(); } catch (e) {} }, 0); } catch (e) {}
   if (settingsFrame.getAttribute('src') !== url) settingsFrame.setAttribute('src', url);
   settingsFrame.title = label || 'VOOL Settings';
   const dialog = settingsFrameOverlay.querySelector('[role="dialog"]');
   if (dialog) dialog.setAttribute('aria-label', label || 'VOOL Settings');
+  // The browser is a working surface, not a dialog: it gets nearly the whole window.
+  if (dialog) dialog.classList.toggle('browser-surface', url.indexOf('/browser?') === 0);
   settingsFrameOverlay.hidden = false;
   try { settingsFrame.focus(); } catch (e) {}
 }
@@ -12439,6 +14041,10 @@ window.addEventListener('message', async (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.type === 'vool-settings-close' || d.type === 'vool-setup-close') { closeSettingsFrame(); setupLineLoad(); return; }
+  // A first try from setup: its words go into the chat box; the person sends them.
+  if (d.type === 'vool-setup-try') { closeSettingsFrame(); takeSetupTry(); return; }
+  // The framed browser closes its overlay; its session keeps running until it is stopped or idles out.
+  if (d.type === 'vool-browser-close') { closeSettingsFrame(); return; }
   // The framed setup page asks its host to open a Settings section (it cannot open windows itself).
   if (d.type === 'vool-setup-open-settings') { closeSettingsFrame(); openSettings(typeof d.section === 'string' ? d.section : ''); return; }
   // ...and to run the native folder picker, which only the host document's bridge can reach.
@@ -12448,6 +14054,21 @@ window.addEventListener('message', async (e) => {
     try { if (e.source) e.source.postMessage({ type: 'vool-setup-folder', path: path || '' }, window.location.origin); } catch (err) {}
   }
 });
+// Setup hands a first try's words over through this one record (its own window, a tab, or the
+// frame). They land in the chat box, never sent: pressing Send is the person's own act.
+function takeSetupTry() {
+  let got = null;
+  try { got = JSON.parse(localStorage.getItem('vool.setupTry') || 'null'); localStorage.removeItem('vool.setupTry'); } catch (e) { got = null; }
+  if (!got || typeof got.text !== 'string' || !got.text.trim() || !(Date.now() - Number(got.at || 0) < 10 * 60 * 1000)) return;
+  const box = document.getElementById('input');
+  if (!box) return;
+  box.value = got.text;
+  try { box.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+  try { window.focus(); box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {}
+}
+window.addEventListener('storage', (e) => { if (e.key === 'vool.setupTry' && e.newValue) takeSetupTry(); });
+window.addEventListener('focus', () => { takeSetupTry(); });
+setTimeout(takeSetupTry, 0);
 async function loadPrefs() {
   let p = {};
   try { const r = await fetch('/api/settings/prefs'); p = await r.json(); } catch (e) { return; }
@@ -12458,6 +14079,12 @@ async function loadPrefs() {
   const dr = document.getElementById('setDeepReason'); if (dr) dr.checked = !!p.deep_reasoning;
   set('setReserve', p.ram_reserve_pct != null ? p.ram_reserve_pct : 20);
   set('setTokenBudget', p.daily_token_budget != null ? p.daily_token_budget : 0);
+  // The cloud use guide is about paying for online models: hidden where only local models run (core/ai_spend.py).
+  try {
+    const sr = await fetch('/api/spend', { cache: 'no-store' }); const sp = sr.ok ? await sr.json() : null;
+    const local = !!(sp && sp.ok && sp.paid_use_possible === false);
+    const row = document.getElementById('setTokenBudgetRow'); if (row) row.hidden = local;
+  } catch (e) { /* not read: the row stays */ }
   const hv = document.getElementById('setHumorVal'); if (hv) hv.textContent = (p.humor_percent != null ? p.humor_percent : 20) + '%';
   const rv = document.getElementById('setReserveVal'); if (rv) rv.textContent = (p.ram_reserve_pct != null ? p.ram_reserve_pct : 20) + '%';
 }
@@ -12638,15 +14265,22 @@ function _explainCloudError(state, http, detail) {
   };
   if (map[code]) return map[code];
   if (code >= 500) return pageTF('cloud.err_5xx', 'Provider error ({code}): likely temporary — retry shortly. ', { code: code }) + (detail || '');
-  if (code >= 400) return pageTF('cloud.err_4xx', 'Request rejected ({code}). ', { code: code }) + (detail || pageT('cloud.check_key', 'Check the key and provider.'));
-  if (state === 'failed') return pageT('cloud.failed', 'Could not reach the provider — check your internet connection, the key, or the custom base URL. ') + (detail || '');
+  if (code >= 400) return pageTF('cloud.err_4xx', 'Request rejected ({code}). ', { code: code }) + (detail || pageT('cloud.check_key', 'Check the key and the company it belongs to.'));
+  if (state === 'failed') return pageT('cloud.failed', 'Could not reach that company — check your internet, the key, or the custom address if you set one. ') + (detail || '');
   return detail || pageT('cloud.unknown', 'Unknown issue — try Test again.');
 }
 async function renderKeys() {
   const box = document.getElementById('keysList'); if (!box) return;
+  // A failed read is not "no keys": clearing the box there made a stored key vanish (and the
+  // input read as the whole story) while VOOL was restarting. Keep what is on screen; only a
+  // real answer may repaint, and a real empty leaves the input as the whole story.
+  let keys = null;
+  try {
+    const r = await fetch('/api/cloud/keys');
+    if (!r.ok) return;
+    keys = ((await r.json()).keys) || [];
+  } catch (e) { return; }
   box.innerHTML = '';
-  let keys = [];
-  try { keys = (await (await fetch('/api/cloud/keys')).json()).keys || []; } catch (e) {}
   if (!keys.length) { return; }   // nothing stored yet -> the input above is the whole story
   const title = document.createElement('div'); title.className = 'keys-title'; title.textContent = 'Your keys'; box.appendChild(title);
   keys.forEach((k) => {
@@ -12781,7 +14415,7 @@ function _explainSearchError(state, detail) {
   if (state === 'unauthorized') return pageT('search_err.unauthorized', 'That provider rejected the key. Check you copied the whole key, and that it is for this provider.');
   if (state === 'rate_limited') return pageT('search_err.rate_limited', 'The provider is rate-limiting this key right now. It should work again shortly.');
   if (state === 'quota_exhausted') return pageT('search_err.quota_exhausted', 'This key has no quota left on its plan.');
-  if (state === 'unreachable') return pageT('search_err.unreachable', 'Could not reach the provider from this machine (offline, or the network blocked it).');
+  if (state === 'unreachable') return pageT('search_err.unreachable', 'VOOL could not reach the search service; the internet may be off or the network may be blocking it. Check the connection and try again.');
   if (state === 'no_key') return pageT('search_err.no_key', 'No key is stored for this provider yet.');
   // A REFUSAL is a policy verdict, not a verdict on the key. Reporting it as an
   // unusable search sent people to regenerate a credential that was never used
@@ -12852,6 +14486,7 @@ let councilReachable = null;
 async function refreshCouncilRuns() {
   try {
     const r = await fetch('/api/council/runs');
+    if (!r.ok) throw new Error('unreachable');   // a non-OK answer is "did not answer", not "no run"
     const d = await r.json();
     councilRuns = Array.isArray(d.runs) ? d.runs : [];
     councilReachable = true;
@@ -12980,8 +14615,31 @@ async function openCouncil() {
 }
 const pluginsOverlay = document.getElementById('pluginsOverlay');
 let _pluginCatalog = null;
+let _pluginsLoaded = false;   // a real catalog answer has rendered at least once
 let _pluginMode = 'plugins';   // 'plugins' (powers) | 'skills' (how to use them) — separate panels
+const pluginsRetry = makeListRetry(function () { const s = document.getElementById('pluginsSearch'); readPluginCatalog(s ? s.value : ''); });
 function closePlugins() { if (pluginsOverlay) pluginsOverlay.hidden = true; }
+// One reader for every catalog read (open, rescan, toggle). A fetch that threw or answered
+// non-OK is an unknown state, never "No plugins installed yet" -- that painted a failed read as
+// an empty collection. Before the first real answer the panel holds the calm retry row; after a
+// first answer a later failure keeps the cards on screen.
+async function readPluginCatalog(query) {
+  const body = document.getElementById('pluginsBody');
+  const failed = function () {
+    if (window.VoolAddons && window.VoolAddons.render) return;   // the add-on fragment owns its states
+    if (!_pluginsLoaded) {
+      if (body) { body.innerHTML = ''; body.appendChild(listRetryRow('plugins-empty')); }
+      pluginsRetry.schedule();
+    }
+  };
+  try {
+    const r = await fetch('/api/plugins');
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) { failed(); return; }
+    _pluginCatalog = d; _pluginsLoaded = true; pluginsRetry.settled();
+    renderPluginPanel(_pluginCatalog, query == null ? '' : query);
+  } catch (e) { failed(); }
+}
 async function _openPanel(mode) {
   if (!pluginsOverlay) return;
   _pluginMode = mode;
@@ -12991,22 +14649,29 @@ async function _openPanel(mode) {
   const search = document.getElementById('pluginsSearch');
   if (title) title.textContent = window.VoolAddons ? (window.VOOLT ? window.VOOLT('addons.store_title') : 'Skills & Plugins') : ((mode === 'skills') ? 'Skills' : 'Plugins');
   if (search) { search.value = ''; search.placeholder = (mode === 'skills') ? 'Search skills…' : 'Search plugins…'; }
-  if (body) body.textContent = 'Loading…';
+  if (body && !_pluginsLoaded) body.textContent = 'Loading…';
   try {
     if (window.VoolAddons) { await window.VoolAddons.open(); }
-    else { _pluginCatalog = await (await fetch('/api/plugins')).json(); renderPluginPanel(_pluginCatalog, ''); }
+    else await readPluginCatalog('');
     if (search) search.focus();
   }
-  catch (e) { if (body) body.textContent = 'Could not read the catalog.'; }
+  catch (e) { if (body && !_pluginsLoaded && !(window.VoolAddons && window.VoolAddons.render)) { body.innerHTML = ''; body.appendChild(listRetryRow('plugins-empty')); } }
 }
 function openPlugins() { return _openPanel('plugins'); }
 function openSkills() { return _openPanel('skills'); }
 function renderPluginPanel(d, query) { if (window.VoolAddons && window.VoolAddons.render(query)) return; if (_pluginMode === 'skills') { renderSkills(d, query); } else { renderPlugins(d, query); } }
 
 function _firstPartyBadge() {
-  const fp = document.createElement('span'); fp.className = 'p-firstparty'; fp.title = 'Built by Parad0x Labs';
+  // A person reads "comes with VOOL", never a company handle.
+  const fp = document.createElement('span'); fp.className = 'p-firstparty'; fp.title = pageT('plugins.badge_title', 'Comes with VOOL');
   const mk = document.createElement('span'); mk.className = 'fp-mark'; fp.appendChild(mk);
-  fp.appendChild(document.createTextNode('parad0x')); return fp;
+  fp.appendChild(document.createTextNode('VOOL')); return fp;
+}
+// A skill id such as `vool-answer-presentation` or `shopping-list-by-aisle` reads as plain words
+// ("Answer presentation", "Shopping list by aisle"). The id itself stays the on/off key.
+function _skillTitle(name) {
+  const words = String(name || '').replace(/^vool[-_]/i, '').replace(/[-_]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : String(name || '');
 }
 
 // Plugin STORAGE state, verbatim from the server (`storage.state`: accessible / missing / denied /
@@ -13019,8 +14684,14 @@ function _storageNotice(d) {
   const wrap = document.createElement('div'); wrap.className = 'plugins-empty plugin-storage-notice';
   wrap.setAttribute('data-storage-state', String(st.state));
   const txt = document.createElement('div');
-  txt.textContent = (d && d.reason) ? d.reason : ('Plugin storage is ' + st.state + '.');
+  const said = (d && d.reason) ? d.reason : ('Plugin storage is ' + st.state + '.');
+  // "Nothing added yet" is a fixed sentence, so it reads in the person's language; the other
+  // states name a folder and a system error, which stay as the server wrote them.
+  txt.textContent = st.state === 'missing' ? pageT('plugins.storage.missing', said) : said;
   wrap.appendChild(txt);
+  // A folder macOS keeps from VOOL carries the Files and Folders pane (mac_settings_pane): the one shared button.
+  const macControl = st.mac_settings_pane && window.VoolMacSettings ? window.VoolMacSettings.control(st.mac_settings_pane) : null;
+  if (macControl) wrap.appendChild(macControl);
   if (st.state !== 'missing') {
     const btn = document.createElement('button'); btn.className = 'p-toggle enable'; btn.textContent = 'Rescan';
     btn.title = 'Check the plugin folder again and load the plugins it holds';
@@ -13035,42 +14706,52 @@ async function rescanPlugins() {
     const r = await fetch('/api/plugins/rescan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     await r.json();
   } catch (e) { /* the catalog re-read below shows whatever state the server holds */ }
-  try {
-    _pluginCatalog = await (await fetch('/api/plugins')).json();
-    const s = document.getElementById('pluginsSearch');
-    renderPluginPanel(_pluginCatalog, s ? s.value : '');
-  } catch (e) { /* fail-soft */ }
+  const s = document.getElementById('pluginsSearch');
+  await readPluginCatalog(s ? s.value : '');
 }
 
 function renderPlugins(d, query) {
   const body = document.getElementById('pluginsBody'); if (!body) return;
   body.innerHTML = '';
+  // Nothing added yet is not "nothing here": the plugins that come with VOOL are still listed
+  // below the note, so they can be seen and switched off before anything else is installed.
+  const builtInOnly = !!(d && !d.installed && (d.plugins || []).length);
   if (!d || !d.installed) {
     const notice = _storageNotice(d);
-    if (notice) { body.appendChild(notice); return; }
-    const p = document.createElement('div'); p.className = 'plugins-empty';
-    p.textContent = (d && d.reason) ? d.reason : 'No plugins installed yet.';
-    body.appendChild(p); return;
+    const nothingAddedYet = !!(d && d.storage && d.storage.state === 'missing');
+    if (notice) { body.appendChild(notice); if (!(builtInOnly && nothingAddedYet)) return; }
+    else {
+      const p = document.createElement('div'); p.className = 'plugins-empty';
+      p.textContent = (d && d.reason) ? d.reason : 'No plugins installed yet.';
+      body.appendChild(p);
+      if (!builtInOnly) return;
+    }
   }
   const q = String(query || '').trim().toLowerCase();
   let plugins = d.plugins || [];
-  if (q) plugins = plugins.filter((pl) => ((pl.name || '') + ' ' + (pl.id || '') + ' ' + (pl.description || '') + ' ' + (pl.category || '')).toLowerCase().indexOf(q) !== -1);
+  if (q) plugins = plugins.filter((pl) => ((pl.name || '') + ' ' + (pl.id || '') + ' ' + (pl.description || '') + ' ' + (pl.category || '')
+    + ' ' + _pluginCardText(pl, 'name') + ' ' + _pluginCardText(pl, 'description') + ' ' + _pluginCardText(pl, 'category')).toLowerCase().indexOf(q) !== -1);
   const head = document.createElement('div'); head.className = 'plugins-empty'; head.style.marginBottom = '12px';
   head.textContent = q
     ? (plugins.length + ' plugin' + (plugins.length === 1 ? '' : 's') + ' match “' + query.trim() + '”')
-    : (d.plugin_count + ' plugin' + (d.plugin_count === 1 ? '' : 's') + ' installed · ' + d.skill_count + ' skill' + (d.skill_count === 1 ? '' : 's') + ' (see the Skills panel)');
-  body.appendChild(head);
+    : (d.plugin_count + ' plugin' + (d.plugin_count === 1 ? '' : 's') + ' installed · ' + d.skill_count + ' skill' + (d.skill_count === 1 ? '' : 's') + ' (choose Skills above to see them)');
+  if (!builtInOnly || q) body.appendChild(head);
   if (!plugins.length) { const p = document.createElement('div'); p.className = 'plugins-empty'; p.textContent = 'No plugins match that search.'; body.appendChild(p); return; }
   plugins.forEach((pl) => {
     const card = document.createElement('div'); card.className = 'plugin-card' + (pl.first_party ? ' firstparty' : '');
     const h = document.createElement('div'); h.className = 'p-head';
-    const nm = document.createElement('span'); nm.className = 'p-name'; nm.textContent = pl.name || pl.id;
+    const shownName = _pluginCardText(pl, 'name') || pl.id;
+    const nm = document.createElement('span'); nm.className = 'p-name'; nm.textContent = shownName;
     const ver = document.createElement('span'); ver.className = 'p-ver'; ver.textContent = 'v' + (pl.version || '0');
     h.appendChild(nm); h.appendChild(ver);
     if (pl.first_party) h.appendChild(_firstPartyBadge());
-    const cat = document.createElement('span'); cat.className = 'p-cat'; cat.textContent = pl.category || '';
+    const cat = document.createElement('span'); cat.className = 'p-cat'; cat.textContent = _pluginCardText(pl, 'category');
     h.appendChild(cat); card.appendChild(h);
-    if (pl.description) { const de = document.createElement('div'); de.className = 'p-desc'; de.textContent = pl.description; card.appendChild(de); }
+    if (pl.description) { const de = document.createElement('div'); de.className = 'p-desc'; de.textContent = _pluginCardText(pl, 'description'); card.appendChild(de); }
+    // The team badges VOOL verified for this exact package, and for an add-on from the Skill Codex its Rate
+    // button and the team's notice. The store fragment draws them, the same way as on its own cards.
+    if (globalThis.VoolAddons && globalThis.VoolAddons.teamBadges) globalThis.VoolAddons.teamBadges(pl).forEach((chip) => h.appendChild(chip));
+    if (globalThis.VoolAddons && globalThis.VoolAddons.installedExtras) card.appendChild(globalThis.VoolAddons.installedExtras(pl.registry, shownName));
     const act = document.createElement('div'); act.className = 'p-actions';
     const off = pl.enabled === false;
     const nSk = (pl.skills || []).length;
@@ -13085,12 +14766,39 @@ function renderPlugins(d, query) {
       : pl.enabled === false ? pageT('plugins.status.off', 'Off')
       : pageT('plugins.status.unknown', 'Status unknown');
     const st = document.createElement('span'); st.className = 'p-status' + (pl.enabled === true ? '' : ' off');
-    st.textContent = (origin ? origin + ' · ' : '') + state + (nSk ? (' · ' + nSk + ' skill' + (nSk === 1 ? '' : 's')) : '');
-    const tg = document.createElement('button'); tg.className = 'p-toggle' + (off ? ' enable' : ''); tg.textContent = off ? 'Enable' : 'Disable';
-    tg.addEventListener('click', () => togglePlugin(pl.id, off));
-    act.appendChild(st); act.appendChild(tg); card.appendChild(act);
+    st.textContent = (origin ? origin + ' · ' : '') + state
+      + (nSk ? (' · ' + pageTF('plugins.status.skill_count', '{n, plural, one {{n} skill} other {{n} skills}}', { n: nSk })) : '');
+    act.appendChild(st);
+    if (pl.id === 'native-library') {
+      // The built-in skills are not one plugin to switch: the server has no off switch for the
+      // group (a Disable here wrote a setting nothing reads and the card stayed On). Each one
+      // turns off on its own under Skills.
+      const hint = document.createElement('span'); hint.className = 'p-status';
+      hint.textContent = pageT('plugins.native_hint', 'Turn single skills on or off under Skills.');
+      act.appendChild(hint);
+    } else {
+      const tg = document.createElement('button'); tg.className = 'p-toggle' + (off ? ' enable' : ''); tg.textContent = off ? pageT('plugins.enable', 'Enable') : pageT('plugins.disable', 'Disable');
+      tg.setAttribute('aria-label', tg.textContent + ' ' + shownName);
+      tg.addEventListener('click', () => togglePlugin(pl.id, off));
+      act.appendChild(tg);
+    }
+    card.appendChild(act);
     body.appendChild(card);
   });
+}
+
+// The cards for what comes with VOOL speak the person's language. Their words live in the
+// catalog under the plugin's id, and the server's English is the fallback (tests pin the two
+// English copies equal). A plugin someone installed keeps its maker's own words.
+const _BUILT_IN_CARD_KEYS = {
+  'native-library': { name: 'plugins.builtin.native_library.name', description: 'plugins.builtin.native_library.description', category: 'plugins.status.built_in' },
+  'vool-database': { name: 'plugins.builtin.vool_database.name', description: 'plugins.builtin.vool_database.description', category: 'plugins.builtin.vool_database.category' },
+};
+function _pluginCardText(pl, field) {
+  const english = String((pl && pl[field]) || '');
+  const builtIn = !!pl && (pl.first_party === true || pl.origin === 'bundled');
+  const keys = builtIn ? _BUILT_IN_CARD_KEYS[pl.id] : null;
+  return (keys && keys[field] && english) ? pageT(keys[field], english) : english;
 }
 
 function renderSkills(d, query) {
@@ -13111,34 +14819,57 @@ function renderSkills(d, query) {
     a.title = 'Open the Media Studio editor in a dedicated window'; a.textContent = 'Open Media Studio';
     card.appendChild(a); body.appendChild(card);
   }
+  // Nothing added yet still lists the skills that come with VOOL, so each one can be turned off
+  // before anything else is installed (the Built-in skills card sends the person here).
+  const builtInOnly = !!(d && !d.installed && (d.plugins || []).some((pl) => (pl.skills || []).length));
   if (!d || !d.installed) {
     const notice = _storageNotice(d);
-    if (notice) { body.appendChild(notice); return; }
-    const p = document.createElement('div'); p.className = 'plugins-empty';
-    p.textContent = (d && d.reason) ? d.reason : 'No skills installed yet.';
-    body.appendChild(p); return;
+    const nothingAddedYet = !!(d && d.storage && d.storage.state === 'missing');
+    if (notice) { body.appendChild(notice); if (!(builtInOnly && nothingAddedYet)) return; }
+    else {
+      const p = document.createElement('div'); p.className = 'plugins-empty';
+      p.textContent = (d && d.reason) ? d.reason : 'No skills yet. Ask VOOL in any chat: make me a skill that ...';
+      body.appendChild(p);
+      if (!builtInOnly) return;
+    }
   }
   const q = String(query || '').trim().toLowerCase();
   let skills = [];
-  (d.plugins || []).forEach((pl) => (pl.skills || []).forEach((s) => skills.push({ name: s.name, description: s.description, plugin: pl.name || pl.id, first_party: pl.first_party, own: !pl.first_party && s.own === true, slug: s.slug })));
-  if (q) skills = skills.filter((s) => ((s.name || '') + ' ' + (s.description || '') + ' ' + (s.plugin || '')).toLowerCase().indexOf(q) !== -1);
-  skills.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  // `summary` is the line written for people; `description` is written for skill picking and can
+  // read as instructions, so it is only the fallback for a skill whose author wrote no summary.
+  (d.plugins || []).forEach((pl) => (pl.skills || []).forEach((s) => skills.push({ name: s.name, title: _skillTitle(s.name), description: s.summary || s.description, plugin: _pluginCardText(pl, 'name') || pl.id, pluginEnglish: pl.name || '', first_party: pl.first_party, own: !pl.first_party && s.own === true, slug: s.slug, enabled: s.enabled, registry: pl.registry })));
+  if (q) skills = skills.filter((s) => ((s.name || '') + ' ' + (s.title || '') + ' ' + (s.description || '') + ' ' + (s.plugin || '') + ' ' + (s.pluginEnglish || '')).toLowerCase().indexOf(q) !== -1);
+  skills.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
   const head = document.createElement('div'); head.className = 'plugins-empty'; head.style.marginBottom = '12px';
   head.textContent = q
     ? (skills.length + ' skill' + (skills.length === 1 ? '' : 's') + ' match “' + query.trim() + '”')
-    : (d.skill_count + ' skill' + (d.skill_count === 1 ? '' : 's') + ' across ' + d.plugin_count + ' plugin' + (d.plugin_count === 1 ? '' : 's'));
-  body.appendChild(head);
+    : (d.skill_count + ' skill' + (d.skill_count === 1 ? '' : 's') + '. A skill that is On is used when your message is about its job.');
+  if (!builtInOnly || q) body.appendChild(head);
   if (!skills.length) { const p = document.createElement('div'); p.className = 'plugins-empty'; p.textContent = 'No skills match that search.'; body.appendChild(p); return; }
   skills.forEach((s) => {
     const card = document.createElement('div'); card.className = 'plugin-card' + (s.first_party ? ' firstparty' : '');
     const h = document.createElement('div'); h.className = 'p-head';
-    const nm = document.createElement('span'); nm.className = 'p-name'; nm.textContent = s.name;
+    const nm = document.createElement('span'); nm.className = 'p-name'; nm.textContent = s.title || s.name;
     h.appendChild(nm);
-    const pill = document.createElement('span'); pill.className = 'p-cat'; pill.textContent = s.plugin; pill.title = 'From plugin: ' + s.plugin;
+    const pill = document.createElement('span'); pill.className = 'p-cat'; pill.textContent = s.plugin;
+    pill.title = pageTF('skills.from_plugin_title', 'From plugin: {plugin}', { plugin: s.plugin });
     h.appendChild(pill);
     if (s.first_party) h.appendChild(_firstPartyBadge());
     card.appendChild(h);
     if (s.description) { const de = document.createElement('div'); de.className = 'p-desc'; de.textContent = s.description; card.appendChild(de); }
+    if (globalThis.VoolAddons && globalThis.VoolAddons.installedExtras) card.appendChild(globalThis.VoolAddons.installedExtras(s.registry, s.title || s.name));
+    // Each skill turns on and off on its own, through the one disable store the skill picker
+    // reads (POST /api/skills/enable), with the same status line and button as a plugin card.
+    if (typeof s.enabled === 'boolean') {
+      const act = document.createElement('div'); act.className = 'p-actions';
+      const off = s.enabled === false;
+      const st = document.createElement('span'); st.className = 'p-status' + (off ? ' off' : '');
+      st.textContent = off ? pageT('plugins.status.off', 'Off') : pageT('plugins.status.on', 'On');
+      const tg = document.createElement('button'); tg.type = 'button'; tg.className = 'p-toggle' + (off ? ' enable' : ''); tg.textContent = off ? pageT('plugins.enable', 'Enable') : pageT('plugins.disable', 'Disable');
+      tg.setAttribute('aria-label', tg.textContent + ' ' + (s.title || s.name));
+      tg.addEventListener('click', () => toggleSkill(s.name, off, tg, st));
+      act.appendChild(st); act.appendChild(tg); card.appendChild(act);
+    }
     // Only a skill the person made gets the quiet Skill Codex button (the add-on store owns it).
     if (d.skill_codex_open === true && s.own && s.slug && window.VoolAddons && typeof window.VoolAddons.publishControl === 'function') card.appendChild(window.VoolAddons.publishControl(s));
     body.appendChild(card);
@@ -13154,16 +14885,42 @@ async function togglePlugin(id, enable) {
     });
     const d = await r.json();
     if (d && d.ok) {
+      const s = document.getElementById('pluginsSearch');
+      await readPluginCatalog(s ? s.value : '');   // a failed re-read keeps the cards as they are
+    }
+  } catch (e) { /* fail-soft: leave the card as-is */ }
+}
+
+async function toggleSkill(id, enable, btn, status) {
+  if (!id || (btn && btn.disabled)) return;
+  // The catalog re-read can take a few seconds: say so on the card, and say it kindly when it fails.
+  const was = status ? status.textContent : '';
+  if (btn) btn.disabled = true;
+  if (status) status.textContent = pageT('plugins.loading_js', 'Loading…');
+  let d = null;
+  try {
+    const r = await fetch('/api/skills/enable', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id, enabled: !!enable }),
+    });
+    d = await r.json();
+    if (d && d.ok) {
       _pluginCatalog = await (await fetch('/api/plugins')).json();
       const s = document.getElementById('pluginsSearch');
       renderPluginPanel(_pluginCatalog, s ? s.value : '');
+      return;
     }
-  } catch (e) { /* fail-soft: leave the card as-is */ }
+  } catch (e) { /* shown below */ }
+  if (btn) btn.disabled = false;
+  if (status) { status.textContent = was; status.setAttribute('role', 'status'); }
+  if (typeof toast === 'function') toast(pageT('addons.request_failed', 'The request could not finish.'));
 }
 
 // ---- Files panel: everything VOOL generated, across all chats ----
 const filesOverlay = document.getElementById('filesOverlay');
 let _filesData = null;
+let _filesLoaded = false;   // a real /api/files answer has rendered at least once
+const filesRetry = makeListRetry(function () { readFiles(null); });
 function closeFiles() { if (filesOverlay) filesOverlay.hidden = true; }
 async function openFiles() {
   if (!filesOverlay) return;
@@ -13171,7 +14928,7 @@ async function openFiles() {
   const body = document.getElementById('filesBody');
   const search = document.getElementById('filesSearch');
   if (search) search.value = '';
-  if (body) body.textContent = 'Loading…';
+  if (body && !_filesLoaded) body.textContent = 'Loading…';
   // Focus goes to the first control that is showing: the search box, or the close button when
   // there is nothing to search yet (the search bar is hidden while there are no files).
   const focusFirst = () => {
@@ -13179,8 +14936,28 @@ async function openFiles() {
     if (search && !(controls && controls.hidden)) search.focus();
     else { const x = document.getElementById('filesClose'); if (x) x.focus(); }
   };
-  try { _filesData = await (await fetch('/api/files')).json(); renderFiles(); focusFirst(); }
-  catch (e) { if (body) body.textContent = isNetworkFailure(e) ? "VOOL isn\u2019t reachable right now, so your files can\u2019t be listed." : 'Could not read your files.'; focusFirst(); }
+  await readFiles(focusFirst);
+}
+// A failed read is not "Nothing generated yet": before the first real answer the panel holds the
+// calm retry row and asks again on the growing delay; after a first answer a later failure keeps
+// the last good list rather than wiping it.
+async function readFiles(after) {
+  const body = document.getElementById('filesBody');
+  const failed = function () {
+    if (!_filesLoaded) {
+      if (body) { body.innerHTML = ''; body.appendChild(listRetryRow('plugins-empty')); }
+      filesRetry.schedule();
+    }
+    if (after) after();
+  };
+  try {
+    const r = await fetch('/api/files');
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) { failed(); return; }
+    _filesData = d; _filesLoaded = true; filesRetry.settled();
+    renderFiles();
+    if (after) after();
+  } catch (e) { failed(); }
 }
 function _fmtBytes(n) {
   n = Number(n || 0);
@@ -13268,6 +15045,9 @@ async function renderUsage(range) {
   try {
     const q = usageRange === 'all' ? '?per_model=1' : ('?range=' + encodeURIComponent(usageRange) + '&per_model=1');
     const r = await fetch('/api/runtime/usage' + q);
+    // A failed read is not zero usage: route it to the unavailable note, never the zeroed cards
+    // and "No usage recorded" row a restart window would otherwise paint.
+    if (!r.ok) throw new Error('unavailable');
     data = await r.json();
   } catch (e) { usageBodyEl.textContent = 'Usage is unavailable right now.'; return; }
   const free = (data && data.free_local) || {}, freeCloud = (data && data.free_cloud) || {}, paid = (data && data.paid_cloud) || {};
@@ -13279,12 +15059,12 @@ async function renderUsage(range) {
   const paidUsd = Number(paid.usd || 0);
   const paidVal = fmtInt(paid.total_tokens) + (paid.total_tokens ? ('  ' + (paid.all_actual ? '$' : '~$') + paidUsd.toFixed(4)) : '');
   head.appendChild(usageCard('paid', 'Cloud (paid) tokens', paidVal));
-  head.appendChild(usageCard('', 'Total tokens', fmtInt(data && data.total_tokens)));
+  head.appendChild(usageCard('', pageT('settings.usage.total_word_pieces', 'Total word pieces'), fmtInt(data && data.total_tokens)));
   usageBodyEl.appendChild(head);
   if (!rows.length) { const e = document.createElement('div'); e.className = 'usage-empty'; e.textContent = 'No usage recorded in this window yet.'; usageBodyEl.appendChild(e); return; }
   const table = document.createElement('table'); table.className = 'usage-table';
   const thead = document.createElement('thead'); const htr = document.createElement('tr');
-  ['Model', 'Tokens', 'Responses', 'Cost'].forEach((h, i) => { const th = document.createElement('th'); th.textContent = h; if (i > 0) th.style.textAlign = 'right'; htr.appendChild(th); });
+  [pageT('settings.usage.col_model', 'Model'), pageT('settings.usage.col_word_pieces', 'Word pieces'), pageT('settings.usage.col_answers', 'Answers'), pageT('settings.usage.col_cost', 'Cost')].forEach((h, i) => { const th = document.createElement('th'); th.textContent = h; if (i > 0) th.style.textAlign = 'right'; htr.appendChild(th); });
   thead.appendChild(htr); table.appendChild(thead);
   const tbody = document.createElement('tbody');
   rows.slice(0, 30).forEach((row) => {
@@ -13330,8 +15110,8 @@ async function saveCloudKey() {
       showKeySavedBanner(label || provider);
       toast('API key saved and encrypted on this machine.');
     }
-    else { orStatusEl.textContent = 'Could not save: ' + (j.error || r.status); orStatusEl.className = 'set-status err'; hideKeySavedBanner(); }
-  } catch (e) { orStatusEl.textContent = 'Could not save: ' + (e && e.message ? e.message : e); orStatusEl.className = 'set-status err'; }
+    else { orStatusEl.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.'); orStatusEl.className = 'set-status err'; hideKeySavedBanner(); }
+  } catch (e) { orStatusEl.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.'); orStatusEl.className = 'set-status err'; }
   orSaveEl.disabled = false;
 }
 
@@ -13421,10 +15201,10 @@ async function testCloudConnection() {
     paintCloudPill(j.state);
     if (orStatusEl) {
       if (j.state === 'ok') { orStatusEl.textContent = 'Connection verified — OpenRouter accepted your key.'; orStatusEl.className = 'set-status ok'; }
-      else if (j.detail === 'unauthorized') { orStatusEl.textContent = 'OpenRouter rejected the key (HTTP ' + (j.http_status || '?') + '). Re-check or replace it.'; orStatusEl.className = 'set-status err'; }
+      else if (j.detail === 'unauthorized') { orStatusEl.textContent = pageT('cloud.err_401', 'That key was refused. It may be wrong, expired, or withdrawn. Copy it fresh from the service’s own page and save it here again.'); orStatusEl.className = 'set-status err'; }
       else { orStatusEl.textContent = 'Could not reach OpenRouter — the key itself was not judged.'; orStatusEl.className = 'set-status err'; }
     }
-  } catch (e) { if (orStatusEl) { orStatusEl.textContent = 'Test failed: ' + (e && e.message ? e.message : e); orStatusEl.className = 'set-status err'; } }
+  } catch (e) { if (orStatusEl) { orStatusEl.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.'); orStatusEl.className = 'set-status err'; } }
   orTestEl.disabled = false;
 }
 
@@ -13525,7 +15305,7 @@ if (sbExportBtn) sbExportBtn.addEventListener('click', async () => {
   try {
     const r = await fetch('/api/session/bundle/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: displayedChat, passphrase }) });
     const d = await r.json();
-    if (!d.ok) { sbStatus(sbExportStatus, d.error || 'Export refused.', true); return; }
+    if (!d.ok) { sbStatus(sbExportStatus, pageT('chat.session_export_failed', 'The chat list could not be saved to a file.'), true); return; }
     sbPass && (sbPass.value = ''); sbPass2 && (sbPass2.value = '');
     const a = document.createElement('a');
     a.href = '/api/session/bundle/download?path=' + encodeURIComponent(d.path);
@@ -13533,7 +15313,7 @@ if (sbExportBtn) sbExportBtn.addEventListener('click', async () => {
     document.body.appendChild(a); a.click(); a.remove();
     sbStatus(sbExportStatus, d.encrypted ? 'Saved: signed + encrypted bundle (' + d.counts.turns + ' turns).' : 'Saved: signed, UNENCRYPTED bundle (' + d.counts.turns + ' turns).', !d.encrypted);
     sbRenderExportPreview();
-  } catch (e) { sbStatus(sbExportStatus, 'Export failed: ' + (e && e.message || e), true); }
+  } catch (e) { sbStatus(sbExportStatus, pageT('chat.try_again', 'Couldn’t do that just now. Try again.'), true); }
 });
 if (sbImportFile) sbImportFile.addEventListener('change', () => {
   sbStagedPath = ''; sbNeedsConfirm = false;
@@ -13551,19 +15331,19 @@ if (sbPreviewBtn) sbPreviewBtn.addEventListener('click', async () => {
   try {
     const staged = await fetch('/api/session/bundle/upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Vool-Bundle-Name': encodeURIComponent(file.name) }, body: file });
     const sj = await staged.json();
-    if (!sj.ok) { sbStatus(sbImportStatus, sj.error || 'Could not stage the file.', true); return; }
+    if (!sj.ok) { sbStatus(sbImportStatus, pageT('chat.session_preview_failed', 'The preview could not be loaded.'), true); return; }
     sbStagedPath = sj.path;
     sbStatus(sbImportStatus, 'Previewing\u2026');
     const r = await fetch('/api/session/bundle/inspect-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: sbStagedPath, passphrase: String((sbImportPass && sbImportPass.value) || '') }) });
     const d = await r.json();
-    if (!d.ok) { sbStatus(sbImportStatus, d.error || 'Preview refused.', true); return; }
+    if (!d.ok) { sbStatus(sbImportStatus, pageT('chat.session_preview_failed', 'The preview could not be loaded.'), true); return; }
     sbNeedsConfirm = !!d.needs_confirmation;
     renderSbPreview(d);
     if (sbImportBtn) sbImportBtn.disabled = false;
     if (sbForeignRow) sbForeignRow.hidden = !sbNeedsConfirm;
     if (sbOpenRestored) sbOpenRestored.hidden = true;
     sbStatus(sbImportStatus, sbNeedsConfirm ? 'Signed by an UNKNOWN key — tick the acknowledgement to import it untrusted.' : 'Preview ready — review, then Import.');
-  } catch (e) { sbStatus(sbImportStatus, 'Preview failed: ' + (e && e.message || e), true); }
+  } catch (e) { sbStatus(sbImportStatus, pageT('chat.try_again', 'Couldn’t do that just now. Try again.'), true); }
 });
 function renderSbPreview(d) {
   if (!sbPreviewBox) return;
@@ -13591,14 +15371,14 @@ if (sbImportBtn) sbImportBtn.addEventListener('click', async () => {
   try {
     const r = await fetch('/api/session/bundle/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: sbStagedPath, passphrase: String((sbImportPass && sbImportPass.value) || ''), confirm_untrusted: !!(sbConfirmForeign && sbConfirmForeign.checked) }) });
     const d = await r.json();
-    if (!d.ok) { sbStatus(sbImportStatus, d.error || 'Import refused — nothing was changed.', true); return; }
+    if (!d.ok) { sbStatus(sbImportStatus, pageT('chat.session_import_failed', 'The chats could not be brought back. Nothing was changed.'), true); return; }
     sbRestoredId = d.imported_session_id || '';
     sbImportFile && (sbImportFile.value = '');
     if (sbImportBtn) sbImportBtn.disabled = true;
     if (sbPreviewBox) { sbPreviewBox.hidden = true; }
     if (sbOpenRestored) sbOpenRestored.hidden = false;
     sbStatus(sbImportStatus, 'Imported ' + d.counts.turns + ' turns' + (d.collision ? ' under a new id (the original was already here).' : '.') + (d.trust && d.trust.trusted === false ? ' Marked UNTRUSTED (unknown signer).' : ''));
-  } catch (e) { sbStatus(sbImportStatus, 'Import failed: ' + (e && e.message || e), true); }
+  } catch (e) { sbStatus(sbImportStatus, pageT('chat.try_again', 'Couldn’t do that just now. Try again.'), true); }
 });
 if (sbOpenRestored) sbOpenRestored.addEventListener('click', async () => {
   if (!sbRestoredId) return;
@@ -13727,6 +15507,17 @@ const permDetailEl = document.getElementById('permDetail');
 // when the server acts on it -- a superseding request, or a turn that ended without asking again.
 // Grants are held per chat (see the DISPATCHER block): a token granted in chat A must never be
 // attached to chat B's turn, where the server would reject it AND the grant would be destroyed.
+// One planned or excluded bullet in words a person reads: the keyed everyday phrase for the
+// action (approval.action.<intent> in the catalog), never the tool's dotted id. The server
+// names the target ("called Receipts") on the row itself; an old payload minted before the
+// phrase rode along still resolves it here from the intent, and an intent with no keyed
+// phrase reads the one general phrase instead -- never the id.
+function approvalBulletWords(p) {
+  const phrase = (p && p.phrase) || pageT('approval.action.' + String((p && p.intent) || ''), '');
+  const action = phrase || pageT('permissions.action_general', 'do this');
+  const target = (p && p.target_plain) || '';
+  return target ? (action + ' ' + target) : action;
+}
 function showPermBar(chatId, ev) {
   const owner = chatState(chatId);
   const a = (ev && ev.approval) || {};
@@ -13739,23 +15530,25 @@ function showPermBar(chatId, ev) {
   owner.goalApproval = null;
   // Painting the single permission bar is display work: only the chat on screen may drive it.
   if (!permBarEl || !isDisplayed(chatId)) return;
-  permMsgEl.textContent = a.action || ev.summary || pageT('permissions.needs_approval_default', 'VOOL needs approval for one exact action.');
+  permMsgEl.textContent = (a.action_plain || a.action) || ev.summary || pageT('permissions.needs_approval_default', 'VOOL needs approval for one exact action.');
   const resources = Array.isArray(a.affected_resources) && a.affected_resources.length ? a.affected_resources.join(', ') : pageT('permissions.no_path_reported', 'No specific path reported');
   const effects = a.expected_side_effects || pageT('permissions.side_effect_undescribed', 'Side effect not described');
   permMetaEl.textContent = pageTF('permissions.meta_line', 'Affects: {resources} · Side effects: {effects} · {reversibility}', { resources: resources, effects: effects, reversibility: (a.reversible ? pageT('permissions.reversible', 'Reversible') : pageT('permissions.may_not_reversible', 'May not be reversible')) });
   const detailBits = [];
-  if (a.intent) detailBits.push(pageT('permissions.detail_tool', 'Tool: ') + a.intent);
-  if (a.task_id) detailBits.push(pageT('permissions.detail_task', 'Task: ') + a.task_id);
+  // The folded details speak plain words: the server's action line names the action (never a
+  // bare dotted tool id), and a task id is bookkeeping a person cannot act on, so it is not
+  // rendered here at all.
+  if (a.action) detailBits.push(pageT('permissions.detail_tool', 'Tool: ') + (a.action_plain || a.action));
   if (Array.isArray(a.planned_actions) && a.planned_actions.length > 1) {
     detailBits.push(pageTF('permissions.planned_header', 'Planned changes in this request ({count}):', { count: a.planned_actions.length }));
-    a.planned_actions.forEach((p) => { detailBits.push('  - ' + (p.intent || 'action') + ' ' + (p.target || '')); });
+    a.planned_actions.forEach((p) => { detailBits.push('  - ' + approvalBulletWords(p)); });
   }
   // What the same plan asked for that this grant refuses. Named, because a truthful count of the
   // covered set still leaves an operator to GUESS whether the delete or the command beside it rode
   // along -- and the whole point of the bounded batch is that it did not.
   if (Array.isArray(a.excluded_actions) && a.excluded_actions.length) {
     detailBits.push(pageTF('permissions.not_covered_prefix', 'Not covered -- each of these asks separately ({count}):', { count: a.excluded_actions.length }));
-    a.excluded_actions.forEach((p) => { detailBits.push('  - ' + (p.intent || 'action') + ' ' + (p.target || '')); });
+    a.excluded_actions.forEach((p) => { detailBits.push('  - ' + approvalBulletWords(p)); });
   }
   if (a.diff_preview) detailBits.push('\n' + pageT('permissions.proposed_changes', 'Proposed changes:') + '\n' + a.diff_preview);
   permDetailEl.textContent = detailBits.join('\n'); permDetailEl.hidden = true;
@@ -13837,7 +15630,8 @@ function resumeApprovedTurn(chatId) {
     }
   }
   setApprovalToken(owner.chatId, resume.token);
-  runTurn(entry.content, null, { resend: true, turnId: asking.turnId, chatId: owner.chatId, promptEntry: entry, approvalResume: true });
+  runTurn(entry.content, null, { resend: true, turnId: asking.turnId, chatId: owner.chatId, promptEntry: entry, approvalResume: true,
+    turnStart: asking.turnStart || asking.start });
 }
 // The permission bar only ever shows the DISPLAYED chat's request (showPermBar enforces that), so
 // resolving it resolves that chat's grant -- recorded in that chat's bucket, never a global one.
@@ -13867,9 +15661,17 @@ async function resolvePermission(decision, scope) {
         const response = await fetch('/api/goal/retry', {method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({session_id:chatId, goal_id:goalApproval.goal_id})});
         const resumed = await response.json();
-        if (!response.ok || !resumed.ok) throw new Error(resumed.error || pageT('permissions.approval_gone', 'This approval is no longer available.'));
+        if (!response.ok || !resumed.ok) { throw new Error(pageT('permissions.approval_gone', 'This approval is no longer available.')); }
         if (window.VoolGoalCard) window.VoolGoalCard.refresh();
       } else toast(pageT('permissions.denied_toast', 'Denied. The action did not run.'));
+      return;
+    }
+    if (approval.asked_from === 'telegram' || approval.asked_from === 'discord') {
+      // Asked from a chat app: VOOL finishes that turn itself and sends the answer back to the app.
+      const appName = approval.asked_from === 'discord' ? 'Discord' : 'Telegram';
+      toast(decision === 'allow'
+        ? pageTF('permissions.chat_app_allowed', 'Allowed. VOOL finishes it and answers in {app}.', { app: appName })
+        : pageTF('permissions.chat_app_denied', 'Denied. VOOL tells you in {app} that it did not run.', { app: appName }));
       return;
     }
     if (decision === 'allow') {
@@ -13890,7 +15692,7 @@ async function resolvePermission(decision, scope) {
       if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); }
       toast(pageT('permissions.denied_toast', 'Denied. The action did not run.'));
     }
-  } catch (e) { toast(pageT('permissions.resolve_failed_prefix', 'Could not resolve approval: ') + e.message); }
+  } catch (e) { toast(pageT('permissions.resolve_failed', 'This approval could not be answered. Please try again.')); }
 }
 if (permBarEl) {
   document.getElementById('permOnce').addEventListener('click', () => resolvePermission('allow', 'once'));
@@ -13926,7 +15728,7 @@ if (permBarEl) {
         openProjectMenu(chatId, chatGrantBtn);
         return;
       }
-      toast(pageT('permissions.chat_grant_failed_prefix', 'Could not grant chat workspace approval: ') + e.message);
+      toast(pageT('chat.try_again', 'Couldn’t do that just now. Try again.'));
     }
   });
   document.getElementById('permReview').addEventListener('click', () => { permDetailEl.hidden = !permDetailEl.hidden; });
@@ -14069,9 +15871,7 @@ panelBtnEl.addEventListener('click', togglePanel);
       exportAborter = null;
       if (closed) return;
       if (!r.ok) {
-        let msg = "Couldn\u2019t export this chat. Try again.";
-        try { const j = await r.json(); if (j && j.message) msg = j.message; } catch (e) {}
-        statusEl.textContent = msg;
+        statusEl.textContent = pageT('chat.try_again', 'Couldn’t do that just now. Try again.');
         return;
       }
       const blob = await r.blob();
@@ -14085,8 +15885,9 @@ panelBtnEl.addEventListener('click', togglePanel);
       overlay.hidden = true;
     } catch (e) {
       exportAborter = null;
+      // The app's own refusal words are not shown; the person reads one keyed sentence.
       statusEl.textContent = (e && e.name === 'AbortError') ? 'Export cancelled.'
-        : (e && e.fromApp) ? e.message
+        : (e && e.fromApp) ? pageT('chat.try_again', 'Couldn’t do that just now. Try again.')
         : (isNetworkFailure(e) ? "VOOL isn\u2019t reachable right now, so the chat wasn\u2019t exported. Try again once it\u2019s back." : "Couldn\u2019t export this chat. Try again.");
     } finally {
       exportBusy = false; nativeExportBusy = false; el('exportGo').disabled = false;
@@ -14234,6 +16035,7 @@ if (modelConnectEl) modelConnectEl.addEventListener('click', (e) => { e.stopProp
 })();
 initComposerControls();
 buildTabs();
+paintSessionsLoadState();   // the quiet "Loading your chats…" row is up before the first ask resolves
 loadSessions();
 showEmpty();      // paint the welcome instantly so boot never flashes blank; restoreCurrent swaps in the transcript if the session has one
 restoreCurrent();
@@ -14247,6 +16049,7 @@ refreshCredentials();
 refreshCloudStatus();
 renderLocalModels();   // installed local models are selectable with or without a cloud key
 hydrateModelFromServer();   // A11: adopt the server's authoritative selection, never a stale cache
+refreshAutoLocalModel();    // the pill names the local model Auto answers with before this chat has a reply
 window.addEventListener('load', () => { if (window.VoolCompanionBoot) window.VoolCompanionBoot(); });  // companion layer (idempotent; boots after the fragment script evaluates)
 setInterval(refreshCloudStatus, 60000);  // cheap cache-only poll; keeps the pill fresh
 refreshSidebarActivity();   // seed activityHistory before the first repaint so boot never reads every chat as idle
@@ -14280,8 +16083,8 @@ const UPDATE_ONLINE_OFF = pageT('update.online_off', 'Online access is off, so V
 const UPDATE_LABELS = {
   ready: pageT('update.ready', 'Update ready'), downloading: pageT('update.downloading', 'Downloading…'), verifying: pageT('update.verifying', 'Verifying…'),
   ready_to_restart: pageT('update.ready_to_restart', 'Ready to restart'), installing: pageT('update.installing', 'Installing…'), restarting: pageT('update.restarting', 'Restarting…'),
-  done: pageT('update.done', 'Updated'), rolled_back: pageT('update.rolled_back', 'Rolled back'), failed: pageT('update.failed', 'Update failed'),
-  unavailable: pageT('update.unavailable', 'Updates unavailable'), checking: pageT('update.checking', 'Checking…'), up_to_date: pageT('update.up_to_date', 'Up to date'),
+  done: pageT('update.done', 'Updated'), rolled_back: pageT('update.rolled_back', 'Rolled back'), failed: pageT('update.failed', 'Update failed. Try again later.'),
+  unavailable: pageT('update.unavailable', 'Updates are not available right now. Try again later.'), checking: pageT('update.checking', 'Checking…'), up_to_date: pageT('update.up_to_date', 'Up to date'),
 };
 const UPDATE_BUSY = new Set(['checking', 'downloading', 'verifying', 'preparing', 'backing_up', 'installing', 'restarting']);
 let _updateStatus = null;
@@ -14326,6 +16129,22 @@ function renderUpdateChip(payload) {
   else if (phase === 'ready_to_restart') { updateActionBtn.hidden = false; updateActionBtn.textContent = pageT('update.action_restart', 'Restart'); }
   _updateFast = UPDATE_BUSY.has(phase);
 }
+
+// A timer poll runs one request at a time. A timer that does not wait for its last request stacks
+// requests while the machine is slow, and they take the few connections the browser keeps to VOOL:
+// gate v3 on d2dacb04a (2026-11-22, owner's Mac deep in swap) had 10-20 polls in flight at once,
+// so the read before a send never left the browser and the message was not sent. A run that has
+// not finished within `staleMs` no longer holds the next one back.
+function singleFlight(fn, staleMs) {
+  let since = 0;
+  return async function () {
+    if (since && Date.now() - since < staleMs) return;
+    const mine = since = Date.now();
+    try { await fn(); } finally { if (since === mine) since = 0; }
+  };
+}
+const refreshUpdateStatusOnce = singleFlight(() => refreshUpdateStatus(), 15000);
+const refreshSidebarActivityOnce = singleFlight(() => refreshSidebarActivity(), 30000);
 
 async function refreshUpdateStatus() {
   try {
@@ -14393,11 +16212,16 @@ if (updateOnlineBtn) updateOnlineBtn.addEventListener('click', () => {
   updateChip.setAttribute('aria-expanded', 'false');
   openSettings('permissions/automatic_checks');
 });
-setInterval(() => { if (!document.hidden) refreshUpdateStatus(); }, _updateFast ? 700 : 3500);
-refreshUpdateStatus();
+// The update chip rides the shared poll scheduler: 700 ms while an update is being checked,
+// downloaded or installed, the idle heartbeat otherwise, paused while the window is hidden (and
+// read again the moment it is shown). A press re-reads at once (pressUpdate).
+if (globalThis.VoolPoll) globalThis.VoolPoll.every('update-status', refreshUpdateStatusOnce, { fast: 700, hot: () => _updateFast, duringTurn: false });
+else refreshUpdateStatusOnce();
 
 setInterval(maybeRepaintSidebarLifecycle, 1200);  // local-only; repaints only when derived state actually changed
-setInterval(refreshSidebarActivity, 5000);        // the only tick that touches the network
+// The only sidebar tick that touches the network: every 5 s while a turn runs, on the idle
+// heartbeat otherwise, and every HIDDEN_MS while hidden (it also pumps orphaned queued messages).
+if (globalThis.VoolPoll) globalThis.VoolPoll.every('sidebar-activity', refreshSidebarActivityOnce, { fast: 5000, hidden: globalThis.VoolPoll.HIDDEN_MS, immediate: false });
 document.addEventListener('visibilitychange', () => {
   // Regaining focus on the chat already on screen is the same acknowledgment as opening it.
   if (!document.hidden && displayedChat) markChatSeen(displayedChat);
@@ -14442,7 +16266,7 @@ const VoolConnection = (function () {
       clearTimeout(timer); delay = 2000;
       if (offline) {
         show(false);
-        toast('VOOL is running again.');
+        toast(pageT('chat.back_online', 'VOOL is running again.'));
         try { loadSessions(); } catch (e) {}
         try { if (logEl && logEl.querySelector('.load-failed')) openSession(displayedChat); } catch (e) {}
       }
@@ -14469,12 +16293,13 @@ const VoolConnection = (function () {
     retry.disabled = true;
     const ok = await check();
     retry.disabled = false;
-    if (!ok) toast("Still can't reach VOOL. It will keep trying.");
+    if (!ok) toast(pageT('chat.still_unreachable', "Still can't reach VOOL. It will keep trying."));
   });
   return { markOffline, check, isOffline: () => offline };
 })();
 
 window.VoolPageActions = Object.freeze({
+  isLocalOnly: () => isNoCloudModel(modelForChat(displayedChat)),
   newChat: () => newChat(),
   togglePanel: () => togglePanel(),
   openPanel: () => openPanel(),
@@ -14485,6 +16310,7 @@ window.VoolPageActions = Object.freeze({
   openModelMenu: () => { const btn = document.getElementById('modelBtn'); if (btn) btn.click(); },
   openModeMenu: () => { const btn = document.getElementById('modeBtn'); if (btn) btn.click(); },
   openCouncil: () => { if (typeof openCouncil === 'function') openCouncil(); },
+  closeCouncil: () => { if (typeof closeCouncil === 'function') closeCouncil(); },
   openPlugins: () => { if (typeof openPlugins === 'function') openPlugins(); },
   openSkills: () => { if (typeof openSkills === 'function') openSkills(); },
   openFiles: () => { if (typeof openFiles === 'function') openFiles(); },
@@ -14535,6 +16361,17 @@ window.VoolPageActions = Object.freeze({
     inputEl.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   },
+  // A one-click ask from a page control (the top mail icon's "brief me"): a NEW chat, so the ask never lands in
+  // the middle of the conversation on screen or overwrites words typed there, then sent as the person's message.
+  askInNewChat: (text) => {
+    const value = String(text == null ? '' : text).trim();
+    if (!value || !inputEl) return false;
+    newChat();
+    inputEl.value = value;
+    inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+    send();
+    return true;
+  },
 });
 
 // --- Setup line ------------------------------------------------------------------------------
@@ -14543,6 +16380,11 @@ window.VoolPageActions = Object.freeze({
 // (derived state, core/setup_progress.py). No polling: fetch at boot, on focus/visibility, and
 // after the setup frame closes. Dismissing is the one "don't remind me" choice, persisted as an
 // ordinary preference through the prefs door; every step stays reachable as a Settings row.
+// LAW: the line belongs to a NEW, EMPTY chat only -- no transcript yet and no live turn of its
+// own -- while setup is unfinished. Any message, any running turn, or switching to a chat that
+// already has a transcript hides it (setupLineEligible / setupLineReflect below). Dismissal and
+// completion are the server's verdicts (setup_dismissed / complete, core/setup_progress.py); the
+// page only adds "and this chat is still empty" on top of them.
 async function setupLineLoad() {
   const line = document.getElementById('setupLine');
   if (!line) return;
@@ -14552,6 +16394,18 @@ async function setupLineLoad() {
     const d = await r.json();
     noModelState = (d && d.cloud_default && typeof d.cloud_default === 'object') ? d.cloud_default : null;
     const show = !!(d && d.show_chat_line);
+    /* A model choice was cleared because its service left VOOL: say that, not only "needs a model". */
+    const lineText = document.getElementById('noModelLineText');
+    if (lineText) {
+      const key = (d && d.retired_model_notice) ? 'chat.no_model.line_text_retired' : 'chat.no_model.line_text';
+      if (lineText.dataset.i18n !== key) {
+        lineText.dataset.i18n = key;
+        const said = (typeof VOOLT === 'function') ? VOOLT(key) : key;
+        lineText.textContent = (said && said !== key) ? said
+          : (d && d.retired_model_notice) ? 'UsePod is no longer part of VOOL, so no model is chosen here. Choosing another takes about two minutes.'
+          : 'VOOL needs an AI model before it can answer. Setting one up takes about two minutes.';
+      }
+    }
     setupLineWanted = show;   // the no-model notice (noModelLinePaint, below) may take this line over
     const text = document.getElementById('setupLineText');
     if (text && d && typeof d.done_count === 'number' && d.done_count > 0) {
@@ -14564,7 +16418,7 @@ async function setupLineLoad() {
       } catch (e) {}
       text.textContent = prog;
     }
-    line.hidden = !show;
+    setupLineReflect();   // wanted AND this chat still empty; the finally's noModelLinePaint paints once loaded
   } catch (e) { line.hidden = true; noModelState = null; }
   finally { line.dataset.loaded = '1'; noModelLinePaint(); }   // the markup starts hidden; this says the decision was made
 }
@@ -14582,11 +16436,26 @@ async function setupLineLoad() {
 var noModelState = null;
 var setupLineWanted = false;
 var noModelPoll = null;
+// The line's one home: the displayed chat is NEW -- no transcript yet, and no live turn of its
+// own. `view` is the displayed chat's bucket (reassigned only by setDisplayedChat), so this
+// verdict always describes the chat on screen, never the chat a background turn belongs to.
+function setupLineEligible() {
+  return !!view && !view.history.length && !(view.run && !view.run.ended);
+}
+// Repaint the line from BOTH halves of the law: the server wants it (setup unfinished, not
+// dismissed) AND the displayed chat is still empty. The no-model form outranks this paint -- it
+// is not dismissible and shows wherever no model can answer, empty chat or not.
+function setupLineReflect() {
+  const line = document.getElementById('setupLine');
+  if (!line || line.dataset.loaded !== '1') return;
+  if (line.classList.contains('no-model-line')) return;
+  line.hidden = !(setupLineWanted && setupLineEligible());
+}
 function noModelNeeded() {
   const cd = noModelState;
   if (!cd || cd.check_failed || cd.local_model_running !== false) return false;
   const m = String((typeof modelValue === 'string' && modelValue) || 'vool');
-  if (m === LOCAL_ONLY_MODEL) return true;                                   // only a local model may answer
+  if (isNoCloudModel(m)) return true;                                        // only a local model may answer
   if (m !== 'vool' && !MODEL_LABELS[m] && !isLocalModel(m)) return false;     // this chat names a cloud model
   if (m === 'vool' && view && view.stickyModel) return false;                 // Auto sticks to this chat's cloud model
   const saved = cd.decision === 'use_cloud' && !!cd.model && Array.isArray(cd.candidates)
@@ -14599,9 +16468,11 @@ function noModelLinePaint() {
   const show = noModelNeeded();
   line.classList.toggle('no-model-line', show);
   if (show) line.hidden = false;
-  else if (line.dataset.loaded === '1') line.hidden = !setupLineWanted;
-  if (show && !noModelPoll) noModelPoll = setInterval(() => { if (!document.hidden) setupLineLoad(); }, 20000);
-  if (!show && noModelPoll) { clearInterval(noModelPoll); noModelPoll = null; }
+  else if (line.dataset.loaded === '1') setupLineReflect();   // wanted AND this chat still empty
+  // While the notice is up, the setup state is read again on the shared idle heartbeat.
+  if (show && !noModelPoll && globalThis.VoolPoll) noModelPoll = globalThis.VoolPoll.every('no-model-setup', () => setupLineLoad(), { duringTurn: false, immediate: false, onShow: false });   // setupLineBoot reads it on show
+  else if (show && noModelPoll) noModelPoll.start();
+  if (!show && noModelPoll) noModelPoll.stop();
 }
 // The reply that says no model is set up carries the same button. Recognised by its own lead in
 // every shipped language (core.final_answer_authorship.no_model_notice_leads), never by wording a
@@ -14687,6 +16558,7 @@ def _page_fragments() -> tuple[str, ...]:
     `VoolChips.html`; the companion stays last, exactly where it always evaluated.
     """
     from core.addon_store_fragment import render_addon_store_fragment
+    from core.browser_chat_card_fragment import render_browser_card_fragment
     from core.chat_visuals_fragment import render_chat_visuals_fragment
     from core.command_palette_fragment import render_palette_fragment
     from core.companion_drawer_fragment import render_companion_drawer_fragment
@@ -14695,16 +16567,24 @@ def _page_fragments() -> tuple[str, ...]:
     from core.contacts_fragment import render_contacts_fragment
     from core.council_chat_card_fragment import render_council_card_fragment
     from core.council_fragment import render_council_fragment
+    from core.disclosure_fragment import render_disclosure_fragment
     from core.goal_progress_fragment import render_goal_progress_fragment
+    from core.lend_fragment import render_lend_fragment
+    from core.mac_settings_fragment import render_mac_settings_fragment
     from core.model_radar_fragment import render_model_radar_fragment
+    from core.my_things_fragment import render_my_things_fragment
     from core.notification_fragment import render_notification_fragment
     from core.price_safety_fragment import render_price_safety_fragment
+    from core.routines_fragment import render_routines_fragment
+    from core.seasonal_fragment import render_seasonal_fragment
     from core.settings_extras_fragment import render_settings_extras_fragment
     from core.ui_chip_fragment import render_chip_fragment
     from core.wallet_fragment import render_wallet_fragment
+    from core.x_social_fragment import render_x_social_fragment
 
     return (
         render_chip_fragment(),
+        render_mac_settings_fragment(),
         render_addon_store_fragment(),
         render_chat_visuals_fragment(),
         render_palette_fragment(),
@@ -14712,14 +16592,21 @@ def _page_fragments() -> tuple[str, ...]:
         render_price_safety_fragment(),
         render_notification_fragment(),
         render_goal_progress_fragment(),
+        render_disclosure_fragment(),
         render_model_radar_fragment(),
         render_settings_extras_fragment(),
         render_companion_drawer_fragment(),
         render_council_fragment(),
         render_council_card_fragment(),
+        render_browser_card_fragment(),
+        render_seasonal_fragment(),
         render_companion_fragment(),
         render_wallet_fragment(),
         render_contacts_fragment(),
+        render_lend_fragment(),
+        render_x_social_fragment(),
+        render_my_things_fragment(),
+        render_routines_fragment(),
     )
 
 
@@ -14735,6 +16622,11 @@ def _no_model_leads_js() -> str:
     except Exception:
         leads = [NO_MODEL_NOTICE_LEAD]
     leads.append(LEGACY_NO_MODEL_NOTICE_LEAD)
+    # The not-yet-checked-model refusal ends with its technical cause too ("Details: ..."); the
+    # same fold keeps it behind "details", and the Set up button names the way forward.
+    from core.final_answer_authorship import UNCERTIFIED_AUTHOR_NOTICE_LEAD
+
+    leads.append(UNCERTIFIED_AUTHOR_NOTICE_LEAD)
     # `<` is escaped so translated text can never close the script element.
     return json.dumps(leads, ensure_ascii=False).replace("<", "\\u003c")
 
@@ -14772,6 +16664,7 @@ def render_vool_chat_html(*, build_commit: str = "", ui_locale: str = "en", appe
     # (Goal 2, 2026-09-18: the head-injected element preceded the house script and broke the
     # council script-order law; composing the body into the house script repairs it.)
     from core.i18n.page_bundle import i18n_bootstrap_js
+    from core.page_poll_scheduler import POLL_SCHEDULER_JS
 
     return (
         page.replace(
@@ -14780,7 +16673,9 @@ def render_vool_chat_html(*, build_commit: str = "", ui_locale: str = "en", appe
         )
         .replace(
             "<script>\n",
-            "<script>\n" + i18n_bootstrap_js(tag) + "\n",
+            # The shared poll scheduler (window.VoolPoll) is defined before any statement of the
+            # house script and before every appended fragment, which all register with it.
+            "<script>\n" + i18n_bootstrap_js(tag) + "\n" + POLL_SCHEDULER_JS + "\n",
             1,
         )
     )

@@ -10,6 +10,7 @@ These pin the properties that make the redesign trustworthy rather than merely p
 from __future__ import annotations
 
 import json
+from unittest import mock
 
 import pytest
 
@@ -45,8 +46,13 @@ LAZY_ONLY_READ_URLS = {
 }
 
 
-def _rows():
-    for group in settings_groups():
+def _rows(*, paid_use_possible: bool = True):
+    # The paid model rows are shown once money can be spent here (core.ai_spend.paid_use_possible); these checks
+    # read the rows as they stand on such a computer. tests/test_spending_limits_show_only_where_money_can_be_spent.py
+    # covers the computer that runs only local models.
+    with mock.patch("core.vool_settings_page._paid_use_possible", return_value=paid_use_possible):
+        groups = settings_groups()
+    for group in groups:
         for row in group["rows"]:
             yield group, row
 
@@ -280,7 +286,7 @@ out({nested,row,part,simple,unknown,onlyRow:state.onlyRow});
     assert 'f"{SETTINGS_URL}#{wanted}" if wanted else SETTINGS_URL' in window
     # The fragment reaching the native bridge is allowlisted, so a page cannot turn it into a
     # navigation of its own choosing.
-    assert 'wanted.replace("_", "").replace("-", "").isalnum()' in window
+    assert 'p.replace("_", "").replace("-", "").isalnum() for p in parts' in window
     assert "existing.load_url(url)" in window
 
 
@@ -371,3 +377,29 @@ def test_a_runtime_minted_key_is_listed_but_never_removable() -> None:
     assert "return;" in guard, "a managed key would fall through to the Remove button"
     assert "'system'" in guard, "a managed key is not marked as one"
     assert html.index("function isOperatorKey") < html.index("btn key-remove")
+
+
+@pytest.mark.parametrize("ui_locale", ["en", "ar"])
+def test_every_script_on_the_page_parses(ui_locale: str, tmp_path) -> None:
+    """One unclosed function makes the whole main script a syntax error, and then no Settings group
+    renders at all, in any language. Every source-text test of the page stays green through that,
+    so the page's own scripts are parsed here the way a browser parses them (special addresses
+    switch, 2026-11-12: its block landed inside the phone widget, which was never closed)."""
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available to parse the Settings page scripts")
+    html = render_vool_settings_html(ui_locale=ui_locale)
+    scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S)
+    assert scripts
+    broken = []
+    for index, body in enumerate(scripts):
+        path = tmp_path / f"script{index}.js"
+        path.write_text(body, encoding="utf-8")
+        checked = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, timeout=60)
+        if checked.returncode:
+            broken.append((index, len(body), checked.stderr.strip()[-600:]))
+    assert not broken, broken

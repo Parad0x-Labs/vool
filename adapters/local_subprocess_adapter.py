@@ -11,6 +11,7 @@ from typing import Any
 
 from adapters.base_adapter import ModelAdapter, ModelRequest, ModelResponse
 from core.provider_invocation_gateway import seal_provider_invocation
+from core.secret_env import child_env
 
 
 class LocalSubprocessAdapter(ModelAdapter):
@@ -48,7 +49,7 @@ class LocalSubprocessAdapter(ModelAdapter):
         # Preparation and process creation consume this same budget. Starting
         # a new timer after Popen would extend the enclosing turn deadline.
         deadline = timeout_started + timeout_seconds
-        env = os.environ.copy()
+        env = child_env()
         env.update({str(k): str(v) for k, v in dict(self.manifest.runtime_config.get("env") or {}).items()})
         env.update({str(k): str(v) for k, v in extra_env.items()})
         env.setdefault("VOOL_PROVIDER_NAME", self.manifest.provider_name)
@@ -63,6 +64,17 @@ class LocalSubprocessAdapter(ModelAdapter):
             "provider_name": self.manifest.provider_name,
             "model_name": self.manifest.model_name,
         }
+        from core.model_compare.prepared import input_digest, replay_for
+
+        comparison = replay_for(request)
+        if comparison is not None:
+            from core.disclosure.timing import CallTiming
+            from core.model_compare.subprocess_replay import prepare
+
+            payload = prepare(request, self.manifest)
+            timeout_seconds = min(timeout_seconds, comparison.timeout_seconds)
+            deadline = timeout_started + timeout_seconds
+            request.metadata['_disclosure_timing'] = CallTiming()
         permit = seal_provider_invocation(
             request=request,
             provider_id=self.manifest.provider_id,
@@ -71,6 +83,10 @@ class LocalSubprocessAdapter(ModelAdapter):
             payload=payload,
         )
         sealed_payload = permit.consume()
+        if comparison is not None:
+            if sealed_payload != payload:
+                raise ValueError('The prepared comparison changed before dispatch.')
+            request.metadata['_comparison_input_sha256'] = input_digest(sealed_payload)
         input_text: str | None = json.dumps(sealed_payload, sort_keys=True)
         creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         if time.monotonic() >= deadline:
@@ -85,6 +101,15 @@ class LocalSubprocessAdapter(ModelAdapter):
             creationflags=creationflags,
             start_new_session=os.name != "nt",
         )
+        if comparison is not None:
+            try:
+                comparison.source()
+                if request.is_cancelled():
+                    raise ValueError('The comparison was stopped.')
+                request.metadata['_disclosure_timing'].dispatch()
+            except Exception:
+                _terminate_process_tree(process)
+                raise
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -98,9 +123,10 @@ class LocalSubprocessAdapter(ModelAdapter):
                 if time.monotonic() >= deadline:
                     _terminate_process_tree(process)
                     raise subprocess.TimeoutExpired(command, timeout_seconds)
-                if request.is_cancelled():
+                cancelled = request.cancelled_error()
+                if cancelled is not None:
                     _terminate_process_tree(process)
-                    raise RuntimeError("model_call_cancelled")
+                    raise cancelled
         if process.returncode != 0:
             raise RuntimeError(
                 f"{self.manifest.provider_id}: subprocess failed with code {process.returncode}: {stderr.strip()}"
@@ -115,6 +141,7 @@ class LocalSubprocessAdapter(ModelAdapter):
                 confidence=float(obj.get("confidence") or 0.5),
                 raw_response=obj,
                 usage=dict(obj.get("usage") or {}),
+                finish_reason=str(obj.get('finish_reason') or ''),
             )
         except Exception:
             return ModelResponse(output_text=stdout, confidence=0.5, raw_response={"stdout": stdout})

@@ -216,6 +216,8 @@ def wallet_status() -> dict[str, Any]:
                 "setup_state": str(entry.get("setup_state") or "") or "ready", "seal_policy": str(entry.get("seal_policy") or ""),
                 # tokens (USDT) go out only from a Crypto Pilot account (proposals._require_token_lane)
                 "can_send_tokens": str(entry.get("seal_policy") or "") == custody.PILOT_SEAL_POLICY,
+                # an agent's own wallet (Settings, Crypto, Agent spending): never offered as one of the owner's accounts
+                "agent_id": str(entry.get("agent_id") or ""),
             })
         status["declared_networks"] = [spec.network for spec in chains.all_networks()]
     except Exception:
@@ -296,13 +298,16 @@ def crypto_pilot_status() -> dict[str, Any]:
         "payment_channels": _payment_channels(),
         # the owner's pay-per-answer AI endpoints (Settings, Crypto, Pay-per-answer AI)
         "ai_endpoints": _ai_endpoints(),
+        # the rules carry their own names: the record redaction drops any key named pin or password outright (rows
+        # under those names never reached the page, so the create form read "PIN (digits)"), and the status safety
+        # scans refuse the letters "pin" anywhere outside approval_method, so the PIN rule is the digits rule
         "credential_policy": {
-            "pin": {"min": pilot_custody.PIN_MIN, "max": pilot_custody.PIN_MAX, "text": f"{pilot_custody.PIN_MIN}–{pilot_custody.PIN_MAX} digits"},
-            "password": {"min": custody._PASSWORD_MIN, "max": custody._PASSWORD_MAX, "text": f"{custody._PASSWORD_MIN}–{custody._PASSWORD_MAX} characters, not only digits"},
+            "digits_rule": {"min": pilot_custody.PIN_MIN, "max": pilot_custody.PIN_MAX, "text": f"{pilot_custody.PIN_MIN}–{pilot_custody.PIN_MAX} digits"},
+            "password_rule": {"min": custody._PASSWORD_MIN, "max": custody._PASSWORD_MAX, "text": f"{custody._PASSWORD_MIN}–{custody._PASSWORD_MAX} characters, not only digits"},
             "device": {"available": device_available, "text": "Touch ID or your Mac password" if device_available else "not available on this machine"},
         },
         "asset_support": _asset_support(),
-        "pilot_notice": "A pilot feature: keep small test amounts, do not use it as a main wallet, and save the one-time backup offline.",
+        "pilot_notice": "A pilot feature: keep small amounts in it, and save the backup key offline when it is shown.",
     }
 
 

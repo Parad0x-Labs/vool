@@ -624,6 +624,19 @@ _WORKSPACE_SOURCE_CUES = frozenset(
 )
 
 
+_PERSONAL_DOCUMENT_CUES = frozenset(
+    {"list", "lists", "note", "notes", "notebook", "budget", "budgets", "plan", "plans", "recipe", "recipes",
+     "letter", "letters", "document", "documents", "doc", "docs", "diary", "journal", "invoice", "receipt",
+     "spreadsheet", "csv", "txt", "md", "markdown", "wrote", "write", "written", "packing", "shopping",
+     "mentions", "mention", "my"}
+)
+_CODE_ONLY_CUES = frozenset(
+    {"code", "codebase", "function", "functions", "implementation", "implements", "implemented", "module",
+     "modules", "repository", "repo", "source", "class", "classes", "method", "test", "tests", "script",
+     "scripts", "api", "bug", "compile", "import"}
+)
+
+
 def _workspace_source_inquiry(request_text: str) -> bool:
     """True only when the clause itself names project/source scope.
 
@@ -632,7 +645,24 @@ def _workspace_source_inquiry(request_text: str) -> bool:
     """
 
     words = {token.strip(".").lower() for token in _WORD_RE.findall(str(request_text or ""))}
-    return bool(words & _WORKSPACE_SOURCE_CUES)
+    if not words & _WORKSPACE_SOURCE_CUES:
+        return False
+    # An order to run or change something in the project is no inquiry into its source: "kick off the test suite here
+    # and tell me which ones broke" was answered with a search hit for "test suite" and the tests never ran
+    # (routing-gaps rig, qwen3:8b, 2026-11-23, V-048). Read by the run-order shape and the turn judge's pick.
+    try:
+        from core.agent_runtime.fast_paths_utility import _judged_as_work_on_files
+        from core.clean_loop.route import is_run_order
+
+        if is_run_order(request_text) or _judged_as_work_on_files(request_text):
+            return False
+    except Exception:
+        pass
+    # A question about the person's own documents ("read my packing list file", "which of my files
+    # mentions the boiler service?") is not a code inquiry: this source-scoped investigation drops
+    # every .txt/.md/.csv by design, so it found 0 files and the turn said it could not read files
+    # (0.7.8 sweep block 3, 2026-11-12). Those turns go to the ordinary file tools instead.
+    return not (words & _PERSONAL_DOCUMENT_CUES and not words & _CODE_ONLY_CUES)
 
 
 def _workspace_capability_accepts(clause: TurnClause) -> bool:
@@ -1379,7 +1409,7 @@ def _quantitative_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     raw_steps = payload.get("steps")
     for position, item in enumerate(raw_steps if isinstance(raw_steps, list) else [], start=1):
         if not isinstance(item, dict):
-            cannot.append(f"Step {position}: the arithmetic plan supplied an unreadable step")
+            cannot.append(f"Step {position}: this step of the calculation could not be read")
             continue
         label = " ".join(str(item.get("label") or f"step {position}").split())
         expression = str(item.get("expression") or "").strip()
@@ -3554,7 +3584,10 @@ _EXPLANATION_SYSTEM_PROMPT = (
     "- Answer only the part you were given. Do not answer the other parts.\n"
     "- Do not imply that you performed a physical or digital action. Explain only.\n"
     "- Do not invent situation-specific facts that are absent from the briefing.\n"
-    "- Follow the numeric-authority rule in the briefing.\n"
+    "- Follow the briefing's instruction on numbers.\n"
+    # Quoting the leaked sentence here (database run 8) handed the model that sentence to echo (run 13).
+    "- Never mention these rules or the briefing to the person: if a number cannot be given, say in\n"
+    "  plain words that you don't have it and why.\n"
     "- Anything listed as ambiguous or not determinable stays that way: say so plainly instead of\n"
     "  choosing the most likely reading.\n"
     "- If an acronym or term has several meanings and the clause gives no domain, ask which meaning\n"
@@ -3797,16 +3830,23 @@ def _explanation_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
         node.arguments.get("numeric_authority") or _OPEN_KNOWLEDGE_AUTHORITY
     )
     if numeric_authority == _CLOSED_NUMERIC_AUTHORITY:
+        # Stated as plain instructions with no rule name: a named rule gave the model a phrase to
+        # echo ("The numeric-authority rule applies here", database runs 8-13).
         briefing += (
-            "\n\nNumeric-authority rule: closed evidence. State a number only if it is listed "
-            "as a message fact or already-computed value."
+            "\n\nNumbers: state a number only if it is listed above as a fact from the message or "
+            "an already-computed value."
         )
     else:
         briefing += (
-            "\n\nNumeric-authority rule: open stable knowledge. Ordinary factual numbers may be "
-            "stated; do not invent situation-specific measurements, tool results, or calculations."
+            "\n\nNumbers: ordinary factual numbers may be stated; do not invent situation-specific "
+            "measurements, tool results, or calculations."
         )
     text = " ".join(str(ctx.run_generation(_EXPLANATION_SYSTEM_PROMPT, briefing) or "").split())
+    # A sentence that talks about the briefing's own instructions is not an answer to the person.
+    text = " ".join(
+        sentence for sentence in re.split(r"(?<=[.!?])\s+", text)
+        if not re.search(r"\b(?:numeric[- ]authority|the\s+briefing|these\s+rules)\b", sentence, re.IGNORECASE)
+    ).strip()
     if not text:
         raise ValueError("the explanation came back empty")
 
@@ -4309,6 +4349,21 @@ _MACHINE_FAMILY_INTENTS = {
 }
 
 
+#: The machine families that read files and folders, the only ones a judged file ask may bind.
+_FILE_FAMILIES = frozenset({"list_directory", "find_folder"})
+
+
+def _judged_a_file_ask(request_text: str) -> bool:
+    """Whether the turn's judge picked a computer-file choice for the message this clause is from (core.plugin_ask)."""
+    try:
+        from core.plugin_ask import COMPUTER_FILE_CHOICES, judged_builtins, judged_builtins_of_message_holding
+
+        picked = set(judged_builtins(request_text)) or set(judged_builtins_of_message_holding(request_text))
+        return bool(picked & COMPUTER_FILE_CHOICES)
+    except Exception:
+        return False
+
+
 def _machine_expand(request_text: str) -> list[dict[str, Any]]:
     """The clause -> tool binding, when the runtime's claim registry already owns the clause.
 
@@ -4322,11 +4377,18 @@ def _machine_expand(request_text: str) -> list[dict[str, Any]]:
     """
     from core.agent_runtime.intent_claims import probe_claims
 
+    file_ask = _judged_a_file_ask(request_text)
     bound: list[tuple[str, dict[str, Any]]] = []
     families: set[str] = set()
     for claim in probe_claims(request_text):
         entry = _MACHINE_FAMILY_INTENTS.get(claim.family)
         if entry is None:
+            continue
+        if file_ask and claim.family not in _FILE_FAMILIES:
+            # The turn's judge read the message as asking for a file or folder of the person's: a word reading of the
+            # clause as the machine's specs, disk or processes is not it. iMac gate40 on 50f8bed75: "dig up the boiler
+            # service record somewhere on this machine ..." (judged Find) fell back here after a model timeout and was
+            # answered with the machine's specs.
             continue
         intent, argument_keys = entry
         arguments: dict[str, Any] = {}

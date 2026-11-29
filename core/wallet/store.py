@@ -10,7 +10,7 @@ import contextlib
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
@@ -95,18 +95,67 @@ SCHEMA = (
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_transfers_nonce ON wallet_transfers(network, from_address, nonce) "
     "WHERE family = 'evm' AND state IN ('claimed', 'signed', 'signed_revoked', 'dispatching', 'unknown', 'pending', 'confirmed', 'failed_on_chain')",
     "CREATE INDEX IF NOT EXISTS idx_wallet_transfers_state ON wallet_transfers(state, updated_at)",
+    # agent allowances (core.wallet.allowances): the terms, the listed services, the holds and the decision log
+    """CREATE TABLE IF NOT EXISTS wallet_agent_allowances (
+        allowance_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL DEFAULT '', agent_id TEXT NOT NULL, wallet_id TEXT NOT NULL,
+        network TEXT NOT NULL, asset TEXT NOT NULL, state TEXT NOT NULL, pause_reason TEXT NOT NULL DEFAULT '',
+        per_payment_minor INTEGER NOT NULL, window_seconds INTEGER NOT NULL, window_minor INTEGER NOT NULL, total_minor INTEGER NOT NULL,
+        max_payments INTEGER NOT NULL, min_interval_seconds INTEGER NOT NULL, ask_above_minor INTEGER NOT NULL DEFAULT 0,
+        expires_at REAL NOT NULL, strikes_refused INTEGER NOT NULL DEFAULT 0, strikes_undelivered INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_agent_allowances_live ON wallet_agent_allowances(agent_id, wallet_id, network, asset) WHERE state <> 'revoked'",
+    """CREATE TABLE IF NOT EXISTS wallet_agent_allowance_services (
+        allowance_id TEXT NOT NULL, origin TEXT NOT NULL, total_minor INTEGER NOT NULL, pay_to TEXT NOT NULL DEFAULT '',
+        pinned_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (allowance_id, origin))""",
+    # what one helper of the allowance's agent may spend out of it (core.wallet.allowances.helper_slice); no row = none
+    """CREATE TABLE IF NOT EXISTS wallet_agent_helper_terms (
+        allowance_id TEXT PRIMARY KEY, per_payment_minor INTEGER NOT NULL, total_minor INTEGER NOT NULL, updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS wallet_agent_spends (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, allowance_id TEXT NOT NULL, root_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+        proposal_id TEXT NOT NULL UNIQUE, origin TEXT NOT NULL, request_digest TEXT NOT NULL, pay_to TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL, state TEXT NOT NULL, delivered TEXT NOT NULL DEFAULT 'unknown', spent_at REAL NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_wallet_agent_spends_window ON wallet_agent_spends(root_id, spent_at)",
+    """CREATE TABLE IF NOT EXISTS wallet_agent_decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, allowance_id TEXT NOT NULL DEFAULT '', proposal_id TEXT NOT NULL DEFAULT '',
+        origin TEXT NOT NULL DEFAULT '', pay_to TEXT NOT NULL DEFAULT '', amount_minor INTEGER NOT NULL DEFAULT 0, decision TEXT NOT NULL,
+        reason TEXT NOT NULL, created_at REAL NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_wallet_agent_decisions_agent ON wallet_agent_decisions(agent_id, created_at)",
+    # the person's own wallets by role (core.wallet.wallet_roles): a wallet's kind, and the Main wallet of each network
+    """CREATE TABLE IF NOT EXISTS wallet_roles (
+        wallet_id TEXT PRIMARY KEY, kind TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS wallet_main (
+        network TEXT PRIMARY KEY, wallet_id TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    # which wallets have a password-sealed backup in the computer's secure store (core.wallet.keychain_backup); no key here
+    """CREATE TABLE IF NOT EXISTS wallet_keychain_backups (
+        wallet_id TEXT PRIMARY KEY, network TEXT NOT NULL, address TEXT NOT NULL, saved_at TEXT NOT NULL)""",
+    # which wallets VOOL last wrote a password-sealed backup for to a USB stick (core.wallet.usb_backup); no key, no path
+    """CREATE TABLE IF NOT EXISTS wallet_usb_backups (
+        wallet_id TEXT PRIMARY KEY, network TEXT NOT NULL, address TEXT NOT NULL, drive_name TEXT NOT NULL, saved_at TEXT NOT NULL)""",
+    # the security key (FIDO2 hmac-secret) a wallet's seal also needs (core.wallet.pilot_custody, core.wallet.security_key):
+    # the credential id and salt VOOL asks the key with; the key's secret never leaves the key
+    """CREATE TABLE IF NOT EXISTS wallet_security_keys (
+        wallet_id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, salt TEXT NOT NULL, name TEXT NOT NULL, added_at TEXT NOT NULL)""",
+    # a wallet whose key lives only on a Ledger (core.wallet.pilot_custody, core.wallet.ledger): the account path the
+    # Ledger signs with; no key is kept here
+    """CREATE TABLE IF NOT EXISTS wallet_ledgers (
+        wallet_id TEXT PRIMARY KEY, network TEXT NOT NULL, path TEXT NOT NULL, added_at TEXT NOT NULL)""",
 )
 
 TABLES: tuple[str, ...] = (
     "wallet_profiles", "wallet_proposals", "wallet_proposal_events", "wallet_spend_ledger", "wallet_limits",
     "wallet_card_tokens", "wallet_receipts", "wallet_signing_requests", "wallet_x402_bindings", "wallet_controls",
     "wallet_facilitators", "wallet_unlock_attempts", "wallet_quotes", "wallet_transfers", "wallet_usepod_operations",
+    "wallet_agent_allowances", "wallet_agent_allowance_services", "wallet_agent_spends", "wallet_agent_decisions", "wallet_agent_helper_terms",
+    "wallet_roles", "wallet_main", "wallet_keychain_backups", "wallet_usb_backups", "wallet_security_keys",
+    "wallet_ledgers",
 )
 
 #: Columns added after a table first shipped. Additive, idempotent, checked on every connection.
 _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("wallet_spend_ledger", "state", "TEXT NOT NULL DEFAULT 'settled'"),
     ("wallet_signing_requests", "family", "TEXT NOT NULL DEFAULT 'svm'"),
+    # at most this many payments of an allowance inside its window (core.wallet.allowances; 0 = no such count)
+    ("wallet_agent_allowances", "window_payments", "INTEGER NOT NULL DEFAULT 0"),
     ("wallet_signing_requests", "typed_data_b64", "TEXT NOT NULL DEFAULT ''"),
     ("wallet_spend_ledger", "fee_minor", "INTEGER NOT NULL DEFAULT 0"),
     ("wallet_profiles", "device_sealed_blob", "TEXT NOT NULL DEFAULT ''"),
@@ -153,16 +202,27 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("wallet_spend_ledger", "settled_at", "REAL NOT NULL DEFAULT 0"),
     # PA Contacts: the recipient snapshot a proposal was resolved to ('' = none named)
     ("wallet_proposals", "recipient_json", "TEXT NOT NULL DEFAULT ''"),
+    # the sha256 of the exact Solana message this proposal's claim signs ('' = none claimed yet, or not a Solana
+    # message): two payments never claim one message, so the chain never runs them as one transaction
+    ("wallet_proposals", "message_digest", "TEXT NOT NULL DEFAULT ''"),
     # an x402 SDK payment's EIP-3009 authorization: {kind, token, from_block} at the claim, plus its nonce and window
     # once signed. Such a row takes no account nonce ('' = not an authorization row)
     ("wallet_transfers", "authorization_json", "TEXT NOT NULL DEFAULT ''"),
+    # an agent's own small wallet (core.wallet.agent_wallets): the agent it belongs to and where its balance returns
+    # ('' = the owner's wallet). Its credential is held by this machine, so it never proves the owner.
+    ("wallet_profiles", "agent_id", "TEXT NOT NULL DEFAULT ''"),
+    ("wallet_profiles", "agent_return_address", "TEXT NOT NULL DEFAULT ''"),
 )
 
 #: Statements that depend on added columns: they run after ``_ensure_columns`` on every connection, so an upgraded
 #: database gains them in the same pass that gains the columns.
 POST_MIGRATION: tuple[str, ...] = (
+    # one claimed message, one proposal, on the message alone: its blockhash names the cluster, while a proposal keeps the
+    # spelling of its chain it was made with (an earlier per-spelling index, where present, is implied by this one)
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_proposals_message_digest ON wallet_proposals(message_digest) WHERE message_digest <> ''",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_profiles_creation_key ON wallet_profiles(network, creation_key) WHERE creation_key <> ''",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_quotes_open ON wallet_quotes(proposal_id) WHERE state = 'open'",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_profiles_agent ON wallet_profiles(agent_id, network) WHERE agent_id <> '' AND setup_state <> 'cancelled'",
 )
 
 
@@ -195,11 +255,38 @@ def _raw_conn() -> sqlite3.Connection:
     return runtime_conn()
 
 
+#: this thread's open wallet connections, and the records waiting for the last of them to close
+_OPEN = threading.local()
+
+
+def after_connections_close(filing: Callable[[], Any]) -> bool:
+    """Run ``filing`` once this thread's wallet connections are all closed; False, with nothing kept, when none is open.
+
+    A refusal raised inside a claim's BEGIN IMMEDIATE is filed on another connection to the same database: filed
+    there and then, it waited for the claim's own write lock until the busy timeout ran out, and was lost. Kept until
+    the claim's transaction ended, it is filed at once, before the refusal reaches the caller."""
+    if not getattr(_OPEN, "depth", 0):
+        return False
+    _OPEN.pending = [*getattr(_OPEN, "pending", []), filing]
+    return True
+
+
+def _closed() -> None:
+    _OPEN.depth -= 1
+    if _OPEN.depth:
+        return
+    pending, _OPEN.pending = list(getattr(_OPEN, "pending", [])), []
+    for filing in pending:
+        with contextlib.suppress(Exception):  # observability never fails the refusal it records
+            filing()
+
+
 @contextmanager
 def connection() -> Iterator[sqlite3.Connection]:
     """A migrated connection with the wallet schema present. Commits on clean exit."""
     with LOCK:
         conn = _raw_conn()
+        _OPEN.depth = getattr(_OPEN, "depth", 0) + 1
         try:
             for statement in SCHEMA:
                 conn.execute(statement)
@@ -213,4 +300,7 @@ def connection() -> Iterator[sqlite3.Connection]:
                 conn.rollback()
             raise
         finally:
-            conn.close()
+            try:
+                conn.close()
+            finally:
+                _closed()

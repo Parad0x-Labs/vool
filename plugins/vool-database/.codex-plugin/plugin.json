@@ -10,7 +10,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "VOOL Database",
-    "shortDescription": "Typed database tools over disposable SQLite files.",
+    "shortDescription": "Lets VOOL keep small databases of its own on this computer, look things up in them, and change them with a backup first.",
     "category": "Data",
     "developerName": "sls_0x"
   },
@@ -177,14 +177,14 @@
             "description": "Values for the :name parameters in the statement; never interpolate values into sql."
           },
           "row_limit": {
-            "type": "integer",
+            "type": ["integer", "string"],
             "minimum": 1,
             "maximum": 1000,
             "default": 200,
             "description": "Maximum rows returned; extra rows are reported as truncated."
           },
           "max_seconds": {
-            "type": "integer",
+            "type": ["integer", "string"],
             "minimum": 1,
             "maximum": 30,
             "default": 5,

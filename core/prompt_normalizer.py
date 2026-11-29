@@ -3,12 +3,14 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-from datetime import datetime
+import threading
+from collections import OrderedDict
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from core import policy_engine
-from core.bootstrap_context import canonical_runtime_transcript
+from core.bootstrap_context import _capsule_block_carries_no_evidence, canonical_runtime_transcript
 from core.context_history_authority import (
     AUTHORITATIVE_CORRECTIONS_PREFIX,
     EXPANDED_HISTORY_MESSAGES,
@@ -36,6 +38,7 @@ from core.output_budget_policy import (
 )
 from core.plain_task_routing import plain_task_kind
 from core.stipulated_frame import STIPULATED_FRAME_PROMPT_GUIDANCE, has_stipulated_frame
+from core.tool_catalog_wire import CATALOG_OPENER_WITH_SPECS, CLOSING_RULES_START, PROSE_ONLY_START
 from core.tool_intent_executor import runtime_tool_specs
 from core.user_preferences import load_preferences
 from core.visual_playbooks import detect_visual_genre, visual_playbook_directive
@@ -95,6 +98,9 @@ _HISTORICAL_CONTEXT_SOURCE_TYPES = {
 # Payload categories, imported by name so this module never has to depend on the breakdown module
 # at import time (core.prompt_payload_breakdown imports core.prompt_assembly_report, which is on
 # this module's own import chain). The two must agree; a guard test asserts they do.
+#: Loop source-context key: the tool intents the model asked for again in this turn with the same arguments, which
+#: did not run again. Set for the one round after (core.agent_runtime.research_tool_loop_facade).
+REPEATED_CALL_NOT_RUN_KEY = "tool_loop_repeated_call_not_run"
 _PAYLOAD_SYSTEM_BOOTSTRAP = "system_bootstrap"
 _PAYLOAD_CHAT_HISTORY = "chat_history"
 _PAYLOAD_PROJECT_CONTEXT = "project_context"
@@ -115,6 +121,17 @@ _PAYLOAD_SEGMENTS_KEY = "prompt_payload_segments"
 # message carries only text that is the same from turn to turn. (Ported from 00ba5bd.)
 _PER_TURN_SYSTEM_SEGMENTS = frozenset({"skill_guidance", "x_editorial_voice", "tool_catalog", "private_chat"})
 TURN_DIRECTIVES_METADATA_KEY = "turn_directives"
+
+#: The tool catalog travels as its OWN system message (after history, beside the turn
+#: directives). These are the renderer's own opening words -- the stable identifiers for the
+#: catalog's first bytes -- kept beside the renderer so they can never drift apart.
+_TOOL_CATALOG_OPENER_WITH_SPECS = CATALOG_OPENER_WITH_SPECS
+_TOOL_CATALOG_OPENER_EMPTY = (
+    "If no real runtime tool is available, use respond.direct with the actual answer in its message field."
+)
+TOOL_CATALOG_WIRE_OPENERS = (_TOOL_CATALOG_OPENER_WITH_SPECS, _TOOL_CATALOG_OPENER_EMPTY)
+#: Skill guidance is appended inside the prose catalog text, after this marker.
+TOOL_CATALOG_SKILL_GUIDANCE_MARKER = "\nSkill guidance from installed plugins"
 
 
 _SCOPE_DISCIPLINE_TEXT = (
@@ -343,6 +360,12 @@ def normalize_prompt(
                             "skills": skill_provenance_rows(_matched_worker_skills.skills),
                         },
                     )
+    from core.x_feedback import prompt_segment_for_turn
+
+    _worker_ratings = prompt_segment_for_turn(
+        str(user_text or ""), task_class=str(task_class or ""), source_context=source_context,
+        guidance=getattr(tool_offer, "skill_guidance", None),
+    )
     system = InternalMessage(
         role="system",
         content=(
@@ -352,6 +375,7 @@ def normalize_prompt(
             f"Output mode: {output_mode}. "
             f"Constraints: {' '.join(constraints)}"
             + (f"\n\n{_skill_guidance_block}" if _skill_guidance_block else "")
+            + (f"\n\n{_worker_ratings}" if _worker_ratings else "")
         ),
     )
     user = InternalMessage(
@@ -380,7 +404,7 @@ def normalize_prompt(
         task_kind=task_kind,
         task_class=task_class,
         output_mode=output_mode,
-        messages=[system, user, context],
+        messages=[system, *(_reviewed_working_context_messages(source_context)), user, context],
         trace_id=trace_id,
         max_output_tokens=int(generation_profile["max_output_tokens"]),
         temperature=float(generation_profile["temperature"]),
@@ -406,6 +430,22 @@ def normalize_prompt(
         },
         attachments=list(context_result.report.to_dict().get("external_evidence_attachments") or []),
     )
+
+
+def _reviewed_working_context_messages(source_context: dict[str, Any] | None) -> list[InternalMessage]:
+    """Attach reviewed file/settings evidence without inventing transcript turns."""
+    context = dict(source_context or {})
+    session_id = str(context.get("runtime_session_id") or context.get("session_id") or context.get("chat_id") or "").strip()
+    if not session_id:
+        return []
+    from core.chat_import.store import reviewed_working_context
+    from core.context_scope import ContextAccessPolicy
+
+    content = reviewed_working_context(session_id)
+    if not content:
+        return []
+    ContextAccessPolicy.for_request(session_id=session_id, source_context=context)
+    return [InternalMessage(role="context", content=content)]
 
 
 def _communication_style_guide() -> str:
@@ -601,6 +641,24 @@ def _build_conversational_request(
                 _PAYLOAD_SYSTEM_BOOTSTRAP,
                 build_polished_writing_prompt(persona_name=persona_name),
             ))
+        # A TOOL turn that the creative profile took keeps its native tool definitions but used
+        # to lose the text catalog entirely -- the director prompt replaced it, and a local model
+        # reading only prose had no way to know its tools (measured: a creative-series skill turn
+        # carried set.save/set.use as native definitions and an empty catalog). The catalog rides
+        # along on the director profile exactly as on the plain profile, from the SAME offer.
+        if output_mode == "tool_intent":
+            from core.capability_graph import family_hint_from_task_class
+
+            _director_catalog = _tool_intent_catalog_text(
+                family_hint=family_hint_from_task_class(task_class),
+                user_text=str(user_text or ""),
+                task_class=str(task_class or ""),
+                source_context=source_context if isinstance(source_context, dict) else None,
+                offer=tool_offer,
+            )
+            if _director_catalog:
+                tool_catalog_guidance = _director_catalog
+                system_segments.append(("tool_catalog", _PAYLOAD_TOOL_CATALOG, _director_catalog))
     elif prompt_profile == "chat_exact":
         system_segments.extend([
             ("persona", _PAYLOAD_SYSTEM_BOOTSTRAP, f"You are {persona_name}."),
@@ -665,6 +723,12 @@ def _build_conversational_request(
         tooling_guidance = _tooling_guidance(has_openclaw_tools=has_openclaw_tools)
         from core.capability_graph import family_hint_from_task_class
         _tct_family_hint = family_hint_from_task_class(task_class)
+        # The tool catalog's ONE representation is the prose render the pins describe: the
+        # runtime-catalog tests (canonical names, guidance tails, v050 attribution) all read
+        # the prose catalog, and a native-wire directive that re-encoded it could not keep
+        # their invariants under the pytest policy's seating. The duplication between the
+        # prose catalog and the wire's native schemas is a known, named cost, not a silent
+        # re-encoding.
         tool_catalog_guidance = (
             _tool_intent_catalog_text(
                 family_hint=_tct_family_hint,
@@ -712,10 +776,12 @@ def _build_conversational_request(
                 "Do not mention internal systems, confidence scores, or planning steps.",
             ),
         ])
+
     # Selected skills enter context on EVERY executing profile: the typed selection here is the
     # SAME call the router's offer makes, so what the ledger records and what the prompt carries
-    # cannot drift. tool_intent turns already embed guidance inside their tool catalog — adding
-    # the segment there too would double-inject.
+    # cannot drift. A tool_intent turn on the prose wire embeds guidance inside its tool catalog;
+    # on the native wire the catalog segment is the protocol directive, so guidance rides its own
+    # segment there instead. Either way it is injected exactly once.
     _x_editorial_state: dict[str, Any] = {}
     if output_mode != "tool_intent" and str(task_class or "").strip():
         from core.tool_offer_assembly import skill_guidance_for
@@ -777,6 +843,17 @@ def _build_conversational_request(
                     ("x_editorial_voice", _PAYLOAD_SYSTEM_BOOTSTRAP, _voice_segment)
                 )
 
+    # Local social guidance also belongs to native tool turns. Their skill text is
+    # already in the tool catalog, while the dynamic rating store must be read now.
+    from core.x_feedback import prompt_segment_for_turn
+
+    _rating_segment = prompt_segment_for_turn(
+        str(user_text or ""), task_class=str(task_class or ""), source_context=source_context,
+        guidance=getattr(tool_offer, "skill_guidance", None),
+    )
+    if _rating_segment and not any(_rating_segment in str(segment[2]) for segment in system_segments):
+        system_segments.append(("x_feedback", _PAYLOAD_SYSTEM_BOOTSTRAP, _rating_segment))
+
     # User rules (core.user_rules): the rules that bind this chat, stable until a rule is added or
     # removed, so they belong in the cached system prefix rather than the per-turn message.
     _user_rules_block = ""
@@ -791,11 +868,22 @@ def _build_conversational_request(
     # promise to remember. Per turn, because the switch can change between turns.
     _private_block = ""
     with contextlib.suppress(Exception):
-        from core.private_chat import NOT_ON_KEY, not_on_prompt_block, private_prompt_block, turn_is_private
+        from core.private_chat import (
+            NOT_ON_KEY,
+            is_private,
+            not_on_prompt_block,
+            private_prompt_block,
+            session_id_from,
+            this_turn_prompt_block,
+            turn_is_private,
+        )
         from core.private_chat_languages import ui_locale_of
 
         if turn_is_private(source_context):
-            _private_block = private_prompt_block(ui_locale_of(source_context))
+            # Only this message kept out while the chat is saved: "Private chat is on" would be untrue.
+            _chat = session_id_from(source_context if isinstance(source_context, dict) else None)
+            _private_block = (this_turn_prompt_block() if _chat and not is_private(_chat)
+                              else private_prompt_block(ui_locale_of(source_context)))
         elif isinstance(source_context, dict) and source_context.get(NOT_ON_KEY):
             _private_block = not_on_prompt_block(ui_locale_of(source_context))
     if _private_block:
@@ -806,20 +894,34 @@ def _build_conversational_request(
     )
     # Everything that changes from one turn to the next, in the order it used to be appended to
     # the leading system message. Emitted as one system message after the history (see
-    # _PER_TURN_SYSTEM_SEGMENTS).
+    # _PER_TURN_SYSTEM_SEGMENTS). The tool catalog is NOT joined in here: it travels as its own
+    # system message beside this one (same post-history cache class), carrying whichever single
+    # representation the assembly chose above -- full prose catalog or native-wire directive.
     turn_directives: list[str] = [
         text
         for name, _category, text in system_segments
-        if name in _PER_TURN_SYSTEM_SEGMENTS and str(text or "").strip()
+        if name in _PER_TURN_SYSTEM_SEGMENTS
+        and name != "tool_catalog"
+        and str(text or "").strip()
     ]
+    tool_catalog_wire_text = next(
+        (
+            str(text)
+            for name, _category, text in system_segments
+            if name == "tool_catalog" and str(text or "").strip()
+        ),
+        "",
+    )
 
     # A response-shaping follow-up is scoped to the immediate assistant answer.
     # Do not put unrelated per-turn facts (especially the clock) beside that
     # answer: small local models can satisfy an exact shape with the wrong fact
     # when the shape request is ambiguous.  The focused guidance above carries
     # the only source the model should transform.
-    reference_now = None if focused_assistant_followup else datetime.now().astimezone()
-    runtime_truth = "" if reference_now is None else _runtime_turn_truth(source_context, reference_now=reference_now)
+    reference_now = None if focused_assistant_followup else turn_reference_now(source_context, current_turn_id)
+    runtime_truth = "" if reference_now is None else _runtime_turn_truth(
+        source_context, reference_now=reference_now, asked_text=current_user_raw_text or user_text
+    )
     if runtime_truth:
         turn_directives.append(runtime_truth)
         system_segments.append(("runtime_truth", _PAYLOAD_SYSTEM_BOOTSTRAP, runtime_truth))
@@ -916,7 +1018,9 @@ def _build_conversational_request(
     capsule_messages = [
         message
         for message in history_messages
-        if message.role == "system" and "<retrieved_context>" in message.content
+        if message.role == "system"
+        and "<retrieved_context>" in message.content
+        and not _capsule_block_carries_no_evidence(message.content)
     ]
     history_messages = [message for message in history_messages if message not in capsule_messages]
     memory_qa_turn = bool(capsule_messages) and _is_memory_qa_turn(
@@ -952,15 +1056,16 @@ def _build_conversational_request(
     ):
         from core.tiered_context_loader import MEMORY_QA_PROFILE
 
+        effective_context_profile = (
+            MEMORY_QA_PROFILE
+            if memory_qa_turn
+            else "chat_capsule"
+            if capsule_messages
+            else prompt_profile
+        )
         context_message = _conversational_context_message(
             context_result,
-            prompt_profile=(
-                MEMORY_QA_PROFILE
-                if memory_qa_turn
-                else "chat_capsule"
-                if capsule_messages
-                else prompt_profile
-            ),
+            prompt_profile=effective_context_profile,
         )
     # The FINAL budget is where a carried continuation artifact would die: it arrives larger
     # than the 5,000-char window and the budget drops an over-sized unit whole (measured live
@@ -1025,6 +1130,12 @@ def _build_conversational_request(
             "ownership, and project facts. Use it instead of model priors, and do not invent a "
             "conflicting owner, product expansion, or project description."
         )
+    from core.tool_use_retry import retry_directive
+
+    _tool_use_retry = retry_directive(source_context)
+    if _tool_use_retry:
+        system_segments.append(("tool_use_retry_directive", _PAYLOAD_ANSWER_BINDER, _tool_use_retry))
+        turn_directives.append(_tool_use_retry)
     tool_observation_message = _runtime_tool_observation_message(source_context)
     followup_message = _followup_context_message(source_context)
     user = InternalMessage(
@@ -1097,6 +1208,26 @@ def _build_conversational_request(
                 "x_editorial_draft_room",
             ),
         }
+    mailbox_rows = _mailbox_rows_to_list(source_context)
+    if mailbox_rows:
+        # The answer lists mail the read already returned, one line per message. The chat table's
+        # few hundred tokens cut that list mid-way (measured 2026-11-06 on the operator's machine:
+        # the reply stopped at "Here's who they're from (newest first):" with nothing under it).
+        # Room for every returned row; only emitted tokens cost anything, and the lane's own caps
+        # still bind.
+        room = min(_MAILBOX_LISTING_MAX_TOKENS, _MAILBOX_LISTING_BASE_TOKENS + mailbox_rows * _MAILBOX_ROW_TOKENS)
+        if room > int(generation_profile["max_output_tokens"]):
+            generation_profile = {
+                **generation_profile,
+                "max_output_tokens": room,
+                "output_budget_intent": _intent_entry(
+                    str(generation_profile.get("output_budget_intent", {}).get("output_mode") or output_mode),
+                    room,
+                    room,
+                    0,
+                    "mailbox_listing_room",
+                ),
+            }
     memory_prompt = _memory_prompt_metadata(
         source_context=source_context,
         source_platform=source_platform,
@@ -1119,7 +1250,9 @@ def _build_conversational_request(
     # reproducing its target on this head.
     if memory_prompt.get("suppressed_reason") in {"disabled_by_caller", "group_chat", "surface_not_allowed"}:
         capsule_messages = []
-    messages = [system, *history_messages]
+    working_context_messages = _reviewed_working_context_messages(source_context)
+    _label_payload_messages(working_context_messages, _PAYLOAD_FILES_ARTIFACTS, "reviewed_working_context")
+    messages = [system, *history_messages, *working_context_messages]
     turn_directives_message: InternalMessage | None = None
     if turn_directives:
         turn_directives_message = InternalMessage(
@@ -1132,6 +1265,19 @@ def _build_conversational_request(
             },
         )
         messages.append(turn_directives_message)
+    # The tool catalog message: opens with the renderer's own first words (stable across turns),
+    # never with a header, so the payload breakdown's segment equality holds byte-for-byte.
+    if tool_catalog_wire_text:
+        messages.append(
+            InternalMessage(
+                role="system",
+                content=tool_catalog_wire_text,
+                metadata={
+                    _PAYLOAD_CATEGORY_KEY: _PAYLOAD_TOOL_CATALOG,
+                    _PAYLOAD_SEGMENT_NAME_KEY: "tool_catalog",
+                },
+            )
+        )
     # The runtime clock and the user's corrections travel in the turn-directives message, not in
     # the leading system message (see _PER_TURN_SYSTEM_SEGMENTS). That message is the carrier the
     # request seal must name: marking index 0 instead left the clock with no surviving carrier, so
@@ -1151,12 +1297,21 @@ def _build_conversational_request(
     if followup_message is not None:
         messages.append(followup_message)
     messages.append(user)
+    plugin_follow_up_note = str((source_context or {}).get("plugin_follow_up_note") or "").strip()
+    if plugin_follow_up_note:
+        # Set by the tool loop for the first step of a short follow-up to a plugin turn only.
+        # It goes LAST, after the person's words. Measured on a local 8B model 2026-11-12: as a
+        # system line before the turn it changed nothing (0 tool calls); as the last message the
+        # model used the offered tool with the right text 10 times of 10.
+        note_message = InternalMessage(role="context", content=plugin_follow_up_note)
+        _label_payload_messages([note_message], _PAYLOAD_ACTIVITY_RECEIPTS, "plugin_follow_up_note")
+        messages.append(note_message)
 
     # Canonical transcript assembly precedes final budget and memory policy.
     # Only the evidence surviving those decisions may support this answer.
     from core.bootstrap_context import seal_request_evidence
 
-    actual_evidence = [*correction_messages, *history_messages, *capsule_messages]
+    actual_evidence = [*correction_messages, *history_messages, *capsule_messages, *working_context_messages]
     if context_message is not None:
         actual_evidence.append(context_message)
     if tool_observation_message is not None:
@@ -1260,12 +1415,163 @@ def _build_conversational_request(
     )
 
 
+_TURN_CLOCKS: OrderedDict[tuple[str, str], datetime] = OrderedDict()
+_TURN_CLOCKS_LOCK = threading.Lock()
+_TURN_CLOCKS_KEPT = 256
+_TURN_CLOCK_HELD_FOR = timedelta(hours=1)
+
+
+def turn_reference_now(source_context: dict[str, Any] | None, current_turn_id: str = "") -> datetime:
+    """The turn's clock: the time its first prompt was built, the same for every prompt of that turn.
+
+    Each prompt of a turn (the tool rounds, the answer after them) is built anew, and each one read the
+    clock again. The clock line sits about 830 tokens into the prompt, so the minute changing between two
+    rounds made the engine read everything after it again. Intel smoke on 94b9dad5d (2026-11-24, qwen3:8b
+    on a CPU that reads about 10 prompt tokens a second): "What is my locker number?" built its third tool
+    round at 12:05, its first at 11:57; 831 of 6,677 tokens were reused, the read took over 11 minutes and
+    the turn ran past the 15-minute limit. One turn is asked at one time, so its prompts say one time.
+    A prompt with no turn named reads the clock as before."""
+    now = datetime.now().astimezone()
+    context = source_context or {}
+    turn = str(context.get("cancel_turn_id") or context.get("turn_id") or current_turn_id or "").strip()
+    if not turn:
+        return now
+    key = (str(context.get("runtime_session_id") or context.get("session_id") or "").strip(), turn)
+    with _TURN_CLOCKS_LOCK:
+        held = _TURN_CLOCKS.get(key)
+        if held is not None and timedelta(0) <= now - held <= _TURN_CLOCK_HELD_FOR:
+            _TURN_CLOCKS.move_to_end(key)
+            return held
+        _TURN_CLOCKS[key] = now
+        _TURN_CLOCKS.move_to_end(key)
+        while len(_TURN_CLOCKS) > _TURN_CLOCKS_KEPT:
+            _TURN_CLOCKS.popitem(last=False)
+    return now
+
+
 def _runtime_clock_text(now: datetime) -> str:
     return (f"The current date and time is {now.strftime('%A %d %B %Y, %H:%M')} "
             f"({now.strftime('%Z')}, UTC offset {now.strftime('%z')}).")
 
 
-def _runtime_turn_truth(source_context: dict[str, Any] | None, *, reference_now: datetime | None = None) -> str:
+def _coming_days_text(now: datetime) -> str:
+    """The dates of the next seven days by weekday name, so a day a person names is read off, never worked out.
+
+    Mac gate on 561e3e9d0 (2026-11-23, a Monday, qwen3:8b): "remind me friday ..." in Lithuanian
+    ("penktadienį") and a move of a Friday reminder to a new time were both typed as Thursday 26 November.
+    The model had today's date and weekday, and still counted the days wrong; a listed date is copied."""
+    days = ", ".join((now + timedelta(days=offset)).strftime("%a %d %b") for offset in range(1, 8))
+    return f"Coming days: {days} (a named weekday is the first of these; a time alone keeps its day)."
+
+
+#: Canonical city names that are also everyday words or first names: read as a place they would put a clock line into
+#: ordinary messages ("over the easter weekend", "my friend Sofia", "an oral exam", "wake me at 7").
+_PLACE_NAMES_THAT_ARE_WORDS = frozenset({
+    "center", "easter", "oral", "wake", "midway", "canary", "jersey", "knox", "regina", "sofia", "beulah", "nome",
+    "chita", "salta", "dawson", "darwin",
+})
+
+
+def _places_named(text: str) -> list[tuple[str, str]]:
+    """(zone, label) for each city the text names by its own name, anywhere, in first-mention order.
+
+    Read by the name alone, not by an English "in <place>" in front of it: "à Tokyo", "w Sydney" and "in Sydney" name
+    the same city. The names are the time zone database's canonical cities (core.agent_runtime.fast_paths_utility
+    explains why that table and not a wider one) and VOOL's own aliases; Antarctic stations are left out, their names
+    are ordinary words and surnames (Davis, Casey, Palmer, Troll)."""
+    from core.agent_runtime.fast_paths_utility import _UTILITY_TIMEZONE_ALIASES, _canonical_zone_leaves
+
+    lowered = " ".join(str(text or "").split()).lower()
+    if not lowered:
+        return []
+    found: list[tuple[int, str, str]] = []
+    named = [(leaf, (zone, leaf.title())) for leaf, zone in _canonical_zone_leaves().items()]
+    named += [(marker, resolved) for marker, resolved in _UTILITY_TIMEZONE_ALIASES.items() if "/" not in marker]
+    for name, (zone, label) in named:
+        if str(zone).startswith("Antarctica/") or name in _PLACE_NAMES_THAT_ARE_WORDS:
+            continue
+        match = re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", lowered)
+        if match:
+            found.append((match.start(), str(zone), str(label)))
+    places: list[tuple[str, str]] = []
+    for _at, zone, label in sorted(found):
+        if all(zone != seen for seen, _label in places):
+            places.append((zone, label))
+    return places
+
+
+def _ask_the_place_before_the_answer(text: str, source_context: dict[str, Any] | None) -> None:
+    """Put the turn's web question, before the answer, to a message that names no place VOOL knows by name, when the
+    turn's tool judge picked one of VOOL's tools for it or Web lookups are off: its "no" for the time or date now in a
+    place names that place's zone
+    (core.online_asks.web_ask_verdict), whatever language the place is named in.
+
+    iMac gate26 on 11e7a9468 (qwen3:8b, Web lookups off): "Cât e ceasul acum la Viena?" was picked as a Reminders
+    ask, the pick was not confirmed, and the web question ran only after the answer, so the answer call held no time
+    in Vienna and the model gave the computer's own time. A web pick has its verdict already (asked once per turn).
+
+    With Web lookups off the question is put to any such message: the answer's own check (whether it may be out of
+    date, core.agent_runtime.turn_reasoning) puts the same question to it after the answer anyway, and reads this
+    verdict, so it costs no call of its own. iMac gate27 on 601705f2c: "Paljonko kello on nyt Tukholmassa?" was picked
+    no tool, the question ran only after the answer, and the reply gave the computer's own time as Stockholm's. With
+    the web on, a message the judge's first reading picked no tool for asks nothing here."""
+    if not isinstance(source_context, dict) or not str(text or "").strip():
+        return
+    try:
+        from core import plugin_ask
+        from core.intent_arbiter import _turn_key
+
+        if not _turn_key(source_context):
+            return
+        if not (plugin_ask.first_picks(text) or plugin_ask.judged_builtins(text)):
+            from core.remote_fetch_policy import effective_web_available
+
+            if effective_web_available(source_context):
+                return
+        from core.online_asks import web_ask_verdict
+
+        web_ask_verdict(text, source_context=source_context,
+                        session_id=str(source_context.get("session_id") or source_context.get("runtime_session_id") or ""))
+    except Exception:
+        return
+
+
+def _named_place_times_text(text: str, now: datetime, source_context: dict[str, Any] | None = None) -> str:
+    """The clock in the places the message names (a city or country whose time zone VOOL knows), in any language.
+
+    iMac gate23 on 97d3db22e (qwen3:8b, Web lookups off): "Wie spät ist es gerade in Sydney?" never reached the
+    date and time lane, whose readers know English clock phrasings only, and was refused as a web lookup. The clock is
+    a runtime fact: stated here, the model answers any wording, in the person's language, from it."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        places = _places_named(text)[:3]
+        try:
+            from core.online_asks import judged_clock_zone
+
+            judged = judged_clock_zone(text)
+            if not places and not judged and source_context is not None:
+                _ask_the_place_before_the_answer(text, source_context)
+                judged = judged_clock_zone(text)
+        except Exception:
+            judged = ""
+        if judged and all(judged != zone for zone, _label in places):
+            places.append((judged, judged.rsplit("/", 1)[-1].replace("_", " ")))
+        parts = []
+        for zone, label in places:
+            local = now.astimezone(ZoneInfo(str(zone)))
+            parts.append(f"{label}: {local.strftime('%A %d %B, %H:%M')} ({local.strftime('%Z')}, UTC offset "
+                         f"{local.strftime('%z')})")
+    except Exception:
+        return ""
+    if not parts:
+        return ""
+    return "If the person asks the time or date in a place this message names, it is now: " + "; ".join(parts) + "."
+
+
+def _runtime_turn_truth(
+    source_context: dict[str, Any] | None, *, reference_now: datetime | None = None, asked_text: str = ""
+) -> str:
     """Server-owned UI and scope facts the answering model must not pretend it cannot see."""
 
     context = dict(source_context or {})
@@ -1302,6 +1608,10 @@ def _runtime_turn_truth(source_context: dict[str, Any] | None, *, reference_now:
         "reference clock. If the event evidence is missing or ambiguous, say so plainly; never "
         "invent a time, date, duration or amount."
     )
+    facts.append(_coming_days_text(now))
+    place_times = _named_place_times_text(asked_text, now, context)
+    if place_times:
+        facts.append(place_times)
     workspace_path = str(context.get("workspace") or context.get("workspace_root") or "").strip()
     folder_name = Path(workspace_path).name if workspace_path else ""
     if folder_name:
@@ -1321,7 +1631,7 @@ def _runtime_turn_truth(source_context: dict[str, Any] | None, *, reference_now:
             f"The active workspace folder is named `{folder_name}`. Its full path is deliberately "
             "not included here; call `workspace.identity` if you need it."
         )
-    from core.auto_local_only_mode import is_auto_selection, turn_is_local_only
+    from core.auto_local_only_mode import is_auto_selection, turn_is_local_only, turn_is_offline
 
     requested_model = str(context.get("requested_model") or "").strip()
     if requested_model and not is_auto_selection(requested_model):
@@ -1330,16 +1640,26 @@ def _runtime_turn_truth(source_context: dict[str, Any] | None, *, reference_now:
             "The runtime enforces that selection; if asked which model is selected, state this value "
             "and never claim the selection is invisible."
         )
-    if turn_is_local_only(context):
+    if turn_is_offline(context):
+        # Offline closes the public network as well, so the model must not promise a lookup the
+        # egress door will refuse.
+        facts.append(
+            "This turn is running Offline: nothing may leave this computer. Cloud AI/model calls, "
+            "web search, browsing and every other online lookup are unavailable. Local files, "
+            "memory and local tools remain available. If the request needs current information "
+            "from the internet, say plainly that this chat is Offline and that choosing "
+            "Computer + web or Local first in the model menu lets VOOL look it up."
+        )
+    elif turn_is_local_only(context):
         # The model has to know the exact ceiling it is under. Local Only is a provider policy, not
         # a tool policy: claiming web/search is unavailable here caused models to invent a refusal
         # even while the deterministic tool planner was allowed to build the lookup.
         facts.append(
-            "This turn is running in Local Only mode: cloud AI/model calls are unavailable, "
+            "This turn is running in Computer + web mode: cloud AI/model calls are unavailable, "
             "including cloud verifier, planner and model fallbacks. Deterministic tools remain "
             "available under their own policies, including web search, retrieval, browser, "
             "filesystem and local API tools. Never claim web search is unavailable merely because "
-            "Local Only is enabled."
+            "this chat runs on this computer."
         )
     binding = str(context.get("workspace_binding") or "").strip().lower()
     project_id = str(context.get("project_id") or "").strip()
@@ -1402,9 +1722,36 @@ def _followup_context_message(source_context: dict[str, Any] | None) -> Internal
     from core.followup_continuity import render_prompt_context
 
     content = render_prompt_context(source_context)
+    # The chat's own record of its last request (core.conversation_state): stated in plain text so the model
+    # reads the same state the resolver did, instead of guessing it from the transcript.
+    state_note = str((source_context or {}).get("conversation_state_note") or "").strip()
+    if state_note:
+        content = f"{content}\n\n{state_note}".strip() if content else state_note
     if not content:
         return None
     return InternalMessage(role="context", content=content, metadata={"followup_continuity": True})
+
+
+#: Room for an answer that lists the mail a read returned: an opening line, then one line per
+#: message (sender, subject, date and a few words of what it says). Capped at the same 2048 the
+#: complete-collection chat profile uses.
+_MAILBOX_LISTING_BASE_TOKENS = 320
+_MAILBOX_ROW_TOKENS = 110
+_MAILBOX_LISTING_MAX_TOKENS = 2048
+
+
+def _mailbox_rows_to_list(source_context: dict[str, Any] | None) -> int:
+    """How many messages the turn's latest successful mail read handed the answer, or 0."""
+    for item in reversed(list((source_context or {}).get("runtime_tool_observations") or [])):
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("intent") or "").strip().lower() not in {"email.read", "email.open"}:
+            continue
+        if item.get("ok") is False:
+            continue
+        messages = item.get("messages")
+        return len(messages) if isinstance(messages, list) else 0
+    return 0
 
 
 def _runtime_tool_observation_message(
@@ -1450,11 +1797,35 @@ def _runtime_tool_observation_message(
         return None
     withheld_entirely = [_observation_label(item) for item in every[: len(every) - len(observations)]]
 
-    header = (
-        "Real tool observations from this same turn follow. Use them as ground truth. "
-        "Do not repeat an identical tool call. Continue the tool actions needed to fulfill the user's request; "
-        "finish with respond.direct only when the requested work is complete or a real blocker prevents it."
-    )
+    if (source_context or {}).get("tool_loop_terminal_synthesis"):
+        # The call that WRITES the answer after the tool loop ended: it has no tools, and the
+        # actions below already ran. Telling it to "continue the tool actions" made a model asked to
+        # "run the command" open its answer with "I can't run that command." although the command
+        # had run and its output was quoted in the same answer (app bugs 2026-11-12, real app,
+        # F1c: the model asked to run the same command again, the repeat guard stopped the loop,
+        # and this synthesis followed).
+        header = (
+            "Real tool observations from this same turn follow. Use them as ground truth. "
+            "These actions already ran for the user's request in this turn, so this reply is the final "
+            "answer: say what was done and what it showed, and say plainly if an action failed. "
+            "Do not say that an action listed here cannot be run, and do not offer to run it again."
+        )
+    else:
+        header = (
+            "Real tool observations from this same turn follow. Use them as ground truth. "
+            "Do not repeat an identical tool call. Continue the tool actions needed to fulfill the user's request; "
+            "finish with respond.direct only when the requested work is complete or a real blocker prevents it."
+        )
+        not_run = [str(name) for name in (source_context or {}).get(REPEATED_CALL_NOT_RUN_KEY) or () if str(name)]
+        if not_run:
+            # The loop's round after a call was asked for again (core.agent_runtime.research_tool_loop_facade):
+            # said here, in the message that sits last before the request, so the rest of the prompt is the one
+            # the model has already read.
+            header += (
+                " You asked again for " + ", ".join(dict.fromkeys(not_run)) + " with the same arguments. It already"
+                " ran in this turn and its result is below, so it was not run again. Answer the user now with"
+                " respond.direct from the results below, unless a different tool call is still needed."
+            )
     unfinished_code = list((source_context or {}).get("code_task_completion_feedback") or [])
     if unfinished_code:
         # Each row names the stage's lawful next actions (from the task runtime's stage machine),
@@ -2078,12 +2449,17 @@ def _generation_profile(
     The intent accompanies `max_output_tokens` so a later step can resolve
     this answer-length contract against the lane serving the turn.
     """
+    # One request over a pasted piece is shaped by the request alone: a number, a list or an
+    # exact phrase inside the piece is material, not a length the user asked for. Measured on
+    # the Mac skills A/B (f4f048f7): the article under "Turn this into an X article:" read as a
+    # counted collection and was given 320 tokens.
+    paste_head = _pasted_request_head(user_text)
     profile = _generation_profile_shape(
         surface=surface,
         task_kind=task_kind,
         output_mode=output_mode,
         task_class=task_class,
-        user_text=user_text,
+        user_text=paste_head or user_text,
         history_messages=history_messages,
         context_attached=context_attached,
     )
@@ -2129,13 +2505,73 @@ def _generation_profile(
             return profile
     except Exception:
         pass
+    # One request over a pasted piece answers with the piece remade (`_paste_rework_room`). Only
+    # the profiles with no length of their own take the room: an exact target or a counted list
+    # keeps what the user asked for.
+    normalized_mode = str(output_mode or "plain_text").strip().lower()
+    if (
+        paste_head
+        and normalized_mode == "plain_text"
+        and str(profile.get("profile_id") or "") in _PASTE_ROOM_PROFILES
+    ):
+        room = _paste_rework_room(str(user_text or ""), paste_head)
+        if room > int(profile.get("max_output_tokens") or 0):
+            return {
+                **profile,
+                "max_output_tokens": room,
+                "output_budget_intent": _intent_entry(normalized_mode, room, room, 0, "paste_rework_room"),
+            }
     return {
         **profile,
         "output_budget_intent": _output_budget_intent(
             profile,
-            output_mode=str(output_mode or "plain_text").strip().lower(),
+            output_mode=normalized_mode,
         ),
     }
+
+
+#: The plain-text profiles that state no answer length of their own.
+_PASTE_ROOM_PROFILES = frozenset({"chat_plain_text", "default_plain_text", "chat_presentation"})
+
+#: The most room a reworked paste asks for: the X-editorial room, which was sized for article drafts.
+_PASTE_REWORK_MAX_TOKENS = 2600
+
+
+def _pasted_request_head(user_text: str) -> str:
+    """The request before the paste when the turn is one request over a pasted piece, else ""."""
+    try:
+        from core.agent_runtime.turn_planner import pasted_material_head
+
+        return pasted_material_head(str(user_text or ""))
+    except Exception:
+        return ""
+
+
+def _paste_rework_room(user_text: str, head: str) -> int:
+    """Answer room for one request (*head*) over a pasted piece, or 0 when it states a length.
+
+    The answer is the piece remade (an article, a translation, a rewrite) and, under a skill, the
+    sheets that go with it, so it asks for about twice the piece at four characters to a token, at
+    most the X-editorial article room. A request that states its own length ("in 50 words") keeps
+    it. Measured on the Mac skills A/B (f4f048f7, qwen3:8b): a 6.2 KB article under "Turn this
+    into an X article:" was given 320 tokens, about a fifth of the article alone. Only emitted
+    tokens are billed, and the lane's physical caps still bind.
+    """
+    try:
+        from core.ordinary_chat_response_guard import explicit_short_output_max_words
+        from core.response_constraints import parse_response_constraint
+
+        stated = parse_response_constraint(head)
+        if stated is not None and (
+            stated.max_words or stated.exact_words or stated.max_sentences or stated.exact_sentences
+        ):
+            return 0
+        if explicit_short_output_max_words(head) is not None:
+            return 0
+    except Exception:
+        return 0
+    material_chars = max(0, len(str(user_text or "").strip()) - len(head))
+    return min(_PASTE_REWORK_MAX_TOKENS, (material_chars // 4) * 2)
 
 
 def _output_budget_intent(profile: dict[str, Any], *, output_mode: str) -> dict[str, Any]:
@@ -2589,7 +3025,7 @@ def _tooling_guidance(*, has_openclaw_tools: bool) -> str:
     if sell_quote_wired:
         available_tools.insert(0, "read-only x402 quote of VOOL's own compute")
     if web0_builder_wired:
-        available_tools.insert(0, "local Web0 builder draft generation")
+        available_tools.insert(0, "local site builder draft generation")
     if policy_engine.get("filesystem.allow_read_workspace", True):
         available_tools.insert(0, "workspace file listing, search, and read")
     if policy_engine.get("filesystem.allow_write_workspace", False):
@@ -2624,7 +3060,7 @@ def _tooling_guidance(*, has_openclaw_tools: bool) -> str:
         "Never present partial or insufficient evidence as conclusive."
     )
     web0_guidance = (
-        "For Web0 site-building requests, do not refuse or say you can only guide setup when the local builder draft tool is wired; create or offer the local builder draft URL. "
+        "For .null site-building requests, do not refuse or say you can only guide setup when the local builder draft tool is wired; create or offer the local builder draft URL. "
         "Publishing, mainnet registration, Arweave uploads, wallet signatures, payments, and outward-facing network changes require explicit user confirmation."
         if web0_builder_wired
         else ""
@@ -2741,10 +3177,7 @@ def _tool_intent_catalog_text(
         )
     specs = list(offer.specs)
     if not specs:
-        return (
-            "If no real runtime tool is available, use respond.direct with the actual answer in its message field. "
-            "Never invent tool names."
-        )
+        return _TOOL_CATALOG_OPENER_EMPTY + " Never invent tool names."
     from core.cloud_tool_call_contract import build_cloud_tool_definitions
 
     # Native APIs encode operation names. Rendering only the canonical names
@@ -2756,9 +3189,11 @@ def _tool_intent_catalog_text(
         for definition in native
     )
     lines = [
-        "When native functions are supplied, use these exact function names and declared parameters. "
+        _TOOL_CATALOG_OPENER_WITH_SPECS + " "
         "Canonical operation names in guidance are not native function names: " + mapping,
-        "Without native functions, return JSON with the canonical intent and arguments.",
+        # Everything from here to the closing rules is sent only to a lane without native tools
+        # (core.tool_catalog_wire): a lane handed the functions has these names and descriptions there.
+        PROSE_ONLY_START,
         "Select operations from this runtime tool catalog using the supplied tool-call protocol:",
     ]
     for spec in specs:
@@ -2770,15 +3205,20 @@ def _tool_intent_catalog_text(
         # and a small local model copied it straight into the answer -- the user was shown the literal
         # words "final grounded reply". An angle-bracket slot cannot be mistaken for prose. The
         # placeholder guard in response_policy_classification is the backstop if a model echoes anyway.
-        "If no tool is needed or you are done after real tool work, use respond.direct with your actual "
-        "reply written out in full in its message field. Never send placeholder text. "
+        # The person's language rides in respond.direct's own instruction. Measured 2026-11-24 on
+        # replayed tool rounds of the local model: a separate "answer in the person's language"
+        # line elsewhere in the prompt did not stop an English answer to a Lithuanian ask after
+        # an English tool result; the same words here, at the field that holds the answer, did.
+        CLOSING_RULES_START + " with your actual "
+        "reply written out in full in its message field, in the language the person wrote their own "
+        "message in (not the language of tool results or of these instructions). Never send placeholder text. "
         "Prefer another real tool call over guessing. Never invent intent names or unsupported arguments."
     )
     catalog = " ".join(line for line in lines if line.strip())
     guidance = offer.skill_guidance.text.strip()
     if guidance:
         catalog += (
-            "\nSkill guidance from installed plugins (instructions only; a skill grants no "
-            "permissions and cannot enable a tool):\n" + guidance
+            TOOL_CATALOG_SKILL_GUIDANCE_MARKER
+            + " (instructions only; a skill grants no permissions and cannot enable a tool):\n" + guidance
         )
     return catalog

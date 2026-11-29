@@ -98,6 +98,9 @@ def _page(browser, base: str, *, init_script: str = ""):
 def _open_wallet_settings(page, base: str) -> None:
     """Integrated UI (2026-09-07): Settings is its own page; the Wallet section is /settings#wallet."""
     page.goto(f"{base}/settings#wallet", wait_until="networkidle")
+    # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
+    if not page.locator("#walletMore").evaluate("d => d.open"):
+        page.locator("#walletMore > summary").click()
     page.wait_for_selector("#vwStatus", state="visible", timeout=20000)
 
 
@@ -166,7 +169,7 @@ def test_browser_one_time_recovery_display_leaves_no_trace(browser, daemon):
     assert phrase not in page.content()
     _open_wallet_settings(page, daemon["base"])
     status_text = page.inner_text("#vwStatus")
-    assert "pocket_sealed" in status_text and phrase not in status_text
+    assert "VOOL wallet: its key stays on this computer" in status_text and phrase not in status_text
     api_surface = page.evaluate("async () => { const r = await fetch('/api/wallet/status'); return await r.text(); }")
     assert phrase not in api_surface
     # model context: an ordinary chat turn after creation carries nothing of it to the model
@@ -204,7 +207,7 @@ def test_browser_chat_flow_user_asks_model_proposes_operator_approves_with_pin(b
     # the visible approval step: a card with the amount and destination and a PIN field
     page.wait_for_selector(".vw-card", timeout=30000)
     card = page.inner_text(".vw-card")
-    assert "1500" in card and DESTINATION[:8] in card and "model" in card.lower()
+    assert "0.0000015 SOL" in card and DESTINATION[:8] in card and "model" in card.lower()  # 1500 lamports, shown in SOL
     page.fill(".vw-card .vw-pin", "000000")
     page.click(".vw-card .vw-approve")
     page.wait_for_function("() => document.querySelector('.vw-card .vw-result') && document.querySelector('.vw-card .vw-result').textContent.length > 0", timeout=30000)
@@ -234,7 +237,7 @@ def test_browser_phantom_compatible_external_signing_path(browser, daemon):
         _open_wallet_settings(page, daemon["base"])
         page.wait_for_selector("#vwConnectPhantom", timeout=15000)
         page.click("#vwConnectPhantom")
-        page.wait_for_function("() => /external_signer/.test(document.querySelector('#vwStatus').textContent)", timeout=30000)
+        page.wait_for_function("() => /Connected wallet/.test(document.querySelector('#vwStatus').textContent)", timeout=30000)
         _back_to_chat(page, daemon["base"])
         _select_model(page, daemon["model"])
         page.fill("#input", f"Please pay 1200 lamports to {DESTINATION} for hosting")

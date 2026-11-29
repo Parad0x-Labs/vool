@@ -31,6 +31,8 @@ Two further properties this buys, both deliberate:
 
 Scanned pages chain on their own: `extract_text` reporting `no_text_layer` is not an answer a user
 can use, it is the tool naming its own successor, so the fast path runs `pdf.ocr` and says it did.
+That holds on macOS only. Elsewhere there is no recogniser, `pdf.ocr` is not offered, and a scan is
+answered in plain words without calling it.
 """
 from __future__ import annotations
 
@@ -140,9 +142,18 @@ def _looks_like_a_name(candidate: str) -> bool:
 
 
 def _search_roots() -> tuple[Path, ...]:
-    from core.runtime_execution_tools import _safe_machine_roots
+    from core.runtime_execution_tools import _readable_machine_roots
 
-    return _safe_machine_roots()
+    return _readable_machine_roots()
+
+
+def _inside_search_roots(path: Path) -> bool:
+    """The file's real location (links resolved) is inside one of the readable roots."""
+    try:
+        real = path.resolve()
+    except OSError:
+        return False
+    return any(real == root or root in real.parents for root in _search_roots())
 
 
 def _expand(candidate: str) -> Path:
@@ -177,11 +188,14 @@ def _find_by_basename(name: str) -> Path | None:
                 if seen > _SEARCH_MAX_ENTRIES:
                     return None
                 try:
-                    if entry.name.lower() == target and entry.is_file():
+                    if entry.name.lower() == target and entry.is_file() and _inside_search_roots(entry):
                         return entry
+                    # Never follow a folder link: a link in Pictures to a drive or ~/Library would
+                    # otherwise expose every PDF behind it by bare name.
                     if (
                         not entry.name.startswith(".")
                         and entry.name.lower() not in _SEARCH_SKIP_DIRS
+                        and not entry.is_symlink()
                         and entry.is_dir()
                     ):
                         next_frontier.append(entry)
@@ -235,11 +249,91 @@ def _resolve_named_pdf(text: str) -> dict[str, Any] | None:
     return {"path": _expand(named), "named": named, "found": False}
 
 
+# The word "pdf" on its own (not a file's ".pdf"): "the boiler service pdf", "that pdf".
+_PDF_WORD_RE = re.compile(r"(?<![\w.\-])pdf(?![\w.\-])", re.IGNORECASE)
+_NAME_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _name_words(name: str) -> set[str]:
+    """The words of a file name, split wherever its letters and digits stop: boiler-service-2026 ->
+    boiler, service, 2026."""
+    return {word.casefold() for word in _NAME_WORD_RE.findall(Path(name).stem)}
+
+
+def _pdfs_under_roots() -> list[Path]:
+    """Every PDF under the readable roots, breadth-first within the same budget as a bare name."""
+    found: list[Path] = []
+    seen = 0
+    frontier = [root for root in _search_roots() if root.is_dir()]
+    for _ in range(_SEARCH_MAX_DEPTH + 1):
+        if not frontier:
+            break
+        next_frontier: list[Path] = []
+        for directory in frontier:
+            try:
+                entries = list(directory.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                seen += 1
+                if seen > _SEARCH_MAX_ENTRIES:
+                    return found
+                try:
+                    if entry.is_dir():
+                        if entry.name.lower() not in _SEARCH_SKIP_DIRS and not entry.name.startswith("."):
+                            next_frontier.append(entry)
+                    elif entry.suffix.lower() == ".pdf" and _inside_search_roots(entry):
+                        found.append(entry)
+                except OSError:
+                    continue
+        frontier = next_frontier
+    return found
+
+
+def _described_pdf(text: str) -> dict[str, Any] | None:
+    """The one PDF on disk that "the <words> pdf" describes by words of its own name, else None.
+
+    Gate 68 on a35e0e475: "what does the boiler service pdf in my Documents say?" named no file, so
+    a listing of every PDF in Documents answered it and the PDF was never read. The words right
+    before the word "pdf" are walked back for as long as each is a word of some PDF's name on this
+    disk (any language, any order); the file whose name holds all of them, and is the only one that
+    does, is the one meant. A word that names no file ("the", "what", "my") ends the description, so
+    "what pdfs are in my Documents" and "is there a pdf about tax" describe nothing.
+    """
+    for match in _PDF_WORD_RE.finditer(str(text or "")):
+        before = [word.casefold() for word in _NAME_WORD_RE.findall(text[: match.start()])]
+        if not before:
+            continue
+        pdfs = [(path, _name_words(path.name)) for path in _pdfs_under_roots()]
+        named_somewhere = set().union(*(words for _path, words in pdfs)) if pdfs else set()
+        described: list[str] = []
+        for word in reversed(before):
+            if word not in named_somewhere:
+                break
+            described.append(word)
+        if not described:
+            continue
+        holding = [path for path, words in pdfs if words.issuperset(described)]
+        if len(holding) == 1:
+            return {"path": holding[0], "named": holding[0].name, "found": True}
+    return None
+
+
 def pdf_read_request(text: str) -> dict[str, Any] | None:
     """`{"path", "named", "found", "wants_ocr"}` when the message names a PDF to read, else None."""
     raw = str(text or "").strip()
-    if not raw or not _PDF_TOKEN_RE.search(raw):
+    if not raw:
         return None
+    if not _PDF_TOKEN_RE.search(raw):
+        # No file named: one described by the words of its name, read like a named one.
+        if not _PDF_WORD_RE.search(raw) or any(marker in _padded(raw) for marker in _CREATE_MARKERS):
+            return None
+        described = _described_pdf(raw)
+        if described is None:
+            return None
+        without_name = _padded(raw)
+        described["wants_ocr"] = any(marker in without_name for marker in _OCR_MARKERS)
+        return described
     padded = _padded(raw)
     if any(marker in padded for marker in _CREATE_MARKERS):
         return None
@@ -285,34 +379,46 @@ def _display(path: Path, named: str) -> str:
         return named or str(path)
 
 
-def _failure_text(status: str, *, reason: str, shown: str) -> str:
+def _failure_text(status: str, *, reason: str, shown: str, source: str = "") -> str:
     """Each status keeps its own words. This is the whole point of the module.
 
     Before this, a missing file, a .txt wearing a .pdf name, a scanned page and a router bail all
     reached the user as one sentence, so the one question a user can actually act on — is this my
     typo, my file, or your bug? — had no answer in the reply.
+
+    ``source`` is the reader that ran: ``pdfkit`` on macOS, ``pypdf`` elsewhere. Only the macOS
+    reply may point at the macOS system Python.
     """
+    # Reasons arrive as sentences; each template adds its own full stop.
+    reason = str(reason or "").strip().rstrip(".").rstrip()
     if status == "not_found":
         return (
-            f"There is no file at `{shown}`. Check the name and the folder — I looked for exactly "
+            f"There is no file at {shown}. Check the name and the folder — I looked for exactly "
             f"that path and nothing is there."
         )
     if status == "unreadable":
         return (
-            f"`{shown}` is not a readable PDF. The name ends in .pdf but the contents are not PDF "
-            f"data, so PDFKit cannot open it — it is most likely a text or image file that was "
-            f"renamed."
+            f"{shown} is not a readable PDF. The name ends in .pdf but the contents are not PDF "
+            f"data, so it cannot be opened as one — it is most likely a text or image file that "
+            f"was renamed."
         )
+    if status == "too_large":
+        return f"{shown} is too big for me to read here: {reason}."
     if status == "missing_dependency":
+        if source != "pdfkit":
+            return f"I can't open {shown} on this computer: {reason}."
         return (
-            f"I cannot read PDFs on this machine: {reason}. PDF reading needs the macOS system "
-            f"Python at /usr/bin/python3 and its PyObjC bindings."
+            "I can't read PDFs on this machine: PDF reading needs a piece of macOS system "
+            "software that is missing here."
         )
     if status == "timeout":
-        return f"Reading `{shown}` took too long and I stopped it: {reason}."
+        return f"Reading {shown} took too long and I stopped it: {reason}."
     if status == "invalid_arguments":
         return f"I could not work out which PDF you meant: {reason}."
-    return f"I could not read `{shown}`: {reason or status}."
+    return (
+        f"I could not read {shown}: something went wrong while reading it. Try again, or tell me "
+        f"what happens when you open the file yourself."
+    )
 
 
 def _render_ok(execution: Any, *, shown: str, lead: str) -> str:
@@ -368,7 +474,7 @@ def maybe_handle_pdf_read(
     named = str(request.get("named") or "")
     shown = _display(path, named)
 
-    def plain(body: str, *, reason: str) -> dict[str, Any]:
+    def plain(body: str, *, reason: str, event_details: dict[str, Any] | None = None) -> dict[str, Any]:
         return agent._fast_path_result(
             session_id=session_id,
             user_input=user_input,
@@ -376,6 +482,7 @@ def maybe_handle_pdf_read(
             confidence=0.9,
             source_context=source_context,
             reason=reason,
+            runtime_event_details=event_details,
         )
 
     # The root rule is the machine lane's, stated in the machine lane's words, so a PDF outside the
@@ -389,8 +496,9 @@ def maybe_handle_pdf_read(
     user_named_a_directory = any(mark in named for mark in ("/", "\\", "~"))
     if user_named_a_directory and _outside_allowed_roots(path):
         return plain(
-            f"I can only read files inside: {_allowed_roots_label()}. `{named or shown}` is outside "
-            f"those folders, so I did not open it.",
+            f"I can only read files inside: {_allowed_roots_label()}. {named or shown} is outside "
+            f"those folders, so I did not open it. Move it into one of those folders and ask me "
+            f"again.",
             reason="pdf_read_outside_roots",
         )
 
@@ -400,8 +508,21 @@ def maybe_handle_pdf_read(
                 _failure_text("not_found", reason="", shown=named or shown),
                 reason="pdf_read_not_found",
             )
+        from core.clean_loop.route import asks_about_chat_attachment
+
+        if asks_about_chat_attachment(user_input):
+            # "the attached site-survey.pdf" with nothing attached: say that first, and name the
+            # file the person named, not the sentence around it ("screen on page 3 of the attached
+            # site-survey-vk73.pdf", served on the round-8 head, 2026-11-13).
+            file_name = re.split(r"\b(?:attached|uploaded)\s+", named, flags=re.IGNORECASE)[-1].strip() or named
+            return plain(
+                f"Nothing is attached to this message, and I could not find a file called {file_name} "
+                f"anywhere in {_allowed_roots_label()} either. Attach it again, or tell me the folder "
+                f"it is in and I will read it.",
+                reason="pdf_read_attachment_not_bound",
+            )
         return plain(
-            f"I could not find a file called `{named}` anywhere in {_allowed_roots_label()}. "
+            f"I could not find a file called {named} anywhere in {_allowed_roots_label()}. "
             f"Give me the folder it is in and I will read it.",
             reason="pdf_read_not_found_by_name",
         )
@@ -411,7 +532,12 @@ def maybe_handle_pdf_read(
             intent, {"path": str(path)}, source_context=dict(source_context or {})
         )
 
-    intent = "pdf.ocr" if request.get("wants_ocr") else "pdf.extract_text"
+    from core.pdf_tools import ocr_available
+
+    # Off macOS there is no recogniser and pdf.ocr is not offered: an OCR ask reads the text layer
+    # instead, and a scan is answered plainly below, never with a tool this computer lacks.
+    can_ocr = ocr_available()
+    intent = "pdf.ocr" if request.get("wants_ocr") and can_ocr else "pdf.extract_text"
     execution = run(intent)
     if execution is None:
         return None
@@ -419,9 +545,26 @@ def maybe_handle_pdf_read(
 
     # A scanned page is the one case where the tool's own answer names the next tool. Chaining it
     # here is what turns "no_text_layer" from a dead end into the text the user asked for.
+    if status == "no_text_layer" and not can_ocr:
+        return plain(
+            f"`{shown}` has no text layer, so it is a scanned PDF, and reading text from "
+            f"scanned pages is not available on this computer yet. Paste the text instead, or "
+            f"send a copy with selectable text.",
+            reason="pdf_read_scanned_ocr_not_available",
+        )
     if status == "no_text_layer":
         ocr_execution = run("pdf.ocr")
         ocr_status = str(getattr(ocr_execution, "status", "") or "") if ocr_execution is not None else ""
+        ocr_details = dict(getattr(ocr_execution, "details", {}) or {}) if ocr_execution is not None else {}
+        if ocr_details.get("cause") == "ocr_not_available":
+            # No recogniser on this computer: nothing was recognised, so the reply must not say
+            # it tried (real chat on Linux, 2026-11-12, quoted a Python import error instead).
+            return plain(
+                f"{shown} has no typed text, so it is a scanned PDF, and reading text from "
+                f"scanned pages is not available on this computer yet. Paste the text instead, or "
+                f"send a copy with selectable text.",
+                reason="pdf_read_scanned_ocr_not_available",
+            )
         if ocr_execution is not None and getattr(ocr_execution, "ok", False):
             body = _render_ok(
                 ocr_execution,
@@ -443,10 +586,10 @@ def maybe_handle_pdf_read(
             )
         ocr_reason = str(dict(getattr(ocr_execution, "details", {}) or {}).get("reason") or "")
         return plain(
-            f"`{shown}` carries no text layer, so it is a scanned PDF. I ran on-device OCR on it as "
-            f"well and that did not recover text either"
-            + (f": {ocr_reason}." if ocr_reason else f" ({ocr_status or 'no result'})."),
+            f"{shown} is a scanned PDF — it has no typed text. I tried reading it with text "
+            f"recognition as well, and that could not read it either.",
             reason="pdf_read_scanned_ocr_failed",
+            event_details={"ocr_failure_detail": ocr_reason or ocr_status},
         )
 
     if getattr(execution, "ok", False):
@@ -483,7 +626,12 @@ def maybe_handle_pdf_read(
         intent=intent,
         execution=execution,
         reason="pdf_read_fast_path_failed",
-        response_text=_failure_text(status, reason=reason, shown=shown),
+        response_text=_failure_text(
+            status,
+            reason=reason,
+            shown=shown,
+            source=str(dict(getattr(execution, "details", {}) or {}).get("source") or ""),
+        ),
     )
 
 

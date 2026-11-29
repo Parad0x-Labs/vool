@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -24,6 +25,7 @@ from core.task_router import (
 
 from .constants import (
     _APPEND_CONTENT_ONLY_RE,
+    _ARTICLE_NOUN_PATH_RE,
     _BUILDER_RESEARCH_MARKERS,
     _CREATE_PATH_RE,
     _DIRECTORY_CREATE_MARKERS,
@@ -53,6 +55,7 @@ from .constants import (
     machine_diagnostics_intent,
     machine_disk_scope,
     machine_display_intent,
+    machine_folder_search_arguments,
     machine_folder_search_intent,
     machine_largest_intent,
 )
@@ -325,6 +328,163 @@ def _without_attachment_references(text: str, names: tuple[str, ...]) -> str:
     return " ".join(neutral.split())
 
 
+#: A local-code ask: the words name the OWNER'S OWN project or repo (a possessive/determiner
+#: anchor: "my project", "this repo", "our codebase") AND a failure/debug state. Lookup-shaped
+#: verbs in such a sentence ("find out why") ask about the artifact, not about the web. Bare
+#: artifact words are the WORLD's -- "the Starship test flight failure", "the CrowdStrike bug",
+#: "the Python 3.13 build" -- so they never beat web planning (round 2, R6).
+_LOCAL_CODE_ASK_RE = re.compile(
+    r"\b(?:my|this|our)\s+(?:projects?|repos?|repositories|repository|codebases?|workspaces?)\b",
+    re.IGNORECASE,
+)
+_LOCAL_CODE_FAILURE_RE = re.compile(
+    r"\b(?:fails?|failing|failures?|broken|breaks?|error|errors?|exception|traceback|regress"
+    r"|crash(?:es|ed|ing)?|defect|bug|flak(?:y|ing)|red|failing)\b"
+    # R12 (round 2): no phrase lifted from a visible case. The general interrogative
+    # siblings ("figure out why", "diagnose", "root cause", "why is/does/did") stay.
+    r"|\b(?:figure\s+out\s+why|diagnose|debug|root\s+cause|why\s+(?:is|does|did))\b",
+    re.IGNORECASE,
+)
+#: An EXPLICIT-WEB ask names the web itself ("search the web for ...", "look it up online",
+#: "google ..."). It is narrower than `looks_like_explicit_lookup_request`, which also reads
+#: "find out why ..." as a lookup: that phrase beside the owner's own project is a LOCAL ask
+#: (K-test-failure-helper), while a sentence that names the web asks the world even when it
+#: also names a build or a bug (round 2, R6).
+_EXPLICIT_WEB_ONLY_ASK_RE = re.compile(
+    r"\b(?:search|searching|look|looking|check|checking|find|finding)\b[^.\n]{0,40}\b"
+    r"(?:web|internet|online)\b"
+    r"|\b(?:google|bing|duckduckgo|web\s+search|online\s+search|internet\s+search)\b",
+    re.IGNORECASE,
+)
+
+
+def _local_code_ask_beats_web_planning(
+    text: str, source_context: dict[str, Any] | None = None
+) -> bool:
+    """Whether a lookup-shaped ask is about THIS machine's own code, not the world.
+
+    Three gates, all required (round 2, R6):
+
+    - OWNER-LOCAL, and the owner's own project is NAMED ("my/this/our project, repo,
+      codebase, workspace") beside a failure or why-debug verb. A missing or unsure
+      context is remote, and a remote session's words never lose their web planning.
+    - An ask that names the web itself ("search the web for why the Python 3.13 build
+      fails on macOS") always keeps its web planning.
+    - The own-project anchor must co-occur with the failure verb. "Find out why the
+      Eiffel Tower is famous" has neither; "find out why my project build fails" has
+      both and belongs to the workspace tools, never to a search engine.
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return False
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return False
+    except Exception:
+        return False
+    lowered = " ".join(str(text or "").split())
+    if _EXPLICIT_WEB_ONLY_ASK_RE.search(lowered):
+        return False
+    return bool(_LOCAL_CODE_ASK_RE.search(lowered) and _LOCAL_CODE_FAILURE_RE.search(lowered))
+
+
+# Tools a skill uses only to KEEP what it made (save a note) or to find it again when the person comes
+# back (find or show a note). Skills A/B round 7 on the v0.8 head (Mac, real model, 2026-11-13):
+# "I want a gentle workout plan for 15 minutes a day" matched gentle-workout-plan, whose only tools
+# are these, so the turn went to the tool lane with a tool call required: the model called
+# operator.list_tools, then a refused call, and only then asked its health questions (131 s and 143 s,
+# loop on and off; "easy exercises for my back", which matched it loosely, was answered in 23 s).
+_KEEP_AND_RECALL_TOOLS = frozenset({"operator.save_note", "operator.find_notes", "operator.show_note"})
+# The person coming back to what such a skill kept: "adjust my workout", "update my habit plan",
+# "show me my saved plan", "where is my routine".
+_RETURNS_TO_KEPT_WORK_RE = re.compile(
+    r"\b(?:adjust|update|change|tweak|revise|review|continue|resume|redo|edit|change)\b[^.?!]{0,40}\b(?:my|our|the|that|this)\s+"
+    r"(?:[\w'’-]+\s+){0,3}?(?:plan|routine|habit|schedule|programme|program|workout|tracker|list)\b"
+    r"|\b(?:my|our)\s+(?:saved|last|current|old|previous|existing)\s+(?:[\w'’-]+\s+){0,2}?"
+    r"(?:plan|routine|habit|schedule|programme|program|workout|tracker|list)\b"
+    r"|\b(?:saved|kept|stored)\s+(?:it|that|the\s+plan)\b",
+    re.IGNORECASE,
+)
+
+
+def _skill_tools_wanted_now(names: tuple[str, ...], text: str) -> bool:
+    """Whether this turn can use the skill's tools at all: a skill whose tools only keep and find again
+    what it made needs them when the person asks for their notes or comes back to that work, not on
+    the ask that starts it."""
+    if not names or not set(names) <= _KEEP_AND_RECALL_TOOLS:
+        return True
+    if _RETURNS_TO_KEPT_WORK_RE.search(text):
+        return True
+    try:
+        from core.operator.parser import parse_operator_action_intent
+
+        intent = parse_operator_action_intent(text)
+    except Exception:
+        return True
+    return intent is not None and intent.kind in {"save_note", "find_notes", "show_note"}
+
+
+def _matched_tool_skill_releases_the_lane(
+    text: str, source_context: dict[str, Any] | None
+) -> bool:
+    """An installed TOOL skill the words REALLY matched releases the tool lane (owner-local only).
+
+    Same law as the email-work admission above, read through the SAME matcher the offer seats
+    from (``core.plugin_skills.rank_skills`` over ``core.tool_offer_assembly.loaded_skills``),
+    so this gate and the offer cannot disagree. A skill is a tool lane only when its
+    ``allowed-tools`` name at least one tool this runtime actually has: a skill whose tools are
+    all unavailable stays guidance, not a lane. The seats themselves remain bounded,
+    availability-filtered and trust-gated in the offer seam; this only hands the turn to the
+    loop where the model can see them.
+
+    R3 (round 2): the ranker proposes, a REAL match releases
+    (``core.tool_offer_assembly.skill_match_is_real``): one shared description word is prose
+    coincidence, and it must not hand an ordinary conversation turn to the tool lane. R4: a
+    skill the operator disabled releases nothing, in the same ONE disable store the guidance
+    lane and the seats read.
+    """
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return False
+        from core.plugin_skills import rank_skills
+        from core.tool_offer_assembly import loaded_skills, skill_match_is_real
+
+        skills = loaded_skills()
+        if not skills:
+            return False
+        disabled: set[str] = set()
+        with contextlib.suppress(Exception):
+            from core.native_skill_library import disabled_skill_ids
+
+            disabled = set(disabled_skill_ids())
+        skills = tuple(s for s in skills if str(getattr(s, "name", "") or "") not in disabled)
+        if not skills:
+            return False
+        from core.tool_registry import tool_for_intent
+
+        for skill in rank_skills(skills, str(text or ""), limit=len(skills)):
+            if not skill_match_is_real(skill, str(text or "")):
+                continue
+            names = tuple(str(name) for name in (getattr(skill, "allowed_tools", ()) or ()))
+            if not names:
+                continue
+            if not _skill_tools_wanted_now(names, str(text or "")):
+                continue
+            for name in names:
+                try:
+                    contract = tool_for_intent(name)
+                except Exception:
+                    contract = None
+                if contract is not None and bool(getattr(contract, "supported", False)):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
 def should_attempt_tool_intent(
     user_text: str,
     *,
@@ -334,7 +494,7 @@ def should_attempt_tool_intent(
     source_context = dict(source_context or {})
     surface = str(source_context.get("surface") or "").strip().lower()
     platform = str(source_context.get("platform") or "").strip().lower()
-    tool_capable_surfaces = {"channel", "openclaw", "api", "cli", "terminal", "local", ""}
+    tool_capable_surfaces = {"channel", "openclaw", "api", "desktop", "cli", "terminal", "local", ""}
     tool_capable_platforms = {"openclaw", "telegram", "discord", "local", "cli", ""}
     if surface not in tool_capable_surfaces and platform not in tool_capable_platforms:
         return False
@@ -350,6 +510,18 @@ def should_attempt_tool_intent(
     intent_surface = (
         structured_directive.task_text if structured_directive is not None else user_text
     )
+    # A paste under one rework request is material, never the ask: only the request before it
+    # decides whether the model is offered tools (`turn_planner.pasted_material_head`, the reader
+    # the answer contract, the slice lanes and the classifier share). Measured on the Mac skills
+    # A/B (f4f048f7, qwen3:8b): an article pasted under "Turn this into an X article:" read here
+    # as a web and workspace demand, and the turn spent a 137-161 s tool round in which the model
+    # called nothing. The request itself still reaches every reader below, so "Turn this into a
+    # PDF: ..." keeps its file tool.
+    from core.agent_runtime.turn_planner import pasted_material_head
+
+    _paste_head = pasted_material_head(intent_surface)
+    if _paste_head:
+        intent_surface = _paste_head
     # An instruction the same turn takes back is not an instruction. Measured: "Search my local
     # workspace for `password.txt`. WAIT, STOP. Cancel the search immediately. Instead, write a
     # 2-line javascript function" planned and ran `workspace.search_text` against the very filename
@@ -429,6 +601,12 @@ def should_attempt_tool_intent(
     if active_email_work_intents(source_context):
         return True
 
+    # A session mid database work admits its follow-ups the same way (core.database_work_state).
+    from core.database_work_state import active_database_work_intents
+
+    if active_database_work_intents(source_context):
+        return True
+
     # A FIRST-TURN mailbox request is an action through the email tools, never a topic to
     # converse about — the same law the session admission above states for follow-ups, read
     # through the SAME typed recognizer the tool offer seats from
@@ -446,6 +624,13 @@ def should_attempt_tool_intent(
     except Exception:
         pass
 
+    # An installed TOOL skill the words matched (a user's own install, owner-local only): the
+    # skill's whole purpose is to drive its tools, and the tools-less chat lane kept those turns
+    # as prose -- the skill rendered as guidance beside an empty tool list (measured on the
+    # served rig: 21 of 26 tool skills active, none of them callable).
+    if _matched_tool_skill_releases_the_lane(text, source_context):
+        return True
+
     # The answer wanted AS A FILE ("give me this as a Word document", "export the table to CSV",
     # "zip these") is an action with a tool of its own, read through the SAME recogniser that
     # seats that tool in the offer (core.tool_demand_signals), so this gate and the offer cannot
@@ -456,6 +641,24 @@ def should_attempt_tool_intent(
     from core.tool_demand_signals import asks_for_a_file
 
     if asks_for_a_file(text):
+        return True
+
+    # An explicit web demand ("open the Wikipedia page for the Daugava river and tell me how long
+    # it is", "search the web for ...") is tool work, read through the same recogniser that seats
+    # the web tools in the offer. Measured 2026-11-11 (battery v11, installed build): this gate
+    # returned False for task_class 'unknown', no tool was offered, and the model replied "I'll
+    # fetch the Wikipedia page ... One sec" while nothing ran.
+    from core.tool_demand_signals import resolve_demand_signals
+
+    if "web" in resolve_demand_signals(text).required_families:
+        return True
+
+    # Database work is tool work too (same recogniser that seats the tools in the offer).
+    from core.database_work_state import note_database_demand
+    from core.tool_demand_signals import asks_for_database_work
+
+    if asks_for_database_work(text):
+        note_database_demand(source_context)
         return True
 
     # A few ordinary knowledge/text requests in one message still need one plain answer, not the
@@ -539,6 +742,12 @@ def should_attempt_tool_intent(
         ):
             return False
 
+    from core.tool_offer_assembly import matched_skill_tool_intents
+
+    _skill_seats = matched_skill_tool_intents(text, task_class=task_class, source_context=source_context)
+    if _skill_seats and _skill_tools_wanted_now(tuple(_skill_seats), text):
+        return True
+
     # Everything above this line is structural: a surface that cannot run tools, or no text to
     # act on. Everything below it is the keyword allowlist — an attempt to guess, from the raw
     # words, whether the user wanted a tool, decided BEFORE the model is consulted.
@@ -592,7 +801,11 @@ def should_attempt_tool_intent(
     try:
         from core.execution_requirements import requirements_for
 
-        if requirements_for(text, task_class=task_class, source_context=source_context).tools_required:
+        # The request as the person wrote it (a paste under it and a part taken back already set aside above), not
+        # its carved copy: the requirements carve their own eligible text, and the turn's judgement is keyed by the
+        # message. Carved twice, "anything i asked you to nudge me about?" was read as "anything", the reminder pick
+        # its judge made was never found, and no tool was offered (CI on 412af1a79).
+        if requirements_for(intent_surface, task_class=task_class, source_context=source_context).tools_required:
             return True
     except Exception:
         pass
@@ -898,15 +1111,30 @@ _CODE_SEARCH_VERB_RE = re.compile(
     r"|\breferences?\s+to\b"
     r"|\bwhere\s+(?:is|are)\b[^.\n]{0,60}?\b(?:defined|declared|implemented|wired|used|set|called)\b"
     r"|\bwhere\b[^.\n]{0,40}?\bis\s+used\b"
+    r"|\bwhere\s+(?:does|do)\s+[^\s.?!]+\s+come\s+from\b"
     r"|\b(?:which|what)\s+files?\s+(?:mention|contain|use|reference|have)\b"
     r"|\blook\s+for\s+the\s+(?:string|text|symbol|function|class|constant|name)\b"
     r"|\bhunt\s+(?:down|for)\b",
     re.IGNORECASE,
 )
-# Naming the repository is enough on its own -- "hunt down X in the repo".
+# Workspace context can qualify a search, but cannot establish search intent.
 _IN_THE_CODEBASE_RE = re.compile(
     r"\bin\s+(?:this|the|my|our)\s+(?:workspace|repo(?:sitory)?|project|codebase|code\s?base|source)\b"
     r"|\bin\s+(?:the\s+)?code\b",
+    re.IGNORECASE,
+)
+# A lookup that is only a search once it names the repository. "Find parse_config in this project",
+# "what calls renderBoard in this codebase?" and "which file in this workspace defines renderBoard?"
+# carry no search verb above, and lost their search when the location stopped counting as one on its
+# own. The location still never makes the request: "in this project, create index.html ...
+# localStorage" asks for a file and "explain how cache_key is computed in this codebase" for an
+# explanation, and neither has a lookup in it.
+_LOCATED_LOOKUP_RE = re.compile(
+    r"\b(?:find|locate|look\s+(?:for|up)|track\s+down)\b"
+    r"|\b(?:any)?where\b"
+    r"|\b(?:which|what)\s+(?:files?|modules?|functions?|methods?|class(?:es)?|components?|places?|lines?)\b"
+    r"|\bwhat\s+(?:calls|uses|imports|references|reads|writes|sets|defines|mentions)\b"
+    r"|\bhow\s+many\s+(?:places|call\s?sites|callers|references|times)\b",
     re.IGNORECASE,
 )
 # A question about the internet is not a question about this checkout.
@@ -951,13 +1179,34 @@ _CODE_NEEDLE_STOPWORDS = frozenset(
 )
 
 
+def _instructs_a_build_or_edit(text: str) -> bool:
+    """True when the sentence tells the runtime to make or change files, by the builder's own gates."""
+    from core.agent_runtime import build_request_intent
+    from core.agent_runtime.builder.named_file_build import (
+        looks_like_named_file_build_request,
+        looks_like_named_file_edit_request,
+    )
+
+    return (
+        build_request_intent.is_build_instruction(text, scope="artifact")
+        or looks_like_named_file_build_request(text)
+        or looks_like_named_file_edit_request(text)
+    )
+
+
 def _code_search_query(normalized: str) -> str:
     """The identifier or phrase a code-search sentence is hunting for, else ''."""
 
     if _SEARCH_MEANS_THE_WEB_RE.search(normalized):
         return ""
-    if not (_CODE_SEARCH_VERB_RE.search(normalized) or _IN_THE_CODEBASE_RE.search(normalized)):
-        return ""
+    if not _CODE_SEARCH_VERB_RE.search(normalized):
+        # A location plus an identifier is also how a creation request reads: "in this project,
+        # create index.html ... save tasks in localStorage" was answered with a search for
+        # localStorage. Without a search verb, the sentence needs a lookup, the repository it is
+        # looked up in, and no instruction to make or change something there.
+        located = _IN_THE_CODEBASE_RE.search(normalized) and _LOCATED_LOOKUP_RE.search(normalized)
+        if not located or _instructs_a_build_or_edit(normalized):
+            return ""
     quoted = _QUOTED_TOKEN_RE.search(normalized)
     if quoted:
         return _trim_search_query(str(quoted.group("token") or ""))
@@ -1086,13 +1335,18 @@ def _extract_workspace_bootstrap_path(text: str) -> str:
         marker in lowered for marker in _START_CODE_MARKERS
     )
     locative = (_INTO_PATH_RE,) if wants_creation else ()
+    # `_ARTICLE_NOUN_PATH_RE` sits after the explicit "named X" and "verb + name + folder"
+    # shapes (they are more specific) and before the bare verb-led `_CREATE_PATH_RE`, so an
+    # idiom like "make sure there's a docs folder" yields `docs` instead of reading the
+    # filler after the verb as the path.
     patterns = (
-        (_NAMED_PATH_RE, _VERB_NAME_FOLDER_RE, *locative)
+        (_NAMED_PATH_RE, _VERB_NAME_FOLDER_RE, _ARTICLE_NOUN_PATH_RE, *locative)
         if file_like_prompt
         else (
             _NAMED_PATH_RE,
             _VERB_NAME_FOLDER_RE,
             _FOLDER_PATH_RE,
+            _ARTICLE_NOUN_PATH_RE,
             _CREATE_PATH_RE,
             *locative,
         )
@@ -1289,6 +1543,15 @@ def _extract_safe_machine_directory_listing(text: str) -> dict[str, Any] | None:
             path = "~/Downloads"
         elif "documents" in lowered or "docs" in lowered:
             path = "~/Documents"
+        else:
+            # The same three folders named in another app language (core.safe_folder_names). The
+            # path argument is the person's own word, so the listing names the folder as they did;
+            # the executor resolves it to that root wherever this disk keeps it.
+            from core.safe_folder_names import root_mentions
+
+            mention = next(iter(root_mentions(text, english_homographs=False)), None)
+            if mention is not None:
+                path = mention.said
         from_word_fallback = bool(path)
     if not path:
         return None
@@ -1487,6 +1750,9 @@ _WORKSPACE_TARGET_NOUN_RE = re.compile(
 )
 
 
+_FUZZY_CREATE_ASK_RE = re.compile(r"\b(?:create|make|mkdir|crate|creat)(?![sd]\b|es\b|ed\b)")
+
+
 def _looks_like_workspace_bootstrap_request(text: str) -> bool:
     lowered = " ".join(str(text or "").strip().lower().split())
     if not lowered:
@@ -1505,7 +1771,11 @@ def _looks_like_workspace_bootstrap_request(text: str) -> bool:
     starts_code = any(marker in lowered for marker in _START_CODE_MARKERS)
     mentions_workspace_target = _WORKSPACE_TARGET_NOUN_RE.search(lowered) is not None
     has_path = bool(_extract_workspace_bootstrap_path(text))
-    fuzzy_create_verb = any(v in lowered for v in ("create", "make", "mkdir", "crate", "creat"))
+    # The verb as an ask ("create", "make", typos "crate"/"creat", "creating"), never as a report:
+    # "the build script creates the dist folder" describes what a script does, and since a folder
+    # name can stand before the folder noun with no verb (`_ARTICLE_NOUN_PATH_RE`), reading
+    # "creates" as the ask planned a mkdir of `dist` from a description.
+    fuzzy_create_verb = _FUZZY_CREATE_ASK_RE.search(lowered) is not None
     return bool(
         (creates_folder and (starts_code or has_path))
         or (starts_code and mentions_workspace_target)
@@ -2854,6 +3124,12 @@ def plan_tool_workflow(
 
     if browser_requested(user_text):
         return WorkflowPlannerDecision(handled=False, reason="supervised_browser_model_loop")
+    # A matched installed workflow owns its tool selection. Generic web inference
+    # must not replace its X/account/note context with an unrelated public fetch.
+    from core.tool_offer_assembly import matched_skill_tool_intents
+
+    if matched_skill_tool_intents(user_text, task_class=task_class, source_context=source_context):
+        return WorkflowPlannerDecision(handled=False, reason="matched_skill_workflow")
     raw_text = str(user_text or "")
     text = " ".join(raw_text.split()).strip()
     lowered = f" {text.lower()} "
@@ -2876,6 +3152,22 @@ def plan_tool_workflow(
     if public_entity_lookup and _web_planning_excluded_by_requirements(text, task_class=task_class, source_context=source_context):
         public_entity_lookup = False
     explicit_lookup = looks_like_explicit_lookup_request(research_text) or public_entity_lookup
+    # An EXPLICIT web ask always keeps its web planning (round 2, R6): neither the local-code
+    # guard below nor a matched tool skill may turn "search the web for ..." into a tool-only
+    # turn. A LOCAL code ask ("a test in my project fails, find out why without changing code")
+    # carries lookup-shaped words about an artifact THIS machine owns: planning it onto
+    # web.search answered "No. Web lookups are off." and neither the workspace tools nor an
+    # installed skill ever ran (measured on the served rig). The web stays for asks about the
+    # world; the model, offered the workspace tools (and any matched skill), takes these.
+    explicit_web_ask = bool(_EXPLICIT_WEB_ONLY_ASK_RE.search(text))
+    local_code_ask = _local_code_ask_beats_web_planning(text, source_context)
+    skill_owns_the_lane = _matched_tool_skill_releases_the_lane(text, source_context)
+    if not explicit_web_ask and (local_code_ask or skill_owns_the_lane):
+        # ... or the words matched an installed TOOL skill: its own workflow (and the model,
+        # offered the skill's tools) owns the turn -- a deterministic web.search here answered
+        # the web-off refusal before the skill ever ran (measured: K-research-brief).
+        explicit_lookup = False
+        public_entity_lookup = False
     tool_inventory_request = _looks_like_tool_inventory_request(text)
     machine_directory_list = _extract_safe_machine_directory_listing(text)
     machine_directory_create = _extract_safe_machine_directory_create(text)
@@ -2906,12 +3198,17 @@ def plan_tool_workflow(
         eligible_lowered = f" {' '.join(_eligible_constraints(text).eligible_text.split()).lower()} "
     except Exception:
         eligible_lowered = lowered
-    research_flow = not workspace_scoped_lookup and bool(
+    research_flow = (
+        not workspace_scoped_lookup
+        and not local_code_ask
+        and not (skill_owns_the_lane and not explicit_web_ask)
+        and bool(
         explicit_lookup
         or compare_or_verify
         or task_class in {"research", "chat_research", "system_design"}
         or any(marker in eligible_lowered for marker in (" latest ", " current ", " docs ", " documentation ", " research ", " source "))
         or (followup_resume and last_intent in {"web.search", "web.fetch", "web.research"})
+        )
     )
     # The turn's ONE requirements authority may confine the toolsets ("wallet" for a payment demand).
     # A confined turn is never planned onto the web: measured 2026-09-03, "What is the status of payment
@@ -3004,6 +3301,10 @@ def plan_tool_workflow(
             largest_scope = machine_disk_scope(text)
             if largest_scope:
                 largest_arguments["drive"] = largest_scope
+            # The delete-safety notes are printed only for asks about freeing space or deleting;
+            # a plain size question does not want a delete warning on every row.
+            if re.search(r"\b(?:free|freeing|space|storage|delete|clean|clear|junk|clutter|tidy|remove|eaten|eating)\b", text, re.IGNORECASE):
+                largest_arguments["cleanup_context"] = True
             return WorkflowPlannerDecision(
                 handled=True,
                 reason="planned_machine_find_largest",
@@ -3076,7 +3377,7 @@ def plan_tool_workflow(
             return WorkflowPlannerDecision(
                 handled=True,
                 reason="planned_machine_folder_search",
-                next_payload={"intent": "machine.find_folder", "arguments": {"name": folder_search[1]}},
+                next_payload={"intent": "machine.find_folder", "arguments": machine_folder_search_arguments(text, folder_search[1])},
             )
         if git_payload is not None:
             reason, next_payload = git_payload

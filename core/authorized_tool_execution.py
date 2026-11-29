@@ -38,6 +38,7 @@ this one module -- and gate their own effect on it.
 """
 from __future__ import annotations
 
+import contextvars
 from typing import Any
 
 from core.mode_permission_policy import (
@@ -63,6 +64,20 @@ def _runtime_execution_tools():
     from core import runtime_execution_tools
 
     return runtime_execution_tools
+
+
+# The decision that stands behind the dispatch running right now, for a handler that must know HOW it
+# was allowed (core.runtime_execution_tools._skill_install: only the person's approval of the exact
+# call, never a mode's blanket allow, confirms the tools a skill asks for). Set only here, around the
+# one dispatch, so nothing carried in a context dict or a tool argument can stand in for it.
+_CURRENT_DECISION: contextvars.ContextVar[PermissionDecision | None] = contextvars.ContextVar(
+    "vool_current_permission_decision", default=None
+)
+
+
+def current_permission_decision() -> PermissionDecision | None:
+    """The decision behind the tool call being executed in this context, or None outside one."""
+    return _CURRENT_DECISION.get()
 
 
 def permission_payload(decision: PermissionDecision | None) -> dict[str, Any]:
@@ -228,6 +243,33 @@ def execute_authorized_runtime_tool(
     permission_decision: PermissionDecision | None = None,
     authority_token: str | None = None,
 ) -> Any:
+    """`_execute_authorized_runtime_tool`, then the action receipt of a call that stopped HERE.
+
+    A call this boundary held for approval or refused never reaches the runtime tool door, which
+    files the receipt of everything that does; so a held or refused consequential action gets its
+    waiting or failed receipt (core.action_receipts) here, from the typed refusal.
+    """
+    result = _execute_authorized_runtime_tool(
+        intent, arguments, task_id=task_id, source_context=source_context,
+        trusted_local_only=trusted_local_only, permission_decision=permission_decision,
+        authority_token=authority_token,
+    )
+    from core.action_receipts import note_held_or_refused
+
+    note_held_or_refused(source_context, str(intent or ""), result)
+    return result
+
+
+def _execute_authorized_runtime_tool(
+    intent: str,
+    arguments: dict[str, Any] | None = None,
+    *,
+    task_id: str = "",
+    source_context: dict[str, Any] | None = None,
+    trusted_local_only: bool = False,
+    permission_decision: PermissionDecision | None = None,
+    authority_token: str | None = None,
+) -> Any:
     """Decide, then execute -- or refuse typed. The one boundary both routes cross.
 
     ``permission_decision`` is a decision the caller ALREADY holds (the model loop decided at its
@@ -254,6 +296,17 @@ def execute_authorized_runtime_tool(
             response_text="The turn was cancelled before this tool ran.",
             cancelled=True,
         )
+
+    if permission_decision is None and intent in {"operator.cancel_reminder", "operator.move_reminder"}:
+        # Found before the decision, as on the model route (core.tool_intent_executor): the card names the reminder,
+        # the approved call runs by its id, and one that cannot be found is refused without asking.
+        from core.local_operator_actions import reminder_call_before_approval
+
+        arguments, reminder_refusal = reminder_call_before_approval(
+            intent, arguments, session_id=str(context.get("runtime_session_id") or context.get("session_id") or "")
+        )
+        if reminder_refusal:
+            return _refusal_result(intent, None, status="invalid_request", response_text=reminder_refusal)
 
     if permission_decision is not None:
         decision: PermissionDecision | None = permission_decision
@@ -290,12 +343,21 @@ def execute_authorized_runtime_tool(
         request = dict(decision.approval_request or {})
         resources = [str(item) for item in list(request.get("affected_resources") or []) if str(item).strip()]
         resource_text = f" Affected: {', '.join(resources)}." if resources else ""
+        # The ask says what will happen in everyday words from the keyed phrase table
+        # (approval.action.<intent>), in the page's own language, and names the target by
+        # its name when it knows one ("VOOL wants to make a new folder called Receipts.") --
+        # never a dotted tool id, never the contract's developer description. A tool without
+        # a keyed phrase gets the one general sentence.
+        from core.approval_action_phrases import localized_approval_ask
+        from core.private_chat_languages import ui_locale_of
+
+        ask = localized_approval_ask(intent, ui_locale_of(context), arguments)
         return _refusal_result(
             intent,
             decision,
             status="pending_approval",
             response_text=(
-                f"`{intent}` needs your approval before it runs. {decision.reason}{resource_text} "
+                f"{ask} {decision.reason}{resource_text} "
                 "Review the details, then allow or deny this request."
             ),
             approval_request=request,
@@ -315,6 +377,7 @@ def execute_authorized_runtime_tool(
     # The sandbox gate below cannot see this decision on its own; for this one dispatch it may
     # honour it, for exactly the command texts this call runs (`commands_for_call`), and no longer.
     authorization = publish_command_authorization(intent, decision, commands_for_call(intent, arguments))
+    decision_token = _CURRENT_DECISION.set(decision)
     try:
         execution = runtime.execute_runtime_tool(
             intent,
@@ -323,6 +386,7 @@ def execute_authorized_runtime_tool(
             trusted_local_only=trusted_local_only,
         )
     finally:
+        _CURRENT_DECISION.reset(decision_token)
         withdraw_command_authorization(authorization)
     if execution is None:
         return None
@@ -342,5 +406,6 @@ __all__ = [
     "REFUSAL_STATUSES",
     "authorize_runtime_tool",
     "commands_for_call",
+    "current_permission_decision",
     "execute_authorized_runtime_tool",
 ]

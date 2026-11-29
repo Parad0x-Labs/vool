@@ -100,10 +100,60 @@ _ASKS_FOR_A_BREAKDOWN = (
     r"\b(?:by|per)\s+(?:model\s+)?year\b",
 )
 
+# "latest" that ORDERS the person's own rows is not a want of current information: "list the items,
+# latest expiry first", "sorted by latest date", "which item has the latest expiry date". Database run
+# 16h on the v0.8 line (Mac, 2026-11-13): the pantry ask "list the items, latest expiry first" got "Web
+# lookups are off". An ordering is "latest ... first/last/on top", "by (the) latest", or "latest" on a
+# date field of a row (expiry, due date, deadline...).
+_ORDERING_LATEST = (
+    r"(?<!\bby\s)(?<!\bby\sthe\s)latest"
+    r"(?!\s+(?:[\w'’-]+\s+){0,2}?(?:first|last|on\s+top|at\s+the\s+(?:top|bottom)|to\s+(?:earliest|oldest))\b)"
+    r"(?!\s+(?:expiry|expiration|expiring|due|best[\s-]+before|use[\s-]+by|sell[\s-]+by|deadline|end|start|"
+    r"close|closing|return|renewal|delivery|arrival|departure|check[\s-]?(?:in|out)|purchase|birth|hire|"
+    r"join(?:ing)?|signup|sign[\s-]+up)(?:\s+(?:dates?|times?|day))?\b)"
+)
 _WANTS_CURRENT = (
-    r"\b(?:current|latest|today['’]?s|right\s+now|as\s+of\s+(?:today|now))\b",
+    r"\b(?:current|" + _ORDERING_LATEST + r"|today['’]?s|right\s+now|as\s+of\s+(?:today|now))\b",
     r"\bthis\s+(?:week|month|quarter|year)\b",
 )
+
+# A request to make or plan the person's OWN output: what they will post, write or cook. A period
+# in it ("this week", "this month") says when that output happens; nothing in the world has to be
+# observed now. Matched on the shape: a first-person "what should I post", an idea or plan noun for
+# such output, or a head verb that makes it ("write me a post", "plan my meals"). Measured
+# 2026-11-12 on the frozen v0.8 candidate through the served chat door: "what should i post this
+# week?", "what should i cook this week?", "write me a post for this week" and "draft a newsletter
+# for this month" were each refused with "That is not mentioned in the records I have ..." or
+# "Web lookups are off, so I can't look this up online", while "... next week" was answered.
+_OWN_OUTPUT_PLAN_RE = re.compile(
+    r"\b(?:what|which)\s+(?:\w+\s+){0,2}?(?:should|could|can|shall)\s+(?:i|we)\s+"
+    r"(?:post|share|put\s+(?:up|out|on)|write|tweet|blog|film|record|cook|make|bake|prepare|serve)\b"
+    r"|\b(?:post|posting|content|caption|tweet|recipe|meal|menu|dinner|newsletter|blog)\s+"
+    r"(?:ideas?|plan|calendar|schedule)\b"
+    r"|\bideas?\s+(?:for|of)\s+(?:what\s+to\s+)?(?:post|share|write|cook|make|bake)\b"
+    r"|^\s*(?:please\s+)?(?:help\s+me\s+)?(?:write|draft|compose|plan|create|make|prepare|outline|brainstorm)\s+"
+    r"(?:(?:me|us)\s+)?(?:(?:a|an|my|our|some|the)\s+)?(?:\w+\s+){0,3}?"
+    r"(?:posts?|captions?|tweets?|newsletters?|content|meals?|menus?|recipes?)\b",
+    re.IGNORECASE,
+)
+# What still makes such a request a look at the world: output ABOUT what is happening ("write a
+# post about the news this week") needs that news observed.
+_WORLD_HAPPENINGS_RE = re.compile(
+    r"\b(?:news|headlines?|happening|happened|weather|forecast|elections?|scores?|results?|trending|"
+    r"prices?|exchange\s+rates?|stock\s+market|stocks?|what['’]?s\s+on)\b",
+    re.IGNORECASE,
+)
+
+
+def _period_scopes_own_output(text: str) -> bool:
+    """Whether the only freshness word is a period that says when the person's own output happens.
+
+    "current", "latest", "today's" and "right now" keep their meaning; so does a request whose
+    output is about what is happening in the world."""
+    clean = " ".join(str(text or "").split())
+    if _matches(clean, (_WANTS_CURRENT[0],)):
+        return False
+    return bool(_OWN_OUTPUT_PLAN_RE.search(clean)) and not _WORLD_HAPPENINGS_RE.search(clean)
 
 # A request whose SUBSTANCE is facts about named things in the world. Read by the requirements
 # authority into `ExecutionRequirements.world_facts_requested`; deliberately NOT a care level and
@@ -197,6 +247,83 @@ _ABOUT_THE_ASSISTANT_RE = re.compile(
 
 def _is_about_the_assistant(text: str) -> bool:
     return bool(_ABOUT_THE_ASSISTANT_RE.search(str(text or "")))
+
+
+def _records_scoped_currency_ask(text: str) -> bool:
+    """Whether every asking unit that carries the currency wording names the store.
+
+    The reading belongs to ``core.execution.constants.records_scoped_ask``, reused rather
+    than restated so this promotion and the widening arms under it cannot disagree about the
+    same ask. Read unit by unit with the recall family's own discipline (clause splits, then
+    joined-ask splits): a mixed turn keeps its promotion when ONE unit asks the world and
+    names no store ("what did I tell you about Lisbon, and what's the latest news from
+    Lisbon?"), while a lead-in fragment reads with the asking unit it opens ("right now,
+    what does my diary say the baby weighed?"). Import-defensive like the lookup authorities
+    above: on a consumer that cannot reach the constants the promotion keeps today's reading
+    rather than failing the turn.
+    """
+    try:
+        from core.execution.constants import (
+            _IMPERATIVE_ASK_RE,
+            _INTERROGATIVE_OPENER_RE,
+            _JOINED_ASK_SPLIT_RE,
+            records_scoped_ask,
+        )
+        from core.temporal_question_scope import current_observation_text
+    except Exception:
+        return False
+
+    # The same clause boundaries the recall family reads, but the split KEEPS the punctuation
+    # with the piece it closes: the temporal authority below reads a clause differently with
+    # and without its question mark, so a consuming split would hand it a different sentence
+    # than the one the user wrote. A colon does not close a unit here -- "read my diary: what
+    # is the current roof budget?" addresses the store the question belongs to.
+    def _asks(piece: str) -> bool:
+        return (
+            piece.endswith("?")
+            or _INTERROGATIVE_OPENER_RE.match(piece) is not None
+            or _IMPERATIVE_ASK_RE.match(piece) is not None
+        )
+
+    units: list[str] = []
+    pending = ""
+    for part in re.split(r"(?<=[.!?;,])\s+", str(text or "")):
+        for piece in _JOINED_ASK_SPLIT_RE.split(part):
+            piece = piece.strip()
+            if not piece:
+                continue
+            if not _asks(piece):
+                pending = f"{pending} {piece}".strip()
+                continue
+            units.append(f"{pending} {piece}".strip() if pending else piece)
+            pending = ""
+    if pending:
+        units.append(pending)
+    # A trailing imperative that only names the store ("what is the current gate code, check
+    # my notebook?") is the SOURCE the question before it asks to read, not a second ask: it
+    # joins that unit. A conjunction lead ("..., and check my notes for the gate code?") or
+    # any currency wording of its own keeps it a separate ask on its own reading.
+    if len(units) >= 2:
+        last = units[-1]
+        lead_word = last.split(None, 1)[0].strip(",").lower() if last else ""
+        if (
+            lead_word not in {"and", "also", "then", "plus", "but", "or"}
+            and _IMPERATIVE_ASK_RE.match(last) is not None
+            and _INTERROGATIVE_OPENER_RE.match(last) is None
+            and not _matches(current_observation_text(last), _WANTS_CURRENT)
+            and records_scoped_ask(last)
+        ):
+            units[-2] = f"{units[-2]}, {last}"
+            units.pop()
+    scoped_any = False
+    for unit in units:
+        if not _matches(current_observation_text(unit), _WANTS_CURRENT):
+            continue
+        if records_scoped_ask(unit):
+            scoped_any = True
+            continue
+        return False
+    return scoped_any
 
 
 # A request to BUILD software. The freshness words inside such a request ("check the latest chats",
@@ -369,6 +496,64 @@ def explicitly_promises_evidence(text: str) -> bool:
     )
 
 
+#: An own-files ask: an asking or reading head and, within the same clause, one of the machine's
+#: own storage places or file/folder words. Structural two-part shape (the same family the
+#: machine file lane and `core.tool_demand_signals.owner_file_demand` seat the file tools for),
+#: never a topic list; the seated authority decides tooling, this only refuses to read the
+#: freshness words of a disk-state ask as a world lookup.
+_OWN_MACHINE_STORAGE_READ_RE = re.compile(
+    r"\b(?:whats|what'?s|list|show|see|look\s+at|check|read|open|how\s+many|any)\b"
+    r"[^.?!]{0,40}?"
+    # The place must be the owner's: "my ... files", "on the desktop", "the downloads folder". A bare
+    # "files" or "documents" is often the world's ("check the new JFK files right now", "list the
+    # documents the court published today"), and those keep their lookup (review 2026-10-28).
+    r"(?:\bmy\s+(?:\w+\s+){0,2}?(?:desktop|downloads|documents|docs|folders?|directories|files?|pictures|photos)\b"
+    r"|\b(?:on|in|from|inside)\s+(?:the\s+|my\s+)?(?:desktop|downloads)\b"
+    r"|\bthe\s+(?:desktop|downloads|documents)\s+folder\b)",
+    re.IGNORECASE,
+)
+
+
+def _asks_to_read_the_own_machines_files(text: str) -> bool:
+    """Whether the clause asks to read or list the machine's own storage (its disk, not the world)."""
+    clean = " ".join(str(text or "").split())
+    if not clean:
+        return False
+    # The bound workspace already has its own lane: a current ask about its files is GROUNDED with
+    # the workspace read family seated ahead of the web (`_current_evidence_toolsets`). Standing it
+    # down here would strip that seat and leave the turn with no tool that can observe the
+    # workspace (review 2026-10-28).
+    try:
+        from core.agent_runtime.workspace_intent_detection import asks_to_list_the_bound_workspace
+
+        if asks_to_list_the_bound_workspace(clean):
+            return False
+    except Exception:
+        pass
+    try:
+        from core.tool_demand_signals import owner_file_demand
+
+        if owner_file_demand(clean):
+            return True
+    except Exception:
+        pass
+    return bool(_OWN_MACHINE_STORAGE_READ_RE.search(clean))
+
+
+def _machine_files_remainder_asks_for_current(text: str) -> bool:
+    """Whether, with the own-files clause removed, a remaining clause still asks for current
+    world information -- the same remainder shape the authoring stand-down uses: a clause that
+    opens with an asking head and carries a freshness signal, never a bare freshness word."""
+    from core.temporal_question_scope import current_observation_text
+
+    remainder = _OWN_MACHINE_STORAGE_READ_RE.sub(" ", " ".join(str(text or "").split()))
+    for clause in re.split(r"[.;\n]", remainder):
+        clause = clause.strip()
+        if clause and _ASKING_HEAD_RE.match(clause) and _matches(current_observation_text(clause), _WANTS_CURRENT):
+            return True
+    return False
+
+
 #: An ASKING head: the clause requests the assistant to report something. A freshness word
 #: only arms grounding inside a clause that opens with one of these -- "tell me today's EUR to
 #: USD rate" asks for a lookup; "the current behavior duplicates entries" describes the
@@ -441,6 +626,34 @@ def answer_mode_for(request: str) -> AnswerMode:
     from core.temporal_question_scope import current_observation_text
 
     if _matches(current_observation_text(text), _WANTS_CURRENT) and not _is_about_the_assistant(text):
+        if _asks_to_read_the_own_machines_files(text) and not _machine_files_remainder_asks_for_current(text):
+            # An own-files ask reads the machine's storage, not the world. Its freshness words
+            # ("what's on my desktop right now?") describe the disk the machine file lane
+            # observes directly, so they must not arm the fresh-data contract: measured
+            # 2026-10-28, this arm read that ask as a current-information lookup, the retrieval
+            # lanes it seated could observe nothing on this computer, and the publication gate
+            # refused the turn with the canned no-usable-rows refusal -- on the PC and on a
+            # paired phone alike. Only the own-files clause stands down: a remainder clause that
+            # still asks for current world information ("and what is 1000 TRY in EUR right
+            # now") keeps its grounding, and the unambiguous arms above (explicit evidence
+            # contract, currency, breakdown) never passed through here at all.
+            return AnswerMode.DIRECT
+        # The store an ask names outranks its currency wording. An ask seated on the user's own
+        # kept material ("what's the current balance in my notes?", "what does my journal say
+        # the rent is right now?") promoted here on "current"/"right now", and the GROUNDED
+        # contract then minted a current-information requirement a live retrieval could never
+        # satisfy -- the only store that can hold the answer is the one the ask names (measured
+        # on the records follow-up, 2026-10-29: the reply shipped the current-information
+        # refusal while the records held the reading). The same records-scope recognizer the
+        # two DIRECT widening arms stand down under disarms this promotion, so the turn reads
+        # DIRECT and the records reading answers it. An ask that names the web is never
+        # records-scoped, a mixed turn keeps its promotion while any asking unit names no
+        # store, and an ask that promised evidence, named a currency conversion or demanded a
+        # breakdown was promoted above and keeps its contract.
+        # "what should i post this week?" plans the person's own output (see `_OWN_OUTPUT_PLAN_RE`):
+        # the period is when they post, not a lookup owed now.
+        if _records_scoped_currency_ask(text) or _period_scopes_own_output(text):
+            return AnswerMode.DIRECT
         # Currency alone means "go and look" only when the subject is the WORLD. "what is your
         # current mood right now" carries every currency marker and is a question about the
         # assistant -- measured 2026-08-06, it opened the tool loop and tripped a gauntlet gate

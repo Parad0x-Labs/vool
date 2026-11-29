@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -38,27 +39,31 @@ DISCOVERY_SCOPE_NAME = "calendar.account_discovery"
 PROVIDERS: dict[str, dict[str, str]] = {
     "google": {
         "label": "Google Calendar",
-        "connection": "a Google account credential binding (OAuth)",
-        "events": "recurring series are read as the dated instances Google expands",
-        "links": "the event page; Google Meet and conference links when the event has them",
+        "connection": "your Google account sign-in",
+        "events": "repeating events are read one date at a time",
+        "links": "the event page, and Google Meet links",
+        # The sign-ins this source can use, by credential provider id. Any other key (a model or search key) is never
+        # one: offered for Google, the list showed OpenRouter and Brave Search (sls on fe98e849, 2026-11-22).
+        "binding_providers": "google,gmail,gcal",
     },
     "graph": {
         "label": "Microsoft Outlook / Microsoft 365",
-        "connection": "a Microsoft account credential binding (OAuth)",
-        "events": "recurring series are read as the dated occurrences calendarView expands",
-        "links": "the event page; Teams and online meeting join links when the event has them",
+        "connection": "your Microsoft account sign-in",
+        "events": "repeating events are read one date at a time",
+        "links": "the event page, and Teams links",
+        "binding_providers": "microsoft,msgraph,graph,outlook,office365,o365",
     },
     "caldav": {
         "label": "iCloud or another CalDAV server",
-        "connection": "the server's CalDAV address and a credential binding (for iCloud, an app-specific password)",
-        "events": "stored events are read as the server returns them; servers differ in how they expand recurring series",
-        "links": "the event's URL property when the server keeps one",
+        "connection": "the server address and a sign-in (for iCloud, an app-specific password)",
+        "events": "events are read as the server sends them",
+        "links": "the event's web link, if it has one",
     },
     "eventkit": {
         "label": "Apple Calendar on this Mac",
         "connection": "macOS Calendar permission for VOOL, granted in the system prompt (no password)",
-        "events": "the calendars macOS already syncs are read, recurring instances included",
-        "links": "the event's URL when it has one",
+        "events": "the calendars your Mac already syncs",
+        "links": "the event's web link, if it has one",
     },
 }
 
@@ -95,6 +100,29 @@ def _reached_on_this_computer(account: dict[str, Any]) -> bool:
 def online_access_allowed(account: dict[str, Any]) -> bool:
     """Whether VOOL may contact this account's source now."""
     return _reached_on_this_computer(account) or outbound_switch_on()
+
+
+def reached_on_this_computer(account: dict[str, Any]) -> bool:
+    """Whether reading this account stays on this computer (Apple Calendar, or a server on this machine)."""
+    return _reached_on_this_computer(account)
+
+
+def record_read_ok(account_id: str, *, at: str, get_connection_fn: Callable[[], Any] | None = None) -> None:
+    """Every chosen calendar of this account was just read (an agenda or free/busy read in chat): the account is
+    Connected as of ``at``. The next background sync stays when it was due; only a sync reconciles alerts."""
+    conn = (get_connection_fn or _default_connection)()
+    try:
+        conn.execute(
+            """
+            UPDATE calendar_accounts
+            SET status = 'connected', status_detail = '', status_at = ?, last_sync_ok_at = ?, sync_failures = 0, updated_at = ?
+            WHERE account_id = ? AND status != 'disconnected' AND sync_enabled = 1 AND last_sync_ok_at < ?
+            """,
+            (at, at, at, str(account_id or ""), at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 #: What to do next for each state an attempt can prove. Each step names what is on the account's own card in Settings
@@ -181,7 +209,7 @@ def add_account(
     if name == "eventkit" and not base:
         base = "eventkit://local"
     if binding:
-        refusal = _binding_refusal(binding)
+        refusal = _binding_refusal(binding, provider=name)
         if refusal is not None:
             return refusal
     who = str(principal or "").strip()
@@ -209,8 +237,19 @@ def add_account(
     return account
 
 
-def _binding_refusal(binding: str) -> dict[str, Any] | None:
-    """Why an account cannot name this credential binding, or None when it can (it exists and is verified)."""
+def binding_fits(provider: str, binding_provider_id: str) -> bool:
+    """Whether a sign-in for `binding_provider_id` can open a `provider` calendar account. A source that lists its
+    sign-ins takes only those; CalDAV and Apple Calendar list none and are not narrowed here."""
+    allowed = [part for part in str((PROVIDERS.get(provider) or {}).get("binding_providers") or "").split(",") if part]
+    # By the service the sign-in's provider id names, as one of its words ("google", "google_calendar",
+    # "fixture_google", "work-gmail"), never by one exact id: the ids a sign-in carries vary by where it was made.
+    words = re.split(r"[^a-z0-9]+", str(binding_provider_id or "").strip().lower())
+    return not allowed or any(word in allowed for word in words)
+
+
+def _binding_refusal(binding: str, *, provider: str = "") -> dict[str, Any] | None:
+    """Why an account cannot name this credential binding, or None when it can (it exists, is verified, and is a
+    sign-in for this kind of calendar)."""
     from core.credential_intelligence.binding import MalformedBindingIndexError, load_index
 
     try:
@@ -223,6 +262,10 @@ def _binding_refusal(binding: str) -> dict[str, Any] | None:
     if str(row.get("status") or "") != "verified":
         return {"ok": False, "reason": "credential_binding_not_verified",
                 "detail": f"credential binding {binding} is {row.get('status') or 'unverified'}; verify it under Keys first"}
+    if provider and not binding_fits(provider, str(row.get("provider_id") or "")):
+        label = (PROVIDERS.get(provider) or {}).get("label") or provider
+        return {"ok": False, "reason": "credential_binding_wrong_provider",
+                "detail": f"that sign-in is not a {label} sign-in"}
     return None
 
 
@@ -738,7 +781,9 @@ __all__ = [
     "outbound_switch_on",
     "present_account",
     "presented",
+    "reached_on_this_computer",
     "reconnect_account",
+    "record_read_ok",
     "record_sync_result",
     "remove_account",
     "select_calendar",

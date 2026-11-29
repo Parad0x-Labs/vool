@@ -16,7 +16,8 @@ Instructions for any automated agent or contributor working in this repository. 
    Repairs go in an isolated copy that carries the complete candidate bytes.
 7. Fix the owning cause. Never suppress a symptom, weaken a protection or change an
    expectation only to get green.
-8. Prove the actual user workflow, not only a helper.
+8. Prove the actual user workflow, not only a helper: a user-facing change is accepted only by
+   the [acceptance standard](docs/acceptance/STANDARD.md), on the real app's chat page.
 9. Regression is cumulative: validate each step together with earlier affected behavior and
    finish with the combined end-to-end flow.
 10. No tests for tests' sake: every check resolves a concrete uncertainty or protects
@@ -99,9 +100,26 @@ Many implementers may run at the same time. To keep them from colliding:
 - **Hand over, don't publish.** Implementers stop at a clean, committed local head plus evidence.
   Only the publisher pushes, and it publishes one mission per pull request.
 
+## Skills
+
+To write, lint, install and test a VOOL skill (SKILL.md format, `triggers`, the `vool-community`
+SDK, zip import, the folder route, and how picking works), follow
+[docs/guides/build-and-test-a-skill.md](docs/guides/build-and-test-a-skill.md). Test a skill
+locally, with phrasings that must pick it and one that must not, before any publishing step.
+Start with `python -m tools.community_skills new <folder> --name <skill-name>` and check picking with
+`python -m tools.community_skills try <folder> --pick "..." --not-pick "..."`; `zip <folder>` writes
+the importable zip. `skill.install` reads only VOOL's own skill folders: put a folder in first with
+`python -m tools.community_skills stage <folder>`, then call `skill.install` with `path=<short name>`
+(the guide's Route B shows both against a throwaway profile). The tool names a skill may put in `allowed-tools`, what Manual and Auto mode
+ask for, and every refusal a skill can hit are in
+[docs/guides/skill-tools-and-limits.md](docs/guides/skill-tools-and-limits.md). Try one tool call
+through the permission check with `python -m tools.community_skills call <tool> --args '{...}'`
+(not `execute_runtime_tool`, which returns None for most tools; it is only for the skill tools,
+as in the guide's Route B).
+
 ## Fast local checks
 
-Use Python 3.12.13 and the exact tool pins in `pyproject.toml` (pytest, ruff 0.17.5).
+Use Python 3.12.13 and the exact tool pins in `pyproject.toml` (pytest, ruff 0.17.6).
 
     python -m pip install -e ".[dev,browser,companion,evm]"   # same extras CI installs
     python -m ruff check .                                    # pinned ruff, whole repo
@@ -118,6 +136,28 @@ for it. CI (verify, ten test shards, macOS, build, CodeQL) remains the merge gat
 never replaces it, and an old head's green never covers a new head. A draft pull request runs
 `verify` only: mark it ready to start the full gate, and convert it back to draft to hold it
 (that cancels the full round in flight). A draft's green `verify` is not merge evidence.
+
+## Change impact
+
+`ops/impact/` turns a diff into the behaviors it puts at risk and the proofs that hold them.
+Before calling a change done, run
+
+    python ops/impact/governor.py map --base <base-ref> --format json
+
+and run the `required_proofs` it names, or run `gate` instead of `map` to have it run them and
+also check that they actually executed the changed code. The gate refuses a change when governed
+code has no covering proof, a required proof failed or never ran, a required proof ran without
+entering the changed code, a new `.py` file sits beside governed code unclaimed, or the registry
+itself is wrong. CI runs `audit` on every push and `gate` on every pull request
+(`.github/workflows/impact.yml`).
+
+To govern a behavior, add an invariant to `ops/impact/invariants.yaml` (statement in product
+terms, scenario, proofs, surfaces, and for a blocker the sabotage that would break it) and list
+its files under `governed_scope`. The registry check audits the stored map, which does not know
+the new proof yet, so move `ops/impact/proof_map.json` aside, run `record` twice, then `audit`.
+A surface none of its own proofs is seen executing is reported as a false claim. A `record` run
+that captured a failing proof keeps that failure in the map, including the registry check's own:
+fix the cause and record the same way.
 
 ## Evidence
 

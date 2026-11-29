@@ -150,14 +150,19 @@ def _wallet_post(path: str):
 
 def _mobile_post(path: str):
     def _run(inp: RouteInput, ctx: Any) -> Any:
+        from core.mobile_companion.runtime_context import live_runtime
         from core.web.api.mobile_companion_api import handle_mobile_companion_post
-        from core.web.api.runtime import RuntimeServices
+
+        runtime = (getattr(ctx, "extra", {}) or {}).get("runtime") or live_runtime()
+        if runtime is None:
+            return HandlerFault(fault_code="fault_tool", summary="Live desktop runtime unavailable", detail={"reason": "live desktop runtime unavailable"})
 
         return _response_to_result(
             handle_mobile_companion_post(
                 path,
                 dict(inp.body or {}),
-                runtime=RuntimeServices(display_name="VOOL"),
+                (getattr(ctx, "extra", {}) or {}).get("headers"),
+                runtime=runtime,
                 model_name="",
                 client_host=_peer(ctx),
             ),
@@ -177,9 +182,14 @@ WALLET_READS: tuple[tuple[str, str, str], ...] = (
     ("wallet.receipts", "/api/wallet/receipts", "List recent wallet receipts, redacted"),
     ("wallet.transfers", "/api/wallet/transfers", "List Crypto Pilot transfers: state, evidence and explorer link, never bytes"),
     ("wallet.balance", "/api/wallet/balance", "Read one account's native-coin balance from its row's endpoint; unavailable is a typed reason, never zero"),
-    ("wallet.usepod.status", "/api/wallet/usepod/status", "Read the UsePod top-up record for a correlation id: state, transaction id, explorer link"),
     ("wallet.dna_fees.status", "/api/wallet/dna-fees", "Read the DNA service-fee ledger: policy, treasury binding, thresholds, exact accrued positions and collections"),
     ("wallet.pocket.terms", "/api/wallet/pocket/terms", "Read the pocket-wallet custody terms"),
+    ("wallet.agents.status", "/api/wallet/agents", "Read agent spending: each agent's own wallet, its allowance and use, payments waiting for the owner and recent decisions"),
+    ("wallet.security_key.status", "/api/wallet/security-key", "Read whether this VOOL can use security keys (YubiKey and similar) and which are plugged in now, by name only"),
+    ("wallet.ledger.status", "/api/wallet/ledger", "Read whether this VOOL can use a Ledger and whether one is plugged in now (never an address or a key)"),
+    ("wallet.usb.status", "/api/wallet/usb", "Read which USB sticks are plugged in and which VOOL wallet backups are on them, by name and opaque id (never a path or a key)"),
+    ("wallet.keychain.status", "/api/wallet/keychain", "Read whether this computer's secure store can keep wallet backups, and which saved backups can be restored here (never a key)"),
+    ("wallet.agents.balance", "/api/wallet/agents/balance", "Read what an agent's own wallet holds now, from its network (a read number or unavailable, never an unread zero)"),
     ("wallet.get", "/api/wallet/wallets/{id}", "Read one registered wallet's public profile"),
     ("wallet.proposal.get", "/api/wallet/proposals/{id}",
      "Read one parked proposal and its approval-challenge binding"),
@@ -202,6 +212,42 @@ WALLET_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
      "Turn one payment channel (x402 built into VOOL, or x402 or MPP on Solana through Solana pay-kit) on or off; parked payments wait, nothing is signed or sent"),
     ("wallet.ai_endpoints.set", "/api/wallet/ai-endpoints", "mutating",
      "List, add, pause or remove the owner's pay-per-answer AI endpoints; nothing is asked, signed or sent"),
+    ("wallet.agents.wallet.create", "/api/wallet/agents/wallet", "destructive",
+     "Create an agent's own small wallet on this device (the owner's wallet PIN or password required) and reveal its backup key once"),
+    ("wallet.agents.backup.reveal", "/api/wallet/agents/backup", "destructive",
+     "Reveal an agent wallet's backup key exactly once to the owner (the owner's wallet PIN or password required)"),
+    ("wallet.agents.allowance.set", "/api/wallet/agents/allowance", "mutating",
+     "Create or change an agent's spending allowance; creating or loosening needs the owner's wallet PIN or password, nothing is signed or sent"),
+    ("wallet.agents.allowance.state", "/api/wallet/agents/allowance/state", "mutating",
+     "Pause, resume or end an agent's spending allowance; resuming needs the owner's wallet PIN or password, nothing is signed or sent"),
+    ("wallet.addons.allowance.set", "/api/wallet/addons/allowance", "mutating",
+     "Allow one plugin to pay from the Skills & plugins wallet with its own limits, or change them; allowing or loosening needs the owner's wallet PIN or password, nothing is signed or sent"),
+    ("wallet.agents.caps.set", "/api/wallet/agents/caps", "mutating",
+     "Set an agent wallet's own caps (most per payment, per day, per service per day) for one coin; raising any needs the owner's wallet PIN or password, nothing is signed or sent"),
+    ("wallet.keychain.save", "/api/wallet/keychain/save", "destructive",
+     "Seal a wallet's backup key with the owner's backup password and keep it in this computer's secure store (that wallet's PIN or password required)"),
+    ("wallet.keychain.recover", "/api/wallet/keychain/recover", "destructive",
+     "Open a wallet's secure-store backup with its backup password and seal the same key under a new PIN or password; nothing is signed or sent"),
+    ("wallet.keychain.restore", "/api/wallet/keychain/restore", "destructive",
+     "Bring a deleted or reinstalled Solana wallet back from its secure-store backup under a new PIN or password; nothing is signed or sent"),
+    ("wallet.security_key.add", "/api/wallet/security-key/add", "destructive",
+     "Make a wallet need a security key as well as its PIN or password: the key plugged in is touched twice and the same key is sealed again under both; nothing is signed or sent"),
+    ("wallet.security_key.remove", "/api/wallet/security-key/remove", "destructive",
+     "Stop a wallet needing its security key (that wallet's PIN or password and a touch of the key); nothing is signed or sent"),
+    ("wallet.ledger.add", "/api/wallet/ledger/add", "destructive",
+     "Add the Solana account on the Ledger plugged in as a wallet (the Ledger shows the address and the owner presses), guarded by a new PIN or password; every send from it is approved on the Ledger"),
+    ("wallet.usb.save", "/api/wallet/usb/save", "destructive",
+     "Seal a wallet's backup key with the owner's backup password and write it to a USB stick (that wallet's PIN or password required)"),
+    ("wallet.usb.open", "/api/wallet/usb/open", "destructive",
+     "Open a wallet backup on a USB stick with its backup password: set a new PIN for that wallet, or bring a deleted or missing Solana wallet back; nothing is signed or sent"),
+    ("wallet.keychain.forget", "/api/wallet/keychain/forget", "mutating",
+     "Remove a wallet's backup from this computer's secure store"),
+    ("wallet.wallets.remove", "/api/wallet/wallets/remove", "destructive",
+     "Delete one of the owner's wallets from this computer (that wallet's PIN or password and a confirmed backup required); its sealed key is wiped, coins stay on the chain"),
+    ("wallet.wallets.name", "/api/wallet/wallets/name", "mutating",
+     "Rename one of this computer's wallets; nothing is signed or sent"),
+    ("wallet.wallets.main", "/api/wallet/wallets/main", "mutating",
+     "Make one of the owner's wallets the Main wallet of its network (that wallet's PIN or password required); nothing is signed or sent"),
     ("wallet.setup.create", "/api/wallet/setup/create", "destructive",
      "Create a Crypto Pilot wallet on this device: credential first, then one backup reveal"),
     ("wallet.setup.reveal", "/api/wallet/setup/reveal", "destructive",
@@ -230,8 +276,6 @@ WALLET_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
      "Submit an externally-signed transaction for broadcast — this moves real value"),
     ("wallet.reject", "/api/wallet/reject", "mutating",
      "Reject a parked proposal; nothing is signed or sent"),
-    ("wallet.usepod.topup", "/api/wallet/usepod/topup", "mutating",
-     "Turn a UsePod payment requirement into one Crypto Pilot proposal under its correlation id; nothing is signed or sent"),
     ("wallet.dna_fees.policy", "/api/wallet/dna-fees/policy", "mutating",
      "Read or set the DNA service-fee collection threshold (the rate, the treasury and the cost bound are not settable; collection rides the next native payment's approval)"),
     ("wallet.transfers.refresh", "/api/wallet/transfers/refresh", "mutating",
@@ -253,6 +297,8 @@ WALLET_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 MOBILE_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
+    ("mobile.settings.configure", "/api/mobile/settings", "mutating",
+     "Configure the private phone listener on the running desktop"),
     ("mobile.pairing.start", "/api/mobile/pairing/start", "mutating",
      "Start a device-pairing session"),
     ("mobile.pairing.claim", "/api/mobile/pairing/claim", "destructive",
@@ -290,6 +336,7 @@ def route_command_map() -> dict[str, str]:
         mapping[f"http:POST:{path}"] = command_id
     for command_id, path, _effects, _description in MOBILE_ACTIONS:
         mapping[f"http:POST:{path}"] = command_id
+    mapping["http:GET:/api/mobile/settings"] = "mobile.settings.read"
     return mapping
 
 
@@ -352,6 +399,21 @@ def register(reg: CommandRegistry) -> None:
             )
         )
         ROUTE_COMMANDS[f"http:POST:{path}"] = command_id
+
+    def read_mobile_settings(inp, ctx):
+        from core.mobile_companion.runtime_context import live_runtime
+        from core.web.api.mobile_companion_api import handle_mobile_companion_get
+
+        runtime = (getattr(ctx, "extra", {}) or {}).get("runtime") or live_runtime()
+        if runtime is None:
+            return HandlerFault(fault_code="fault_tool", summary="Live desktop runtime unavailable", detail={"reason": "live desktop runtime unavailable"})
+        return _response_to_result(handle_mobile_companion_get("/api/mobile/settings", {},
+            runtime=runtime, model_name="", client_host=_peer(ctx)), summary="Phone connection settings")
+
+    reg.add(CommandSpec(command_id="mobile.settings.read", group="mobile",
+        description="Read the private phone connection settings", input_schema=RouteInput,
+        effects="read_only", permission=_AUTHORITY, availability=_MOBILE_AVAILABILITY,
+        handler=Handler(_register_handler("_h_mobile_settings_read", read_mobile_settings)), exit_codes=(0, 2, 42)))
 
     for command_id, path, effects, description in MOBILE_ACTIONS:
         fn_name = "_h_" + command_id.replace(".", "_")
@@ -664,10 +726,10 @@ def _chat_cancel(inp: RouteInput, _ctx: Any) -> Any:
 
 
 def _chat_followup(inp: RouteInput, _ctx: Any) -> Any:
-    from core.followup_continuity import handle_followup
+    from core.web.api.runtime import serve_followup
 
     body = dict(inp.body or {})
-    outcome = handle_followup(
+    outcome = serve_followup(
         str(body.get("session_id") or ""),
         str(body.get("text") or ""),
         idempotency_key=str(body.get("idempotency_key") or ""),

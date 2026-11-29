@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # annotation-only: the refusal type is imported lazily at the doors
     from core.effect_budget import EffectBudgetRefusedError
 
+import contextlib
 import json
 import os
 import platform
@@ -12,7 +13,9 @@ import re
 import subprocess
 import urllib.error
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
+from dataclasses import replace as _dataclass_replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -74,6 +77,7 @@ from core.tool_memo import policy_epoch as memo_policy_epoch
 # the version rides in every memo key, so bumping it invalidates prior entries.
 register_pure_tool("workspace.identity", ttl_seconds=300, version="v1")
 register_pure_tool("machine.inspect_specs", ttl_seconds=60, version="v1")
+from core.apple_developer_tools import installed as _tool_installed
 from core.web0_tools import (
     web0_add_block,
     web0_add_gated_section,
@@ -161,7 +165,22 @@ _WORKSPACE_CONTENT_QUESTION_RE = re.compile(
     re.IGNORECASE,
 )
 _FILE_LINE_RE = re.compile(r"(?P<path>[A-Za-z0-9_./-]+\.[A-Za-z0-9_+-]+):(?P<line>\d+)")
-_SAFE_MACHINE_DIRECTORY_NAMES = ("Desktop", "Downloads", "Documents")
+#: Media folders the machine tools may READ (list, find, read, measure) but never write, move or
+#: create in: "is my cat photo in Pictures", "which video is biggest". The owner chose read-only
+#: access on 2026-10-28. "Videos" is the Linux name for macOS's "Movies".
+_READ_ONLY_MACHINE_DIRECTORY_NAMES = ("Pictures", "Movies", "Videos", "Music")
+#: The owner's other visible home folders ("~/Projects", "~/Taxes") are READ-only too (owner's
+#: choice 2026-10-31): never written to. Never these: app and system data, not the owner's files.
+_NEVER_READ_HOME_DIRECTORY_NAMES = frozenset(
+    name.casefold()
+    for name in (
+        "Library", "Applications", "Applications (Parallels)", "System", "AppData", "Application Data",
+        "Local Settings", "snap", "Public", "Sites",
+    )
+)
+# App libraries inside those folders (Photos, Music) are the apps' own data, and opening them raises a
+# macOS privacy prompt: never walked.
+_APP_LIBRARY_SUFFIXES = (".photoslibrary", ".musiclibrary", ".tvlibrary", ".photolibrary", ".aplibrary")
 
 
 @dataclass
@@ -545,6 +564,8 @@ def _daemon_commit_sha() -> str:
     if "sha" not in _DAEMON_COMMIT_SHA_CACHE:
         sha = ""
         try:
+            if not _tool_installed("git"):  # on a Mac without developer tools /usr/bin/git opens their install dialog
+                raise FileNotFoundError("git")
             result = subprocess.run(
                 ["git", "-C", str(PROJECT_ROOT), "rev-parse", "HEAD"],
                 capture_output=True,
@@ -1215,52 +1236,75 @@ _FIND_FOLDER_TIME_BUDGET_S = 10.0
 _FIND_FILE_MAX_MATCHES = 25
 
 
+_UNSPLIT_LETTERS = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i"})
+
+
+def _folded_name(text: str) -> str:
+    """A file name as a person may type it in any language: lower case with its accents taken off ("Kelionių" is
+    "kelioniu", "Ölwechsel" is "olwechsel", "Łódź" is "lodz"). "surask failą kelionių planas 417" found nothing while
+    the project held kelioniu-planas-417.txt (iMac gate on 7ce02be05): the letters-and-digits comparison only knew
+    a to z, so the "ų" was dropped from the ask and never matched the "u" on disk. Letters of other scripts stay
+    letters, so a Cyrillic or Greek name matches by its words too."""
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", str(text or "").casefold().translate(_UNSPLIT_LETTERS))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _name_words(folded: str) -> list[str]:
+    """The words of a folded name: a space, a dash, an underscore, a dot or any other mark separates them alike."""
+    return [word for word in re.split(r"[\W_]+", folded) if word]
+
+
 def _squeezed_word_match(squeezed_needle: str, lowered_name: str) -> bool:
     """``"day4"`` matches ``Day_4.png`` / ``day 4.jpg`` from a word start, never inside ``holiday4``."""
-    words = [word for word in re.split(r"[^0-9a-z]+", lowered_name) if word]
+    words = _name_words(_folded_name(lowered_name))
     return any("".join(words[index:]).startswith(squeezed_needle) for index in range(len(words)))
 
 
-def _machine_find_file(
-    arguments: dict[str, Any], *, workspace_root: Path | None = None
-) -> RuntimeExecutionResult:
-    """Find a FILE by name under the safe machine roots.
+def _all_words_in_name(needle_words: list[str], lowered_name: str) -> bool:
+    """Every word of ``"garden notes"`` starts a word of ``notes-garden.txt``, in any order."""
+    words = _name_words(_folded_name(lowered_name))
+    return all(any(word.startswith(wanted) for word in words) for wanted in needle_words)
 
-    This capability did not exist. `machine.find_folder` matches directories only,
-    `workspace.list_files` can match files but is confined to the bound project, and
-    `workspace.read_file` stats a single path. So "find vool_agent.py on my Desktop" — a request
-    `find(1)` answers in 44 milliseconds — had no lane that could answer it, and the runtime told an
-    operator the file did not exist while three copies sat on their Desktop.
 
-    Deliberately the same BFS as `_machine_find_folder`: same safe roots, same skip list, same
-    depth/time/match ceilings, and the same `(st_dev, st_ino)` identity check that stops macOS
-    firmlinks reporting one file twice. Matching is case-insensitive and substring, because the
-    operator who typed `Vool_agent.PY` meant the file that is on disk as `vool_agent.py`.
-
-    ANVIL F3, 2026-08-07: this walk never descends into another project's directory (checked via
-    `_is_other_git_project`, the same policy `machine.list_directory` applies to what it NAMES) --
-    a chat bound to project-a could otherwise `machine.find_file` its way to a file living inside
-    project-b even though `list_directory` no longer names project-b at all. `machine.read_file`
-    needs no change: it was never the leak, and an EXPLICIT path to project-b typed by the user
-    still reads exactly as before -- only implicit, by-name discovery is scoped here.
-    """
-    name = str(arguments.get("name") or "").strip()
-    if not name:
-        return RuntimeExecutionResult(
-            handled=True, ok=False, status="invalid_arguments",
-            response_text="Tell me the file name to look for.",
-            details={},
-        )
+def _walk_safe_roots_for_files(
+    name: str, *, workspace_root: Path | None = None, any_word_order: bool = False, first_root: Path | None = None,
+    _only_roots: list[Any] | None = None,
+) -> tuple[list[str], list[Any], int, bool] | None:
+    """The `machine.find_file` walk: (matches, roots searched, folders scanned, timed out), or None
+    when no safe root is readable. Shared with the read-only readers' guessed-path lookup, so a
+    reader looks a file up by exactly the rules a find does. ``any_word_order`` also takes a name
+    that carries every word of ``name`` in another order (a guessed "garden notes.txt" is the file
+    on disk as "notes-garden.txt"); the readers' lookup asks for it, a typed find does not."""
     needle = name.lower()
-    # "daily 4" is the file on disk as "Daily_4.png" or "daily-4.jpg": also compare letters and digits only.
-    squeezed_needle = re.sub(r"[^0-9a-z]", "", needle)
-    roots = [root for root in _safe_machine_roots() if os.path.isdir(root)]
+    needle_words = _name_words(_folded_name(name))
+    # "daily 4" is the file on disk as "Daily_4.png" or "daily-4.jpg": also compare letters and digits only, with
+    # accents taken off both sides ("kelionių planas 417" is kelioniu-planas-417.txt).
+    squeezed_needle = "".join(needle_words)
+    if _only_roots is not None:
+        roots = list(_only_roots)
+    else:
+        roots = [root for root in _readable_machine_roots() if os.path.isdir(root)]
+        # The folder this chat is bound to is searched first, wherever it lives: a project on another disk
+        # is no home folder, and a Lithuanian find of a file in it walked the whole home for 40 s and
+        # reported "not found" (iMac gate on 122dfc5e9). What it holds answers the find: the home is walked
+        # only when the project has no match (the same gate on 56d5fb4a0 found the file in the project,
+        # then walked 142,523 home folders to its time limit and said the search was cut short).
+        if first_root is not None and os.path.isdir(first_root):
+            inside = _walk_safe_roots_for_files(name, workspace_root=workspace_root, any_word_order=any_word_order,
+                                                _only_roots=[first_root])
+            if inside is not None and inside[0]:
+                return inside
+            rest = [root for root in roots if Path(root) != Path(first_root)]
+            outside = _walk_safe_roots_for_files(name, workspace_root=workspace_root, any_word_order=any_word_order,
+                                                 _only_roots=rest) if rest else None
+            scanned = inside[2] if inside is not None else 0
+            if outside is None:
+                return inside
+            return outside[0], [first_root, *outside[1]], scanned + outside[2], outside[3] or bool(inside and inside[3])
     if not roots:
-        return RuntimeExecutionResult(
-            handled=True, ok=False, status="unavailable",
-            response_text="None of the searchable local folders are readable right now.",
-            details={},
-        )
+        return None
 
     import time as _time
     from collections import deque
@@ -1292,7 +1336,7 @@ def _machine_find_file(
             with os.scandir(current) as entries:
                 for entry in entries:
                     lowered_name = entry.name.lower()
-                    if lowered_name in _FIND_FOLDER_SKIP_DIRS:
+                    if lowered_name in _FIND_FOLDER_SKIP_DIRS or lowered_name.endswith(_APP_LIBRARY_SUFFIXES):
                         continue
                     if lowered_name.startswith(".") and not needle.startswith("."):
                         continue  # hidden files and folders only when the person names one
@@ -1309,7 +1353,7 @@ def _machine_find_file(
                         continue
                     if needle in lowered_name or (
                         len(squeezed_needle) >= 2 and _squeezed_word_match(squeezed_needle, lowered_name)
-                    ):
+                    ) or (any_word_order and len(needle_words) > 1 and _all_words_in_name(needle_words, lowered_name)):
                         if not _first_visit(entry.path):
                             continue
                         matches.append(entry.path)
@@ -1318,6 +1362,115 @@ def _machine_find_file(
                             break
         except OSError:
             continue
+
+    return matches, roots, scanned_dirs, timed_out
+
+
+#: Plain-text kinds a find shows the first lines of when it finds exactly one file.
+_FOUND_TEXT_SUFFIXES = (".txt", ".md", ".markdown", ".csv", ".log", ".json")
+_FOUND_PREVIEW_LINES = 12
+
+
+def _with_the_one_text_file_found_read(
+    found: RuntimeExecutionResult, *, project_root: Path | None = None
+) -> RuntimeExecutionResult:
+    """A find that found exactly one plain-text file carries its first lines, read by `machine.read_file`'s own rules.
+
+    iMac gate37 on f31c60b65 (Offline, qwen3:8b): "and the water meter reading from August?" found the file, no read
+    ran, and the reply gave "1,245 m3" as its content; the file says 0412. A model handed only a file's name writes
+    its contents from nothing, in any language, so the one file found is read for it: the same policy, protected
+    places and redaction as a read the model asks for. A read that fails or is refused leaves the find as it was."""
+    try:
+        matches = list((found.details or {}).get("matches") or ()) if found.ok else []
+        if len(matches) != 1 or not str(matches[0]).lower().endswith(_FOUND_TEXT_SUFFIXES):
+            return found
+        read = _read_machine_file({"path": str(matches[0]), "start_line": 1, "max_lines": _FOUND_PREVIEW_LINES,
+                                   "verbatim": True}, project_root=project_root)
+        lines = [str(row.get("text") or "") for row in (read.details or {}).get("lines") or []] if read.ok else []
+        if not lines:
+            return found
+        total = int((read.details or {}).get("total_lines") or 0)
+        more = f"\n({total} lines in total; only these were read.)" if total > len(lines) else ""
+        text = f"{found.response_text}\nWhat {Path(str(matches[0])).name} says:\n" + "\n".join(lines) + more
+        details = {**dict(found.details or {}), "lines": (read.details or {}).get("lines"), "read_path": str(matches[0])}
+        return _dataclass_replace(found, response_text=text, details=details)
+    except Exception:
+        return found
+
+
+def _machine_find_file(
+    arguments: dict[str, Any], *, workspace_root: Path | None = None, project_root: Path | None = None
+) -> RuntimeExecutionResult:
+    """Find a FILE by name under the safe machine roots.
+
+    This capability did not exist. `machine.find_folder` matches directories only,
+    `workspace.list_files` can match files but is confined to the bound project, and
+    `workspace.read_file` stats a single path. So "find vool_agent.py on my Desktop" — a request
+    `find(1)` answers in 44 milliseconds — had no lane that could answer it, and the runtime told an
+    operator the file did not exist while three copies sat on their Desktop.
+
+    Deliberately the same BFS as `_machine_find_folder`: same safe roots, same skip list, same
+    depth/time/match ceilings, and the same `(st_dev, st_ino)` identity check that stops macOS
+    firmlinks reporting one file twice. Matching is case-insensitive and substring, because the
+    operator who typed `Vool_agent.PY` meant the file that is on disk as `vool_agent.py`.
+
+    ANVIL F3, 2026-08-07: this walk never descends into another project's directory (checked via
+    `_is_other_git_project`, the same policy `machine.list_directory` applies to what it NAMES) --
+    a chat bound to project-a could otherwise `machine.find_file` its way to a file living inside
+    project-b even though `list_directory` no longer names project-b at all. `machine.read_file`
+    needs no change: it was never the leak, and an EXPLICIT path to project-b typed by the user
+    still reads exactly as before -- only implicit, by-name discovery is scoped here.
+    """
+    name = str(arguments.get("name") or "").strip()
+    if not name:
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status="invalid_arguments",
+            response_text="Tell me the file name to look for.",
+            details={},
+        )
+    walked = _walk_safe_roots_for_files(name, workspace_root=workspace_root, first_root=project_root)
+    if walked is None:
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status="unavailable",
+            response_text="None of the searchable local folders are readable right now.",
+            details={},
+        )
+    matches, roots, scanned_dirs, timed_out = walked
+    if not matches:
+        # A name the model wrote from the ask ("lease.pdf" for "the lease pdf in my downloads") is the
+        # file's words, not its whole name: the file on disk is "Flat_Lease_2026.pdf". Looked up again by
+        # its words in any order, of the same kind, the way the readers' guessed-path lookup does. Skills
+        # A/B on the v0.8 head (2026-11-13, loop off): "I couldn't find a file named 'lease.pdf'".
+        # A name that is already plain words is looked up in any order too: "pension letter" is the file on disk as
+        # letter-from-my-company-pension.txt (iMac gate36 on 42d3f4c44, Offline, qwen3:8b: "No file matching"); the
+        # first walk matched only the words in the order they were said.
+        stem, suffix = Path(name.replace("\\", "/")).stem, Path(name).suffix.lower()
+        words = " ".join(_name_words(_folded_name(stem)))
+        if words and (words.lower() != name.lower() or len(words.split()) > 1):
+            again = _walk_safe_roots_for_files(words, workspace_root=workspace_root, any_word_order=True,
+                                               first_root=project_root)
+            if again is not None:
+                kept = [m for m in again[0] if not suffix or Path(m).suffix.lower() == suffix]
+                if kept:
+                    matches, roots, scanned_dirs, timed_out = kept, again[1], scanned_dirs + again[2], again[3]
+    looked_for = name
+    if not matches:
+        # A name the model wrote with the ask's next words still on it ("atostogos-892 around here" for "a file named
+        # atostogos-892 around here", app from source on qwen3:8b, 2026-11-24): the file is the name's first words. Its
+        # leading words are looked up, longest first, down to the one word that is a file name on its own (letters with
+        # a digit, a dash, a dot or an underscore), so a plain word is never searched alone. What was found says the
+        # name it was found by.
+        words = name.split()
+        for size in range(len(words) - 1, 0, -1):
+            lead = " ".join(words[:size])
+            if size == 1 and not re.search(r"[0-9._-]", lead):
+                break
+            again = _walk_safe_roots_for_files(lead, workspace_root=workspace_root, first_root=project_root)
+            if again is not None and again[0]:
+                matches, roots, timed_out = again[0], again[1], again[3]
+                scanned_dirs += again[2]
+                looked_for = lead
+                break
 
     scope = ", ".join(_home_relative_label(Path(root)) for root in roots)
     observation = _tool_observation(
@@ -1333,8 +1486,11 @@ def _machine_find_file(
         truncated=len(matches) >= _FIND_FILE_MAX_MATCHES,
     )
     if matches:
-        lines = [f"Found {len(matches)} file{'s' if len(matches) != 1 else ''} matching '{name}':"]
-        lines.extend(f"- {path}" for path in matches)
+        lines = [f"Found {len(matches)} file{'s' if len(matches) != 1 else ''} matching '{looked_for}':"]
+        if looked_for != name:
+            lines.insert(0, f"No file is named '{name}'; looked up by its first words instead.")
+        # The person sees their home as ~ (Chat R8 M6 printed the whole home path); details keep the real paths.
+        lines.extend(f"- {_home_relative_label(Path(path))}" for path in matches)
         lines.append(f"Searched: {scope} (to depth {_FIND_FOLDER_MAX_DEPTH}; system folders skipped).")
         if len(matches) >= _FIND_FILE_MAX_MATCHES:
             lines.append("Showing the first matches only; refine the name to narrow the search.")
@@ -1358,6 +1514,12 @@ def _machine_find_file(
         response_text="\n".join(lines),
         details={"matches": [], "observation": observation},
     )
+
+_STANDARD_HOME_FOLDERS = {
+    "downloads": "Downloads", "desktop": "Desktop", "documents": "Documents", "pictures": "Pictures",
+    "movies": "Movies", "music": "Music",
+}
+
 
 def _resolved_existing_directory(value: str) -> str | None:
     """The absolute path ``value`` names, if it is path-shaped and that directory exists.
@@ -1395,7 +1557,7 @@ _FIND_FOLDER_STOPWORDS = frozenset(
         "am", "are", "be", "been", "being", "can", "could", "did", "do", "does", "give", "had",
         "has", "have", "he", "i", "kept", "lives", "look", "may", "might", "must", "name", "peek",
         "see", "she", "should", "sitting", "stashed", "stored", "stuff", "tell", "they", "things",
-        "walk", "was", "we", "were", "will", "would", "you",
+        "walk", "was", "we", "were", "will", "would", "you", "find", "locate",
         # Discourse fillers. "ok and where is the foldeR?!" (measured live 2026-09-18) reduced to
         # the folder name `ok` and the runtime answered a where-question with a whole-disk search
         # for folders named "ok". An acknowledgement can never name a folder either.
@@ -1412,6 +1574,25 @@ _FIND_FOLDER_SCOPE_HINTS = {
     "documents": "~/Documents",
     "home": "~",
 }
+
+
+_FIND_FOLDER_PICTURE_WORDS = frozenset({"pics", "pictures", "photos", "pix"})
+
+
+def _folder_name_matches(lowered_name: str, needle: str, needle_sep: str) -> bool:
+    """Whether a folder name matches the reduced name: as one run of words, or word by word.
+
+    Word by word because people say the words in their own order: "lisbon holiday" is the folder
+    "Holiday Lisbon 2026". Each word of three or more letters must appear in the folder name, a
+    plural matching its singular ("holidays" finds "Holiday").
+    """
+    compact = re.sub(r"[\s_\-]+", "", lowered_name)
+    if needle in lowered_name or (needle_sep and needle_sep in compact):
+        return True
+    words = [w for w in re.split(r"[^\w]+", needle) if len(w) >= 3]
+    if len(words) < 2:
+        return False
+    return all(w in compact or (len(w) > 4 and w.endswith("s") and w[:-1] in compact) for w in words)
 
 
 def _find_folder_name_from_phrase(text: str) -> tuple[str, str]:
@@ -1434,7 +1615,7 @@ def _find_folder_name_from_phrase(text: str) -> tuple[str, str]:
     if _resolved_existing_directory(raw) is not None or "/" in raw or os.sep in raw:
         return raw, ""
     words = [w for w in re.split(r"[^\w\-]+", raw.lower()) if w]
-    if not words or not any(w in _FIND_FOLDER_STOPWORDS for w in words):
+    if not words or not any(w in _FIND_FOLDER_STOPWORDS or w in _FIND_FOLDER_PICTURE_WORDS for w in words):
         return raw, ""
 
     scope = ""
@@ -1442,6 +1623,17 @@ def _find_folder_name_from_phrase(text: str) -> tuple[str, str]:
         if word in _FIND_FOLDER_SCOPE_HINTS:
             scope = _FIND_FOLDER_SCOPE_HINTS[word]
             break
+    # "my lisbon holiday pics" names the Lisbon holiday folder and says it holds pictures: the
+    # picture word is where to look first, not part of the name (measured 2026-10-28: the search
+    # looked for a folder literally called "my lisbon holiday pics" and missed
+    # ~/Pictures/Holiday Lisbon 2026). Alone ("find my photos folder") it stays the name.
+    picture_words = [w for w in words if w in _FIND_FOLDER_PICTURE_WORDS]
+    if picture_words and any(
+        w not in _FIND_FOLDER_STOPWORDS and w not in _FIND_FOLDER_SCOPE_HINTS
+        and w not in _FIND_FOLDER_PICTURE_WORDS for w in words
+    ):
+        words = [w for w in words if w not in _FIND_FOLDER_PICTURE_WORDS]
+        scope = scope or "~/Pictures"
     # A scope word is also a location, so drop it from the name only when it is not the only
     # thing left — "what is on the desktop" genuinely means the Desktop itself.
     meaningful = [w for w in words if w not in _FIND_FOLDER_STOPWORDS and w not in _FIND_FOLDER_SCOPE_HINTS]
@@ -1490,27 +1682,41 @@ def _looks_like_a_name(word: str) -> bool:
 _SYSTEM_MOUNT_PREFIXES = ("/System/", "/private/", "/boot", "/snap/", "/dev", "/proc", "/sys", "/var/", "/usr/", "/efi")
 
 
-def _find_folder_roots() -> list[str]:
-    """Home first, then every other mounted drive that is not the system's own ("/" never)."""
+def _find_folder_drives() -> list[str]:
+    """Every mounted drive that is not the system's own ("/" never) and not the home folder."""
     from core import machine_diagnostics
 
     home = str(_machine_home())
-    roots = [home] if os.path.isdir(home) else []
+    drives: list[str] = []
     for row in machine_diagnostics.disk_usage():
         mount = str(row.get("mount") or "")
-        if not mount or mount == "/" or mount.startswith(_SYSTEM_MOUNT_PREFIXES):
+        if not mount or mount == "/" or mount == home or mount.startswith(_SYSTEM_MOUNT_PREFIXES):
             continue
         if mount.startswith("/run/") and not mount.startswith("/run/media/"):
             continue
-        if mount not in roots:
-            roots.append(mount)
+        if mount not in drives:
+            drives.append(mount)
+    return drives
+
+
+def _find_folder_roots(include_drives: bool = False) -> list[str]:
+    """The home folder, plus the plugged-in drives only when the person asked for them."""
+    home = str(_machine_home())
+    roots = [home] if os.path.isdir(home) else []
+    if include_drives:
+        roots.extend(drive for drive in _find_folder_drives() if drive not in roots)
     return roots
+
+
+# Folders apps keep at the top of the home folder (~/Library, %USERPROFILE%\AppData): theirs, not
+# the person's. A folder search does not walk them.
+_FIND_FOLDER_HOME_APP_DIRS = frozenset({"library", "appdata", "snap"})
 
 
 def _machine_find_folder(
     arguments: dict[str, Any], *, workspace_root: Path | None = None
 ) -> RuntimeExecutionResult:
-    """Case-insensitive folder-name search across the machine's drive roots.
+    """Case-insensitive folder-name search in the home folder, and the plugged-in drives when asked.
 
     Read-only, bounded (depth/time/match caps), skips system/noise directories and
     never follows symlinks or junctions. Returns verified paths, the searched scope,
@@ -1529,6 +1735,10 @@ def _machine_find_folder(
 
     name = " ".join(str((arguments or {}).get("name") or (arguments or {}).get("query") or "").split()).strip(" .'\"")
     wants_hidden = str((arguments or {}).get("name") or (arguments or {}).get("query") or "").strip(" '\"").startswith(".")
+    from core.execution.constants import FOLDER_ON_DRIVE_RE
+
+    include_drives = (arguments or {}).get("drives") is True or bool(FOLDER_ON_DRIVE_RE.search(name))
+    name = " ".join(FOLDER_ON_DRIVE_RE.sub(" ", name).split()).strip(" .'\"")
     if not name:
         return RuntimeExecutionResult(
             handled=True, ok=False, status="missing_argument",
@@ -1553,7 +1763,7 @@ def _machine_find_folder(
                 handled=True,
                 ok=True,
                 status="executed",
-                response_text=f"Found 1 folder matching '{name}':\n- {located}",
+                response_text=f"Found 1 folder matching '{name}':\n- {_home_relative_label(Path(located))}",
                 details={
                     "observation": _tool_observation(
                         intent="machine.find_folder", tool_surface="machine", ok=True,
@@ -1577,11 +1787,12 @@ def _machine_find_folder(
                             continue
                         if _is_other_git_project(Path(entry.path), workspace_root=workspace_root):
                             continue
-                        compact = re.sub(r"[\s_\-]+", "", entry.name.lower())
-                        if needle_sep_probe and needle_sep_probe in compact:
+                        if needle_sep_probe and _folder_name_matches(
+                            entry.name.lower(), phrase_name.lower(), needle_sep_probe
+                        ):
                             return RuntimeExecutionResult(
                                 handled=True, ok=True, status="executed",
-                                response_text=f"Found 1 folder matching '{name}':\n- {entry.path}",
+                                response_text=f"Found 1 folder matching '{name}':\n- {_home_relative_label(Path(entry.path))}",
                                 details={
                                     "observation": _tool_observation(
                                         intent="machine.find_folder", tool_surface="machine",
@@ -1599,13 +1810,20 @@ def _machine_find_folder(
         # never the sentence, so the walk at least has something findable to look for.
         name = phrase_name
 
+    # The person's own standard folder ("check the Downloads folder") is that folder in their home,
+    # not every directory of the same name that a test run or an old backup left deeper down: the
+    # phone got seven "Downloads" back, five of them inside leftover test folders (2026-11-20).
+    standard = _STANDARD_HOME_FOLDERS.get(name.strip().lower())
+    if standard and not include_drives and os.path.isdir(os.path.join(os.path.expanduser("~"), standard)):
+        name = "~/" + standard
+
     resolved = _resolved_existing_directory(name)
     if resolved is not None:
         return RuntimeExecutionResult(
             handled=True,
             ok=True,
             status="executed",
-            response_text=f"Found 1 folder matching '{name}':\n- {resolved}",
+            response_text=f"Found 1 folder matching '{name}':\n- {_home_relative_label(Path(resolved))}",
             details={
                 "observation": _tool_observation(
                     intent="machine.find_folder",
@@ -1631,7 +1849,8 @@ def _machine_find_folder(
     # on both sides before comparing. (Without this, a folder plainly visible in a listing reads as
     # "not found" the moment its name uses a different separator than the query — a real reported bug.)
     needle_sep = re.sub(r"[\s_\-]+", "", needle)
-    roots = _find_folder_roots()
+    roots = _find_folder_roots(include_drives)
+    home_root = str(_machine_home())
     if not roots:
         return RuntimeExecutionResult(
             handled=True, ok=False, status="no_results",
@@ -1662,7 +1881,23 @@ def _machine_find_folder(
         seen.add(key)
         return True
 
-    queue: deque[tuple[str, int]] = deque((root, 0) for root in roots if _first_visit(root))
+    # The home folder first: "find my pictures folder" means ~/Pictures, and walking the drive
+    # breadth-first spent the budget on system and app folders before it reached the user's own.
+    # One home for the whole search: the roots above were picked with _machine_home(), so the
+    # home-first walk must start there too — resolving "~" again from the raw environment can
+    # point at a different folder than the one the rest of this search calls home.
+    home = str(_machine_home())
+    if os.path.isdir(home):
+        # The drive that holds the home folder is searched through the home folder only. Audit
+        # 2026-10-27: "check my Invoices folder" walked / to depth 6 (system and app folders, every
+        # other account) and each protected place it touched could raise a macOS "allow access"
+        # prompt. Other drives (an external disk, D:\) are still searched whole.
+        roots = [root for root in roots if not _path_holds(root, home)]
+        first = [home]
+    else:
+        first = []
+    home_library = os.path.join(home, "Library")  # macOS app data (Mail, Messages, Safari): not the user's folders
+    queue: deque[tuple[str, int]] = deque((root, 0) for root in [*first, *roots] if _first_visit(root))
     while queue:
         if _time.monotonic() > deadline:
             timed_out = True
@@ -1678,7 +1913,13 @@ def _machine_find_folder(
                         continue
                     entry_name = entry.name
                     lowered_name = entry_name.lower()
-                    if lowered_name in _FIND_FOLDER_SKIP_DIRS:
+                    if (
+                        lowered_name in _FIND_FOLDER_SKIP_DIRS
+                        or entry.path == home_library
+                        or lowered_name.endswith(_APP_LIBRARY_SUFFIXES)
+                    ):
+                        continue
+                    if current == home_root and lowered_name in _FIND_FOLDER_HOME_APP_DIRS:
                         continue
                     if lowered_name.startswith(".") and not wants_hidden:
                         # ~/.claude, ~/.gemini, ~/.ssh: app and credential folders are never listed
@@ -1689,7 +1930,7 @@ def _machine_find_folder(
                     if not _first_visit(entry.path):
                         continue
                     scanned_dirs += 1
-                    if needle in lowered_name or (needle_sep and needle_sep in re.sub(r"[\s_\-]+", "", lowered_name)):
+                    if _folder_name_matches(lowered_name, needle, needle_sep):
                         matches.append(entry.path)
                         if len(matches) >= _FIND_FOLDER_MAX_MATCHES:
                             queue.clear()
@@ -1698,7 +1939,7 @@ def _machine_find_folder(
                         queue.append((entry.path, depth + 1))
         except OSError:
             continue
-    scope = ", ".join(roots)
+    scope = ", ".join(["your home folder"] * bool(first) + roots)
     observation = _tool_observation(
         intent="machine.find_folder",
         tool_surface="machine",
@@ -1707,13 +1948,13 @@ def _machine_find_folder(
         query=name,
         match_count=len(matches),
         scanned_dirs=scanned_dirs,
-        searched_roots=roots,
+        searched_roots=[*first, *roots],
         timed_out=timed_out,
         truncated=len(matches) >= _FIND_FOLDER_MAX_MATCHES,
     )
     if matches:
         lines = [f"Found {len(matches)} folder{'s' if len(matches) != 1 else ''} matching '{name}':"]
-        lines.extend(f"- {path}" for path in matches)
+        lines.extend(f"- {_home_relative_label(Path(path))}" for path in matches)
         lines.append(f"Searched: {scope} (to depth {_FIND_FOLDER_MAX_DEPTH}, system folders skipped).")
         if len(matches) >= _FIND_FOLDER_MAX_MATCHES:
             lines.append("Showing the first matches only; refine the name to narrow the search.")
@@ -1725,16 +1966,88 @@ def _machine_find_folder(
             details={"matches": matches, "observation": observation},
         )
     not_found = [
-        f"No folder matching '{name}' found on {scope} "
+        f"No folder matching '{name}' found in {scope} "
         f"(searched to depth {_FIND_FOLDER_MAX_DEPTH}; system folders skipped)."
     ]
     if timed_out:
         not_found.append("The search hit its time limit before covering everything, so a deeper folder could exist.")
+    if not include_drives and _find_folder_drives():
+        not_found.append('I looked in your home folder only. Say "on my external drive" to search your other drives too.')
+    if (arguments or {}).get("any_kind") is True:
+        # Nothing in the ask said "folder" ("can u find budget-8bb7 on my computer"): the name is all
+        # there is, so the file half is half of the search, not a side note. When it could not run,
+        # the answer says so and the search did not fully run. CI on 4b39b40d5 (2026-11-24): that
+        # half's "none of the searchable folders are readable" was dropped and the try ticked done.
+        file_search = _machine_find_file({"name": name}, workspace_root=workspace_root)
+        file_matches = [str(path) for path in list((file_search.details or {}).get("matches") or [])] if file_search.ok else []
+        if file_matches:
+            return RuntimeExecutionResult(
+                handled=True, ok=True, status="executed",
+                response_text=" ".join(not_found) + "\n" + str(file_search.response_text or ""),
+                details={"matches": [], "file_matches": file_matches, "observation": observation},
+            )
+        if not file_search.ok:
+            reason = str(file_search.response_text or "").strip().rstrip(".")
+            failed = _tool_observation(
+                intent="machine.find_folder", tool_surface="machine", ok=False, status=str(file_search.status or "unavailable"),
+                query=name, match_count=0, scanned_dirs=scanned_dirs, searched_roots=[*first, *roots], timed_out=timed_out,
+            )
+            return RuntimeExecutionResult(
+                handled=True, ok=False, status=str(file_search.status or "unavailable"),
+                response_text=" ".join(not_found) + f" I could not look for files named '{name}': {reason[:1].lower() + reason[1:]}.",
+                details={"matches": [], "file_matches": [], "observation": failed},
+            )
+        not_found.append(str(file_search.response_text or ""))
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed",
+            response_text=" ".join(not_found),
+            details={"matches": [], "file_matches": [], "observation": observation},
+        )
+    # "check my Invoices folder" when the invoices are loose files: say where they are.
+    files = _files_named_like(name, workspace_root=workspace_root)
+    if files:
+        not_found.append("These files match the name:\n" + "\n".join(f"- {path}" for path in files))
     return RuntimeExecutionResult(
         handled=True, ok=True, status="executed",
         response_text=" ".join(not_found),
-        details={"matches": [], "observation": observation},
+        details={"matches": [], "file_matches": files, "observation": observation},
     )
+
+
+def _path_holds(root: str, path: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.realpath(root), os.path.realpath(path)]) == os.path.realpath(root)
+    except ValueError:  # different drives on Windows
+        return False
+
+
+def _files_named_like(name: str, *, workspace_root: Path | None) -> list[str]:
+    """Files in the safe folders whose name matches a folder name that was not found (plural or not)."""
+
+    stem = str(name or "").strip().lower()
+    stem = stem[:-3] + "y" if stem.endswith("ies") else stem[:-1] if stem.endswith("s") and not stem.endswith("ss") else stem
+    if len(stem) < 3:
+        return []
+    try:
+        result = _machine_find_file({"name": stem}, workspace_root=workspace_root)
+    except Exception:
+        return []
+    if not getattr(result, "ok", False):
+        return []
+    home = str(_machine_home()).rstrip("/\\")
+    matches = [str(path) for path in list((result.details or {}).get("matches") or [])[:5]]
+    return ["~" + path[len(home):] if home and path.startswith(home + os.sep) else path for path in matches]
+
+
+def _largest_size_text(entry: dict[str, Any]) -> str:
+    """GB from 1 GB up; below that MB or KB ("0.0 GB" for a 6 MB zip read as nothing)."""
+    size_gb = float(entry.get("size_gb") or 0)
+    size_bytes = entry.get("size_bytes")
+    if size_gb >= 1 or not isinstance(size_bytes, int):
+        return f"{entry.get('size_gb')} GB"
+    if size_bytes >= 1024 * 1024:
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
+    return f"{max(1, round(size_bytes / 1024))} KB"
 
 
 def _machine_find_largest(
@@ -1748,7 +2061,7 @@ def _machine_find_largest(
     if requested_drive:
         root, resolution_error = _resolve_find_largest_root(requested_drive)
         if root is None:
-            allowed_roots = [_home_relative_label(r) for r in _safe_machine_roots()]
+            allowed_roots = _readable_root_labels()
             return RuntimeExecutionResult(
                 handled=True,
                 ok=False,
@@ -1830,17 +2143,41 @@ def _machine_find_largest(
                 "observation": _tool_observation(intent="machine.find_largest", tool_surface="machine", ok=False, status="no_results", root=root, hidden_other_project_results=hidden_count),
             },
         )
-    lines = [f"Largest {noun} on {root} (measured, largest first):"]
+    # The delete-safety notes answer "what can I safely get rid of?"; a plain size question
+    # ("what's the biggest file in my downloads?") is not that ask, and a delete warning on every
+    # row answered a question nobody asked. The caller marks a cleanup ask (freeing space,
+    # deleting, clearing up); the classes stay in the details either way.
+    cleanup_context = bool(str((arguments or {}).get("cleanup_context") or "").lower() not in ("", "false", "0", "no"))
+    # The reply names the place as the person knows it ("your home folder", "~/Downloads"); the details keep the
+    # real path. Skills A/B on the v0.8 head (2026-11-13): the reply opened with the absolute home path.
+    # A root outside home (a drive, "D:\\" on Windows) keeps its own name: it is not a path relative to
+    # wherever VOOL runs from (CI #681 read "D:\\" as "~/work/.../D:\\").
+    root_path = Path(str(root)) if root else None
+    under_home = False
+    if root_path is not None and root_path.is_absolute():
+        try:
+            root_path.resolve().relative_to(_machine_home().resolve())
+            under_home = True
+        except (ValueError, OSError):
+            under_home = False
+    if under_home:
+        shown_root = _home_relative_label(root_path)
+        place = "in your home folder" if shown_root == "~" else f"in {shown_root}"
+    else:
+        place = f"on {root}"
+    lines = [f"Largest {noun} {place} (measured, largest first):"]
     for entry in entries:
         partial = "" if entry.get("complete") else " (partial — scan hit its time limit)"
+        safety = f" · {entry['delete_safety']}" if cleanup_context else ""
         lines.append(
-            f"- {entry['name']} — {entry['size_gb']} GB [{entry['kind']}]{partial} · {entry['delete_safety']}"
+            f"- {entry['name']} — {_largest_size_text(entry)} [{entry['kind']}]{partial}{safety}"
         )
     if not result.get("complete"):
         lines.append("Some folders were not fully measured within the time budget; sizes marked (partial) are a lower bound.")
     if hidden_note:
         lines.append(hidden_note.strip(" ()"))
-    lines.append("I won't delete anything without your explicit go-ahead on a specific path.")
+    if cleanup_context:
+        lines.append("I won't delete anything without your explicit go-ahead on a specific path.")
     return RuntimeExecutionResult(
         handled=True, ok=True, status="executed",
         response_text="\n".join(lines),
@@ -2105,7 +2442,9 @@ def _operator_profile_tool(intent: str, arguments: dict[str, Any], source_contex
         return RuntimeExecutionResult(handled=True, ok=True, status="ok", response_text=text,
                                       details={"observation": _tool_observation(intent=intent, tool_surface="profile", ok=True, status="ok")})
     if proposal.strength == "explicit":
-        change = profile.remember(principal, proposal.category, proposal.value, scope=proposal.scope, session_id=session_id, origin="explicit", actor="model_tool")
+        # A name the user told the model to remember replaces the old one: a correction never raises a question.
+        change = profile.remember(principal, proposal.category, proposal.value, scope=proposal.scope, session_id=session_id, origin="explicit", actor="model_tool",
+                                  replace=proposal.category == "preferred_name")
     else:
         change = profile.propose_candidate(principal, proposal.category, proposal.value, session_id=session_id)
     ok = change.kind in {"saved", "updated", "unchanged", "candidate", "conflict"}
@@ -2539,6 +2878,7 @@ def _image_generate(arguments: dict[str, Any]) -> RuntimeExecutionResult:
         response_text=result.message,
         details={
             "image_ref": result.image_ref,
+            "remote_ref": str(getattr(result, "remote_ref", "") or ""),
             "observation": _tool_observation(
                 intent="image.generate", tool_surface="media", ok=result.ok, status=result.status,
                 image_ref=result.image_ref,
@@ -2622,8 +2962,13 @@ def _wallet_balances(source_context: dict[str, Any] | None) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=min(6, len(accounts))) as pool:
         rows = sorted((row for answer in pool.map(read, accounts) for row in answer), key=lambda r: (r["chain_order"], r["display_name"], r["label"], r["token"]))
 
+    # a wallet's name tells wallets on the SAME network apart; with one wallet there it adds nothing (every person's
+    # first wallet is named Main, core.wallet.wallet_roles)
+    per_network = Counter(spec.network for _entry, spec in accounts)
+
     def name(row: dict[str, Any], *, with_token: bool = True) -> str:
-        label = row["display_name"] + (f" ({row['label']})" if row["label"] and row["label"] != row["display_name"] else "")
+        named = row["label"] and row["label"] != row["display_name"] and per_network[row["network"]] > 1
+        label = row["display_name"] + (f" ({row['label']})" if named else "")
         return f"{label} {row.get('asset')}" if with_token and row["token"] else label
 
     held = [r for r in rows if r.get("state") == balances.STATE_READ and int(r.get("balance_minor") or 0) > 0]
@@ -2641,6 +2986,82 @@ def _wallet_balances(source_context: dict[str, Any] | None) -> dict[str, Any]:
         lines.append("Could not be read just now (unknown, not zero): " + ", ".join(name(r) for r in unknown) + ".")
     public = [{k: r.get(k) for k in ("wallet_id", "label", "network", "display_name", "asset", "token", "state", "reason", "balance_minor", "balance_human", "ref")} for r in rows]
     return {"lines": lines, "balances": public, "read": len(held) + len(empty), "unavailable": len(unknown)}
+
+
+def _plain_amount_of(proposal: Any) -> str:
+    """A proposal's amount in its coin's own units ("0.01 SOL"), never atomic units."""
+    from core.wallet import purpose
+
+    return purpose._amount_text(proposal)
+
+
+def _network_name_of(network: str) -> str:
+    from core.wallet import chains
+
+    try:
+        return chains.resolve_network(str(network or "")).display_name
+    except Exception:
+        return str(network or "an unknown network")
+
+
+def _plain_fee_of(network: str, fee_minor: Any) -> str:
+    """A network fee in the network's own coin ("0.000005 SOL")."""
+    from core.wallet import amounts, chains
+
+    try:
+        spec = chains.resolve_network(str(network or ""))
+        native = chains.native_asset(spec.network)
+        return f"{amounts.format_minor(int(fee_minor or 0), native.decimals)} {spec.native_display_symbol or native.symbol}"
+    except Exception:
+        return "unknown"
+
+
+def _wallet_status_head(status: dict[str, Any]) -> str:
+    """The default wallet in the owner's words: its name and network, what waits for approval, and its caps as coin
+    amounts (never a custody code, a CAIP id or atomic units)."""
+    from core.wallet import amounts, chains
+
+    try:
+        spec = chains.resolve_network(str(status.get("network") or ""))
+        network = spec.display_name
+    except Exception:
+        spec, network = None, "no network yet"
+    name = str(status.get("label") or "").strip()
+    if not status.get("public_key"):
+        return "No wallet is set up yet. Pending approvals: 0."
+    keys = {"pocket_sealed": "its key is sealed on this computer", "external_signer": "it signs in your own external wallet",
+            "watch_only": "it is watch-only, so it cannot pay"}.get(str(status.get("custody_mode") or ""), "how its key is kept is unknown")
+    head = (f"Default wallet{': ' + name if name else ''} on {network}, address {status.get('public_key')}; {keys}. "
+            f"Payments waiting for your approval: {int(status.get('pending_approvals') or 0)}.")
+    if spec is not None and status.get("wallet_id"):
+        # the caps row for the default wallet's OWN coin: status["limits"] is the SOL row in lamports, which on an
+        # EVM default wallet would print as a cap a billion times too small
+        from core.wallet import limits
+
+        native = chains.native_asset(spec.network)
+        symbol = spec.native_display_symbol or native.symbol
+        with contextlib.suppress(Exception):
+            caps = limits.load_limits(str(status["wallet_id"]), native.symbol).to_dict()
+            head += (f" Its caps: {amounts.format_minor(int(caps['per_tx_minor']), native.decimals)} {symbol} a payment, "
+                     f"{amounts.format_minor(int(caps['daily_minor']), native.decimals)} {symbol} a day.")
+    return head
+
+
+def _wallet_last_payment_line(last: dict[str, Any]) -> str:
+    from core.wallet import amounts, chains, redaction
+
+    state = {"confirmed": "done", "failed": "did not go through", "rejected": "declined"}.get(str(last.get("state") or ""), "on its way")
+    try:
+        spec = chains.resolve_network(str(last.get("network") or ""))
+        asset = chains.asset_for(spec.network, str(last.get("asset") or ""))
+        symbol = (spec.native_display_symbol or asset.symbol) if asset.native else asset.symbol
+        amount = f"{amounts.format_minor(int(last.get('amount_minor') or 0), asset.decimals)} {symbol} on {spec.display_name}"
+    except Exception:
+        amount = "an amount that could not be read"
+    line = f"Last payment: {amount} ({state})."
+    # the wallet's own transaction hash is published (registered with redaction) so the owner can look it up
+    tx_hash = redaction.publish_identifier(last.get("tx_signature"))
+    return f"{line} Transaction: {tx_hash}." if tx_hash else line
 
 
 def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
@@ -2672,14 +3093,21 @@ def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: d
         if not wallet_config.wallet_enabled():
             custody.require_enabled(source_context=context)
         if intent == "wallet.status":
+            from core.wallet import money_answers
+
+            # the owner's own question (the model's `question` argument, else the turn's ask the tool loop hands over):
+            # answered from the wallet's records for exactly what was asked (balances of every wallet with its tokens,
+            # what an agent spent and on what, allowance limits and what is left, waiting payments, history)
+            question = str(args.get("question") or "").strip() or str((context or {}).get(money_answers.ASK_TEXT_KEY) or "").strip()
+            if question:
+                reply = money_answers.answer(question, source_context=context)
+                return RuntimeExecutionResult(handled=True, ok=True, status="ok", response_text=reply.text,
+                                              details={"money": reply.facts, "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status="ok", money_topics=list(reply.topics), money_state=reply.state)})
             status = wallet_status()
-            lines = [
-                f"Wallet {status.get('label') or '(unnamed)'} on {status.get('network')}: custody={status.get('custody_mode')}, public key {status.get('public_key') or '(none)'}.",
-                f"Pending approvals: {status.get('pending_approvals', 0)}. Mainnet enabled: {status.get('mainnet_enabled')}. Limits (SOL minor units): {status.get('limits') or {}}.",
-            ]
+            lines = [_wallet_status_head(status)]
             last = status.get("last_receipt") or {}
             if last:
-                lines.append(f"Last receipt: proposal {last.get('proposal_id')} state={last.get('state')} tx_signature={redaction.publish_identifier(last.get('tx_signature')) or '-'}.")
+                lines.append(_wallet_last_payment_line(last))
             held = _wallet_balances(context)
             lines.extend(held["lines"])
             return RuntimeExecutionResult(handled=True, ok=True, status="ok", response_text="\n".join(lines), details={"status": status, "balances": held["balances"], "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status="ok", pending_approvals=int(status.get("pending_approvals") or 0), balances_read=held["read"], balances_unavailable=held["unavailable"])})
@@ -2743,7 +3171,7 @@ def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: d
             prepared = lifecycle.default_lifecycle(source_context=context).prepare(proposal.proposal_id)
             who = describe_snapshot(recipient) or prepared.destination
             text = (
-                f"Proposal {prepared.proposal_id}: {prepared.amount_minor} {prepared.asset} (minor units) to {who} on {prepared.network}. State: {prepared.state}.\n"
+                f"Proposal {prepared.proposal_id}: {_plain_amount_of(prepared)} to {who} on {_network_name_of(prepared.network)}. State: {prepared.state}.\n"
                 + (f"Check before approving: {recipient['warning']}\n" if recipient.get("warning") else "")
                 + "Nothing has been signed. Approve it in your wallet with your PIN, biometric or external wallet; I cannot approve, sign or broadcast."
             )
@@ -2760,6 +3188,17 @@ def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: d
                 raise WalletFault("wallet_not_found", context={"reason": "no_wallet_registered"}, message="No wallet is set up yet, so nothing was proposed.")
             resource_url = str(args.get("resource_url") or "").strip()
             if resource_url:
+                # the assistant's own wallet first, when the owner gave it one: it pays only what its allowance
+                # permits (core.wallet.agent_pay). Everything else is parked for the owner exactly as before.
+                from core.wallet import agent_pay
+
+                ridden = agent_pay.fetch_for_turn(resource_url, source_context=context)
+                if ridden is not None:
+                    return _agent_fetch_result(intent, ridden)
+                if agent_pay.is_team_turn(context):
+                    # a team agent never parks a payment on the owner's own wallet: with no slice to pay from, nothing happens
+                    text = "Nothing was paid and nothing was requested: helper agents can pay only from the assistant's own wallet, and it has none that fits this service."
+                    return RuntimeExecutionResult(handled=True, ok=False, status="not_paid", response_text=text, details={"observation": _tool_observation(intent=intent, tool_surface="wallet", ok=False, status="not_paid")})
                 outcome = wallet_x402.fetch_paid_resource(resource_url, wallet_id=wallet_id, source_context=context)
                 if outcome.status == wallet_x402.OUTCOME_PAYMENT_REQUIRED and outcome.proposal_id:
                     text = f"x402 offer parked as proposal {outcome.proposal_id} (state pending_approval). Nothing has been signed; approve it in your wallet."
@@ -2796,7 +3235,7 @@ def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: d
 
                 prepared = lifecycle.default_lifecycle(source_context=context).prepare(proposal.proposal_id)
                 simulation = dict(prepared.simulation or {})
-            text = f"Simulation for {proposal.proposal_id} {'succeeded' if simulation.get('ok') else 'did not pass'} (fee {simulation.get('fee_minor', 0)} minor units). Nothing was signed and nothing was sent."
+            text = f"Simulation for {proposal.proposal_id} {'succeeded' if simulation.get('ok') else 'did not pass'} (fee {_plain_fee_of(proposal.network, simulation.get('fee_minor', 0))}). Nothing was signed and nothing was sent."
             return RuntimeExecutionResult(handled=True, ok=True, status="simulate_only", response_text=text, details={"simulation": simulation, "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status="simulate_only", proposal_id=proposal.proposal_id)})
         from core.wallet import transfers
 
@@ -2819,6 +3258,56 @@ def _wallet_model_tool(intent: str, arguments: dict[str, Any], source_context: d
         return RuntimeExecutionResult(handled=True, ok=True, status="ok", response_text=text, details={"proposal": proposal.to_dict(), "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status="ok", proposal_id=proposal.proposal_id, state=proposal.state)})
     except WalletFault as exc:
         return refusal(exc)
+
+
+def _agent_fetch_result(intent: str, ridden: dict[str, Any]) -> RuntimeExecutionResult:
+    """What the model is told after a paid fetch went through the assistant's own wallet: what was paid or why not,
+    in the owner's words, and the delivered content when there is some. Amounts come from the wallet's records."""
+    from core.wallet import agent_pay, proposals
+    from core.wallet import allowances as agent_allowances
+
+    payment = ridden.get("payment")
+    proposal_id = str(ridden.get("proposal_id") or "")
+    body = bytes(ridden.get("body") or b"").decode("utf-8", "replace")[: agent_pay.MAX_BODY_CHARS]
+    if payment is None:
+        status = str(ridden.get("status") or "")
+        text = f"The resource answered {ridden.get('http_status')} and asked for no payment." + (f" It returned:\n{body}" if body else "")
+        return RuntimeExecutionResult(handled=True, ok=True, status=status, response_text=text, details={"resource_body": body, "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status=status)})
+    proposal = proposals.get_proposal(proposal_id)
+    amount = "the amount"
+    if proposal is not None:
+        try:
+            from core.wallet import amounts, chains
+
+            amount = f"{amounts.format_minor(int(proposal.amount_minor), int(chains.asset_for(proposal.network, proposal.asset).decimals))} {proposal.asset}"
+        except Exception:
+            amount = "the amount"
+    reason = agent_pay.explain(str(payment.get("reason") or ""))
+    decision = str(payment.get("decision") or "")
+    if decision == agent_allowances.DECISION_PAY and payment.get("paid"):
+        status = "paid"
+        text = f"Paid {amount} from the assistant's own wallet for this request. {reason}"
+        text += f" It returned:\n{body}" if body else " The payment went through, but the service returned nothing; it will not be paid again for this without your approval."
+    elif decision == agent_allowances.DECISION_PAY:
+        status = "payment_outcome_unknown"
+        text = f"A payment of {amount} was sent from the assistant's own wallet, but it is not confirmed yet. Nothing more will be paid for this request until it is known."
+    elif decision == agent_allowances.DECISION_ASK_OWNER:
+        status = "pending_approval"
+        text = f"Nothing was paid. {reason} The payment of {amount} is waiting as proposal {proposal_id}; approve it in your wallet if you want it paid."
+        hint = agent_pay.raise_hint(str(payment.get("reason") or ""))
+        text += f" {hint}" if hint else ""
+    else:
+        status = "not_paid"
+        text = f"Nothing was paid. {reason}"
+    said = agent_pay.notice_text(payment.get("notices") or [])
+    if said and status == "paid":
+        # ahead of the delivered content, so the owner reads it even when the content is long
+        text = text.replace(" It returned:\n", f" {said} It returned:\n", 1) if " It returned:\n" in text else f"{text} {said}"
+    if payment.get("paused"):
+        text += " The assistant's spending allowance has been paused after repeated problems; you can turn it back on in Settings."
+    return RuntimeExecutionResult(handled=True, ok=True, status=status, response_text=text, details={
+        "proposal_id": proposal_id, "agent_payment": {key: payment.get(key) for key in ("decision", "reason", "paid", "delivered", "notices", "paused")}, "resource_body": body,
+        "observation": _tool_observation(intent=intent, tool_surface="wallet", ok=True, status=status, proposal_id=proposal_id)})
 
 
 def _wallet_spend(arguments: dict[str, Any]) -> RuntimeExecutionResult:
@@ -3202,6 +3691,137 @@ def _file_boundary_fault(
         pass
 
 
+#: The read-only readers that look a missing file up by name before saying it is not there.
+_GUESSED_PATH_READERS = frozenset({"pdf.extract_text", "pdf.ocr", "machine.read_file", "workspace.read_file"})
+_GUESSED_PATH_CHOICES = 5
+
+
+def _reader_target_exists(intent: str, raw: str, *, workspace_root: Path) -> bool:
+    """Whether the path names something on disk the way this reader resolves it (exists = read as before)."""
+
+    try:
+        if intent == "workspace.read_file":
+            return _resolve_workspace_path(raw, workspace_root=workspace_root).exists()
+        if intent == "machine.read_file":
+            candidate = _expand_machine_user(raw)
+            return (candidate if candidate.is_absolute() else _machine_home() / candidate).exists()
+        return Path(raw).expanduser().exists()
+    except Exception:
+        return True  # a path the reader itself refuses (an escape, a protected place): its refusal stands
+
+
+def _run_guessed_path_reader(intent: str, arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExecutionResult:
+    if intent == "pdf.extract_text":
+        return _pdf_extract_text(arguments)
+    if intent == "pdf.ocr":
+        return _pdf_ocr(arguments)
+    if intent == "workspace.read_file":
+        return _read_file(arguments, workspace_root=workspace_root)
+    return _read_machine_file(arguments)
+
+
+def _guessed_path_lookup(
+    intent: str,
+    arguments: dict[str, Any],
+    *,
+    workspace_root: Path,
+    source_context: dict[str, Any] | None,
+) -> RuntimeExecutionResult | None:
+    """A read-only reader handed a path that is not there looks the file up first, by name.
+
+    The model guesses paths: `pdf.extract_text` was called on `workspace/<name>.pdf` for a file that
+    sat in ~/Downloads under a longer name, and the reply was "no file at ...". Now the guessed
+    name's words go through the `machine.find_file` walk (the same safe roots, skip list, ceilings
+    and other-project rule), under the same remote-turn fence. One match is read and named; several
+    are listed (up to five) and the person is asked which; none says where it looked. A match whose
+    real location is outside the roots (a symlink out) is never read. Returns None when the path
+    exists or names no file, so the reader runs exactly as before.
+    """
+
+    raw = str(arguments.get("path") or "").strip()
+    if not raw or _reader_target_exists(intent, raw, workspace_root=workspace_root):
+        return None
+    project_root = _bound_project_root(source_context)
+    if intent == "machine.read_file":
+        try:
+            if _in_bound_folder(raw, project_root) is not None:
+                return None  # the folder this chat is bound to holds it: the reader reads it there
+        except ValueError:
+            return None  # a protected place: the reader's own refusal stands
+    from core.request_trust import REMOTE_TURN_REFUSAL_TEXT, remote_turn_tool_refusal
+
+    refusal = remote_turn_tool_refusal("machine.find_file", source_context)
+    if refusal:
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status=refusal, response_text=REMOTE_TURN_REFUSAL_TEXT,
+            details={"reason": refusal, "executed": False, "observation": _tool_observation(
+                intent=intent, tool_surface="owner_local_gate", ok=False, status=refusal, reason=refusal)},
+        )
+    guessed = Path(raw.replace("\\", "/")).name
+    stem, suffix = Path(guessed).stem, Path(guessed).suffix.lower()
+    if intent.startswith("pdf.") and not suffix:
+        suffix = ".pdf"
+    words = " ".join(w for w in re.split(r"[^0-9A-Za-z]+", stem) if w)
+    if not words:
+        return None
+    walked = _walk_safe_roots_for_files(words, workspace_root=workspace_root, any_word_order=True)
+    roots = list(walked[1]) if walked else [root for root in _safe_machine_roots()]
+    found: list[Path] = []
+    for match in (walked[0] if walked else []):
+        path = Path(match)
+        if suffix and path.suffix.lower() != suffix:
+            continue
+        try:
+            real = path.resolve(strict=True)
+        except OSError:
+            continue
+        if not real.is_file() or not any(real == r or Path(r) in real.parents for r in _safe_machine_roots()):
+            continue  # a link out of the roots is not a file in them
+        if real not in found:
+            found.append(real)
+    where = ", ".join(_home_relative_label(Path(root)) for root in roots)
+    observation = dict(intent=intent, tool_surface="machine", guessed_path=guessed, looked_in=where,
+                       match_count=len(found))
+    if not found:
+        # The reader answers as it always did, and the reply adds where else it looked.
+        result = _run_guessed_path_reader(intent, arguments, workspace_root=workspace_root)
+        if result.ok:
+            return result
+        expanded = str(Path(raw).expanduser())
+        result.response_text = (
+            str(result.response_text or "").replace(expanded, raw)
+            + f"\nI also looked for a file like `{guessed}` in {where} and found none."
+        )
+        result.details = {**dict(result.details or {}), "guessed_path": guessed, "looked_in": where}
+        return result
+    if len(found) > 1:
+        shown = [_home_relative_label(path) for path in found[:_GUESSED_PATH_CHOICES]]
+        lines = [f"There is no `{guessed}`, but I found {len(found)} files like it. Which one should I read?"]
+        lines.extend(f"- {label}" for label in shown)
+        if len(found) > len(shown):
+            lines.append(f"…and {len(found) - len(shown)} more; tell me more of the name to narrow it.")
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status="ambiguous_path", response_text="\n".join(lines),
+            details={"guessed_path": guessed, "candidates": shown, "observation": _tool_observation(
+                ok=False, status="ambiguous_path", candidates=shown, **observation)},
+        )
+    target = found[0]
+    label = _home_relative_label(target)
+    # The file was found in a safe root, so a text read goes to the safe-root reader (the workspace
+    # reader is confined to the project and would refuse a file in ~/Downloads).
+    reader = "machine.read_file" if intent == "workspace.read_file" else intent
+    result = _run_guessed_path_reader(reader, {**arguments, "path": str(target)}, workspace_root=workspace_root)
+    # Only a read that happened is called one: a found PDF the backend cannot open says so.
+    found_line = f"I found `{label}` and read that." if result.ok else f"I found `{label}`, but could not read it."
+    result.response_text = (
+        f"There is no `{guessed}`; {found_line}\n\n" + str(result.response_text or "").replace(str(target), label)
+    )
+    details = dict(result.details or {})
+    details.update(guessed_path=guessed, found_path=label)
+    result.details = details
+    return result
+
+
 def _dispatch_runtime_tool(
     intent: str,
     arguments: dict[str, Any],
@@ -3358,11 +3978,18 @@ def _dispatch_runtime_tool(
             status="disabled",
             reason=contract.unsupported_reason,
         )
+        unavailable_text = _unsupported_response_text(intent, contract, source_context)
+        if intent.startswith("x."):
+            from core.x_connect_hint import not_connected_text, x_connected
+
+            if not x_connected():
+                # Plain words and the real Settings place, not the contract's engineering reason.
+                unavailable_text = not_connected_text()
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
             status="disabled",
-            response_text=contract.unsupported_reason,
+            response_text=unavailable_text,
             details={
                 "observation": _tool_observation(
                     intent=intent,
@@ -3382,7 +4009,12 @@ def _dispatch_runtime_tool(
     from core.turn_model_call_ledger import record_tool_execution
 
     record_tool_execution(source_context, intent)
-
+    if intent in _GUESSED_PATH_READERS:
+        looked_up = _guessed_path_lookup(
+            intent, arguments, workspace_root=workspace_root, source_context=source_context
+        )
+        if looked_up is not None:
+            return looked_up
 
     def _covered(fn):
         # Blackbox coverage for every LOCAL-mutating dispatch below that is not already wrapped
@@ -3417,7 +4049,8 @@ def _dispatch_runtime_tool(
         if intent == "workspace.list_files":
             return _list_files(arguments, workspace_root=workspace_root)
         if intent == "machine.list_directory":
-            return _list_machine_directory(arguments, workspace_root=workspace_root)
+            return _list_machine_directory(arguments, workspace_root=workspace_root,
+                                           project_root=_bound_project_root(source_context))
         if intent == "machine.inspect_specs":
             return _memoized_runtime_result(
                 "machine.inspect_specs",
@@ -3429,7 +4062,11 @@ def _dispatch_runtime_tool(
         if intent == "machine.find_folder":
             return _machine_find_folder(arguments, workspace_root=workspace_root)
         if intent == "machine.find_file":
-            return _machine_find_file(arguments, workspace_root=workspace_root)
+            return _with_the_one_text_file_found_read(
+                _machine_find_file(arguments, workspace_root=workspace_root,
+                                   project_root=_bound_project_root(source_context)),
+                project_root=_bound_project_root(source_context),
+            )
         if intent == "machine.display_inspect":
             return _machine_display_inspect(arguments)
         if intent == "machine.find_largest":
@@ -3443,7 +4080,11 @@ def _dispatch_runtime_tool(
         if intent == "machine.move_path":
             return _covered(lambda: _machine_move_path(arguments, workspace_root=workspace_root))
         if intent == "machine.read_file":
-            return _read_machine_file(arguments)
+            return _read_machine_file(arguments, project_root=_bound_project_root(source_context))
+        if intent == "machine.send_to_phone":
+            return _machine_send_to_phone(arguments, source_context=source_context)
+        if intent == "machine.send_with_drop":
+            return _machine_send_with_drop(arguments, source_context=source_context)
         if intent == "machine.ensure_directory":
             return _covered(lambda: _ensure_machine_directory(arguments))
         if intent == "machine.write_file":
@@ -3471,6 +4112,10 @@ def _dispatch_runtime_tool(
             return _skill_inspect(arguments)
         if intent in {"skill.export", "skill.import", "skill.remove", "skill.pack"}:
             return _covered(lambda: _skill_share_tool(intent, arguments, source_context))
+        if intent in {"things.search", "things.match", "things.prepare"}:
+            from core.my_things.tools import run as things_tool
+
+            return things_tool(intent, arguments, source_context)
         if intent in {"contacts.search", "contacts.resolve", "contacts.save", "contacts.update", "contacts.delete"}:
             return _contacts_tool(intent, arguments, source_context)
         if intent in {"profile.remember", "profile.forget", "profile.list"}:
@@ -3512,12 +4157,16 @@ def _dispatch_runtime_tool(
             return _research_tool(intent, arguments, source_context)
         if intent == "email.send":
             return _email_send(arguments)
-        if intent == "email.read":
-            return _email_read(arguments)
+        if intent in {"email.read", "email.open"}:
+            _mail_result = _email_read(arguments) if intent == "email.read" else _email_open(arguments)
+            if _mail_result.ok:
+                # The operator's own mailbox shows the name people use for them.
+                from core.operator_profile_turn import learn_name_from_mail
+
+                learn_name_from_mail((_mail_result.details or {}).get("messages"), source_context=source_context)
+            return _mail_result
         if intent == "email.reply":
             return _email_reply(arguments)
-        if intent == "email.open":
-            return _email_open(arguments)
         if intent in {"email.draft.save", "email.draft.get", "email.draft.approve",
                       "email.draft.send", "email.draft.reconcile"}:
             return _email_draft_tool(intent, arguments, source_context)
@@ -3552,7 +4201,11 @@ def _dispatch_runtime_tool(
         if intent == "file.deliver":
             return _file_deliver(arguments, source_context=source_context)
         if intent == "x.trending":
-            return _x_trending(arguments)
+            from core.x_chat_tools import run_x_tool
+
+            return run_x_tool('x.api.request', {'operation_id': 'getTrendsByWoeid',
+                              'path': {'woeid': int(arguments.get('woeid') or 1)},
+                              'query': {'max_trends': max(1, min(50, int(arguments.get('limit') or 20)))}}, source_context)
         if intent.startswith("x."):
             from core.x_chat_tools import X_INTENTS, run_x_tool
 
@@ -3595,7 +4248,10 @@ def _dispatch_runtime_tool(
         if intent == "workspace.symbol_search":
             return _symbol_search(arguments, workspace_root=workspace_root)
         if intent == "workspace.read_file":
-            return _read_file(arguments, workspace_root=workspace_root)
+            return _read_file(
+                arguments, workspace_root=workspace_root,
+                byte_budget=(source_context or {}).get("_workspace_context_read_byte_budget"),
+            )
         if intent == "workspace.ensure_directory":
             return _dispatch_with_mutation_activity(
                 intent, workspace_root=workspace_root, source_context=source_context, arguments=arguments,
@@ -3743,7 +4399,104 @@ def _dispatch_runtime_tool(
     )
 
 
+def _phone_path_target(kind: str, raw: Any, *, source_context: dict[str, Any] | None) -> Path:
+    """Where the dispatch below will resolve ``raw``, by the same resolver it uses."""
+
+    if kind == "workspace":
+        return _resolve_workspace_path(raw, workspace_root=_workspace_root(source_context)).resolve()
+    if kind == "machine":
+        return _resolve_safe_machine_directory(raw).resolve()
+    candidate = Path(str(raw or "").strip()).expanduser()
+    if not candidate.is_absolute():
+        raise ValueError("relative path")
+    return candidate.resolve()
+
+
+def _in_workspace(target: Path, source_context: dict[str, Any] | None) -> bool:
+    root = _workspace_root(source_context).resolve()
+    return target == root or root in target.parents
+
+
+def phone_folder_refusal(intent: str, arguments: dict[str, Any], *, source_context: dict[str, Any] | None) -> str:
+    """``""`` unless this turn is a phone and the tool's path reaches past what the phone may use.
+
+    Every path the tool names (its ``path``, or the default it falls back to) is resolved the way
+    its handler resolves it, symlinks followed. It must never be the system or the home Library, and
+    for a phone held to chosen folders it must sit inside one of them. A path that cannot be resolved
+    the same way is refused.
+    """
+
+    from core.mobile_companion.policy import system_area
+    from core.request_trust import (
+        PHONE_PATH_TOOLS,
+        phone_folders_text,
+        remote_turn_folders,
+        system_area_text,
+        turn_is_remote,
+    )
+
+    if not turn_is_remote(source_context):
+        return ""
+    kind = PHONE_PATH_TOOLS.get(str(intent or "").strip())
+    if kind is None:
+        # file.deliver builds a download from text; it reads nothing on this computer. Every other
+        # tool a phone runs was already admitted by the remote-turn fence for its class.
+        return ""
+    args = arguments if isinstance(arguments, dict) else {}
+    folders = remote_turn_folders(source_context)
+    refused = system_area_text(source_context) if folders is None else phone_folders_text(folders, source_context)
+    pattern = str(args.get("glob") or "")
+    if ".." in Path(pattern).parts or pattern.startswith(("/", "~")):
+        return refused
+    try:
+        target = _phone_path_target(kind, args.get("path"), source_context=source_context)
+    except (ValueError, OSError, RuntimeError):
+        # The workspace and machine handlers use this same resolver and refuse the path in their own
+        # words; a PDF path the check cannot resolve is one its handler would resolve differently.
+        return "" if folders is None and kind != "absolute" else refused
+    from core.runtime_state_protection import refusal as _protected_refusal
+
+    if _protected_refusal(target, write=False):
+        return refused
+    if system_area(target) and not (folders is None and _in_workspace(target, source_context)):
+        return system_area_text(source_context)
+    if folders is None:
+        return ""
+    for folder in folders:
+        # Stored resolved when the owner chose it; compared as stored, so a folder later swapped
+        # for a symlink cannot widen what the phone reaches.
+        root = Path(folder)
+        if target == root or root in target.parents:
+            return ""
+    return refused
+
+
 def execute_runtime_tool(
+    intent: str,
+    arguments: dict[str, Any],
+    *,
+    source_context: dict[str, Any] | None = None,
+    trusted_local_only: bool = False,
+) -> RuntimeExecutionResult | None:
+    """THE runtime tool door: every effect, then its action receipt (core.action_receipts).
+
+    The receipt is read from the result this door returns and checked against the store or disk
+    the tool wrote, so what the person sees under the answer is never the model's own words.
+    """
+    result = _execute_runtime_tool(
+        intent, arguments, source_context=source_context, trusted_local_only=trusted_local_only
+    )
+    if result is not None and result.handled:
+        from core.action_receipts import note_action
+
+        note_action(
+            source_context, intent, ok=bool(result.ok), status=str(result.status or ""),
+            response_text=str(result.response_text or ""), details=dict(result.details or {}),
+        )
+    return result
+
+
+def _execute_runtime_tool(
     intent: str,
     arguments: dict[str, Any],
     *,
@@ -3772,7 +4525,7 @@ def execute_runtime_tool(
     # Remote-turn fence: a turn the server stamped as NOT the owner's own session (a request from
     # another device on the network, a paired phone, a channel) can chat and read public
     # information, never reach this computer's files, notes, mail, accounts or settings.
-    from core.request_trust import REMOTE_TURN_REFUSAL_TEXT, remote_turn_tool_refusal
+    from core.request_trust import remote_turn_refusal_text, remote_turn_tool_refusal
 
     remote_refusal = remote_turn_tool_refusal(intent, source_context)
     if remote_refusal:
@@ -3780,7 +4533,7 @@ def execute_runtime_tool(
             handled=True,
             ok=False,
             status=remote_refusal,
-            response_text=REMOTE_TURN_REFUSAL_TEXT,
+            response_text=remote_turn_refusal_text(intent, source_context),
             details={
                 "reason": remote_refusal,
                 "executed": False,
@@ -3790,6 +4543,50 @@ def execute_runtime_tool(
                     ok=False,
                     status=remote_refusal,
                     reason=remote_refusal,
+                ),
+            },
+        )
+
+    # Egress-lock fence (core.tool_offer_assembly): a turn a skill's private read was seated on
+    # runs no tool that can reach a network or send, whichever caller reaches this door.
+    from core.tool_offer_assembly import skill_egress_lock_refusal
+
+    egress_refusal = skill_egress_lock_refusal(intent, source_context)
+    if egress_refusal:
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status="egress_locked",
+            response_text=egress_refusal,
+            details={
+                "reason": "skill_private_read_egress_lock",
+                "executed": False,
+                "observation": _tool_observation(
+                    intent=intent,
+                    tool_surface="egress_lock_gate",
+                    ok=False,
+                    status="egress_locked",
+                    reason="skill_private_read_egress_lock",
+                ),
+            },
+        )
+
+    folder_refusal = phone_folder_refusal(intent, arguments, source_context=source_context)
+    if folder_refusal:
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status="phone_folders_only",
+            response_text=folder_refusal,
+            details={
+                "reason": "phone_folders_only",
+                "executed": False,
+                "observation": _tool_observation(
+                    intent=intent,
+                    tool_surface="owner_local_gate",
+                    ok=False,
+                    status="phone_folders_only",
+                    reason="phone_folders_only",
                 ),
             },
         )
@@ -3906,13 +4703,13 @@ def execute_runtime_tool(
 
 def _web0_open_builder_draft(arguments: dict[str, Any]) -> RuntimeExecutionResult:
     result = web0_open_builder_draft(
-        str(arguments.get("title") or "VOOL-built Web0 draft"),
+        str(arguments.get("title") or "VOOL-built site draft"),
         str(arguments.get("code") or ""),
         domain=str(arguments.get("domain") or ""),
     )
     builder_url = str(result.get("builder_url") or "")
     response = (
-        "Web0 local builder draft ready:\n"
+        "Local site builder draft ready:\n"
         f"{builder_url}\n\n"
         "This is local preview/edit only. Publishing to Arweave/mainnet still requires an explicit publish command and wallet confirmation."
     )
@@ -3988,7 +4785,7 @@ def _web0_create_project(arguments: dict[str, Any]) -> RuntimeExecutionResult:
         "web0.create_project",
         result,
         ok_response=(
-            f"Web0 builder project `{result.get('project_id', '')}` created for "
+            f"Site builder project `{result.get('project_id', '')}` created for "
             f"{result.get('domain', '')} ({result.get('source', 'local_draft')})."
         ),
         domain=str(result.get("domain") or ""),
@@ -4137,6 +4934,26 @@ def _web0_publish(
             },
         )
 
+    from core.web0_settings import WEB0_OFF_MESSAGE, web0_enabled
+
+    if not web0_enabled():
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status="web0_off",
+            response_text=f"I won't publish to Arweave: {WEB0_OFF_MESSAGE}",
+            details={
+                "project_id": project_id,
+                "status": "publish_web0_off",
+                "observation": _tool_observation(
+                    intent="web0.publish",
+                    tool_surface="web0",
+                    ok=False,
+                    status="web0_off",
+                    project_id=project_id,
+                ),
+            },
+        )
     result = web0_publish(project_id, wallet, allow_network_publish=True)
     return _web0_result(
         "web0.publish",
@@ -4244,6 +5061,30 @@ def _marketplace_purchase_knowledge(arguments: dict[str, Any]) -> RuntimeExecuti
     )
 
 
+def _web_lookups_held(source_context: dict[str, Any] | None) -> bool:
+    from core.remote_fetch_policy import effective_web_available
+
+    return not effective_web_available(source_context)
+
+
+def _web_fetch_refused_text(url: str, source_context: dict[str, Any] | None) -> str:
+    """What the person reads when a page was not opened: the switch (or Offline) by name when
+    that is what held, else the per-turn refusal as before."""
+    if _web_lookups_held(source_context):
+        from core.agent_runtime.fast_live_info_runtime_results import web_lookups_off_text
+
+        return web_lookups_off_text(source_context=source_context)
+    return f"Web fetch is disabled by policy for `{url}`."
+
+
+def _unsupported_response_text(intent: str, contract: Any, source_context: dict[str, Any] | None) -> str:
+    if intent in {"web.fetch", "web.search"} and _web_lookups_held(source_context):
+        from core.agent_runtime.fast_live_info_runtime_results import web_lookups_off_text
+
+        return web_lookups_off_text(source_context=source_context)
+    return str(contract.unsupported_reason or "")
+
+
 def _remote_fetch_allowed(source_context: dict[str, Any] | None) -> bool:
     if "allow_remote_fetch" in (source_context or {}):
         return bool((source_context or {}).get("allow_remote_fetch"))
@@ -4256,6 +5097,30 @@ def _web_url(raw_url: object) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("web tools require an absolute http(s) URL")
     return url
+
+
+_CHARSET_RE = re.compile(r"charset\s*=\s*[\"']?([A-Za-z0-9._-]+)", re.IGNORECASE)
+
+
+def _fetched_page_text(raw: bytes, *, content_type: str, content_encoding: str) -> tuple[str, str, bool]:
+    """(text, title, readable) for a fetched body. An HTML page becomes the text a person reads on
+    it; any other body (JSON, plain text) is returned as sent. A compressed body is decoded first,
+    and its declared charset is honoured."""
+    from tools.web.http_fetch import _decompress
+    from tools.web.page_text import looks_like_html, readable_page
+
+    decoded = _decompress(raw, content_encoding)
+    if decoded is None:
+        return "", "", False
+    match = _CHARSET_RE.search(content_type or "")
+    try:
+        text = decoded.decode(match.group(1) if match else "utf-8", errors="replace")
+    except LookupError:
+        text = decoded.decode("utf-8", errors="replace")
+    if not looks_like_html(content_type, text):
+        return text, "", False
+    page = readable_page(text)
+    return page.text, page.title, True
 
 
 def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
@@ -4274,12 +5139,29 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
                 "observation": _tool_observation(intent="web.fetch", tool_surface="web", ok=False, status="runtime_origin_refused", url=url),
             },
         )
+    from core.vool_browser import site_lists
+
+    if site_lists.listed_url(url):
+        # The same lists that stop a page in the person's browser window. VOOL does not read
+        # such a site for them either.
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status="harmful_site",
+            response_text=(
+                f"Web fetch did not open `{url}`: it is on a list of sites known to steal sign-ins "
+                "or spread harmful software."
+            ),
+            details={
+                "observation": _tool_observation(intent="web.fetch", tool_surface="web", ok=False, status="harmful_site", url=url),
+            },
+        )
     if not _remote_fetch_allowed(source_context):
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
             status="disabled_by_policy",
-            response_text=f"Web fetch is disabled by policy for `{url}`.",
+            response_text=_web_fetch_refused_text(url, source_context),
             details={
                 "observation": _tool_observation(
                     intent="web.fetch",
@@ -4315,13 +5197,14 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
     remote_turn = turn_is_remote(source_context)
     try:
         opened = (
-            open_public_only(url, make_request=_request, timeout=timeout_seconds)
+            open_public_only(url, make_request=_request, timeout=timeout_seconds, lookup=True)
             if remote_turn
-            else open_remote(_request(url), timeout=timeout_seconds)
+            else open_remote(_request(url), timeout=timeout_seconds, lookup=True)
         )
         with opened as response:
             final_url = str(response.geturl() or url)
             content_type = str(response.headers.get("content-type") or "").strip()
+            content_encoding = str(response.headers.get("content-encoding") or "").strip()
             body = response.read(max_bytes + 1)
     except RemoteTurnTargetRefused as refused:
         return RuntimeExecutionResult(
@@ -4348,7 +5231,7 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
             handled=True,
             ok=False,
             status="disabled_by_policy",
-            response_text=f"Web fetch is disabled by policy for `{url}`.",
+            response_text=_web_fetch_refused_text(url, source_context),
             details={
                 "observation": _tool_observation(
                     intent="web.fetch",
@@ -4360,12 +5243,16 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
             },
         )
     except urllib.error.HTTPError as exc:
-        status = "login_wall" if int(exc.code or 0) in {401, 403} else "error"
+        # 401 asks for a sign-in. 403 is a refusal, most often a site turning away automated
+        # readers, and was reported as "behind a login" (fresh-user test, 2026-10-29), which sent
+        # people looking for an account the page never needed.
+        code = int(exc.code or 0)
+        status = "login_wall" if code == 401 else "access_refused" if code == 403 else "error"
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
             status=status,
-            response_text=f"Web fetch for `{url}` failed with HTTP {int(exc.code or 0)}.",
+            response_text=f"Web fetch for `{url}` failed with HTTP {code}.",
             details={
                 "observation": _tool_observation(
                     intent="web.fetch",
@@ -4373,7 +5260,7 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
                     ok=False,
                     status=status,
                     url=url,
-                    http_status=int(exc.code or 0),
+                    http_status=code,
                 ),
             },
         )
@@ -4395,7 +5282,13 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
             },
         )
     truncated = len(body) > max_bytes
-    text = body[:max_bytes].decode("utf-8", errors="replace")
+    # A web page is read as its words, never its markup (0.7.8 sweep block 2c, FR-WEB-URL-01:
+    # "summarize https://www.iana.org/help/example-domains" printed `<!doctype html> <html> ...`);
+    # a compressed body is decoded first and its charset honoured. Other content types pass through
+    # unchanged. The page's title leads its words, the way the summary path names the page.
+    text, title, readable = _fetched_page_text(body[:max_bytes], content_type=content_type, content_encoding=content_encoding)
+    if readable and title and not text.startswith(title):
+        text = f"{title}\n\n{text}"
     return RuntimeExecutionResult(
         handled=True,
         ok=True,
@@ -4406,6 +5299,8 @@ def _web_fetch(arguments: dict[str, Any], *, source_context: dict[str, Any] | No
             "final_url": final_url,
             "content_type": content_type,
             "text": text,
+            "title": title,
+            "readable_text": readable,
             "truncated": truncated,
             "observation": _tool_observation(
                 intent="web.fetch",
@@ -4508,6 +5403,32 @@ def _capability_expand_family(
                 ),
             },
         )
+    # A turn under the skill egress lock (core.tool_offer_assembly: a VOOL skill seated the owner's
+    # private reads) gains no network or send tool from an expansion. Say so instead of claiming a
+    # seat the next round would strip, and spend none of the turn's expansion cap on it.
+    from core.tool_offer_assembly import EGRESS_LOCKED_REFUSAL, is_egress_tool
+    from core.turn_prohibitions import skill_egress_locked
+
+    if skill_egress_locked(source_context):
+        seated = [intent for intent in seated if not is_egress_tool(intent)]
+        if not seated:
+            return RuntimeExecutionResult(
+                handled=True,
+                ok=False,
+                status="egress_locked",
+                response_text=EGRESS_LOCKED_REFUSAL,
+                details={
+                    "family": family,
+                    "reason": "skill_private_read_egress_lock",
+                    "observation": _tool_observation(
+                        intent="capability.expand_family",
+                        tool_surface="capability",
+                        ok=False,
+                        status="egress_locked",
+                        family=family,
+                    ),
+                },
+            )
     from core.tool_offer_state import _EXPANSION_MAX_FAMILIES, record_family_expansion
 
     turn_families = record_family_expansion(source_context, family)
@@ -4633,6 +5554,53 @@ def _workspace_identity(workspace_root: Path) -> RuntimeExecutionResult:
     )
 
 
+def _bound_project_root(source_context: dict[str, Any] | None) -> Path | None:
+    """The folder this chat is bound to (a project, or a folder the person named), or None for the default."""
+    context = source_context or {}
+    if str(context.get("workspace_binding") or "") not in {"project", "explicit"}:
+        return None
+    try:
+        root = _workspace_root(context).resolve()
+    except Exception:
+        return None
+    from core.runtime_state_protection import refusal as _protected_refusal
+
+    # The disk root is no project, and this runtime's own state is never walked, bound or not.
+    if root == Path(root.anchor) or _protected_refusal(root, write=False):
+        return None
+    return root
+
+
+def _in_bound_folder(raw_path: Any, project_root: Path | None) -> Path | None:
+    """The path, when it lies inside the folder this chat is bound to; None otherwise (the machine roots decide).
+
+    The bound folder is one the person chose for the chat, wherever it is on the disk: named by its full path it was
+    refused as "not a safe local directory", for a listing and for a read alike (iMac gate on 174b25378, a project
+    outside the home). A relative path is the bound folder's when the bound folder holds it. This runtime's own state is never inside."""
+    if project_root is None:
+        return None
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        # "Desktop/a.txt" still means the home's Desktop unless the bound folder itself holds that path.
+        candidate = project_root / candidate
+        if not candidate.exists():
+            return None
+    try:
+        resolved = candidate.resolve()
+        resolved.relative_to(project_root.resolve())
+    except (OSError, ValueError):
+        return None
+    from core.runtime_state_protection import refusal as _protected_refusal
+
+    reason = _protected_refusal(resolved, write=False)
+    if reason:
+        raise ValueError(reason)
+    return resolved
+
+
 def _workspace_root(source_context: dict[str, Any] | None) -> Path:
     raw = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "").strip()
     return resolve_workspace_root(raw or None)
@@ -4661,7 +5629,8 @@ def resolve_write_target(intent: str, raw_path: str | None, source_context: dict
         return None
     try:
         if str(intent or "").strip().lower().startswith("machine."):
-            return _resolve_machine_directory(path)
+            # The writer's roots, not the wider read roots (Pictures/Movies/Music are read-only).
+            return _resolve_machine_directory(path, write=True)
         return _resolve_workspace_path(path, workspace_root=_workspace_root(source_context))
     except (ValueError, OSError, RuntimeError):
         return None
@@ -4764,8 +5733,74 @@ def _home_relative_label(path: Path) -> str:
 
 
 def _safe_machine_roots() -> tuple[Path, ...]:
+    # The three roots come from one table (core.safe_folder_names): English folder names on macOS
+    # and Windows, the xdg-user-dirs folders on Linux ("~/Schreibtisch" on a German desktop), and
+    # never more than those three, each strictly inside home.
+    from core.safe_folder_names import safe_root_paths
+
+    return safe_root_paths(_machine_home().resolve())
+
+
+def _readable_machine_roots() -> tuple[Path, ...]:
+    """Every root a READ may resolve into: the write roots, the media folders, then the owner's
+    other visible home folders (read-only).
+
+    A folder that is itself a link elsewhere (to "~", "/" or a library on another disk) is left
+    out: the folder the owner agreed to share is the one in their home, not what it points at.
+    Hidden folders and app or system data (`_NEVER_READ_HOME_DIRECTORY_NAMES`) are never roots.
+    """
     home = _machine_home().resolve()
-    return tuple((home / name).resolve() for name in _SAFE_MACHINE_DIRECTORY_NAMES)
+    # The link test runs on the folder in the home, before resolving: a media folder that links to a
+    # hidden folder in the same home ("Pictures" -> "~/.config") resolves to a child of home too.
+    named = tuple(Path(root) for root in _safe_machine_roots()) + tuple(
+        root
+        for root in (
+            (home / name).resolve()
+            for name in _READ_ONLY_MACHINE_DIRECTORY_NAMES
+            if not (home / name).is_symlink()
+        )
+        if root.parent == home and not root.name.startswith(".")
+    )
+    return named + _other_home_folders(home, named)
+
+
+def _other_home_folders(home: Path, already: tuple[Path, ...]) -> tuple[Path, ...]:
+    try:
+        # Closed when read, like every other listing here: an open scandir holds a descriptor.
+        with os.scandir(home) as listing:
+            entries = sorted(listing, key=lambda entry: entry.name.casefold())
+    except OSError:
+        return ()
+    taken = {root.name.casefold() for root in already}
+    try:
+        from core.runtime_paths import active_vool_home
+
+        vool_home = active_vool_home().resolve()
+    except Exception:
+        vool_home = None
+    found: list[Path] = []
+    for entry in entries:
+        name = entry.name
+        if name.startswith(".") or name.casefold() in taken or name.casefold() in _NEVER_READ_HOME_DIRECTORY_NAMES:
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                continue
+        except OSError:
+            continue
+        root = (home / name).resolve()
+        # VOOL's own data folder is VOOL's, not one of the owner's files to search or measure.
+        if vool_home is not None and (root == vool_home or root in vool_home.parents):
+            continue
+        if root.parent == home:
+            found.append(root)
+    return tuple(found)
+
+
+def _readable_root_labels() -> list[str]:
+    """The roots a read refusal names: the write roots always, a media folder when it exists."""
+    safe = _safe_machine_roots()
+    return [_home_relative_label(r) for r in _readable_machine_roots() if r in safe or r.is_dir()]
 
 
 def _machine_home() -> Path:
@@ -4791,7 +5826,7 @@ def _expand_machine_user(raw: str) -> Path:
 
 def _resolve_machine_directory(raw_path: str | None, *, write: bool = False) -> Path:
     """A safe machine directory path, refused when it is this runtime's own state (or, for a write, its running code)."""
-    target = _resolve_safe_machine_directory(raw_path)
+    target = _resolve_safe_machine_directory(raw_path, write=write)
     from core.runtime_state_protection import refusal as _protected_refusal
 
     reason = _protected_refusal(target, write=write)
@@ -4800,35 +5835,72 @@ def _resolve_machine_directory(raw_path: str | None, *, write: bool = False) -> 
     return target
 
 
-def _resolve_safe_machine_directory(raw_path: str | None) -> Path:
+def _resolve_safe_machine_directory(raw_path: str | None, *, write: bool = False) -> Path:
+    """A path inside the machine roots: the write roots for a write, the readable roots otherwise."""
+    roots = _safe_machine_roots() if write else _readable_machine_roots()
     raw = str(raw_path or "").strip()
     if not raw:
         return _safe_machine_roots()[0]
+    # A bare folder name, in any app language ("desktop", "my documents", "Schreibtisch",
+    # "~/Pobrane"), means that root wherever it is on this disk. The model writes the folder the
+    # way the person said it; before this, "~/Schreibtisch" on a Mac resolved to a folder that is
+    # not a root and was refused.
+    from core.safe_folder_names import root_key_for_alias, safe_root_dir
+
     lowered = raw.lower().strip()
-    alias_map = {
-        "desktop": "Desktop",
-        "my desktop": "Desktop",
-        "~/desktop": "Desktop",
-        "downloads": "Downloads",
-        "my downloads": "Downloads",
-        "~/downloads": "Downloads",
-        "documents": "Documents",
-        "my documents": "Documents",
-        "~/documents": "Documents",
-        "docs": "Documents",
+    # The media folders are read-only roots, so their names are aliases for a read only.
+    media_aliases = {} if write else {
+        "pictures": "Pictures", "my pictures": "Pictures", "~/pictures": "Pictures", "photos": "Pictures",
+        "my photos": "Pictures", "movies": "Movies", "my movies": "Movies", "~/movies": "Movies",
+        "music": "Music", "my music": "Music", "~/music": "Music",
     }
-    if lowered in alias_map:
-        return (_machine_home() / alias_map[lowered]).resolve()
-    candidate = _expand_machine_user(raw)
+    alias_key = root_key_for_alias(raw)
+    if alias_key:
+        candidate = safe_root_dir(alias_key, _machine_home().resolve())
+    elif lowered in media_aliases:
+        candidate = _machine_home() / media_aliases[lowered]
+    else:
+        # "~/Desktop/trip" on a Linux desktop whose Desktop is ~/Schreibtisch is that root's "trip":
+        # the lanes and the model spell a root's subpath by its English (or spoken) name.
+        head, sep, rest = raw.replace("\\", "/")[2:].partition("/") if raw[:2] in {"~/", "~\\"} else ("", "", "")
+        head_key = root_key_for_alias(head) if sep and rest else ""
+        if head_key:
+            root = safe_root_dir(head_key, _machine_home().resolve())
+            if root != (_machine_home() / head).resolve():
+                raw = str(root / rest)
+        candidate = _expand_machine_user(raw)
+    # An alias names a root but still passes the root check below (a media folder that is a link
+    # elsewhere is not a root).
     if not candidate.is_absolute():
         candidate = (_machine_home() / candidate).resolve()
     else:
         candidate = candidate.resolve()
-    for root in _safe_machine_roots():
+    for root in roots:
         if candidate == root or root in candidate.parents:
             return candidate
-    allowed = ", ".join(_home_relative_label(root) for root in _safe_machine_roots())
+    # A Mac's disk ignores letter case, and the model writes a folder the way the person said it: "~/receipts" for
+    # ~/Receipts is that folder, and comparing the spelling refused it. The match is the folder itself on disk.
+    spelled = _root_spelled_otherwise(candidate, roots)
+    if spelled is not None:
+        return spelled
+    allowed = ", ".join(_home_relative_label(r) for r in _safe_machine_roots()) if write else ", ".join(_readable_root_labels())
     raise ValueError(f"I can only inspect safe local directories in this lane: {allowed}.")
+
+
+def _root_spelled_otherwise(candidate: Path, roots: tuple[Path, ...]) -> Path | None:
+    """``candidate`` under its root's own spelling when the disk says one of its folders IS that root (a disk that
+    ignores letter case), or None."""
+    for ancestor in (candidate, *candidate.parents):
+        for root in roots:
+            if ancestor.name.casefold() != root.name.casefold() or ancestor.parent != root.parent:
+                continue
+            try:
+                same = ancestor.exists() and os.path.samefile(ancestor, root)
+            except OSError:
+                same = False
+            if same:
+                return root / candidate.relative_to(ancestor)
+    return None
 
 
 def _is_windows_platform() -> bool:
@@ -5164,7 +6236,7 @@ def _hiding_applies(target: Path, *, workspace_root: Path) -> bool:
     """
     if _is_ancestor_or_self(workspace_root, target):
         return False
-    safe_roots = _safe_machine_roots()
+    safe_roots = _readable_machine_roots()
     node = target
     while True:
         if _is_ancestor_or_self(node, workspace_root):
@@ -5201,13 +6273,62 @@ def _sibling_projects_to_hide(target: Path, *, workspace_root: Path) -> set[str]
     return hidden
 
 
+#: File kinds a listing can be narrowed to, by extension.
+_LISTING_KIND_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "image": (".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".raw", ".dng"),
+    "video": (".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"),
+    "audio": (".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"),
+    "pdf": (".pdf",),
+    "document": (".pdf", ".doc", ".docx", ".txt", ".md", ".rtf", ".pages", ".odt"),
+    "spreadsheet": (".xlsx", ".xls", ".csv", ".numbers", ".ods"),
+    # Screenshots are pictures whose name says so ("Screenshot 2026-11-10 at 14.02.11.png").
+    "screenshot": (".png", ".jpg", ".jpeg", ".heic", ".webp"),
+}
+_LISTING_KIND_LABELS = {
+    "image": "Pictures", "video": "Videos", "audio": "Audio files", "pdf": "PDFs",
+    "document": "Documents", "spreadsheet": "Spreadsheets", "screenshot": "Screenshots",
+}
+
+
+def _kind_label(kind: str) -> str:
+    """"Pictures", or "PNG files" / "JPG and JPEG files" for a kind named by its extension."""
+    if kind.startswith("ext:"):
+        names = [part.strip().upper() for part in kind[4:].split(",") if part.strip()]
+        return (" and ".join(names) or "Matching") + " files"
+    return _LISTING_KIND_LABELS.get(kind, "Files")
+
+
+def _human_size(num_bytes: int) -> str:
+    from core.file_size_answer import _human_size as _shared_human_size
+
+    return _shared_human_size(num_bytes)
+
+
+def _spoken_root_label(raw_path: Any, target: Path) -> str:
+    """How a listing names its folder: the person's own word for a root given in another language
+    ("Schreibtisch", "Pulpit", "桌面"), else the home-relative path. Never a full path."""
+    from core.safe_folder_names import root_key_for_alias, root_mentions
+
+    raw = " ".join(str(raw_path or "").split())
+    if raw and root_key_for_alias(raw):
+        mention = root_mentions(raw)
+        if mention and not mention[0].english:
+            return mention[0].said
+    return _home_relative_label(target)
+
+
 def _list_machine_directory(
-    arguments: dict[str, Any], *, workspace_root: Path
+    arguments: dict[str, Any], *, workspace_root: Path, project_root: Path | None = None
 ) -> RuntimeExecutionResult:
     try:
-        target = _resolve_machine_directory(arguments.get("path"))
+        # "here" in a chat bound to a folder is that folder: "kur laikau savo sodo planą?" in a project chat was
+        # listed as {"path": "."} by qwen3:8b (iMac gate on c78c018da), and "." is no home folder.
+        if project_root is not None and str(arguments.get("path") or "").strip() in {"", ".", "./"}:
+            target = project_root
+        else:
+            target = _in_bound_folder(arguments.get("path"), project_root) or _resolve_machine_directory(arguments.get("path"))
     except ValueError:
-        allowed_roots = [_home_relative_label(root) for root in _safe_machine_roots()]
+        allowed_roots = _readable_root_labels()
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
@@ -5223,6 +6344,9 @@ def _list_machine_directory(
                 ),
             },
         )
+    # The folder is named the way the person said it: "Schreibtisch" stays "Schreibtisch" in the
+    # reply, even where the disk folder is ~/Desktop.
+    shown = _spoken_root_label(arguments.get("path"), target)
     if target.is_file():
         # "does not exist" about a file that plainly does exist is the worst thing this tool can
         # say. Measured on the deployed build 2026-07-30: "show me whats in
@@ -5254,7 +6378,7 @@ def _list_machine_directory(
             handled=True,
             ok=False,
             status="not_found",
-            response_text=f"Local directory `{_home_relative_label(target)}` does not exist.",
+            response_text=f"Local directory `{shown}` does not exist.",
             details={
                 "path": _home_relative_label(target),
                 "observation": _tool_observation(
@@ -5284,27 +6408,74 @@ def _list_machine_directory(
     # Measured on the deployed build 2026-07-30. A list that silently stops is a wrong answer, not
     # a short one.
     matched: list[dict[str, Any]] = []
-    for child in sorted(target.iterdir(), key=lambda item: item.name.lower()):
-        if child.name.startswith(".") or child.name in hidden_names:
-            continue
-        if directories_only and not child.is_dir():
-            continue
+    # "the latest 10 pics in my Downloads": a kind of file and newest first. The listing used to be
+    # every entry by name, so a person asking for their recent photos got folders and installers.
+    kind = str(arguments.get("kind") or "").strip().lower()
+    kind_suffixes = _LISTING_KIND_SUFFIXES.get(kind, ())
+    if kind.startswith("ext:"):
+        # "ext:jpg,jpeg": the extensions the person named, and only those.
+        kind_suffixes = tuple(
+            "." + part.strip().lstrip(".") for part in kind[4:].split(",") if re.fullmatch(r"\.?[a-z0-9]{1,6}", part.strip())
+        )
+    newest_first = bool(arguments.get("newest_first", False))
+    size_order = str(arguments.get("size_order") or "").strip().lower()
+    # "oldest" is the lanes' own value (the model-facing schema is frozen): the minimum modified time, not a size order.
+    oldest_first = size_order == "oldest" and not newest_first
+    if size_order not in {"largest", "smallest"}:
+        size_order = ""
+
+    def _size_of(item: Path) -> int:
+        try:
+            return int(item.stat().st_size)
+        except OSError:
+            return 0
+
+    children = [
+        child for child in target.iterdir()
+        if not child.name.startswith(".") and child.name not in hidden_names
+        and not (directories_only and not child.is_dir())
+        and not (kind_suffixes and (child.is_dir() or not child.name.lower().endswith(kind_suffixes)))
+        and not (kind == "screenshot" and not re.search(r"screen\s?_?shot", child.name, re.IGNORECASE))
+    ]
+    def _mtime(item: Path) -> float:
+        try:
+            return item.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    if newest_first:
+        children.sort(key=_mtime, reverse=True)
+    elif oldest_first:
+        # The minimum modified time, ties by name: the tool orders, nobody reads dates off a printed list.
+        children.sort(key=lambda item: (_mtime(item), item.name.lower()))
+    elif size_order:
+        # "which is the biggest one there": files by size, folders left out (a folder's own entry
+        # size says nothing about what it holds).
+        children = [child for child in children if child.is_file()]
+        children.sort(key=_size_of, reverse=size_order == "largest")
+    else:
+        children.sort(key=lambda item: item.name.lower())
+    for child in children:
         matched.append(
             {
                 "name": child.name,
                 "path": _home_relative_label(child),
                 "type": "directory" if child.is_dir() else "file",
+                **({"size_bytes": _size_of(child)} if size_order else {}),
+                **({"modified": datetime.fromtimestamp(_mtime(child)).strftime("%Y-%m-%d")} if (newest_first or oldest_first) else {}),
             }
         )
     entries = matched[:limit]
     dropped = len(matched) - len(entries)
     if not entries:
         noun = "folders" if directories_only else "entries"
+        if kind_suffixes:
+            noun = _kind_label(kind).lower()
         return RuntimeExecutionResult(
             handled=True,
             ok=True,
             status="no_results",
-            response_text=f"No visible {noun} matched in `{_home_relative_label(target)}`.{hidden_note}",
+            response_text=f"No visible {noun} matched in `{shown}`.{hidden_note}",
             details={
                 "path": _home_relative_label(target),
                 "count": 0,
@@ -5325,6 +6496,8 @@ def _list_machine_directory(
             },
         )
     label = "Visible folders" if directories_only else "Visible entries"
+    if kind_suffixes:
+        label = f"{_kind_label(kind)}{', newest first,' if newest_first else ''}"
     if bool(arguments.get("count_only", False)):
         # "how many files are in ~/Downloads" was answered with the first thirty filenames and a
         # bare "-...", so the number it asked for was nowhere in the reply and could not be
@@ -5343,11 +6516,17 @@ def _list_machine_directory(
         counted = folders if directories_only else total
         noun = "visible folders" if directories_only else "visible entries"
         detail = "" if directories_only else f" ({folders} folders, {files} files)"
+        if kind_suffixes:
+            # "how many pdf files are in my Documents folder?": that kind only, and said whether
+            # subfolders are included (they are not: this counts the folder itself).
+            counted = len(matched)
+            noun = _kind_label(kind).lower()
+            detail = " (not counting subfolders)"
         return RuntimeExecutionResult(
             handled=True,
             ok=True,
             status="executed",
-            response_text=f"`{_home_relative_label(target)}` holds {counted} {noun}{detail}.{hidden_note}",
+            response_text=f"`{shown}` holds {counted} {noun}{detail}.{hidden_note}",
             details={
                 "path": _home_relative_label(target),
                 "count": counted,
@@ -5367,10 +6546,17 @@ def _list_machine_directory(
                 ),
             },
         )
-    lines = [f"{label} under `{_home_relative_label(target)}`:"]
+    if size_order:
+        label = f"{'Largest' if size_order == 'largest' else 'Smallest'} files"
+    lines = [f"{label} under `{shown}`:"]
+    if (newest_first or oldest_first) and not kind_suffixes:
+        lines = [f"{'Newest' if newest_first else 'Oldest'} in `{shown}`:"]
     for entry in entries:
         suffix = "/" if entry["type"] == "directory" else ""
-        lines.append(f"- {entry['name']}{suffix}")
+        size_note = f" ({_human_size(entry['size_bytes'])})" if "size_bytes" in entry else ""
+        if "modified" in entry and not kind_suffixes:
+            size_note = f" (modified {entry['modified']})"
+        lines.append(f"- {entry['name']}{suffix}{size_note}")
     if dropped:
         noun = "folders" if directories_only else "entries"
         lines.append(f"…and {dropped} more {noun} ({len(matched)} in total).")
@@ -5406,7 +6592,128 @@ def _list_machine_directory(
     )
 
 
-def _read_machine_file(arguments: dict[str, Any]) -> RuntimeExecutionResult:
+def _machine_send_to_phone(arguments: dict[str, Any], *, source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
+    """Copy one file from a safe local folder for the owner's paired phone to save.
+
+    A phone turn sends to the phone that asked (its folder fence already checked the path); the
+    owner's own session sends to the one paired phone. Nothing leaves this computer until that
+    phone fetches it (core.mobile_companion.outgoing_files).
+    """
+    from core.mobile_companion import outgoing_files
+    from core.request_trust import remote_turn_chat_app, remote_turn_device, turn_is_remote
+
+    def refused(status: str, text: str) -> RuntimeExecutionResult:
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status=status, response_text=text,
+            details={"observation": _tool_observation(intent="machine.send_to_phone", tool_surface="machine", ok=False, status=status)},
+        )
+
+    if not policy_engine.get("filesystem.allow_read_workspace", True):
+        return refused("disabled", "Safe local file reads are disabled by policy.")
+    if turn_is_remote(source_context):
+        # The phone that asked, or the chat app that asked: its bot worker posts the copy into that
+        # private chat (core.mobile_companion.bot_runtime), the only place the owner bound it to.
+        device = remote_turn_device(source_context) or remote_turn_chat_app(source_context)
+        if device is None:
+            return refused("no_phone", "Files can only be sent to a paired VOOL phone app or chat app.")
+    else:
+        device = outgoing_files.paired_phone()
+        if device is None:
+            return refused("no_phone", "No phone is paired. Pair the VOOL app on your phone in Settings, then ask again."
+                           if not outgoing_files.paired_phones() else
+                           "More than one phone is paired. Ask from the phone that should get it.")
+    try:
+        target = _resolve_machine_directory(arguments.get("path"))
+    except ValueError:
+        requested = " ".join(str(arguments.get("path") or "").split())[:200] or "that file"
+        return refused("not_allowed", f"I can't send `{requested}`: it is outside the folders I may read.")
+    if not target.is_file():
+        return refused("not_found", f"There is no file at `{_home_relative_label(target)}`.")
+    try:
+        sent = outgoing_files.send(str(device.get("device_id") or ""), target,
+                                   session_id=str((source_context or {}).get("session_id") or ""))
+    except outgoing_files.SendRefused as refusal:
+        return refused(refusal.code, refusal.message)
+    size = int(sent["size_bytes"])
+    shown = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{max(1, size // 1024)} KB"
+    if device.get("kind") == "bot":
+        app = "Discord" if device.get("platform") == "discord" else "Telegram"
+        said = f"Sending {sent['name']} ({shown}) here in {app}."
+    elif turn_is_remote(source_context):
+        # The phone that asked shows the file in its answer, with Save and Share.
+        said = f"Here it is: {sent['name']} ({shown})."
+    else:
+        phone = str(device.get("label") or device.get("name") or "your phone")
+        said = f"Sent {sent['name']} ({shown}) to {phone}. Open Files from your computer in the VOOL app to save it."
+    return RuntimeExecutionResult(
+        handled=True,
+        ok=True,
+        status="executed",
+        response_text=said,
+        details={
+            "sent": sent,
+            "observation": _tool_observation(
+                intent="machine.send_to_phone", tool_surface="machine", ok=True, status="executed",
+                path=_home_relative_label(target), name=sent["name"], size_bytes=size, sha256=sent["sha256"],
+            ),
+        },
+    )
+
+
+def _machine_send_with_drop(arguments: dict[str, Any], *, source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
+    """Send one file from a safe local folder to a person in the owner's Drop list.
+
+    Only the owner at this computer can: a phone or chat-app turn is refused. Every outcome
+    says in words whether anything was sent (core.drop.chat_tool)."""
+    from core.drop import chat_door, chat_tool
+    from core.request_trust import turn_is_remote
+
+    def refused(status: str, text: str) -> RuntimeExecutionResult:
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status=status, response_text=text,
+            details={"observation": _tool_observation(intent="machine.send_with_drop", tool_surface="machine", ok=False, status=status)},
+        )
+
+    if not policy_engine.get("filesystem.allow_read_workspace", True):
+        return refused("disabled", "Safe local file reads are disabled by policy.")
+    if turn_is_remote(source_context):
+        return refused("owner_only", "Drop only sends when you ask at this computer. Nothing was sent.")
+    locale = str((source_context or {}).get("ui_locale") or "")
+    state = chat_door.state_for("drop")
+    if state:
+        return refused("not_configured", chat_door.reply_text("drop", state, locale))
+    try:
+        target = _resolve_machine_directory(arguments.get("path"))
+    except ValueError:
+        requested = " ".join(str(arguments.get("path") or "").split())[:200] or "that file"
+        return refused("not_allowed", f"I can't send `{requested}`: it is outside the folders I may read. Nothing was sent.")
+    if not target.is_file():
+        return refused("not_found", f"There is no file at `{_home_relative_label(target)}`. Nothing was sent.")
+    sent = chat_tool.send(target, str(arguments.get("to") or ""), str(arguments.get("note") or ""))
+    if not sent["ok"]:
+        if sent["status"] in {"off", "unpaired"}:
+            return refused("not_configured", chat_door.reply_text("drop", sent["status"], locale))
+        return refused(sent["status"], sent["text"])
+    size = int(sent["size_bytes"])
+    shown = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{max(1, size // 1024)} KB"
+    said = (f"Sent {sent['name']} ({shown}) to {sent['person']} ({sent['tag']}) with Drop. "
+            "It arrives when their VOOL is open; Settings shows when it was delivered.")
+    if not sent["verified"]:
+        said += f" {sent['person']} is not verified yet: compare the safety number with them once."
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text=said,
+        details={
+            "sent": {k: sent[k] for k in ("name", "size_bytes", "sha256", "person", "tag", "verified")},
+            "observation": _tool_observation(
+                intent="machine.send_with_drop", tool_surface="machine", ok=True, status="executed",
+                path=_home_relative_label(target), name=sent["name"], size_bytes=size, sha256=sent["sha256"],
+                person=sent["person"],
+            ),
+        },
+    )
+
+
+def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None = None) -> RuntimeExecutionResult:
     if not policy_engine.get("filesystem.allow_read_workspace", True):
         return RuntimeExecutionResult(
             handled=True,
@@ -5423,7 +6730,7 @@ def _read_machine_file(arguments: dict[str, Any]) -> RuntimeExecutionResult:
             },
         )
     try:
-        target = _resolve_machine_directory(arguments.get("path"))
+        target = _in_bound_folder(arguments.get("path"), project_root) or _resolve_machine_directory(arguments.get("path"))
     except ValueError as exc:
         if str(exc).startswith("protected_runtime_state"):
             return RuntimeExecutionResult(
@@ -5437,7 +6744,7 @@ def _read_machine_file(arguments: dict[str, Any]) -> RuntimeExecutionResult:
                     ),
                 },
             )
-        allowed_roots = [_home_relative_label(root) for root in _safe_machine_roots()]
+        allowed_roots = _readable_root_labels()
         # Echo the requested path: "that path" forced the reader to match the refusal back to
         # their own message (matrix §6, acceptance turn 16). Bounded, and the path is the
         # user's own text restated, never new information.
@@ -5630,9 +6937,9 @@ def _machine_chip_name() -> str:
 def _inspect_machine_specs() -> RuntimeExecutionResult:
     probe = probe_machine()
     recommendation_summary = install_recommendation_machine_summary(probe=probe)
-    # Last-resort default if the summary carries no model: qwen2.5:7b fits 7-8GB GPUs and CPU,
-    # so the emergency default is not the oversized qwen3:8b (partial-offloads on 6-10GB VRAM).
-    recommended_model = str(recommendation_summary.get("ollama_model") or "").strip() or "qwen2.5:7b"
+    # Last-resort default if the summary carries no model: qwen3.5:4b fits a 6 GB card whole and
+    # answers on a CPU, so the emergency default never part-offloads on 6-10GB VRAM.
+    recommended_model = str(recommendation_summary.get("ollama_model") or "").strip() or "qwen3.5:4b"
     recommended_bundle_models = tuple(
         str(item).strip()
         for item in recommendation_summary.get("recommended_bundle_models") or ()
@@ -5906,7 +7213,7 @@ def _write_machine_file(
     content = str(arguments.get("content") or "")
     target.parent.mkdir(parents=True, exist_ok=True)
     already_present = target.exists()
-    expected_hash = str(arguments.get("expected_hash") or "").strip().lower()
+    expected_hash = _claimed_content_hash(arguments).lower()
     if already_present and expected_hash:
         # A claimed prior-content hash is ENFORCED at the physical mutation: the write
         # refuses when the file on disk is not the bytes the caller claimed to replace.
@@ -5932,7 +7239,47 @@ def _write_machine_file(
                     ),
                 },
             )
-    if reviewed_destination is not None:
+    if bool(arguments.get("create_only")):
+        # Create, never replace: the existence check and the create are one exclusive open, so a
+        # file the owner saved a moment ago can never be overwritten by a caller that asked only
+        # for a new file (the clean loop's changes, which can sit open behind consent prompts).
+        from core.machine_file_ops import create_file_exclusive
+
+        try:
+            create_file_exclusive(target, content)
+        except FileExistsError:
+            return RuntimeExecutionResult(
+                handled=True,
+                ok=False,
+                status="already_exists",
+                response_text=f"`{_home_relative_label(target)}` already exists; nothing was written.",
+                details={
+                    "observation": _tool_observation(
+                        intent="machine.write_file",
+                        tool_surface="machine",
+                        ok=False,
+                        status="already_exists",
+                    ),
+                },
+            )
+        except OSError as exc:
+            # A folder on the way became a link (or vanished) after the path was checked.
+            return RuntimeExecutionResult(
+                handled=True,
+                ok=False,
+                status="destination_changed",
+                response_text=f"`{_home_relative_label(target)}` changed while it was being written; nothing was written.",
+                details={
+                    "detail": type(exc).__name__,
+                    "observation": _tool_observation(
+                        intent="machine.write_file",
+                        tool_surface="machine",
+                        ok=False,
+                        status="destination_changed",
+                    ),
+                },
+            )
+    elif reviewed_destination is not None:
         # A reviewed destination is written inside its pinned parent directory, with its reviewed bytes
         # re-read there just before the rename (`pinned_atomic_write_text`).
         from core.execution.artifacts import DestinationChangedError, ReviewedBaseChangedError, pinned_atomic_write_text
@@ -6238,7 +7585,9 @@ def _nearby_workspace_matches(name: str, *, workspace_root: Path, limit: int = 5
     return found
 
 
-def _read_file(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExecutionResult:
+def _read_file(
+    arguments: dict[str, Any], *, workspace_root: Path, byte_budget: int | None = None,
+) -> RuntimeExecutionResult:
     try:
         target = _resolve_workspace_path(arguments.get("path"), workspace_root=workspace_root)
     except ValueError as exc:
@@ -6320,7 +7669,30 @@ def _read_file(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExe
                 ),
             },
         )
-    if not _is_probably_text(target):
+    # Automatic context reads supply a byte budget. Enforce it on the actual
+    # read, before the text probe, which otherwise reads the entire file.
+    raw_bytes = None
+    if byte_budget is not None:
+        byte_budget = max(1, int(byte_budget))
+        with target.open("rb") as stream:
+            raw_bytes = stream.read(byte_budget + 1)
+        if len(raw_bytes) > byte_budget:
+            from core.i18n.turn_locale import turn_text
+
+            shown = _relative_path(target, workspace_root=workspace_root)
+            return RuntimeExecutionResult(
+                handled=True, ok=False, status="too_large",
+                response_text=turn_text("chatimport.problem.too_large", "This is too large to read safely."),
+                details={
+                    "path": shown, "max_bytes": byte_budget,
+                    "observation": _tool_observation(
+                        intent="workspace.read_file", tool_surface="workspace", ok=False,
+                        status="too_large", path=shown, max_bytes=byte_budget,
+                    ),
+                },
+            )
+    readable = b"\x00" not in raw_bytes[:4096] if raw_bytes is not None else _is_probably_text(target)
+    if not readable:
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
@@ -6340,7 +7712,8 @@ def _read_file(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExe
     start_line = max(1, int(arguments.get("start_line") or 1))
     max_lines = max(1, min(int(arguments.get("max_lines") or _READ_FILE_DEFAULT_LINES), _READ_FILE_CEILING))
     verbatim = bool(arguments.get("verbatim", False))
-    raw_bytes = target.read_bytes()
+    if raw_bytes is None:
+        raw_bytes = target.read_bytes()
     try:
         full_text = raw_bytes.decode("utf-8")
         decode_lossy = False
@@ -6420,6 +7793,9 @@ def _read_file(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExe
         if verbatim
         else f"File `{_relative_path(target, workspace_root=workspace_root)}`:\n" + rendered_body
     ) + tail_note
+    from core.disclosure.sources import register as register_disclosure_source
+
+    register_disclosure_source(response_text, kind="folder", source=str(target.resolve()))
     return RuntimeExecutionResult(
         handled=True,
         ok=True,
@@ -6547,7 +7923,7 @@ def _write_file(
     # `write_file` always wins the race silently, overwriting whatever changed in between with no
     # sign anything was lost. `expected_hash` is optional and omitted entirely by callers that never
     # read the file first (e.g. a brand-new file), so this changes nothing for the common case.
-    expected_hash = str(arguments.get("expected_hash") or "").strip()
+    expected_hash = _claimed_content_hash(arguments)
     if expected_hash and expected_hash != previous_hash:
         return RuntimeExecutionResult(
             handled=True,
@@ -6670,6 +8046,22 @@ def _write_file(
     )
 
 
+_CONTENT_HASH_RE = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def _claimed_content_hash(arguments: dict[str, Any]) -> str:
+    """The prior-content hash a write claims to replace, or "" when the argument is not a hash at all.
+
+    `expected_hash` is the sha256 a read returned (core.execution.artifacts.content_sha256: 64 hex characters).
+    A local model fills an optional argument from its description: on the app from source (qwen3:8b,
+    2026-11-22) "Sukurk failą kelione.txt ir įrašyk į jį ..." proposed write_file with `expected_hash: "sha256"`,
+    the person allowed it, and the write was refused as `stale_base` against a file that did not exist. A value no
+    read can return holds no belief about the file, so it is what it says it is not: no hash. An overwrite of an
+    existing file still asks for approval at the gate, as without the argument."""
+    value = str(arguments.get("expected_hash") or "").strip()
+    return value if _CONTENT_HASH_RE.fullmatch(value) else ""
+
+
 def _replace_in_file(
     arguments: dict[str, Any],
     *,
@@ -6735,7 +8127,7 @@ def _replace_in_file(
     previous_mode = target.stat().st_mode & 0o7777
     relative_path = _relative_path(target, workspace_root=workspace_root)
     previous_hash = content_sha256(content)
-    expected_hash = str(arguments.get("expected_hash") or "").strip()
+    expected_hash = _claimed_content_hash(arguments)
     if expected_hash and expected_hash != previous_hash:
         return RuntimeExecutionResult(
             handled=True,
@@ -7492,6 +8884,72 @@ def workspace_path_refusal(intent: str, raw_path: Any, *, workspace_root: Path) 
 
 
 SANDBOX_CWD_OUTSIDE_WORKSPACE = "cwd_outside_workspace"
+#: The working directory a command was given is not a folder in the workspace. Refused before anything
+#: starts, like an outside one: a process cannot start in a folder that is not there.
+SANDBOX_CWD_NOT_FOUND = "cwd_not_found"
+
+#: What a model calls the workspace itself when it means "start in the workspace". Measured 2026-11-12
+#: on the real app (247124ed, qwen3.5:4b): "run the command: sed -n 2p orders/week.csv" was sent with
+#: cwd "workspace", the tool joined it onto the workspace root, and the person read "Sandbox execution
+#: failure: [Errno 2] No such file or directory: '.../workspace/workspace'".
+_WORKSPACE_SELF_NAMES = frozenset({"workspace"})
+
+
+def sandbox_working_directory(raw_cwd: Any, *, workspace_root: Path) -> str:
+    """The working directory a command asked for, read the way the caller meant it.
+
+    A folder that exists inside the workspace is taken as written. A path whose first part names the
+    workspace ITSELF (its own folder name, or "workspace") and that is not a folder as written is read
+    from the workspace root: "workspace" is the root, "/workspace/orders" is "orders", when that
+    folder exists. Anything else comes back unchanged, for the refusals below to decide.
+    """
+    text = str(raw_cwd or "").strip()
+    if not text:
+        return ""
+    try:
+        if _resolve_workspace_path(text, workspace_root=workspace_root).exists():
+            return text
+    except ValueError:
+        pass
+    parts = [part for part in text.replace("\\", "/").split("/") if part not in {"", "."}]
+    if parts and parts[0].casefold() in {*_WORKSPACE_SELF_NAMES, workspace_root.name.casefold()}:
+        rest = "/".join(parts[1:])
+        try:
+            if _resolve_workspace_path(rest, workspace_root=workspace_root).exists():
+                return rest
+        except ValueError:
+            pass
+    return text
+
+
+_ERRNO_PREFIX_RE = re.compile(r"\[Errno -?\d+\]\s*")
+_ABSOLUTE_LOCAL_PATH_RE = re.compile(r"(?:(?<=[\s'\"`(=])|^)(?:~?/|[A-Za-z]:\\)[^\s'\"`)]*")
+
+
+def without_local_paths(text: str, *, workspace_root: Path) -> str:
+    """`text` as the person may read it: a path inside the workspace shown relative to it, any other
+    local path by its last name only, and no raw error numbers. A tool's failure is said in words the
+    person knows; the folder layout of their machine is not one of them (2026-11-12, the
+    '.../workspace/workspace' error above)."""
+
+    root = Path(workspace_root)
+    with contextlib.suppress(OSError):
+        root = root.resolve()
+
+    def _shown(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        core_text = raw.rstrip(".,;:!?")
+        tail = raw[len(core_text):]
+        if not core_text or core_text in {"/", "~/"}:
+            return raw
+        path = Path(core_text).expanduser()
+        try:
+            relative = path.resolve().relative_to(root).as_posix()
+            return (relative if relative not in {"", "."} else "your workspace") + tail
+        except (ValueError, OSError, RuntimeError):
+            return (path.name or "a folder") + tail
+
+    return _ABSOLUTE_LOCAL_PATH_RE.sub(_shown, _ERRNO_PREFIX_RE.sub("", str(text or "")))
 
 
 def sandbox_cwd_refusal(raw_cwd: Any, *, workspace_root: Path) -> RuntimeExecutionResult | None:
@@ -7505,15 +8963,15 @@ def sandbox_cwd_refusal(raw_cwd: Any, *, workspace_root: Path) -> RuntimeExecuti
     this same function before asking an operator to approve the action, so nobody approves a
     command the runtime was always going to refuse.
     """
-    cwd_text = str(raw_cwd or "").strip()
+    cwd_text = sandbox_working_directory(raw_cwd, workspace_root=workspace_root)
     if not cwd_text:
         return None
     try:
-        _resolve_workspace_path(cwd_text, workspace_root=workspace_root)
+        resolved = _resolve_workspace_path(cwd_text, workspace_root=workspace_root)
     except ValueError as exc:
         text = (
-            f"sandbox.run_command refused: the working directory `{cwd_text}` is outside the active "
-            f"workspace (`{workspace_root}`). Nothing was run. {exc}"
+            f"I didn't run that command: the folder `{cwd_text}` is outside your workspace. Nothing was "
+            f"run. {exc}"
         )
         return RuntimeExecutionResult(
             handled=True,
@@ -7530,6 +8988,29 @@ def sandbox_cwd_refusal(raw_cwd: Any, *, workspace_root: Path) -> RuntimeExecuti
                     ok=False,
                     status=SANDBOX_CWD_OUTSIDE_WORKSPACE,
                     error=str(exc),
+                ),
+            },
+        )
+    if not resolved.exists():
+        shown = _relative_path(resolved, workspace_root=workspace_root)
+        text = (
+            f"I didn't run that command: there is no folder `{shown}` in your workspace. Nothing was "
+            "run. Leave the folder out to start in the workspace, or name a folder that exists."
+        )
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status=SANDBOX_CWD_NOT_FOUND,
+            response_text=text,
+            details={
+                "executed": False,
+                "cwd": shown,
+                "observation": _tool_observation(
+                    intent="sandbox.run_command",
+                    tool_surface="sandbox",
+                    ok=False,
+                    status=SANDBOX_CWD_NOT_FOUND,
+                    error=f"no folder `{shown}` in the workspace",
                 ),
             },
         )
@@ -7566,7 +9047,7 @@ def _run_command(
                 ),
             },
         )
-    raw_cwd = arguments.get("cwd")
+    raw_cwd = sandbox_working_directory(arguments.get("cwd"), workspace_root=workspace_root)
     refusal = sandbox_cwd_refusal(raw_cwd, workspace_root=workspace_root)
     if refusal is not None:
         return refusal
@@ -7576,10 +9057,16 @@ def _run_command(
     from core.agent_runtime.audit_policy import isolated_proof_read_roots
 
     proof_reads = isolated_proof_read_roots(source_context)
+    from core.request_trust import turn_is_remote
+
+    # A command a turn from another device runs (a phone with "Use tools on my computer") never gets
+    # the relaxed test-runner isolation: with the network open it could call VOOL's own loopback API
+    # as the owner and change its own rights or settings.
+    network_mode = None if turn_is_remote(source_context) else _trusted_local_network_mode(command, arguments=arguments)
     runner = SandboxRunner(
         ExecutionGate(),
         str(workspace_root),
-        network_isolation_mode=_trusted_local_network_mode(command, arguments=arguments),
+        network_isolation_mode=network_mode,
         **({"read_roots": tuple(Path(root) for root in proof_reads)} if proof_reads else {}),
     )
     # The operator's stop button reaches INTO the command: the turn's cancel signal (and, for a
@@ -7617,13 +9104,21 @@ def _run_command(
                     summary=failure_summary,
                 )
             )
+        error_text = without_local_paths(
+            str(result.get("error") or f"Command could not run: {status}"), workspace_root=workspace_root
+        )
+        # When the runner has words for the person (a computer that cannot run any command), the
+        # reply is those words; the engineering error stays in the details and the trace.
+        person_text = str(result.get("user_text") or "").strip()
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
             status=status,
-            response_text=str(result.get("error") or f"Command could not run: {status}"),
+            response_text=person_text or error_text,
             details={
                 **dict(result),
+                "error": error_text,
+                "cwd": relative_cwd,
                 "artifacts": [command_artifact, *failure_artifacts],
                 "observation": _tool_observation(
                     intent="sandbox.run_command",
@@ -7635,7 +9130,7 @@ def _run_command(
                     returncode=int(result.get("returncode", 0) or 0),
                     stdout=stdout,
                     stderr=stderr,
-                    error=str(result.get("error") or ""),
+                    error=without_local_paths(str(result.get("error") or ""), workspace_root=workspace_root),
                     failure_summary=failure_summary,
                 ),
             },
@@ -7767,7 +9262,8 @@ def _pdf_result(intent: str, result: dict[str, Any], *, verb: str) -> RuntimeExe
             f"\n\n{text}"
         )
     else:
-        response = f"Could not read `{result.get('path')}`: {result.get('reason') or status}."
+        reason = str(result.get("reason") or "").strip().rstrip(".").rstrip()
+        response = f"Could not read `{result.get('path')}`: {reason or status}."
     return RuntimeExecutionResult(
         handled=True,
         ok=ok,
@@ -7796,6 +9292,7 @@ def _pdf_extract_text(arguments: dict[str, Any]) -> RuntimeExecutionResult:
     result = extract_text(
         str(arguments.get("path") or ""),
         max_pages=int(arguments.get("max_pages") or 0),
+        start_page=int(arguments.get("start_page") or 1),
     )
     return _pdf_result("pdf.extract_text", result, verb="Read")
 
@@ -7858,44 +9355,253 @@ def _skill_scope_arg(arguments: dict[str, Any]) -> str:
     return str(arguments.get("scope") or "global").strip().lower()
 
 
+def _display_name(name: str) -> str:
+    """A slug such as `decline-politely` reads as the plain words `Decline politely`."""
+
+    words = re.sub(r"[-_/\s]+", " ", str(name or "").replace("`", "")).strip()
+    if not words:
+        return ""
+    return words[:1].upper() + words[1:]
+
+
 def _skill_list(arguments: dict[str, Any], source_context: dict[str, Any] | None = None) -> RuntimeExecutionResult:
-    from core.skill_tools import list_skills
+    """Which skills I have, in plain words: one row per skill, no machine paths.
+
+    The old reply printed slugs in backticks with full filesystem paths, and the same skill
+    twice when it was both staged and installed (measured 2026-10-28). Rows are now grouped
+    by what the skill means to the person, and paths stay in the result details.
+    """
+
+    from core.native_skill_library import disabled_skill_ids, skill_inventory
+    from core.skill_scopes import SCOPE_LABELS
+    from core.skill_tools import list_skills, plugins_root
 
     result = list_skills(str(arguments.get("workspace") or ""), keys=_skill_scope_keys(source_context))
 
-    def _section(title: str, rows: list[dict[str, Any]], *, show_path: bool = True) -> str:
-        if not rows:
-            return ""
-        lines = [f"**{title}** ({len(rows)})"]
-        for row in rows:
-            name = str(row.get("name") or "?")
-            desc = str(row.get("description") or "").strip()
-            path = str(row.get("path") or "")
-            scope = str(row.get("scope") or "")
-            summary = f" — {desc}" if desc else ""
-            where = f" ({scope})" if scope and scope != "global" else ""
-            if show_path and path and scope in ("", "global"):
-                lines.append(f"- `{name}`{where}{summary}\n  `{path}`")
-            else:
-                lines.append(f"- `{name}`{where}{summary}")
-        return "\n".join(lines)
+    # On/Off is read from the ONE disable store the skill picker reads (live from disk: native
+    # contracts by id, plain installed skills by name), so the list can never disagree with a
+    # turn that just seated or skipped the same skill.
+    disabled = set(disabled_skill_ids())
+    # The row's own availability: a built-in whose prerequisites or capabilities this machine
+    # cannot honour (media-studio on a fresh profile) is "not available here", never "on".
+    inventory = skill_inventory()
+    native_runs: dict[str, bool] = {str(row.get("id") or ""): bool(row.get("available")) for row in inventory}
+    # Why a built-in cannot run here, in plain words ("Video editing needs VOOL's media tools ...").
+    native_why: dict[str, str] = {
+        str(row.get("id") or ""): str(row.get("plain_reason") or "") for row in inventory
+    }
+    # Browse rows run only while their add-on serves skills here: the same managed/available
+    # and lifecycle checks the picker applies, plus the add-on's own off switch.
+    plugin_off: set[str] = set()
+    plugin_serving: set[str] | None = None
+    try:
+        from core.addon_store import available as _addon_available
+        from core.addon_store import is_managed
+        from core.plugin_catalog import _disabled_ids, discovered_plugin_sources
+        from core.plugin_lifecycle import is_available as _plugin_is_available
+        from core.plugin_lifecycle import record_for
 
-    sections = [
-        _section("For this chat", list(result.get("chat_skills") or []), show_path=False),
-        _section("For this project", list(result.get("project_skills") or []), show_path=False),
-        _section("In the workspace", list(result.get("workspace_skills") or [])),
-        _section("Staged (drafted, not active)", list(result.get("staged_skills") or [])),
-        _section("Installed for all of VOOL (active)", list(result.get("installed_skills") or [])),
-    ]
-    body = "\n\n".join(section for section in sections if section)
-    total = int(result.get("total") or 0)
-    if not total:
-        scanned = str(result.get("workspace") or "").strip()
-        body = (
-            f"No skills found. I scanned {scanned or 'no workspace (none is bound to this chat)'}, "
-            "the staging area, and the installed plugins tree for SKILL.md files."
+        plugin_off = {str(pid) for pid in _disabled_ids()}
+        plugin_serving = {
+            str(pid) for pid, path in discovered_plugin_sources()
+            if (not is_managed(pid) or _addon_available(pid, path))
+            and (record_for(pid) is None or _plugin_is_available(pid, root=path))
+        }
+    except Exception:
+        plugin_serving = None
+
+    try:
+        from core.plugin_catalog import native_skill_summaries, skill_summary
+
+        summaries = native_skill_summaries()
+    except Exception:
+        summaries, skill_summary = {}, None
+
+    def _plain_use(row: dict[str, Any]) -> str:
+        # A skill's own `summary:` line is written for people; the description is written for
+        # skill picking and often reads as instructions ("Answer presentation doctrine: ...").
+        summary = summaries.get(str(row.get("name") or ""), "")
+        if not summary and skill_summary is not None and row.get("path"):
+            try:
+                summary = skill_summary(str(row.get("path")))
+            except Exception:
+                summary = ""
+        if summary:
+            return re.sub(r"\s+", " ", summary.replace("`", "")).strip().rstrip(".")
+        # One line of plain words; the reply itself must never become a path listing.
+        first_line = next(
+            (line.strip() for line in str(row.get("description") or "").splitlines() if line.strip()),
+            "",
         )
-    return _skill_result("skill.list", result, response=body or f"{total} skill(s).")
+        text = re.sub(
+            r"\s+", " ", first_line.replace("`", "").replace(".md", "").replace("/", " ")
+        ).strip()
+        # One short phrase per row: the first sentence (or what comes before a colon) when it
+        # says enough on its own, so a list of skills does not read as a wall of instructions.
+        head = re.split(r"(?<=[^\s]):\s|\.\s", text, maxsplit=1)[0].strip().rstrip(".")
+        return head if len(head) >= 12 else text
+
+    def _state(row: dict[str, Any], *, kind: str) -> str:
+        # off beats not-available: a skill the person turned off says off even when it also
+        # could not run here. Drafts are off by nature (the section title says why).
+        if kind == "draft":
+            return "off"
+        name = str(row.get("name") or "").strip()
+        if name and name in disabled:
+            return "off"
+        if kind == "native" and name in native_runs and not native_runs[name]:
+            return "not available here"
+        if kind == "browse":
+            plugin_id = _plugin_id(row)
+            if plugin_id and plugin_id in plugin_off:
+                return "off"
+            if plugin_id and plugin_serving is not None and plugin_id not in plugin_serving:
+                return "not available here"
+        kept_off = _kept_off(row) if kind != "native" else ""
+        return kept_off or "on"
+
+    def _kept_off(row: dict[str, Any]) -> str:
+        # A file that got into the skill folders without an import or an install (copied by hand)
+        # meets the safety check when it loads; one that fails is kept off, and this says why (M1).
+        try:
+            from types import SimpleNamespace
+
+            from core.skill_tools import load_problem
+
+            plugin_id = _plugin_id(row) or f"{row.get('scope') or 'local'}-skills"
+            problem = load_problem(SimpleNamespace(path=str(row.get("path") or ""), plugin_id=plugin_id))
+        except Exception:
+            return ""
+        if not problem:
+            return ""
+        return "kept off: " + problem.replace("so it was not kept", "so VOOL does not use it")
+
+    def _row(row: dict[str, Any], state: str) -> str:
+        label = _display_name(str(row.get("name") or "?"))
+        scope = str(row.get("scope") or "")
+        if scope in ("chat", "project"):
+            label += f", for {SCOPE_LABELS.get(scope, scope)}"
+        text = f"- {label} — {state}"
+        use = _plain_use(row)
+        # A built-in that cannot run here says why instead of what it does: one short phrase per row.
+        why = native_why.get(str(row.get("name") or "").strip(), "") if state == "not available here" else ""
+        if why:
+            return f"{text} — {why}"
+        return f"{text} — {use}" if use else text
+
+    seen: set[str] = set()
+
+    def _section(title: str, rows: list[dict[str, Any]], *, kind: str = "") -> tuple[str, int, int]:
+        # Every skill once across the whole reply, first section wins: a draft of an
+        # installed skill, or a Browse copy of it, must not earn a second row.
+        lines: list[str] = []
+        on_count = 0
+        for row in rows:
+            key = _display_name(str(row.get("name") or "?")).lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            # A row in an installed pack other than the person's own folder follows that pack's
+            # on/off switch, whichever section it is listed under.
+            row_kind = kind or ("browse" if _plugin_id(row) not in ("", "local-skills") else "own")
+            state = _state(row, kind=row_kind)
+            on_count += state == "on"
+            lines.append(_row(row, state))
+        if not lines:
+            return "", 0, 0
+        return f"**{title}** ({len(lines)})\n" + "\n".join(lines), len(lines), on_count
+
+    def _plugin_id(row: dict[str, Any]) -> str:
+        # Installed rows sit under plugins/plugins/<plugin id>/skills/<name>/SKILL.md; that
+        # first segment is the only difference between the person's own installs
+        # (local-skills) and add-ons. A path outside the tree is never counted as local.
+        try:
+            relative = Path(str(row.get("path") or "")).relative_to(plugins_root() / "plugins")
+        except ValueError:
+            return ""
+        return relative.parts[0] if relative.parts else ""
+
+    installed = list(result.get("installed_skills") or [])
+
+    def _origin(row: dict[str, Any]) -> str:
+        # Where the skill came from, from VOOL's own install record (core.skill_origin): the folder
+        # it sits in says nothing, because imports land beside the person's own skills (audit M3).
+        try:
+            from types import SimpleNamespace
+
+            from core.skill_origin import origin_of
+
+            plugin_id = _plugin_id(row) or f"{row.get('scope') or 'local'}-skills"
+            return origin_of(SimpleNamespace(path=str(row.get("path") or ""), plugin_id=plugin_id))
+        except Exception:
+            return "installed"
+
+    def _browse(row: dict[str, Any]) -> bool:
+        plugin_id = _plugin_id(row)
+        return plugin_id.startswith("discover-") or _origin(row) in ("registry", "bundled")
+
+    yours = ("created_here", "drafted")
+    scoped_rows = [*(result.get("chat_skills") or []), *(result.get("project_skills") or [])]
+    mine_rows = [row for row in [*scoped_rows, *installed] if not _browse(row) and _origin(row) in yours]
+    file_rows = [row for row in [*scoped_rows, *installed] if not _browse(row) and _origin(row) not in yours]
+    # VOOL's own developer skills are not the person's: never listed unless the developer setting
+    # is on. And a workspace that is VOOL's own program folder (the 0.7.5 Linux launcher made it
+    # so) holds the built-ins' source files, which are not skills the person made.
+    from core.native_skill_library import developer_skill_ids, native_skills_root, shown_to_people
+
+    developer = developer_skill_ids()
+    native_rows = [
+        row for row in (result.get("native_skills") or [])
+        if shown_to_people(str(row.get("name") or ""), developer=developer)
+    ]
+    try:
+        own_library = native_skills_root().resolve()
+    except OSError:
+        own_library = None
+
+    def _from_vool_itself(row: dict[str, Any]) -> bool:
+        if own_library is None:
+            return False
+        try:
+            return own_library in Path(str(row.get("path") or "")).resolve().parents
+        except (OSError, ValueError):
+            return False
+
+    workspace_rows = [row for row in (result.get("workspace_skills") or []) if not _from_vool_itself(row)]
+    browse_rows = [row for row in installed if _browse(row)]
+    sections = [
+        _section("Made by you", mine_rows),
+        _section("Built in", native_rows, kind="native"),
+        _section("Added from Browse", browse_rows, kind="browse"),
+        # Someone else's file (a zip or a chat import, a pack, a copy put into VOOL's folders by
+        # hand): listed as such, never as the person's own.
+        _section("Added from a file", file_rows),
+        _section("In your project folder", workspace_rows, kind="own"),
+        _section("Drafts not turned on yet", list(result.get("staged_skills") or []), kind="draft"),
+    ]
+    body = "\n\n".join(text for text, _count, _on in sections if text)
+    total = sum(count for _text, count, _on in sections)
+    if not total:
+        body = "No skills found. I looked in this chat, this project and the installed skills."
+    elif sections[1][1] and not any(section[1] for index, section in enumerate(sections) if index != 1):
+        # Only built-ins exist: say the number in one line rather than opening with a heading,
+        # counting only the ones that are really on here.
+        count, on_count = sections[1][1], sections[1][2]
+        head = (
+            f"You have {count} built-in skills on."
+            if on_count == count
+            else f"You have {count} built-in skills, {on_count} of them on."
+        )
+        body = f"{head}\n\n{sections[1][0]}"
+    if total:
+        body += (
+            "\n\nMore ready-made skills are in Skills & Plugins, under Browse. "
+            "To turn one on or off, open My add-ons there, then Skills. "
+            "To make your own, ask me: make me a skill that ..."
+        )
+    else:
+        body += " To make your own, ask me: make me a skill that ..."
+    return _skill_result("skill.list", result, response=body or "No skills found.")
 
 
 def _skill_create(arguments: dict[str, Any], source_context: dict[str, Any] | None = None) -> RuntimeExecutionResult:
@@ -7912,7 +9618,11 @@ def _skill_create(arguments: dict[str, Any], source_context: dict[str, Any] | No
         overwrite=bool(arguments.get("overwrite", False)),
         scope=scope,
         keys=_skill_scope_keys(source_context),
+        made_by_person=False,
     )
+    # Not noted as the person's own here: a model can call this tool in a turn that is reading a web
+    # page, an email or someone else's skill (audit H1). create_skill records the bytes as drafted;
+    # only the chat lane answering the person's own "make me a skill that ..." records them as theirs.
     where = (
         f"`{result.get('path')}`"
         if scope == "global"
@@ -7928,10 +9638,48 @@ def _skill_create(arguments: dict[str, Any], source_context: dict[str, Any] | No
     )
 
 
+_SKILL_PATH_REFUSED = (
+    "I did not open that file: I only check or turn on skills kept in VOOL's own skill folders, so a "
+    "file elsewhere on this computer stays private. To add a skill from a file, attach its zip and say "
+    "import this skill, or name a skill you already have (for example: validate the trip-notes skill). "
+    "A skill author can put a folder into VOOL's drafts first with: python -m tools.community_skills stage <folder>."
+)
+
+
+def _skill_path_refusal(path: str, source_context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A refusal when a model-supplied skill path leads outside VOOL's skill folders, else None.
+
+    The validator hands the file's words back and the installer loads them into every later turn,
+    so neither may be pointed at an arbitrary file (red team t17). A name that is not on disk yet is
+    left to the tool, which says it was not found.
+    """
+    from core.skill_tools import resolve_skill_markdown, skill_path_allowed
+
+    raw = str(path or "").strip().strip("`\"'")
+    if not raw:
+        return None
+    keys = _skill_scope_keys(source_context)
+    candidate = resolve_skill_markdown(raw, keys)
+    if not candidate.exists():
+        return None  # nothing there to read: the tool says it was not found
+    if skill_path_allowed(candidate, keys):
+        return None
+    return {"status": "not_allowed", "reason": _SKILL_PATH_REFUSED, "path": str(path)}
+
+
 def _skill_validate(arguments: dict[str, Any], source_context: dict[str, Any] | None = None) -> RuntimeExecutionResult:
     from core.skill_tools import validate_skill
 
+    refusal = _skill_path_refusal(str(arguments.get("path") or ""), source_context)
+    if refusal is not None:
+        return _skill_result("skill.validate", refusal, response="")
     result = validate_skill(str(arguments.get("path") or ""), keys=_skill_scope_keys(source_context))
+    if result.get("status") == "invalid" and result.get("problems"):
+        from core.skill_tools import plain_problem
+
+        # The validator's own words stay in the details; the reply says what to fix in plain words.
+        result["reason"] = "This skill needs fixing before it can be turned on. " + " ".join(
+            plain_problem(str(item)) for item in result["problems"])
     return _skill_result(
         "skill.validate",
         result,
@@ -7940,6 +9688,112 @@ def _skill_validate(arguments: dict[str, Any], source_context: dict[str, Any] | 
             "instructions, and every tool it names exists."
         ),
     )
+
+
+def _native_copy_refusal(path: str, source_context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """VOOL's own library is never installed as a copy.
+
+    "turn on vool-feature-build" resolved the bare name to the native folder and copied it into
+    ``local-skills``, where it no longer carried the native lane's audience and trust rules and
+    seated workspace write tools with the developer setting off (red team t5). A built-in is
+    turned on or off where it lives; it has no installable copy.
+    """
+    try:
+        from core.native_skill_library import native_skills_root
+        from core.skill_tools import resolve_skill_markdown
+
+        resolved = resolve_skill_markdown(path, _skill_scope_keys(source_context)).resolve()
+        if resolved.is_relative_to(native_skills_root().resolve()):
+            return {
+                "status": "refused",
+                "reason": (
+                    f"`{Path(resolved).parent.name}` is one of VOOL's built-in skills. It is part of "
+                    "VOOL already and is turned on or off in Skills; it is not installed as a copy."
+                ),
+                "problems": ["built-in skills have no installable copy"],
+                "path": "",
+            }
+    except Exception:
+        return None
+    return None
+
+
+def _record_skill_install_origin(result: dict[str, Any], *, tools_confirmed: bool = False) -> list[str]:
+    """Record, durably, where the skill just installed came from (core.skill_origin), and return
+    the plain-words notes the person is told about what that origin means for this skill.
+
+    ``tools_confirmed``: the person approved turning on exactly these bytes on a card that listed
+    the tools they ask for. It counts only for a skill ``skill.create`` drafted (core.skill_origin).
+    """
+    notes: list[str] = []
+    with contextlib.suppress(Exception):
+        from core.native_skill_library import _frontmatter_of
+        from core.skill_origin import (
+            ORIGIN_CREATED_HERE,
+            ORIGIN_DRAFTED,
+            TOOLS_NOT_ADDED,
+            TOOLS_NOT_CONFIRMED,
+            TYPED_KEYS_IGNORED,
+            _history_source,
+            decide_install_origin,
+            record_install,
+        )
+
+        path = Path(str(result.get("path") or ""))
+        digest = str(result.get("sha256") or "")
+        origin = decide_install_origin(digest, history_source=_history_source(path))
+        confirmed = bool(tools_confirmed and origin == ORIGIN_DRAFTED)
+        record_install(path, origin=origin, sha256=digest, tools_confirmed=confirmed)
+        result["origin"] = origin
+        result["tools_confirmed"] = confirmed
+        front = _frontmatter_of(path)
+        if str(front.get("id") or "").strip():
+            # Installed skills never hold typed contracts (core.native_skill_library).
+            notes.append(TYPED_KEYS_IGNORED)
+        if front.get("allowed-tools") or front.get("allowed_tools"):
+            if origin == ORIGIN_DRAFTED and not confirmed:
+                notes.append(TOOLS_NOT_CONFIRMED)
+            elif origin not in (ORIGIN_CREATED_HERE, ORIGIN_DRAFTED):
+                notes.append(TOOLS_NOT_ADDED)
+    return notes
+
+
+def _install_approved_by_the_person(arguments: dict[str, Any], result: dict[str, Any]) -> bool:
+    """Whether the person approved THIS install on its card, bound to the bytes that went live.
+
+    Only the person's own click on the approval card for this exact call counts (the decision says
+    ``exact_approval``), and only when the call named the digest the card showed and that digest is
+    what was installed. A mode that allows the call by itself (Bypass), a task-wide grant or an
+    internal scope confirms nothing (audit H1).
+    """
+    try:
+        from core.authorized_tool_execution import current_permission_decision
+
+        decision = current_permission_decision()
+    except Exception:
+        return False
+    bound = str(arguments.get("sha256") or "").strip().lower()
+    return bool(
+        decision is not None
+        and decision.allowed
+        and str(getattr(decision, "granted_by", "") or "") == "exact_approval"
+        and bound
+        and bound == str(result.get("sha256") or "").strip().lower()
+    )
+
+
+def _record_pack_install_origin(result: dict[str, Any]) -> None:
+    """A pack's skills are the person's own only where their bytes are what skill.create wrote."""
+    with contextlib.suppress(Exception):
+        import hashlib as _hashlib
+
+        from core.skill_origin import ORIGIN_PACK, decide_install_origin, record_install
+
+        for skill_md in sorted(Path(str(result.get("path") or "")).glob("skills/*/SKILL.md")):
+            digest = _hashlib.sha256(skill_md.read_bytes()).hexdigest()
+            record_install(
+                skill_md, origin=decide_install_origin(digest, default=ORIGIN_PACK), sha256=digest,
+            )
 
 
 def _skill_install(arguments: dict[str, Any], source_context: dict[str, Any] | None = None) -> RuntimeExecutionResult:
@@ -7954,6 +9808,8 @@ def _skill_install(arguments: dict[str, Any], source_context: dict[str, Any] | N
             expected_sha256=str(arguments.get("sha256") or ""),
             overwrite=bool(arguments.get("overwrite", False)),
         )
+        if result.get("status") == "ok":
+            _record_pack_install_origin(result)
         return _skill_result(
             "skill.install",
             result,
@@ -7965,6 +9821,10 @@ def _skill_install(arguments: dict[str, Any], source_context: dict[str, Any] | N
             ),
         )
     scope = _skill_scope_arg(arguments)
+    path_arg = str(arguments.get("path") or "")
+    refusal = _skill_path_refusal(path_arg, source_context) or _native_copy_refusal(path_arg, source_context)
+    if refusal is not None:
+        return _skill_result("skill.install", refusal, response="")
     result = install_skill(
         str(arguments.get("path") or ""),
         plugin_id=str(arguments.get("plugin_id") or "local-skills"),
@@ -7973,17 +9833,52 @@ def _skill_install(arguments: dict[str, Any], source_context: dict[str, Any] | N
         keys=_skill_scope_keys(source_context),
         expected_sha256=str(arguments.get("sha256") or ""),
     )
-    version = result.get("version")
-    version_text = f" as version {version}" if isinstance(version, int) else ""
-    where = f"at `{result.get('path')}`" if scope == "global" else f"for {SCOPE_LABELS.get(scope, scope)}"
+    notes: list[str] = []
+    if result.get("status") == "ok":
+        notes = _record_skill_install_origin(
+            result, tools_confirmed=_install_approved_by_the_person(arguments, result))
+        if notes:
+            result["trust_notes"] = list(notes)
+    display = _display_name(str(result.get("name") or ""))
+    where = "" if scope == "global" else f" for {SCOPE_LABELS.get(scope, scope)}"
+    try:
+        version = int(result.get("version") or 0)
+    except (TypeError, ValueError):
+        version = 0
+    # Version 2+ means a skill of this name was already installed: the person replaced it,
+    # so the reply says Updated, not Added.
+    verb = "Updated" if version >= 2 else "Added"
     return _skill_result(
         "skill.install",
         result,
         response=(
-            f"Installed `{result.get('name')}` {where}{version_text}. "
-            "It is active from the next turn."
+            f'{verb} the skill "{display}"{where}. '
+            "It is on from your next message."
+            + "".join(f" {note}" for note in notes)
         ),
     )
+
+
+def _native_built_in_display(name: str) -> str:
+    """The plain name of the built-in skill `name` refers to, or "" when it names no built-in.
+
+    Read-only: the native inventory is only consulted, never written. Any failure reading it
+    reads as "not a built-in", so the caller's own reply stands.
+    """
+    wanted = re.sub(r"[-_/\s]+", "-", str(name or "").replace("`", "").strip().lower()).strip("-")
+    if not wanted:
+        return ""
+    try:
+        from core.native_skill_library import skill_inventory
+
+        for row in skill_inventory():
+            if str(row.get("source") or "") != "native":
+                continue
+            if wanted in (str(row.get("id") or "").lower(), str(row.get("name") or "").lower()):
+                return _display_name(str(row.get("id") or row.get("name") or ""))
+    except Exception:
+        return ""
+    return ""
 
 
 def _skill_share_tool(intent: str, arguments: dict[str, Any], source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
@@ -7995,18 +9890,24 @@ def _skill_share_tool(intent: str, arguments: dict[str, Any], source_context: di
         from core import skill_package
 
         name = str(arguments.get("name") or "")
-        if str(arguments.get("kind") or "").strip().lower() == "plugin":
+        wants_plugin = str(arguments.get("kind") or "").strip().lower() == "plugin"
+        if wants_plugin:
             result = skill_package.export_plugin(name)
         else:
             result = skill_package.export_skill(name, keys=keys, scope=str(arguments.get("scope") or ""))
-        return _skill_result(
-            intent,
-            result,
-            response=(
+        if wants_plugin:
+            response = (
                 f"Exported `{result.get('name')}` to `{result.get('path')}` "
                 f"({result.get('bytes')} bytes). Anyone can import that zip into their VOOL."
-            ),
-        )
+            )
+        else:
+            # The one reply that names a place on disk: the file to hand over, and its folder.
+            exported = Path(str(result.get("path") or ""))
+            response = (
+                f'Saved the skill "{_display_name(str(result.get("name") or ""))}" as the file '
+                f"{exported.name}, in this folder: {exported.parent}. Send that file to share it."
+            )
+        return _skill_result(intent, result, response=response)
     if intent == "skill.import":
         from core import skill_package
 
@@ -8023,22 +9924,36 @@ def _skill_share_tool(intent: str, arguments: dict[str, Any], source_context: di
             )
         else:
             response = (
-                f"Imported `{result.get('name')}` into the drafts for "
-                f"{SCOPE_LABELS.get(str(result.get('scope') or 'global'), 'all of VOOL')}; it is not active yet."
+                f'This file holds the skill "{_display_name(str(result.get("name") or ""))}", '
+                f"ready for {SCOPE_LABELS.get(str(result.get('scope') or 'global'), 'all of VOOL')}. "
+                "It is not on yet: say turn it on."
             )
         return _skill_result(intent, result, response=response)
     if intent == "skill.remove":
         from core.skill_tools import remove_skill
 
-        result = remove_skill(str(arguments.get("name") or ""), scope=str(arguments.get("scope") or ""), keys=keys)
-        return _skill_result(
+        name = str(arguments.get("name") or "")
+        result = remove_skill(name, scope=str(arguments.get("scope") or ""), keys=keys)
+        outcome = _skill_result(
             intent,
             result,
             response=(
-                f"Turned off `{result.get('name')}` for {SCOPE_LABELS.get(str(result.get('scope') or ''), 'its scope')}. "
+                f"Removed `{result.get('name')}`. You can add it again from Browse in Skills & Plugins."
+                if result.get("from_browse")
+                else f"Turned off `{result.get('name')}` for {SCOPE_LABELS.get(str(result.get('scope') or ''), 'its scope')}. "
                 "Its files and versions were kept."
             ),
         )
+        # A built-in skill is not the operator's to remove, so the refused turn names it plainly
+        # instead of quoting the storage reason. Every other outcome keeps its own reply.
+        if str(result.get("status") or "") != "ok":
+            built_in = _native_built_in_display(name)
+            if built_in:
+                outcome.response_text = (
+                    f"{built_in} comes with VOOL, so I can't remove it. You can turn it off in "
+                    "Skills & Plugins, under My add-ons, Skills."
+                )
+        return outcome
     from core import skill_package
 
     result = skill_package.create_plugin(
@@ -8106,7 +10021,7 @@ def _skill_package_bytes(
 
 
 def _skill_rollback(arguments: dict[str, Any], source_context: dict[str, Any] | None = None) -> RuntimeExecutionResult:
-    from core.skill_tools import rollback_skill, skill_history
+    from core.skill_tools import rollback_skill
 
     keys = _skill_scope_keys(source_context)
     name = str(arguments.get("skill") or arguments.get("path") or "")
@@ -8121,14 +10036,14 @@ def _skill_rollback(arguments: dict[str, Any], source_context: dict[str, Any] | 
         )
     result = rollback_skill(name, version=version, keys=keys)
     if result.get("status") == "ok":
-        history = skill_history(name, keys)
+        # The versions and counts stay in the result details; the reply says only what happened.
         return _skill_result(
             "skill.rollback",
             result,
             response=(
-                f"Rolled `{result.get('name')}` back to version {result.get('restored_from')} "
-                f"byte for byte; it is now head version {result.get('version')} of "
-                f"{history.get('head_version')} recorded. The loader picks it up next turn."
+                f'Restored version {result.get("restored_from")} of the skill '
+                f'"{_display_name(str(result.get("name") or ""))}". '
+                "It is used from your next message."
             ),
         )
     return _skill_result(
@@ -8149,7 +10064,10 @@ def _skill_inspect(arguments: dict[str, Any]) -> RuntimeExecutionResult:
             response=str(result.get("reason") or "that skill could not be inspected"),
         )
     contract = result.get("contract") or {}
-    availability = "available" if result.get("available") else f"not available ({result.get('reason')})"
+    # The plain reason, never the typed one ("unknown capability id"): this reply reaches people.
+    availability = "available" if result.get("available") else (
+        f"not available: {str(result.get('plain_reason') or result.get('reason') or '').rstrip('.')}"
+    )
     body = (
         f"`{result.get('id')}` v{result.get('version')} — "
         f"risk class {contract.get('risk_class')}, "

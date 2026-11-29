@@ -45,6 +45,7 @@ import time
 import urllib.error
 import urllib.request
 
+from core.apple_developer_tools import installed as _tool_installed
 from core.kernel.capabilities import CapabilitySet, ForkContext, check_tool_call
 from core.kernel.effects import EffectJournal, EffectRunner
 from core.kernel.evidence_types import (
@@ -362,11 +363,20 @@ def _ollama_chat(system: str, user: str, *, json_mode: bool = True) -> str:
     """
 
     def call(think_field: bool) -> str:
+        # The model's shared runner options and residency: with none, Ollama loads it at the server's own context and
+        # every other lane on the same model reloads it (core.runtime_provider_defaults.ollama_direct_runner_options).
+        from core.runtime_provider_defaults import ollama_direct_residency_fields, ollama_direct_runner_options
+
         body: dict[str, object] = {
             "model": _ARBITER_MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
-            "options": {"temperature": 0, "num_predict": 1200},
+            "options": {
+                "temperature": 0,
+                "num_predict": 1200,
+                **ollama_direct_runner_options(_ARBITER_MODEL, bundle_role="general"),
+            },
+            **ollama_direct_residency_fields(),
         }
         if json_mode:
             body["format"] = "json"
@@ -5132,6 +5142,8 @@ def _build_sha() -> str:
         import subprocess
         here = pathlib.Path(__file__).resolve().parent.parent.parent
         try:
+            if not _tool_installed("git"):  # on a Mac without developer tools /usr/bin/git opens their install dialog
+                raise FileNotFoundError("git")
             _BUILD_SHA = subprocess.run(
                 ["git", "-C", str(here), "rev-parse", "--short", "HEAD"],
                 capture_output=True, text=True, timeout=5,

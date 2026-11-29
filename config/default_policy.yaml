@@ -49,6 +49,9 @@ execution:
     - inspect_processes
     - inspect_services
     - move_path
+    # One new folder inside the owner's own Desktop/Downloads/Documents: creates, destroys
+    # nothing, carries its own preview + explicit approval turn (handle_make_directory).
+    - make_directory
     - schedule_calendar_event
     - schedule_reminder
     - list_reminders
@@ -121,6 +124,10 @@ network:
   pow_min_difficulty: 4
   report_abuse_gossip_ttl: 2
   report_abuse_gossip_fanout: 8
+  # Private web: off, tor, wireguard or system_vpn. Off until the person turns it on.
+  private_web:
+    route: "off"
+    socks_port: 0
 
 orchestration:
   max_subtasks_per_parent: 3

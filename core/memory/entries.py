@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import wraps
 from inspect import signature
@@ -78,18 +79,27 @@ def _memory_reader(function: Any = None, *, owner_keys: bool = False) -> Any:
         bound = parameters.bind_partial(*args, **kwargs).arguments
         policy = bound.get("access_policy")
         chat_id = str(bound.get("chat_id") or bound.get("session_id") or getattr(policy, "chat_id", "") or "") or None
-        result = function(*args, **kwargs)
-        if owner_keys:
-            selected = {sid: row for sid, row in result.items() if _authorized_reader_payload(row, chat_id=sid)}
-            return selected if all(_authorized_reader_payload(row, chat_id=sid) for sid, row in selected.items()) else {}
-        if isinstance(result, list):
-            result = [item for item in result if _authorized_reader_payload(item, chat_id=chat_id)]
-        if _authorized_reader_payload(result, chat_id=chat_id):
-            return result
-        return "" if isinstance(result, str) else {} if isinstance(result, dict) else []
+        from core.memory.revocation import one_check_snapshot
+
+        # The reader and its output check share ONE read of the revocation authority (taken on
+        # first use): reading it per row made a long chat list answer in minutes, not ms.
+        with one_check_snapshot():
+            result = function(*args, **kwargs)
+            return _checked_reader_result(result, owner_keys=owner_keys, chat_id=chat_id)
 
     _MEMORY_READERS[function.__name__] = guarded
     return guarded
+
+
+def _checked_reader_result(result: Any, *, owner_keys: bool, chat_id: str | None) -> Any:
+    if owner_keys:
+        selected = {sid: row for sid, row in result.items() if _authorized_reader_payload(row, chat_id=sid)}
+        return selected if all(_authorized_reader_payload(row, chat_id=sid) for sid, row in selected.items()) else {}
+    if isinstance(result, list):
+        result = [item for item in result if _authorized_reader_payload(item, chat_id=chat_id)]
+    if _authorized_reader_payload(result, chat_id=chat_id):
+        return result
+    return "" if isinstance(result, str) else {} if isinstance(result, dict) else []
 
 
 def _current_request_lineage() -> str:
@@ -157,6 +167,26 @@ _STOPWORDS = {
 }
 _HEURISTIC_ALWAYS_INCLUDE = {"response_style", "autonomy_preference", "source_preference", "preferred_stack"}
 _MEMORY_ENTRY_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _entry_lock():
+    """`_MEMORY_ENTRY_LOCK`, always taken inside the forget fence (`revocation.fence_first`).
+
+    A forget holds the fence for its whole run and takes this lock inside it; every writer here may
+    enter the fence under this lock (`rewrite_jsonl`, `write_text_atomic`, `load_jsonl`'s reads).
+    So every holder takes the fence first, at its outer call -- never the other way round, which
+    deadlocks a chat or project delete, the finalization erase or a convergence erase against a
+    forget in another thread. The fence is the entries file's own home, the one its rewrite enters."""
+    from core.memory.files import _store_home
+    from core.memory.revocation import fence_first
+
+    try:
+        home = _store_home(memory_entries_path())
+    except Exception:  # the fenced write inside reports it; the order still holds
+        home = None
+    with fence_first(home), _MEMORY_ENTRY_LOCK:
+        yield
 
 # ---------------------------------------------------------------------------
 # P0 erasure law — ONE canonical memory authority.
@@ -231,7 +261,7 @@ def forget_profile_derivatives(
     def carries(value: Any) -> bool:
         return payload_carries(value, token)
 
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         _forget_session_metadata(token, chat_id=access_policy.chat_id, erasures=erasures)
         try:
             rows = _load_erasure_rows(user_heuristics_path())
@@ -329,6 +359,31 @@ def _text_is_erased(text: str) -> bool:
     return False
 
 
+def _text_erased_at(text: str) -> str | None:
+    """When this exact text was last erased ("" when the tombstone has no time); None if never.
+
+    A fact the owner forgot and then said AGAIN is theirs again from that moment: callers that
+    quote what was said compare this with when it was said (cross-chat recall, battery v9)."""
+    normalized = _erasure_digest_text(text)
+    if not normalized:
+        return None
+    latest: str | None = None
+    for row in _load_jsonl(memory_entries_path()):
+        if str(row.get("status") or "") != _ERASED_STATUS:
+            continue
+        salt = str(row.get("erasure_salt") or "")
+        digest = str(row.get("erasure_digest") or "")
+        if not salt or not digest:
+            continue
+        candidate = hashlib.sha256(f"{salt}:{normalized}".encode()).hexdigest()
+        if hmac.compare_digest(candidate, digest):
+            when = str(row.get("erased_at") or "")
+            if not when:
+                return ""
+            latest = when if latest is None or when > latest else latest
+    return latest
+
+
 def _row_is_active_memory(row: dict[str, Any]) -> bool:
     return (
         str(row.get("status") or "").strip().lower() == "active"
@@ -338,7 +393,7 @@ def _row_is_active_memory(row: dict[str, Any]) -> bool:
 
 
 def _erase_rows_locked(record_ids: list[str]) -> list[str]:
-    """Identity-bound durable erasure. Caller holds ``_MEMORY_ENTRY_LOCK``.
+    """Identity-bound durable erasure. Caller holds ``_entry_lock()``.
 
     Each selected row becomes a tombstone in ONE atomic rewrite of the
     canonical store — the removal and its erasure evidence are the same
@@ -386,7 +441,7 @@ def _erase_rows_locked(record_ids: list[str]) -> list[str]:
 def _rewrite_memory_mirror_locked() -> None:
     """Regenerate the MEMORY.md projection from the canonical store.
 
-    Caller holds ``_MEMORY_ENTRY_LOCK``. The Learned Knowledge section is
+    Caller holds ``_entry_lock()``. The Learned Knowledge section is
     rebuilt from ACTIVE governed rows, each line bound to its record id —
     the mirror can never contain a memory that is not exactly some governed
     row. Unbound (legacy / hand-written) lines are preserved verbatim unless
@@ -774,14 +829,19 @@ def add_memory_fact(
     expires_at: str | None = None,
     review_after: str | None = None,
     access_policy: ContextAccessPolicy | None = None,
+    replaces_record_id: str | None = None,
 ) -> bool:
     _ensure_memory_files()
     clean = sanitize_fact(fact)
-    if not clean or contains_secret(clean):
+    from core.memory import keep_receipt
+
+    if not clean:
         return False
-    if _REDACTION_MARK_RE.search(clean):
-        # The shell of a secret ("My card PIN is [redacted]") is nothing to remember, whichever writer found it
-        # (measured on the v0.7.1 Mac smoke: the background dialogue writer kept it on the real-model path).
+    if contains_secret(clean) or _REDACTION_MARK_RE.search(clean):
+        # A secret, or its shell ("My card PIN is [redacted]"), is nothing to remember, whichever writer found it
+        # (measured on the v0.7.1 Mac smoke: the background dialogue writer kept it on the real-model path). The
+        # turn's receipt says a write was refused, so no reply beside it can claim a save.
+        keep_receipt.note_refused(keep_receipt.REFUSED_SECRET)
         return False
     clean_session = str(
         session_id
@@ -831,6 +891,7 @@ def add_memory_fact(
         expires_at=expires_at,
         review_after=review_after,
         access_policy=resolved_policy,
+        replaces_record_id=replaces_record_id,
     )
     if not recorded:
         return False
@@ -840,8 +901,9 @@ def add_memory_fact(
     # to its record id, so a forget erases by identity and no mirror line can
     # outlive its row. It remains a human-readable audit surface only — never
     # eligible for provider context without structured provenance.
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         _rewrite_memory_mirror_locked()
+    keep_receipt.note_saved(clean)
     return True
 
 
@@ -881,7 +943,7 @@ def forget_memory_record(record_id: str) -> bool:
     if not wanted:
         return False
     _ensure_memory_files()
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         erased_texts = _erase_rows_locked([wanted])
         if not erased_texts:
             return False
@@ -904,7 +966,7 @@ def sweep_governed_memory_rows(request_id: str) -> bool:
     if not clean_request_id:
         return False
     _ensure_memory_files()
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         rows = _load_jsonl(memory_entries_path())
         kept = [
             row
@@ -916,6 +978,41 @@ def sweep_governed_memory_rows(request_id: str) -> bool:
         rewrite_jsonl(memory_entries_path(), kept)
         _rewrite_memory_mirror_locked()
         return True
+
+
+@_memory_reader
+def list_replaced_entries(
+    *,
+    access_policy: ContextAccessPolicy | None = None,
+    chat_id: str | None = None,
+    limit: int = 400,
+) -> list[dict[str, Any]]:
+    """The saved rows a later statement replaced, oldest first: the history of what the person told VOOL.
+
+    Each carries `superseded_record_id`, the row that replaced it. A replaced row is never a current value and no
+    recall path reads it as one; it answers only "what was it before?", and a forget removes it with its fact. The
+    scope, chat, expiry and secret rules are the ones a current row passes (`list_memory_entries`)."""
+    from core.memory.revocation import authorize_payload
+
+    _ensure_memory_files()
+    policy = resolve_memory_access_policy(
+        access_policy=access_policy,
+        chat_id=chat_id,
+    )
+    rows = []
+    for row in _load_jsonl(memory_entries_path()):
+        if str(row.get("status") or "").strip().lower() != "superseded":
+            continue
+        if not str(row.get("superseded_record_id") or "").strip() or not str(row.get("text") or "").strip():
+            continue
+        # The policy admits a row by scope and chat on its current status; history is read by the same rule.
+        if _memory_command_row_allowed({**row, "status": "active"}, access_policy=policy) and authorize_payload(
+            row, chat_id=policy.chat_id
+        ):
+            rows.append(dict(row))
+    rows.sort(key=lambda row: (str(row.get("created_at") or ""), str(row.get("record_id") or "")))
+    selected = rows[-max(1, int(limit)) :]
+    return selected if authorize_payload(selected, chat_id=policy.chat_id) else []
 
 
 @_memory_reader
@@ -1312,8 +1409,209 @@ def list_conversation_sessions(*, limit: int = 60) -> list[dict[str, Any]]:
             entry["updated_at"] = overlay["updated_at"]
         entry["turn_count"] = own_turns + int(overlay["user_message_count"] or overlay["message_count"])
         entry["imported"] = True
+    _overlay_interrupted_turns(by_session, namespaces=namespaces, meta=meta)
     sessions = sorted(by_session.values(), key=lambda item: str(item.get("updated_at") or ""), reverse=True)
     return sessions[: max(1, int(limit))]
+
+
+def _overlay_interrupted_turns(
+    by_session: dict[str, dict[str, Any]], *, namespaces: dict[str, Any], meta: dict[str, Any]
+) -> None:
+    """A chat whose reply was cut off by VOOL stopping keeps its question and says so.
+
+    The conversation log records a turn only when its reply is finalized, so a chat whose FIRST
+    reply was cut off came back as an empty "New chat" with nothing saying what was asked. The
+    runtime's own interrupted-turn record supplies the question (the title, when the chat has no
+    other) and the `interrupted` flag the chat page renders; a user-set title always wins, and
+    forgotten words never reach the list."""
+    try:
+        from core.memory.revocation import authorize_payload
+        from core.runtime_continuity import interrupted_chat_requests
+
+        interrupted = interrupted_chat_requests()
+    except Exception:
+        return
+    for sid, info in interrupted.items():
+        namespace = namespaces.get(sid)
+        if namespace is not None and namespace.lifecycle_state == "deleted":
+            continue
+        preview = " ".join(str(info.get("request_preview") or "").split())
+        if preview and not authorize_payload(preview, chat_id=sid):
+            preview = ""
+        entry = by_session.get(sid)
+        if entry is None:
+            if not preview:
+                continue
+            override = meta.get(sid) or {}
+            entry = by_session[sid] = {
+                "session_id": sid,
+                "title": str(override.get("title") or "").strip() or preview[:80],
+                "created_at": str(info.get("updated_at") or ""),
+                "updated_at": str(info.get("updated_at") or ""),
+                "turn_count": 0,
+                "archived": bool(override.get("archived")),
+                "project_id": str(override.get("project_id") or (namespace.project_id if namespace is not None else "") or ""),
+                "emoji": str(override.get("emoji") or ""),
+                "color": str(override.get("color") or ""),
+            }
+        elif str(info.get("updated_at") or "") < str(entry.get("updated_at") or ""):
+            continue  # a later turn finished after the cut-off one
+        custom = str((meta.get(sid) or {}).get("title") or "").strip()
+        if preview and not custom and str(entry.get("title") or "").strip() in {"", "New chat"}:
+            entry["title"] = preview[:80]
+        entry["interrupted"] = True
+        entry["interrupted_request"] = preview
+
+
+#: Endings that only inflect a word ("seats", "preference", "booked", "lives"): a question and a saved fact match on the
+#: word, not on its form.
+_MATCH_SUFFIXES = ("ences", "ence", "ances", "ance", "ings", "ing", "ed", "s")
+
+
+def _match_stem(token: str) -> str:
+    """The form a memory search compares: "any seat preference?" against "i always prefer window seats when i fly" shared
+    no token and the fact never reached the model, which answered "you didn't mention a seat preference" (H2H memory set,
+    real local model)."""
+    word = str(token or "").casefold()
+    if not word.isalpha():
+        return word
+    # A plain plural is the same word with three letters left as well: "who is my dogs vet?" shared no word with
+    # "we settled on Dr Croft for the dog", and the row never reached the model (real app, cloud route, where no
+    # meaning search stands behind the words). "-es" after a hiss ("glasses", "boxes"), else "-s", never after
+    # "s", "u" or "i" ("glass", "bus", "axis" are no plurals). The other endings keep four letters, as measured.
+    if word.endswith(_HISSING_PLURALS) and len(word) - 2 >= _PLURAL_STEM_FLOOR:
+        return word[:-2]
+    if word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) - 1 == _PLURAL_STEM_FLOOR:
+        return word[:-1]
+    for suffix in _MATCH_SUFFIXES:
+        # Four letters must remain: with three, "rating" met "rats", "evening" met "even" and "morning" met "morn"
+        # (the diagnosis probes of 2026-11-16), and one shared stem is all it takes to be found.
+        if suffix == "s" and word.endswith(("ss", "us", "is")):
+            continue  # "glass" is the word "glasses" comes down to, not "glas"
+        if word.endswith(suffix) and len(word) - len(suffix) >= _MATCH_STEM_FLOOR:
+            word = word[: -len(suffix)]
+            break
+    return word
+
+
+_MATCH_STEM_FLOOR = 4
+_PLURAL_STEM_FLOOR = 3
+_HISSING_PLURALS = ("sses", "xes", "zes", "ches", "shes")
+#: A two-letter word that names a thing ("my gp", "the tv", "our pc") is a word of the search in lower case too:
+#: "my gp is Dr Pritchard" gave the one search word "pritchard", so "and who is my gp?" found nothing by words. It is
+#: read by its place, right after a word that introduces a thing, so "I go there at 5 pm" adds no word.
+_SHORT_NAMED_THING_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:my|our|your|his|her|their|the|a|an|this|that)\s+([A-Za-z]{2})(?![A-Za-z0-9'’])", re.IGNORECASE
+)
+#: A two-letter word in capitals is a word of its own ("my PT is Callum", "the TV in the den"): the keyword reader
+#: drops everything under three letters, so "who is my PT?" shared no word with the fact that answers it.
+_SHORT_CAPITALS_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}(?![A-Za-z0-9])")
+
+
+def _search_tokens(text: str, keywords: Any = None) -> set[str]:
+    """The words a memory search compares for one text: its keyword stems and its two-letter capitals.
+
+    A small word every sentence holds ("the", "you", "what") is no word of the search: two texts that share only such
+    a word share nothing. A text made of small words alone is compared by them, as before.
+    """
+    from core.chat_housekeeping import STOPWORDS
+
+    words = [str(token or "").casefold() for token in (keywords or keyword_tokens_filtered(str(text or "")))]
+    content = {_match_stem(word) for word in words if word not in STOPWORDS}
+    content |= {found.casefold() for found in _SHORT_CAPITALS_RE.findall(str(text or ""))}
+    content |= {found.casefold() for found in _SHORT_NAMED_THING_RE.findall(str(text or "")) if found.casefold() not in STOPWORDS}
+    return content or {_match_stem(word) for word in words}
+
+
+#: How close in meaning (cosine, embed model space) a saved row must be to a question that shares no word with it
+#: before the row is a candidate at all. Measured with nomic-embed-text on pairs that are not the acceptance sets
+#: (tools of the fix mission, probe of 2026-11-17): the floor only keeps plainly unrelated rows out; it never decides
+#: that a row ANSWERS a question -- its readers do that (the model that reads the row, or the recall lane's judgement).
+_MEANING_FLOOR = 0.5
+#: Rows found by meaning alone that one search may add: the closest few, never the store.
+_MEANING_ROWS = 3
+_MEANING_CACHE_ROWS = 4096
+_meaning_vectors: dict[str, list[float]] = {}
+_meaning_lock = threading.Lock()
+
+
+def _meaning_key(space: str, role: str, text: str) -> str:
+    return hashlib.sha256(f"{space}\x00{role}\x00{text}".encode()).hexdigest()
+
+
+def _meaning_scores(query_text: str, rows: list[dict[str, Any]]) -> dict[int, float]:
+    """`_meaning_scores_if_known` for a reader that does not ask why there is no score: {} either way."""
+    return _meaning_scores_if_known(query_text, rows) or {}
+
+
+def _meaning_scores_if_known(query_text: str, rows: list[dict[str, Any]]) -> dict[int, float] | None:
+    """How close each allowed row is to the question in meaning: {index in rows: cosine}. None when no embed model
+    answers: then nothing here can say which rows are near, which is not the same as no row being near.
+
+    Vectors are kept for the life of the process, keyed by a hash of the embedding space and the text: no row text
+    is stored here, nothing is written to disk, and a row that is forgotten, replaced or out of scope is never
+    scored because it is not in ``rows`` (scope and erasure are applied before this is called)."""
+    query = " ".join(str(query_text or "").split())
+    texts = [" ".join(str(row.get("text") or "").split()) for row in rows]
+    if not query or not any(texts):
+        return {}
+    try:
+        from core.embedding_service import cosine_similarity, embed_texts_neural
+
+        asked = embed_texts_neural([query], query=True)
+        if not asked:
+            return None
+        (query_vector,), space = asked
+        keys = {i: _meaning_key(space, "row", text) for i, text in enumerate(texts) if text}
+        with _meaning_lock:
+            missing = [i for i, key in keys.items() if key not in _meaning_vectors]
+        if missing:
+            fresh = embed_texts_neural([texts[i] for i in missing])
+            if not fresh:
+                return None
+            if fresh[1] != space:
+                return {}
+            with _meaning_lock:
+                if len(_meaning_vectors) + len(missing) > _MEANING_CACHE_ROWS:
+                    _meaning_vectors.clear()
+                for i, vector in zip(missing, fresh[0], strict=True):
+                    _meaning_vectors[keys[i]] = vector
+        with _meaning_lock:
+            vectors = {i: _meaning_vectors.get(key) for i, key in keys.items()}
+        return {i: float(cosine_similarity(query_vector, vector)) for i, vector in vectors.items() if vector}
+    except Exception:
+        return {}
+
+
+#: Fact rows put to the reader's namer at most: the newest that share no word with the question.
+_NAMED_FROM_ROWS = 40
+
+
+def _rows_the_reader_names(
+    query_text: str,
+    rows: list[dict[str, Any]],
+    overlaps: list[int],
+    name_the_fact: Callable[[str, list[str]], list[int] | None],
+) -> set[int]:
+    """Places in ``rows`` of the fact rows the reader's namer takes for the thing asked: only rows that share no
+    word with the question (a row that shares one stays under the word law), facts the owner saved (a row with a
+    scope; the profile's own template lines have none), the newest first. A namer that fails or names a place it was
+    not given names nothing."""
+    asked = sorted(
+        (
+            index for index, row in enumerate(rows)
+            if overlaps[index] <= 0 and str(row.get("category") or "fact") == "fact" and row.get("scope")
+            and str(row.get("text") or "").strip()
+        ),
+        key=lambda index: str(rows[index].get("created_at") or ""), reverse=True,
+    )[:_NAMED_FROM_ROWS]
+    if not asked:
+        return set()
+    try:
+        places = name_the_fact(query_text, [" ".join(str(rows[index].get("text") or "").split()) for index in asked])
+    except Exception:
+        return set()
+    return {asked[place] for place in places or [] if isinstance(place, int) and 0 <= place < len(asked)}
 
 
 @_memory_reader
@@ -1323,14 +1621,31 @@ def search_relevant_memory(
     access_policy: ContextAccessPolicy,
     topic_hints: list[str] | None = None,
     limit: int = 4,
+    by_meaning: bool = False,
+    name_the_fact: Callable[[str, list[str]], list[int] | None] | None = None,
 ) -> list[dict[str, Any]]:
+    """Saved rows this reader may see that bear on the question, best first.
+
+    A row is found by the words it shares with the question. With ``by_meaning`` a row that shares none is also a
+    candidate when an embed model puts it close to the question ("is there any food I can't eat?" and "kiwi fruit
+    makes my throat swell up" share no word). Such a row carries ``"found_by": "meaning"`` and every row carries its
+    ``"meaning"`` score when there is one; rows found by words keep the score and order they had.
+
+    With no embed model nothing here can say which rows are near. Measured on the real app on a machine with none
+    (the owner's cloud model answers, no local model is installed): "the stepladder is kept in the boiler cupboard."
+    was saved, "where do we store the small ladder?" found nothing and was answered "I don't have that saved". The
+    reader may pass ``name_the_fact``: given the question and the texts of the newest fact rows that share no word
+    with it, it returns the places of those that may be the thing asked for (a judgement of the reader's; this
+    search asks no model). A row so named carries ``"found_by": "named"`` and no score, and is a candidate exactly
+    like a row found by meaning: its readers still decide whether it answers. Without a namer, or when it names
+    nothing, the result is the word search, unchanged."""
     from core.memory.revocation import authorize_payload
 
     try:
         policy = resolve_memory_access_policy(access_policy=access_policy)
     except (TypeError, ValueError):
         return []
-    query_tokens = set(keyword_tokens_filtered(" ".join([query_text, *(topic_hints or [])])))
+    query_tokens = _search_tokens(" ".join([query_text, *(topic_hints or [])]))
     # Scope is applied while reading the store, before semantic scoring,
     # temporal ordering, or any other retrieval reinforcement.
     rows = [
@@ -1339,24 +1654,47 @@ def search_relevant_memory(
         if _memory_row_allowed(row, access_policy=policy)
         and authorize_payload(row, chat_id=policy.chat_id)
     ]
+    meaning = _meaning_scores_if_known(query_text, rows) if by_meaning and query_tokens else {}
+    overlaps = [
+        len(query_tokens & _search_tokens(str(row.get("text") or ""), row.get("keywords"))) if query_tokens else 0
+        for row in rows
+    ]
+    named: set[int] = set()
+    if meaning is None:
+        meaning = {}
+        if name_the_fact is not None:
+            named = _rows_the_reader_names(query_text, rows, overlaps, name_the_fact)
     ranked: list[tuple[float, dict[str, Any]]] = []
-    for row in rows:
-        item_tokens = set(row.get("keywords") or keyword_tokens_filtered(str(row.get("text") or "")))
-        overlap = len(query_tokens & item_tokens) if query_tokens else 0
+    meant: list[tuple[float, dict[str, Any]]] = []
+    for index, row in enumerate(rows):
+        overlap = overlaps[index]
+        near = meaning.get(index)
+        marks = {} if near is None else {"meaning": round(near, 4)}
         if query_tokens and overlap <= 0:
+            if near is not None and near >= _MEANING_FLOOR:
+                meant.append((near, {**row, **marks, "found_by": "meaning", "score": round(0.55 * near * 0.5, 4)}))
+            elif index in named:
+                meant.append((_MEANING_FLOOR, {**row, "found_by": "named", "score": round(0.55 * _MEANING_FLOOR * 0.5, 4)}))
             continue
         semantic = overlap / max(1, len(query_tokens)) if query_tokens else 0.0
         recency = recency_score(str(row.get("created_at") or ""))
         category_boost = 0.08 if str(row.get("category") or "") in {"instruction", "preference"} else 0.0
         confidence = max(0.2, min(1.0, float(row.get("confidence") or 0.7)))
         score = (0.55 * semantic) + (0.20 * confidence) + (0.17 * recency) + category_boost
-        ranked.append((score, {**row, "score": round(score, 4)}))
+        ranked.append((score, {**row, **marks, "score": round(score, 4)}))
     ranked.sort(key=lambda item: (item[0], str(item[1].get("created_at") or "")), reverse=True)
+    meant.sort(key=lambda item: (item[0], str(item[1].get("created_at") or "")), reverse=True)
+    # Rows found by words come first, as they always did; the few closest in meaning follow, and keep their
+    # places when the limit is short (one of them is the only row a question in other words can find).
+    extra = [row for _, row in meant[:_MEANING_ROWS]]
+    room = max(1, int(limit))
+    by_words = [row for _, row in ranked[: room - (min(len(extra), room // 2) if ranked else 0)]]
+    chosen = (by_words + extra)[:room]
     # Same read-point rule as load_memory_excerpt: a stored row saying "**My name**: VOOL" is the
     # user's data and stays on disk, but it must not reach the model as a competing fact.
     selected = [
         {**row, "text": _canonical_agent_name_in_memory(str(row.get("text") or ""))}
-        for _, row in ranked[: max(1, int(limit))]
+        for row in chosen
     ]
     return selected if authorize_payload(selected, chat_id=policy.chat_id) else []
 
@@ -1706,9 +2044,27 @@ def search_session_summaries(
     # ("Last assistant outcome: I'm VOOL") -- a self-reinforcing loop that survives any system-prompt
     # override. Neutralise on read; already-stored rows need no migration.
     return [
-        {**row, "summary": _canonical_agent_name_in_memory(str(row.get("summary") or ""))}
+        {**row, "summary": _canonical_agent_name_in_memory(_without_no_answer_outcome(str(row.get("summary") or "")))}
         for _, row in ranked[: max(1, int(limit))]
     ]
+
+
+_LAST_OUTCOME_LEAD = "Last assistant outcome: "
+
+
+def _without_no_answer_outcome(summary: str) -> str:
+    """A summary written before the write stopped quoting refusals, served without that clause.
+
+    "Last assistant outcome: I can't publish this answer: ..." is the runtime's own word that no
+    answer existed, not an outcome of the chat (Database run 14a, 2026-11-12). The clause is
+    always the summary's last; the row on disk is not rewritten.
+    """
+    head, lead, tail = summary.rpartition(_LAST_OUTCOME_LEAD)
+    if not lead:
+        return summary
+    from core.context_history_authority import assistant_text_is_no_answer
+
+    return head.rstrip() if assistant_text_is_no_answer(tail) else summary
 
 
 @_memory_reader
@@ -1864,7 +2220,12 @@ def record_memory_entry(
     expires_at: str | None,
     review_after: str | None,
     access_policy: ContextAccessPolicy | None = None,
+    replaces_record_id: str | None = None,
 ) -> bool:
+    """Write one row. `replaces_record_id` names the saved row this statement replaces (the person's update of a
+    fact): that row, and any other current row under the same key and scope, becomes its history -- status
+    `superseded`, linked to the new row -- and the new row is the one current value. Without it the authority ranks
+    decide, as before."""
     _ensure_memory_files()
     clean = sanitize_fact(text)
     if not clean:
@@ -1971,7 +2332,7 @@ def record_memory_entry(
         "keywords": normalized_keywords,
         "share_scope": normalize_share_scope(share_scope, default="local_only"),
     }
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         existing = load_jsonl(memory_entries_path())
         if any(
             str(row.get("text") or "").strip().lower() == normalized
@@ -1990,7 +2351,23 @@ def record_memory_entry(
             and _memory_scope_identity(row) == scope_identity
             and str(row.get("status") or "").strip().lower() == "active"
         ]
-        if initial_status == "active" and active_conflicts:
+        clean_replaces = str(replaces_record_id or "").strip()
+        if initial_status == "active" and clean_replaces:
+            # The person said this fact changed and the lane named the row it replaces. The later statement is the
+            # current one; the earlier rows stay as its history. Measured on the served base (94ce6169): the second
+            # update of one fact arrived with the first update's own authority, the equal-rank rule below marked
+            # BOTH rows `disputed`, and no current value was left.
+            for row in existing:
+                if str(row.get("status") or "").strip().lower() not in {"active", "disputed"}:
+                    continue
+                if str(row.get("record_id") or "").strip() == clean_replaces or (
+                    str(row.get("fact_key") or "").strip() == clean_fact_key
+                    and _memory_scope_identity(row) == scope_identity
+                ):
+                    row["status"] = "superseded"
+                    row["superseded_record_id"] = record_id
+                    row["superseded_at"] = created_at
+        elif initial_status == "active" and active_conflicts:
             strongest_rank = max(
                 _AUTHORITY_RANK.get(
                     str(row.get("authority") or "").strip().lower(),
@@ -2070,6 +2447,13 @@ def _forget_subject_fact_key(token: str) -> str:
     return f"fact:{subject}"
 
 
+#: Key of a forget's erasure record: the chats its erased rows were saved from, each with the words of the rows it
+#: saved (no store, no count; held in memory for the turn only, as the erased texts are, and never written).
+ERASED_ROW_CHATS = "erased_row_chats"
+#: How many of the erased rows were a forgotten fact's earlier values (its replaced rows), so a reply counts facts.
+ERASED_HISTORY_ROWS = "erased_history_rows"
+
+
 def forget_structured_memory(
     token: str,
     *,
@@ -2105,19 +2489,79 @@ def forget_structured_memory(
 
     subject_key = _forget_subject_fact_key(clean_token)
     summary_error: Exception | None = None
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         rows = _load_erasure_rows(memory_entries_path())
-        target_ids = [
-            str(row.get("record_id") or "").strip()
-            for row in rows
-            if str(row.get("record_id") or "").strip()
-            and (
-                carries(row_payload(row, structural_fields=ROW_IDENTITIES), clean_token)
-                or (subject_key and str(row.get("fact_key") or "").strip().lower() == subject_key)
-            )
-            and _memory_erasure_row_owned(row, policy)
-        ]
+
+        def _selected(needle: str) -> list[str]:
+            return [
+                str(row.get("record_id") or "").strip()
+                for row in rows
+                if str(row.get("record_id") or "").strip()
+                and (
+                    carries(row_payload(row, structural_fields=ROW_IDENTITIES), needle)
+                    or (subject_key and str(row.get("fact_key") or "").strip().lower() == subject_key)
+                )
+                and _memory_erasure_row_owned(row, policy)
+            ]
+
+        target_ids = _selected(clean_token)
+        # A subject said with its article ("Forget what I told you about the MOT") selects no row
+        # by its literal words; inside one chat that is answered by the subject WITHDRAWAL, which
+        # hides the subject from every reader of THIS chat. A profile-scope row is read from every
+        # chat of the owner, so a withdrawal in one chat cannot cover it: measured 2026-11-10 on
+        # 0.7.8 through the chat page, "Forget what I told you about the MOT" in a second chat
+        # answered "Nothing was removed" and a third chat still recalled "my car's MOT inspection
+        # is due on 22 January". Such rows are ERASED by the bare subject (article dropped, never a
+        # possessive); chat-scope rows keep the withdrawal contract unchanged.
+        bare_token = re.sub(r"^(?:the|a|an)\s+", "", clean_token, count=1).strip()
+        if not target_ids and bare_token != clean_token and len(bare_token) >= 3:
+            profile_ids = {
+                str(row.get("record_id") or "").strip()
+                for row in rows
+                if str(row.get("scope") or "").strip().lower() == "user_profile"
+            }
+            bare_ids = [record_id for record_id in _selected(bare_token) if record_id in profile_ids]
+            if bare_ids:
+                target_ids = bare_ids
+                clean_token = bare_token
+        # A forgotten fact goes with its history: the rows it replaced hold its earlier values ("bin collection
+        # is on Tuesdays" under "... on Fridays now") and need not carry the words of the forget.
+        target_ids = _with_replaced_rows(target_ids, [row for row in rows if _memory_erasure_row_owned(row, policy)])
+        # The replaced rows are the fact's earlier values, not facts of their own: the forget reply counts facts
+        # ("Removed 1 memory entry" for a corrected identifier and its old value), the store evidence counts rows.
+        history_rows = sum(
+            1 for row in rows
+            if str(row.get("record_id") or "").strip() in set(target_ids)
+            and str(row.get("status") or "").strip().lower() == "superseded"
+        )
         erased_texts = _erase_rows_locked(target_ids)
+        if erasures is not None and erased_texts:
+            erasures[ERASED_HISTORY_ROWS] = int(erasures.get(ERASED_HISTORY_ROWS) or 0) + min(
+                history_rows, len(erased_texts) - 1
+            )
+        if erasures is not None and erased_texts:
+            # The chats the erased rows were saved from. A row of the owner's profile is read in every chat, and the
+            # chat that saved it holds the same words in its own log, summary and capsule: the caller erases them
+            # there as well (core.persistent_memory, the forget lane), or that chat still answers the fact.
+            wanted = set(target_ids)
+            erased_now = {" ".join(str(text or "").split()) for text in erased_texts}
+            saved_from: dict[str, list[str]] = erasures.setdefault(ERASED_ROW_CHATS, {})
+            for row in rows:
+                chat = str(row.get("origin_chat_id") or row.get("session_id") or "").strip()
+                text = " ".join(str(row.get("text") or "").split())
+                if (chat and text in erased_now and str(row.get("record_id") or "").strip() in wanted
+                        and text not in saved_from.setdefault(chat, [])):
+                    saved_from[chat].append(text)
+            # The chats VOOL showed an erased row in hold its words too: a recall in another chat answers "You told
+            # me: <the row's words>", and that reply stays in that chat's log, summary and capsule. Measured on the
+            # real app (Mac run16, 28ac44632): after an LT forget erased the boat row and the two chats it was told
+            # and forgotten in, the R1/R2 chats' recall replies still held the boat on disk. A chat whose log carries
+            # an erased row's words, and that could read the row, is erased like the chat that saved it.
+            for chat, text in _chats_holding_erased_rows(
+                    [row for row in rows if str(row.get("record_id") or "").strip() in wanted
+                     and " ".join(str(row.get("text") or "").split()) in erased_now]):
+                if text not in saved_from.setdefault(chat, []):
+                    saved_from[chat].append(text)
         if erased_texts:
             retained = _load_erasure_rows(memory_entries_path())
             if any(str(row.get("record_id") or "") in target_ids
@@ -2166,6 +2610,71 @@ def forget_structured_memory(
     if summary_error is not None:
         raise MemoryErasureError("session summaries could not be erased and verified") from summary_error
     return len(erased_texts)
+
+
+def _chats_holding_erased_rows(erased_rows: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """(chat, row words) for every chat whose conversation log or summary carries the words of one of ``erased_rows`` and that
+    could read that row, so the row was shown there. The chat that saved a row is found from the row itself."""
+    texts = [(row, " ".join(str(row.get("text") or "").split())) for row in erased_rows]
+    texts = [(row, text) for row, text in texts if len(text.split()) >= 2]
+    if not texts:
+        return []
+    from core.memory.carriers import carries
+
+    found: list[tuple[str, str]] = []
+    policies: dict[str, ContextAccessPolicy | None] = {}
+    # A chat's summary holds the saved rows read into its turns ("Relevant durable memory: ...") even where its log
+    # does not: Mac run17 (1bf694c5), the R1 chat's recall went to another lane and its summary alone kept the fact.
+    logged_rows: list[tuple[dict[str, Any], Any]] = [
+        (row, [row.get("user"), row.get("assistant")]) for row in _load_jsonl(conversation_log_path())
+        if isinstance(row, dict)]
+    logged_rows += [(row, row) for row in _load_jsonl(session_summaries_path()) if isinstance(row, dict)]
+    for logged, said in logged_rows:
+        chat = str(logged.get("session_id") or "").strip()
+        if not chat:
+            continue
+        for row, text in texts:
+            if (chat, text) in found or not carries(said, text):
+                continue
+            if chat not in policies:
+                try:
+                    policies[chat] = resolve_memory_access_policy(chat_id=chat)
+                except Exception:
+                    policies[chat] = None
+            policy = policies[chat]
+            if policy is not None and _memory_erasure_row_owned(row, policy):
+                found.append((chat, text))
+    return found
+
+
+def _with_replaced_rows(record_ids: list[str], rows: list[dict[str, Any]]) -> list[str]:
+    """`record_ids` plus the whole value history they belong to: every row they replaced, and every row that
+    replaced them, directly or through other replacements.
+
+    The second half matters once a value can come back: after "... rating this season: 1276", "they recalculated my
+    table tennis rating, it's 1202 now" and a restore, "forget my table tennis rating" matched the 1202 row by its
+    words, took the first row with it, and left the restored 1276 row current and served (measured on the real
+    app)."""
+    out = [rid for rid in dict.fromkeys(record_ids) if rid]
+    seen = set(out)
+    known = {str(row.get("record_id") or "").strip() for row in rows}
+    grew = True
+    while grew:
+        grew = False
+        for row in rows:
+            rid = str(row.get("record_id") or "").strip()
+            if not rid or str(row.get("status") or "").strip().lower() != "superseded":
+                continue
+            successor = str(row.get("superseded_record_id") or "").strip()
+            if rid not in seen and successor in seen:
+                out.append(rid)
+                seen.add(rid)
+                grew = True
+            elif rid in seen and successor and successor in known and successor not in seen:
+                out.append(successor)
+                seen.add(successor)
+                grew = True
+    return out
 
 
 def _memory_erasure_row_owned(row: dict[str, Any], policy: ContextAccessPolicy) -> bool:
@@ -2265,7 +2774,7 @@ def forget_sessions_memory(session_ids: Any) -> int:
     if not ids:
         return 0
     _ensure_memory_files()
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         target_ids = [
             str(row.get("record_id") or "").strip()
             for row in _load_jsonl(memory_entries_path())
@@ -2344,6 +2853,30 @@ def erase_finalizations_for_session(session_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def _rewrite_without_session(path: Path, sid: str) -> bool:
+    """Drop one chat's rows from a shared JSONL carrier; True when any went.
+
+    The read and the rewrite are one step: both run inside the forget fence (`fence_first`, for the
+    carrier's own home) and the JSONL append lock (`_JSONL_LOCK`), in that order. A row another
+    chat appends meanwhile waits and lands after the rewrite instead of being dropped with a stale
+    copy, and no forget can erase a row between the read and the rewrite, so the rewrite never
+    carries back a value just forgotten (and is never refused for one)."""
+    from core.memory.files import _JSONL_LOCK, _store_home
+    from core.memory.revocation import fence_first
+
+    try:
+        home = _store_home(path)
+    except Exception:  # the fenced rewrite reports it; the order still holds
+        home = None
+    with fence_first(home), _JSONL_LOCK:
+        rows = _load_jsonl(path)
+        kept = [row for row in rows if str(row.get("session_id") or "").strip() != sid]
+        if len(kept) == len(rows):
+            return False
+        rewrite_jsonl(path, kept)
+        return True
+
+
 def delete_conversation_session(session_id: str) -> bool:
     """Permanently remove ONE chat: its transcript, its learned memory + summaries, its meta entry,
     and its namespace.
@@ -2401,6 +2934,7 @@ def delete_conversation_session(session_id: str) -> bool:
         try:
             semantic.node_delete_for_session(sid)
             semantic.occurrence_delete_for_chat(sid)
+            semantic.learned_delete_for_session(sid)
         finally:
             semantic.close()
     except Exception:
@@ -2439,15 +2973,12 @@ def delete_conversation_session(session_id: str) -> bool:
     if delete_imported_chat(sid):
         removed = True
     for path in (conversation_log_path(), session_summaries_path()):
-        rows = _load_jsonl(path)
-        kept = [row for row in rows if str(row.get("session_id") or "").strip() != sid]
-        if len(kept) != len(rows):
-            rewrite_jsonl(path, kept)
+        if _rewrite_without_session(path, sid):
             removed = True
     # P0 erasure law: the chat's memory rows become durable tombstones and the
     # mirror projection is rewritten, so deleting a chat cannot leave its
     # facts alive in (or resurrectable from) MEMORY.md.
-    with _MEMORY_ENTRY_LOCK:
+    with _entry_lock():
         target_ids = [
             str(row.get("record_id") or "").strip()
             for row in _load_jsonl(memory_entries_path())

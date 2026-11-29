@@ -43,6 +43,9 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'code.task.report': ('read_only', 'none'),
     'code.task.rollback': ('workspace_write', 'runtime_policy'),
     'code.task.step': ('workspace_write', 'runtime_policy'),
+    'things.search': ('read_only', 'none'),
+    'things.match': ('read_only', 'none'),
+    'things.prepare': ('read_only', 'none'),
     'contacts.delete': ('creative_state', 'runtime_policy'),
     'contacts.resolve': ('read_only', 'none'),
     'contacts.save': ('creative_state', 'runtime_policy'),
@@ -82,6 +85,14 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'machine.list_processes': ('read_only', 'none'),
     'machine.move_path': ('workspace_write', 'explicit_user_opt_in'),
     'machine.read_file': ('read_only', 'none'),
+    # machine.send_to_phone (phone lane, 2026-10-27): reads one file from the same safe roots as
+    # machine.read_file and copies it into the runtime's OWN data directory for the owner's paired
+    # phone to pull over its sealed link -- in-app state (like file.deliver), permission-wise a read,
+    # so no wider than machine.read_file, whose answer already reaches that phone.
+    'machine.send_to_phone': ('creative_state', 'none'),
+    # machine.send_with_drop (Drop, 2026-11-23): one file from the safe folders leaves this computer,
+    # sealed, for a person in the owner's Drop list. A message to someone: every mode asks first.
+    'machine.send_with_drop': ('network_send', 'runtime_policy'),
     'machine.write_file': ('workspace_write', 'runtime_policy'),
     'marketplace.purchase_knowledge': ('credit_spend', 'explicit_user_opt_in'),
     'marketplace.search_listings': ('read_only', 'none'),
@@ -93,6 +104,14 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'media.undo': ('workspace_write', 'runtime_policy'),
     'operator.apple_note_list': ('read_only', 'none'),
     'operator.apple_note_read': ('read_only', 'none'),
+    # 204 -> 206 (tool-seating Job 6): the operator reminder vertical. schedule/cancel write a
+    # row of this runtime's own reminder store — in-app local state (creative_state, the same
+    # class as contacts.save), gated by runtime policy (request provenance, past-time refusal),
+    # never an external send.
+    'operator.cancel_reminder': ('creative_state', 'runtime_policy'),
+    # operator.move_reminder (outside review of 261a0389, 2026-11-22): the model-facing move that keeps the
+    # reminder's id; the same in-app tier as schedule/cancel, its own row of this runtime's store.
+    'operator.move_reminder': ('creative_state', 'runtime_policy'),
     'operator.check_availability': ('read_only', 'none'),
     'operator.cleanup_temp_files': ('workspace_write', 'explicit_user_opt_in'),
     'operator.find_notes': ('read_only', 'none'),
@@ -107,6 +126,7 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'operator.propose_calendar_event': ('network_publish', 'explicit_user_opt_in'),
     'operator.save_note': ('workspace_write', 'explicit_user_opt_in'),
     'operator.schedule_calendar_event': ('workspace_write', 'explicit_user_opt_in'),
+    'operator.schedule_reminder': ('creative_state', 'runtime_policy'),
     'operator.search_calendar_event': ('read_only', 'none'),
     'operator.show_agenda': ('read_only', 'none'),
     'operator.show_note': ('read_only', 'none'),
@@ -228,7 +248,18 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'workspace.search_text': ('read_only', 'none'),
     'workspace.symbol_search': ('read_only', 'none'),
     'workspace.write_file': ('workspace_write', 'runtime_policy'),
+    'x.feedback.save': ('workspace_write', 'runtime_policy'),
+    'x.feedback.list': ('read_only', 'none'),
+    'x.results': ('read_only', 'none'),
+    'x.replies.unanswered': ('read_only', 'none'),
     'x.action.propose': ('creative_state', 'none'),  # drafts only; the user's approval in Settings sends
+    # 0.7.3 full X: x.api.request reads go out at once like x.search; a write is only parked for the
+    # user's approval in Settings (the same tier as x.action.propose). x.bookmarks parks each
+    # bookmark read or change the same way.
+    'x.api.catalog': ('read_only', 'none'),
+    'x.api.request': ('creative_state', 'none'),
+    'x.api.receipts': ('read_only', 'none'),
+    'x.bookmarks': ('creative_state', 'none'),
     'x.account': ('read_only', 'none'),
     'x.action.status': ('read_only', 'none'),
     'x.dms': ('read_only', 'none'),
@@ -389,7 +420,14 @@ def test_contract_map_and_list_agree():
     # 188 -> 189: token.performance, a token's price then/now/peak from public DEX data (web access on).
     # 189 -> 192: x.spaces, x.dms and x.account, reads with the user's own X keys.
     # 192 -> 204: the 0.7.2 trader tools (ai.paid_ask, watch.*, market.*, token.flow), pinned above.
-    assert len(contract_map) == len(GOLDEN_TIERS) == 204
+    # 204 -> 205: machine.send_to_phone, a file from the safe folders to the owner's paired phone.
+    # 205 -> 207: operator.schedule_reminder and operator.cancel_reminder (tool-seating Job 6), pinned above.
+    # 207 -> 211: the full X tools (x.api.catalog, x.api.request, x.api.receipts, x.bookmarks).
+    # 211 -> 215: social core (x.feedback.save, x.feedback.list, x.results, x.replies.unanswered).
+    # 215 -> 218: the household record tools (things.search, things.match, things.prepare), pinned above.
+    # 218 -> 219: operator.move_reminder, the model-facing reminder move (outside review R2), pinned above.
+    # 219 -> 220: machine.send_with_drop, a file from the safe folders to a person in the Drop list.
+    assert len(contract_map) == len(GOLDEN_TIERS) == 220
 
 
 def test_only_expected_tools_hold_explicit_opt_in():

@@ -55,6 +55,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: 8 files per turn, 10 MB each, 25 MB per turn; the raw upload door /api/chat/attachments/upload is served outside the route census.
+  - id: import-chats
+    title: Bring chats, projects and instructions in from other AI apps
+    area: chat-models
+    ui: []
+    wired: ["/api/chat/import/batches", "/api/chat/import/context", "/api/chat/import/discard", "/api/chat/import/preview", "/api/chat/import/sources", "/api/chat/import/start", "/api/chat/import/status", "/api/chat/import/undo", "/api/chat/import/upload"]
+    default: []
+    tests: [tests/test_chat_import_served.py, tests/test_chat_import_migration.py, tests/test_chat_import_local_sources.py, tests/test_chat_import_working_state.py, tests/test_chat_import_privacy.py]
+    label: TESTED
+    target_release: unknown
+    note: Settings lists an export file and the apps found on this computer; a review shows what comes in; an import whose chats were not continued can be undone. Due in 0.8.
   - id: export-a-chat
     title: Export a chat as Markdown, text or PDF
     area: chat-models
@@ -181,26 +191,26 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Off until a base URL and key are saved in the keys card.
-  - id: model-marketplace
-    title: Model marketplace provider
-    area: chat-models
-    ui: [usepod]
-    wired: ["/api/cloud/usepod/discovery", "/api/cloud/usepod/x402/unresolved", "/api/cloud/usepod/*", "/api/money/projection", "/api/money/grants/revoke"]
-    default: []
-    tests: [tests/usepod/test_usepod_registration.py, tests/usepod/test_usepod_served_flow.py]
-    label: TESTED
-    target_release: 0.7.0
-    note: Off until its key is saved; its settings card reads the spend projection and can revoke a spend grant.
   - id: local-models
     title: Register local models served on this machine
     area: chat-models
     ui: [local_models]
-    wired: ["/api/models/local", "/api/models/local/register"]
+    wired: ["/api/models/local", "/api/models/local/register", "/api/models/local/choices", "/api/models/local/auto"]
     default: []
     tests: [tests/test_local_ollama_inventory.py]
     label: TESTED
     target_release: 0.7.0
     note: Bundled models register at boot.
+  - id: local-model-servers
+    title: Find and add models from other model apps on this computer (LM Studio, llama.cpp, any OpenAI-compatible server)
+    area: chat-models
+    ui: [local_models]
+    wired: ["/api/models/local/servers/find", "/api/models/local/servers/add"]
+    default: []
+    tests: [tests/test_local_model_servers.py]
+    label: TESTED
+    target_release: unknown
+    note: Looks only on this computer and only when Find local servers is pressed; an added model passes the tool check before it answers.
   - id: certify-local-model
     title: Certify a local model for tool use
     area: chat-models
@@ -815,7 +825,7 @@ rows:
     tests: [tests/test_native_skill_library.py]
     label: TESTED
     target_release: 0.7.0
-    note: All 26 on; the enable route has no caller in the app.
+    note: All 22 on; the enable route has no caller in the app.
   - id: agent-skills
     title: Skills the agent writes, installs and shares
     area: tools
@@ -835,6 +845,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Reached from the command palette; labelled preview and gated by approval.
+  - id: standing-coordinator
+    title: A standing coordinator watches long agent work
+    area: tools
+    ui: ["chat"]
+    wired: ["/api/coordinator/watches", "/api/coordinator/status", "/api/coordinator/decisions", "/api/coordinator/watch", "/api/coordinator/unwatch", "/api/coordinator/decide", "/api/coordinator/forget"]
+    default: []
+    tests: [tests/test_standing_coordinator.py, tests/test_standing_coordinator_council.py, tests/test_standing_coordinator_routes.py, tests/test_standing_coordinator_agent_teams.py, tests/test_council_chat_card.py]
+    label: IMPLEMENTED
+    target_release: unknown
+    note: Runs in the background of the app. Agent teams a chat starts are watched from their start; a council run is watched from the Watch this run button on its card. Questions and reports land in the notification centre.
   - id: orchestration
     title: Queen, coder and verifier orchestration
     area: tools
@@ -910,6 +930,69 @@ rows:
     tests: [tests/wallet/test_crypto_pilot_custody.py]
     label: TESTED
     target_release: 0.7.0
+  - id: wallet-agent-spending
+    title: Agent spending (an agent's own small wallet and its allowance)
+    area: crypto
+    ui: [vwCxAgents]
+    wired: ["/api/wallet/agents", "/api/wallet/agents/balance", "/api/wallet/agents/wallet", "/api/wallet/agents/backup", "/api/wallet/agents/allowance", "/api/wallet/agents/allowance/state"]
+    default: []
+    tests: [tests/wallet/test_agent_allowances.py, tests/wallet/test_agent_wallets.py, tests/wallet/test_agent_pay_x402_sdk.py, tests/wallet/test_agent_settings_api.py, tests/wallet/test_agent_spending_served.py]
+    label: TESTED
+    target_release: unknown
+  - id: wallet-named-wallets
+    title: Named wallets (Main per network, everyday and burner wallets, rename, make main, delete)
+    area: crypto
+    ui: [vwCx]
+    wired: ["/api/wallet/wallets/name", "/api/wallet/wallets/main", "/api/wallet/wallets/remove", "/api/wallet/setup/create"]
+    default: []
+    tests: [tests/wallet/test_wallet_roles.py]
+    label: TESTED
+    target_release: 0.8.0
+  - id: wallet-keychain-backup
+    title: Wallet backup key sealed with a backup password in the computer's secure store (Keychain), forgot-PIN restore, bring back a deleted wallet
+    area: crypto
+    ui: [vwCx, vwKeychainRestore]
+    wired: ["/api/wallet/keychain", "/api/wallet/keychain/save", "/api/wallet/keychain/recover", "/api/wallet/keychain/restore", "/api/wallet/keychain/forget"]
+    default: []
+    tests: [tests/wallet/test_wallet_keychain_backup.py]
+    label: TESTED
+    target_release: 0.8.0
+  - id: wallet-security-key
+    title: A security key (YubiKey or similar, FIDO2 hmac-secret) as a second thing a wallet needs to open, add and remove; a lost key is replaced by the backup key
+    area: crypto
+    ui: [vwCx]
+    wired: ["/api/wallet/security-key", "/api/wallet/security-key/add", "/api/wallet/security-key/remove"]
+    default: []
+    tests: [tests/wallet/test_wallet_security_key.py]
+    label: TESTED
+    target_release: 0.8.0
+  - id: wallet-ledger
+    title: A Ledger as the signer of a Solana wallet (can be Main); every send goes through the same quote, caps, approval and receipts and is pressed on the Ledger
+    area: crypto
+    ui: [vwCx]
+    wired: ["/api/wallet/ledger", "/api/wallet/ledger/add"]
+    default: []
+    tests: [tests/wallet/test_wallet_ledger.py]
+    label: TESTED
+    target_release: 0.8.0
+  - id: wallet-usb-backup
+    title: Wallet backup key sealed with a backup password on a USB stick, forgot-PIN restore and bring back a wallet from the stick
+    area: crypto
+    ui: [vwCx, vwUsbRestore]
+    wired: ["/api/wallet/usb", "/api/wallet/usb/save", "/api/wallet/usb/open"]
+    default: []
+    tests: [tests/wallet/test_wallet_usb_backup.py]
+    label: TESTED
+    target_release: 0.8.0
+  - id: wallet-addons-wallet
+    title: Skills & plugins wallet (a separate wallet, each plugin ticked with its own limits)
+    area: crypto
+    ui: [vwAddons]
+    wired: ["/api/wallet/addons/allowance", "/api/wallet/agents", "/api/wallet/agents/wallet", "/api/wallet/agents/allowance/state"]
+    default: []
+    tests: [tests/wallet/test_addon_wallet.py]
+    label: TESTED
+    target_release: 0.8.0
   - id: wallet-receive-balance
     title: Receive address, QR code and balance
     area: crypto
@@ -1046,26 +1129,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Crypto is off by default and uses mainnet when enabled. Website x402 payments support USDC on Base; payment channels show availability. No live mainnet payment proof is recorded.
-  - id: marketplace-x402
-    title: x402 payments through the model marketplace lane
-    area: crypto
-    ui: [usepod]
-    wired: ["/api/wallet/usepod/status", "/api/wallet/usepod/topup"]
-    default: []
-    tests: [tests/usepod/test_usepod_x402_money_seam.py, tests/usepod/test_usepod_transport_x402.py]
-    label: TESTED
-    target_release: 0.7.0
-    note: Prepaid by default; the per-request lane needs the wallet on and the main network setting.
   - id: service-fee
     title: Service fee on x402 payments
     area: crypto
     ui: [vwDnaFees]
     wired: ["/api/wallet/dna-fees", "/api/wallet/dna-fees/policy"]
     default: []
-    tests: [tests/wallet/test_dna_fee_collection_lane.py, tests/wallet/test_dna_fee_settings_ui_served.py]
+    tests: [tests/wallet/test_dna_fee_doors_after_usepod.py, tests/wallet/test_dna_fee_settings_ui_served.py]
     label: TESTED
     target_release: 0.7.0
-    note: Fixed rate.
+    note: Fixed rate. 0.8 charges no new fee (the UsePod lane it rode left VOOL); fees an older VOOL recorded stay readable.
   - id: scam-safety-cards
     title: Scam-safety cards for the wallet
     area: crypto
@@ -1164,7 +1237,7 @@ rows:
     title: Calendar accounts and sync
     area: other
     ui: [calendar_accounts_panel]
-    wired: ["/api/calendar/accounts", "/api/calendar/accounts/add", "/api/calendar/accounts/disconnect", "/api/calendar/accounts/discover", "/api/calendar/accounts/opt-in", "/api/calendar/accounts/reconnect", "/api/calendar/accounts/remove", "/api/calendar/accounts/select", "/api/calendar/sync"]
+    wired: ["/api/calendar/accounts", "/api/calendar/accounts/add", "/api/calendar/accounts/disconnect", "/api/calendar/accounts/discover", "/api/calendar/accounts/opt-in", "/api/calendar/accounts/reconnect", "/api/calendar/accounts/remove", "/api/calendar/accounts/select", "/api/calendar/sync", "/api/system/open-mac-settings"]
     default: []
     tests: [tests/pa_beta_gate/test_v5_served_calendar_effect_phase.py]
     label: TESTED
@@ -1203,6 +1276,36 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Opened from the sidebar button; the draft called it palette-only, the sidebar button exists too.
+  - id: my-things
+    title: My things (household records, receipts, photo match, prepared drafts)
+    area: other
+    ui: [thingsLink, myThingsSetting, myThingsRoot]
+    wired: ["/my-things", "/api/my-things", "/api/my-things/*", things.search, things.match, things.prepare]
+    default: []
+    tests: [tests/my_things/test_browser.py, tests/my_things/test_match.py, tests/my_things/test_prepare.py]
+    label: TESTED
+    target_release: unknown
+    note: Starts with an empty list; nothing is scanned or added on its own.
+  - id: my-routines
+    title: My routines (teach a folder task once, look at the exact list, run it)
+    area: other
+    ui: [routinesLink, routinesSetting, rtTeach, rtOps]
+    wired: ["/routines", "/api/routines", "/api/routines/*"]
+    default: []
+    tests: [tests/routines/test_served_doors.py, tests/routines/test_browser.py, tests/routines/test_plan_and_run.py]
+    label: TESTED
+    target_release: unknown
+    note: A schedule only adds a bell note; a run always waits for Run on the exact list the person saw.
+  - id: cloud-disclosure
+    title: See and approve the exact words before anything goes to a cloud model
+    area: memory-permissions
+    ui: []
+    wired: ["/api/disclosure/*"]
+    default: []
+    tests: [tests/disclosure/test_preview_needed.py, tests/disclosure/test_served_clean_loop.py]
+    label: TESTED
+    target_release: unknown
+    note: The preview is drawn in the chat as each cloud step comes up, without an element id.
   - id: notification-bell
     title: Notification bell and hub
     area: other
@@ -1238,20 +1341,70 @@ rows:
     ui: []
     wired: ["/api/x/setup"]
     default: []
-    tests: [tests/test_x_guided_setup.py]
+    tests: [tests/test_x_guided_setup.py, tests/test_x_guided_setup_browser.py]
     label: TESTED
     target_release: 0.7.0
-    note: The keys feed a trend lane that stays off; no visible effect.
-  - id: posting-to-x
-    title: Posting directly to the short-post network
+    note: A Bearer Token or the four account keys, each checked with one read before it is saved. Reads in chat use them once features are chosen.
+  - id: x-features-and-spending
+    title: Choose the short-post network features VOOL may call, with spending limits
+    area: settings
+    ui: []
+    wired: ["/api/x/capabilities", "x.api.catalog", "x.api.receipts"]
+    default: []
+    tests: [tests/test_x_full_integration.py, tests/test_x_more_calls.py, tests/test_x_api_reads.py]
+    label: TESTED
+    target_release: unknown
+    note: Off with nothing allowed on a fresh install; turning features on or changing them needs this device's approval. Due in 0.8.
+  - id: x-action-cards
+    title: See proposed and sent posts for the short-post network under a chat answer
     area: other
     ui: []
-    wired: []
+    wired: ["/api/x/cards"]
     default: []
-    tests: []
-    label: PROPOSED
+    tests: [tests/x_social/test_cards.py, tests/x_social/test_card_retention.py]
+    label: TESTED
     target_release: unknown
-    note: Settings says it is not in this version.
+    note: The cards are drawn under the answer without an element id; approve and decline go through the existing activity door.
+  - id: x-post-ratings
+    title: Rate drafts for the short-post network and guide later drafts
+    area: other
+    ui: []
+    wired: ["/api/x/feedback", x.feedback.list, x.feedback.save]
+    default: []
+    tests: [tests/x_social/test_feedback.py, tests/x_social/test_plain_ratings.py, tests/x_social/test_settings_ui.py]
+    label: TESTED
+    target_release: unknown
+    note: Owner-local ratings, 1 to 10 with a comment; forgetting a rating does not erase copies already in chat history.
+  - id: posting-to-x
+    title: Post, reply, like, repost and follow on the short-post network after approval
+    area: other
+    ui: []
+    wired: ["/api/x/activity"]
+    default: []
+    tests: [tests/test_x_actions_approval.py, tests/test_x_full_integration.py, tests/test_x_chat_reads.py]
+    label: TESTED
+    target_release: unknown
+    note: The chat only proposes; each action waits in Settings and is sent once after Approve. Due in 0.8.
+  - id: x-bookmarks
+    title: Read and change short-post network bookmarks after a separate sign-in
+    area: settings
+    ui: []
+    wired: ["/api/x/oauth", "/api/x/oauth/callback"]
+    default: []
+    tests: [tests/test_x_bookmarks_oauth2.py, tests/test_x_bookmarks_served.py]
+    label: TESTED
+    target_release: unknown
+    note: Every bookmark request, reading included, waits for approval. Due in 0.8.
+  - id: drop
+    title: Send a note and files to another VOOL with Drop
+    area: other
+    ui: []
+    wired: ["/api/drop", "/api/drop/send"]
+    default: []
+    tests: [tests/test_drop.py, tests/test_drop_session.py, tests/test_drop_served_browser.py]
+    label: TESTED
+    target_release: unknown
+    note: Off until switched on in Settings; the other VOOL is checked by its fingerprint, and what arrives runs only after the person there approves it. Due in 0.8.
   - id: chat-bridges
     title: Chat bridges to messaging apps
     area: other
@@ -1410,8 +1563,8 @@ internal:
     routes: ["/api/onboarding/pact"]
   - reason: Remaining onboarding writes without a page caller; the pact boundary write among them can still turn the web switch on.
     routes: ["/api/onboarding/*"]
-  - reason: Owner-local money budget reads and reconcile door with no page caller; the marketplace card's two callers are mapped there.
-    routes: ["/api/money/contract", "/api/money/funding", "/api/money/grants", "/api/money/liabilities", "/api/money/liabilities/{id}", "/api/money/rules", "/api/money/reconcile"]
+  - reason: Owner-local money budget reads, grant revocation and reconcile door with no page caller (the marketplace card that read the projection left with UsePod in 0.8).
+    routes: ["/api/money/contract", "/api/money/funding", "/api/money/grants", "/api/money/liabilities", "/api/money/liabilities/{id}", "/api/money/rules", "/api/money/reconcile", "/api/money/projection", "/api/money/grants/revoke"]
   - reason: Research intake quarantine (security lane for shared research intake).
     routes: ["/api/intake/quarantine/list", "/api/intake/*"]
   - reason: Recovery door for tasks interrupted by a crash.

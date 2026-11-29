@@ -237,12 +237,29 @@ def render_resolve_lines(payload: dict[str, object]) -> list[str]:
     return lines
 
 
+def _web0_off_exit(clean: str, exc: Exception, *, json_mode: bool, dial: bool = False) -> int:
+    """A .null lookup asked for while the Web0 switch is off: say so, reach nothing."""
+    if json_mode:
+        payload = {"name": clean, "resolved": False, "web0_enabled": False, "message": str(exc)}
+        if dial:
+            payload["dialed"] = False
+        _emit_json(payload)
+    else:
+        print(str(exc))
+    return 2
+
+
 def cmd_resolve(name: str, *, json_mode: bool = False) -> int:
     clean = _strip_null_suffix(name)
     if not clean:
         print("usage: vool resolve <name>.null")
         return 2
-    record = resolve_null_domain(clean)
+    from core.web0_settings import Web0OffError
+
+    try:
+        record = resolve_null_domain(clean)
+    except Web0OffError as exc:
+        return _web0_off_exit(clean, exc, json_mode=json_mode)
     payload = resolve_record_payload(clean, record)
     if json_mode:
         _emit_json(payload)
@@ -596,8 +613,12 @@ def cmd_dial(
         return 2
 
     from core.null_dial import try_dial
+    from core.web0_settings import Web0OffError
 
-    record = resolve_null_domain(clean)
+    try:
+        record = resolve_null_domain(clean)
+    except Web0OffError as exc:
+        return _web0_off_exit(clean, exc, json_mode=json_mode, dial=True)
     if record is None:
         payload = {"name": clean, "resolved": False, "dialed": False}
         if json_mode:
@@ -1794,7 +1815,18 @@ def cmd_spend_unfreeze(*, json_mode: bool = False) -> int:
         if not json_mode:
             print(f"OS consent unavailable ({exc}); wallet stays frozen.")
         return 1
-    set_frozen_mirrored(False, wallet=wallet, policy=policy, ledger=ledger)
+    from core.wallet.errors import WalletFault
+
+    try:
+        set_frozen_mirrored(False, wallet=wallet, policy=policy, ledger=ledger)
+    except WalletFault as exc:
+        if (exc.context or {}).get("reason") != "freeze_requires_wallet_pin":
+            raise
+        if json_mode:
+            _emit_json({"ok": False, "error": "wallet_pin_required"})
+        else:
+            print("Spending was frozen from your phone or Settings. Unfreeze it in VOOL Settings with your wallet PIN.")
+        return 1
     if json_mode:
         _emit_json({"ok": True, "frozen": False})
     else:
@@ -2288,7 +2320,7 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("--limit", type=int, default=5, help="Number of recent items to show per section.")
 
     resolve = sub.add_parser("resolve", help="Resolve a .null name on mainnet (read-only): owner, Arweave, x402 endpoint.")
-    resolve.add_argument("name", help="The .null name to resolve, e.g. web0.null")
+    resolve.add_argument("name", help="The .null name to resolve, e.g. alice.null")
     resolve.add_argument("--json", action="store_true", help="Emit JSON instead of human-readable text.")
 
     web = sub.add_parser(
@@ -2404,7 +2436,7 @@ def build_parser() -> argparse.ArgumentParser:
         "dial",
         help="Reach a named .null agent's endpoint and return its result. Opt-in: off unless VOOL_ENABLE_NULL_DIAL=1.",
     )
-    dial.add_argument("name", help="The .null name to dial, e.g. web0.null")
+    dial.add_argument("name", help="The .null name to dial, e.g. alice.null")
     dial.add_argument("task", help="The task to hand the named agent.")
     dial.add_argument("--allow-spend", action="store_true", help="Permit paying the endpoint via x402 (within --max-spend).")
     dial.add_argument("--max-spend", type=float, default=1.0, metavar="USDC", help="Spend cap in USDC (clamped to 1.0).")

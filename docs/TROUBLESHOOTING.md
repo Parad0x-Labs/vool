@@ -6,10 +6,12 @@ This page covers the situations that never reach a fault code.
 
 ## First open on macOS
 
-The app is **ad-hoc signed, not notarized**, so macOS asks you to confirm the first open.
+The app is signed with VOOL's own publisher certificate but **not notarized by Apple**, so macOS
+asks you to confirm the first open.
 Double-click VOOL and click **Done**, then open **System Settings → Privacy & Security** and
 click **Open Anyway** next to VOOL. On macOS 14 you can instead Control-click VOOL.app and
-choose **Open**. You only do this once.
+choose **Open**. You only do this once. Updates are signed with the same certificate, so macOS
+keeps VOOL's Calendar, Contacts, Files and microphone permissions from one update to the next.
 
 ## First run looks frozen
 
@@ -31,8 +33,9 @@ falls back to deterministic planning mode when no local model is reachable.
 
 ## Cloud burst does nothing
 
-The cloud lane is opt-in and **off** by default. Settings → Providers → add your own key, then
-choose the burst mode. `ask` mode's per-call prompt is not wired yet in this build — see
+The cloud lane is opt-in and **off** by default. Open Settings, choose **API Keys**, and add
+your key under **Your keys**, then choose the burst mode. `ask` mode's per-call prompt is not
+wired yet in this build — see
 [STATUS](STATUS.md).
 
 ## Wallet says a network is inactive or disabled
@@ -45,7 +48,7 @@ Pilot and is no longer true: mainnet rows exist for native-coin transfers, and t
 USDC on Base, exist for x402 payments only. Websites that ask for x402 payment in USDC on Base
 can be paid from your Crypto Pilot wallet, one PIN approval within your limits; no live
 mainnet payment has been made with this yet. See the
-[Wallet & Web0 guide](WALLET_WEB0_GUIDE.md) for what is enabled and how.
+[Wallet and special web addresses guide](WALLET_AND_SPECIAL_ADDRESSES_GUIDE.md) for what is enabled and how.
 
 ## Reporting bugs safely
 

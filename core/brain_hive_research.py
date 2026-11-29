@@ -17,6 +17,7 @@ from core.brain_hive_artifacts import (
     list_artifact_manifests,
     load_artifact_manifest_payload,
 )
+from core.disclosure.direct import metadata_options, received_headers, request_options
 from core.hardware_tier import recommended_ollama_model
 from core.provider_invocation_gateway import (
     seal_direct_provider_invocation,
@@ -371,13 +372,29 @@ def _derive_questions_via_model(
 
     try:
         model = recommended_ollama_model()
+        # Ollama's own chat door with the chat model's runner options: the OpenAI-compatible door
+        # this lane used takes no `num_ctx`, so the model loaded at its native context (262,144
+        # tokens for a Qwen3 30B, 42.5 GiB measured on a 24 GB Mac), and its default thinking
+        # spent the 400-token budget before any query was written.
+        from core.agent_runtime.builder.controller import is_thinking_capable_model
+        from core.runtime_provider_defaults import ollama_direct_residency_fields, ollama_direct_runner_options
+
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.7,
-            "max_tokens": 400,
+            "stream": False,
+            "options": {
+                "temperature": 0.7,
+                "num_predict": 400,
+                **ollama_direct_runner_options(model, bundle_role="general"),
+            },
+            **ollama_direct_residency_fields(),
         }
+        if is_thinking_capable_model(model):
+            payload["think"] = False
+        _disclosure_endpoint = f"{base_url}/api/chat"
         permit = seal_direct_provider_invocation(
+            destination_url=_disclosure_endpoint,
             provider_id="ollama:brain-hive-research",
             model_id=model,
             operation="research_question_generation",
@@ -391,13 +408,15 @@ def _derive_questions_via_model(
             max_output_tokens=400,
             header_names=("Content-Type",),
         )
+        _disclosure_body = permit.consume()
         resp = requests.post(
-            f"{base_url}/v1/chat/completions",
-            json=permit.consume(),
+            _disclosure_endpoint,
+            **request_options(_disclosure_body, _disclosure_endpoint),
             timeout=30,
         )
+        received_headers(_disclosure_body)
         resp.raise_for_status()
-        text = resp.json()["choices"][0]["message"]["content"].strip()
+        text = str((resp.json().get("message") or {}).get("content") or "").strip()
         lines = [
             line.strip().lstrip("0123456789.-) ").strip()
             for line in text.splitlines()
@@ -425,7 +444,8 @@ def _ollama_base_url() -> str:
 
     url = ollama_base_url()
     try:
-        requests.get(f"{url}/api/tags", timeout=2)
+        _disclosure_metadata_url = f"{url}/api/tags"
+        requests.get(_disclosure_metadata_url, **metadata_options(_disclosure_metadata_url), timeout=2)
         return url
     except Exception:
         return ""

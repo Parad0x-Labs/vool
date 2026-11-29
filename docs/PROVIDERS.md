@@ -10,7 +10,8 @@ model chosen for your hardware. Local inference is free and stays on your machin
 
 ## 2. BYOK — your own cloud key
 
-Settings → Providers → add an OpenRouter/OpenAI-compatible key. The key is stored in your
+Open Settings, choose API Keys, and add an OpenRouter/OpenAI-compatible key under
+"Your keys". The key is stored in your
 local credential store (Keychain service `nulla-credentials` — a frozen legacy name; see the
 [upgrade guide](UPGRADE_NULLA_TO_VOOL.md)) and used **only** for the lanes you enable. Payment
 goes straight from you to the provider; VOOL never intermediates.
@@ -32,7 +33,7 @@ Optional crypto wallet, off by default. Websites that ask for x402 payment in US
 be paid from your Crypto Pilot wallet, one PIN approval within your limits; no live mainnet
 payment has been made with this yet. Every payment goes through VOOL's wallet, with its
 limits, your approval and a receipt. Details, custody and spending controls:
-[Wallet & Web0 guide](WALLET_WEB0_GUIDE.md).
+[Wallet and special web addresses guide](WALLET_AND_SPECIAL_ADDRESSES_GUIDE.md).
 
 ## Model selection and honesty
 

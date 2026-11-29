@@ -54,6 +54,15 @@ from core.web.api.runtime import (
     strip_openclaw_turn_scaffolding,
 )
 
+_DEV_WORDS = ("composer pin", "footer", "lane", "boot/default", "routing", "execution receipt", "`")
+
+
+def _assert_plain_words(case, text: str) -> None:
+    """A model-status answer is read by the person, in the app and in chat apps: no internal names."""
+    lowered = text.lower()
+    for word in _DEV_WORDS:
+        case.assertNotIn(word, lowered, text)
+
 
 @contextlib.contextmanager
 def _saved_automatic_outbound_consent():
@@ -659,8 +668,15 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
 
     def test_dispatch_post_answers_web0_null_registration_from_project_grounding(self) -> None:
         runtime = RuntimeServices(display_name="VOOL")
+        # The agent lane's double returns a reply, as the lane does. A bare MagicMock never was
+        # one: it used to be served as "<MagicMock name='_run_agent().get()' ...>", and since the
+        # buffered door reads the result as a dict (f4f048f7) it is an empty answer, which
+        # finalization refuses (NoAnswerContent, CI #682).
+        agent_reply = "Here is what the agent lane found for that question."
 
-        with mock.patch("apps.vool_api_server._run_agent") as run_agent_mock:
+        with mock.patch(
+            "apps.vool_api_server._run_agent", return_value={"response": agent_reply, "confidence": 1.0}
+        ) as run_agent_mock:
             response = _dispatch_post(
                 path="/api/chat",
                 body={
@@ -687,6 +703,7 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
         # contract: .null registration questions reach the ordinary agent lanes (the model is
         # invoked), and no topic matcher answers them wholesale.
         run_agent_mock.assert_called_once()
+        self.assertEqual(payload["message"]["content"], agent_reply)
 
     def test_pasted_fee_review_reaches_agent_through_both_chat_transports(self) -> None:
         prompt = (
@@ -760,8 +777,13 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
 
     def test_dispatch_post_answers_named_web0_null_registration_as_workflow(self) -> None:
         runtime = RuntimeServices(display_name="VOOL")
+        # The agent lane's double returns a reply, as the lane does (see the project grounding
+        # test above: a bare MagicMock is an empty answer at the buffered door since f4f048f7).
+        agent_reply = "Here is what the agent lane found for that name."
 
-        with mock.patch("apps.vool_api_server._run_agent") as run_agent_mock:
+        with mock.patch(
+            "apps.vool_api_server._run_agent", return_value={"response": agent_reply, "confidence": 1.0}
+        ) as run_agent_mock:
             response = _dispatch_post(
                 path="/api/chat",
                 body={
@@ -789,6 +811,7 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
         # contract: .null registration questions reach the ordinary agent lanes (the model is
         # invoked), and no topic matcher answers them wholesale.
         run_agent_mock.assert_called_once()
+        self.assertEqual(text, agent_reply)
 
     def test_dispatch_post_answers_runtime_model_status_from_runtime_truth(self) -> None:
         runtime = RuntimeServices(
@@ -827,14 +850,14 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
 
         self.assertEqual(response.status, 200)
         run_agent_mock.assert_not_called()
-        self.assertIn("Boot/default local model: `gemma3:4b`", text)
-        self.assertIn("`qwen2.5:7b`", text)
-        self.assertIn("Routing can select `qwen2.5:7b`", text)
+        self.assertIn("come from the local model gemma3:4b", text)
+        self.assertIn("qwen2.5:7b for heavy ones", text)
         self.assertNotIn("nomic-embed-text", text)
-        # States there is no single fixed model and points at the per-reply footer as the truth,
-        # so the answer can't contradict the footer the way a model-guessed identity does.
+        # States there is no single fixed model and points at the line under each answer as the
+        # truth, so the answer can't contradict it the way a model-guessed identity does.
         self.assertIn("no single fixed model", text)
-        self.assertIn("footer", text)
+        self.assertIn("The line under each answer says which model gave it", text)
+        _assert_plain_words(self, text)
 
     def test_dispatch_post_reports_explicit_composer_model_instead_of_local_defaults(self) -> None:
         runtime = RuntimeServices(display_name="VOOL", runtime_model_tag="qwen3:8b")
@@ -859,9 +882,9 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
         text = payload["message"]["content"]
         self.assertEqual(response.status, 200)
         run_agent_mock.assert_not_called()
-        self.assertIn(f"Selected model for this turn: `{selected}`", text)
-        self.assertIn("explicit composer pin overrides", text)
-        self.assertNotIn("Boot/default local model", text)
+        self.assertIn(f"You picked {selected} for this chat", text)
+        self.assertNotIn("come from the local model", text)
+        _assert_plain_words(self, text)
 
     def test_model_identity_followup_is_answered_deterministically_not_by_the_model(self) -> None:
         # "ok so which one is active?" has no literal "model"/"llm" word; it must still be caught so
@@ -1170,6 +1193,27 @@ class VoolAPIServerModelMetadataTests(unittest.TestCase):
             vool_api_server._prioritize_project_root_on_sys_path()
             self.assertEqual(sys.path[0], str(PROJECT_ROOT))
             self.assertEqual(sys.path.count(str(PROJECT_ROOT)), 1)
+
+    def test_started_by_path_the_daemon_imports_this_checkouts_core_before_any_other(self) -> None:
+        # A served rig or launcher that runs `python apps/vool_api_server.py` puts apps/ first on
+        # sys.path, not the checkout. The first `core` import must already come from this checkout:
+        # a `core` reachable some other way (here PYTHONPATH; in a dev venv, an editable install of
+        # an older line) used to win, and the daemon then ran that other checkout's code.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            decoy = Path(tmp_dir) / "decoy"
+            (decoy / "core").mkdir(parents=True)
+            (decoy / "core" / "__init__.py").write_text(
+                "raise SystemExit('decoy core imported')\n", encoding="utf-8"
+            )
+            env = dict(os.environ, PYTHONPATH=str(decoy))
+            completed = subprocess.run(
+                [sys.executable, str(PROJECT_ROOT / "apps" / "vool_api_server.py"), "--help"],
+                cwd=tmp_dir, env=env, capture_output=True, text=True, timeout=120,
+            )
+        output = completed.stdout + completed.stderr
+        self.assertNotIn("decoy core imported", output)
+        self.assertEqual(completed.returncode, 0, output[-2000:])
+        self.assertIn("--port", completed.stdout)
 
     def test_runtime_version_stamp_uses_build_source_metadata_when_git_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -2765,8 +2809,11 @@ def test_runtime_version_response_detects_and_reports_the_build() -> None:
     assert result["deterministic"] is True
     assert result["runtime_release_version"] == "0.4.0-closed-test"
     assert "0.4.0-closed-test" in result["response"]
-    assert "abc123def456" in result["response"]
-    assert "uncommitted changes" in result["response"]  # dirty flag surfaced
+    assert result["runtime_build_id"] == "0.4.0-closed-test+abc123"
+    # The person reads the version and channel in plain words; the build id and commit stay in the
+    # result fields and response headers (0.7.8 sweep block 3: the hash read as noise).
+    assert result["response"].startswith("You're on VOOL 0.4.0-closed-test (closed-test channel).")
+    assert "abc123def456" not in result["response"]
     assert runtime_version_response("hello there", rt) is None
 
 
@@ -2974,13 +3021,17 @@ def test_vool_chat_page_is_self_contained_and_wired() -> None:
     # this fails loudly instead of silently scanning the wrong bytes.
     assert i18n_blob in html
     page_code = html.replace(i18n_blob, "")
-    page_code = re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", "", page_code)
+    page_code = re.sub(r"data:image/(?:png|webp);base64,[A-Za-z0-9+/=]+", "", page_code)
+    # The SVG namespace name is an identifier the DOM compares, never fetched; createElementNS needs
+    # it spelled exactly so (the add-on rating icons). Only that exact quoted name is set aside.
+    page_code = page_code.replace("'http://www.w3.org/2000/svg'", "''")
     assert "http://" not in page_code
     external = _external_asset_references(page_code)
     assert not external, f"chat page must not reference external assets: {external}"
-    # Embedded PNG bytes are opaque: their base64 alphabet can contain "cdn".
-    # Keep checking page code/URLs for external dependencies.
-    assert "cdn" not in page_code.lower()
+    # Embedded PNG and WebP bytes are opaque: their base64 alphabet can contain "cdn".
+    # Keep checking page code/URLs for external dependencies. A CDN host starts a word ("cdn.",
+    # "//cdn"); an identifier such as the pet picker's "vcdNowName" holds the letters, not a host.
+    assert not re.search(r"\bcdn", page_code, re.IGNORECASE)
     # Prove the observer still catches a genuine external dependency rather than having been
     # loosened into vacuity: both an executable element attribute and a scripted absolute-URL
     # call site must be flagged (https as well as http, and protocol-relative).

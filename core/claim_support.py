@@ -184,6 +184,34 @@ def strip_emphasis_markers(text: str) -> str:
     """`text` without markdown emphasis / code markers, whitespace otherwise untouched."""
     return _EMPHASIS_MARKER_RE.sub("", str(text or ""))
 _CLAUSE_SPLIT_RE = re.compile(r",\s+(?=(?:and|but)\s)|;\s+")
+
+#: Parenthetical spans are MASKED before clause cutting, then restored. Measured 2026-11-05
+#: (operator's live 0.7.8 test, turn conductor-fbe48fc26537): the FX citation
+#: "USD/EUR: 1 USD = 0.88945 EUR (source: Frankfurter public institutional rates; observed:
+#: 2026-11-05T00:00:00+00:00)." was cut at the ";" INSIDE the parenthetical — the tail
+#: "observed: …)." became a claim of its own, matched no source, and the publication gate
+#: "withheld" half a citation: the served answer carried a dangling "(source: … rates;" and the
+#: withheld banner quoted the orphaned "observed: …)." fragment. A clause separator inside a
+#: balanced parenthetical is the citation's own punctuation, never a claim boundary.
+_PAREN_SPAN_RE = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+_MASK = "\x00{}\x00"
+
+
+def _mask_parentheticals(sentence: str) -> tuple[str, list[str]]:
+    """Replace balanced (...) and [...] spans with placeholders; returns (masked, spans)."""
+    spans: list[str] = []
+
+    def _keep(match: re.Match[str]) -> str:
+        spans.append(match.group(0))
+        return _MASK.format(len(spans) - 1)
+
+    return _PAREN_SPAN_RE.sub(_keep, sentence), spans
+
+
+def _unmask_parentheticals(text: str, spans: list[str]) -> str:
+    for index, span in enumerate(spans):
+        text = text.replace(_MASK.format(index), span)
+    return text
 _BULLET_RE = re.compile(r"^\s*(?:[-*•>]+|\d+[.)])\s+")
 _TOKEN_RE = re.compile(r"[0-9]+(?:[.,][0-9]+)*|[^\W\d_]+", re.UNICODE)
 
@@ -220,6 +248,10 @@ class ClaimAnchors:
     #: claim's subject cannot support the claim either (measured 2026-09-06: a Passat production
     #: page that mentions Europe "supported" "Regions: Golf sells mainly in Europe").
     subjects: tuple[str, ...] = ()
+    #: (number, unit) pairs the claim states ("2,850 miles" -> ("2850", "mile")). A number a source
+    #: states only in ANOTHER unit does not support it: 2,850 km is not 2,850 miles (0.7.8 sweep
+    #: block 2c published "the Danube is about 2,850 miles long" against a 2,850 km source).
+    quantities: tuple[tuple[str, str], ...] = ()
 
     @property
     def specific(self) -> bool:
@@ -327,6 +359,41 @@ def _extract_dates(text: str) -> tuple[date, ...]:
         except ValueError:
             continue
     return tuple(found)
+
+
+#: Units people state a measured quantity in, folded to one name per unit. Closed list; a number
+#: followed by anything else carries no unit here.
+_UNIT_NAMES = {
+    "km": "km", "kms": "km", "kilometer": "km", "kilometers": "km", "kilometre": "km", "kilometres": "km",
+    "mi": "mile", "mile": "mile", "miles": "mile",
+    "m": "m", "meter": "m", "meters": "m", "metre": "m", "metres": "m",
+    "ft": "ft", "foot": "ft", "feet": "ft",
+    "cm": "cm", "mm": "mm", "in": "inch", "inch": "inch", "inches": "inch",
+    "kg": "kg", "kgs": "kg", "kilogram": "kg", "kilograms": "kg",
+    "lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
+    "t": "tonne", "tonne": "tonne", "tonnes": "tonne", "ton": "ton", "tons": "ton",
+    "°c": "c", "c": "c", "celsius": "c", "°f": "f", "f": "f", "fahrenheit": "f",
+    "km²": "km2", "km2": "km2", "sq": "sq", "acres": "acre", "acre": "acre", "hectares": "ha", "ha": "ha",
+}
+_QUANTITY_RE = re.compile(
+    r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?(°\s?[cf]\b|km²|[a-z]+\b)", re.IGNORECASE
+)
+
+
+def _unit_quantities(text: str) -> set[tuple[str, str]]:
+    """(number, unit) pairs stated in the text, numbers folded the way `_extract_numerics` folds them."""
+    pairs: set[tuple[str, str]] = set()
+    for match in _QUANTITY_RE.finditer(str(text or "")):
+        unit = _UNIT_NAMES.get(match.group(2).lower().replace(" ", ""))
+        if not unit:
+            continue
+        # "in" after a number is a unit only in a measurement shape ("12 in long"); "2002 in Paris"
+        # is a preposition. Inches are left out unless written "inch"/"inches".
+        if match.group(2).lower() == "in":
+            continue
+        for value in _extract_numerics(match.group(1)):
+            pairs.add((value, unit))
+    return pairs
 
 
 def _extract_numerics(text: str) -> set[str]:
@@ -453,7 +520,9 @@ def segment_claims(answer: Any) -> list[str]:
         # closing one left inside), and removing that segment from its line leaves a dangling "**".
         body = strip_emphasis_markers(body)
         for sentence in _SENTENCE_SPLIT_RE.split(body):
-            for clause in _CLAUSE_SPLIT_RE.split(sentence):
+            masked, spans = _mask_parentheticals(sentence)
+            for clause in _CLAUSE_SPLIT_RE.split(masked):
+                clause = _unmask_parentheticals(clause, spans)
                 clause = clause.strip(" \t*_`>")
                 if clause:
                     segments.append(clause)
@@ -549,8 +618,12 @@ def _entity_candidates(
     ):
         tokens = match.group(0).split()
         # A possessive names the same entity: "James's cooking class" is about James, and a
-        # source that says "James:" or "James signed up" carries it.
-        folded_tokens = [re.sub(r"['\u2019]s$", "", _fold(token).strip("'&.-")).strip("'&.-") for token in tokens]
+        # source that says "James:" or "James signed up" carries it. So does a contraction: "I've got that saved"
+        # names nobody (served 2026-11-19: "Aragorn — that's what I've got saved for Tomas." was refused because
+        # no record names an "I've"), and "James'll bring it" is about James.
+        folded_tokens = [
+            re.sub(r"['\u2019](?:s|d|m|ll|re|ve)$", "", _fold(token).strip("'&.-")).strip("'&.-") for token in tokens
+        ]
         kept = [
             (raw, folded)
             for raw, folded in zip(tokens, folded_tokens, strict=True)
@@ -628,6 +701,7 @@ def extract_claim_anchors(
         terms=terms,
         currency_markers=_has_currency_marker(folded_segment),
         subjects=_subject_candidates(segment, stopwords=stopwords, request_terms=request_terms),
+        quantities=tuple(sorted(_unit_quantities(segment))),
     )
 
 
@@ -662,6 +736,13 @@ def _build_sources(notes: Sequence[Any] | None) -> list[_Source]:
     return sources
 
 
+#: Where a name ends in a source. A possessive still names it: a record that says "Tomas's favourite character"
+#: is about Tomas (served 2026-11-19: an answer about Tomas was refused as naming someone the record never
+#: mentions, the record being "my brother Tomas's favourite character ... is Aragorn"). Any other apostrophe, a
+#: letter or a hyphen means another word ("don't" is not "Don", "Tomasz" is not "Tomas").
+_NAME_END = r"(?:(?='s(?![\w'-]))|(?![\w'-]))"
+
+
 def _entity_in_source(entity: str, source: _Source) -> bool:
     if entity in _MONTH_ALIASES:
         return any(
@@ -670,7 +751,7 @@ def _entity_in_source(entity: str, source: _Source) -> bool:
         )
     if " " in entity:
         return entity in source.folded
-    return re.search(rf"(?<![\w'-]){re.escape(entity)}(?![\w'-])", source.folded) is not None
+    return re.search(rf"(?<![\w'-]){re.escape(entity)}{_NAME_END}", source.folded) is not None
 
 
 def _year_like(value: str) -> bool:
@@ -684,7 +765,7 @@ def _subject_in_source(subject: str, source: _Source) -> bool:
     if not tokens:
         return False
     return any(
-        re.search(rf"(?<![\w'-]){re.escape(token)}(?![\w'-])", source.folded) is not None for token in tokens
+        re.search(rf"(?<![\w'-]){re.escape(token)}{_NAME_END}", source.folded) is not None for token in tokens
     )
 
 
@@ -784,6 +865,13 @@ def _source_supports(
 
     if anchors.numerics and source.numerics and not matched_numerics:
         return False, ("value_mismatch",)
+    if anchors.quantities:
+        stated = _unit_quantities(source.folded)
+        for value, unit in anchors.quantities:
+            units_in_source = {u for v, u in stated if v == value}
+            if units_in_source and unit not in units_in_source:
+                # The source states this number, but as a different measure.
+                return False, ("unit_mismatch",)
     # A shared YEAR cannot carry a quantity: "37 million units by end of 2024" is not supported by a
     # page that mentions a 2024 facelift. When the claim states quantities, one of them must match.
     quantities = {value for value in anchors.numerics if not _year_like(value)}

@@ -1,39 +1,138 @@
 {
   "expo": {
-    "name": "VOOL Companion",
+    "name": "VOOL",
     "slug": "vool-mobile-companion",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0b0d10",
+    "backgroundColor": "#040405",
     "assetBundlePatterns": [
       "**/*"
     ],
     "ios": {
       "bundleIdentifier": "systems.vool.companion",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan the pairing QR code shown on your VOOL desktop.",
-        "NSPhotoLibraryUsageDescription": "Attach photos to VOOL chats from your phone."
+        "NSCameraUsageDescription": "Take private photos and videos that stay locked inside VOOL, and scan the pairing QR code from your computer.",
+        "NSPhotoLibraryUsageDescription": "Attach photos to VOOL chats from your phone.",
+        "NSFaceIDUsageDescription": "Unlock your private VOOL session with Face ID.",
+        "NSMicrophoneUsageDescription": "Record sound for private videos and recordings, and a note while you hold the talk button.",
+        "NSLocationWhenInUseUsageDescription": "Add your location to a message only when you choose to share it.",
+        "CFBundleLocalizations": [
+          "ar",
+          "de",
+          "en",
+          "es",
+          "fr",
+          "he",
+          "hi",
+          "ja",
+          "ko",
+          "lt",
+          "pl",
+          "pt",
+          "ru",
+          "tr",
+          "uk",
+          "vi",
+          "zh-Hans"
+        ],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
+        "NSPhotoLibraryAddUsageDescription": "Save a copy from VOOL Vault to Photos, only when you tap Save.",
+        "NSLocalNetworkUsageDescription": "Reach VOOL on your computer over your home Wi-Fi.",
+        "NSHumanReadableCopyright": "© 2026 Parad0x Labs LLC"
       }
     },
     "android": {
       "package": "systems.vool.companion",
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.READ_MEDIA_IMAGES"
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0b0d10"
-      }
+        "backgroundColor": "#040405"
+      },
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "com.google.android.gms.permission.ACTIVITY_RECOGNITION",
+        "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",
+        "com.google.android.c2dm.permission.RECEIVE",
+        "com.google.android.providers.gsf.permission.READ_GSERVICES",
+        "com.anddoes.launcher.permission.UPDATE_COUNT",
+        "com.htc.launcher.permission.READ_SETTINGS",
+        "com.htc.launcher.permission.UPDATE_SHORTCUT",
+        "com.huawei.android.launcher.permission.CHANGE_BADGE",
+        "com.huawei.android.launcher.permission.READ_SETTINGS",
+        "com.huawei.android.launcher.permission.WRITE_SETTINGS",
+        "com.majeur.launcher.permission.UPDATE_BADGE",
+        "com.oppo.launcher.permission.READ_SETTINGS",
+        "com.oppo.launcher.permission.WRITE_SETTINGS",
+        "com.sec.android.provider.badge.permission.READ",
+        "com.sec.android.provider.badge.permission.WRITE",
+        "com.sonyericsson.home.permission.BROADCAST_BADGE",
+        "com.sonymobile.home.permission.PROVIDER_INSERT_BADGE",
+        "me.everything.badger.permission.BADGE_COUNT_READ",
+        "me.everything.badger.permission.BADGE_COUNT_WRITE"
+      ]
     },
     "scheme": "vool-pair",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0b0d10"
-    }
+      "backgroundColor": "#040405"
+    },
+    "locales": {
+      "ar": "./locales/ar.json",
+      "de": "./locales/de.json",
+      "en": "./locales/en.json",
+      "es": "./locales/es.json",
+      "fr": "./locales/fr.json",
+      "he": "./locales/he.json",
+      "hi": "./locales/hi.json",
+      "ja": "./locales/ja.json",
+      "ko": "./locales/ko.json",
+      "lt": "./locales/lt.json",
+      "pl": "./locales/pl.json",
+      "pt": "./locales/pt.json",
+      "ru": "./locales/ru.json",
+      "tr": "./locales/tr.json",
+      "uk": "./locales/uk.json",
+      "vi": "./locales/vi.json",
+      "zh-Hans": "./locales/zh-Hans.json"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true,
+            "packagingOptions": {
+              "exclude": ["lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**"]
+            }
+          },
+          "ios": {
+            "extraPods": [
+              {"name": "Tor/CTor-NoLZMA", "version": "~> 409.15", "modular_headers": true}
+            ]
+          }
+        }
+      ],
+      "./plugins/withoutGoogleReporting.cjs",
+      "./plugins/withAppleKeyboardOnly.cjs",
+      "./plugins/withFmtForNewXcode.cjs",
+      "./plugins/withoutPushEntitlement.cjs"
+    ]
   }
 }

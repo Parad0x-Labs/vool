@@ -1,6 +1,6 @@
 # VOOL Local Desktop
 
-> **Design document, mostly not built.** Only what the README and [release status](trust/release-status.md) list is released in 0.7.7. Everything else here is planned for 0.8 or later, not released yet.
+> **Design document, mostly not built.** Only what the README and [release status](trust/release-status.md) list is released. Everything else here is planned, not released yet.
 
 ## Complete Product, UX, Architecture, Security, Plugin, Testing, and Delivery Blueprint
 
@@ -2211,7 +2211,7 @@ Group by stage:
 
 Keep raw trace behind:
 
-`Settings → Advanced → Diagnostics`
+`Settings → About & Diagnostics`
 
 It should not occupy the default header.
 
@@ -3083,8 +3083,8 @@ When opened:
 ## Web0 and Trace
 
 - remove both from header;
-- Web0 in `Settings → Labs`;
-- trace in `Settings → Advanced → Diagnostics`;
+- Web0 in `Settings → Advanced`;
+- trace in `Settings → About & Diagnostics`;
 - Activity remains user-facing.
 
 ---

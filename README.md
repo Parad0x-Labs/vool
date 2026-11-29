@@ -41,7 +41,7 @@ Each download has a SHA-256 checksum on the [release page](https://github.com/Pa
 
 **Linux.** Unpack the tarball and run its installer; no sudo needed. Steps: [install guide](docs/INSTALL.md#linux-x86_64-tarball).
 
-**Using a local model?** Open **Settings → Models & Providers → Local models** and press **Certify** once. It runs a short check on your machine.
+**Using a local model?** Setup offers a free private model picked for your computer. Already run models in LM Studio or llama.cpp? Press **Find local servers** in **Settings → Models & Providers**. VOOL checks each local model once, on your machine, before it answers. [Run a local model](docs/guides/local-models.md)
 
 <details>
 <summary><strong>Updating from an older version</strong></summary>
@@ -61,7 +61,7 @@ Your chats and settings live in your profile, outside the app. Release state, si
 | Platform | Getting started |
 | --- | --- |
 | **macOS / Apple Silicon** | App download (`macos-arm64` DMG) or the source installer; macOS CI coverage. |
-| **macOS / Intel** | Separate app download (`macos-x86_64` DMG) or the source installer. Local models run on the CPU and may be too slow to certify or answer in time, so use a cloud model there for now; see [Intel Macs](docs/getting-started/install.md#intel-macs). |
+| **macOS / Intel** | Separate app download (`macos-x86_64` DMG) or the source installer. Local models run on the CPU and may be too slow to pass VOOL's check or answer in time, so use a cloud model there for now; see [Intel Macs](docs/getting-started/install.md#intel-macs). |
 | **Linux** | Self-contained x86_64 tarball, tested on Ubuntu 22.04 and 24.04, or the source installer; Linux test shards cover the source installer. |
 | **Windows** | Experimental desktop path from source; PowerShell installer and Windows gauntlet coverage. No Windows download in this release. Use WSL2/Linux for jobs requiring a Linux kernel sandbox. |
 
@@ -114,12 +114,17 @@ For a manual Windows API launch, activate the installed virtual environment and 
   <tr>
     <td width="33%" valign="top"><strong>It does the work</strong><br />Reads, plans, calls tools, checks results and keeps going: code, files, commands, documents and the web.<br /><a href="docs/concepts/tools.md">Tools and permissions</a></td>
     <td width="33%" valign="top"><strong>It remembers</strong><br />Facts and decisions carry across sessions, kept as readable files you can inspect and forget on demand.<br /><a href="docs/concepts/memory.md">How memory works</a></td>
-    <td width="33%" valign="top"><strong>Your models</strong><br />Local models through Ollama and supported runtimes, offline after setup, or a cloud model with your own key.<br /><a href="docs/concepts/local-and-cloud.md">Local and cloud</a></td>
+    <td width="33%" valign="top"><strong>Your models</strong><br />A free private model picked for your computer, the models you already run in LM Studio or llama.cpp, or a cloud model with your own key. Every answer names the model that wrote it.<br /><a href="docs/guides/local-models.md">Run a local model</a></td>
   </tr>
   <tr>
     <td valign="top"><strong>Proof, not promises</strong><br />Every tool call records what was asked, what ran and what came back. Signed receipts verify offline.<br /><a href="docs/concepts/receipts.md">Receipts</a></td>
     <td valign="top"><strong>You stay in charge</strong><br />Workspace scopes, approval modes and spending limits decide what the agent may do. Money moves only with your OK.<br /><a href="docs/guides/spending-limits.md">Spending limits</a></td>
-    <td valign="top"><strong>Skills</strong><br />Comes with its own skill library, and you can add more. A skill teaches a task; it never grants permissions. Plugins are planned for 0.8, not released yet.<br /><a href="https://github.com/Parad0x-Labs/vool-skills">VOOL skills</a></td>
+    <td valign="top"><strong>Skills and plugins</strong><br />Install skills and plugins from the Skill Codex, rated by people who installed them and checked on your device. A skill teaches a task; it never grants permissions.<br /><a href="docs/guides/skills-and-plugins.md">Skills and plugins</a></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>Your own documents</strong><br />"When does our lease end?" VOOL finds the document you mean, opens it, and answers from it.<br /><a href="docs/guides/everyday-assistant.md#answers-from-your-own-documents">Everyday assistant</a></td>
+    <td valign="top"><strong>Wherever you are</strong><br />Chat from Telegram, Discord or your phone, browse in VOOL Browser through Tor or your VPN, and send files to a friend's VOOL with Drop.<br /><a href="docs/guides/whats-new-0-8.md">What's new in 0.8</a></td>
+    <td valign="top"><strong>See what leaves</strong><br />Before files or memories go to a cloud model the first time, VOOL shows the whole request. Send only some parts, replace names and details, or try another model.<br /><a href="docs/guides/what-leaves-your-computer.md">What leaves your computer</a></td>
   </tr>
 </table>
 
@@ -182,6 +187,10 @@ A signature proves the signed record was not changed; it does not prove every mo
 | **Trust** | [Security policy](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](third_party/NOTICES/README.md) |
 
 Wallet and payment features are optional, off until you set them up, and every payment needs your approval.
+
+## ❤ Support VOOL
+
+VOOL is free, open-source and MIT-licensed. If you enjoy using it and want to support continued development, you can [sponsor the project on GitHub](https://github.com/sponsors/Parad0x-Labs). Completely optional, always appreciated. Sponsoring does not unlock, restrict or prioritize any feature.
 
 ---
 

@@ -16,6 +16,15 @@ _NOTIFY_CSS = """
   background:var(--warn,#f0b429);color:#201500;font-size:10px;font-weight:800;
   display:grid;place-items:center;padding:0 4px}
 #vfBadge[hidden]{display:none}
+#vfMail{position:relative;background:transparent;color:var(--muted,#9aa1af);
+  border:1px solid var(--border,#262b35);border-radius:8px;padding:6px 10px;font:inherit;
+  font-size:13px;cursor:pointer;margin-right:6px}
+#vfMail:hover{color:var(--ink,#e8eaf0);border-color:var(--accent,#5eead4)}
+#vfMail[hidden]{display:none}
+#vfMailCount{position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;border-radius:8px;
+  background:var(--field,#1d2129);color:var(--ink,#e8eaf0);border:1px solid var(--border,#262b35);
+  font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+#vfMailCount[hidden]{display:none}
 #vfPop{position:fixed;z-index:1150;width:min(380px,92vw);max-height:min(560px,80vh);overflow:auto;
   background:var(--panel,#16191f);border:1px solid var(--border,#262b35);border-radius:12px;
   box-shadow:0 10px 40px rgba(0,0,0,.5)}
@@ -94,11 +103,54 @@ function NTFF(key, fallback, params){
   } catch (e) {}
   return String(t).replace(/\\{(\\w+)\\}/g, function(m, name){ return (params && params[name] != null) ? String(params[name]) : m; });
 }
+/* A routine item (My routines) is worded here, in the page's language, from its payload; the stored
+   English title and body stay the words a system notification shows. */
+function routineItem(item){
+  var p = item.payload || {};
+  return p.kind === 'routine' && /^rt-[0-9a-f]{10}$/.test(String(p.routine_id || ''));
+}
+/* A new-mail item (core/mail_watch.py) is worded here too, from its payload: the count, and the sender and
+   subject only when the alert carries them ("Show sender and subject in alerts" in Settings). */
+function mailItem(item){ return item.source_kind === 'new_mail' && (item.payload || {}).kind === 'new_mail'; }
+function mailTitle(item){
+  var p = item.payload, n = Number(p.count) || 0, rows = Array.isArray(p.messages) ? p.messages : [];
+  if (n === 1 && rows.length && rows[0].from) return NTFF('notif.mail_from', 'New email from {sender}', { sender: rows[0].from });
+  return NTFF('notif.mail_count', 'New emails: {n}', { n: n });
+}
+function mailBody(item){
+  var p = item.payload, rows = Array.isArray(p.messages) ? p.messages : [], n = Number(p.count) || 0;
+  var text = rows.map(function(row){ return row.subject ? (row.from ? row.from + ': ' + row.subject : row.subject) : (row.from || ''); })
+    .filter(Boolean).join('; ');
+  if (text && n > rows.length) text += ' ' + NTFF('notif.missed_more', ' and {n} more', { n: n - rows.length }).trim();
+  return text;
+}
+function itemTitle(item){
+  if (mailItem(item)) return mailTitle(item);
+  if (!routineItem(item)) return item.title;
+  var p = item.payload;
+  return p.problem ? NTFF('notif.routine_problem', '{name} could not get ready', { name: p.name })
+    : NTFF('notif.routine_ready', '{name} is ready to run', { name: p.name });
+}
+function itemBody(item){
+  if (mailItem(item)) return mailBody(item);
+  if (!routineItem(item)) return String(item.body || '');
+  var p = item.payload;
+  return p.problem ? NTF('notif.routine_problem_body', 'Open My routines to see what stopped it.')
+    : NTFF('notif.routine_ready_body', 'Changes ready: {n}. Open My routines to look at them and run them.', { n: p.changes || 0 });
+}
 var centre = [];          // the DB-backed notification centre (calendar alerts, reminders)
 var centreUnread = 0;
 var centreBusy = false;
 var centreFlight = null;
 var audioCursor = null;
+// A failed read (the fetch threw, a non-OK answer, an unreadable body) must never render as
+// "Nothing here yet." -- that reads as lost notifications. Until the FIRST real answer the list
+// holds one calm row and the read retries on a growing delay; after a first success a later
+// transient failure keeps the last good rows.
+var centreLoaded = false;   // false until the first real answer rendered the inbox
+var centreRetryTimer = null;   // at most one pending retry; cleared the moment a real answer lands
+var centreRetryDelayMs = 1000;   // grows per failed read, resets after a real answer
+var CENTRE_RETRY_MAX_MS = 15000;
 var CENTRE_POLL_MS = 3000;
 var state = loadState();   // one-time migration of the previous browser inbox
 
@@ -165,6 +217,48 @@ bell.type = 'button';
 bell.title = NTF('notif.bell_title', 'Notifications \u2014 background completions and watched-model market changes');
 bell.setAttribute('aria-label', bell.title);
 bell.innerHTML = '<span class="vi" data-ico="bell" aria-hidden="true"></span><span id="vfBadge" hidden></span>';
+/* The top mail icon: shown while a mailbox is connected and "Check new emails automatically" is on, with the
+   unread count the watcher last read. Clicking it opens a new chat that asks for a brief of the mail. */
+var mailBtn = document.createElement('button');
+mailBtn.id = 'vfMail';
+mailBtn.type = 'button';
+mailBtn.hidden = true;
+mailBtn.innerHTML = '<span class="vi" data-ico="mail" aria-hidden="true"></span><span id="vfMailCount" hidden></span>';
+var mailCount = mailBtn.querySelector('#vfMailCount');
+var mailBusy = false, mailLastPoll = 0, mailCursor = null;
+var MAIL_POLL_MS = 15000;
+function paintMail(view){
+  var on = !!(view && view.ok && view.enabled && view.connected);
+  mailBtn.hidden = !on;
+  if (!on) return;
+  var n = (view.unread === null || view.unread === undefined) ? null : Number(view.unread) || 0;
+  mailCount.hidden = !n;
+  mailCount.textContent = n > 99 ? '99+' : String(n || '');
+  var label = n === null ? NTF('mail.icon_unknown', 'Email: not checked yet')
+    : NTFF('mail.icon_unread', 'Unread emails: {n}', { n: n });
+  if (view.state === 'online_access_off') label += ' \u00b7 ' + NTF('mail.state.online_access_off', 'Checking is paused: \u201cGo online on its own\u201d is off.');
+  else if (view.state === 'needs_reconnect') label += ' \u00b7 ' + NTF('mail.state.needs_reconnect', 'The mail server refused the saved sign-in. Reconnect the mailbox in Settings.');
+  else if (view.state === 'unreachable' || view.state === 'error') label += ' \u00b7 ' + NTF('mail.state.unreachable', 'The last check could not reach the mail server. VOOL tries again.');
+  label += ' \u00b7 ' + NTF('mail.icon_action', 'Click for a brief');
+  mailBtn.title = label;
+  mailBtn.setAttribute('aria-label', label);
+}
+function pollMail(force){
+  if (mailBusy) return;
+  if (!force && Date.now() - mailLastPoll < MAIL_POLL_MS) return;
+  mailBusy = true; mailLastPoll = Date.now();
+  fetch('/api/mail/alerts').then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(view){ if (view && view.ok) paintMail(view); })
+    .catch(function(){})
+    .then(function(){ mailBusy = false; });
+}
+function askMailBrief(){
+  var actions = pageActions();
+  if (!actions || typeof actions.askInNewChat !== 'function') { toast(NTF('notif.no_answer', 'VOOL did not answer; nothing was changed.')); return; }
+  pop.hidden = true; card.hidden = true;
+  actions.askInNewChat(NTF('mail.brief_prompt', 'Give me a short brief of my unread emails.'));
+}
+mailBtn.addEventListener('click', askMailBrief);
 var pop = document.createElement('div');
 pop.id = 'vfPop';
 pop.hidden = true;
@@ -240,17 +334,37 @@ function marketDetails(ev){
     : source + ' (' + NTF('notif.no_source_url', 'no source URL recorded') + ')', true);
   return html;
 }
+// One calm retry while the inbox is unread: pull again on the growing delay (the poll interval
+// keeps its own slower cadence). Only runs before the first real answer.
+function centreReadFailed(){
+  if (centreLoaded) return;   // a later transient failure keeps the last good rows
+  clearTimeout(centreRetryTimer);
+  centreRetryTimer = setTimeout(pollCentre, centreRetryDelayMs);
+  centreRetryDelayMs = Math.min(Math.round(centreRetryDelayMs * 1.6), CENTRE_RETRY_MAX_MS);
+  if (!pop.hidden) paintList();
+}
 function pollCentre(){
   if (centreBusy) return centreFlight;
   centreBusy = true;
   centreFlight = fetch('/api/notifications?after=0&limit=200')
-    .then(function(r){ return r.json(); })
-    .then(function(j){
-      if (!j || !j.ok) return;
+    .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return {httpOk: r.ok, body: j}; }); })
+    .then(function(answer){
+      // Render only on a real answer: an HTTP error, a broken body or a body that is not the
+      // inbox is never an empty inbox. Retry instead; after a first success the last good rows
+      // simply stay.
+      if (!answer.httpOk || !answer.body || !answer.body.ok || !Array.isArray(answer.body.items)) { centreReadFailed(); return; }
+      var j = answer.body;
+      clearTimeout(centreRetryTimer); centreRetryTimer = null; centreRetryDelayMs = 1000; centreLoaded = true;
       var previous = audioCursor;
       audioCursor = Number(j.cursor) || 0;
-      centre = Array.isArray(j.items) ? j.items : [];
+      centre = j.items;
       centreUnread = Number(j.unread) || 0;
+      // A new-mail item that arrived since the last read refreshes the top count at once; otherwise it follows its
+      // own slower cadence.
+      var newestMail = 0;
+      centre.forEach(function(item){ if (item.source_kind === 'new_mail' && Number(item.seq) > newestMail) newestMail = Number(item.seq); });
+      pollMail(mailCursor !== null && newestMail > mailCursor);
+      mailCursor = newestMail;
       // The first read establishes observation, never plays historical unread items.
       if (previous !== null && audioCursor > previous && window.VoolNotificationAudio && window.VoolNotificationAudio.ready()) {
         return fetch('/api/notifications/audio', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({after:previous})})
@@ -262,7 +376,7 @@ function pollCentre(){
       paintBadge();
       if (!pop.hidden) paintList();
     })
-    .catch(function(){})
+    .catch(function(){ centreReadFailed(); })
     .then(function(){ centreBusy = false; });
   return centreFlight;
 }
@@ -285,6 +399,14 @@ function centreAction(item, action, minutes){
 
 function centreRow(item, index){
   var p = item.payload || {};
+  if (p.lend_job) {
+    return '<div class="vf-item vf-centre"><a class="vf-main" href="/settings#backup/lend">' +
+      '<span class="vf-title">' + esc(NTF('lend.title', 'Lend jobs to friends')) + '</span><small>' +
+      esc(NTF('activity.ev.permission_required', 'Waiting for approval')) + ' · ' +
+      esc(NTF('lend.cap_' + p.lend_capability, '')) + ' · ' + esc(p.lend_name || '') + ' · ' +
+      esc((Number(p.lend_bytes || 0) / (p.lend_bytes >= 1000000 ? 1000000 : 1000)).toLocaleString(undefined, {maximumFractionDigits: 2})) +
+      (p.lend_bytes >= 1000000 ? ' MB' : ' KB') + '</small></a></div>';
+  }
   if (p.market_event && !p.finding) {
     return '<div data-vmarket="' + index + '" class="vf-item' + (item.read_at ? '' : ' vf-unread') + '"><span class="vf-title">' + esc(marketTitle(p.market_event)) + '</span>'
       + '<div class="vf-details">' + marketDetails(p.market_event) + '</div>'
@@ -296,10 +418,15 @@ function centreRow(item, index){
   var acts = '';
   if (snoozable(item)) acts += '<button type="button" data-vc-act="snooze" data-vc="' + index + '">' + NTF('notif.snooze_10', 'Snooze 10 min') + '</button>';
   if (join) acts += '<a href="' + esc(join) + '" target="_blank" rel="noopener noreferrer" data-vc-join="' + index + '">' + NTF('notif.join', 'Join') + '</a>';
+  // A chat waiting for an OK is answered in that chat, where the exact action is shown with Allow
+  // and Deny; the inbox row only takes the person there (it used to offer Dismiss alone).
+  if (p.event_type === 'task_pending_approval' && item.session_id && !item.dismissed_at && typeof window.openSession === 'function') {
+    acts = '<button type="button" data-vc-review="' + index + '">' + NTF('notif.review_approval', 'Review') + '</button>' + acts;
+  }
   acts += '<button type="button" data-vc-act="dismiss" data-vc="' + index + '">' + NTF('notif.dismiss', 'Dismiss') + '</button>';
   var cls = 'vf-item vf-centre' + (item.source_kind === 'calendar_catch_up' ? ' vf-warn' : '') + (item.read_at ? '' : ' vf-unread');
   return '<div class="' + cls + '">' +
-    '<button type="button" class="vf-main" data-vc-open="' + index + '"><span class="vf-title">' + esc(item.title) + '</span><small>' + esc(centreMeta(item)) + '</small></button>' +
+    '<button type="button" class="vf-main" data-vc-open="' + index + '"><span class="vf-title">' + esc(itemTitle(item)) + '</span><small>' + esc(centreMeta(item)) + '</small></button>' +
     '<div class="vf-acts">' + acts + '</div></div>';
 }
 
@@ -317,7 +444,7 @@ function centreMeta(item){
     var meta = acts && acts.sessionMeta ? acts.sessionMeta(item.session_id) : null;
     chatName = meta && meta.title ? '\\u201c' + meta.title + '\\u201d' : '';
   }
-  return [chatName, String(item.body || '')].filter(Boolean).join(' \\u00b7 ');
+  return [chatName, itemBody(item)].filter(Boolean).join(' \\u00b7 ');
 }
 
 function snoozable(item){
@@ -344,6 +471,12 @@ function itemSection(item){
   return ['calendar_alert', 'calendar_catch_up', 'reminder'].indexOf(item.source_kind) >= 0 ? 'needs' : 'updates';
 }
 function visibleItems(){ return centre.filter(function(item){ return itemSection(item) === section; }); }
+// The empty state belongs to a real OK answer alone; an unread inbox holds one calm row instead.
+function emptyListHtml(){
+  return centreLoaded
+    ? '<div class="vf-empty">' + NTF('notif.empty', 'Nothing here yet.') + '</div>'
+    : '<div class="vf-empty">' + NTF('load.unreachable', 'Can\u2019t reach VOOL right now, trying again\u2026') + '</div>';
+}
 function paintList(){
   var tabs = [['needs', NTF('notif.tab.needs', 'Needs you')], ['updates', NTF('notif.tab.updates', 'Updates')], ['offers', NTF('notif.tab.offers', 'Model offers')]];
   var nav = tabs.map(function(tab){
@@ -353,7 +486,7 @@ function paintList(){
   var rows = [];
   centre.forEach(function(item, index){ if (itemSection(item) === section) rows.push(centreRow(item, index)); });
   pop.innerHTML = '<div class="vf-head">' + NTF('notif.pop_title', 'Notifications') + '</div><div class="vf-tabs" role="tablist" aria-label="' + NTF('notif.sections_aria', 'Notification sections') + '">' + nav + '</div>'
-    + (rows.join('') || '<div class="vf-empty">' + NTF('notif.empty', 'Nothing here yet.') + '</div>')
+    + (rows.join('') || emptyListHtml())
     + '<div class="vf-foot"><button type="button" data-vf-discover>' + NTF('notif.discover', 'Discover models') + '</button>'
     + (rows.length ? ' \\u00b7 ' + NTF('notif.foot_note', 'Dismiss hides an inbox item; your alerts and model choice stay unchanged.') : '') + '</div>';
 }
@@ -369,7 +502,10 @@ function readItems(items){
 function openPop(){
   paintList();
   pop.hidden = false;
-  readItems(visibleItems());
+  // Opening the list reads it at once: on the shared idle heartbeat (20 s) the last read can be older than the
+  // notice the person opened the bell for (macOS CI on ace1c42cc: a lend job in the inbox, not in the list). What
+  // the list shows is marked read after that read, so a read sent first is never answered by an older inbox.
+  pollCentre().then(function(){ if (!pop.hidden) { paintList(); readItems(visibleItems()); } });
   var r = bell.getBoundingClientRect();
   pop.style.top = (r.bottom + 6) + 'px';
   pop.style.left = Math.max(8, Math.min(r.right - 380, window.innerWidth - 388)) + 'px';
@@ -409,11 +545,12 @@ function openCard(item){
     var acts0 = pageActions();
     var meta0 = item.session_id && acts0 && acts0.sessionMeta ? acts0.sessionMeta(item.session_id) : null;
     if (meta0 && meta0.title) rows.push(['Chat', meta0.title]);
-    if (item.body) rows.push(['What happened', String(item.body)]);
+    var bodyText = itemBody(item);
+    if (bodyText) rows.push(['What happened', bodyText]);
   }
   var mac = (item.channels || {}).macos;
   if (mac && mac.state) rows.push([NTF('notif.row.macos', 'macOS'), (MAC_STATE_TEXT[mac.state] || mac.state) + (mac.detail ? ' \\u00b7 ' + mac.detail : '')]);
-  var html = '<div class="vf-card"><div class="vf-card-head"><strong>' + esc(item.title) + '</strong>' +
+  var html = '<div class="vf-card"><div class="vf-card-head"><strong>' + esc(itemTitle(item)) + '</strong>' +
     '<button type="button" class="vf-x" data-vcard="close" aria-label="' + NTF('notif.close', 'Close') + '">\\u00d7</button></div>';
   rows.forEach(function(row){ html += '<div class="vf-row"><span>' + esc(row[0]) + '</span><b>' + esc(row[1]) + '</b></div>'; });
   html += '<div class="vf-card-acts">';
@@ -425,6 +562,9 @@ function openCard(item){
       '<button type="button" class="vf-btn" data-vcard="snooze" data-min="15">' + NTF('notif.snooze_15', '15 min') + '</button>' +
       '<button type="button" class="vf-btn" data-vcard="snooze" data-min="60">' + NTF('notif.snooze_60', '1 hour') + '</button>';
   }
+  if (mailItem(item)) html += '<button type="button" class="vf-btn vf-primary" data-vcard="mailbrief">' + NTF('mail.brief_button', 'Brief me') + '</button>';
+  // A routine never runs from here: this opens its list in My routines, where the person chooses Run.
+  if (routineItem(item)) html += '<button type="button" class="vf-btn vf-primary" data-vcard="routine">' + NTF('notif.open_routines', 'Open My routines') + '</button>';
   if (!item.dismissed_at) html += '<button type="button" class="vf-btn" data-vcard="dismiss">' + NTF('notif.dismiss', 'Dismiss') + '</button>';
   html += '</div>';
   if (item.source_kind === 'calendar_alert' && item.event_key) {
@@ -489,6 +629,8 @@ card.addEventListener('click', function(ev){
   else if (what === 'dismiss') { closeCard(); centreAction(current, 'dismiss'); }
   else if (what === 'policy-off') { savePolicy(current, []); }
   else if (what === 'chat') { closeCard(); window.openSession(current.session_id); }
+  else if (what === 'mailbrief' && mailItem(current)) { closeCard(); askMailBrief(); }
+  else if (what === 'routine' && routineItem(current)) { closeCard(); window.location.href = '/routines?run=' + current.payload.routine_id; }
 });
 card.addEventListener('submit', function(ev){
   var form = ev.target.closest('form[data-vcard-form="policy"]');
@@ -513,6 +655,8 @@ pop.addEventListener('click', function(ev){
   if (ev.target.closest('[data-vf-discover]')) { pop.hidden = true; if (window.VoolModelRadar) window.VoolModelRadar.open(); return; }
   var join = ev.target.closest('[data-vc-join]');
   if (join) { var joined = centre[Number(join.getAttribute('data-vc-join'))]; if (joined) centreAction(joined, 'open'); return; }
+  var review = ev.target.closest('[data-vc-review]');
+  if (review) { var asking = centre[Number(review.getAttribute('data-vc-review'))]; if (asking) { pop.hidden = true; window.openSession(asking.session_id); } return; }
   var act = ev.target.closest('[data-vc-act]');
   if (act) { ev.stopPropagation(); var item = centre[Number(act.getAttribute('data-vc'))]; if (item) centreAction(item, act.getAttribute('data-vc-act'), 10); return; }
   var row = ev.target.closest('[data-vc-open]');
@@ -527,6 +671,7 @@ function mount(){
   if (anchor && anchor.parentNode && !document.getElementById('vfBell')) {
     anchor.parentNode.insertBefore(bell, anchor);
   }
+  if (bell.parentNode && !document.getElementById('vfMail')) bell.parentNode.insertBefore(mailBtn, bell);
   var previous = null;
   try { previous = localStorage.getItem(STATE_KEY); } catch (e) {}
   if (previous) {
@@ -534,8 +679,17 @@ function mount(){
       body:JSON.stringify({read_seq:state.readSeq, dismissed:Object.keys(state.dismissed).filter(function(k){ return /^s[0-9]+$/.test(k); }).map(function(k){ return Number(k.slice(1)); }).slice(0,200)})})
       .then(function(r){ return r.json(); }).then(function(j){ if (j && j.ok) { try { localStorage.removeItem(STATE_KEY); } catch (e) {} } return pollCentre(); }).catch(pollCentre);
   } else pollCentre();
-  setInterval(pollCentre, CENTRE_POLL_MS);
-  window.addEventListener('focus', pollCentre);
+  // The shared poll scheduler owns the cadence: CENTRE_POLL_MS while a turn runs, the idle
+  // heartbeat otherwise (a new mail alert or notice shows within one beat), HIDDEN_MS while the
+  // window is hidden; showing or focusing the window reads both at once.
+  if (window.VoolPoll) {
+    window.VoolPoll.every('notifications', pollCentre, { fast: CENTRE_POLL_MS, hidden: window.VoolPoll.HIDDEN_MS, immediate: false });
+    window.VoolPoll.every('mail-alerts', function(){ pollMail(true); }, { duringTurn: false, immediate: false });
+  } else {
+    setInterval(pollCentre, CENTRE_POLL_MS);
+    window.addEventListener('focus', pollCentre);
+    window.addEventListener('focus', function(){ pollMail(true); });
+  }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
 else mount();
@@ -546,6 +700,7 @@ window.VoolNotify = Object.freeze({
   refresh: pollCentre,
   pending: function(){ return centre.length; },
   unread: function(){ return unreadCount(); },
+  refreshMail: function(){ pollMail(true); },
   _state: function(){ return {unread: centreUnread, section: section}; },
   _items: function(){ return centre.slice(); },
 });

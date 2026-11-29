@@ -21,6 +21,7 @@ import contextlib
 import json
 import os
 import signal
+import time
 import urllib.request
 from dataclasses import dataclass, field
 
@@ -203,8 +204,9 @@ def reclaim_if_pressured() -> list[str]:
 _LOAD_SAFETY_FLOOR_GB = float(os.environ.get("VOOL_MODEL_LOAD_FLOOR_GB", "1.5") or 1.5)
 
 
-def resident_models(*, base_url: str | None = None) -> list[dict]:
-    """What Ollama is holding in memory right now: [{name, size_gb}], best-effort ([] on error)."""
+def resident_models(*, base_url: str | None = None, none_if_unread: bool = False) -> list[dict] | None:
+    """What Ollama is holding in memory right now: [{name, size_gb}], best-effort ([] on error, or None on error with
+    ``none_if_unread``: a busy Ollama answers /api/ps late, and that is not "nothing loaded")."""
     from core.local_model_policy import local_models_enabled
 
     target = _local_ollama_base(base_url)
@@ -212,8 +214,17 @@ def resident_models(*, base_url: str | None = None) -> list[dict]:
         return []
     if not local_models_enabled():
         return []
+    rows = _read_resident_models(target)
+    if rows is None:
+        return None if none_if_unread else []
+    return rows
+
+
+def _read_resident_models(target: str) -> list[dict] | None:
+    """Ollama's /api/ps as [{name, size_gb}], largest first; None when it could not be read (not the same as nothing
+    loaded: a busy Ollama answers /api/ps late while it generates)."""
     rows: list[dict] = []
-    with contextlib.suppress(OSError, ValueError):
+    try:
         req = urllib.request.Request(f"{target}/api/ps", headers={"Accept": "application/json"})
         with urlopen(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
@@ -222,33 +233,63 @@ def resident_models(*, base_url: str | None = None) -> list[dict]:
             size = float(m.get("size_vram") or m.get("size") or 0) / (1024.0 ** 3)
             if name:
                 rows.append({"name": name, "size_gb": round(size, 1)})
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
     rows.sort(key=lambda r: r["size_gb"], reverse=True)
+    if rows:
+        # What each loaded model holds now is kept as its peak, which Auto's pick counts it at.
+        with contextlib.suppress(Exception):
+            from core.local_model_footprint_record import record_resident
+
+            record_resident(rows)
     return rows
 
 
 def estimated_model_gb(model_name: str, *, base_url: str | None = None) -> float:
-    """Expected in-memory footprint for a model, 0.0 when unknown (unknown never gates)."""
+    """Expected in-memory footprint for a model, 0.0 when unknown (unknown never gates).
+
+    VOOL's size table first (it carries the largest build a listed tag may resolve to), then the
+    installed model's real size from Ollama, and only then a guess from the name. The name guess
+    used to come before the real size, so for any model the table does not list the installed size
+    was never read: the 14.7 GB Q3_K_M build of Qwen3-30B-A3B-Instruct-2507 pulled from Hugging
+    Face (`hf.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF:Q3_K_M`, 13.7 GiB on disk) reads as
+    30 x 0.75 = 22.5 GB by name, and the gate then wanted 24 GB free on a 24 GB Mac.
+    """
     target = _local_ollama_base(base_url)
     if not target:
         return 0.0
+    name = str(model_name or "").strip()
+    try:
+        from core.local_model_bundles import MODEL_STORAGE_GB
+
+        listed = float(MODEL_STORAGE_GB.get(name.lower()) or 0.0)
+    except Exception:
+        listed = 0.0
+    if listed > 0:
+        return listed
+    installed = _installed_model_gb(name, target)
+    if installed > 0:
+        return installed
     try:
         from core.local_model_bundles import model_storage_gb
 
-        known = float(model_storage_gb(model_name) or 0.0)
+        return float(model_storage_gb(name) or 0.0)
     except Exception:
-        known = 0.0
-    if known > 0:
-        return known
+        return 0.0
+
+
+def _installed_model_gb(model_name: str, target: str) -> float:
+    """The installed tag's size on disk in GiB from Ollama's /api/tags, 0.0 when not installed."""
     from core.local_model_policy import local_models_enabled
 
-    if not local_models_enabled():
-        return 0.0  # no discovery probe under a disabled policy; unknown never gates
-    with contextlib.suppress(OSError, ValueError):  # fall back to the installed-tag disk size
+    if not model_name or not local_models_enabled():
+        return 0.0  # no discovery probe under a disabled policy
+    with contextlib.suppress(OSError, ValueError):
         req = urllib.request.Request(f"{target}/api/tags", headers={"Accept": "application/json"})
         with urlopen(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
         for m in data.get("models") or []:
-            if str(m.get("name") or "").strip() == str(model_name).strip():
+            if str(m.get("name") or "").strip() == model_name:
                 return round(float(m.get("size") or 0) / (1024.0 ** 3), 1)
     return 0.0
 
@@ -280,6 +321,10 @@ def reclaim_model(model_name: str) -> bool:
     return bool(_unload_models([str(model_name or "").strip()]))
 
 
+#: How long a load waits for unloaded models' memory to come back before refusing.
+_RECLAIM_SETTLE_SECONDS = 8.0
+
+
 def plan_model_load(model_name: str, *, base_url: str | None = None) -> GovernorDecision:
     """Gate a chat-model load the way renders are gated: fit, reclaim, or refuse — never a freeze.
 
@@ -298,19 +343,35 @@ def plan_model_load(model_name: str, *, base_url: str | None = None) -> Governor
     target_options = {"base_url": target} if base_url is not None else {}
     name = str(model_name or "").strip()
     snap = sr.snapshot(force=True, **target_options)
-    residents = resident_models(**target_options)
-    if any(r["name"] == name for r in residents):
+    read = resident_models(**target_options, none_if_unread=True)
+    if read is None:
+        # What Ollama holds could not be read, so whether this model is already loaded is unknown: never block on
+        # ignorance. Sealed benchmark run on 21d4d4046 (qwen3:8b loaded, Ollama busy answering): the turn's model, the
+        # only one loaded, was refused for low memory beside ~6 GB free, and the reply was "I can't publish this
+        # answer". Ollama queues the load itself when it really has to make room.
+        return GovernorDecision(ok=True, usable_before_gb=snap.available_ram_gb, usable_after_gb=snap.available_ram_gb)
+    residents = read
+    if any(_same_model(r["name"], name) for r in residents):
+        return GovernorDecision(ok=True, usable_before_gb=snap.available_ram_gb, usable_after_gb=snap.available_ram_gb)
+    if not getattr(snap, "ram_read", True):
+        # The machine's memory could not be read (vm_stat did not answer in time on a busy Mac): that is not "nothing
+        # free". The same benchmark run refused all three fallback models at "~0.0 GB free" while ~5.8 GB was
+        # inactive and reclaimable.
         return GovernorDecision(ok=True, usable_before_gb=snap.available_ram_gb, usable_after_gb=snap.available_ram_gb)
     need = estimated_model_gb(name, **target_options)
     decision = GovernorDecision(
         ok=True, footprint_gb=need,
         usable_before_gb=snap.available_ram_gb, usable_after_gb=snap.available_ram_gb,
     )
-    if need <= 0:
+    if _load_fits(need, snap.available_ram_gb):
         return decision
-    if snap.available_ram_gb >= need + _LOAD_SAFETY_FLOOR_GB:
+    others = [r["name"] for r in residents if not _same_model(r["name"], name)]
+    sizes = [float(r.get("size_gb") or 0.0) for r in residents if not _same_model(r["name"], name)]
+    if others and all(size > 0.0 for size in sizes) and not _load_fits(need, snap.available_ram_gb + sum(sizes)):
+        # Every other resident model's size is known and all of them together would still not make room: unloading
+        # them would only cost each one a reload on its next use, and the load is refused anyway.
+        decision.ok = False
         return decision
-    others = [r["name"] for r in residents if r["name"] != name]
     if others:
         freed = _unload_models(others, **target_options)
         if freed:
@@ -318,9 +379,98 @@ def plan_model_load(model_name: str, *, base_url: str | None = None) -> Governor
                 "unloaded " + ", ".join(freed) + " to make room (each reloads on its next use)"
             )
             snap = sr.snapshot(force=True, **target_options)
+            # The OS gives an unloaded model's memory back over a few seconds, not at once.
+            # Measured on the 0.7.8 sweep (2026-11-12, block 1b): the certified qwen3:8b was refused
+            # for low memory right after the idle models were unloaded to make room for it. Wait,
+            # bounded, for the freed memory to show before deciding.
+            deadline = time.monotonic() + _RECLAIM_SETTLE_SECONDS
+            while snap.available_ram_gb < need + _LOAD_SAFETY_FLOOR_GB and time.monotonic() < deadline:
+                time.sleep(0.5)
+                snap = sr.snapshot(force=True, **target_options)
     decision.usable_after_gb = snap.available_ram_gb
-    decision.ok = snap.available_ram_gb >= need + _LOAD_SAFETY_FLOOR_GB
+    decision.ok = not getattr(snap, "ram_read", True) or _load_fits(need, snap.available_ram_gb)
     return decision
+
+
+def _same_model(resident: str, wanted: str) -> bool:
+    """One Ollama tag for another, "qwen3:8b" as "qwen3:8b:latest" or "QWEN3:8B" (Ollama lists the full tag)."""
+    def key(tag: str) -> str:
+        return str(tag or "").strip().lower().removesuffix(":latest")
+
+    return bool(key(wanted)) and key(resident) == key(wanted)
+
+
+def _load_fits(need_gb: float, available_gb: float) -> bool:
+    """The one load-fit rule: an unknown size never gates; a known one needs its size plus the headroom floor free."""
+    return need_gb <= 0 or available_gb >= need_gb + _LOAD_SAFETY_FLOOR_GB
+
+
+def models_that_cannot_load_now(model_names: list[str], *, base_url: str | None = None) -> frozenset[str]:
+    """The named local models a load right now would not fit without unloading the models resident beside them.
+
+    The same arithmetic `plan_model_load` gates every serving call with, read without its side effects, so the turn's
+    plan picks a model this machine can serve as it stands. Measured on the owner's 24 GB iMac (2026-11-27, ~100 MB
+    free): the plan picked qwen3:4b while qwen3:8b was resident, the call's gate unloaded every resident model to make
+    room, still refused, and the turn ran on qwen3:8b after reloading it (lane proof `planned_adapter_mismatch`), on
+    every turn. A resident model and a model of unknown size are never named; an unreadable machine names none.
+    """
+    names = [str(name or "").strip() for name in model_names if str(name or "").strip()]
+    target = _local_ollama_base(base_url)
+    if not names or not target:
+        return frozenset()
+    target_options = {"base_url": target} if base_url is not None else {}
+    try:
+        snap = sr.snapshot(**target_options)
+        read = resident_models(**target_options, none_if_unread=True)
+        if read is None or not getattr(snap, "ram_read", True):
+            return frozenset()
+        return frozenset(
+            name for name in names
+            if not any(_same_model(row["name"], name) for row in read)
+            and not _load_fits(estimated_model_gb(name, **target_options), snap.available_ram_gb)
+        )
+    except Exception:
+        return frozenset()
+
+
+#: How long a call to a local Ollama model holds that model resident. Every lane sends the same value: Ollama keeps a
+#: model for the keep_alive of the LAST request it served, and a request with none drops it to the server's own
+#: 5-minute default. On the owner's 24 GB iMac (2026-11-27) the embedding model, posted with none, reloaded 13 times in
+#: a day, and the summary and memory lanes, posted with none on the chat model, cut its 30-minute residency to five.
+#: Longer than the boot prewarm's 15 m on purpose: the model must still be loaded for the first turn after a
+#: twenty-minute idle.
+OLLAMA_SERVING_KEEP_ALIVE = "30m"
+
+
+def serving_keep_alive() -> str | None:
+    """The keep_alive every call to a local Ollama model sends (the adapter's serving calls and every lane that posts
+    straight to Ollama), or None to send none: under memory pressure residency stands down (`may_keep_warm`), and the
+    release path's keep_alive 0 is not undone by the next call. A failed reading sends none, as before the residency
+    rule existed."""
+    try:
+        return OLLAMA_SERVING_KEEP_ALIVE if may_keep_warm() else None
+    except Exception:
+        return None
+
+
+def may_keep_warm() -> bool:
+    """Whether residency extensions (a serving call's keep_alive) may hold a local model loaded.
+
+    The governor's own law, kept: never block on ignorance. A disabled local runtime may not be
+    signalled at all, so it may not be kept warm either. Active memory pressure stands the
+    keep-warm down until it clears -- the governor's release path unloads with keep_alive 0 and
+    nothing here re-warms it; only an ungated serving call may load the model again. The reading
+    is the ~3 s cached snapshot, so a per-turn question is free.
+    """
+    from core.local_model_policy import local_models_enabled
+
+    try:
+        if not local_models_enabled():
+            return False
+        snap = sr.snapshot()
+        return snap.memory_pressure not in {"warn", "critical"}
+    except Exception:
+        return True
 
 
 def resource_hog_report() -> dict:
@@ -380,6 +530,7 @@ __all__ = [
     "ensure_headroom_for",
     "estimated_model_gb",
     "free_up_memory",
+    "may_keep_warm",
     "plan_model_load",
     "plan_render",
     "reclaim_if_pressured",

@@ -14,7 +14,13 @@ from typing import Any
 
 from core import policy_engine
 from core.remote_fetch_policy import note_remote_fetch_attempt, remote_fetch_forbidden
-from core.vool_browser.engine import CREDENTIAL_ISOLATION_FLAGS
+from core.vool_browser.engine import (
+    CREDENTIAL_ISOLATION_FLAGS,
+    LINUX_PROGRAM_NAMES,
+    QUIET_FLAGS,
+    macos_app_programs,
+    start_quiet,
+)
 from tools.web.browser_identity import DESKTOP_ACCEPT_LANGUAGE, DESKTOP_USER_AGENT
 
 _CAPTCHA_RE = re.compile(
@@ -72,21 +78,8 @@ def _classify_rendered_content(html_text: str, text: str) -> str:
 # The bundled build (chrome-headless-shell / Chrome for Testing) does neither. It is preferred now,
 # and the operator's browser is the last resort rather than the first choice.
 
-_MACOS_APP_CANDIDATES = (
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-)
-
-_LINUX_PATH_CANDIDATES = (
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "microsoft-edge",
-    "brave-browser",
-)
+# The operator's own browsers come from the engine's one list (core.vool_browser.engine): the Mac
+# program is read from each app bundle, so this file names no program path of its own.
 
 # Playwright's own browser downloads. The PYTHON package is absent and must stay absent, but its
 # cache directory may already hold a chromium build from some other tool -- a binary on disk is a
@@ -158,13 +151,10 @@ def find_browser_binary() -> str | None:
                 break
 
     if found is None:
-        for candidate in _MACOS_APP_CANDIDATES:
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                found = candidate
-                break
+        found = next(iter(macos_app_programs()), None) if sys.platform == "darwin" else None
 
     if found is None:
-        for name in _LINUX_PATH_CANDIDATES:
+        for name in LINUX_PROGRAM_NAMES:
             resolved = shutil.which(name)
             if resolved:
                 found = resolved
@@ -222,6 +212,33 @@ class BrowserProfileUnavailableError(RuntimeError):
 _TEST_ONLY_BROWSER_NO_SANDBOX_ENV = "VOOL_TEST_BROWSER_NO_SANDBOX"
 
 
+def _proxy_flags_from_environment() -> list[str]:
+    """The process's own proxy, handed to the browser, so it leaves the machine the same way.
+
+    Every Python fetch VOOL makes honours HTTPS_PROXY / ALL_PROXY / NO_PROXY; a Chromium-family
+    browser does not read them (on macOS it follows the system settings), so a proxy or fence set
+    for VOOL's process did not cover its browser. Measured 2026-11-12 on the Mac: a served test
+    fenced every lookup behind a dead proxy and the browser search engine still returned a real
+    weather.com snippet. Empty when no proxy is set, so an ordinary run is unchanged.
+    """
+    proxy = ""
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"):
+        proxy = str(os.environ.get(name) or "").strip()
+        if proxy:
+            break
+    if not proxy:
+        return []
+    bypass = str(os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "").strip()
+    items = [item.strip() for item in bypass.split(",") if item.strip()]
+    if "*" in items:
+        # Python reads NO_PROXY=* as "never use the proxy"; the browser does the same.
+        return []
+    flags = [f"--proxy-server={proxy}"]
+    if items:
+        flags.append("--proxy-bypass-list=" + ";".join(items))  # Chromium's list is ';'-separated
+    return flags
+
+
 def _chrome_argv(
     binary: str,
     url: str,
@@ -246,7 +263,9 @@ def _chrome_argv(
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
-        "--disable-background-networking",
+        # The page asked for is the only thing this engine may contact: the same quiet set the
+        # everyday browser window uses (sign-in, update, push and reporting services pointed nowhere).
+        *QUIET_FLAGS,
         "--mute-audio",
         f"--accept-lang={DESKTOP_ACCEPT_LANGUAGE}",
         f"--virtual-time-budget={int(virtual_time_ms)}",
@@ -289,7 +308,18 @@ def _chrome_argv(
             f"{type(exc).__name__}. VOOL never renders through the operator's own browser "
             "profile."
         ) from exc
+    # The launch options above do not reach the services only a profile's settings switch
+    # off. A profile that cannot take those settings is not used at all.
+    try:
+        start_quiet(profile_dir)
+    except OSError as exc:
+        _cleanup_isolated_profile(profile_dir)
+        raise BrowserProfileUnavailableError(
+            "the disposable browser profile could not be given its settings, so no browser "
+            f"was launched: {type(exc).__name__}."
+        ) from exc
     argv.append(f"--user-data-dir={profile_dir}")
+    argv += _proxy_flags_from_environment()
     if screenshot_path:
         argv += ["--window-size=1280,2400", f"--screenshot={screenshot_path}"]
     argv += ["--dump-dom", url]
@@ -350,6 +380,11 @@ def _chrome_render_unchecked(
     selected = binary or find_browser_binary()
     if not selected:
         return {"status": "missing_dependency", "final_url": url}
+    from core import private_web
+
+    route = private_web.browser_route()
+    if route.problem:
+        return {"status": "private_web_down", "final_url": url, "detail": route.problem}
 
     timeout_s = max(5.0, float(timeout_ms) / 1000.0)
     virtual_time_ms = min(_DEFAULT_VIRTUAL_TIME_MS, max(1_000, int(timeout_s * 1000) - _LAUNCH_RESERVE_MS))
@@ -361,6 +396,10 @@ def _chrome_render_unchecked(
         screenshot_path=screenshot_path,
     )
 
+    if route.flags:
+        # Ahead of "--dump-dom <url>": Chrome reads switches only before the first plain argument.
+        at = argv.index("--dump-dom")
+        argv[at:at] = list(route.flags)
     try:
         returncode, raw, stderr_raw = _run_chrome(argv, timeout_s=timeout_s)
     except subprocess.TimeoutExpired:
@@ -425,6 +464,11 @@ def chrome_render(
     note_remote_fetch_attempt(url)
     if remote_fetch_forbidden():
         return {"status": "remote_fetch_disabled", "final_url": url}
+    from core.vool_browser import site_lists
+
+    if site_lists.listed_url(url):
+        # On the lists of harmful sites: the hidden browser does not open it.
+        return {"status": "harmful_site", "final_url": url}
     return _chrome_render_unchecked(
         url,
         timeout_ms=timeout_ms,
@@ -477,8 +521,22 @@ def browser_render(
         )
 
     selected_engine = engine or os.getenv("BROWSER_ENGINE") or policy_engine.browser_engine()
+    from core import private_web
+
+    route = private_web.browser_route()
+    if route.problem:
+        return {"status": "private_web_down", "final_url": url, "detail": route.problem}
+    launch_options: dict[str, Any] = {"headless": True}
+    if route.playwright_proxy is not None:
+        if selected_engine != "chromium":
+            # Only the Chromium flags that stop DNS leaks are known here; another engine would
+            # be launched without them, so it is not launched.
+            return {"status": "private_web_down", "final_url": url,
+                    "detail": "Private web can only use the Chromium browser engine."}
+        launch_options["proxy"] = route.playwright_proxy
+        launch_options["args"] = list(route.flags)
     with sync_playwright() as playwright:
-        browser = getattr(playwright, selected_engine).launch(headless=True)
+        browser = getattr(playwright, selected_engine).launch(**launch_options)
         page = browser.new_page()
         page.set_default_timeout(timeout_ms)
         page.goto(url, wait_until="domcontentloaded")

@@ -356,7 +356,20 @@ def _operator_language_preference(principal: str, session_id: str) -> str:
 
 def _strip_quoted_material(text: str) -> str:
     """Remove quoted spans and meta-linguistic objects: they are subjects to talk ABOUT,
-    never output commitments and not the operator's own prose."""
+    never output commitments and not the operator's own prose.
+
+    A pasted email or message is material in the same way: the person's own words are the ones in front of it (read by
+    the paste's shape in any language, core.memory.admission). Mac gate20 on 1d605955a: "O czym jest ten list, w dwóch
+    zdaniach?" over an English library mail, after a German turn, was decided by the mail's English, no language line
+    went to the model, and the answer followed the earlier German."""
+    try:
+        from core.memory.admission import text_before_a_pasted_message
+
+        own = text_before_a_pasted_message(text)
+        if own.strip():
+            text = own
+    except Exception:
+        pass
     stripped = _QUOTED_SPAN.sub(" ", text)
     stripped = _METALINGUISTIC_LEADIN.sub(" ", stripped)
     return stripped
@@ -565,7 +578,45 @@ def response_language_retry_instruction(policy: dict[str, Any] | None) -> str:
     return "Return the answer in the user's language."
 
 
-def response_language_provider_instruction(policy: dict[str, Any] | None) -> str:
+def earlier_turns_used_another_language(earlier_user_texts: list[str] | tuple[str, ...] | None) -> bool:
+    """Whether an earlier message of the person's in this chat was in a language other than English: the pull a model
+    follows when the latest message's own letters decide nothing. A message counts when its letters name a language
+    other than English, or when it carries any letter English does not use: French "fête d'été" names no single
+    language (é is shared), yet it is plainly not English."""
+    for text in earlier_user_texts or ():
+        decision_text = _strip_quoted_material(unicodedata.normalize("NFC", str(text or "").strip()))
+        if not decision_text.strip():
+            continue
+        if _evidenced_input_language(decision_text) not in {"", "en"}:
+            return True
+        if _has_letter_english_does_not_use(decision_text):
+            return True
+    return False
+
+
+def _holds_pasted_message(text: str) -> bool:
+    try:
+        from core.memory.admission import holds_a_pasted_message
+
+        return holds_a_pasted_message(str(text or ""))
+    except Exception:
+        return False
+
+
+def _has_letter_english_does_not_use(text: str) -> bool:
+    """A letter outside plain a-z (ą, é, ß, ж, 字): the text is plainly not English even when no single language owns
+    the letter. Quoted material is left out: a quoted word is a subject, not the language the person writes in."""
+    decision_text = _strip_quoted_material(unicodedata.normalize("NFC", str(text or "")))
+    return any(ch.isalpha() and ord(ch) > 127 for ch in decision_text)
+
+
+def response_language_provider_instruction(
+    policy: dict[str, Any] | None,
+    *,
+    earlier_user_texts: list[str] | tuple[str, ...] | None = None,
+    latest_text: str = "",
+    source_context: dict[str, Any] | None = None,
+) -> str:
     """The one bounded system-prompt line that carries the policy onto the provider request.
 
     English keeps its proven post-hoc guard + bounded repair channel and adds no prompt bytes;
@@ -575,10 +626,55 @@ def response_language_provider_instruction(policy: dict[str, Any] | None) -> str
     if not isinstance(policy, dict):
         return ""
     expected = str(policy.get("expected_language") or "")
+    if expected in {"", "none"} and policy.get("reason") == "insufficient_evidence":
+        # No letter decided the language, so none is named; the model is still told whose language counts. A German
+        # question with no umlaut, asked right after a Lithuanian turn, was answered in Lithuanian: with nothing
+        # stated, the model went on in the chat's earlier language (iMac gate on f0a19600e, qwen3:8b). Said only
+        # when an earlier message of the chat was in another language: that is the pull it counters, and a chat
+        # kept in English keeps its prompt byte for byte ("Why?" after English turns).
+        # Also said when the latest message itself carries a letter English does not use: on the iMac gate of
+        # 3dd1243b9, "jaki kolor ma rower mojego sąsiada?" (Polish, its "ą" shared with Lithuanian, so no single
+        # language) came after an English turn and was answered in English.
+        # A pasted mail or message pulls the same way as an earlier turn: on the iMac gate21 of 006e4a888, "Mi dici in
+        # breve di cosa parla?" and "Waar gaat dit bericht over?" (plain a-z letters, no single language) over a pasted
+        # English mail got no line, and qwen3:8b answered in the mail's English. The person's own words are the lines in
+        # front of the paste (read by its shape, core.memory.admission).
+        if _holds_pasted_message(latest_text):
+            named = LANGUAGE_NAMES.get(_judged_own_language(latest_text, source_context) or "")
+            if named:
+                return (f"Respond in {named}, the language of the person's own words in front of the pasted text, not "
+                        "in the language of the pasted text.")
+            return (
+                "Respond in the language of the person's own words in front of the pasted text, not in the language "
+                "of the pasted text, even if earlier messages used another."
+            )
+        if earlier_turns_used_another_language(earlier_user_texts) or _has_letter_english_does_not_use(latest_text):
+            return "Respond in the language of the person's latest message, even if earlier messages used another."
+        return ""
     if expected in {"", "none", "en"}:
         return ""
     name = LANGUAGE_NAMES.get(expected)
     return f"Respond in {name}." if name else ""
+
+
+def _judged_own_language(latest_text: str, source_context: dict[str, Any] | None) -> str | None:
+    """The language the turn's judge reads the person's own words in front of a paste to be in (a code of
+    LANGUAGE_NAMES), or None: no turn, no judge, or no own words. Asked only over a paste whose letters named none."""
+    if not isinstance(source_context, dict):
+        return None
+    try:
+        from core.intent_arbiter import _turn_key, arbitrate_own_language
+        from core.memory.admission import text_before_a_pasted_message
+
+        if not _turn_key(source_context):
+            return None
+        own = " ".join(text_before_a_pasted_message(latest_text).split())
+        if not own:
+            return None
+        return arbitrate_own_language(own, chat_id=str(source_context.get("session_id") or ""),
+                                      source_context=source_context)
+    except Exception:
+        return None
 
 
 def response_language_safe_fallback() -> str:

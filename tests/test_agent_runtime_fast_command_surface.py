@@ -351,3 +351,80 @@ def test_fast_command_surface_help_and_capability_truth_facades_delegate_to_extr
         capability_truth_for_request_fn=mock.ANY,
         render_capability_truth_response_fn=mock.ANY,
     )
+
+
+def test_the_failed_row_under_an_unanswered_browser_step_names_the_step() -> None:
+    """Mac run 5: under "You said no to opening ..." the Activity row still read the model's
+    narration, "The browser session was refused. Would you like to try again ..."."""
+    from core.vool_browser.live_requests import note_unanswered, turn_scope
+
+    url = "https://news.ycombinator.com"
+    narration = "The browser session was refused. Would you like to try again?"
+    for unanswered in (True, False):
+        agent = _build_agent()
+        events: list[dict] = []
+        with mock.patch.object(
+            agent,
+            "_emit_runtime_event",
+            side_effect=lambda source_context, _events=events, **payload: _events.append(payload),
+        ), mock.patch.object(agent, "_finalize_runtime_checkpoint") as finalize_checkpoint, turn_scope(
+            f"use the browser to open {url} and list the top story", "row-test"
+        ):
+            if unanswered:
+                note_unanswered("navigate", url, "refused")
+            agent._action_fast_path_result(
+                task_id="task-9", session_id="session-9", user_input="open it", response=narration,
+                confidence=0.5, source_context={"surface": "api"}, reason="model_tool_intent_tool_failed_narrated",
+                success=False, task_outcome="failed",
+            )
+        row = next(event["message"] for event in events if event["event_type"] == "task_failed")
+        failure = finalize_checkpoint.call_args.kwargs["failure_text"]
+        if unanswered:
+            assert "You said no to opening " + url in row and "try again" not in row
+            assert failure.startswith("You said no to opening " + url)
+        else:
+            assert "try again" in row and failure == narration
+
+
+def test_an_action_lane_approval_pause_reads_as_waiting_not_failed() -> None:
+    """A builder that stops for the operator's approval returns through this action result.
+
+    run_once closes the attempt as WAITING_APPROVAL only when the result says
+    task_outcome=pending_approval. The result used to drop it, so the pause was recorded as
+    FAILED_PROVIDER, the chat stream ended on a "Stopped safely" terminal event and the follow-up
+    state read the pause as a failure.
+    """
+    from core.conversation_state import NEEDS_ANSWER, outcome_of
+    from core.web.api.runtime import _final_task_event
+
+    agent = _build_agent()
+    with mock.patch.object(agent, "_emit_runtime_event"), mock.patch.object(agent, "_finalize_runtime_checkpoint"):
+        paused = agent._action_fast_path_result(
+            task_id="task-approval",
+            session_id="session-approval",
+            user_input="In this project, create index.html with a task board.",
+            response="Waiting for your approval to write index.html.",
+            confidence=0.9,
+            source_context={"surface": "api", "_owner_local": True},
+            reason="builder_controller_pending_approval",
+            success=False,
+            mode_override="tool_preview",
+            task_outcome="pending_approval",
+        )
+        undeclared = agent._action_fast_path_result(
+            task_id="task-plain",
+            session_id="session-approval",
+            user_input="refresh the models catalog",
+            response="I could not reach openrouter.ai.",
+            confidence=0.9,
+            source_context={"surface": "api", "_owner_local": True},
+            reason="catalog_refresh_intent",
+            success=False,
+        )
+
+    assert paused["task_outcome"] == "pending_approval"
+    assert _final_task_event(paused) is None, "an approval pause is not a terminal stream event"
+    assert outcome_of(paused)[0] == NEEDS_ANSWER
+    # A caller that declares no outcome keeps its payload exactly as before.
+    assert "task_outcome" not in undeclared
+    assert _final_task_event(undeclared)["type"] == "task.failed"

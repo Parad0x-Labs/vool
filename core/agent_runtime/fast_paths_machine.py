@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import html
 import os
 import re
 from collections import OrderedDict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib import request as urllib_request
 
@@ -19,19 +21,29 @@ from core.execution.constants import (
     content_is_a_brief,
     elliptical_drive_followup,
     largest_kind,
+    machine_described_file_intent,
     machine_diagnostics_intent,
     machine_disk_scope,
     machine_display_intent,
     machine_file_search_intent,
     machine_folder_audit_intent,
+    machine_folder_search_arguments,
     machine_folder_search_intent,
+    machine_folder_size_intent,
     machine_host_state_intent,
+    machine_kind_listing_ask,
     machine_largest_intent,
     machine_live_load_intent,
+    machine_named_folder_contents_intent,
+    machine_open_newest_intent,
     machine_path_listing_intent,
+    machine_place_file_read_path,
     machine_process_sort,
+    machine_send_to_phone_intent,
+    machine_todo_list_read_intent,
     resolve_drive_scope,
     resolve_named_folder_under_home,
+    spreadsheet_question_intent,
 )
 from core.file_size_answer import size_answer_for_ask
 from core.onboarding import get_agent_display_name
@@ -44,6 +56,13 @@ from core.persistent_memory import recent_conversation_events
 # running process can't grow it without limit.
 _LAST_MACHINE_READ: OrderedDict[str, dict[str, str]] = OrderedDict()
 _LAST_MACHINE_READ_CAP = 256
+
+# The files a session was last shown by name ("pull up the plumber invoice" -> the match list), so
+# the very next turn can answer about one of them ("is that invoice from this month?") from the file
+# itself instead of refusing the question as needing current information. Same shape and lifetime
+# rules as _LAST_MACHINE_READ: in-process, per-session, never persisted, cleared with the rest.
+_LAST_FILE_ANSWER: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_LAST_FILE_ANSWER_CAP = 256
 
 # The statuses machine.list_directory returns once it has actually LOOKED at the path the user
 # typed. Every one of them is a grounded verdict about that path -- it listed, it found nothing
@@ -97,6 +116,25 @@ def _recall_machine_read(session_id: str) -> dict[str, str] | None:
 def reset_machine_followup_state() -> None:
     """Test hook: clear the per-session last-machine-read memory."""
     _LAST_MACHINE_READ.clear()
+    _LAST_FILE_ANSWER.clear()
+
+
+def _remember_file_answer(session_id: str, paths: list[str], *, turn_id: str = "") -> None:
+    """The files this session was just shown, for the next turn's ``"is that ... from this month?"``."""
+    key = str(session_id or "").strip()
+    if not key or not paths:
+        return
+    _LAST_FILE_ANSWER[key] = {"paths": [str(p) for p in paths[:20]], "turn_id": str(turn_id or "")}
+    _LAST_FILE_ANSWER.move_to_end(key)
+    while len(_LAST_FILE_ANSWER) > _LAST_FILE_ANSWER_CAP:
+        _LAST_FILE_ANSWER.popitem(last=False)
+
+
+def _recall_file_answer(session_id: str) -> dict[str, Any] | None:
+    key = str(session_id or "").strip()
+    if not key:
+        return None
+    return _LAST_FILE_ANSWER.get(key)
 
 
 def _turn_id(source_context: dict[str, object] | None) -> str:
@@ -460,10 +498,11 @@ def looks_like_supported_machine_read_request(user_input: str) -> bool:
         # A path the user typed out is the most specific thing in the sentence, so this lane stands
         # down and the general machine/workspace tools handle the real target.
         return False
-    asks_for_directory = any(
-        _contains_phrase(normalized, marker)
-        for marker in ("desktop", "downloads", "documents", "docs")
-    )
+    from core.safe_folder_names import names_a_root
+
+    # One table for the three folders in every app language (core.safe_folder_names); words that
+    # are English words too ("bureau", "pulpit") stay out of this English-verb gate.
+    asks_for_directory = names_a_root(normalized, english_homographs=False)
     asks_for_listing = any(
         _contains_phrase(normalized, marker)
         for marker in (
@@ -593,6 +632,11 @@ def maybe_handle_safe_machine_write_guard(
         return None
     if looks_like_supported_machine_directory_create_request(user_input):
         return None
+    from core.local_operator_actions import parse_operator_action_intent
+
+    moving = parse_operator_action_intent(user_input)
+    if moving is not None and moving.kind == "move_path":
+        return None  # a move is the operator move lane's: it previews the exact paths and asks first
     if safe_machine_write_targets_workspace(
         user_input=user_input,
         source_context=source_context,
@@ -611,6 +655,47 @@ def maybe_handle_safe_machine_write_guard(
     )
 
 
+def maybe_answer_a_phone_without_computer_rights(
+    agent: Any,
+    user_input: str,
+    *,
+    session_id: str,
+    source_context: dict[str, object] | None,
+) -> dict[str, Any] | None:
+    """A paired phone the owner did not give "Use tools on my computer" asked about the owner's files.
+
+    The tools-less model guessed instead (real-model test 2026-10-28, qwen3:8b: "you have 2.3 gigabytes of
+    storage remaining", "No photos were found for your Lisbon trip" while three were there). Say what the
+    phone may not do and where the owner turns it on; a phone with the right is served like the computer.
+    """
+    from core.request_trust import (
+        REMOTE_GRANT_COMPUTER,
+        remote_grant_refusal_text,
+        remote_turn_chat_app,
+        remote_turn_device,
+        remote_turn_has_grant,
+    )
+
+    if (remote_turn_device(source_context) is None and remote_turn_chat_app(source_context) is None) or remote_turn_has_grant(
+        source_context, REMOTE_GRANT_COMPUTER
+    ):
+        return None
+    from core.tool_demand_signals import owner_file_demand
+
+    if not owner_file_demand(user_input):
+        return None
+    from core.request_trust import seal_remote_grant_refusal
+
+    return seal_remote_grant_refusal(agent._fast_path_result(
+        session_id=session_id,
+        user_input=user_input,
+        response=remote_grant_refusal_text(source_context, REMOTE_GRANT_COMPUTER),
+        confidence=0.95,
+        source_context=source_context,
+        reason="phone_without_computer_rights",
+    ), REMOTE_GRANT_COMPUTER)
+
+
 def _machine_step_summary(execution: Any, intent: str) -> str:
     """A short, honest one-line summary of what the machine tool returned, used as the
     tool-step label in the activity panel. First non-empty line of the real tool output,
@@ -621,6 +706,24 @@ def _machine_step_summary(execution: Any, intent: str) -> str:
         if line:
             return (line[:157] + "...") if len(line) > 160 else line
     return intent
+
+
+def _home_shown_as_tilde(text: str) -> str:
+    """The reply shows a path inside the owner's home folder as `~/Documents`, never the absolute `/Users/name/...`.
+
+    One place for every machine read's reply (a folder match, the largest items, a listing); the receipts and details keep
+    the real path."""
+    try:
+        from core.runtime_execution_tools import _machine_home
+
+        home = _machine_home()
+        shown = str(text or "")
+        for form in dict.fromkeys([str(home), str(home.resolve())]):
+            if len(form) > 1:
+                shown = re.sub(re.escape(form) + r"(?=[/\\]|(?![\w.-]))", "~", shown)
+        return shown
+    except Exception:
+        return str(text or "")
 
 
 def _machine_tool_fast_path_result(
@@ -641,6 +744,11 @@ def _machine_tool_fast_path_result(
     # wants one), so a pending fast-path action surfaces the SAME permission card the model route
     # would have raised, instead of silently running or silently dying.
     refused = status in REFUSAL_STATUSES
+    # The remote-turn fence (a phone or another device asking for this computer's files) refused
+    # the call before it ran. That is a refusal of THIS request, sealed as one with the request it
+    # refused, so a later "try again" can find it -- it used to seal as a successful turn whose
+    # tool merely failed (red/blue review, 2026-11-12).
+    fenced = status == "owner_local_required"
     mode = "cancelled" if status == "cancelled" else "tool_failed" if not ok else "tool_executed"
     if status == "pending_approval":
         mode = "tool_preview"
@@ -653,9 +761,9 @@ def _machine_tool_fast_path_result(
     agent._emit_runtime_event(
         source_context,
         event_type="tool_selected",
-        message=f"Running {intent}",
+        message=f"Using {intent}",
         tool_name=intent,
-        summary=f"Running {intent}",
+        summary=f"Using {intent}",
     )
     agent._emit_runtime_event(
         source_context,
@@ -665,6 +773,26 @@ def _machine_tool_fast_path_result(
         summary=step_summary,
         observation=observation,
     )
+    # The read this lane just ran is this turn's observation. Recorded on the shared same-turn
+    # channel (as the live-info and currency lanes do), or the final-output backstop reads a turn
+    # that measured the process table as a turn that measured nothing and swaps the real answer for
+    # the no-live-lookup wording (re-audit 2026-10-29, files:F31). A failed run is recorded as
+    # ok=False, which counts for nothing.
+    if isinstance(source_context, dict) and observation:
+        recorded = [
+            dict(item)
+            for item in list(source_context.get("runtime_tool_observations") or [])
+            if isinstance(item, dict)
+        ]
+        recorded.append({
+            "schema": "tool_observation_v1",
+            **observation,
+            "intent": observation.get("intent") or intent,
+            "tool_surface": "machine",
+            "ok": ok,
+            "status": status or ("executed" if ok else "failed"),
+        })
+        source_context["runtime_tool_observations"] = recorded[-12:]
     approval_request = dict(details.get("approval_request") or {})
     if approval_request:
         # The event model maps task_pending_approval to permission.required and renders the
@@ -684,7 +812,7 @@ def _machine_tool_fast_path_result(
     result = agent._fast_path_result(
         session_id=session_id,
         user_input=user_input,
-        response=(
+        response=_home_shown_as_tilde(
             str(response_text).strip()
             if response_text is not None
             else str(getattr(execution, "response_text", "") or "").strip()
@@ -701,6 +829,11 @@ def _machine_tool_fast_path_result(
     if refused:
         result["status"] = status
         result["success"] = False
+    if fenced:
+        result["status"] = status
+        result["success"] = False
+        result["task_outcome"] = "refused"
+        result["refused_request"] = {"reason": status, "request": str(user_input or "")}
     if approval_request:
         result["approval_request"] = approval_request
         result["task_outcome"] = "pending_approval"
@@ -717,6 +850,79 @@ def _machine_tool_fast_path_result(
             "observation": observation,
         }
     ]
+    return result
+
+
+def folder_read_fast_path_result(
+    agent: Any,
+    *,
+    user_input: str,
+    session_id: str,
+    source_context: dict[str, object] | None,
+    intent: str,
+    path: str,
+    response: str,
+    reason: str,
+    confidence: float,
+) -> dict[str, Any]:
+    """A reply composed from a real read of one of the owner's folders, with that read's receipt.
+
+    The folder-overview lanes list a directory and read its README in-process
+    (`core.folder_overview.build_folder_overview`) and used to answer through the bare
+    `_fast_path_result`: the reply listed real folder contents while the turn recorded no tool at
+    all, so Activity, the claim gates and the audit saw a turn that read nothing (tool-use kit,
+    2026-10-29, class (c)). The answer is still made by the same `_fast_path_result` call; the
+    read is recorded beside it the way every machine read is (typed tool events, the turn's
+    observation, a tool receipt on the result).
+    """
+    from core.execution.models import _tool_observation
+
+    observation = _tool_observation(
+        intent=intent,
+        tool_surface="local_folder_read",
+        ok=True,
+        status="executed",
+        path=path,
+        read_only=True,
+        response_preview=str(response or "")[:4000],
+    )
+    emit = getattr(agent, "_emit_runtime_event", None)
+    if emit is None:
+        # A caller with no event surface of its own: the one emitter every runtime event passes
+        # through, where an execution becomes a fact.
+        from core.runtime_task_events import emit_runtime_event
+
+        def emit(context: Any, *, event_type: str, message: str, **details: Any) -> None:
+            emit_runtime_event(context, event_type=event_type, message=message, details=details)
+
+    summary = _machine_step_summary(SimpleNamespace(response_text=response), intent)
+    emit(source_context, event_type="tool_selected", message=f"Running {intent}", tool_name=intent,
+         summary=f"Running {intent}")
+    emit(source_context, event_type="tool_executed", message=summary, tool_name=intent, summary=summary,
+         observation=observation)
+    if isinstance(source_context, dict):
+        recorded = [dict(item) for item in list(source_context.get("runtime_tool_observations") or []) if isinstance(item, dict)]
+        recorded.append(dict(observation))
+        source_context["runtime_tool_observations"] = recorded[-12:]
+    result = agent._fast_path_result(
+        session_id=session_id,
+        user_input=user_input,
+        response=response,
+        confidence=confidence,
+        source_context=source_context,
+        reason=reason,
+    )
+    if isinstance(result, dict):
+        result["mode"] = "tool_executed"
+        result["tool_receipts"] = [
+            {
+                "tool_name": intent,
+                "mode": "tool_executed",
+                "status": "executed",
+                "execution": {"executed": True, "ok": True, "status": "executed"},
+                "observation": observation,
+            }
+        ]
     return result
 
 
@@ -801,6 +1007,19 @@ def maybe_handle_direct_machine_write_request(
         )
     if not looks_like_supported_machine_directory_create_request(user_input):
         return None
+    # An everyday NAMED folder ask on an owner-local CHAT turn belongs to the operator lane: it
+    # stages the exact folder as a pending request and completes on the person's own approval
+    # words in this chat. The permission card this lane would otherwise raise cannot be answered
+    # from the chat (the 2026-10-27 audit), so "make a folder called X on my desktop" ended at
+    # "needs approval" with no way to give it and no folder. Nameless asks keep this lane's
+    # planner, and the api surface keeps it too: an api caller receives the card payload itself.
+    from core.local_operator_actions import parse_operator_action_intent
+    from core.request_trust import OWNER_LOCAL_KEY
+
+    if source_surface in {"channel", "openclaw"} and bool((source_context or {}).get(OWNER_LOCAL_KEY)):
+        folder_intent = parse_operator_action_intent(user_input)
+        if folder_intent is not None and folder_intent.kind == "make_directory" and not folder_intent.action_id:
+            return None
     decision = agent._plan_tool_workflow(
         user_text=_machine_write_request_text(user_input),
         task_class="unknown",
@@ -839,8 +1058,28 @@ def maybe_handle_direct_machine_download_request(
 ) -> dict[str, Any] | None:
     if source_surface not in {"channel", "openclaw", "api"}:
         return None
-    download_target = _extract_machine_download_target(user_input)
+    download_target = _extract_machine_download_target(user_input, check_target=False)
     if download_target is None:
+        return None
+    # A download is a fetch from the web the person asked for, so it answers to Web lookups like
+    # every other: with the switch off nothing goes online, not even the DNS query the address
+    # check below would send.
+    from core.remote_fetch_policy import effective_web_available
+
+    if not effective_web_available(source_context):
+        from core.agent_runtime.fast_live_info_runtime_results import web_lookups_off_text
+
+        return agent._fast_path_result(
+            session_id=session_id,
+            user_input=user_input,
+            response=web_lookups_off_text(source_context=source_context),
+            confidence=0.9,
+            source_context=source_context,
+            reason="machine_download_fast_path",
+        )
+    from core.null_dial import is_ssrf_safe_url
+
+    if not is_ssrf_safe_url(download_target["url"]):
         return None
     try:
         # R-9c (H-8): the ONE outbound HTTP door (veto + reporting) — this
@@ -852,7 +1091,7 @@ def maybe_handle_direct_machine_download_request(
             download_target["url"],
             headers={"User-Agent": "Mozilla/5.0", "Accept": "text/*"},
         )
-        with _open_remote(_request, timeout=20) as response:
+        with _open_remote(_request, timeout=20, lookup=True) as response:
             raw_bytes = response.read(1_500_001)
             content_type = str(getattr(response.headers, "get_content_type", lambda: "")() or response.headers.get("Content-Type") or "").lower()
             charset = str(getattr(response.headers, "get_content_charset", lambda _default=None: None)() or "utf-8").strip() or "utf-8"
@@ -860,10 +1099,14 @@ def maybe_handle_direct_machine_download_request(
         return agent._fast_path_result(
             session_id=session_id,
             user_input=user_input,
-            response=f"I couldn't download that URL in this run: {exc!s}",
+            response=(
+                "I couldn't download that page just now. Check the address and try again in a "
+                "moment — nothing was saved."
+            ),
             confidence=0.82,
             source_context=source_context,
             reason="machine_download_fast_path",
+            runtime_event_details={"download_failure_detail": str(exc)},
         )
     if len(raw_bytes) > 1_500_000:
         return agent._fast_path_result(
@@ -946,6 +1189,29 @@ def _extract_machine_transcript_export_target(user_input: str) -> str:
 _URL_SPAN_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s`\"']+", re.IGNORECASE)
 
 
+# "read notes.txt in Documents": a plain file name and the safe folder it is in. Read from that folder
+# only when the file is really there; anything else is not this lane's to guess.
+_NAMED_FOLDER_FILE_RE = re.compile(
+    r"(?<![\w/~.\-])(?P<name>[\w][\w\-]*(?:\.[\w\-]+)*\.[A-Za-z0-9]{1,8})\b"
+    r"(?:\s+\w+){0,3}?\s+(?:in|from|on|inside)\s+(?:(?:my|the)\s+)?(?P<place>desktop|documents|downloads)\b",
+    re.IGNORECASE,
+)
+
+
+def _named_safe_folder_file(text: str) -> dict[str, Any] | None:
+    match = _NAMED_FOLDER_FILE_RE.search(text)
+    if match is None:
+        return None
+    place = match.group("place").capitalize()
+    name = match.group("name")
+    try:
+        if not (Path.home() / place / name).is_file():
+            return None
+    except OSError:
+        return None
+    return {"path": f"~/{place}/{name}", "start_line": 1, "max_lines": 120, "verbatim": False}
+
+
 def _extract_machine_file_read_target(raw: str) -> dict[str, Any] | None:
     text = " ".join(str(raw or "").split()).strip()
     lowered = f" {text.lower()} "
@@ -1007,7 +1273,7 @@ def _extract_machine_file_read_target(raw: str) -> dict[str, Any] | None:
             text,
         )
         if not plain_match:
-            return None
+            return _named_safe_folder_file(text)
         path = str(plain_match.group("path") or "").strip()
     if not path:
         return None
@@ -1236,10 +1502,14 @@ def _explicit_safe_machine_root_label(lowered: str) -> str:
 
 
 def _resolve_safe_machine_root_directory(*, folder: str, root_label: str) -> Path | None:
+    from core.safe_folder_names import ROOT_KEYS, safe_root_dir, safe_root_paths
+
     home = Path.home()
-    root_options = [home / "Desktop", home / "Downloads", home / "Documents"]
+    # The roots where this disk keeps them (core.safe_folder_names): ~/Schreibtisch on a German
+    # Linux desktop, ~/Desktop on a Mac.
+    root_options = list(safe_root_paths(home))
     if root_label:
-        root = home / root_label
+        root = safe_root_dir(root_label.lower(), home) if root_label.lower() in ROOT_KEYS else home / root_label
         if not folder:
             return root
         if root.exists():
@@ -1262,7 +1532,7 @@ def _resolve_safe_machine_root_directory(*, folder: str, root_label: str) -> Pat
     if len(matches) == 1:
         return matches[0]
     for match in matches:
-        if match.parent.name == "Desktop":
+        if match.parent == root_options[0]:
             return match
     return None
 
@@ -1314,7 +1584,7 @@ def _render_plaintext_transcript(history: list[dict[str, str]], *, agent_name: s
     return "\n\n".join(blocks).strip()
 
 
-def _extract_machine_download_target(raw: str) -> dict[str, str] | None:
+def _extract_machine_download_target(raw: str, *, check_target: bool = True) -> dict[str, str] | None:
     text = " ".join(str(raw or "").split()).strip()
     lowered = f" {text.lower()} "
     if not text:
@@ -1377,26 +1647,30 @@ def _extract_machine_download_target(raw: str) -> dict[str, str] | None:
     # failing CLOSED on any doubt. It had NO callers anywhere in the runtime. This is the wiring,
     # not a second implementation.
     #
-    # Placed after the local gates because it resolves DNS: the cost is only paid on a turn that
-    # has already earned a download.
-    from core.null_dial import is_ssrf_safe_url
-
-    if not is_ssrf_safe_url(url):
-        return None
-
+    # Placed LAST because it resolves DNS: the cost is only paid on a turn that has already earned
+    # a download, and "fetch <url> and tell me what it says" (no folder, so no download) sends no
+    # DNS query. `check_target=False` leaves the check to the caller, which first asks whether the
+    # turn may go online at all.
     direct_path = _extract_machine_download_path(text)
     if direct_path:
-        return {"url": url, "path": direct_path}
-    explicit_filename = _extract_machine_download_filename(text)
-    folder = _extract_machine_folder_target(text)
-    root_label = _explicit_safe_machine_root_label(lowered)
-    root_dir = _resolve_safe_machine_root_directory(folder=folder, root_label=root_label)
-    if root_dir is None:
-        return None
-    filename = explicit_filename or _infer_machine_download_filename(url=url)
-    if not filename:
-        return None
-    return {"url": url, "path": _home_relative_safe_machine_path(root_dir / filename)}
+        target = {"url": url, "path": direct_path}
+    else:
+        explicit_filename = _extract_machine_download_filename(text)
+        folder = _extract_machine_folder_target(text)
+        root_label = _explicit_safe_machine_root_label(lowered)
+        root_dir = _resolve_safe_machine_root_directory(folder=folder, root_label=root_label)
+        if root_dir is None:
+            return None
+        filename = explicit_filename or _infer_machine_download_filename(url=url)
+        if not filename:
+            return None
+        target = {"url": url, "path": _home_relative_safe_machine_path(root_dir / filename)}
+    if check_target:
+        from core.null_dial import is_ssrf_safe_url
+
+        if not is_ssrf_safe_url(url):
+            return None
+    return target
 
 
 def _extract_machine_download_filename(raw: str) -> str:
@@ -1502,6 +1776,8 @@ _FILE_KIND_SUFFIXES = {
     # A type the user said by name ("any jpg named day4") keeps only that type.
     "jpg": (".jpg", ".jpeg"), "png": (".png",), "heic": (".heic", ".heif"), "gif": (".gif",),
     "mp4": (".mp4",), "mov": (".mov",), "mp3": (".mp3",),
+    # Kind words a plain file ask uses ("the bank csv", "the contract doc"): word -> extensions.
+    "csv": (".csv",), "doc": (".doc", ".docx"), "txt": (".txt",), "md": (".md", ".markdown"),
 }
 
 
@@ -1610,6 +1886,1390 @@ def find_named_files(search: tuple[str, tuple[str, ...], str], *, source_context
     )
 
 
+def _described_hit(label: str, stems: tuple[str, ...]) -> bool:
+    lowered = label.lower()
+    return all(re.search(r"(?<![a-z])" + re.escape(stem), lowered) for stem in stems)
+
+
+def find_described_files(request: Any, *, source_context: dict | None) -> Any:
+    """Find a file the owner describes ("my boarding pass", "the pic of the cat on the sofa").
+
+    Looks for files and folders named with the longest word (same tools, roots and phone fences as any
+    file lookup), then keeps the files whose path has every word of the description. ``None`` when no
+    tool ran or nothing matched, so a model with the file tools can still look further.
+    """
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    context = dict(source_context or {})
+    stems = tuple(word[:-1] if len(word) > 4 and word.endswith("s") and not word.endswith("ss") else word for word in request.words)
+    lead = max(stems, key=len)
+    found = execute_authorized_runtime_tool("machine.find_file", {"name": lead}, source_context=context)
+    if found is None or not getattr(found, "ok", False):
+        return found if found is not None and getattr(found, "status", "") == "phone_folders_only" else None
+    candidates = list((getattr(found, "details", None) or {}).get("matches") or [])
+    folders = execute_authorized_runtime_tool("machine.find_folder", {"name": lead}, source_context=context)
+    for folder in list((getattr(folders, "details", None) or {}).get("matches") or [])[:3] if folders is not None and getattr(folders, "ok", False) else []:
+        listed = execute_authorized_runtime_tool("machine.list_directory", {"path": folder, "limit": 200}, source_context=context)
+        if listed is None or not getattr(listed, "ok", False):
+            continue
+        for entry in (getattr(listed, "details", None) or {}).get("entries") or []:
+            if entry.get("type") == "file" and entry.get("path"):
+                candidates.append(str(entry["path"]))
+    home = os.path.expanduser("~").rstrip("/\\")
+    candidates = ["~" + path[len(home):] if home and path.startswith(home + os.sep) else path for path in candidates]
+    suffixes = _FILE_KIND_SUFFIXES.get(request.kind)
+    matches = [
+        path for path in dict.fromkeys(candidates)
+        if _described_hit(path, stems) and (not suffixes or path.lower().endswith(suffixes))
+    ]
+    if request.place:
+        in_place = [path for path in matches if f"/{request.place.lower()}/" in path.lower().replace("\\", "/")]
+        matches = in_place or matches
+    if not matches:
+        return None
+    noun = {"image": "picture", "pdf": "PDF", "video": "video", "audio": "recording"}.get(request.kind, "file")
+    plural = "s" if len(matches) != 1 else ""
+    asked = " ".join(request.words)
+    lines = [f"Found {len(matches)} {noun}{plural} matching '{asked}':", *(f"- {path}" for path in matches[:20])]
+    if len(matches) > 20:
+        lines.append(f"And {len(matches) - 20} more.")
+    details = dict(getattr(found, "details", None) or {})
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text="\n".join(lines),
+        details={**details, "matches": matches,
+                 "observation": {**(details.get("observation") or {}), "intent": "machine.find_file",
+                                 "match_count": len(matches), "query": list(request.words), "kind": request.kind,
+                                 "place": request.place}},
+    )
+
+
+# ---- Plain file asks resolved by the words in their names (audit F42/F27/F46, 2026-10-29) ----
+# "pull up the plumber invoice", "which of my videos is the biggest, the trailer or the school
+# play?", "is that invoice from this month?" name FILES by words. The words are resolved against
+# real file names in the readable folders, the files are measured (size, changed date, first lines)
+# and the answer is built from what was measured — never from a model's memory of invoices.
+
+_READABLE_HOME_PLACES = ("Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music")
+_STORAGE_CLEANUP_RE = re.compile(
+    r"\b(?:free|freeing|space|storage|delete|clean|clear|junk|clutter|tidy|remove|eaten|eating)\b",
+    re.IGNORECASE,
+)
+_TEXT_PREVIEW_SUFFIXES = (".txt", ".md", ".markdown", ".csv", ".log", ".json")
+
+
+def _squeezed_file_name(path: str) -> str:
+    """Letters and digits only: ``Plumber_Invoice.pdf`` and ``plumber invoice.pdf`` compare equal."""
+    return re.sub(r"[^0-9a-z]", "", os.path.basename(path).lower())
+
+
+def _word_in_name(path: str, word: str) -> bool:
+    """The word appears in the file name, with ``_ - .`` and spaces ignored ("plumber invoice" is
+    plumber_invoice.pdf); a plural ask word also matches the singular in the name."""
+    squeezed = _squeezed_file_name(path)
+    if word in squeezed:
+        return True
+    stem = word[:-1] if len(word) > 3 and word.endswith("s") else ""
+    return bool(stem) and stem in squeezed
+
+
+def _home_relative_file_label(path: str) -> str:
+    home = os.path.expanduser("~").rstrip("/\\")
+    for prefix in {home, os.path.realpath(home)}:
+        prefix = prefix.rstrip("/\\")
+        if prefix and (path == prefix or path.startswith(prefix + os.sep)):
+            return "~" + path[len(prefix):]
+    return path
+
+
+def _stat_safe(path: str) -> os.stat_result | None:
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
+def _file_date_text(moment: Any) -> str:
+    return f"{moment.day} {moment:%B} {moment.year}"
+
+
+def _file_row(path: str) -> str:
+    info = _stat_safe(path)
+    size = _size_text(getattr(info, "st_size", 0) or 0)
+    changed = _file_date_text(_dt_from_ts(getattr(info, "st_mtime", 0) or 0))
+    return f"- {_home_relative_file_label(path)} — {size}, changed {changed}"
+
+
+def _dt_from_ts(ts: float) -> Any:
+    from datetime import datetime
+
+    return datetime.fromtimestamp(ts)
+
+
+def _resolve_word_matches(
+    words: tuple[str, ...], kind: str, place: str, *, source_context: dict | None
+) -> tuple[list[str], Any]:
+    """Files in the readable folders whose names contain every word (separators ignored).
+
+    Walks with the existing ``machine.find_file`` lane (same roots, budgets and phone fences as any
+    file lookup), then keeps the matches that carry all the words and the kind the owner named,
+    newest first. Returns ``(matches, refusal)``; ``refusal`` is only set when the search itself
+    could not run, and its text is the answer.
+    """
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+
+    lead = max(words, key=len)
+    execution = execute_authorized_runtime_tool("machine.find_file", {"name": lead}, source_context=dict(source_context or {}))
+    if execution is None or not getattr(execution, "ok", False):
+        return [], execution
+    found = [str(path) for path in (getattr(execution, "details", None) or {}).get("matches") or []]
+    matches = [path for path in dict.fromkeys(found) if all(_word_in_name(path, word) for word in words)]
+    suffixes = _FILE_KIND_SUFFIXES.get(kind)
+    if suffixes:
+        matches = [path for path in matches if path.lower().endswith(suffixes)]
+    if place:
+        wanted = f"/{place.lower()}/"
+        matches = [path for path in matches if wanted in path.lower().replace("\\", "/")]
+    ranked = sorted(((getattr(_stat_safe(path), "st_mtime", 0.0) or 0.0, path) for path in matches), reverse=True)
+    return [path for _stamp, path in ranked], None
+
+
+def _kind_noun_of(kind: str) -> str:
+    noun, _plural = _kind_nouns(kind)
+    return noun
+
+
+def _file_preview(path: str, *, source_context: dict | None) -> str:
+    """The first lines of a text file, or the first text of a PDF, so "pull it up" shows something."""
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+
+    context = dict(source_context or {})
+    lowered = path.lower()
+    if lowered.endswith(".pdf"):
+        execution = execute_authorized_runtime_tool("pdf.extract_text", {"path": path, "max_pages": 1}, source_context=context)
+        if execution is None or not getattr(execution, "ok", False):
+            return ""
+        rows = [line.strip()[:300] for line in str(getattr(execution, "response_text", "") or "").splitlines() if line.strip()][:3]
+        return "First of its text:\n" + "\n".join(rows) if rows else ""
+    if not lowered.endswith(_TEXT_PREVIEW_SUFFIXES):
+        return ""
+    execution = execute_authorized_runtime_tool(
+        "machine.read_file", {"path": path, "start_line": 1, "max_lines": 6, "verbatim": True}, source_context=context
+    )
+    if execution is None or not getattr(execution, "ok", False):
+        return ""
+    details = getattr(execution, "details", None) or {}
+    rows = [str(row.get("text") or "") for row in details.get("lines") or []][:6]
+    if not rows:
+        return ""
+    more = ""
+    if int(details.get("total_lines") or 0) > len(rows):
+        more = f"\n({int(details['total_lines'])} lines in total)"
+    return "First lines:\n" + "\n".join(rows) + more
+
+
+def _the_chats_folder_holds_the_named_file(user_input: str, source_context: dict | None) -> bool:
+    """Whether the turn names a file by its file name and the chat's own folder holds that file."""
+    root = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "").strip()
+    if not root:
+        return False
+    from core.agent_runtime.fast_paths_utility import _direct_workspace_read_request
+
+    named = _direct_workspace_read_request(user_input)
+    path = str((named or {}).get("path") or "").strip()
+    if not path:
+        return False
+    try:
+        return (Path(root).expanduser() / path).is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def present_named_file(ask: Any, *, session_id: str, source_context: dict | None) -> Any:
+    """``"pull up / open / show me <words>"``: resolve the words to real files and present them.
+
+    One match is named with its folder, size and changed date, and a text or PDF file shows its
+    first lines; several matches are listed (at most 5) for the owner to pick; none is a plain
+    miss. The reply is the same on the phone surface: the paired phone with computer rights reads
+    the same folders, so it gets the same answer rather than a promise.
+    """
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    words = tuple(str(word) for word in ask.words)
+    matches, refusal = _resolve_word_matches(words, str(ask.kind or ""), str(ask.place or ""), source_context=source_context)
+    if not matches and refusal is not None:
+        return refusal
+    asked = " ".join(words)
+    noun = _kind_noun_of(str(ask.kind or ""))
+    where = f" in your {ask.place} folder" if ask.place else " in your Desktop, Documents, Downloads, Pictures, Movies and Music folders"
+    observation = {
+        "intent": "machine.find_file", "ok": True, "status": "executed",
+        "query": list(words), "kind": ask.kind, "place": ask.place, "match_count": len(matches),
+    }
+    if not matches:
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed",
+            response_text=f"I couldn't find a {noun} matching '{asked}'{where}.",
+            details={"matches": [], "observation": observation},
+        )
+    if len(matches) == 1:
+        path = matches[0]
+        lines = [f"Here is the {noun} I found:", _file_row(path)]
+        preview = _file_preview(path, source_context=source_context)
+        if preview:
+            lines.append(preview)
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed", response_text="\n".join(lines),
+            details={"matches": matches, "observation": observation},
+        )
+    lines = [f"I found {len(matches)} {noun}s matching '{asked}':"]
+    lines.extend(_file_row(path) for path in matches[:5])
+    if len(matches) > 5:
+        lines.append(f"...and {len(matches) - 5} more.")
+    lines.append("Say which one you mean and I'll show it.")
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text="\n".join(lines),
+        details={"matches": matches, "observation": observation},
+    )
+
+
+def _names_a_file_just_shown(ask: Any, session_id: str) -> bool:
+    """Whether a bare "which is bigger, A or B" names, by all of its words, a file this chat was
+    just shown -- the follow-up "which is bigger, the trailer or the school play?" right after the
+    school play video was pulled up. Without that, the ask names no file and is not this lane's."""
+    shown = [str(path) for path in (_recall_file_answer(session_id) or {}).get("paths") or []]
+    return any(
+        all(_word_in_name(path, str(word)) for word in words)
+        for words in ask.names if words
+        for path in shown
+    )
+
+
+def compare_named_files(ask: Any, *, session_id: str, source_context: dict | None) -> Any:
+    """``"which of my videos is the biggest, A or B"``: measure the named files and answer with sizes.
+
+    Each alternative is resolved by its words (a kind word keeps only that kind); when several
+    files carry one alternative's words the largest of them is used and named. A missing
+    alternative is said plainly. With no alternatives (``"biggest of my videos"``) the largest file
+    of that kind in the readable folders is the answer.
+    """
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    kind = str(ask.kind or "")
+    noun = _kind_noun_of(kind) if kind else "file"
+    names = [tuple(str(word) for word in alternative) for alternative in ask.names if alternative]
+    found: list[tuple[str, str, int]] = []
+    missing: list[str] = []
+    if not names:
+        suffixes = _FILE_KIND_SUFFIXES.get(kind) or ()
+        best_path, best_size, refusal = "", -1, None
+        for place in _READABLE_HOME_PLACES:
+            execution = execute_authorized_runtime_tool(
+                "machine.find_largest", {"drive": f"~/{place}", "kind": "files", "top": 25},
+                source_context=dict(source_context or {}),
+            )
+            if execution is None or not getattr(execution, "ok", False):
+                if execution is not None and refusal is None:
+                    refusal = execution
+                continue
+            for entry in (getattr(execution, "details", None) or {}).get("entries") or []:
+                path = str(entry.get("path") or "")
+                size = int(entry.get("size_bytes") or 0)
+                if path and size > best_size and (not suffixes or path.lower().endswith(suffixes)):
+                    best_path, best_size = path, size
+        if not best_path:
+            return refusal
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed",
+            response_text=f"Your biggest {noun} is {_home_relative_file_label(best_path)} — {_size_text(best_size)}.",
+            details={"matches": [best_path], "sizes": {best_path: best_size},
+                     "observation": {"intent": "machine.find_largest", "ok": True, "status": "executed",
+                                     "kind": kind, "match_count": 1}},
+        )
+    for words in names:
+        matches, refusal = _resolve_word_matches(words, kind, str(ask.place or ""), source_context=source_context)
+        if not matches:
+            missing.append(" ".join(words))
+            continue
+        sized = [(int(getattr(_stat_safe(path), "st_size", 0) or 0), path) for path in matches]
+        size, path = max(sized)
+        found.append((" ".join(words), path, size))
+    if not found:
+        asked = " or ".join(f"'{name}'" for name in missing)
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="no_results",
+            response_text=f"I couldn't find a {noun} called {asked} in your files, so I can't compare them.",
+            details={"matches": [], "observation": {"intent": "machine.find_file", "ok": True,
+                                                    "status": "no_results", "query": [list(w) for w in names]}},
+        )
+    lines = []
+    winner_path = max((path for _n, path, _s in found), key=lambda path: dict((p, s) for _n, p, s in found)[path])
+    if len(found) > 1:
+        top_two = sorted((size for _n, _p, size in found), reverse=True)
+        head = (f"The bigger one is {os.path.basename(winner_path)}:" if top_two[0] != top_two[1]
+                else "They are the same size:")
+    else:
+        head = f"The only one I found is {os.path.basename(winner_path)}:"
+    lines.append(head)
+    for _name, path, size in sorted(found, key=lambda t: -t[2]):
+        lines.append(f"- {_home_relative_file_label(path)} — {_size_text(size)}")
+    if missing:
+        asked_missing = " or ".join(f"'{name}'" for name in missing)
+        lines.append(f"I couldn't find a {noun} called {asked_missing}, so the comparison leaves it out.")
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text="\n".join(lines),
+        details={"matches": [path for _n, path, _s in found], "sizes": {path: size for _n, path, size in found},
+                 "observation": {"intent": "machine.find_file", "ok": True, "status": "executed",
+                                 "kind": kind, "query": [list(w) for w in names], "match_count": len(found)}},
+    )
+
+
+_DATE_IN_TEXT_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"),
+    re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b"),
+    re.compile(r"\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b", re.IGNORECASE),
+    re.compile(r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})\b", re.IGNORECASE),
+)
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def _date_in_file_text(path: str, *, source_context: dict | None) -> Any:
+    """The first date written in a text file (an invoice's own date), if it has one up front."""
+    from datetime import datetime
+
+    if not path.lower().endswith(_TEXT_PREVIEW_SUFFIXES):
+        return None
+    preview = _file_preview(path, source_context=source_context)
+    body = preview.split("First lines:\n", 1)[-1] if preview else ""
+    for pattern in _DATE_IN_TEXT_RES:
+        match = pattern.search(body)
+        if match is None:
+            continue
+        parts = [part for part in match.groups()]
+        if pattern is _DATE_IN_TEXT_RES[0]:
+            year, month, day = int(parts[0]), int(parts[1]), int(parts[2])
+        elif pattern is _DATE_IN_TEXT_RES[1]:
+            day, month, year = int(parts[0]), int(parts[1]), int(parts[2])
+        elif pattern is _DATE_IN_TEXT_RES[2]:
+            day, month, year = int(parts[0]), _MONTHS.index(parts[1].capitalize()) + 1, int(parts[2])
+        else:
+            month, day, year = _MONTHS.index(parts[0].capitalize()) + 1, int(parts[1]), int(parts[2])
+        try:
+            return datetime(year, month, day)
+        except ValueError:
+            continue
+    return None
+
+
+def answer_file_date_question(question: Any, *, session_id: str, source_context: dict | None) -> Any:
+    """``"is that invoice from this month?"`` answered from the file that was just named.
+
+    A question about a file's date is a file question: the changed date is on the file, a date
+    written inside a text file is the file's own date, and the reply says which of the two it
+    used. ``None`` when nothing was named this session or the words match none of it, so the turn
+    keeps its normal lanes instead of a guess.
+    """
+    from datetime import datetime, timedelta
+
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    recalled = _recall_file_answer(session_id) or {}
+    paths = [str(path) for path in recalled.get("paths") or []]
+    if not paths:
+        return None
+    words = tuple(str(word) for word in question.words)
+    chosen = [path for path in paths if all(_word_in_name(path, word) for word in words)] if words else list(paths)
+    if not chosen:
+        return None
+    if len(chosen) > 1:
+        listed = "\n".join(f"- {_home_relative_file_label(path)}" for path in chosen[:5])
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed",
+            response_text=f"More than one file was just named, so I won't guess which one you mean:\n{listed}",
+            details={"paths": chosen, "observation": {"intent": "machine.read_file", "ok": True,
+                                                      "status": "ambiguous", "match_count": len(chosen)}},
+        )
+    path = chosen[0]
+    info = _stat_safe(path)
+    if info is None:
+        return None
+    label = _home_relative_file_label(path)
+    written = _date_in_file_text(path, source_context=source_context)
+    if written is not None:
+        moment, source_note = written, "I used the date written in the file"
+    else:
+        moment, source_note = datetime.fromtimestamp(info.st_mtime), "I used the file's changed date"
+    period = str(question.period or "")
+    now = datetime.now()
+    if not period:
+        birth = getattr(info, "st_birthtime", None)
+        if birth:
+            return RuntimeExecutionResult(
+                handled=True, ok=True, status="executed",
+                response_text=f"{label} was saved on {_file_date_text(datetime.fromtimestamp(birth))} ({source_note}).",
+                details={"path": path, "observation": {"intent": "machine.read_file", "ok": True, "status": "executed", "path": path}},
+            )
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed",
+            response_text=f"{label} was last changed on {_file_date_text(moment)} ({source_note}).",
+            details={"path": path, "observation": {"intent": "machine.read_file", "ok": True, "status": "executed", "path": path}},
+        )
+    if period == "this month":
+        within = (moment.year, moment.month) == (now.year, now.month)
+    elif period == "this year":
+        within = moment.year == now.year
+    elif period == "today":
+        within = moment.date() == now.date()
+    elif period == "yesterday":
+        within = moment.date() == now.date() - timedelta(days=1)
+    else:  # this week
+        within = moment.isocalendar()[:2] == now.isocalendar()[:2]
+    verdict = "Yes" if within else "No"
+    tail = f", not {period}" if not within else ""
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed",
+        response_text=f"{verdict} — {label} is from {_file_date_text(moment)}{tail} ({source_note}).",
+        details={"path": path, "observation": {"intent": "machine.read_file", "ok": True, "status": "executed",
+                                               "path": path, "period": period, "within": within}},
+    )
+
+
+def _phone_turn(source_context: dict | None) -> bool:
+    from core.request_trust import REMOTE_DEVICE_KEY, turn_is_remote
+
+    return bool(isinstance(source_context, dict) and source_context.get(REMOTE_DEVICE_KEY) and turn_is_remote(source_context))
+
+
+def send_file_to_phone(request: Any, *, source_context: dict | None) -> Any:
+    """Find the one file the user named (or the newest of a kind) and send it to their phone.
+
+    Several matches are listed for the user to pick; nothing is sent then. ``None`` when no tool
+    ran, so the turn continues.
+    """
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    context = dict(source_context or {})
+    if request.path:
+        return execute_authorized_runtime_tool("machine.send_to_phone", {"path": request.path}, source_context=context)
+    if request.listing is not None:
+        count = max(1, int(request.listing.limit or 1))
+        listed = list_files_of_kind(request.listing._replace(limit=count), source_context=source_context)
+        if listed is None or not getattr(listed, "ok", False):
+            return listed
+        entries = list((getattr(listed, "details", None) or {}).get("entries") or [])
+        if not entries:
+            return listed  # "No PDFs in ~/Downloads." is the answer
+        return send_files_to_phone([str(entry["path"]) for entry in entries[:count]], source_context=source_context)
+    found = find_named_files(request.search, source_context=source_context)
+    if found is None or not getattr(found, "ok", False):
+        return found
+    matches = list((getattr(found, "details", None) or {}).get("matches") or [])
+    names = {name.lower() for name in request.search[1]}
+    exact = [path for path in matches
+             if os.path.basename(path).lower() in names or os.path.splitext(os.path.basename(path))[0].lower() in names]
+    picked = exact if len(exact) == 1 else matches if len(matches) == 1 else []
+    if picked:
+        return execute_authorized_runtime_tool("machine.send_to_phone", {"path": picked[0]}, source_context=context)
+    if not matches:
+        return found  # the plain miss says what was searched
+    home = os.path.expanduser("~")
+    shown = [("~" + path[len(home):]) if path.startswith(home + os.sep) else path for path in (exact or matches)[:10]]
+    lines = [f"I found {len(exact or matches)} files that could be it, so I sent nothing yet. Which one should go to your phone?"]
+    lines.extend(f"- {path}" for path in shown)
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="needs_choice", response_text="\n".join(lines),
+        details={**(getattr(found, "details", None) or {}), "matches": matches},
+    )
+
+
+def send_files_to_phone(paths: list[str], *, source_context: dict | None) -> Any:
+    """Send each file to the phone or chat app, through the one send tool (same gate, folder fence and receipts).
+
+    One file is that tool's own answer. Several are said together: what went, and what did not and why. Before
+    (sls, Telegram and phone 2026-11-27) only one file could ever be sent, so "fetch me the latest 10" failed."""
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.execution.constants import SEND_MANY_MAX
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    context = dict(source_context or {})
+    paths = [path for path in paths if path][:SEND_MANY_MAX]
+    if len(paths) == 1:
+        return execute_authorized_runtime_tool("machine.send_to_phone", {"path": paths[0]}, source_context=context)
+    sent, missed, first_refusal = [], [], None
+    for path in paths:
+        execution = execute_authorized_runtime_tool("machine.send_to_phone", {"path": path}, source_context=context)
+        if execution is not None and getattr(execution, "ok", False):
+            sent.append(dict((getattr(execution, "details", None) or {}).get("sent") or {}) or {"name": os.path.basename(path)})
+        else:
+            missed.append((os.path.basename(path), str(getattr(execution, "response_text", "") or "no step ran")))
+            first_refusal = first_refusal or execution
+    if not sent:
+        return first_refusal
+    lines = [f"Sending {len(sent)} files:"] + [f"- {item.get('name')}" for item in sent]
+    if missed:
+        lines.append(f"Not sent ({len(missed)}):")
+        lines.extend(f"- {name}: {why}" for name, why in missed)
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text="\n".join(lines),
+        details={"sent_files": sent, "not_sent": [name for name, _ in missed],
+                 "observation": {"intent": "machine.send_to_phone", "ok": True, "status": "executed",
+                                 "sent_count": len(sent), "not_sent_count": len(missed)}},
+    )
+
+
+_DOCUMENT_SUFFIXES = (".pdf", ".doc", ".docx", ".pages", ".txt", ".rtf", ".md", ".odt", ".xls", ".xlsx", ".numbers",
+                      ".csv", ".ppt", ".pptx", ".key")
+
+
+def _age_text(seconds: float) -> str:
+    if seconds < 3600:
+        return f"{max(1, int(seconds // 60))} min ago"
+    if seconds < 86400:
+        hours = int(seconds // 3600)
+        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+    days = int(seconds // 86400)
+    return f"{days} day{'s' if days != 1 else ''} ago"
+
+
+def _named_place_of(text: str) -> str:
+    from core.execution.constants import _named_place
+
+    return _named_place(text)
+
+
+_KIND_WALK_DEPTH = 3
+_KIND_WALK_MAX_FILES = 20000
+_KIND_WALK_SKIP = frozenset({"node_modules", "__pycache__", "venv", ".venv", "Library"})
+
+# The to-do file scan is bounded like the kind walk, but tighter: a list file lives at the top of
+# a folder, and the ask is a person waiting on their list.
+_TODO_SCAN_DEPTH = 3
+_TODO_SCAN_MAX_ENTRIES = 2000
+_TODO_SCAN_SKIP = frozenset({"node_modules", "__pycache__", "venv", ".venv", "Library"})
+_TODO_SCAN_SUFFIXES = (".txt", ".md")
+_TODO_SCAN_PREFIXES = ("todo", "to-do", "to_do", "to do")
+_TODO_INFIX_RE = re.compile(r"\btodos?\b")
+
+
+def _files_under(folder: str, label_root: str) -> list[dict[str, str]]:
+    """The files in ``folder`` and up to three levels below, labelled from ``label_root``."""
+    import time as _time
+
+    found: list[dict[str, str]] = []
+    deadline = _time.monotonic() + 3.0
+    pending = [(folder, label_root, 0)]
+    while pending and len(found) < _KIND_WALK_MAX_FILES and _time.monotonic() < deadline:
+        current, label, depth = pending.pop(0)
+        try:
+            with os.scandir(current) as scan:
+                for item in scan:
+                    if item.name.startswith("."):
+                        continue
+                    try:
+                        if item.is_file(follow_symlinks=False):
+                            found.append({"path": f"{label}/{item.name}", "type": "file"})
+                        elif (
+                            item.is_dir(follow_symlinks=False)
+                            and depth < _KIND_WALK_DEPTH
+                            and item.name not in _KIND_WALK_SKIP
+                            and not os.path.exists(os.path.join(item.path, ".git"))
+                        ):
+                            pending.append((item.path, f"{label}/{item.name}", depth + 1))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return found
+
+
+_MEDIA_PLACE = {"image": "Pictures", ".jpg": "Pictures", ".png": "Pictures", ".heic": "Pictures", ".gif": "Pictures",
+                "video": "Movies", ".mov": "Movies", ".mp4": "Movies", "audio": "Music", ".mp3": "Music", ".m4a": "Music"}
+
+
+def _default_places(kind: str) -> list[str]:
+    """Desktop, Downloads and Documents, and the media folder of that kind (photos live in ~/Pictures)."""
+
+    media = _MEDIA_PLACE.get(kind)
+    return ["Desktop", "Downloads", "Documents", *([media] if media else [])]
+
+
+def _places_text(places: list[str]) -> str:
+    return ", ".join(places[:-1]) + " and " + places[-1] if len(places) > 1 else (places[0] if places else "")
+
+
+def _open_newest_one_followup(user_input: str, *, session_id: str, source_context: dict | None) -> Any:
+    """The folder VOOL listed last in this chat, for "open the latest one"; ``None`` otherwise."""
+    from core.execution.constants import machine_open_newest_one_followup
+
+    if not re.search(r"\bone\b", str(user_input or ""), re.IGNORECASE):
+        return None
+    try:
+        transcript, _source = canonical_runtime_transcript(
+            session_id=session_id, source_context=source_context, current_user_text=user_input,
+            max_messages=4, max_chars=4000,
+        )
+    except Exception:
+        return None
+    replies = [str(row.get("content") or "") for row in transcript or [] if str(row.get("role") or "") == "assistant"]
+    return machine_open_newest_one_followup(user_input, replies[-1]) if replies else None
+
+
+#: The headers of VOOL's own file listings (machine.list_directory, list_files_of_kind) and folder counts: the folder
+#: they name, so a follow-up can point into them.
+_LISTING_HEADER_RES = (
+    re.compile(r"^(?P<noun>[\w ]+?)(?:,\s+newest first,)?\s+under\s+`(?P<place>~[^`]*)`:\s*$"),
+    re.compile(r"^(?:Newest|Oldest)\s+in\s+`(?P<place>~[^`]*)`:\s*$"),
+    re.compile(r"^(?:\d+|The\s+\w+)\s+(?P<noun>[\w ]+?)\s+in\s+(?P<place>~/[^,:]+?)(?:\s+from the last [^,:]+)?(?:\s+bigger than [^,:]+)?[,:]"),
+    re.compile(r"^`(?P<place>~[^`]*)`\s+holds\s+\d+\s+(?P<noun>[\w ]+?)(?:\s+\(|\.)"),
+)
+_LISTED_ROW_RE = re.compile(r"^-\s+(?P<label>.+?)(?:/)?(?:\s+\([^()]*\))?\s*$")
+
+
+def _listing_in_reply(reply: str) -> tuple[str, str, list[str]] | None:
+    """(folder, kind noun, the files in shown order) of a file listing VOOL wrote, or ``None``.
+
+    Only files that exist are kept: a row is VOOL's own label, read back to a real path or dropped."""
+    lines = [line.rstrip() for line in str(reply or "").splitlines()]
+    for index, line in enumerate(lines):
+        header = next((m for rx in _LISTING_HEADER_RES if (m := rx.search(line.strip())) is not None), None)
+        if header is None:
+            continue
+        place = header.group("place").rstrip("/")
+        noun = (header.groupdict().get("noun") or "").strip().lower()
+        files: list[str] = []
+        for row in lines[index + 1:]:
+            match = _LISTED_ROW_RE.match(row.strip())
+            if match is None:
+                if files or row.strip():
+                    break
+                continue
+            if row.strip().endswith("/") or re.search(r"/\s*\(", row):
+                continue  # a folder
+            label = match.group("label").strip().strip("`")
+            path = label if label.startswith("~/") else f"{place}/{label}"
+            if os.path.isfile(os.path.expanduser(path)):
+                files.append(path)
+        return place, noun, files
+    return None
+
+
+def _with_intent(execution: Any, intent: str) -> Any:
+    if execution is not None:
+        with contextlib.suppress(Exception):
+            execution.details = {**dict(getattr(execution, "details", None) or {}), "_fast_path_intent": intent}
+    return execution
+
+
+def _listed_item_followup(user_input: str, *, session_id: str, source_context: dict | None) -> Any:
+    """Send or show the files a follow-up points at in the list VOOL gave just before; ``None`` when it is not one.
+
+    sls's phone and Telegram, 2026-11-27: "fetch me the top one from the list", "download this for me", "view this
+    picture" and "ok so fetch me latest 10" after a listing or a count went to the model, which has no file tool
+    there: the wrong file was named and nothing was sent. The pick is read by shape (core.execution.constants.
+    listed_item_pick), the files from VOOL's own last listing in this chat; nothing is guessed when there is none."""
+    from core.execution.constants import _KIND_WORDS, SEND_MANY_MAX, KindListing, listed_item_pick
+    from core.request_trust import turn_is_remote
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    pick = listed_item_pick(user_input)
+    if pick is None:
+        return None
+    try:
+        transcript, _source = canonical_runtime_transcript(
+            session_id=session_id, source_context=source_context, current_user_text=user_input,
+            max_messages=6, max_chars=8000,
+        )
+    except Exception:
+        return None
+    replies = [str(row.get("content") or "") for row in transcript or [] if str(row.get("role") or "") == "assistant"][-3:]
+    back, found = next(((n, listed) for n, reply in enumerate(reversed(replies))
+                        if (listed := _listing_in_reply(reply)) is not None), (0, None))
+    if found is None:
+        return None
+    place, noun, files = found
+    if pick.this:
+        # "this" is the one file the last reply named, or the only one listed; with several, ask which.
+        named = [path for path in files if back and os.path.basename(path) in replies[-1]]
+        chosen = named[:1] if len(set(named)) == 1 else files[:1] if len(files) == 1 else []
+        if not chosen:
+            if not files:
+                return None
+            shown = "\n".join(f"{n}. {os.path.basename(path)}" for n, path in enumerate(files[:10], 1))
+            return RuntimeExecutionResult(
+                handled=True, ok=True, status="needs_choice",
+                response_text=f"Which one? Say its number from the list, like \"the second one\".\n{shown}",
+                details={"observation": {"intent": "machine.list_directory", "ok": True, "status": "needs_choice",
+                                         "path": place, "entries": [{"path": path} for path in files[:10]]}},
+            )
+    elif pick.positions:
+        chosen = [files[n - 1] for n in pick.positions if 0 < n <= len(files)]
+        if not chosen:
+            return RuntimeExecutionResult(
+                handled=True, ok=True, status="no_results",
+                response_text=f"That list has {len(files)} file{'s' if len(files) != 1 else ''}, so there is no number "
+                              f"{pick.positions[0]}. Ask for one of 1 to {len(files)}." if files else "That list has no files to send.",
+                details={"observation": {"intent": "machine.list_directory", "ok": True, "status": "no_results", "path": place}},
+            )
+    else:
+        count = min(pick.count, SEND_MANY_MAX)
+        chosen = files[:count]
+        if len(chosen) < count and noun:
+            # A count or a short list: list that kind in that folder again, newest first, as many as asked.
+            kind = _KIND_WORDS.get(noun.split()[-1], "")
+            listed = list_files_of_kind(KindListing(kind, place.removeprefix("~/"), None, "newest", count), source_context=source_context)
+            if listed is None or not getattr(listed, "ok", False):
+                return listed
+            chosen = [str(entry["path"]) for entry in (getattr(listed, "details", None) or {}).get("entries") or []][:count]
+        if not chosen:
+            return None
+    if pick.verb == "send" or turn_is_remote(source_context):
+        # A phone or chat app sees a file by getting it; on the computer, "send" goes to the paired phone.
+        return _with_intent(send_files_to_phone(chosen, source_context=source_context), "machine.send_to_phone")
+    where = "\n".join(f"- {path}" for path in chosen)
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text=f"{where}\n\n{OPEN_ON_COMPUTER_NOTE}",
+        details={"observation": {"intent": "machine.list_directory", "ok": True, "status": "executed", "path": place,
+                                 "entries": [{"path": path} for path in chosen]}},
+    )
+
+
+#: Said on the computer after the newest file is found: VOOL has no tool that opens a file in another app.
+OPEN_ON_COMPUTER_NOTE = "I can't open files in other apps from the chat, so it is still in that folder."
+
+
+def _names_the_bound_workspace(name: str, source_context: dict | None) -> bool:
+    """"what's in the work folder?" in a chat bound to a folder called work is about that folder: its lane answers."""
+    root = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "").strip()
+    if not root:
+        return False
+
+    def squashed(value: str) -> str:
+        return re.sub(r"[\s_\-]+", "", value.lower())
+
+    return squashed(Path(root).name) == squashed(name)
+
+
+def _names_a_bound_project_file(user_input: str, source_context: dict | None) -> bool:
+    """The ask names a file in the folder this chat is bound to (see `question_names_project_file`).
+
+    Only a chat bound to a project or a chosen folder lists anything here; a failed check keeps the
+    computer-wide lanes, as before.
+    """
+    context = dict(source_context or {})
+    if str(context.get("workspace_binding") or "") not in {"project", "explicit"} and not context.get("project_id"):
+        return False
+    try:
+        from core.agent_runtime.workspace_question_evidence import question_names_project_file
+
+        return question_names_project_file(user_input, context)
+    except Exception:
+        return False
+
+
+def list_named_folder(name: str, *, source_context: dict | None) -> Any:
+    """Find a folder by a word of its name and list it when exactly one folder matches.
+
+    "whats inside the lisbon folder?" means ~/Pictures/Holiday Lisbon 2026: the exact resolver misses it, and
+    the model asked whether Lisbon was the city or the Kinks album. Several matches, or none, answer with the
+    search itself, so VOOL never picks one folder for the person. ``None`` when no tool ran.
+    """
+    found = execute_authorized_runtime_tool("machine.find_folder", {"name": name}, source_context=dict(source_context or {}))
+    if found is None or not getattr(found, "ok", False):
+        return found
+    matches = [str(path) for path in list((getattr(found, "details", None) or {}).get("matches") or []) if str(path)]
+    if len(matches) != 1:
+        return found
+    listed = execute_authorized_runtime_tool(
+        "machine.list_directory", {"path": matches[0], "limit": 200}, source_context=dict(source_context or {}),
+    )
+    return listed if listed is not None and getattr(listed, "ok", False) else found
+
+
+def open_newest_file(listing: Any, *, phone_turn: bool, source_context: dict | None) -> Any:
+    """Find the newest file of a kind; send it to the phone on a phone turn, else say where it is.
+
+    Never claims it was opened: measured 2026-10-28 on qwen3:8b, "open the newest screenshot" was answered
+    "I'll open the newest screenshot for you" with no tool run. ``None`` when no tool ran.
+    """
+    from core.execution.constants import SendToPhone
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    if phone_turn:
+        return send_file_to_phone(SendToPhone(listing=listing), source_context=source_context)
+    listed = list_files_of_kind(listing._replace(limit=1), source_context=source_context)
+    if listed is None or not getattr(listed, "ok", False):
+        return listed
+    if not list((getattr(listed, "details", None) or {}).get("entries") or []):
+        return listed  # "No screenshots in ~/Desktop." is the answer
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status=str(getattr(listed, "status", "") or "executed"),
+        response_text=f"{listed.response_text}\n\n{OPEN_ON_COMPUTER_NOTE}",
+        details=dict(getattr(listed, "details", None) or {}),
+    )
+
+
+def list_files_of_kind(listing: Any, *, source_context: dict | None) -> Any:
+    """List one KIND of file in a folder (or Desktop, Downloads and Documents), newest first.
+
+    Each folder is opened through ``machine.list_directory`` (same gate, same roots, same phone
+    folder fence) and its files are then walked a few levels down to keep the ones whose kind, age
+    and size fit. ``None`` when no tool ran, so the turn continues.
+    """
+    import time as _time
+
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.execution.constants import KindListing
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    listing = KindListing(*listing)
+    places = [listing.place] if listing.place else _default_places(listing.kind)
+    opened: list[tuple[str, Any]] = []
+    refused = None
+    for place in places:
+        execution = execute_authorized_runtime_tool(
+            "machine.list_directory", {"path": f"~/{place}", "limit": 200}, source_context=dict(source_context or {})
+        )
+        if execution is None:
+            continue
+        if not getattr(execution, "ok", False):
+            refused = refused or execution
+            continue
+        opened.append((place, execution))
+    if not opened:
+        return refused  # a refusal or a missing folder is the answer; None when nothing ran
+    kind = listing.kind
+    suffixes = (
+        (kind, ".jpeg") if kind == ".jpg" else (kind,) if kind.startswith(".")
+        else _DOCUMENT_SUFFIXES if kind == "document" else _FILE_KIND_SUFFIXES.get(kind)
+    )
+    now = _time.time()
+    found: list[tuple[float, int, str]] = []
+    for place, execution in opened:
+        details = dict(getattr(execution, "details", None) or {})
+        # The tool lists one level, alphabetically, 200 at most: a busy Downloads hides the newest
+        # screenshot past the page, and "the pdfs in my documents" sit in Taxes/ and Work/. The
+        # folder was just authorized for this turn, so its files are walked here (a few levels,
+        # bounded), skipping hidden folders and other projects' checkouts.
+        label_root = str(details.get("path") or f"~/{place}")
+        entries = _files_under(os.path.expanduser(label_root), label_root) or list(details.get("entries") or [])
+        for entry in entries:
+            if entry.get("type") != "file":
+                continue
+            label = str(entry.get("path") or "")
+            if suffixes and not label.lower().endswith(suffixes):
+                continue
+            if listing.name_contains and listing.name_contains not in re.sub(
+                r"[\s_\-]+", "", os.path.basename(label).lower()
+            ):
+                continue
+            try:
+                info = os.stat(os.path.expanduser(label))
+            except OSError:
+                continue
+            if listing.max_age_days is not None and now - info.st_mtime > listing.max_age_days * 86400:
+                continue
+            if listing.min_bytes is not None and info.st_size < listing.min_bytes:
+                continue
+            found.append((info.st_mtime, info.st_size, label))
+    if listing.order == "largest":
+        found.sort(key=lambda row: row[1], reverse=True)
+    else:
+        found.sort(key=lambda row: row[0], reverse=listing.order != "oldest")
+    singular, plural = _kind_nouns(kind)
+    if listing.name_contains == "screenshot":
+        singular, plural = "screenshot", "screenshots"
+    noun = singular if len(found) == 1 else plural
+    where = f"~/{listing.place}" if listing.place else _places_text(places)
+    when = "" if listing.max_age_days is None else (
+        f" from the last {round(listing.max_age_days * 24)} hours" if listing.max_age_days < 1
+        else " from the last day" if listing.max_age_days == 1 else f" from the last {listing.max_age_days:g} days"
+    )
+    bigger = "" if listing.min_bytes is None else f" bigger than {_size_text(listing.min_bytes)}"
+    order_text = {"largest": "largest first", "oldest": "oldest first"}.get(listing.order, "newest first")
+
+    def row(modified: float, size: int, label: str) -> str:
+        return f"- {label} ({_age_text(now - modified)}, {_size_text(size)})"
+
+    if found and listing.limit == 1:
+        first = {"oldest": "oldest", "largest": "largest"}.get(listing.order, "newest")
+        lines = [f"The {first} {singular} in {where}{when}{bigger}:", row(*found[0])]
+    elif found:
+        shown = found[: listing.limit or 30]
+        lines = [f"{len(found)} {noun} in {where}{when}{bigger}, {order_text}:"]
+        lines.extend(row(*item) for item in shown)
+        if len(found) > len(shown):
+            lines.append(f"...and {len(found) - len(shown)} more.")
+    else:
+        lines = [f"No {plural} in {where}{when}{bigger}."]
+    first_details = dict(getattr(opened[0][1], "details", None) or {})
+    observation = dict(first_details.get("observation") or {})
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed" if found else "no_results", response_text="\n".join(lines),
+        details={**first_details, "entries": [{"path": label, "modified": modified, "size_bytes": size} for modified, size, label in found],
+                 "observation": {**observation, "intent": "machine.list_directory", "kind": kind, "place": listing.place,
+                                 "max_age_days": listing.max_age_days, "order": listing.order,
+                                 "min_bytes": listing.min_bytes, "match_count": len(found)}},
+    )
+
+
+_BARE_FILE_NAME_RE = re.compile(
+    r"(?<![\w/~.])(?P<name>[A-Za-z0-9][\w\-]*(?:\.[\w\-]+)*\."
+    r"(?:txt|md|markdown|pdf|csv|tsv|json|ya?ml|xml|html?|log|rtf|ini|toml|conf|py|js|ts|sh|sql))\b",
+    re.IGNORECASE,
+)
+
+
+def _the_bound_project_holds(name: str, source_context: dict | None) -> bool:
+    """Whether the folder this chat is bound to holds a file of this name (anywhere inside it)."""
+    from core.runtime_execution_tools import _nearby_workspace_matches
+
+    root = str((source_context or {}).get("workspace") or (source_context or {}).get("workspace_root") or "").strip()
+    if not root or not name:
+        return False
+    workspace_root = Path(root).expanduser()
+    return (workspace_root / name).exists() or bool(_nearby_workspace_matches(name, workspace_root=workspace_root, limit=1))
+
+
+def read_home_file_the_project_lacks(
+    agent: Any, user_input: str, *, session_id: str, source_context: dict | None
+) -> dict[str, Any] | None:
+    """Read the ONE file of that name in Desktop, Downloads or Documents when the project has none.
+
+    The workspace lane answered "There is no file at notes.txt ... ask me to search your Desktop,
+    Downloads and Documents" -- so do that search, and read the file when exactly one matches.
+    """
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.execution.constants import _TYPED_FILE_CONTENT_CUE_RE
+
+    text = " ".join(str(user_input or "").split())
+    named = _BARE_FILE_NAME_RE.search(text)
+    if named is None or "/" in text or "\\" in text or not _TYPED_FILE_CONTENT_CUE_RE.search(text):
+        return None
+    if re.search(r"\b(?:copy|move|rename|send|email|upload|delete|remove|zip|compress|convert|translate|edit|write|create|make|save)\b",
+                 text, re.IGNORECASE):
+        return None
+    name = named.group("name")
+    if _the_bound_project_holds(name, source_context):
+        return None  # the project's own file is the workspace lane's
+    found = execute_authorized_runtime_tool("machine.find_file", {"name": name}, source_context=dict(source_context or {}))
+    if found is None or not getattr(found, "ok", False):
+        return None
+    matches = [path for path in list(dict(getattr(found, "details", None) or {}).get("matches") or [])
+               if os.path.basename(str(path)).lower() == name.lower()]
+    if len(matches) != 1:
+        return None
+    path = str(matches[0])
+    intent = "pdf.extract_text" if path.lower().endswith(".pdf") else "machine.read_file"
+    arguments = {"path": path} if intent == "pdf.extract_text" else {"path": path, "start_line": 1, "max_lines": 200, "verbatim": False}
+    execution = execute_authorized_runtime_tool(intent, arguments, source_context=dict(source_context or {}))
+    if execution is None:
+        return None
+    return _machine_tool_fast_path_result(
+        agent, user_input=user_input, session_id=session_id, source_context=source_context,
+        intent=intent, execution=execution, reason="machine_read_fast_path",
+    )
+
+
+def _todo_list_files(roots: list[str]) -> list[tuple[float, str]]:
+    """The to-do-looking text files under ``roots``, newest first (ties by name).
+
+    Bounded the way the kind listing bounds its walk: three levels deep, hidden and app-owned
+    folders skipped, a hard entry cap so a huge folder cannot stall the turn.
+    """
+    import time as _time
+
+    found: list[tuple[float, str]] = []
+    scanned = 0
+    deadline = _time.monotonic() + 4.0
+    for root_label in roots:
+        root = os.path.expanduser(root_label)
+        root_depth = root.rstrip(os.sep).count(os.sep)
+        try:
+            walk = os.walk(root, followlinks=False)
+            for dirpath, dirnames, filenames in walk:
+                if dirpath.rstrip(os.sep).count(os.sep) - root_depth >= _TODO_SCAN_DEPTH:
+                    dirnames[:] = []
+                dirnames[:] = [d for d in dirnames if d not in _TODO_SCAN_SKIP and not d.startswith(".")]
+                for name in filenames:
+                    scanned += 1
+                    if scanned > _TODO_SCAN_MAX_ENTRIES or _time.monotonic() > deadline:
+                        found.sort(key=lambda item: (-item[0], item[1]))
+                        return found
+                    if name.startswith("."):
+                        continue
+                    stem, ext = os.path.splitext(name)
+                    if ext.lower() not in _TODO_SCAN_SUFFIXES:
+                        continue
+                    lowered = stem.lower()
+                    if not (lowered.startswith(_TODO_SCAN_PREFIXES) or _TODO_INFIX_RE.search(lowered)):
+                        continue
+                    path = os.path.join(dirpath, name)
+                    try:
+                        found.append((os.stat(path).st_mtime, path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    found.sort(key=lambda item: (-item[0], item[1]))
+    return found
+
+
+def _todo_label(path: str) -> str:
+    """``Desktop/todo.txt`` for a path under the home folder, else the path as typed."""
+    home = os.path.expanduser("~")
+    if path == home or path.startswith(home + os.sep):
+        tail = path[len(home):].lstrip(os.sep)
+        return tail if tail else path
+    return path
+
+
+def read_the_named_todo_list(
+    agent: Any,
+    user_input: str,
+    *,
+    session_id: str,
+    source_context: dict[str, object] | None,
+) -> dict[str, Any] | None:
+    """Read the owner's to-do list FILE when the ask names the list ("what's on my to do list?").
+
+    Measured on the phone parity audit 2026-10-29: with ~/Desktop/todo.txt on the disk, "whats on
+    my to do list again" reached a model seated with no file tool and was refused ("I don't have
+    access to your personal to-do list"), and "what was on that todo list on my desktop again?"
+    was answered with a directory listing of the Desktop. The noun names a file here: resolve it
+    to the real file (the folder the ask names, else Desktop and Documents, newest first), read it
+    with the file read tool and show the items. A phone turn runs the same read through the same
+    authorized door, so its grants and folder limits are enforced exactly as for any other read.
+    """
+    todo = machine_todo_list_read_intent(user_input)
+    if todo is None:
+        return None
+    from core.request_trust import (
+        REMOTE_GRANT_COMPUTER,
+        remote_grant_refusal_text,
+        remote_turn_chat_app,
+        remote_turn_device,
+        remote_turn_folders,
+        remote_turn_lacks,
+        turn_is_remote,
+    )
+
+    if todo.place is not None:
+        roots = [f"~/{todo.place}"]
+        miss_text = f"I couldn't find a to-do list file on your {todo.place}. Tell me where it is."
+    else:
+        roots = ["~/Desktop", "~/Documents", "~/Downloads"]
+        miss_text = "I couldn't find a to-do list file in Desktop or Documents. Tell me where it is."
+    if turn_is_remote(source_context):
+        if remote_turn_device(source_context) is None and remote_turn_chat_app(source_context) is None:
+            # A remote stamp this runtime cannot read back as a paired phone did not come through
+            # the sealed phone door; the turn keeps the lanes it has always had.
+            return None
+        if remote_turn_lacks(source_context, REMOTE_GRANT_COMPUTER):
+            # The scan never runs for a phone without the computer right: what is or is not on
+            # this disk is not this lane's to disclose there, and the answer the person needs is
+            # where to turn the right on.
+            from core.request_trust import seal_remote_grant_refusal
+
+            return seal_remote_grant_refusal(agent._fast_path_result(
+                session_id=session_id,
+                user_input=user_input,
+                response=remote_grant_refusal_text(source_context, REMOTE_GRANT_COMPUTER),
+                confidence=0.95,
+                source_context=source_context,
+                reason="phone_without_computer_rights",
+            ), REMOTE_GRANT_COMPUTER)
+        folders = remote_turn_folders(source_context)
+        if folders is not None:
+            # A phone the owner held to chosen folders never hears about -- let alone reads -- a
+            # file outside them, so the scan itself runs inside those folders only.
+            chosen = [folder for folder in folders if folder]
+            roots = chosen
+            named = ", ".join(_todo_label(folder) for folder in chosen) or "the folders you allowed"
+            miss_text = f"I couldn't find a to-do list file in {named}. Tell me where it is."
+    else:
+        # On the owner's own computer, no file is also the moment to say VOOL can keep the list
+        # itself (core/todo_list_turn.py); a plain list ask reaches this lane only while that list
+        # has never been used.
+        miss_text += " Or say \"add milk to my to-do list\" and I'll keep one for you in VOOL."
+    matches = _todo_list_files(roots)
+    if not matches:
+        return agent._fast_path_result(
+            session_id=session_id,
+            user_input=user_input,
+            response=miss_text,
+            confidence=0.9,
+            source_context=source_context,
+            reason="todo_list_read_fast_path",
+        )
+    newest = matches[0][1]
+    execution: Any = None
+    read_candidate = newest
+    for _, candidate in matches[:3]:
+        read_candidate = candidate
+        execution = execute_authorized_runtime_tool(
+            "machine.read_file",
+            {"path": candidate, "start_line": 1, "max_lines": 200, "verbatim": True},
+            source_context=dict(source_context or {}),
+        )
+        if execution is None:
+            return None
+        status = str(getattr(execution, "status", "") or "")
+        if getattr(execution, "ok", False) or status in REFUSAL_STATUSES or status in {"not_allowed"}:
+            break
+        # The newest candidate was unreadable (binary, vanished between scan and read): the next
+        # one is a real answer too, so it is tried before any failure text is shown.
+    if not getattr(execution, "ok", False):
+        # The read itself was refused (a phone without the computer right, a path outside the
+        # lane, or no candidate was readable): that refusal is the answer, in its own words.
+        return _machine_tool_fast_path_result(
+            agent,
+            user_input=user_input,
+            session_id=session_id,
+            source_context=source_context,
+            intent="machine.read_file",
+            execution=execution,
+            reason="todo_list_read_fast_path",
+        )
+    if len(matches) == 1:
+        header = f"Your to-do list ({_todo_label(read_candidate)}):"
+    else:
+        others = [_todo_label(path) for _, path in matches[:3] if path != read_candidate]
+        if len(matches) > 3:
+            others.append(f"+{len(matches) - 3} more")
+        header = (
+            f"I found {len(matches)} to-do list files and read "
+            f"{'the newest one' if read_candidate == newest else 'the newest one I could read'}, {_todo_label(read_candidate)}."
+        )
+        if others:
+            header += f" The other{'s' if len(others) > 1 else ''}: {', '.join(others)}."
+    body = str(getattr(execution, "response_text", "") or "").strip()
+    return _machine_tool_fast_path_result(
+        agent,
+        user_input=user_input,
+        session_id=session_id,
+        source_context=source_context,
+        intent="machine.read_file",
+        execution=execution,
+        reason="todo_list_read_fast_path",
+        response_text=f"{header}\n{body}" if body else header,
+    )
+
+
+def measure_folder_size(place: str, *, source_context: dict | None) -> Any:
+    """Add up the files under one home folder, after ``machine.list_directory`` opened it."""
+    import time as _time
+
+    from core.authorized_tool_execution import execute_authorized_runtime_tool
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    execution = execute_authorized_runtime_tool(
+        "machine.list_directory", {"path": f"~/{place}", "limit": 1}, source_context=dict(source_context or {})
+    )
+    if execution is None or not getattr(execution, "ok", False):
+        return execution
+    details = dict(getattr(execution, "details", None) or {})
+    label = str(details.get("path") or f"~/{place}")
+    total = files = folders = 0
+    complete = True
+    deadline = _time.monotonic() + 8.0
+    pending = [os.path.expanduser(label)]
+    while pending:
+        if _time.monotonic() > deadline:
+            complete = False
+            break
+        current = pending.pop()
+        try:
+            with os.scandir(current) as scan:
+                for item in scan:
+                    try:
+                        if item.is_symlink():
+                            continue
+                        if item.is_dir():
+                            folders += 1
+                            pending.append(item.path)
+                        elif item.is_file():
+                            files += 1
+                            total += item.stat().st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    text = f"{label} uses {_size_text(total)}: {files} file{'s' if files != 1 else ''} in {folders} folder{'s' if folders != 1 else ''}."
+    if not complete:
+        text = f"{label} uses at least {_size_text(total)} (the count stopped after 8 seconds): {files} files in {folders} folders so far."
+    observation = dict(details.get("observation") or {})
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text=text,
+        details={**details, "size_bytes": total, "file_count": files, "folder_count": folders, "complete": complete,
+                 "observation": {**observation, "intent": "machine.list_directory", "measured": "folder_size",
+                                 "size_bytes": total, "complete": complete}},
+    )
+
+
+_SPREADSHEET_PLACES = ("Desktop", "Downloads", "Documents")
+
+
+def _csv_files_under_home_places(matches: list[str], words: tuple[str, ...]) -> tuple[list[str], list[str]]:
+    """The ``.csv`` files under Desktop/Downloads/Documents; the ones whose NAME carries one of
+    the ask's words come first, and when no name does, every csv stays a candidate."""
+    home = os.path.expanduser("~")
+    roots = [os.path.realpath(os.path.join(home, place)) for place in _SPREADSHEET_PLACES]
+    under: list[str] = []
+    for path in dict.fromkeys(str(item) for item in matches):
+        if not path.lower().endswith(".csv"):
+            continue
+        try:
+            real = os.path.realpath(path)
+        except OSError:
+            continue
+        if any(real.startswith(root + os.sep) for root in roots if os.path.isdir(root)):
+            under.append(path)
+    return _csv_named_first(under, words), under
+
+
+def _csv_named_first(paths: list[str], words: tuple[str, ...]) -> list[str]:
+    """The paths whose file NAME carries one of the ask's words, or all of them when none does."""
+    stems = [word.lower()[:-1] if len(word) > 4 and word.lower().endswith("s") and not word.lower().endswith("ss")
+             else word.lower() for word in words]
+    named = [
+        path for path in paths
+        if any(token.startswith(stem) for token in re.findall(r"[0-9a-z]+", os.path.basename(path).lower()) for stem in stems)
+    ]
+    return named or paths
+
+
+def _csv_files_in_phone_folders(folders: tuple[str, ...], source_context: dict | None) -> tuple[list[str], Any]:
+    """The ``.csv`` files directly inside the folders a phone is held to, and the first refusal.
+
+    A machine-wide csv search cannot be held to a folder, so such a phone is refused it; each
+    chosen folder is listed through the same fenced tool instead. A csv that is a link out of
+    its folder is not in the folder and is skipped.
+    """
+    found: list[str] = []
+    refusal = None
+    for folder in folders:
+        listed = execute_authorized_runtime_tool(
+            "machine.list_directory", {"path": folder, "limit": 200}, source_context=dict(source_context or {})
+        )
+        if listed is None:
+            continue
+        if not getattr(listed, "ok", False):
+            refusal = refusal or listed
+            continue
+        root = os.path.realpath(folder)
+        for entry in (getattr(listed, "details", None) or {}).get("entries") or []:
+            name = str(entry.get("name") or "")
+            if entry.get("type") != "file" or not name.lower().endswith(".csv"):
+                continue
+            path = os.path.join(root, name)
+            if os.path.realpath(path).startswith(root + os.sep):
+                found.append(path)
+    return found, refusal
+
+
+def answer_spreadsheet_question(question: Any, *, source_context: dict | None) -> Any:
+    """Answer a totals question about the owner's own csv file by reading the file it names.
+
+    "i downloaded my bank thing as a csv, how much did i spend in october? not counting the
+    salary" was answered from no file at all ("I can't access files directly") while the csv sat
+    in Downloads (phone parity audit F17). The csv is found with the same safe-roots walk and the
+    same phone rights fence as any file lookup; the newest of several wins and the reply names
+    the file, the rows and the rule, so the person can check every number. Read-only: nothing is
+    advised, nothing is changed. ``None`` when no tool ran, so the turn continues as before.
+    """
+    from core.request_trust import remote_turn_folders, turn_is_remote
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    folders = remote_turn_folders(source_context) if turn_is_remote(source_context) else None
+    if folders:
+        # A phone held to chosen folders: the csv files in those folders, nothing else.
+        in_folders, refusal = _csv_files_in_phone_folders(folders, source_context)
+        if not in_folders and refusal is not None:
+            return refusal
+        everywhere, under_places = in_folders, in_folders
+        matches = _csv_named_first(in_folders, tuple(question.file_words))
+        searched = "the folders this phone can use"
+    else:
+        found = execute_authorized_runtime_tool(
+            "machine.find_file", {"name": ".csv"}, source_context=dict(source_context or {})
+        )
+        if found is None:
+            return None
+        if not getattr(found, "ok", False):
+            return found  # the refusal (a phone without computer rights) or the miss says why
+        everywhere = list((getattr(found, "details", None) or {}).get("matches") or [])
+        matches, under_places = _csv_files_under_home_places(everywhere, tuple(question.file_words))
+        searched = "Desktop, Downloads or Documents"
+    if not matches:
+        lines = [f"No CSV file found in {searched}."]
+        elsewhere = [
+            path for path in everywhere
+            if path.lower().endswith(".csv") and path not in under_places
+        ][:3]
+        for path in elsewhere:
+            lines.append(f"There is one outside those folders: {_home_relative_safe_machine_path(Path(path))}.")
+        return RuntimeExecutionResult(
+            handled=True, ok=True, status="executed", response_text=" ".join(lines),
+            details={"matches": [], "observation": {"intent": "spreadsheet.question", "found": 0}},
+        )
+    newest = max(matches, key=lambda path: (os.path.getmtime(path) if os.path.exists(path) else 0.0))
+    label = _home_relative_safe_machine_path(Path(newest))
+    try:
+        from core.spreadsheet_questions import summarize
+
+        summary = summarize(newest, question, file_label=label)
+        text = str(summary.reply).strip()
+    except Exception:
+        # A plain question must never die on a broken file: fail closed, in plain words.
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status="failed",
+            response_text=f"I found {label}, but I could not read it as a table of rows.",
+            details={"path": newest, "observation": {"intent": "spreadsheet.question", "ok": False}},
+        )
+    if len(matches) > 1:
+        by_newest = sorted(
+            (path for path in matches if path != newest),
+            key=lambda path: os.path.getmtime(path) if os.path.exists(path) else 0.0,
+            reverse=True,
+        )[:3]
+        also = ", ".join(_home_relative_safe_machine_path(Path(path)) for path in by_newest)
+        text += f"\nI used the newest of the {len(matches)} CSV files there; also there: {also}."
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text=text,
+        details={
+            "path": newest, "matches": matches,
+            "observation": {
+                "intent": "spreadsheet.question", "file": newest,
+                "rows_read": summary.rows_read, "rows_counted": summary.rows_counted,
+                "total_in": summary.total_in_text, "total_out": summary.total_out_text,
+                "needs_column_choice": summary.needs_column_choice,
+                "month": question.month, "year": question.year,
+                "date_from": question.date_from, "date_to": question.date_to,
+                "direction": question.direction, "exclude": list(question.exclude),
+            },
+        },
+    )
+
+
+def _kind_nouns(kind: str) -> tuple[str, str]:
+    if kind.startswith("."):
+        label = kind[1:].upper()
+        return f"{label} file", f"{label} files"
+    return {
+        "image": ("picture", "pictures"), "pdf": ("PDF", "PDFs"), "video": ("video", "videos"),
+        "audio": ("recording", "recordings"), "document": ("document", "documents"),
+    }.get(kind, ("file", "files"))
+
+
+def _size_text(size: int) -> str:
+    for unit, scale in (("GB", 1024**3), ("MB", 1024**2), ("KB", 1024)):
+        if size >= scale:
+            return f"{size / scale:.1f} {unit}".replace(".0 ", " ")
+    return f"{size} bytes"
+
+
 def _looks_like_machine_download_title_followup(
     user_input: str,
     *,
@@ -1645,7 +3305,9 @@ def _recover_recent_machine_download_path(
         direct_match = re.search(r"(~/(?:Desktop|Downloads|Documents)/[^`\s\"']+\.[A-Za-z0-9_+-]+)", content)
         if direct_match:
             return str(direct_match.group(1) or "").strip()
-        download_target = _extract_machine_download_target(content)
+        # Only the path is wanted here; checking the address would resolve its host over DNS for
+        # a question about a file already on disk.
+        download_target = _extract_machine_download_target(content, check_target=False)
         if download_target is not None:
             return str(download_target.get("path") or "").strip()
     return ""
@@ -1665,6 +3327,22 @@ def _email_work_owns_folder_references(session_id: str, source_context: dict[str
     return email_work_owns_follow_up_references(dict(source_context or {}), session_id=session_id)
 
 
+def _reads_a_notes_store(text: str) -> bool:
+    """Whether the operator parser reads the ask as a read of the Apple Notes store (one note, or the notes), or as a
+    topic search of VOOL's notes ("find my notes about packaging"). "pull up my meeting notes" names a document, which
+    the parser leaves to the file lanes."""
+    from core.operator.parser import parse_operator_action_intent
+
+    try:
+        intent = parse_operator_action_intent(text)
+    except Exception:
+        return False
+    if intent is None:
+        return False
+    return intent.kind in {"apple_note_read", "apple_note_list"} or (
+        intent.kind == "find_notes" and bool(str(intent.target_label or "").strip()))
+
+
 def maybe_handle_direct_machine_read_request(
     agent: Any,
     user_input: str,
@@ -1675,6 +3353,23 @@ def maybe_handle_direct_machine_read_request(
 ) -> dict[str, Any] | None:
     if source_surface not in {"channel", "openclaw", "api"}:
         return None
+    # A turn that PASTES the content it asks about is self-contained, as the workspace lane already
+    # holds (MF-17): words inside the paste ("my notes from the site visit") are no file to look for
+    # on this computer. Measured 2026-11-12 in-process on the v0.8 line: "Here are my notes from the site
+    # visit. What are the open issues?" followed by the notes was answered "None of the searchable
+    # local folders are readable right now."
+    from core.inline_payload import turn_supplies_its_own_content
+
+    if turn_supplies_its_own_content(user_input, source_context=source_context):
+        return None
+    # A read of the person's notes is the Notes lane's. The Apple Notes app's notes are not files on this disk, and a
+    # folder or account the ask names is a Notes folder or account: measured at 1d58a641, 'find my Apple note "Plan" in
+    # the On My Mac account' searched the machine for a file named "apple", and "find my Apple notes in the Travel
+    # folder" walked the machine for a folder named Travel (the run stalled inside it for 11 minutes). A topic search of
+    # VOOL's notes is no file name either: measured on the v0.8 line, "find my notes about packaging" searched the
+    # machine for files named "notes".
+    if _reads_a_notes_store(user_input):
+        return None
     # A display token in bound material is not a host fact. An explicit host step
     # in a mixed request is planner-owned so its result can be synthesized with
     # that material; no lower machine-spec fallback may reclaim the whole turn.
@@ -1682,6 +3377,25 @@ def maybe_handle_direct_machine_read_request(
         user_input, source_context=source_context, whole_turn=True
     ):
         return None
+    # A date question about a file that was just named ("is that invoice from this month?") is a
+    # FILE question, not a live-information question: the changed date is on the file and a text
+    # file carries its own date. Answered from the file before any lane can call it current
+    # information (audit F46: the answer sat on the disk while the turn refused to state one).
+    from core.execution.constants import machine_file_date_question
+
+    date_question = machine_file_date_question(user_input)
+    if date_question is not None:
+        answered = answer_file_date_question(date_question, session_id=session_id, source_context=source_context)
+        if answered is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.read_file",
+                execution=answered,
+                reason="machine_read_fast_path",
+            )
     # A size-of-a-thing ask ("how big is the holiday photos zip") is answered with the size of
     # THAT thing only. Measured on the benchmark run 2026-10-30: with no lane owning the question
     # the model lane answered it by pulling the machine's drive fill ("94.6% full, 24.7 GB free
@@ -1758,6 +3472,30 @@ def maybe_handle_direct_machine_read_request(
                         execution=execution,
                         reason="machine_read_fast_path",
                     )
+    # "which of my videos is the biggest, the trailer or the school play?" names its candidates:
+    # resolve each by its words, measure them, answer with both sizes. This runs before the plain
+    # largest scan below because that scan has no way to filter by the words or the file kind
+    # (audit F27 answered by asking where the videos are stored, on a disk it may read).
+    from core.execution.constants import machine_named_compare_intent
+
+    compare_ask = machine_named_compare_intent(user_input)
+    if compare_ask is not None and not compare_ask.says_files and not _names_a_file_just_shown(compare_ask, session_id):
+        # "Which is bigger, a kilometre or a mile?" names no file: the answering model owns it.
+        compare_ask = None
+    if compare_ask is not None:
+        compared = compare_named_files(compare_ask, session_id=session_id, source_context=source_context)
+        if compared is not None:
+            shown = list((getattr(compared, "details", None) or {}).get("matches") or [])
+            _remember_file_answer(session_id, shown, turn_id=_turn_id(source_context))
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.find_file",
+                execution=compared,
+                reason="machine_read_fast_path",
+            )
     # "biggest/largest files or folders on C:" runs a real, bounded, measured scan (never a
     # fabricated list). The read query lives here; the operator lane owns the cleanup flow.
     if machine_largest_intent(user_input) is not None:
@@ -1769,9 +3507,27 @@ def maybe_handle_direct_machine_read_request(
         largest_scope = resolve_drive_scope(user_input, last_drive=last_drive)
         if largest_scope:
             largest_args["drive"] = largest_scope
+        elif named_place := _named_place_of(user_input):
+            # "the biggest file in my downloads" measured the whole home folder (VOOL's own
+            # databases included) and never looked at Downloads first.
+            largest_args["drive"] = f"~/{named_place}"  # the tool resolves a home folder here too
+        else:
+            from core.execution.constants import points_back_at_the_folder
+
+            # "whats the largest file in that folder" right after a listing measured the whole home
+            # folder (red team R1-12, 2026-11-12). The folder is the chat's own record of what it listed.
+            recorded_folder = str(((source_context or {}).get("_conversation_slots") or {}).get("path") or "")
+            if recorded_folder and points_back_at_the_folder(user_input):
+                largest_args["drive"] = recorded_folder
         kind = largest_kind(user_input)
         if kind != "both":
             largest_args["kind"] = kind
+        # The delete-safety notes belong to the asks that say why size matters (freeing space,
+        # deleting, cleaning up). A plain "what's the biggest file in my downloads" is a
+        # measurement; telling the owner to "review before deleting" every row answered a
+        # question nobody asked (audit F26).
+        if _STORAGE_CLEANUP_RE.search(user_input):
+            largest_args["cleanup_context"] = True
         execution = execute_authorized_runtime_tool("machine.find_largest", largest_args, source_context=dict(source_context or {}))
         if execution is not None:
             _remember_machine_read(session_id, kind="largest", drive=largest_scope, turn_id=_turn_id(source_context))
@@ -1803,7 +3559,9 @@ def maybe_handle_direct_machine_read_request(
     # specs block answered "what is this machine's uptime?" with a chip name, and the model lane
     # answered "is this a laptop, and what's the battery percentage?" by inventing "Laptop.
     # Battery at 72%." on a desktop iMac that has no battery.
-    if machine_host_state_intent(user_input) is not None:
+    if machine_host_state_intent(user_input) is not None and not _a_saved_fact_answers(
+        user_input, session_id, source_context
+    ):
         execution = execute_authorized_runtime_tool("machine.host_state", {}, source_context=dict(source_context or {}))
         if execution is not None:
             return _machine_tool_fast_path_result(
@@ -1833,9 +3591,155 @@ def maybe_handle_direct_machine_read_request(
                 execution=execution,
                 reason="machine_read_fast_path",
             )
+    # "send day4.jpg to my phone": find that one file and hand it to the paired phone.
+    to_phone = machine_send_to_phone_intent(user_input, phone_turn=_phone_turn(source_context))
+    if to_phone is not None:
+        sent = send_file_to_phone(to_phone, source_context=source_context)
+        if sent is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.send_to_phone",
+                execution=sent,
+                reason="machine_read_fast_path",
+            )
+    # "send me the top one", "download this", "fetch me latest 10" right after VOOL listed or counted files.
+    picked = _listed_item_followup(user_input, session_id=session_id, source_context=source_context)
+    if picked is not None:
+        return _machine_tool_fast_path_result(
+            agent,
+            user_input=user_input,
+            session_id=session_id,
+            source_context=source_context,
+            intent=str((getattr(picked, "details", None) or {}).get("_fast_path_intent") or "machine.list_directory"),
+            execution=picked,
+            reason="machine_read_fast_path",
+        )
+    # "open the newest screenshot": VOOL finds it; a phone gets the file, the computer is told where it is.
+    open_newest = machine_open_newest_intent(user_input) or _open_newest_one_followup(
+        user_input, session_id=session_id, source_context=source_context
+    )
+    if open_newest is not None:
+        opened = open_newest_file(open_newest, phone_turn=_phone_turn(source_context), source_context=source_context)
+        if opened is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.send_to_phone" if _phone_turn(source_context) else "machine.list_directory",
+                execution=opened,
+                reason="machine_read_fast_path",
+            )
+    # "the pictures in my Downloads from the last two days" is one KIND of file in one folder.
+    kind_listing = machine_kind_listing_ask(user_input)
+    if kind_listing is not None:
+        # The newer reader further down also knows "the latest 3" and "that folder"; when it
+        # claims the ask, it answers it.
+        from core.execution.constants import machine_kind_listing_intent as _newer_kind_listing
+
+        if _newer_kind_listing(user_input, earlier_turns=_earlier_user_turns(session_id)) is not None:
+            kind_listing = None
+    if kind_listing is not None:
+        listed = list_files_of_kind(kind_listing, source_context=source_context)
+        if listed is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.list_directory",
+                execution=listed,
+                reason="machine_read_fast_path",
+            )
+    # "how big is my downloads folder" was refused as a fact no tool had measured.
+    size_place = machine_folder_size_intent(user_input)
+    if size_place is not None:
+        measured = measure_folder_size(size_place, source_context=source_context)
+        if measured is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.list_directory",
+                execution=measured,
+                reason="machine_read_fast_path",
+            )
+    # "how much did i spend in october in my bank csv, not counting the salary" is a question
+    # ABOUT a file's contents. Find the csv by the words in the ask (newest of several, named in
+    # the reply), read it, and answer with the measured numbers -- the file-search lane below only
+    # answers WHERE a file is, and before this lane the model answered from no file at all (phone
+    # parity audit F17: "Since I can't access files directly, I'll need to guide you").
+    spreadsheet_q = spreadsheet_question_intent(user_input)
+    # A question naming a table in the folder this chat is bound to is that table's question, read
+    # by the project lanes: this lane searches Desktop, Downloads and Documents for a bank export
+    # (measured 2026-11-12 on the v0.8 candidate, project chat: "What were the total expenses in
+    # expenses_2026_q3.csv?" answered "None of the searchable local folders are readable"). Asked
+    # only when this lane would take the turn; the to-do and file finders below reuse the answer.
+    project_file_named: bool | None = None
+    if spreadsheet_q is not None:
+        project_file_named = _names_a_bound_project_file(user_input, source_context)
+    if spreadsheet_q is not None and not project_file_named:
+        answered = answer_spreadsheet_question(spreadsheet_q, source_context=source_context)
+        if answered is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.find_file",
+                execution=answered,
+                reason="machine_read_fast_path",
+            )
     # A path the user typed out plus "what is inside it" needs no classification at all. Routed
     # deterministically here, this stops being a coin flip between whichever family matched a
     # word in the sentence and whatever the arbiter happened to pick that run.
+    # "what pics are in my Downloads", "the latest 10 pics in that folder": one kind of file in a
+    # folder everyone has (or the one this chat just named), newest first when asked for the latest.
+    from core.execution.constants import machine_kind_listing_intent
+
+    if (source_context or {}).get("unresolved_referent"):
+        return None  # "that folder" with no folder recorded for this chat: the model asks, no handler guesses
+    from core.agent_runtime.fast_paths_pdf import maybe_handle_pdf_read, pdf_read_request
+
+    described = pdf_read_request(user_input)
+    if described is not None and described.get("found"):
+        # One PDF on this disk, named or described by its name's words: read it, never list its folder.
+        answered = maybe_handle_pdf_read(agent, user_input, session_id=session_id, source_context=source_context)
+        if answered is not None:
+            return answered
+    kind_listing = machine_kind_listing_intent(
+        user_input,
+        earlier_turns=_earlier_user_turns(session_id),
+        folder_hint=str(((source_context or {}).get("_conversation_slots") or {}).get("path") or ""),
+        kind_hint=str(((source_context or {}).get("_conversation_slots") or {}).get("kind") or ""),
+    )
+    if kind_listing is not None:
+        if (source_context or {}).get("_conversation_changed"):
+            # A retry with a change: the recorded slots with the change applied (core.conversation_state.apply_change)
+            # win over re-reading the composed sentence.
+            recorded = dict((source_context or {}).get("_conversation_slots") or {})
+            kind_listing.update({k: recorded[k] for k in ("path", "kind", "limit", "newest_first") if k in recorded})
+        if isinstance(source_context, dict):
+            source_context["_conversation_kind_listing"] = dict(kind_listing)
+        execution = execute_authorized_runtime_tool(
+            "machine.list_directory", dict(kind_listing), source_context=dict(source_context or {})
+        )
+        if execution is not None and _GROUNDED_LISTING_VERDICTS.issuperset(
+            {str(getattr(execution, "status", "") or "")}
+        ):
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.list_directory",
+                execution=execution,
+                reason="machine_read_fast_path",
+            )
     listing_path = machine_path_listing_intent(user_input)
     if listing_path is not None:
         from core.execution.planner import listing_view_arguments
@@ -1892,20 +3796,154 @@ def maybe_handle_direct_machine_read_request(
         if resolved_path:
             from core.folder_overview import build_folder_overview
 
-            return agent._fast_path_result(
-                session_id=session_id,
-                user_input=user_input,
-                response=build_folder_overview(resolved_path),
-                confidence=0.96,
-                source_context=source_context,
-                reason="folder_audit_fast_path",
+            # The folder is read through the authorized listing tool, so the turn carries its receipt
+            # and the chat records the folder it showed. As a bare reply with no receipt nothing was
+            # recorded, and one turn later "how many files are in that folder" had no folder to point
+            # at (red team R1-12, 2026-11-12). A refused or failed read is that refusal, not an overview.
+            listing = execute_authorized_runtime_tool(
+                "machine.list_directory", {"path": resolved_path, "limit": 200}, source_context=dict(source_context or {})
             )
+            if listing is not None:
+                listed_ok = bool(getattr(listing, "ok", False))
+                return _machine_tool_fast_path_result(
+                    agent,
+                    user_input=user_input,
+                    session_id=session_id,
+                    source_context=source_context,
+                    intent="machine.list_directory",
+                    execution=listing,
+                    reason="folder_audit_fast_path",
+                    response_text=build_folder_overview(resolved_path) if listed_ok else None,
+                )
+    # "whats inside the lisbon folder?" names the folder by one word of its name: find it, then list it.
+    contents_name = None if email_owns_folder_reference else machine_named_folder_contents_intent(user_input)
+    if contents_name is not None and not _names_the_bound_workspace(contents_name, source_context):
+        listed = list_named_folder(contents_name, source_context=source_context)
+        if listed is not None:
+            listed_matches = (getattr(listed, "details", None) or {}).get("matches")
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.find_folder" if listed_matches is not None else "machine.list_directory",
+                execution=listed,
+                reason="machine_read_fast_path",
+            )
+    # "read notes.txt in my documents" names the file AND the folder: read it there. The workspace
+    # lane below used to take it and answer that the project has no notes.txt.
+    place_read = None if email_owns_folder_reference else machine_place_file_read_path(user_input)
+    if place_read is not None:
+        read_intent = "pdf.extract_text" if place_read.lower().endswith(".pdf") else "machine.read_file"
+        read_args = {"path": place_read} if read_intent == "pdf.extract_text" else {
+            "path": place_read, "start_line": 1, "max_lines": 200, "verbatim": False,
+        }
+        execution = execute_authorized_runtime_tool(read_intent, read_args, source_context=dict(source_context or {}))
+        if execution is not None:
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent=read_intent,
+                execution=execution,
+                reason="machine_read_fast_path",
+            )
+    # "what's on my to do list again?" names a list FILE, not a folder and not a concept: resolve
+    # it to the real file and read it. Before this lane, the ask fell through to the planner,
+    # which listed the FOLDER ("Visible entries under ~/Desktop"), or reached a model seated with
+    # no file tool that answered "I don't have access to your personal to-do list". While email
+    # work owns the folder references of this session, the same stand-down its file neighbours
+    # take applies: a list ask mid-email-thread is the mailbox's to answer.
+    # In a chat bound to a project folder, a file the question names there is that file: the
+    # project lanes read it. Measured 2026-11-12 on the v0.8 candidate, project chats: "whats in my
+    # moving checklist?" (moving_checklist.md in the project) went to this to-do finder, which
+    # looked on the Desktop, and "What were the total expenses in expenses_2026_q3.csv?" searched
+    # the whole computer. An ask that names a place on the computer was read above.
+    if project_file_named is None:
+        project_file_named = _names_a_bound_project_file(user_input, source_context)
+    todo_read = None if email_owns_folder_reference or project_file_named else read_the_named_todo_list(
+        agent, user_input, session_id=session_id, source_context=source_context
+    )
+    if todo_read is not None:
+        return todo_read
     # A FILE asked for by name ("a picture named daily 4 in Downloads") is found as a file, before the
     # folder search below can read "Downloads folder" as the thing being looked for.
-    file_search = None if email_owns_folder_reference else machine_file_search_intent(user_input)
+    file_search = None if email_owns_folder_reference or project_file_named else machine_file_search_intent(user_input)
     if file_search is not None:
         found = find_named_files(file_search, source_context=source_context)
+        if found is not None and getattr(found, "ok", False) and not (getattr(found, "details", None) or {}).get("matches"):
+            # Searched as one name, "the photos from my lisbon trip" finds nothing; read as a description
+            # it finds the Holiday Lisbon 2026 pictures.
+            described = machine_described_file_intent(user_input)
+            found = (find_described_files(described, source_context=source_context) if described else None) or found
         if found is not None:
+            shown = [str(path) for path in (getattr(found, "details", None) or {}).get("matches") or []]
+            _remember_file_answer(session_id, shown, turn_id=_turn_id(source_context))
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.find_file",
+                execution=found,
+                reason="machine_read_fast_path",
+            )
+    # "pull up / open / show me <words>": the ask names a file by its words, so resolve them and
+    # present what is on the disk (folder, size, changed date, first lines) — the words lane above
+    # needs a lookup cue these verbs do not carry, and without this the turn fell to a model with
+    # no file tools that answered "I can't access files" (audit F42, PC and phone).
+    from core.execution.constants import machine_present_file_intent
+
+    present_ask = None if project_file_named else machine_present_file_intent(user_input)
+    named_file = _BARE_FILE_NAME_RE.search(" ".join(str(user_input or "").split()))
+    if (present_ask is not None and not present_ask.place and named_file is not None
+            and _the_bound_project_holds(named_file.group("name"), source_context)):
+        # "Open notes.txt." in a chat bound to a project that has a notes.txt asks for that file, and
+        # the workspace lane reads it. Searched by its words across the home folders it was answered
+        # with every notes.txt on the computer, other projects' included (chat import run 3,
+        # 2026-11-12). A named place ("open notes.txt in my documents") still means that place.
+        present_ask = None
+    elif present_ask is not None and _the_chats_folder_holds_the_named_file(user_input, source_context):
+        # "show me watering.py" in a chat that works in a project is a read of the project's own
+        # file: the workspace read lane answers with its text. Measured on the train port, the
+        # project chat's follow-up was answered "Here is the file I found: ~/Projects/garden-
+        # planner/watering.py" and nothing of the file.
+        present_ask = None
+    if present_ask is not None:
+        presented = present_named_file(present_ask, session_id=session_id, source_context=source_context)
+        if (
+            presented is not None
+            and not (getattr(presented, "details", None) or {}).get("matches")
+            and not getattr(present_ask, "named_as_file", False)
+        ):
+            # Nothing on the disk carries these words and the ask never said it wanted a file:
+            # "look at thursday morning on my calendar", "open the estimate thread", "show me the
+            # evidence report", "find tool intent wiring" are the calendar's, the mailbox's and
+            # the model's to answer. Measured on the v0.8 line (CI #681): each was answered "I
+            # couldn't find a file matching ..." (or "none of the searchable folders are readable",
+            # where the folders are closed to this turn) before its own lane could run.
+            presented = None
+        if presented is not None:
+            shown = [str(path) for path in (getattr(presented, "details", None) or {}).get("matches") or []]
+            _remember_file_answer(session_id, shown, turn_id=_turn_id(source_context))
+            return _machine_tool_fast_path_result(
+                agent,
+                user_input=user_input,
+                session_id=session_id,
+                source_context=source_context,
+                intent="machine.find_file",
+                execution=presented,
+                reason="machine_read_fast_path",
+            )
+    # A file DESCRIBED in words ("cant find my boarding pass", "the photos from my lisbon trip").
+    described = (None if email_owns_folder_reference or file_search is not None or project_file_named
+                 else machine_described_file_intent(user_input))
+    if described is not None:
+        found = find_described_files(described, source_context=source_context)
+        if found is not None:
+            shown = [str(path) for path in (getattr(found, "details", None) or {}).get("matches") or []]
+            _remember_file_answer(session_id, shown, turn_id=_turn_id(source_context))
             return _machine_tool_fast_path_result(
                 agent,
                 user_input=user_input,
@@ -1921,7 +3959,7 @@ def maybe_handle_direct_machine_read_request(
     if folder_search is not None:
         execution = execute_authorized_runtime_tool(
             "machine.find_folder",
-            {"name": folder_search[1]},
+            machine_folder_search_arguments(user_input, folder_search[1]),
             source_context=dict(source_context or {}),
         )
         if execution is not None:
@@ -2031,3 +4069,87 @@ def maybe_handle_direct_machine_read_request(
         source_context=source_context,
         reason="machine_read_fast_path",
     )
+
+
+def _earlier_user_turns(session_id: str, *, look_back: int = 4) -> list[str]:
+    """This chat's earlier user turns, most recent first (for "that folder", "there")."""
+    try:
+        from core.chat_session_identity import canonical_chat_session_id
+        from core.memory.entries import recent_conversation_events
+
+        rows = list(recent_conversation_events(canonical_chat_session_id(str(session_id or "")), limit=look_back) or ())
+    except Exception:
+        return []
+    return [str((row or {}).get("user") or "") for row in reversed(rows) if str((row or {}).get("user") or "").strip()]
+
+
+def maybe_answer_exact_read_first(
+    agent: Any,
+    user_input: str,
+    *,
+    session_id: str,
+    source_surface: str,
+    source_context: dict[str, object] | None,
+) -> dict[str, Any] | None:
+    """An ask one of the exact read lanes answers in full, answered by that lane, else None.
+
+    The clean local loop admits every ask about the owner's files and answers it with a model and
+    tools. Where an exact lane exists -- a kind of file in a known folder, a count or the biggest
+    file of the folder this chat just listed, the files of a folder named by name, a typed path, or
+    the file a pick from a printed list points at -- that lane's answer is the measured one, and
+    the model in the loop was guessing it (red team round 3 on head 5, 2026-11-12: with the loop on,
+    "how many files are in that folder" and "the second one - how much was that?" never reached the
+    lanes that answer them). Anything else stays with the loop. None changes nothing.
+    """
+    from core.agent_runtime.fast_paths_pdf import maybe_handle_pdf_read, pdf_read_request
+    from core.execution.constants import machine_kind_listing_intent
+
+    text = str(user_input or "")
+    slots = dict((source_context or {}).get("_conversation_slots") or {})
+    folder_hint, kind_hint = str(slots.get("path") or ""), str(slots.get("kind") or "")
+    exact = (
+        machine_kind_listing_intent(
+            text, earlier_turns=_earlier_user_turns(session_id), folder_hint=folder_hint, kind_hint=kind_hint
+        ) is not None
+        or machine_named_folder_contents_intent(text) is not None
+        or machine_folder_audit_intent(text) is not None
+        or machine_path_listing_intent(text) is not None
+        or machine_largest_intent(text) is not None
+        # The size of one named thing, and the drive's free space: measured by their own lanes, which
+        # also keep drive numbers out of a file-size answer (head 4 with the loop on: "how big is
+        # report.pdf" and "how mcuh disk sapce do i havee left" went to the loop's model instead).
+        or size_answer_for_ask(text) is not None
+        or machine_diagnostics_intent(text) == "machine.disk_usage"
+    )
+    picked = list(slots.get("picked") or [])
+    # A PDF the ask names or describes, found on this disk, is read by the PDF lane before any
+    # listing lane can claim the sentence: gate 68 on a35e0e475, "open dog-vaccination-card.pdf in
+    # Downloads and tell me when Biscuit needs the next booster" was answered with a listing of the
+    # PDFs in Downloads.
+    request = pdf_read_request(text)
+    if request is not None and (picked or request.get("found")):
+        answered = maybe_handle_pdf_read(agent, text, session_id=session_id, source_context=source_context)
+        if answered is not None:
+            return answered
+    if not exact:
+        return None
+    return maybe_handle_direct_machine_read_request(
+        agent, text, session_id=session_id, source_surface=source_surface, source_context=source_context
+    )
+
+
+
+def _a_saved_fact_answers(user_input: str, session_id: str | None, source_context: dict[str, Any] | None) -> bool:
+    """Whether a fact the owner saved holds every subject word of this question, so it is about that fact and not
+    about this computer. Measured on the real app (the v0.8 line base, an independent question set): "how big is my
+    caravan battery?", asked after "my caravan's leisure battery is a 110 amp-hour one.", was answered "Current
+    state of this host: ... Battery: none (this machine has no battery)". Reads only; an error leaves the lane as
+    it was."""
+    try:
+        from core.agent_runtime.cross_chat_recall import saved_memory_answers
+
+        return saved_memory_answers(
+            str(user_input or ""), session_id=str(session_id or ""), source_context=dict(source_context or {})
+        )
+    except Exception:
+        return False

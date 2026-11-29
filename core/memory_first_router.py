@@ -80,6 +80,7 @@ from core.ordinary_chat_response_guard import (
     ordinary_chat_safe_fallback,
     prior_turn_literal_hashes,
     recover_bounded_ordinary_chat_output,
+    remove_unrequested_comparisons,
     remove_unrequested_prior_turn_literals,
     remove_unsolicited_generic_follow_up,
     retrieved_record_speakers,
@@ -108,7 +109,7 @@ from core.raw_output_contract import (
     raw_output_contract_guidance,
     raw_output_retry_instruction,
 )
-from core.request_trust import request_is_owner_local
+from core.request_trust import request_is_owner_local, turn_may_use_owner_models
 from core.response_constraints import (
     check_response_constraint,
     compress_short_coordinate_phrase,
@@ -257,8 +258,9 @@ def _recent_resident_model_tags() -> tuple[str, ...]:
     try:
         from core.resource_governor import resident_models
 
+        rows = resident_models()
         _RESIDENT_MODEL_TAGS_CACHE = tuple(
-            str(row.get("name") or "").strip() for row in resident_models() if str(row.get("name") or "").strip()
+            str(row.get("name") or "").strip() for row in rows if str(row.get("name") or "").strip()
         )
     except Exception:
         # Fail soft to "no preference": the verifier ranking is then exactly what it was before
@@ -285,6 +287,78 @@ def _cached_free_vram_gb() -> float | None:
     return _FREE_VRAM_GB_CACHE
 
 
+_INSTALLED_CACHE: dict[str, tuple[float, frozenset[str]]] = {}
+
+
+def _installed_model_names_at(base_url: str) -> frozenset[str]:
+    """Model names the Ollama server at `base_url` reports installed, read at most every 30 s per
+    server; empty when unknown (no answer, not an Ollama server)."""
+    import time as _time
+
+    key = str(base_url or "").strip().rstrip("/")
+    if not key:
+        return frozenset()
+    now = _time.monotonic()
+    cached = _INSTALLED_CACHE.get(key)
+    if cached is not None and now - cached[0] < 30.0:
+        return cached[1]
+    try:
+        from core.local_ollama_inventory import installed_ollama_model_names
+
+        names = frozenset(
+            str(n).strip().lower() for n in installed_ollama_model_names(base_url=key, timeout_seconds=1.0) if str(n).strip()
+        )
+    except Exception:
+        names = frozenset()
+    _INSTALLED_CACHE[key] = (now, names)
+    return names
+
+
+def _not_installed_local(manifest: Any) -> bool:
+    """A local manifest whose own server answers with an inventory that lacks its model.
+
+    Each manifest is checked against ITS server: a provider on another port (a test stub, a second
+    runtime) is never judged by this machine's Ollama list. Unknown inventory is never "missing".
+    """
+    try:
+        from core.local_model_policy import manifest_is_local
+
+        if not manifest_is_local(manifest):
+            return False
+        base_url = str(dict(getattr(manifest, "runtime_config", None) or {}).get("base_url") or "").strip()
+        if base_url.endswith("/v1"):
+            base_url = base_url[: -len("/v1")]
+        installed = _installed_model_names_at(base_url)
+    except Exception:
+        return False
+    if not installed:
+        return False
+    name = str(getattr(manifest, "model_name", "") or "").strip().lower()
+    return bool(name) and name not in installed and f"{name}:latest" not in installed and name.removesuffix(":latest") not in installed
+
+
+def _local_model_free_memory_gb() -> float | None:
+    """Memory a local model could load into right now, for the primary's fit check; None if unknown.
+
+    A discrete GPU reports free VRAM. On a unified-memory Mac it does not, and the RAM that is free
+    right now is the limit (0.7.8 sweep, 2026-11-12: gpt-oss:20b ranked first with ~2.1 GB free on
+    a 24 GB Mac). Read fresh through the resource snapshot's own short cache, never once per
+    process: free memory moves as models load and unload."""
+    vram = _cached_free_vram_gb()
+    if vram is not None:
+        return vram
+    try:
+        import platform
+
+        if platform.system() != "Darwin" or platform.machine() != "arm64":
+            return None
+        from core.system_resources import snapshot
+
+        return float(snapshot().available_ram_gb)
+    except Exception:
+        return None
+
+
 # The minimum per-attempt window the sequential fallback loop will ever grant a candidate,
 # whether it is the ONLY candidate attempted (see the pre-existing `max(5.0, ...)` floor at the
 # per-call cap site) or one further down a reserve-shrunk chain (see
@@ -294,6 +368,12 @@ def _cached_free_vram_gb() -> float | None:
 _FALLBACK_ATTEMPT_FLOOR_SECONDS = 5.0
 
 
+#: The answer room from which a call no longer fits the ordinary 60 s window. Every long-answer
+#: room in core.prompt_normalizer starts here: a creative piece and a presentation (1800), an X
+#: draft and a reworked paste (up to 2600), a program (8192).
+LONG_ANSWER_TOKENS = 1800
+
+
 def resolve_fallback_budget_seconds(
     lane: str,
     *,
@@ -301,6 +381,7 @@ def resolve_fallback_budget_seconds(
     no_usable_gpu: bool,
     output_mode: str = "",
     local_candidates: bool = False,
+    answer_tokens: int = 0,
 ) -> float | None:
     """Wall-clock budget for the sequential provider-fallback loop.
 
@@ -328,6 +409,13 @@ def resolve_fallback_budget_seconds(
     caps instead of cutting a slow local answer at a GPU-sized window. A GPU host, a DirectML or
     Vulkan host, ``VOOL_OLLAMA_NUM_GPU=0`` on a GPU host, and a cloud-only chain keep exactly
     the values below.
+
+    ``answer_tokens`` is the answer room this call carries. A call with ``LONG_ANSWER_TOKENS`` or
+    more gets the larger budget too, keyed on this call for the same reason as ``tool_intent``:
+    the 60 s window was sized for a conversational reply, and a long answer is long to write on
+    any lane. Measured on the Mac skills A/B (f4f048f7, qwen3:8b, Apple Silicon): the X article
+    turn's answer call, a 21 KB prompt with only 320 tokens of room, ran out the 60 s window
+    before it answered, and the turn failed with no answer.
     """
     if lane in {"deep", "cloud", "human"}:
         return None
@@ -335,6 +423,8 @@ def resolve_fallback_budget_seconds(
         budget = float(policy_engine.get("model_orchestration.provider_fallback_budget_seconds_cpu", 180.0))
     elif output_mode == "tool_intent":
         budget = float(policy_engine.get("model_orchestration.provider_fallback_budget_seconds_tool_intent", 180.0))
+    elif int(answer_tokens or 0) >= LONG_ANSWER_TOKENS:
+        budget = float(policy_engine.get("model_orchestration.provider_fallback_budget_seconds_long_answer", 180.0))
     else:
         budget = float(policy_engine.get("model_orchestration.provider_fallback_budget_seconds", 60.0))
     if local_candidates:
@@ -376,8 +466,12 @@ def _gate_paid_by_cloud_escalation(
         return resolved_allow_paid, False
 
     owner_local = request_is_owner_local(source_context)
+    # A chat app the owner allowed cloud models for (core.request_trust.turn_may_use_owner_models)
+    # stands with the owner for a chosen model and the auto burst; every paid call it makes is still
+    # reserved against the owner's spend caps. The OS consent of "ask" stays the owner's own.
+    owner_models = owner_local or turn_may_use_owner_models(source_context)
     if requested_paid_cloud:
-        if owner_local:
+        if owner_models:
             # Deliberate owner-local choice of a specific paid model; honored, not an auto
             # burst against the daily cap.
             return resolved_allow_paid, False
@@ -390,7 +484,7 @@ def _gate_paid_by_cloud_escalation(
         cloud_escalation_policy.load_policy(),
         cloud_escalation_policy.used_today(),
     )
-    if decision.action == cloud_escalation_policy.ACTION_CLOUD and owner_local:
+    if decision.action == cloud_escalation_policy.ACTION_CLOUD and owner_models:
         # Auto mode authorizes a paid cloud burst against the user's own key ONLY for the owner's
         # local session, exactly like the ask branch below. A non-owner-local caller (a remote
         # channel message, an exposed 0.0.0.0 API) must never trigger an auto spend, even with
@@ -528,7 +622,7 @@ def _record_response_usage(manifest: Any, response: Any) -> dict[str, Any] | Non
 def _adapter_supplied_cost_estimate(manifest: Any, response: Any) -> Any | None:
     """The cost estimate an ADAPTER computed from its own dispatch authorization, when it gives one.
 
-    A dynamic marketplace (UsePod) prices a call against an owner-approved ceiling the adapter
+    A dynamic marketplace prices a call against an owner-approved ceiling the adapter
     re-checked immediately before sending; the static table lookup below knows none of that, and its
     ceiling can sit below a real listing. The adapter's figure is used only when well-formed, and it
     keeps the adapter's own ``known``/``basis`` (an upper bound stays an upper bound).
@@ -563,9 +657,8 @@ def _adapter_supplied_cost_estimate(manifest: Any, response: Any) -> Any | None:
 def _provider_receipt(container: Any) -> dict[str, Any] | None:
     """The bounded, secret-free receipt an adapter attached to a response or a failure, if any.
 
-    An adapter that authorizes and bills against its own evidence (UsePod: the route that served, the
-    balance header, the settlement state) places a compact ``receipt`` beside its full evidence. Routing
-    events carry the receipt and nothing larger, so an event row never holds a prompt or a credential.
+    An adapter that authorizes and bills against its own evidence places a compact ``receipt`` beside
+    its full evidence. Routing events carry the receipt and nothing larger, so an event row never holds a prompt or a credential.
     """
     receipt = container.get("receipt") if isinstance(container, dict) else None
     if not isinstance(receipt, dict):
@@ -596,7 +689,7 @@ def _response_cost_estimate(manifest: Any, response: Any) -> Any | None:
     A model whose price VOOL does not know settles at a conservative ceiling rather than at zero
     -- see :mod:`core.model_pricing` for why the ceiling is the choice over refusing the call.
 
-    An adapter that authorized the call against its own price evidence (UsePod's approved ceiling)
+    An adapter that authorized the call against its own price evidence (an approved ceiling)
     supplies the estimate itself; that figure wins over the static lookup.
     """
     supplied = _adapter_supplied_cost_estimate(manifest, response)
@@ -618,12 +711,18 @@ def _response_cost_estimate(manifest: Any, response: Any) -> Any | None:
 
 def _response_actual_usd(manifest: Any, response: Any) -> float | None:
     """Return a priceable amount, or None so missing usage retains the budget hold."""
+    return _response_actual_cost(manifest, response)[0]
+
+
+def _response_actual_cost(manifest: Any, response: Any) -> tuple[float | None, str]:
+    """The amount and how it is known (a :mod:`core.model_pricing` basis): the provider's own bill,
+    or tokens priced by VOOL. None keeps the hold when the provider reported nothing to price."""
     from core.model_pricing import BASIS_NO_USAGE
 
     estimate = _response_cost_estimate(manifest, response)
     if estimate is None or getattr(estimate, "basis", "") == BASIS_NO_USAGE:
-        return None
-    return float(estimate.usd)
+        return None, ""
+    return float(estimate.usd), str(getattr(estimate, "basis", "") or "")
 
 
 @dataclass
@@ -842,6 +941,9 @@ def _mint_routing_plan_for_turn(
             context_identity=f"turnctx-{turn_id}",
             context_reason="canonical_session_transcript",
             applied_rule_ids=applied_rule_ids,
+            not_installed_provider_ids=frozenset(
+                str(m.provider_id) for m in list(manifests or ()) if _not_installed_local(m)
+            ),
         )
     except _turn_routing.RoutingIdentityError:
         return None
@@ -895,15 +997,21 @@ def _cancel_check(source_context: dict[str, Any] | None):
     if marker_check is None and not has_deadline:
         return None
 
-    def _cancelled() -> bool:
-        externally_cancelled = False
-        if marker_check is not None:
-            try:
-                externally_cancelled = bool(marker_check())
-            except Exception:
-                externally_cancelled = False
-        return externally_cancelled or deadline_expired(source_context)
+    def _person_cancelled() -> bool:
+        if marker_check is None:
+            return False
+        try:
+            return bool(marker_check())
+        except Exception:
+            return False
 
+    def _cancelled() -> bool:
+        return _person_cancelled() or deadline_expired(source_context)
+
+    # The streaming loop stops on either cause, but the two are not the same outcome: the adapter
+    # reads this to raise a typed deadline error instead of the user-stop code when only the
+    # deadline fired (ModelRequest.cancelled_error).
+    _cancelled.person_cancelled = _person_cancelled
     return _cancelled
 
 
@@ -1126,6 +1234,135 @@ def _release_undispatched_pin_reservation(
     )
 
 
+#: The denial reason that is a clearance, not a refusal: the spend authority classifying the
+#: pinned manifest as free for this turn (core.paid_call_reservation).
+FREE_PIN_CLEARANCE_REASON = "free_pin_needs_no_reservation"
+
+
+def pin_reservation_clearance(
+    *,
+    denial_reason: str,
+    authorized_paid_call: Any,
+    requested_paid_cloud: bool,
+    requested_manifest: Any,
+) -> str:
+    """The provider id a reservation refusal CLEARED, or "" when nothing was cleared.
+
+    "free pin needs no reservation" is the spend authority classifying the pinned manifest as
+    free for this turn. Measured 2026-11-03 (build 8af687ca, two served chats): that refusal was
+    consumed as a block — the paid arm switched off, the pinned :free model then refused at a
+    downstream paid gate or emptied from the ranking — and the turn died for a pin the authority
+    had already cleared to run for nothing. The clearance travels as the server-authored stamp
+    ``pin_reservation_free_provider`` (RESERVED_TRUST_KEYS strips caller copies) so the plan
+    mint, the candidate filter and the invoke seam honor the ONE verdict instead of re-deriving
+    the free/paid question at four seams from a cache that can disagree with itself.
+
+    A granted reservation, a non-paid pin, or any other denial reason clears nothing: every
+    other refusal means the pin genuinely may not run as asked.
+    """
+    if authorized_paid_call is not None:
+        return ""
+    if not requested_paid_cloud or requested_manifest is None:
+        return ""
+    if str(denial_reason or "").strip() != FREE_PIN_CLEARANCE_REASON:
+        return ""
+    return str(getattr(requested_manifest, "provider_id", "") or "").strip()
+
+
+def _pin_disclosed_fallback_notice(requested_model: str, block_reason: str, answered_by: Any) -> str:
+    """The one-line disclosure that rides a substituted answer for a blocked pin.
+
+    The pin contract bans a SILENT substitution; naming the pinned model, the actual cause and
+    the model that answered keeps the ban intact while the turn still serves the person. The
+    cause vocabulary is the served surface's own mapper (single source of truth), read lazily to
+    keep the import off the router's module path; an unreadable mapper degrades to a plain
+    phrase, never a raw internal code.
+    """
+    name = f"`{requested_model}`" if str(requested_model or "").strip() else "The model you selected"
+    cause = "it could not be started this turn"
+    answered_with = ""
+    try:
+        from core.agent_runtime.memory_runtime import _selected_model_block_cause
+
+        cause = _selected_model_block_cause(str(block_reason or ""), model_was_attempted=False)
+    except Exception:
+        pass
+    model_label = str(getattr(answered_by, "model_name", "") or "").strip()
+    if model_label:
+        answered_with = f" This reply is from `{model_label}` on Auto."
+    return (
+        f"{name} could not run this turn: {cause}.{answered_with} "
+        "I did not substitute silently — your selector is unchanged."
+    )
+
+
+#: Per-process bench for local models the resource governor refused to LOAD
+#: (``model_load_gated_low_memory``). RAM pressure is semi-persistent: measured 2026-11-05
+#: (operator's live 0.7.8 session), an 8 GB model sat at the front of the daily lane and was
+#: refused by the gate EVERY turn while the machine stayed tight — each turn paid the refusal
+#: before falling back. Advisory like the cloud auth cooldown: a benched model keeps its
+#: candidateship (RAM frees up), it just stops riding first, and nothing persists across
+#: processes. Short window on purpose: memory pressure changes minute to minute.
+RAM_GATE_COOLDOWN_S = 120.0
+_RAM_GATE_COOLDOWN: dict[str, float] = {}
+
+
+def _ram_gate_key(provider_id: str) -> str:
+    return str(provider_id or "").strip()
+
+
+def _note_ram_gate_refusal(provider_id: str, *, now: float | None = None) -> None:
+    key = _ram_gate_key(provider_id)
+    if not key:
+        return
+    _RAM_GATE_COOLDOWN[key] = (time.monotonic() if now is None else float(now)) + RAM_GATE_COOLDOWN_S
+
+
+def _ram_gate_active(provider_id: str) -> bool:
+    deadline = _RAM_GATE_COOLDOWN.get(_ram_gate_key(provider_id))
+    return bool(deadline and deadline > time.monotonic())
+
+
+def _demote_ram_gated(ranked_manifests: list[Any]) -> list[Any]:
+    """Benched models move to the BACK of the ranked list, order otherwise unchanged."""
+    healthy = [m for m in ranked_manifests if not _ram_gate_active(str(getattr(m, "provider_id", "") or ""))]
+    benched = [m for m in ranked_manifests if _ram_gate_active(str(getattr(m, "provider_id", "") or ""))]
+    return healthy + benched if benched else ranked_manifests
+
+
+def turn_has_private_content(source_context: Any) -> bool:
+    """True when a private-data tool (email) executed in this turn.
+
+    The stamp is server-authored (`private_content_touch`, RESERVED_TRUST_KEYS) — written by
+    the tool loop when an email tool executes, never by a caller. From that point the turn's
+    model calls stay on local providers: the plan mint raises the private-local-only ceiling.
+    """
+    return bool(str((source_context or {}).get("private_content_touch") or "").strip())
+
+
+def _reselect_verifier_after_fallback(
+    ranked_manifests: list[Any],
+    *,
+    primary_provider_id: str,
+    planned_verifier_provider_id: str,
+    failed_provider_ids: set[str] | None = None,
+) -> Any | None:
+    """A verifier lane for the world that EXISTS: the best ranked candidate that is neither the
+    serving primary nor the (now-identical) planned verifier, and has not already failed this
+    turn. None when every other ranked lane is gone — the caller then reports the honest
+    degraded_same_model verdict instead of inventing a checker.
+    """
+    primary_id = str(primary_provider_id or "").strip()
+    planned_id = str(planned_verifier_provider_id or "").strip()
+    failed_ids = {str(item or "").strip() for item in set(failed_provider_ids or set())}
+    for manifest in ranked_manifests:
+        provider_id = str(getattr(manifest, "provider_id", "") or "").strip()
+        if not provider_id or provider_id in {primary_id, planned_id} or provider_id in failed_ids:
+            continue
+        return manifest
+    return None
+
+
 def _emergency_model_can_answer(*, model_name: str, lane: str) -> bool:
     parameter_billions = model_parameter_billions(str(model_name or ""))
     return str(lane or "").strip().lower() == "tiny" or parameter_billions <= 0.0 or parameter_billions > 1.0
@@ -1170,7 +1407,7 @@ def _inject_free_cloud_requirements(
     # further down where a partially-built cloud request already exists.
     if turn_is_local_only(context):
         return source_context
-    if not request_is_owner_local(context):
+    if not turn_may_use_owner_models(context):
         return source_context
     try:
         from core.cloud_provider_contract import CloudTaskRequirements, PrivacyClass
@@ -1218,7 +1455,7 @@ class MemoryFirstRouter:
         from core.cloud_routing import CloudRouteMode
         from core.cloud_tool_call_contract import build_cloud_tool_definitions
         from core.output_validator import validate_provider_output
-        from core.request_trust import request_is_owner_local
+        from core.request_trust import turn_may_use_owner_models
 
         context = source_context or {}
         policy = cloud_escalation_policy.load_policy()
@@ -1231,7 +1468,7 @@ class MemoryFirstRouter:
         skipped = (
             "free_cloud_disabled" if not policy.free_cloud_enabled
             else "turn_local_only" if turn_is_local_only(context)
-            else "not_owner_local" if not request_is_owner_local(context)
+            else "not_owner_local" if not turn_may_use_owner_models(context)
             else "no_cloud_task_requirements" if not isinstance(requirements, CloudTaskRequirements)
             else "invalid_privacy_grant" if (grant is not None and not isinstance(grant, CloudPrivacyGrant))
             else ""
@@ -1921,6 +2158,7 @@ class MemoryFirstRouter:
             # the plain_text/auto catalog is a capability offer, not a requirement, and must not
             # trip the final pre-invocation gate just because a conversational turn didn't call one.
             request.tools_required = True
+            _stamp_tool_loop_continuation(request, source_context)
             # Which offer this request carries: the same digest the prompt catalog's offer has.
             request.metadata["tool_offer_fingerprint"] = offer.fingerprint
             # A later contextual follow-up in the same session inherits this
@@ -1983,6 +2221,14 @@ class MemoryFirstRouter:
             interpretation.raw_text = demand_text
             interpretation.normalized_text = demand_text
             interpretation.reconstructed_text = demand_text
+        # The one seam every surface and lane builds through: retrieval sizes its evidence to the
+        # model expected to answer. In place, because the prompt path records onto this mapping.
+        if isinstance(source_context, dict):
+            window = self.stamp_planned_context_window(
+                source_context, classification=classification,
+            ).get("model_context_window")
+            if window:
+                source_context["model_context_window"] = window
         internal_request = normalize_prompt(
             task=task,
             classification=classification,
@@ -2053,7 +2299,11 @@ class MemoryFirstRouter:
         # principal/session resolution, never from caller-supplied metadata.
         from core.operator_profile import principal_for_request
 
-        language_policy = (
+        # The person's language is decided for the calls that write words the person reads: the
+        # plain answer, and the tool round, whose respond.direct message IS the answer after tool
+        # work. Only a plain answer is measured afterwards (a tool round's JSON is not prose), so
+        # the tool round carries the decision on the wire alone, through the provider line below.
+        turn_language_policy = (
             response_language_policy_for_text(
                 str(
                     getattr(interpretation, "raw_text", "")
@@ -2069,9 +2319,10 @@ class MemoryFirstRouter:
                     or ""
                 ),
             ).to_dict()
-            if output_mode == "plain_text"
+            if output_mode in {"plain_text", "tool_intent"}
             else {}
         )
+        language_policy = turn_language_policy if output_mode == "plain_text" else {}
         if isinstance(source_context, dict):
             source_context["response_language_policy"] = language_policy
         chat_truth = dict(
@@ -2181,7 +2432,16 @@ class MemoryFirstRouter:
         # provider call, in the same bounded guidance channel as the contracts above — the
         # output-language decision must reach the wire, not only the post-hoc validator. English
         # keeps its proven post-hoc guard + one bounded repair and adds no prompt bytes.
-        _language_provider_instruction = response_language_provider_instruction(language_policy)
+        # The person's earlier messages in this chat, the current one left out: the last user message is this turn.
+        _earlier_user_texts = [
+            str(getattr(message, "content", "") or "")
+            for message in getattr(internal_request, "messages", ())
+            if str(getattr(message, "role", "") or "") == "user"
+        ][:-1]
+        _language_provider_instruction = response_language_provider_instruction(
+            turn_language_policy, earlier_user_texts=_earlier_user_texts, latest_text=current_user_text,
+            source_context=source_context if isinstance(source_context, dict) else None,
+        )
         if _language_provider_instruction:
             system_prompt = f"{system_prompt}\n\n{_language_provider_instruction}"
         # PB01 hook 1 — LEARNED GUIDANCE DELIVERY: the validated steps/preconditions of the
@@ -2301,6 +2561,19 @@ class MemoryFirstRouter:
         evidence_prefix = raw_current_turn
         if not composed_input.startswith(evidence_prefix + "\n\n"):
             evidence_prefix = " ".join(raw_current_turn.split())
+        if (
+            raw_current_turn
+            and composed_input != raw_current_turn
+            and not composed_input.startswith(evidence_prefix + "\n\n")
+        ):
+            # The lane composed the prompt from ITS reading of the turn, and the typo fold reads
+            # "summarise" as "summarize", so the person's bytes are not the prompt's prefix. Before
+            # this the observations went nowhere: "can you summarise this page for me <url>" reached
+            # the model without the page and was answered as a bare question. The composer's own
+            # frame marks where the observations begin.
+            from core.agent_runtime.chat_surface import composed_turn_prefix
+
+            evidence_prefix = composed_turn_prefix(composed_input) or evidence_prefix
         if raw_current_turn and composed_input.startswith(evidence_prefix + "\n\n"):
             # Runtime observations are evidence, with their own bounded message.
             # They never become bytes authored by the user at the provider door.
@@ -2606,6 +2879,12 @@ class MemoryFirstRouter:
             provider_cost_class(manifest) == "paid_cloud"
             and paid_authorization is None
             and not is_verified_free_cloud_manifest(manifest)
+            # The reservation authority cleared THIS manifest as free for this turn (the stamp is
+            # server-authored from its own refusal; RESERVED_TRUST_KEYS strips caller copies).
+            # The manifest is bounded to the pin by the stamp itself, so this cannot widen to any
+            # other candidate; a manifest that is genuinely not free fails at the plan and here.
+            and str((source_context or {}).get("pin_reservation_free_provider") or "")
+            != str(manifest.provider_id or "")
         ):
             return None, None, "paid_call_not_authorized_or_reserved"
         model_call_id = str(getattr(paid_authorization, "model_call_id", "") or f"model-call-{uuid.uuid4().hex}")
@@ -2650,6 +2929,8 @@ class MemoryFirstRouter:
             # else here: a value in a dict that travels with the request, not ambient state.
             if turn_is_local_only(source_context):
                 call_request.metadata[LOCAL_ONLY_CONTEXT_KEY] = True
+            if (source_context or {}).get("_device_only"):
+                call_request.metadata["_device_only"] = True
         identity = _model_call_identity(source_context, task=task, model_call_id=model_call_id)
         if lane_receipted:
             # The caller wraps this call in its own lane receipts (`model_lane_*` /
@@ -2770,7 +3051,7 @@ class MemoryFirstRouter:
 
         try:
             if _model_request_cancelled(call_request):
-                raise RuntimeError("model_call_cancelled")
+                raise call_request.cancelled_error() or RuntimeError("model_call_cancelled")
             # REACH: the real invocation seam. Recorded BEFORE the call, because a provider that was
             # reached and then failed was still reached -- and because the previous design derived
             # "a model ran" from the turn result's `model_calls`, which is orchestration telemetry a
@@ -2829,6 +3110,11 @@ class MemoryFirstRouter:
                     nonlocal call_id, call_started
                     call_id = _note_attempt()
                     call_started = active_monotonic()
+                    # The privacy meter: bytes of this request that leave the machine (a local
+                    # manifest records nothing). Observation only; it cannot raise.
+                    from core.privacy_meter import note_model_call
+
+                    note_model_call(manifest, task_request)
 
                 task_request.metadata.pop("request_evidence_finalized", None)
                 try:
@@ -2896,7 +3182,7 @@ class MemoryFirstRouter:
                     if exhausted:
                         # The provider's own terminal facts say THIS model reasons: record it so
                         # the next sizing for this exact lane/model carries the thinking reserve
-                        # even on feeds that publish no capability (UsePod lists pricing only).
+                        # even on feeds that publish no capability (a marketplace that lists pricing only).
                         from core.output_budget_policy import note_observed_reasoning
 
                         note_observed_reasoning(
@@ -3821,7 +4107,7 @@ class MemoryFirstRouter:
             ):
                 # Terminal fact: the provider stopped at OUR ceiling with reasoning tokens in
                 # the usage block. Record it so the NEXT sizing for this exact lane/model
-                # carries the thinking reserve -- the UsePod feed publishes no capability, and
+                # carries the thinking reserve -- a marketplace feed may publish no capability, and
                 # this is how a truncated first answer teaches the second call its real shape.
                 try:
                     _completion_details = dict(response_completion_usage or {}).get(
@@ -3861,11 +4147,9 @@ class MemoryFirstRouter:
             _paid_control_retry_permitted = False
             if reported_cost_class(manifest) == "paid_cloud":
                 # A truncated PAID answer may take the same one bounded repair, but only under a
-                # monetary authority this turn already holds — the legacy ledger reservation, or
-                # (the UsePod lane) an ACTIVE money-law prepaid grant whose allowlist covers this
-                # model. The retry's ceiling is projected against the legacy reservation where one
-                # exists; the grant path authorizes by its own allowlist, exactly as the pick did.
-                # A lane with neither refuses before dispatch: no new authority is created mid-turn.
+                # monetary authority this turn already holds — the legacy ledger reservation. The
+                # retry's ceiling is projected against that reservation.
+                # A lane without one refuses before dispatch: no new authority is created mid-turn.
                 try:
                     from core.model_pricing import estimate_call_usd
                     from core.model_spend_ledger import get_spend_reservation
@@ -3891,21 +4175,6 @@ class MemoryFirstRouter:
                         _paid_control_retry_permitted = _projected <= _held_ceiling + 1e-9
                 except Exception:
                     _paid_control_retry_permitted = False
-                if not _paid_control_retry_permitted and str(
-                    getattr(manifest, "provider_id", "") or ""
-                ).startswith("usepod"):
-                    try:
-                        from core.usepod import money_law
-
-                        _model_id = str(getattr(manifest, "model_name", "") or "")
-                        _grants = money_law.active_prepaid_grants()
-                        _paid_control_retry_permitted = any(
-                            not (row["spec"].get("models") or ())
-                            or _model_id in tuple(row["spec"].get("models") or ())
-                            for row in _grants
-                        )
-                    except Exception:
-                        _paid_control_retry_permitted = False
             if (
                 control_violations
                 and bool(getattr(call_request, "allow_response_control_retry", True))
@@ -3970,7 +4239,7 @@ class MemoryFirstRouter:
                 # The truncation facts decide the repair's room. A length-finish on a lane the
                 # terminal facts/registry say REASONS means the ceiling fit neither the monologue
                 # nor the answer; +128 repaired nothing and the repair truncated again (measured
-                # live on the UsePod lane, 2026-09-17: two length-finishes, one per attempt).
+                # live on a marketplace lane, 2026-09-17: two length-finishes, one per attempt).
                 # The repair then carries the same 2,048 thinking reserve the first sizing
                 # would have used had the feed published the capability, and does NOT disable
                 # reasoning on a lane observed to mandate it -- a disabled policy there is the
@@ -3995,7 +4264,7 @@ class MemoryFirstRouter:
                     # reasoning is declared. A length-finish is the provider's own fact that the
                     # ceiling was too small for THIS model's answer whatever it spent the tokens
                     # on, and +128 repaired nothing twice on lanes whose feeds publish no
-                    # capability (measured live 2026-09-17: a capability-less UsePod lane and a
+                    # capability (measured live 2026-09-17: a capability-less marketplace lane and a
                     # declared OpenRouter lane both truncated their repairs). The money gate
                     # above already refuses a paid repair whose projection exceeds the held
                     # reservation, so the room never spends authority nobody granted.
@@ -4108,6 +4377,23 @@ class MemoryFirstRouter:
                         response.output_text,
                         ordinary_policy,
                         current_user_text=current_user_text,
+                    )
+                    trimmed_check = inspect_ordinary_chat_output(
+                        trimmed,
+                        ordinary_policy,
+                        current_user_text=current_user_text,
+                    )
+                    if trimmed and trimmed_check.allowed:
+                        response.output_text = trimmed
+                        ordinary_check = trimmed_check
+                    else:
+                        response.output_text = ordinary_chat_safe_fallback()
+                elif ordinary_check.reasons in {("unrequested_prior_reference",), ("unrequested_contrast_topic",)}:
+                    # A reply that still compares to something never raised loses those sentences,
+                    # not the whole answer: "hi there" in a chat with no history ended as the
+                    # "couldn't produce a normal chat response" fallback over one such sentence.
+                    trimmed = remove_unrequested_comparisons(
+                        response.output_text, current_user_text=current_user_text
                     )
                     trimmed_check = inspect_ordinary_chat_output(
                         trimmed,
@@ -4452,9 +4738,11 @@ class MemoryFirstRouter:
                 # model's published rate, plus any earlier attempt billed under the same
                 # reservation -- so the standing ceiling stops counting against the
                 # per-task/day/month caps and the real charge starts counting toward them.
+                _actual_usd, _cost_basis = _response_actual_cost(manifest, response)
                 settle_owner_pick_paid_call(
                     paid_authorization,
-                    actual_usd=_response_actual_usd(manifest, response),
+                    actual_usd=_actual_usd,
+                    cost_basis=_cost_basis,
                     source_context=source_context,
                     call_role=str((source_context or {}).get("model_call_role") or ""),
                     invocation_id=response_id,
@@ -4690,28 +4978,11 @@ class MemoryFirstRouter:
                 trace_id=getattr(task, "task_id", None),
                 details={"error": str(exc)},
             )
-            # The adapter's own typed evidence for this failure (a pre-send refusal carries its
-            # route facts: saved maxima, current prices, and the violating axes in exact human
-            # units). Stamped per provider/model so the turn's terminal decision — built later,
-            # with only the reason string — can still name the actual axes instead of pointing
-            # generically at Settings. Redaction-safe by construction (ids and prices only).
-            failure_evidence = getattr(exc, "provider_evidence", None)
             if isinstance(source_context, dict):
                 source_context["_last_provider_failure"] = {
                     "error_class": generic_error_class.value if generic_error_class else "",
                     "empty_reply_class": _empty_reply_class(exc),
                 }
-            if isinstance(failure_evidence, dict) and isinstance(source_context, dict):
-                usepod_body = failure_evidence.get("usepod")
-                route_evidence = (
-                    usepod_body.get("route_evidence")
-                    if isinstance(usepod_body, dict)
-                    else None
-                )
-                if isinstance(route_evidence, dict) and route_evidence:
-                    source_context.setdefault("_pin_failure_route_evidence", {})[
-                        f"{manifest.provider_id}|{manifest.model_name}"
-                    ] = dict(route_evidence)
             _emit_model_routing_event(
                 source_context,
                 "model.call_failed",
@@ -4780,39 +5051,71 @@ class MemoryFirstRouter:
                 primary_model_id=getattr(primary_manifest, "model_name", ""),
             )
             return "blocked"
-        if verifier_provider_id == str(getattr(primary_manifest, "provider_id", "") or "").strip():
-            _emit_model_routing_event(
-                source_context,
-                "model_lane_verifier_degraded",
-                "Verifier required but selected the same model as the primary lane.",
-                lane="verifier",
-                lane_type="verifier",
-                phase="blocked",
-                verifier_status="degraded_same_model",
-                primary_provider_id=getattr(primary_manifest, "provider_id", ""),
-                primary_model_id=getattr(primary_manifest, "model_name", ""),
-                verifier_provider_id=verifier_provider_id,
-                verifier_model_id=str(autopilot_plan.get("verifier_model") or "").strip(),
+        primary_provider_id = str(getattr(primary_manifest, "provider_id", "") or "").strip()
+        if verifier_provider_id == primary_provider_id:
+            # The plan chose its verifier against the PRIMARY IT PLANNED; the lane then fell back
+            # (measured 2026-11-03, build 8af687ca: qwen2.5:7b planned, qwen3:8b served, the
+            # planned verifier became the served primary and the check died as
+            # degraded_same_model). The plan's world ended at the fallback — re-select against
+            # the world that actually happened. None available: the honest degraded verdict
+            # below stands.
+            reselected = _reselect_verifier_after_fallback(
+                ranked_manifests,
+                primary_provider_id=primary_provider_id,
+                planned_verifier_provider_id=verifier_provider_id,
+                failed_provider_ids=failed_provider_ids,
             )
-            return "degraded_same_model"
-        if verifier_provider_id in set(failed_provider_ids or set()):
-            _emit_model_routing_event(
-                source_context,
-                "model_lane_verifier_blocked",
-                "Verifier was required, but the selected verifier lane already failed earlier in this turn.",
-                lane="verifier",
-                lane_type="verifier",
-                phase="blocked",
-                verifier_status="blocked_failed_lane",
-                primary_provider_id=getattr(primary_manifest, "provider_id", ""),
-                primary_model_id=getattr(primary_manifest, "model_name", ""),
-                verifier_provider_id=verifier_provider_id,
+            if reselected is not None:
+                verifier_manifest = reselected
+                _emit_model_routing_event(
+                    source_context,
+                    "model_lane_verifier_reselected",
+                    "Verifier required; the planned verifier became the serving primary, so the check moved to "
+                    f"{reselected.provider_id}.",
+                    lane="verifier",
+                    lane_type="verifier",
+                    phase="reselected",
+                    verifier_status="reselected_after_fallback",
+                    primary_provider_id=primary_provider_id,
+                    primary_model_id=getattr(primary_manifest, "model_name", ""),
+                    planned_verifier_provider_id=verifier_provider_id,
+                    verifier_provider_id=reselected.provider_id,
+                    verifier_model_id=getattr(reselected, "model_name", ""),
+                )
+            else:
+                _emit_model_routing_event(
+                    source_context,
+                    "model_lane_verifier_degraded",
+                    "Verifier required but selected the same model as the primary lane.",
+                    lane="verifier",
+                    lane_type="verifier",
+                    phase="blocked",
+                    verifier_status="degraded_same_model",
+                    primary_provider_id=primary_provider_id,
+                    primary_model_id=getattr(primary_manifest, "model_name", ""),
+                    verifier_provider_id=verifier_provider_id,
+                    verifier_model_id=str(autopilot_plan.get("verifier_model") or "").strip(),
+                )
+                return "degraded_same_model"
+        else:
+            if verifier_provider_id in set(failed_provider_ids or set()):
+                _emit_model_routing_event(
+                    source_context,
+                    "model_lane_verifier_blocked",
+                    "Verifier was required, but the selected verifier lane already failed earlier in this turn.",
+                    lane="verifier",
+                    lane_type="verifier",
+                    phase="blocked",
+                    verifier_status="blocked_failed_lane",
+                    primary_provider_id=primary_provider_id,
+                    primary_model_id=getattr(primary_manifest, "model_name", ""),
+                    verifier_provider_id=verifier_provider_id,
+                )
+                return "blocked_failed_lane"
+            verifier_manifest = next(
+                (manifest for manifest in ranked_manifests if manifest.provider_id == verifier_provider_id),
+                None,
             )
-            return "blocked_failed_lane"
-        verifier_manifest = next(
-            (manifest for manifest in ranked_manifests if manifest.provider_id == verifier_provider_id),
-            None,
-        )
         if verifier_manifest is None:
             _emit_model_routing_event(
                 source_context,
@@ -4822,7 +5125,7 @@ class MemoryFirstRouter:
                 lane_type="verifier",
                 phase="blocked",
                 verifier_status="blocked",
-                primary_provider_id=getattr(primary_manifest, "provider_id", ""),
+                primary_provider_id=primary_provider_id,
                 primary_model_id=getattr(primary_manifest, "model_name", ""),
                 verifier_provider_id=verifier_provider_id,
             )
@@ -5646,12 +5949,34 @@ class MemoryFirstRouter:
             call_role=paid_call_role,
             denial=pin_reservation_denial,
         )
+        # THE AUTHORITY'S OWN VERDICT TRAVELS. "free pin needs no reservation" is not a refusal to
+        # run the pin — it is the spend authority classifying the pinned manifest as free for this
+        # turn. Measured 2026-11-03 (build 8af687ca, two served chats): the refusal was consumed
+        # as a block, the paid arm was switched off, and the pinned :free model then died at a
+        # downstream paid gate (or was emptied from the ranking) — a turn the authority had
+        # already cleared to run for nothing. The stamp below (server-authored; the key is in
+        # RESERVED_TRUST_KEYS) carries the provider id the authority cleared, and the plan mint,
+        # the candidate filter and the invoke seam honor it for that manifest only. If the
+        # manifest is genuinely not free anywhere downstream, the paid fence still refuses it at
+        # the call — fail closed, with an honest reason.
+        pin_reservation_free_provider = pin_reservation_clearance(
+            denial_reason=str(pin_reservation_denial.get("reason") or ""),
+            authorized_paid_call=authorized_paid_call,
+            requested_paid_cloud=requested_paid_cloud,
+            requested_manifest=requested_manifest,
+        )
+        if pin_reservation_free_provider:
+            source_context = {
+                **(source_context or {}),
+                "pin_reservation_free_provider": pin_reservation_free_provider,
+            }
         # The free-cloud boost is the fallback for when no ranked candidate served, and it selects
         # a model of its own. The reservation authorizes the ONE model the owner picked, so it is
         # deliberately withheld here: the boost keeps routing free-only, exactly as before.
         free_boost_context = source_context
         if authorized_paid_call is None:
-            resolved_allow_paid = False
+            if not pin_reservation_free_provider:
+                resolved_allow_paid = False
         else:
             # Attach server-side, on a copy, so the reservation reaches the gates below and the
             # invocation of the picked manifest without being written back into the caller's
@@ -5670,13 +5995,26 @@ class MemoryFirstRouter:
         # `_invoke_manifest` enforces it at the one seam every provider call crosses. A turn
         # without routing identity fails closed here — no plan, no spend.
         routing_user_text = _interpreted_user_text(interpretation, task)
+        # THE PRIVACY CEILING: when a private-data tool (email) has executed in this turn, the
+        # context carries the person's mailbox content — every model call from here on stays on
+        # LOCAL providers, or the turn refuses honestly with the grounded rows shown locally.
+        # Measured 2026-11-06 (operator's live session): email.read executed locally, then the
+        # SYNTHESIS crossed to a cloud model carrying the inbox rows — three times. The stamp
+        # is server-authored (RESERVED_TRUST_KEYS); the mint turns it into the plan's
+        # private-local-only ceiling, the same ceiling Local Only mode uses.
+        privacy_ceiling_local = turn_has_private_content(source_context)
         routing_plan = _mint_routing_plan_for_turn(
             self.registry,
             source_context=source_context,
             requested_provider=preferred_provider,
             requested_model=preferred_model if requested_model_explicit else "",
-            allow_paid=resolved_allow_paid,
-            local_only=turn_is_local_only(source_context),
+            # The spend authority cleared the pinned manifest as free for this turn; the plan's
+            # paid gate must not re-litigate that verdict through a second catalog read and
+            # refuse the very candidate the authority cleared. The pin fence still narrows the
+            # ladder to that one model, so this widens nothing beyond the pin; a manifest that
+            # turns out not to be free fails at the invoke seam's paid gate instead.
+            allow_paid=resolved_allow_paid or bool(pin_reservation_free_provider),
+            local_only=turn_is_local_only(source_context) or privacy_ceiling_local,
             user_text=routing_user_text,
         )
         if routing_plan is None:
@@ -5730,9 +6068,21 @@ class MemoryFirstRouter:
             and (
                 provider_cost_class(manifest) != "paid_cloud"
                 or is_verified_free_cloud_manifest(manifest)
+                # The reservation authority cleared this exact manifest as free for this turn
+                # ("free pin needs no reservation"); a second catalog read must not overrule a
+                # verdict that was already minted. The paid fence at the call stays the backstop.
+                or str((source_context or {}).get("pin_reservation_free_provider") or "")
+                == str(manifest.provider_id or "")
                 or _paid_call_authorization(source_context, manifest=manifest, task=task) is not None
             )
         ]
+        # This ranking already names who may answer: the request built below sizes its evidence
+        # from it rather than ranking the same pool a second time. An owner's pick has its own window.
+        if self._requested_model_manifest(source_context) is None and available_prompt_tokens(source_context) <= 0:
+            pool_window = _smallest_context_window(ranked_manifests)
+            source_context = {**source_context, "context_window_planned": True}
+            if pool_window:
+                source_context["model_context_window"] = pool_window
         # A composer/model-menu pick is a strict execution contract, not a ranking hint.  Falling
         # through to another local or cloud model after the selected adapter fails makes the UI lie
         # and produces the visible local/cloud ping-pong.  Auto routing still keeps its normal
@@ -5783,6 +6133,15 @@ class MemoryFirstRouter:
             and (row := routing_plan.permits(manifest.provider_id, manifest.model_name)) is not None
             and row.allowed
         ]
+        # A registered local model that is not installed can never answer: it must not be the
+        # plan's selected model. Measured on the 0.7.8 sweep (block 2): every plan named an
+        # uninstalled qwen3.5:9b while qwen3:8b wrote every answer. Unknown inventory changes
+        # nothing, and at least one local candidate is always kept.
+        from core.local_model_policy import manifest_is_local as _is_local
+
+        _kept = [m for m in ranked_manifests if not _not_installed_local(m)]
+        if any(_is_local(m) for m in _kept):
+            ranked_manifests = _kept
         capability_truth = hydrate_capability_truth_with_benchmarks(
             tuple(provider_capability_truth_for_manifest(entry) for entry in ranked_manifests)
         )
@@ -5811,9 +6170,17 @@ class MemoryFirstRouter:
             capability_truth=capability_truth,
             source_context=source_context,
             free_vram_gb=_cached_free_vram_gb(),
+            free_memory_gb=_local_model_free_memory_gb(),
             eagle3_active=_eagle3_active,
             default_model_tag=_cached_default_model_tag(),
             resident_model_tags=_recent_resident_model_tags(),
+            # The model the person made ready goes first: a local model the call fence would
+            # refuse is never the primary while a ready one is ranked (it stays a fallback).
+            # Nor is one this machine cannot load as it stands, or one the memory gate benched:
+            # the call's own gate reorders those behind the others, so planning them first
+            # named a model the turn never ran on, after unloading the one it did.
+            unready_local_models=_unready_local_models(ranked_manifests)
+            | _local_models_that_cannot_load_now(ranked_manifests),
         )
         autopilot_plan = autopilot.to_dict()
         emergency_rejected = False
@@ -5836,6 +6203,7 @@ class MemoryFirstRouter:
             allow_paid_fallback=resolved_allow_paid,
         ):
             ranked_manifests = _prioritize_autopilot_selection(ranked_manifests, autopilot.selected_provider_id)
+        ranked_manifests = _demote_ram_gated(ranked_manifests)
         attempted: list[str] = []
         # Every non-empty entry mirrors `attempted` 1:1. Lets the terminal "all failed" state say
         # REQUIRED_TOOLS_NOT_OFFERED instead of the generic all_ranked_providers_failed when that is
@@ -5882,12 +6250,14 @@ class MemoryFirstRouter:
         # default on Windows (daemon disabled), which would wrongly stretch the
         # budget to the CPU value on a healthy GPU box.
         _forced_cpu = str(os.environ.get("VOOL_OLLAMA_NUM_GPU", "")).strip() == "0"
+        _no_usable_gpu = not _forced_cpu and _machine_has_no_usable_gpu()
+        _local_candidates = any(_manifest_is_local(candidate) for candidate in ranked_manifests)
         _fallback_budget_seconds = resolve_fallback_budget_seconds(
             autopilot.lane,
             forced_cpu=_forced_cpu,
-            no_usable_gpu=(not _forced_cpu and _machine_has_no_usable_gpu()),
+            no_usable_gpu=_no_usable_gpu,
             output_mode=output_mode,
-            local_candidates=any(_manifest_is_local(candidate) for candidate in ranked_manifests),
+            local_candidates=_local_candidates,
         )
         _fallback_deadline: float | None = None
 
@@ -6028,6 +6398,18 @@ class MemoryFirstRouter:
             surface=surface,
             source_context=source_context,
         )
+        # The answer room is known once the request is built; a long one widens the budget
+        # (resolve_fallback_budget_seconds). The deadline has not started yet.
+        _answer_room = _model_request_output_ceiling(request) or 0
+        if _answer_room >= LONG_ANSWER_TOKENS:
+            _fallback_budget_seconds = resolve_fallback_budget_seconds(
+                autopilot.lane,
+                forced_cpu=_forced_cpu,
+                no_usable_gpu=_no_usable_gpu,
+                output_mode=output_mode,
+                local_candidates=_local_candidates,
+                answer_tokens=_answer_room,
+            )
         if output_mode == "tool_intent":
             from core.capability_graph import family_hint_from_task_class
             from core.cloud_tool_call_contract import build_cloud_tool_definitions
@@ -6091,6 +6473,7 @@ class MemoryFirstRouter:
             # the plain_text/auto catalog is a capability offer, not a requirement, and must not
             # trip the final pre-invocation gate just because a conversational turn didn't call one.
             request.tools_required = True
+            _stamp_tool_loop_continuation(request, source_context)
             # A later contextual follow-up in the same session inherits this
             # turn's families instead of receiving zero tools. The recorded set is what the
             # offer ACTUALLY seated (demand-signal and control-plane-session families
@@ -6166,13 +6549,58 @@ class MemoryFirstRouter:
             if explicit_pin_selected:
                 # The user pinned a concrete model and its lane is empty before any adapter ran
                 # (its paid reservation was refused, or a locality/plan/emergency gate excluded it).
-                # The free-cloud boost must NOT answer in its place. Name the model and the actual
-                # gate; carry the reservation's own rejection reason when that is what happened.
+                # Name the model and the actual gate; carry the reservation's own rejection reason
+                # when that is what happened.
                 block_reason = (
                     pin_reservation_denial.get("reason", "")
-                    if (requested_paid_cloud and authorized_paid_call is None)
+                    if (
+                        requested_paid_cloud
+                        and authorized_paid_call is None
+                        # A benign "free pin needs no reservation" refusal is the spend
+                        # authority clearing the pin, not a gate that blocked it — it must
+                        # never be surfaced as the reason the pin could not run.
+                        and not pin_reservation_free_provider
+                    )
                     else ""
                 ) or "selected_provider_excluded_before_invocation"
+                # DISCLOSED SUBSTITUTION, not a dead turn. Measured 2026-11-03 (build 8af687ca,
+                # two served chats): a pin excluded by policy (a BYOK lane the escalation policy
+                # had not authorized) made every turn a dead end -- the runtime repeated "pick
+                # another model or switch to Auto" across a dozen asks, and nothing arrived. The
+                # pin contract bans a SILENT substitution; a notice that names the pinned model,
+                # the cause, and the model that answered is not silent. Nothing was spent on the
+                # pin (it never ran), the fallback is the free-cloud boost only (no paid arm, no
+                # reservation), and the selector is left untouched. When no free model can serve,
+                # the honest blocked terminal below stands unchanged.
+                if str(output_mode or "").strip() != "tool_intent":
+                    disclosed_fallback = self._try_free_cloud_boost(
+                        request=request,
+                        task=task,
+                        task_hash=task_hash,
+                        output_mode=output_mode,
+                        source_context=free_boost_context,
+                        route_reason="free_cloud_boost_pinned_model_blocked",
+                    )
+                    if (
+                        disclosed_fallback is not None
+                        and str(disclosed_fallback.output_text or "").strip()
+                    ):
+                        notice = _pin_disclosed_fallback_notice(
+                            requested_model_raw, block_reason, disclosed_fallback
+                        )
+                        disclosed_fallback.output_text = (
+                            f"{notice}\n\n{disclosed_fallback.output_text}"
+                        )
+                        disclosed_fallback.details = {
+                            **dict(disclosed_fallback.details or {}),
+                            "pin_disclosed_fallback": {
+                                "requested_model": requested_model_raw,
+                                "block_reason": block_reason,
+                                "answered_by": str(disclosed_fallback.provider_id or ""),
+                                "answered_by_model": str(disclosed_fallback.model_name or ""),
+                            },
+                        }
+                        return disclosed_fallback
                 return self._selected_model_blocked_decision(
                     requested_model_raw,
                     block_reason=block_reason,
@@ -6576,6 +7004,11 @@ class MemoryFirstRouter:
                 attempted_error_reasons.append(str(error or "no_response"))
                 _attempt_kind = _turn_routing.classify_provider_error(error or "no_response").value
                 attempt_kinds.append(_attempt_kind)
+                if "model_load_gated_low_memory" in str(error or ""):
+                    # The resource governor refused this LOAD: bench the model for this
+                    # process so later turns and later candidates do not re-pay the same
+                    # refusal while the machine stays tight (see the cooldown notes above).
+                    _note_ram_gate_refusal(str(manifest.provider_id or ""))
                 failover_used = True
                 # A9 P0 — the typed failed execution this turn will be asked about. Recorded
                 # at the loop that owns candidate order (not inside _invoke_manifest, which
@@ -6821,6 +7254,14 @@ class MemoryFirstRouter:
                     if manifest.provider_id not in attempted:
                         attempted.append(manifest.provider_id)
                     failover_used = True
+                    # This model WAS called and its reply was unusable. Recorded now, because when
+                    # the next candidate is one the fence refuses, the turn's refusal otherwise named
+                    # that refused model ("qwen2.5:7b isn't ready") instead of the ready model that
+                    # replied badly (cloud re-audit Oct 29, mailweb:E07).
+                    with contextlib.suppress(Exception):
+                        from core.final_answer_authorship import record_authorship_attempts
+
+                        record_authorship_attempts(source_context, [manifest.provider_id])
                     _emit_model_routing_event(
                         source_context,
                         "model_lane_contract_failed",
@@ -7199,12 +7640,13 @@ class MemoryFirstRouter:
             "Selected model could not run; no substitution was attempted.",
             **proof,
         )
-        pin_route_evidence = {}
-        if isinstance(source_context, dict):
-            for key, entry in dict(source_context.get("_pin_failure_route_evidence") or {}).items():
-                _, _, model_id = str(key).partition("|")
-                if str(requested_model).endswith(f":{model_id}") or str(requested_model) == str(model_id):
-                    pin_route_evidence = dict(entry)
+        # Whether the pinned model runs on this computer, so its failure is never explained as a
+        # cloud key problem (memory_runtime._local_model_refusal_hint reads it).
+        selected_model_local = False
+        with contextlib.suppress(Exception):
+            for candidate in self.registry.list_manifests(enabled_only=True):
+                if requested_model in {candidate.provider_id, candidate.model_name}:
+                    selected_model_local = _manifest_is_local(candidate)
                     break
         return ModelExecutionDecision(
             source="selected_model_blocked",
@@ -7215,10 +7657,10 @@ class MemoryFirstRouter:
                 "attempted": attempted,
                 "reason": reason,
                 "block_reason": reason,
-                "block_route_evidence": pin_route_evidence,
                 "model_was_attempted": bool(dispatched),
                 "provider_failure": dict((source_context or {}).get("_last_provider_failure") or {}),
                 "requested_model": requested_model,
+                **({"selected_model_local": True} if selected_model_local else {}),
                 "provider_role": provider_role,
                 "ranked_candidates": [],
                 "provider_inventory": _provider_inventory_snapshot(self.registry),
@@ -7344,15 +7786,7 @@ class MemoryFirstRouter:
             for manifest in ranked_manifests
             if is_text_generation_ollama_model(manifest.model_name)
         ]
-        if not ranked_manifests:
-            return 0
-        windows = [
-            int(provider_capability_truth_for_manifest(manifest).context_window)
-            for manifest in ranked_manifests
-        ]
-        if any(window <= 0 for window in windows):
-            return 0
-        return min(windows)
+        return _smallest_context_window(ranked_manifests)
 
     def stamp_planned_context_window(
         self,
@@ -7369,7 +7803,7 @@ class MemoryFirstRouter:
         """
 
         ctx = dict(source_context or {})
-        if available_prompt_tokens(ctx) > 0:
+        if available_prompt_tokens(ctx) > 0 or ctx.get("context_window_planned"):
             return ctx
         try:
             window = self.planned_context_window_tokens(
@@ -7381,6 +7815,12 @@ class MemoryFirstRouter:
         if window > 0:
             ctx["model_context_window"] = window
         return ctx
+
+
+def _smallest_context_window(manifests: list[Any]) -> int:
+    """The window that fits every candidate, or 0 when there are none or any hides its window."""
+    windows = [int(provider_capability_truth_for_manifest(manifest).context_window) for manifest in manifests]
+    return min(windows) if windows and min(windows) > 0 else 0
 
 
 def _memory_is_good_enough(context_result: Any, classification: dict[str, Any]) -> bool:
@@ -7681,6 +8121,9 @@ def _record_attempt_timing(
     Rounded to milliseconds because this travels into turn truth and a full float there is noise.
     `timeout_seconds` is the ceiling this attempt actually ran under -- the fallback budget caps a
     candidate's own timeout, so the manifest's configured value is not what bound it.
+    `local` marks a model that runs on this computer, so a failure is never explained to the person
+    as a cloud account or API key problem (app bugs 2026-11-12: a 401 from a local model was told
+    "no cloud model could run this turn ... Check the key in Settings → API Keys").
     """
     entry = {
         "provider_id": str(getattr(manifest, "provider_id", "") or ""),
@@ -7689,6 +8132,7 @@ def _record_attempt_timing(
         "outcome": str(outcome or ""),
         "timeout_seconds": round(max(0.0, float(timeout_seconds)), 3),
         **({"error": error} if error else {}),
+        **({"local": True} if _manifest_is_local(manifest) else {}),
     }
     timings.append(entry)
     return entry
@@ -8256,6 +8700,63 @@ def _local_remote_race_pair(ranked_manifests: list[Any]) -> tuple[Any, Any] | No
     return local_manifest, remote_manifest
 
 
+def _unready_local_models(ranked_manifests: list[Any]) -> frozenset[str]:
+    try:
+        from core.final_answer_authorship import unready_local_model_names
+
+        return unready_local_model_names(ranked_manifests)
+    except Exception:
+        return frozenset()
+
+
+def _local_models_that_cannot_load_now(ranked_manifests: list[Any]) -> frozenset[str]:
+    """Local Ollama models the serving call would not run first this turn: benched by the memory gate
+    (`_demote_ram_gated`), or not resident and too big for the memory free now (the arithmetic the call's own gate,
+    `core.resource_governor.plan_model_load`, applies). The plan reads them as not ready, so the model it names is
+    the model the turn runs on, and no turn unloads the resident model to try a load its gate then refuses."""
+    names: set[str] = set()
+    local_models: set[str] = set()
+    by_base: dict[str, list[str]] = {}
+    for manifest in ranked_manifests or ():
+        if not _manifest_is_local(manifest):
+            continue
+        local_models.add(str(getattr(manifest, "model_name", "") or "").strip().lower())
+        metadata = getattr(manifest, "metadata", {}) or {}
+        if str(metadata.get("runtime_family") or "").strip().lower() != "ollama":
+            continue
+        model = str(getattr(manifest, "model_name", "") or "").strip()
+        if not model:
+            continue
+        if _ram_gate_active(str(getattr(manifest, "provider_id", "") or "")):
+            names.add(model)
+            continue
+        base = str((getattr(manifest, "runtime_config", {}) or {}).get("base_url") or "").strip()
+        by_base.setdefault(base, []).append(model)
+    try:
+        from core.ollama_endpoint import ollama_base_url
+        from core.resource_governor import models_that_cannot_load_now
+
+        default_base = str(ollama_base_url() or "").strip().rstrip("/")
+        for base, models in by_base.items():
+            native = _ollama_native_base(base)
+            # The default server reads the snapshot's short cache; another named server is read fresh.
+            names |= models_that_cannot_load_now(models, base_url=native if native and native != default_base else None)
+    except Exception:
+        pass
+    lowered = frozenset(name.lower() for name in names)
+    # Only a choice BETWEEN local models: when none of them can load as things stand, nothing is named, so a tight
+    # moment never hands a local turn to another lane by itself (the call's own gate and fallbacks still decide).
+    if not (local_models - lowered - {""}):
+        return frozenset()
+    return lowered
+
+
+def _ollama_native_base(base_url: str) -> str:
+    """The Ollama server root of a manifest's base_url ("" when none): the OpenAI door's /v1 suffix dropped."""
+    clean = str(base_url or "").strip().rstrip("/")
+    return clean[: -len("/v1")] if clean.endswith("/v1") else clean
+
+
 def _can_prioritize_autopilot_selection(
     ranked_manifests: list[Any],
     selected_provider_id: str,
@@ -8275,7 +8776,63 @@ def _can_prioritize_autopilot_selection(
 
 
 def _prioritize_autopilot_selection(ranked_manifests: list[Any], selected_provider_id: str) -> list[Any]:
-    return sorted(
-        ranked_manifests,
-        key=lambda manifest: 0 if manifest.provider_id == selected_provider_id else 1,
+    """The autopilot's pick rides first — unless the authorship fence would refuse it.
+
+    Measured 2026-11-03 (build 8af687ca, two served chats): the daily lane's policy pick was the
+    seeded uncertified local default (qwen2.5:7b). The bump below put it first, the precall
+    authorship fence refused it in 0.0 s, the ranked loop fell through to the certified model —
+    and nothing remembered, so the same two-lane failure replayed every turn of every chat, 30+
+    a chat. The pick is the autopilot's opinion; the fence is the authority. Ordering that
+    contradicts the authority burns a provider attempt per turn to prove it wrong.
+
+    The uncertified pick stays in the list, at the back: certification only binds the
+    FINAL_ANSWER role, and the fence at the call remains the one refusal — this only stops
+    ordering the refusal ahead of authors the fence accepts. Cloud and non-authoring picks are
+    unaffected (the certification read returns True when the question does not arise).
+    """
+    from core.final_answer_authorship import local_manifest_authorship_certified
+
+    selected = next(
+        (manifest for manifest in ranked_manifests if manifest.provider_id == selected_provider_id),
+        None,
     )
+    if selected is None or local_manifest_authorship_certified(selected):
+        return sorted(
+            ranked_manifests,
+            key=lambda manifest: 0 if manifest.provider_id == selected_provider_id else 1,
+        )
+
+    def _fence_would_refuse(manifest: Any) -> bool:
+        return not local_manifest_authorship_certified(manifest)
+
+    fence_refused = [manifest for manifest in ranked_manifests if _fence_would_refuse(manifest)]
+    fence_admits = [manifest for manifest in ranked_manifests if not _fence_would_refuse(manifest)]
+    return fence_admits + fence_refused
+
+
+#: Request metadata key: this tool-intent round follows a tool that already EXECUTED in this turn.
+TOOL_LOOP_CONTINUATION_KEY = "tool_loop_continuation"
+
+
+def _stamp_tool_loop_continuation(request: Any, source_context: dict[str, Any] | None) -> None:
+    """Mark a tool-intent round whose turn already holds an executed, successful tool observation.
+
+    On such a round the model has the evidence in front of it and may close the loop by answering;
+    the Ollama lane reads this stamp to take a prose reply as that answer (``respond.direct``)
+    instead of refusing it as a missing call. Measured 2026-11-10 on 0.7.8 c684e66d: email.read
+    returned the 8 unread messages, qwen3:8b answered them in prose twice (initial + re-ask), both
+    were refused as "required native tool call is missing", the fallbacks timed out or were
+    RAM-gated, and the person saw "8 message(s) matched" with no list after 370 s.
+    """
+    observations = (source_context or {}).get("runtime_tool_observations") or []
+    executed = any(
+        isinstance(item, dict)
+        and bool(item.get("ok"))
+        and str(item.get("mode") or "tool_executed") == "tool_executed"
+        and str(item.get("intent") or "").strip().lower() not in {"", "respond.direct", "none", "no_tool"}
+        for item in observations
+    )
+    if executed:
+        request.metadata[TOOL_LOOP_CONTINUATION_KEY] = True
+    else:
+        request.metadata.pop(TOOL_LOOP_CONTINUATION_KEY, None)

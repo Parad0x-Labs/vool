@@ -173,15 +173,17 @@ def write_overlay(overlay: dict) -> object:
 
 def ollama_client(model: str, ollama_url: str | None = None, *, timeout: float = 180.0) -> Callable[[str], str]:
     """A model_client bound to a local Ollama model (POST /api/generate, non-streaming)."""
+    from core.disclosure.direct import received_headers, request_options
     from core.ollama_endpoint import ollama_base_url
 
     base = str(ollama_url or ollama_base_url()).rstrip("/")
     # Sized: same direct-to-Ollama class as the arbiter, fact extractor and summarizer -- this
     # lane bypasses the provider adapter, so nothing else stamps num_ctx and the model would load
-    # at its native context.
-    from core.runtime_provider_defaults import _ollama_context_window_for_bundle_role
+    # at its native context. The runner keys come with the window so this lane reuses the chat
+    # model's runner instead of reloading it.
+    from core.runtime_provider_defaults import ollama_direct_residency_fields, ollama_direct_runner_options
 
-    num_ctx = _ollama_context_window_for_bundle_role("general", model_tag=str(model or ""))
+    runner_options = ollama_direct_runner_options(str(model or ""), bundle_role="general")
 
     def _call(prompt: str) -> str:
         payload = {
@@ -189,10 +191,12 @@ def ollama_client(model: str, ollama_url: str | None = None, *, timeout: float =
             "prompt": prompt,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0.7, "num_ctx": num_ctx},
+            "options": {"temperature": 0.7, **runner_options},
+            **ollama_direct_residency_fields(),
         }
         permit = seal_direct_provider_invocation(
             provider_id="ollama:craft-upgrade",
+            destination_url=f"{base}/api/generate",
             model_id=model,
             operation="craft_generation",
             payload=payload,
@@ -204,11 +208,10 @@ def ollama_client(model: str, ollama_url: str | None = None, *, timeout: float =
             ),
             header_names=("Content-Type",),
         )
-        resp = requests.post(
-            f"{base}/api/generate",
-            json=permit.consume(),
-            timeout=timeout,
-        )
+        endpoint = f"{base}/api/generate"
+        body = permit.consume()
+        resp = requests.post(endpoint, **request_options(body, endpoint), timeout=timeout)
+        received_headers(body)
         resp.raise_for_status()
         return str(resp.json().get("response") or "")
 

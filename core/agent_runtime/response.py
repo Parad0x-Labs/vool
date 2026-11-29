@@ -419,12 +419,58 @@ def _last_user_text(source_context: dict[str, object] | None) -> str:
     return next((str(item.get("content") or "") for item in reversed(history) if isinstance(item, dict) and item.get("role") == "user"), "")
 
 
+def _current_user_text(source_context: dict[str, object] | None) -> str:
+    """This turn's own user message: the turn request, else the last user history entry."""
+    ctx = source_context if isinstance(source_context, dict) else {}
+    turn = ctx.get("turn_request")
+    text = str(getattr(turn, "user_text", "") or "")
+    if text.strip():
+        return text
+    for item in reversed(list(ctx.get("conversation_history") or [])):
+        if isinstance(item, dict) and item.get("role") == "user":
+            return str(item.get("content") or "")
+    return ""
+
+
+def _x_editorial_backstop(text: str, source_context: dict[str, object] | None) -> str:
+    """One last XDraft edge for every lane (security review of 24f6c9cf).
+
+    An answer that still carries an XDraft envelope here skipped its lane's edge (the free cloud
+    fallback had none). On a turn the X editorial studio owns it is validated now, exactly as the
+    chat lane does; anywhere else it is left as it is, never rendered as copy.
+    """
+    if "===XDRAFT===" not in str(text or ""):
+        return text
+    from core.x_editorial import edge_for_unvalidated_envelope
+
+    ctx = source_context if isinstance(source_context, dict) else None
+    application = edge_for_unvalidated_envelope(
+        str(text or ""), user_text=_current_user_text(ctx), source_context=ctx
+    )
+    if application is None:
+        return text
+    if ctx is not None:
+        ctx["x_editorial_final"] = dict(application.record)
+        try:
+            from core.runtime_task_events import emit_runtime_event
+
+            emit_runtime_event(
+                ctx, event_type="x_editorial_validation",
+                message="xdraft validated at the final answer boundary",
+                details=dict(application.record),
+            )
+        except Exception:
+            pass  # the audit trail must never break the answer it records
+    return application.text
+
+
 def _validate_final_chat_output(
     text: str,
     *,
     source_context: dict[str, object] | None,
 ) -> str:
     """Backstop the exact text rendered and later retained as chat memory."""
+    text = _x_editorial_backstop(text, source_context)
     raw_contract = raw_output_contract_from_metadata(source_context)
     ordinary_policy = dict(
         (source_context or {}).get("ordinary_chat_output_policy") or {}
@@ -493,8 +539,17 @@ def _validate_final_chat_output(
             ),
             "",
         )
+        # The memory/evidence the turn carried. A FIGURE the user stated in it (salary,
+        # offer, budget, a price they paid) is a value the user observed about themselves:
+        # the guard exempts it number-for-number, so a memory answer is not wiped as an
+        # unobserved live price. Measured 2026-10-30 (org-credit job 3, fresh 100-question
+        # run on 411efdb2): five whole answers about the user's own figures were replaced
+        # by the notice before this channel reached the recognition.
+        from core.bootstrap_context import admitted_capsule_evidence_text
+
+        _admitted_evidence = admitted_capsule_evidence_text(source_context)
         live_claim_kinds = unobserved_live_value_claims(
-            final_text, user_turn_text=_current_user_text
+            final_text, user_turn_text=_current_user_text, evidence_text=_admitted_evidence
         )
         if live_claim_kinds and _stipulated_frame_owns_the_values(source_context):
             # Named stand-down, same law as the restored-provenance one below: the values in this
@@ -531,10 +586,8 @@ def _validate_final_chat_output(
             # The evidence is the SAME admitted capsule the reader received
             # (harvested at transcript assembly, session-bound at consumption).
             if set(live_claim_kinds) <= {"measured-quantity"}:
-                from core.bootstrap_context import admitted_capsule_evidence_text
                 from core.unsourced_current_claim import recorded_state_retention
 
-                _admitted_evidence = admitted_capsule_evidence_text(source_context)
                 recorded_state_retention_applied = bool(
                     _admitted_evidence and recorded_state_retention(final_text, _admitted_evidence)
                 )
@@ -546,7 +599,9 @@ def _validate_final_chat_output(
                 # answer is replaced, and then by the notice that names the request's
                 # own demand (the currency pair, the part of a multi-part turn).
                 withdrawn = replace_unobserved_live_claims(
-                    final_text, user_turn_text=_current_user_text
+                    final_text,
+                    user_turn_text=_current_user_text,
+                    evidence_text=_admitted_evidence,
                 )
                 if withdrawn == unverified_live_value_notice(live_claim_kinds):
                     withdrawn = unverified_live_value_notice(
@@ -554,6 +609,30 @@ def _validate_final_chat_output(
                         _request_text_of(source_context),
                         part_of_turn=bool((source_context or {}).get("planned_subturn")),
                     )
+                # A records-SCOPED ask ("according to my notes") never asked for a live lookup,
+                # so "I didn't run any live lookup" answers a door it never knocked on: the
+                # question pointed at the records, the records hold nothing for it, and the
+                # withdrawal that names the records is the truthful notice. Same family as the
+                # records branch the reasoning seam applies; this is the sealing door every
+                # final reply crosses, so a turn that reached the model on a lane the reasoning
+                # seam did not guard still cannot ship the wrong notice.
+                try:
+                    from core.execution.constants import records_scoped_ask
+                    from core.unsourced_current_claim import RECORDS_WITHDRAWAL_NOTICE
+
+                    if records_scoped_ask(_request_text_of(source_context)):
+                        withdrawn = RECORDS_WITHDRAWAL_NOTICE
+                except Exception:
+                    pass
+                try:
+                    # A lookup that ran and did not back a figure is not "no lookup": Mac recheck 2026-11-13 on
+                    # f50e52eb, web.search had bound four pages and the reply still said it ran none.
+                    from core.model_output_guard import looked_up_live_value_notice, turn_ran_a_lookup
+
+                    if turn_ran_a_lookup(source_context):
+                        withdrawn = looked_up_live_value_notice(withdrawn, _current_user_text)
+                except Exception:
+                    pass
                 final_text = withdrawn
                 live_claim_kinds_withdrew = True
                 _mark_turn_unfulfilled(source_context, "live figures withheld: no lookup ran for them")
@@ -616,7 +695,12 @@ def _validate_final_chat_output(
     # answer with nothing in it is replaced; one that is real but unfinished keeps every word it
     # has and says its state out loud, because deleting most of an answer to report the rest is
     # missing helps nobody.
-    completeness = inspect_answer_completeness(final_text, question=_last_user_text(source_context))
+    from core.finalization import without_closure_section
+
+    answer_body = without_closure_section(final_text)
+    completeness = inspect_answer_completeness(
+        answer_body if answer_body.strip() else final_text, question=_last_user_text(source_context)
+    )
     if raw_contract is not None:
         # A runtime-authored apology or partial-answer notice is still extra text.  Under this
         # explicit contract, reject an unusable draft and otherwise preserve only its deliverable.

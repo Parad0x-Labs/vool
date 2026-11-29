@@ -1,0 +1,461 @@
+"""Other model apps on this computer: find, add, check -- against a real stand-in server on loopback.
+
+The stand-in speaks the OpenAI ``/v1/models`` and ``/v1/chat/completions`` shapes the way LM Studio,
+llama.cpp's ``llama-server`` and other OpenAI-compatible servers do. Nothing here is mocked between
+VOOL and that server: the probe, the add route, the stored lane and the adapter's chat call all
+travel over a real socket on 127.0.0.1.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+import pytest
+
+from core import local_model_servers as servers
+from core.web.api.runtime import RuntimeServices
+from core.web.api.service import dispatch_get, dispatch_post
+from storage.db import get_connection
+from storage.migrations import run_migrations
+
+LMSTUDIO_ROWS = [
+    {"id": "qwen2.5-7b-instruct", "object": "model", "owned_by": "organization_owner"},
+    {"id": "text-embedding-nomic-embed-text-v1.5", "object": "model", "owned_by": "organization_owner"},
+]
+
+
+def capable_reply(payload: dict[str, Any]) -> dict[str, Any]:
+    """What a model that uses tools well sends back, on the OpenAI wire: the calls the request's
+    tools ask for, then the answer built from the tool results. The server reads only the request."""
+
+    def call(name: str, arguments: dict[str, Any], call_id: str) -> dict[str, Any]:
+        return {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+
+    names = {str((tool.get("function") or {}).get("name") or "") for tool in payload.get("tools") or []}
+    messages = list(payload.get("messages") or [])
+    tool_results = [str(m.get("content") or "") for m in messages if m.get("role") == "tool"]
+    if {"vool_probe_add", "vool_probe_lookup_nonce"} <= names:
+        return {"role": "assistant", "content": "", "tool_calls": [
+            call("vool_probe_add", {"left": 19, "right": 23}, "call-add"),
+            call("vool_probe_lookup_nonce", {"key": "alpha"}, "call-nonce"),
+        ]}
+    if "vool_probe_echo" in names:
+        token = "recovered" if any("synthetic_validation_error" in text for text in tool_results) else "repair-me"
+        return {"role": "assistant", "content": "", "tool_calls": [call("vool_probe_echo", {"token": token}, "call-echo")]}
+    if names:
+        return {"role": "assistant", "content": "Hello from the stand-in."}
+    nonce = "missing"
+    for text in tool_results:
+        try:
+            body = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(body, dict) and body.get("nonce"):
+            nonce = body["nonce"]
+    if nonce == "missing":
+        return {"role": "assistant", "content": "Hello from the stand-in."}
+    return {"role": "assistant", "content": f"CERTIFIED sum=42 nonce={nonce}"}
+
+
+class StandIn:
+    """A loopback HTTP server whose /v1/models answer the test sets."""
+
+    def __init__(self) -> None:
+        self.models_status = 200
+        self.models_body: Any = {"object": "list", "data": list(LMSTUDIO_ROWS)}
+        self.server_header = ""
+        self.delay = 0.0
+        self.tool_capable = False
+        self.chat_requests: list[dict[str, Any]] = []
+        self.paths: list[str] = []
+        stand_in = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args: Any) -> None:
+                return
+
+            def _send(self, status: int, body: bytes, content_type: str = "application/json") -> None:
+                try:
+                    self._write(status, body, content_type)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the client gave up first (the hang test), which is the point
+
+            def _write(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                if stand_in.server_header:
+                    self.send_header("Server", stand_in.server_header)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def version_string(self) -> str:
+                return stand_in.server_header or "stand-in"
+
+            def do_GET(self) -> None:
+                stand_in.paths.append(self.path)
+                if stand_in.delay:
+                    time.sleep(stand_in.delay)
+                if self.path != "/v1/models":
+                    self._send(404, b"{}")
+                    return
+                body = stand_in.models_body
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self._send(stand_in.models_status, raw, "application/json" if not isinstance(body, bytes) else "text/html")
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                stand_in.chat_requests.append(payload)
+                if self.path != "/v1/chat/completions":
+                    self._send(404, b"{}")
+                    return
+                message = capable_reply(payload) if stand_in.tool_capable else None
+                reply = {
+                    "id": "chatcmpl-1",
+                    "object": "chat.completion",
+                    "created": 0,
+                    "model": payload.get("model"),
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": message or {"role": "assistant", "content": "Hello from the stand-in."},
+                            "finish_reason": "tool_calls" if message and message.get("tool_calls") else "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10},
+                }
+                self._send(200, json.dumps(reply).encode())
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.port = int(self.httpd.server_address[1])
+        self.base_url = f"http://127.0.0.1:{self.port}/v1"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+@pytest.fixture()
+def stand_in():
+    server = StandIn()
+    try:
+        yield server
+    finally:
+        server.close()
+
+
+@pytest.fixture()
+def clean_lanes():
+    run_migrations()
+
+    def _wipe() -> None:
+        conn = get_connection()
+        try:
+            conn.execute("DELETE FROM model_provider_manifests WHERE provider_name LIKE 'local-server-%'")
+            conn.commit()
+        finally:
+            conn.close()
+
+    _wipe()
+    yield
+    _wipe()
+
+
+def _dead_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    sock.close()
+    return port
+
+
+def _json(response) -> dict:
+    return json.loads(bytes(response.body or b"{}").decode("utf-8"))
+
+
+def _post(path: str, body: dict, *, client_host: str = "127.0.0.1", headers: dict | None = None):
+    return dispatch_post(
+        path=path,
+        body=body,
+        headers=headers if headers is not None else {"Content-Type": "application/json", "Host": "127.0.0.1:8765"},
+        runtime=RuntimeServices(),
+        model_name="vool",
+        workspace_root_provider=lambda: "/tmp",
+        client_host=client_host,
+    )
+
+
+# --- the address guard: refused before anything is sent ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "base"),
+    [
+        ("127.0.0.1:1234", "http://127.0.0.1:1234/v1"),
+        ("localhost:8080/v1", "http://localhost:8080/v1"),
+        ("http://localhost:8080/v1/", "http://localhost:8080/v1"),
+        ("http://[::1]:1234/v1/models", "http://[::1]:1234/v1"),
+        ("127.0.0.1:5000/api/v1", "http://127.0.0.1:5000/api/v1"),
+    ],
+)
+def test_a_typed_address_on_this_computer_becomes_its_api_root(typed: str, base: str) -> None:
+    assert servers.normalize_address(typed) == base
+
+
+@pytest.mark.parametrize(
+    ("typed", "code"),
+    [
+        ("169.254.10.20:1234", "other_computer"),
+        ("169.254.0.5:8080", "other_computer"),
+        ("example.com:1234", "not_local"),
+        ("8.8.8.8:1234", "not_local"),
+        ("127.0.0.1.example.com:1234", "not_local"),
+        ("http://user:pw@127.0.0.1:1234", "bad_address"),
+        ("ftp://127.0.0.1:1234", "bad_address"),
+        ("127.0.0.1:1234/v1?x=1", "bad_address"),
+        ("", "bad_address"),
+        ("not an address", "bad_address"),
+    ],
+)
+def test_an_address_off_this_computer_is_refused_without_contact(monkeypatch, typed: str, code: str) -> None:
+    contacted: list[str] = []
+    monkeypatch.setattr(servers, "probe_server", lambda base, **_: contacted.append(base))
+    with pytest.raises(servers.AddressRefused) as refused:
+        servers.check_address(typed)
+    assert refused.value.code == code
+    assert contacted == []
+
+
+# --- what one probe reads -------------------------------------------------------------------------
+
+
+def test_lm_studio_is_named_by_its_own_reply_and_embeddings_are_left_out(stand_in) -> None:
+    probe = servers.probe_server(stand_in.base_url)
+    assert probe.status == "found"
+    assert probe.kind == "lmstudio"
+    assert probe.to_dict()["name"] == "LM Studio"
+    assert probe.models == ["qwen2.5-7b-instruct"]
+    assert probe.skipped == 1
+    assert stand_in.paths == ["/v1/models"]
+
+
+def test_llama_cpp_is_named_by_its_server_header(stand_in) -> None:
+    stand_in.server_header = "llama.cpp"
+    stand_in.models_body = {"object": "list", "data": [{"id": "Qwen3-4B-Q4_K_M.gguf", "object": "model", "owned_by": "me"}]}
+    probe = servers.probe_server(stand_in.base_url)
+    assert probe.status == "found"
+    assert probe.kind == "llamacpp"
+
+
+def test_a_server_that_does_not_say_what_it_is_stays_unnamed(stand_in) -> None:
+    stand_in.models_body = {"object": "list", "data": [{"id": "mistral-7b", "object": "model", "owned_by": "user"}]}
+    probe = servers.probe_server(stand_in.base_url)
+    assert probe.status == "found"
+    assert probe.kind == ""
+    assert probe.to_dict()["name"] == ""
+    assert probe.address == f"127.0.0.1:{stand_in.port}"
+
+
+def test_vllm_states_its_served_context_length(stand_in) -> None:
+    stand_in.models_body = {"object": "list", "data": [{"id": "Qwen/Qwen3-8B", "owned_by": "vllm", "max_model_len": 16384}]}
+    probe = servers.probe_server(stand_in.base_url)
+    assert probe.kind == "vllm"
+    assert probe.context_windows == {"Qwen/Qwen3-8B": 16384}
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, b"<html>not json</html>", "not_a_model_server"),
+        (200, {"object": "list", "data": []}, "no_models"),
+        (200, {"object": "list", "data": [{"id": "nomic-embed-text", "owned_by": "x"}]}, "only_non_chat"),
+        (200, {"models": ["a"]}, "not_a_model_server"),
+        (401, {"error": "unauthorized"}, "needs_key"),
+        (500, {"error": "boom"}, "not_a_model_server"),
+        (200, {"object": "list", "data": [{"id": "qwen3:8b", "owned_by": "library"}]}, "is_ollama"),
+        (200, {"object": "list", "data": [{"id": "vool", "owned_by": "vool-runtime"}]}, "is_vool"),
+    ],
+)
+def test_failure_shapes_read_as_one_plain_status(stand_in, status: int, body: Any, expected: str) -> None:
+    stand_in.models_status = status
+    stand_in.models_body = body
+    probe = servers.probe_server(stand_in.base_url)
+    assert probe.status == expected
+    assert probe.models == []
+
+
+def test_a_server_that_is_down_reads_as_not_answering() -> None:
+    probe = servers.probe_server(f"http://127.0.0.1:{_dead_port()}/v1")
+    assert probe.status == "not_answering"
+
+
+def test_a_server_that_hangs_is_given_up_on_quickly(stand_in) -> None:
+    stand_in.delay = 3.0
+    started = time.monotonic()
+    probe = servers.probe_server(stand_in.base_url, timeout=0.4)
+    assert probe.status == "not_answering"
+    assert time.monotonic() - started < 2.0
+
+
+def test_find_probes_only_the_listed_loopback_ports_and_keeps_only_model_servers(monkeypatch, stand_in) -> None:
+    dead = _dead_port()
+    monkeypatch.setattr(servers, "KNOWN_PORTS", ((stand_in.port, "lmstudio"), (dead, "llamacpp")))
+    found = servers.find_local_servers()
+    assert [probe.base_url for probe in found] == [stand_in.base_url]
+    assert found[0].kind == "lmstudio"
+
+
+def test_find_skips_vools_own_port(monkeypatch, stand_in) -> None:
+    monkeypatch.setattr(servers, "KNOWN_PORTS", ((stand_in.port, "lmstudio"),))
+    assert servers.find_local_servers(own_port=stand_in.port) == []
+    assert stand_in.paths == []
+
+
+def test_the_documented_port_list_stays_short_and_loopback_only() -> None:
+    assert [port for port, _ in servers.KNOWN_PORTS] == [1234, 8080, 8000, 1337, 5001, 5000]
+
+
+# --- the routes: find, add, list, and the add's own guards -----------------------------------------
+
+
+def test_find_route_answers_found_servers_and_refusals(monkeypatch, stand_in, clean_lanes) -> None:
+    monkeypatch.setattr(servers, "KNOWN_PORTS", ((stand_in.port, "lmstudio"),))
+    found = _post("/api/models/local/servers/find", {})
+    assert found.status == 200
+    payload = _json(found)
+    assert [s["name"] for s in payload["servers"]] == ["LM Studio"]
+    assert payload["servers"][0]["models"] == ["qwen2.5-7b-instruct"]
+
+    typed = _post("/api/models/local/servers/find", {"address": f"localhost:{stand_in.port}"})
+    assert _json(typed)["servers"][0]["status"] == "found"
+
+    lan = _post("/api/models/local/servers/find", {"address": "169.254.10.20:1234"})
+    assert _json(lan) == {"ok": True, "refused": "other_computer", "servers": []}
+
+    remote = _post("/api/models/local/servers/find", {}, client_host="169.254.0.4")
+    assert remote.status == 403
+    cross = _post("/api/models/local/servers/find", {}, headers={"Content-Type": "application/json", "Origin": "https://evil.example"})
+    assert cross.status == 403
+    unknown = _post("/api/models/local/servers/find", {"address": "x", "ports": [22]})
+    assert unknown.status == 400
+
+
+def test_add_route_registers_a_served_model_as_a_local_lane_the_person_picks(stand_in, clean_lanes) -> None:
+    missing = _post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "not-served"})
+    assert missing.status == 404
+    embed = _post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "text-embedding-nomic-embed-text-v1.5"})
+    assert embed.status == 404
+    public = _post("/api/models/local/servers/add", {"base_url": "http://example.com:1234/v1", "model_name": "qwen2.5-7b-instruct"})
+    assert public.status == 400 and _json(public)["refused"] == "not_local"
+
+    added = _post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"})
+    assert added.status == 200, _json(added)
+    payload = _json(added)
+    assert payload["provider_name"] == f"local-server-{stand_in.port}"
+    assert payload["provider_id"] == f"local-server-{stand_in.port}:qwen2.5-7b-instruct"
+    assert payload["certification_url"] == "/api/model-tool-certification/run"
+
+    from core.local_model_policy import manifest_is_local
+    from core.local_model_tool_certification import certification_applies
+    from core.model_registry import ModelRegistry
+    from core.model_selection_policy import provider_cost_class
+
+    manifest = ModelRegistry().get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    assert manifest is not None and manifest.enabled
+    assert manifest.runtime_config["base_url"] == stand_in.base_url
+    assert manifest_is_local(manifest)
+    assert provider_cost_class(manifest) == "free_local"
+    # The same tool check as an Ollama model applies, and Auto never routes to it on its own.
+    assert certification_applies(manifest)
+    assert manifest.metadata["chat_selection_only"] is True
+
+    listing = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    rows = _json(listing)["servers"]
+    assert [(r["provider_id"], r["name"], r["readiness"]) for r in rows] == [
+        (payload["provider_id"], "LM Studio", "not_checked")
+    ]
+
+
+def test_an_added_lane_counts_as_a_running_local_model(stand_in, clean_lanes, monkeypatch) -> None:
+    from core import local_model_presence
+
+    monkeypatch.setenv("OLLAMA_HOST", f"http://127.0.0.1:{_dead_port()}")
+    assert _post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}).status == 200
+    local_model_presence.reset_cache()
+    presence = local_model_presence.local_model_presence(refresh=True)
+    assert presence.running and presence.endpoint == stand_in.base_url
+
+
+def test_an_added_model_answers_through_the_generic_adapter(stand_in, clean_lanes) -> None:
+    from adapters.base_adapter import ModelRequest
+    from core.model_registry import ModelRegistry
+
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    registry = ModelRegistry()
+    manifest = registry.get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    adapter = registry.build_adapter(manifest)
+    health = adapter.health_check()
+    assert health.get("ok") is True, health
+    request = ModelRequest(task_kind="summarize", prompt="Say hello.")
+    try:
+        response = adapter.run_text_task(request)
+    except Exception as exc:  # pragma: no cover - the failure text is the diagnosis
+        pytest.fail(f"the added lane could not answer: {exc}")
+    assert "Hello from the stand-in." in response.output_text
+    assert stand_in.chat_requests and stand_in.chat_requests[-1]["model"] == "qwen2.5-7b-instruct"
+
+
+def test_nothing_is_probed_by_reading_the_local_models_page(monkeypatch, clean_lanes) -> None:
+    called: list[str] = []
+    monkeypatch.setattr(servers, "probe_server", lambda *a, **k: called.append("probe"))
+    monkeypatch.setattr(servers, "find_local_servers", lambda *a, **k: called.append("find"))
+    response = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    assert response.status == 200
+    assert _json(response)["servers"] == []
+    assert called == []
+
+
+def test_an_added_model_takes_the_same_tool_check_and_a_model_that_cannot_call_tools_is_not_ready(stand_in, clean_lanes) -> None:
+    """The stand-in answers prose and never calls a tool: the check must say so, not wave it through."""
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    before = len(stand_in.chat_requests)
+    run = _post(
+        "/api/model-tool-certification/run",
+        {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10},
+    )
+    assert run.status == 200, _json(run)
+    result = _json(run)
+    assert result["readiness"] in {"not_suitable", "check_unfinished"}
+    assert len(stand_in.chat_requests) > before  # the check really talked to the server
+    listing = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    assert _json(listing)["servers"][0]["readiness"] == result["readiness"]
+
+
+def test_an_added_model_that_uses_tools_well_passes_the_check_and_is_ready(stand_in, clean_lanes) -> None:
+    stand_in.tool_capable = True
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    run = _post(
+        "/api/model-tool-certification/run",
+        {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10},
+    )
+    assert run.status == 200, _json(run)
+    assert _json(run)["readiness"] == "ready", _json(run)
+    listing = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    assert _json(listing)["servers"][0]["readiness"] == "ready"

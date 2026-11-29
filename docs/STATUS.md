@@ -785,7 +785,7 @@ are research features: they are off in releases (see
 | **Mobile UI** | **Not yet** | Mobile companion view exists as data layer, no frontend. |
 | **Trustless payments** | **Not yet** | Requires replay protection, reconciliation, idempotent settlement. |
 | **Internet-scale data plane** | **Not yet** | Blocked on relay/TURN-grade routing proof. |
-| **Plugin marketplace** | **Partial** | Since 0.7.0 the Add-ons page lists reviewed catalogue add-ons with local security checks. Since 0.7.5 Skills & Plugins lists VOOL's own skills first, and Browse ships 53 text-only VOOL skills. |
+| **Plugin marketplace** | **Partial** | Since 0.7.0 the Add-ons page lists reviewed catalogue add-ons with local security checks. Since 0.7.5 Skills & Plugins lists VOOL's own skills first. From 0.8 Browse ships 75 VOOL skills, 22 of which use VOOL tools (narrow-only). |
 | **Desktop GUI** | **Works** | Since 0.7.0: macOS app (Apple Silicon and Intel) and a Linux desktop entry that opens the local chat. |
 
 ## What "Works" Means
@@ -861,7 +861,7 @@ Post-alpha expansion order:
 
 **SHIPPED / PRODUCTION** — the local-first agent runtime: local model lane,
 memory, tool loop with typed permissions and approval gates, workspace
-confinement, receipts, BYOK/UsePod provider lanes, the served chat UI, the
+confinement, receipts, BYOK provider lanes, the served chat UI, the
 macOS app (Apple Silicon and Intel) and the Linux x86_64 tarball. Browser tool with Chromium's sandbox ON. Permission modes whose
 labels match their enforced semantics.
 

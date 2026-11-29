@@ -12,6 +12,7 @@ from __future__ import annotations
 
 _ADAPTERS: dict[str, str] = {
     **{f"http:POST:/api/browser/{action}": f"browser.{action}" for action in ("settings", "propose", "decide", "takeover", "stop")},
+    **{f"http:POST:/api/private-web/{action}": f"private_web.{action}" for action in ("settings", "vpn_file", "forget_vpn_file")},
     # module CLI (python -m core.blackbox)
     "cli-module:core.blackbox:status": "blackbox.status",
     "cli-module:core.blackbox:verify": "blackbox.verify",
@@ -22,6 +23,14 @@ _ADAPTERS: dict[str, str] = {
     "chat-repl:/status": "status.show",
     # vool CLI leaves
     "cli-vool:summary": "status.show",
+    # standing coordinator routes
+    "http:GET:/api/coordinator/watches": "coordinator.watches",
+    "http:GET:/api/coordinator/status": "coordinator.status",
+    "http:GET:/api/coordinator/decisions": "coordinator.decisions",
+    "http:POST:/api/coordinator/watch": "coordinator.watch",
+    "http:POST:/api/coordinator/unwatch": "coordinator.unwatch",
+    "http:POST:/api/coordinator/decide": "coordinator.decide",
+    "http:POST:/api/coordinator/forget": "coordinator.forget",
     # council routes
     "http:GET:/api/council/runs": "council.runs",
     "http:GET:/api/council/status": "council.status",
@@ -44,6 +53,8 @@ _ADAPTERS: dict[str, str] = {
     # settings routes
     "http:GET:/api/settings/prefs": "settings.prefs.list",
     "http:POST:/api/settings/prefs": "settings.prefs.set",
+    "http:GET:/api/web0/settings": "settings.web0.show",
+    "http:POST:/api/web0/settings": "settings.web0.set",
     "http:GET:/api/settings/credentials": "settings.credentials.list",
     "http:POST:/api/settings/credentials": "settings.credentials.set",
     # PA Contacts operator surfaces (core.command_registry.groups.contacts_group)
@@ -95,6 +106,8 @@ _ADAPTERS: dict[str, str] = {
     "http:POST:/api/chain/test": "chain.test",
     "http:POST:/api/x/setup": "x.setup",
     "http:POST:/api/x/activity": "x.activity",
+    "http:POST:/api/x/cards": "x.cards",
+    "http:POST:/api/x/feedback": "x.feedback.manage",
     # memory + tasks
     "http:POST:/api/memory/forget": "memory.forget",
     "http:POST:/api/task/recovery": "tasks.recovery",
@@ -104,6 +117,17 @@ _ADAPTERS: dict[str, str] = {
 
 _EXTERNAL: dict[str, str] = {
     **{f"http:GET:{path}": "owner-local supervised browser view and evidence feed" for path in ("/browser", "/api/browser/settings", "/api/browser/state", "/api/browser/download", "/api/browser/*")},
+    "http:GET:/api/private-web": "owner-local Private web state for Settings (route, whether it is up, plain reason)",
+    # Household records are served by their owner door, outside command dispatch.
+    "http:GET:/my-things": "household records page transport",
+    "http:GET:/api/my-things": "household records owner-local listing",
+    "http:GET:/api/my-things/*": "household records owner-local views",
+    "http:POST:/api/my-things/*": "household records owner-local actions with confirmation",
+    "http:GET:/routines": "My routines page transport",
+    "http:GET:/api/routines": "routines owner-local listing",
+    "http:GET:/api/routines/*": "routines owner-local views (folders, watch, names)",
+    "http:POST:/api/routines/*": "routines owner-local actions with confirmation",
+
     # -- daemon / service entry points --------------------------------------
     "cli-script:vool-agent": "runtime daemon entry point",
     "cli-script:vool-api": "API server entry point",
@@ -128,10 +152,21 @@ _EXTERNAL: dict[str, str] = {
     "cli-vool:spend-unfreeze": "wallet spend policy (goal exclusion: wallet)",
     "cli-vool:spend-set-cap": "wallet spend policy (goal exclusion: wallet)",
     "cli-vool:spend-policy": "wallet spend policy (goal exclusion: wallet)",
+    "http:GET:/api/mail/alerts": "new-mail alerts: the top mail icon's unread count and the Settings line, stored state only (core/mail_watch.py)",
     "http:GET:/api/market/watches": "market watch feed for Settings (the chat's watch.* tools are the operator path)",
     "http:POST:/api/market/watches/pause": "market watch lane: the owner's Settings switch for one watch, same-origin only",
     "http:POST:/api/market/watches/resume": "market watch lane: the owner's Settings switch for one watch, same-origin only",
     "http:POST:/api/market/watches/remove": "market watch lane: the owner's Settings switch for one watch, same-origin only",
+    "http:POST:/api/x/capabilities": "X feature settings for the owner's Settings page, owner-local JSON only (the chat's x.api.request tool is the operator path)",
+    "http:POST:/api/x/oauth": "X sign-in for bookmarks: starts or removes the owner's sign-in from Settings, owner-local JSON only",
+    "http:GET:/api/x/oauth/callback": "X sign-in callback: X's redirect back to this machine, loopback only, single-use state",
+    "http:POST:/api/drop": "VOOL Drop lane: default-off local prototype controls for the owner's Settings page",
+    "http:UPLOAD:/api/drop/send": "VOOL Drop lane: the owner's file upload for one Drop packet, size-capped",
+    "http:POST:/api/lend": "Default-off lending controls; owner-local decisions and bounded guest jobs over Drop",
+    "http:GET:/media": "protected media library page (VOOL Vault), owner-local",
+    "http:GET:/api/media/item": "protected media library item feed, owner-local, opened for the page only and never cached",
+    "http:POST:/api/media": "protected media library owner-local actions (list, add, remove, backup, check, restore), each behind the owner check",
+    "http:UPLOAD:/api/lend/send": "Owner-local lending upload; invitation limits and complete input digest required",
     "http:GET:/api/wallet/info": "wallet lane feed (goal exclusion: wallet)",
     "http:GET:/api/wallet/safety": "wallet safety envelope feed (goal exclusion: wallet)",
     "http:POST:/api/wallet/export": "wallet lane: private-key export behind device presence (goal exclusion: wallet)",
@@ -219,10 +254,13 @@ _EXTERNAL: dict[str, str] = {
     "http:POST:/api/session/bundle/import": "session-portability lane (import door over the ONE seam)",
     "http:GET:/api/chat/import/sources": "chat-import lane (which local apps exist; existence checks only)",
     "http:GET:/api/chat/import/status": "chat-import lane (progress of the one running import)",
+    "http:GET:/api/chat/import/batches": "chat-import lane (persistent batch ownership and undo status)",
     "http:UPLOAD:/api/chat/import/upload": "chat-import lane (export-zip staging door; nothing parsed until preview)",
     "http:POST:/api/chat/import/preview": "chat-import lane (reads the source the user picked, lists its chats)",
     "http:POST:/api/chat/import/start": "chat-import lane (imports the ticked chats from the preview)",
     "http:POST:/api/chat/import/discard": "chat-import lane (drops the preview and the staged file)",
+    "http:POST:/api/chat/import/undo": "chat-import lane (canonical conversation deletion with later-work refusal)",
+    "http:POST:/api/chat/import/context": "chat-import lane (explicit working-context review before any owner mutation)",
     "http:POST:/api/session/bundle/inspect-import": "session-portability lane (inspect+preview door over the ONE seam)",
     # -- certification / installer lane ------------------------------------------
     "cli-vool:install-profile": "installer lane",
@@ -249,6 +287,11 @@ _EXTERNAL: dict[str, str] = {
     "http:GET:/api/plugins": "plugin catalog feed (lane OFF by default)",
     "http:POST:/api/plugins/enable": "plugin lane (flag OFF by default)",
     "http:GET:/api/setup/state": "first-run setup progress feed (derived; core/setup_progress.py)",
+    "http:GET:/api/doctor": "VOOL Doctor feed: each part read fresh from its owner, with its repair (core/vool_doctor.py)",
+    "http:GET:/api/today": "Today in VOOL feed: reminders, calendar, to-dos and goals read fresh from their stores (core/today_view.py)",
+    "http:GET:/api/spend": "AI spending feed: paid model spend from the enforced ledger against its limits (core/ai_spend.py)",
+    "http:POST:/api/spend/limits": "AI spending limits write (credential door; core/ai_spend.py feeds paid_call_reservation.spend_limits)",
+    "http:POST:/api/spend/keep-defaults": "AI spending limits card: keep the built-in limits (credential door; core/ai_spend.py)",
     "http:GET:/api/screen-privacy": "Hide my name on screen feed (display-only mask rules; core/screen_privacy.py)",
     "http:GET:/api/onboarding/pact": "first-run pact state feed (server authority kept; its chat UI was retired 2026-09-07)",
     "http:GET:/api/onboarding/state": "first-run provider-choice feed (the setup page reads /api/setup/state; kept for the pact authority)",
@@ -297,6 +340,7 @@ _EXTERNAL: dict[str, str] = {
     # six chat ACTIONS under the same prefix are owned commands (groups/delegated_routes),
     # and a NEW `/api/chat/...` surface appears as LEGACY_UNMIGRATED rather than being
     # absorbed by the wildcard this list replaced.
+    "http:GET:/api/chat/approvals": "chat read feed (open approval prompts)",
     "http:GET:/api/chat/attachments": "chat read feed (staged attachments)",
     "http:GET:/api/chat/attachments/documents": "chat read feed (attached documents)",
     "http:GET:/api/chat/attachments/limits": "chat read feed (attachment limits)",
@@ -310,7 +354,7 @@ _EXTERNAL: dict[str, str] = {
     "http:GET:/api/chat/queue": "chat read feed (queued messages)",
     "http:GET:/api/chat/sessions": "chat read feed (session list)",
     # Lane surfaces that entered with the calendar/notes, email, notifications-centre,
-    # money-contract, usepod-discovery, bug-report, school and model/tooling merges.
+    # money-contract, provider-discovery, bug-report, school and model/tooling merges.
     # Classified 2026-09-18 when the census pin flagged all 54 as LEGACY_UNMIGRATED:
     # each entry names its owning lane and its class honestly. The READ rows are feeds
     # and pages; the WRITE rows are lane-owned operator surfaces whose consent doors
@@ -341,22 +385,26 @@ _EXTERNAL: dict[str, str] = {
     "http:POST:/api/calendar/accounts/disconnect": "calendar lane operator action (account disconnect)",
     "http:POST:/api/calendar/accounts/reconnect": "calendar lane operator action (account reconnect)",
     "http:POST:/api/calendar/accounts/remove": "calendar lane operator action (account remove)",
+    "http:POST:/api/system/open-mac-settings": "owner-local action: open one allowlisted privacy pane of the Mac's System Settings",
     "http:GET:/api/email/accounts": "email lane read feed (accounts)",
     "http:GET:/api/email/recovery": "email lane read feed (store recovery surface)",
     "http:POST:/api/email/recovery/acknowledge": "email lane operator action (recovery acknowledgement)",
     "http:POST:/api/email/recovery/check": "email lane operator action (recovery check)",
     "http:POST:/api/email/accounts/add": "email lane operator action (add a password account after one verified IMAP login)",
     "http:POST:/api/email/accounts/remove": "email lane operator action (remove a password account)",
-    "http:GET:/api/cloud/usepod/discovery": "usepod lane read feed (discovery)",
-    "http:GET:/api/cloud/usepod/x402/unresolved": "usepod lane read feed (unresolved x402 state)",
-    "http:POST:/api/cloud/usepod/*": "usepod lane operator surface family (its own spend/consent gates)",
     "http:GET:/api/discovery": "provider discovery lane read feed",
     "http:POST:/api/discovery/refresh": "provider discovery lane operator action (refresh)",
     "http:GET:/api/models/local": "model registry read feed (local models)",
+    "http:GET:/api/models/local/pull": "model registry read feed (recommended model download progress)",
+    "http:GET:/api/models/local/auto": "model registry read feed (the local model Auto answers with now)",
+    "http:GET:/api/models/local/choices": "model registry read feed (first-run local model picker)",
     "http:GET:/api/cloud/spend-limits": "effect-budget lane read feed (spend limits)",
     "http:GET:/api/addons": "add-on lane read feed (bundled and installed catalogue)",
-    "http:POST:/api/addons": "add-on lane operator surface family (review/install/risk acceptance, Eyebrow key and scan consent; its own loopback and approval gates)",
+    "http:POST:/api/addons": "add-on lane operator surface family (review/install/risk acceptance, plugin and scan consent; its own loopback and approval gates)",
     "http:POST:/api/models/local/register": "model registry operator action (local model registration)",
+    "http:POST:/api/models/local/pull": "model registry operator action (recommended local model download)",
+    "http:POST:/api/models/local/servers/find": "model registry operator action (find model apps on this computer's loopback ports, on request)",
+    "http:POST:/api/models/local/servers/add": "model registry operator action (add one model a local model app serves)",
     "http:POST:/api/plugins/rescan": "plugin catalog operator action (rescan)",
     "http:GET:/api/intake/quarantine/list": "intake lane read feed (quarantine list)",
     "http:GET:/api/bug-report/destination": "bug-report lane read feed (destination state)",
@@ -387,6 +435,8 @@ _EXTERNAL: dict[str, str] = {
     "http:GET:/api/money/rules": "money contract lane read feed (rules)",
     "http:POST:/api/money/grants/revoke": "money contract lane operator action (grant revocation)",
     "http:POST:/api/money/reconcile": "money contract lane operator action (reconcile)",
+    "http:GET:/api/disclosure/*": "cloud disclosure lane read feed family (pending preview, settings, projects, local models, comparison job; loopback-only)",
+    "http:POST:/api/disclosure/*": "cloud disclosure lane operator surface family (preview decision, local retry, settings, source rules, comparisons; loopback, host and origin gated)",
 }
 
 # frozen prose demand-routing families + REPL chrome are EXTERNAL by rule in
@@ -404,6 +454,7 @@ _EXTERNAL: dict[str, str] = {
 
 _ADAPTER_FAMILIES: dict[str, tuple[str, ...]] = {
     "http:POST:/api/browser/*": tuple("browser." + action for action in ("settings", "propose", "decide", "takeover", "stop")),
+    "http:POST:/api/private-web/*": tuple("private_web." + action for action in ("settings", "vpn_file", "forget_vpn_file")),
     # One POST under each prefix is ONE registered command (S-P6); the table that binds
     # them lives in core/web/api/onboarding_endpoints.py (_PACT_POST_PATHS).
     "http:POST:/api/onboarding/*": (

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import copy
+import functools
 import hashlib
 import json
 import logging
@@ -153,6 +154,11 @@ def reset_runtime_continuity_state() -> None:
     for module_name, clear_name in (
         ("core.agent_runtime.active_finding", "clear_active_findings"),
         ("core.agent_runtime.audit_session", "clear_audit_capsules"),
+        ("core.conversation_state", "clear_all"),
+        # What ran, per turn: owned and cleared by core/execution_truth.py (it shares this database).
+        # Setup's first tries read it across chats, so one test's executed tool would tick the next
+        # test's fresh home.
+        ("core.execution_truth", "clear_execution_facts"),
     ):
         try:
             module = __import__(module_name, fromlist=[clear_name])
@@ -262,6 +268,24 @@ def _next_session_seq(conn: Any, session_id: str, recorded_event_count: int) -> 
     return max(int(recorded_event_count or 0), max_persisted_seq) + 1
 
 
+def _availability_operation(function):
+    """Share the public read scope within one write, without caching verdicts.
+
+    Event trees and checkpoint evidence can contain hundreds of strings. Opening
+    a new SQLite connection for each string stalls served turns under contention.
+    Every check still queries current governance, including the durable recheck.
+    """
+    @functools.wraps(function)
+    def scoped(*args, **kwargs):
+        from core.finalization import availability_read_scope
+
+        with availability_read_scope():
+            return function(*args, **kwargs)
+
+    return scoped
+
+
+@_availability_operation
 def append_runtime_event(
     *,
     session_id: str,
@@ -399,6 +423,32 @@ def list_runtime_sessions(*, limit: int = 20, include_execution_history: bool = 
         return _list_runtime_sessions(limit=limit, include_execution_history=include_execution_history)
 
 
+
+def interrupted_chat_requests() -> dict[str, dict[str, str]]:
+    """{session_id: {request_preview, updated_at}} for chats whose last turn was cut off.
+
+    The startup sweep (`mark_stale_runtime_checkpoints_interrupted`) records a turn the stopped
+    runtime never finished as an `interrupted` runtime session carrying its request preview. The
+    chat list reads this so a chat whose FIRST reply was cut off keeps its question as its title
+    instead of reappearing as an empty "New chat" (measured 2026-11-11, row-icons thread report).
+    """
+    with _LOCK:
+        conn = _conn()
+        try:
+            rows = conn.execute(
+                "SELECT session_id, request_preview, updated_at FROM runtime_sessions WHERE status = 'interrupted'"
+            ).fetchall()
+        finally:
+            conn.close()
+    return {
+        str(row["session_id"]): {
+            "request_preview": str(row["request_preview"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+        for row in rows
+        if str(row["session_id"] or "").strip()
+    }
+
 def _list_runtime_sessions(*, limit: int, include_execution_history: bool = True) -> list[dict[str, Any]]:
     bounded_limit = max(1, min(int(limit), 100))
     with _LOCK:
@@ -518,6 +568,48 @@ def list_runtime_session_events(
                 LIMIT ?
                 """,
                 (clean_session_id, clean_after, bounded_limit),
+            ).fetchall()
+        finally:
+            conn.close()
+    return _serve_event_rows(rows)
+
+
+def list_runtime_session_events_of_types(
+    session_id: str,
+    event_types,
+    *,
+    after_seq: int = 0,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """The events of `event_types` inside the window `list_runtime_session_events` reads.
+
+    Same window (the same `after_seq`/`limit` page, ordered by seq), same serve gate: only the
+    rows of other types are left out before they are parsed and gated, instead of after.
+    """
+    clean_session_id = str(session_id or "").strip()
+    types = sorted({str(item) for item in event_types or () if str(item or "").strip()})
+    if not clean_session_id or not types:
+        return []
+    bounded_limit = max(1, min(int(limit), 200))
+    clean_after = max(0, int(after_seq))
+    marks = ", ".join("?" for _ in types)
+    with _LOCK:
+        conn = _conn()
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT session_id, seq, event_type, message, details_json, created_at
+                FROM (
+                    SELECT session_id, seq, event_type, message, details_json, created_at
+                    FROM runtime_session_events
+                    WHERE session_id = ? AND seq > ?
+                    ORDER BY seq ASC
+                    LIMIT ?
+                )
+                WHERE event_type IN ({marks})
+                ORDER BY seq ASC
+                """,
+                (clean_session_id, clean_after, bounded_limit, *types),
             ).fetchall()
         finally:
             conn.close()
@@ -795,6 +887,49 @@ def latest_resumable_checkpoint(session_id: str) -> dict[str, Any] | None:
     return get_runtime_checkpoint(str(row["checkpoint_id"]))
 
 
+def previous_turn_tool(session_id: str, *, exclude_checkpoint_id: str = "") -> dict[str, Any] | None:
+    """The tool the chat's most recent finished turn ran, with its arguments, or None.
+
+    Read by a short continuation ("and tomorrow?", "what about Kaunas?") so the model is told what
+    the previous request ran: measured Nov 21 on the installed app, "and tomorrow?" after a weather
+    lookup was sent to the calendar availability tool, which then asked for approval.
+    """
+    clean_session_id = str(session_id or "").strip()
+    if not clean_session_id:
+        return None
+    with _LOCK:
+        conn = _conn()
+        try:
+            row = conn.execute(
+                """
+                SELECT checkpoint_id, last_tool_name, state_json, request_text
+                FROM runtime_checkpoints
+                WHERE session_id = ? AND status = 'completed' AND checkpoint_id != ?
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (clean_session_id, str(exclude_checkpoint_id or "")),
+            ).fetchone()
+        finally:
+            conn.close()
+    if not row:
+        return None
+    name = str(row["last_tool_name"] or "").strip()
+    if not name or name.startswith("respond."):
+        return None
+    arguments: dict[str, Any] = {}
+    try:
+        state = json.loads(str(row["state_json"] or "{}"))
+        payload = state.get("last_tool_payload") if isinstance(state, dict) else None
+        if isinstance(payload, dict) and isinstance(payload.get("arguments"), dict):
+            arguments = {str(k): v for k, v in payload["arguments"].items() if isinstance(v, (str, int, float, bool))}
+    except Exception:
+        arguments = {}
+    # A finished turn's transient tool state is wiped (finalize_runtime_checkpoint), so the
+    # arguments are usually gone; the tool name and the request's own words stay.
+    return {"tool_name": name, "arguments": arguments, "request_text": " ".join(str(row["request_text"] or "").split())[:200]}
+
+
 def latest_unfulfilled_checkpoint(session_id: str) -> dict[str, Any] | None:
     """Return the immediately preceding terminal task only when it remains retryable/unfulfilled.
 
@@ -913,6 +1048,7 @@ def _servable_event_message(message: str) -> str:
     return ""
 
 
+@_availability_operation
 def update_runtime_checkpoint(
     checkpoint_id: str,
     *,
@@ -1036,15 +1172,22 @@ def _update_runtime_checkpoint(
     # is consulted at THIS durable boundary — WITHHELD/ERASED verdicts veto
     # the write; a store failure fails closed (refusal, never disclosure).
     if next_final_response.strip():
-        from core.finalization import writer_may_persist_text
+        from core.finalization import erased_only_before, writer_may_persist_text
 
-        if not writer_may_persist_text(next_final_response):
+        _began = str(current.get("created_at") or "")
+
+        def _may_persist(text: str) -> bool:
+            # A writer that began after an erasure may hold bytes that match only that older
+            # tombstone: they are its own, not a resurrection (see the in-transaction check).
+            return writer_may_persist_text(text) or erased_only_before(text, _began)
+
+        if not _may_persist(next_final_response):
             raise CheckpointTransitionRefused(
                 f"checkpoint {checkpoint_id}: governed payload is WITHHELD/ERASED; "
                 "stale-writer resurrection refused"
             )
         for evidence_value in _iter_source_context_strings(merged_source_context):
-            if not writer_may_persist_text(evidence_value):
+            if not _may_persist(evidence_value):
                 raise CheckpointTransitionRefused(
                     f"checkpoint {checkpoint_id}: source_context carries "
                     "WITHHELD/ERASED payload; write refused"
@@ -1085,11 +1228,19 @@ def _update_runtime_checkpoint(
             # inside the runtime write transaction; sqlite serialization makes
             # check+commit atomic against the erase transaction. Fail closed:
             # an outage refuses the write rather than risking resurrection.
+            from core.finalization import erased_only_before as _erased_only_before
             from core.finalization import writer_may_persist_text as _wpt
+
+            # A checkpoint opened AFTER an erasure is a new writer: bytes that match only an
+            # older erasure tombstone are its own, not a resurrection (deleting a chat must not
+            # make a new chat's identical question or answer unwritable).
+            _writer_began = str(current.get("created_at") or "")
 
             def _durable_veto(text: str) -> bool:
                 try:
-                    return not _wpt(str(text or ""))
+                    if _wpt(str(text or "")):
+                        return False
+                    return not _erased_only_before(str(text or ""), _writer_began)
                 except Exception:
                     return True
 
@@ -1386,6 +1537,10 @@ _TERMINAL_ATTEMPT_STATES = {
     AttemptLifecycle.FAILED_SYNTHESIS.value,
     AttemptLifecycle.FAILED_VALIDATION.value,
     AttemptLifecycle.PENDING_RECONCILIATION.value,
+    # A request refused before it ran is finished: nothing more will happen to it until the
+    # person changes what refused it and asks again (a new attempt). It was missing here, so a
+    # refused attempt stayed open and closed with no completion event.
+    AttemptLifecycle.REFUSED_POLICY.value,
     AttemptLifecycle.CANCELLED.value,
     AttemptLifecycle.ABANDONED.value,
     AttemptLifecycle.SUPERSEDED.value,
@@ -3059,10 +3214,18 @@ def get_queue_item(queue_item_id: str) -> dict[str, Any] | None:
     return _queue_row_to_dict(row) if row else None
 
 
-def enqueue_message(*, session_id: str, payload: dict[str, Any], idempotency_key: str = "") -> dict[str, Any]:
+def enqueue_message(
+    *, session_id: str, payload: dict[str, Any], idempotency_key: str = "", status: str = "pending"
+) -> dict[str, Any]:
     """Append a message to a session's queue. Idempotent per (session_id, idempotency_key): a
     repeat submit (double-click, reconnect replay) returns the EXISTING item, never a duplicate.
-    The queued text is secret-scrubbed before it is persisted."""
+    The queued text is secret-scrubbed before it is persisted.
+
+    ``status="held"`` keeps a mid-task follow-up note on disk without making it runnable: a held
+    row is never claimed. Its task settles it (`complete_queue_item(..., only_held=True)`) or
+    releases it (`release_held_queue_item`), and a restart releases every held row
+    (`recover_stale_queue_items`)."""
+    initial_status = "held" if str(status or "") == "held" else "pending"
     from core.secret_redaction import redact_secrets
 
     clean_session = str(session_id or "").strip()
@@ -3088,8 +3251,8 @@ def enqueue_message(*, session_id: str, payload: dict[str, Any], idempotency_key
                 conn.execute(
                     "INSERT INTO message_queue "
                     "(queue_item_id, session_id, seq, status, payload_json, idempotency_key, turn_id, lease_owner, created_at, updated_at, completed_at) "
-                    "VALUES (?, ?, ?, 'pending', ?, ?, '', '', ?, ?, NULL)",
-                    (queue_item_id, clean_session, seq, _json_dumps(safe_payload), idem, now, now),
+                    "VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, NULL)",
+                    (queue_item_id, clean_session, seq, initial_status, _json_dumps(safe_payload), idem, now, now),
                 )
                 conn.commit()
             except Exception:
@@ -3360,10 +3523,14 @@ def claim_next_message(session_id: str, *, lease_owner: str = "", turn_id: str =
             conn.close()
 
 
-def complete_queue_item(queue_item_id: str, *, status: str = "completed", only_in_flight: bool = False) -> dict[str, Any] | None:
+def complete_queue_item(
+    queue_item_id: str, *, status: str = "completed", only_in_flight: bool = False, only_held: bool = False
+) -> dict[str, Any] | None:
     """Mark a queued message finished. ``only_in_flight`` is the server's own end-of-turn call
     for a dispatch that consumed the item's claim: it finishes the row only while it is still
-    in flight, so it never overwrites a terminal status the page already wrote."""
+    in flight, so it never overwrites a terminal status the page already wrote. ``only_held`` is
+    the follow-up door's own settle of a note its task took in (or threw away): a row already
+    released to run is left alone."""
     clean = str(queue_item_id or "").strip()
     valid = status if status in {"completed", "failed", "cancelled"} else "completed"
     with _LOCK:
@@ -3373,7 +3540,8 @@ def complete_queue_item(queue_item_id: str, *, status: str = "completed", only_i
             now = _utcnow()
             conn.execute(
                 "UPDATE message_queue SET status = ?, updated_at = ?, completed_at = ? WHERE queue_item_id = ?"
-                + (" AND status = 'in_flight'" if only_in_flight else ""),
+                + (" AND status = 'in_flight'" if only_in_flight else "")
+                + (" AND status = 'held'" if only_held else ""),
                 (valid, now, now, clean),
             )
             _blank_private_queue_text(conn, clean)
@@ -3432,7 +3600,7 @@ def _blank_private_queue_text(conn: Any, queue_item_id: str) -> None:
 
     if is_private(str(row["session_id"] or "")):
         conn.execute(
-            "UPDATE message_queue SET payload_json = ? WHERE queue_item_id = ? AND status != 'pending' AND status != 'in_flight'",
+            "UPDATE message_queue SET payload_json = ? WHERE queue_item_id = ? AND status NOT IN ('pending', 'in_flight', 'held')",
             ("{}", queue_item_id),
         )
 
@@ -3506,10 +3674,29 @@ def cancel_queue_item(queue_item_id: str, *, session_id: str = "") -> bool:
             conn.close()
 
 
+def release_held_queue_item(queue_item_id: str) -> dict[str, Any] | None:
+    """A held follow-up note whose task ended without taking it in becomes an ordinary queued
+    message: it runs next, once. A row that is no longer held is left as it is."""
+    clean = str(queue_item_id or "").strip()
+    with _LOCK:
+        conn = _conn()
+        try:
+            conn.execute(
+                "UPDATE message_queue SET status = 'pending', updated_at = ? WHERE queue_item_id = ? AND status = 'held'",
+                (_utcnow(), clean),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return get_queue_item(clean)
+
+
 def recover_stale_queue_items() -> int:
     """Startup recovery: an in_flight message is from an interrupted turn (crash/kill). Reset it
     to pending so it is not lost. A clean reconnect leaves pending items untouched, so nothing is
-    re-run twice; only a genuinely interrupted turn is retried. Returns the count reset."""
+    re-run twice; only a genuinely interrupted turn is retried. A held follow-up note belonged to
+    a task that is gone with the old process: it is released to run next, once. Returns the
+    count reset."""
     with _LOCK:
         # Interrupted claims' admissions are gone with their pages; a fresh process starts
         # with an empty registry anyway, and a runtime recovery call must match that state.
@@ -3517,7 +3704,10 @@ def recover_stale_queue_items() -> int:
         _TOKENLESS_CONSUMED_CLAIMS.clear()
         conn = _conn()
         try:
-            cur = conn.execute("UPDATE message_queue SET status = 'pending', lease_owner = '', updated_at = ? WHERE status = 'in_flight'", (_utcnow(),))
+            cur = conn.execute(
+                "UPDATE message_queue SET status = 'pending', lease_owner = '', updated_at = ? WHERE status IN ('in_flight', 'held')",
+                (_utcnow(),),
+            )
             conn.commit()
             return int(cur.rowcount or 0)
         finally:
@@ -3967,7 +4157,14 @@ def _preserve_tool_receipt_structure(*, original, scrubbed, raw_arguments, safe_
     candidate = {**scrubbed, **structural}
     # No semantic field is restored. Any semantic redaction/truncation remains
     # visible and invalid for canonical authority, with no new digest generated.
-    return candidate if _stable_json_hash(candidate) == _stable_json_hash(original) else scrubbed
+    if _stable_json_hash(candidate) != _stable_json_hash(original):
+        return scrubbed
+    from core.secret_redaction import register_minted_id
+
+    for verified in (structural.get("action_id"), structural.get("receipt_id")):
+        if verified:
+            register_minted_id(verified)  # proven the runtime's own: quoted later, it is no key
+    return candidate
 
 
 # A private turn's tool receipts (core.private_chat) stay in this process: the row would keep the
@@ -5182,13 +5379,3 @@ def _upsert_runtime_session(
         ),
     )
 
-
-def price_wait_sessions() -> list[str]:
-    """Owner queue inventory, no task content: lets the open app resume waiting chats."""
-    with _LOCK:
-        conn = _conn()
-        try:
-            rows = conn.execute("SELECT DISTINCT session_id FROM message_queue WHERE status='pending' AND json_extract(payload_json, '$.price_wait') IS NOT NULL").fetchall()
-            return [str(row["session_id"]) for row in rows]
-        finally:
-            conn.close()

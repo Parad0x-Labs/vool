@@ -62,7 +62,8 @@ def test_pet_and_wide_bubble_fit_at_every_corner(browser, size):
             for shape in (pet, bubble):
                 assert shape["x"] >= 0 and shape["y"] >= 0, shape
                 assert shape["right"] <= size[0] and shape["bottom"] <= size[1], shape
-            assert page.locator("#companionLayer canvas").evaluate("el=>getComputedStyle(el).imageRendering") == "pixelated"
+            # The painted pets are smoothed paintings, not 48 px blocks (owner 2026-11-22).
+            assert page.locator("#companionLayer canvas").evaluate("el=>getComputedStyle(el).imageRendering") == "auto"
         assert rect(page, "#companionLayer canvas")["width"] == 144
         save_evidence(page, f"inline-edge-{size[0]}.png")
         assert not errors
@@ -201,5 +202,102 @@ def test_native_bridge_replaces_chat_and_activity_snapshot(browser, unbound):
         assert page.evaluate("vcwState.activity") == ""
         assert not errors
         save_evidence(page, "native-snapshot-cleared.png")
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("size", [(800, 600), (390, 844)])
+def test_docked_pet_slides_clear_of_the_live_stop_not_a_hidden_one(browser, size):
+    """The transcript keeps one Stop per turn and every ended turn hides its own, so the
+    first .tc-stop in document order is a display:none leftover with a zero rect. The
+    docked home's avoidance must read EVERY live instance: reading only the first one
+    is blind to the Stop actually on screen, and the docked pet then sits on it."""
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        inline(page)
+        pet = rect(page, "#companionLayer .vool-ninja")
+        # The transcript shape: an ended turn's hidden Stop first in DOM order, then the
+        # live one sitting where the docked home is.
+        page.evaluate("""([pet]) => {
+            const ended = document.createElement('button');
+            ended.className = 'tc-stop'; ended.textContent = 'Stop';
+            ended.style.display = 'none';
+            document.body.prepend(ended);
+            const live = document.createElement('button');
+            live.className = 'tc-stop'; live.textContent = 'Stop';
+            live.id = 'liveStop';
+            live.style.cssText = 'position:fixed;width:48px;height:28px;'
+                + 'left:' + (pet.x + pet.width - 30) + 'px;'
+                + 'top:' + (pet.y + pet.height - 40) + 'px;';
+            document.body.append(live);
+        }""", [pet])
+        page.evaluate("VoolCompanion.applyPos();VoolCompanion.paintNow();")
+        assert page.evaluate("VoolCompanion.pos().mode") == "docked"
+        moved = rect(page, "#companionLayer .vool-ninja")
+        stop = rect(page, "#liveStop")
+        intersects = not (moved["x"] + moved["width"] <= stop["x"]
+                          or moved["x"] >= stop["x"] + stop["width"]
+                          or moved["y"] + moved["height"] <= stop["y"]
+                          or moved["y"] >= stop["y"] + stop["height"])
+        assert not intersects, {"pet": moved, "stop": stop}
+        assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).id",
+                             [stop["x"] + stop["width"] / 2, stop["y"] + stop["height"] / 2]) == "liveStop"
+        page.locator("#liveStop").click(timeout=2500)  # no force: the hit-target check must pass
+        assert not errors
+        save_evidence(page, f"inline-live-stop-clearance-{size[0]}.png")
+    finally:
+        page.close()
+
+
+def test_a_new_stop_under_the_docked_pet_is_clear_before_any_click_can_land(browser):
+    """A new turn's Stop appearing under the docked pet: the pet moves off it before the browser can
+    hand out a click, not on the next animation frame (the Mac sampled the pet on a fresh Stop)."""
+    page = browser.new_page(viewport={"width": 800, "height": 600})
+    try:
+        inline(page)
+        pet = rect(page, "#companionLayer .vool-ninja")
+        hit = page.evaluate("""([pet]) => new Promise(res => {
+            const live = document.createElement('button');
+            live.className = 'tc-stop'; live.id = 'liveStop'; live.textContent = 'Stop';
+            live.style.cssText = 'position:fixed;width:48px;height:28px;left:' + (pet.x + pet.width - 30)
+                + 'px;top:' + (pet.y + pet.height - 40) + 'px';
+            document.body.append(live);
+            // Mutation observers run before the task ends, so before any input event is dispatched.
+            setTimeout(() => {
+                const r = live.getBoundingClientRect();
+                res(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).id);
+            }, 0);
+        })""", [pet])
+        assert hit == "liveStop"
+    finally:
+        page.close()
+
+
+def test_right_click_opens_the_pet_menu_and_a_click_opens_nothing(browser):
+    page = browser.new_page(viewport={"width": 900, "height": 700})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        inline(page)
+        hit = page.locator("#companionLayer .vool-ninja > .vn-hit").evaluate(
+            "e=>{const r=e.getBoundingClientRect();for(let y=r.top+6;y<r.bottom-6;y+=6)"
+            "for(let x=r.left+6;x<r.right-6;x+=6)if(document.elementFromPoint(x,y)===e)return {x,y};return null;}")
+        assert hit is not None
+        display = "e=>getComputedStyle(e).display"
+        # A real right-click: the browser fires the context menu on the press here, then the release.
+        page.mouse.click(hit["x"], hit["y"], button="right")
+        assert page.locator("#companionLayer .vool-ninja-menu").evaluate(display) == "block"
+        assert page.locator("#companionLayer .vool-ninja-menu button", has_text="Character Lab").is_visible()
+        # The menu opened under the pointer; Escape closes it. A plain click on the pet opens
+        # nothing: no engine card (owner 2026-11-23), and the menu stays closed.
+        page.keyboard.press("Escape")
+        assert page.locator("#companionLayer .vool-ninja-menu").evaluate(display) == "none"
+        page.mouse.click(hit["x"], hit["y"])
+        assert page.locator("#companionLayer .vool-ninja-pop").count() == 0
+        assert "provenance" not in page.locator("#companionLayer").inner_text().lower()
+        assert page.locator("#companionLayer .vool-ninja-menu").evaluate(display) == "none"
+        assert not errors
     finally:
         page.close()

@@ -603,10 +603,10 @@ def build_pinned_paid_turn_scope(
     """Return a paid-helper scope only for an exact owner-local manual paid pin."""
     from core.agent_runtime.audit_routing import MANUAL, resolve_routing_mode, select_audit_manifests
     from core.model_selection_policy import is_verified_free_cloud_manifest, provider_cost_class
-    from core.request_trust import request_is_owner_local
+    from core.request_trust import turn_may_spend_owner_keys
 
     routing = resolve_routing_mode(source_context)
-    if routing.mode != MANUAL or not request_is_owner_local(source_context):
+    if routing.mode != MANUAL or not turn_may_spend_owner_keys(source_context):
         return None
     manifests, _reason = select_audit_manifests(agent, source_context, routing)
     if len(manifests) != 1:
@@ -659,9 +659,12 @@ def _prioritize_planner_residency(manifests: list[Any]) -> list[Any]:
         truth = hydrate_capability_truth_with_benchmarks(
             tuple(provider_capability_truth_for_manifest(item) for item in candidates)
         )
+        from core.final_answer_authorship import unready_local_model_names
+
         prioritized = prioritize_daily_residency_capabilities(
             truth,
             default_model_tag=_planner_default_model_tag(),
+            unready_local_models=unready_local_model_names(candidates),
         )
     except Exception:
         return candidates
@@ -918,10 +921,25 @@ def search_expansions_for_turn(
     source_context: dict[str, Any] | None,
     question: str,
 ) -> tuple[str, ...]:
-    """Up to four distinct short search phrases for this turn's question; () on any failure."""
+    """Up to four distinct short search phrases for this turn's question; () on any failure.
+
+    The call is spent only on turns answered from the speaker's own records
+    (`asks_about_own_records`): a recall question, or a request about their own things that
+    supplies no material ("Summarize my project", whose words miss the record that names the
+    project). Phrases searched beside any other turn cannot rank anything its answer uses
+    (measured on the model-free baseline: the phrase call fired on every turn of a stored
+    session, one serial call and one cache break per turn).
+    """
 
     if not str(question or "").strip():
         return ()
+    try:
+        from core.plain_task_routing import asks_about_own_records
+
+        if not asks_about_own_records(str(question or "")):
+            return ()
+    except Exception:
+        pass  # an unreadable shape fails toward today's behaviour: the call runs
     try:
         raw = build_search_expansion_ask_model(agent, source_context)(
             SEARCH_EXPANSION_SYSTEM_PROMPT, str(question))
@@ -1456,6 +1474,11 @@ def build_planner_run_one(
             raise PlannedTaskNeedsApprovalError(text or "Approval required.")
         if response_class in {"task_failed_user_safe", "system_error_user_safe"}:
             raise RuntimeError(text or "the task could not be completed")
+        if result.get("live_info_refusal"):
+            # A lookup refused because Web lookups is off (or Local Only binds) answered nothing:
+            # filed as an answer, the part read as served and its refusal sat in the merged reply
+            # as if it were the answer to it. Failed, it is listed with the plain reason why.
+            raise RuntimeError(str(result.get("live_info_refusal_reason") or text or "not looked up"))
         # P0 MIXED-DEMAND (served) — A RUNTIME NOTICE IS NOT AN ANSWER.
         #
         # `turn_reasoning` stamps `runtime_notice_not_an_answer` on the turn that

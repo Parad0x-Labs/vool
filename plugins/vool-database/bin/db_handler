@@ -252,6 +252,14 @@ def classify_migration_statements(statements):
     return clean
 
 
+def _allow_all_authorizer(action, arg1, arg2, database, trigger):
+    """Disarm by installing an allow-all callback: passing None to set_authorizer only means "disable"
+    from Python 3.11; on 3.9/3.10 (the macOS system python3 this handler's shebang finds) it
+    installs a callback that is not callable, so EVERY statement -- including the wrapper's own
+    BEGIN -- fails with 'not authorized' (served run6: migrate.preview "BEGIN failed")."""
+    return _AUTH_OK
+
+
 def _migration_authorizer(action, arg1, arg2, database, trigger):
     """Engine-level backstop armed while CALLER statements are prepared.
 
@@ -274,7 +282,7 @@ def _wrapper_execute(conn, sql):
     _execute_guarded_statement): wrapper BEGIN/COMMIT/ROLLBACK and the
     wrapper's own integrity PRAGMA are the trusted control path.
     """
-    conn.set_authorizer(None)
+    conn.set_authorizer(_allow_all_authorizer)
     return conn.execute(sql)
 
 
@@ -429,6 +437,92 @@ def databases_root():
     return os.path.join(scratch_root(), "databases")
 
 
+def _lenient_int(value, default):
+    """A limit the model wrote as text ("100", "100 rows", "5s") is still the number it meant;
+    only a value with no number in it is refused (served run6: the count answer was lost to
+    a string limit)."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ValueError("boolean limit")
+    if isinstance(value, (int, float)):
+        return int(value)
+    found = re.search(r"-?\d+", str(value))
+    if not found:
+        raise ValueError("no number in %r" % (value,))
+    return int(found.group(0))
+
+
+# Read-only tools may resolve a missing or unknown database name to the ONLY database that
+# exists. The caller is told exactly what happened; mutating tools never substitute.
+_READ_ONLY_INTENTS = (
+    "vool-database.connect",
+    "vool-database.schema",
+    "vool-database.query",
+    "vool-database.explain",
+    "vool-database.migrate.preview",
+)
+
+
+def _substitute_only_database(intent, args):
+    if intent not in _READ_ONLY_INTENTS or not isinstance(args, dict):
+        return None
+    asked = str(args.get("name") or "").strip().lower()
+    names = available_databases()
+    if len(names) != 1 or asked == names[0]:
+        return None
+    if asked and os.path.isfile(os.path.join(databases_root(), asked + ".sqlite")):
+        return None
+    args["name"] = names[0]
+    return (asked, names[0])
+
+
+def _shape_hint(args, message):
+    """For "no such column/table": the real shape, so the next attempt (or the person) can
+    correct the name instead of reading a bare engine error (served run8: publication_year)."""
+    if "no such column" not in message and "no such table" not in message:
+        return ""
+    try:
+        path, _name = db_path(args.get("name"))
+        conn = open_ro(path)
+        try:
+            parts = []
+            for (table,) in conn.execute(
+                "select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name"
+            ).fetchall()[:20]:
+                columns = [row[1] for row in conn.execute('pragma table_info("%s")' % table.replace('"', ""))]
+                parts.append("%s(%s)" % (table, ", ".join(columns[:30])))
+        finally:
+            conn.close()
+        return "; the tables and columns that exist are: " + "; ".join(parts) if parts else ""
+    except Exception:
+        return ""
+
+
+def available_databases():
+    try:
+        return sorted(
+            entry[: -len(".sqlite")]
+            for entry in os.listdir(databases_root())
+            if entry.endswith(".sqlite") and os.path.isfile(os.path.join(databases_root(), entry))
+        )[:20]
+    except OSError:
+        return []
+
+
+def unknown_database(name):
+    """The refusal names the databases that DO exist, so a caller who guessed the name can
+    correct itself instead of asking the person for something they may not know."""
+    names = available_databases()
+    hint = ("; the databases that exist are: %s" % ", ".join(names)) if names else "; no database exists yet"
+    return Fail(
+        "unknown_database",
+        "no disposable database named %r exists%s" % (name, hint),
+        database=name,
+        available_databases=names,
+    )
+
+
 def db_path(name):
     clean = str(name or "").strip().lower()
     if not NAME_RE.match(clean):
@@ -438,6 +532,23 @@ def db_path(name):
             database=clean,
         )
     return os.path.join(databases_root(), clean + ".sqlite"), clean
+
+
+def db_path_existing(name):
+    """`db_path` for the read tools, accepting the name the person used for a database that exists.
+
+    Mac run 16r (library 1, 4): the model wrote `workspace` and `library_db` for the database `library`, and no
+    query ran. A name that is not a database resolves to the one that contains it or is contained in it, or to the
+    only database there is; anything else is `unknown_database` as before, with the real names listed."""
+    path, clean = db_path(name)
+    if os.path.isfile(path):
+        return path, clean
+    names = available_databases()
+    near = [n for n in names if n in clean or clean in n]
+    pick = near[0] if len(near) == 1 else (names[0] if len(names) == 1 else "")
+    if pick:
+        return os.path.join(databases_root(), pick + ".sqlite"), pick
+    return path, clean
 
 
 def backup_path(name, backup_name):
@@ -486,7 +597,7 @@ def single_select(sql):
     if not SELECT_HEAD_RE.match(body):
         raise Fail(
             "refused_not_select",
-            "the query tool runs a single SELECT/WITH statement in read-only mode; mutations go through migrate.preview + migrate.apply",
+            "nothing was changed: the query tool only runs one read-only SELECT/WITH. To change data or add a column, call vool-database.migrate.preview (it shows the change on a copy, then apply needs the person's approval)",
         )
     if not sqlite3.complete_statement(body + ";"):
         raise Fail("invalid_sql", "the statement is not complete SQL")
@@ -529,17 +640,21 @@ def run_select(conn, body, params, row_limit, budget):
     columns = [d[0] for d in cur.description or []]
     rows = []
     bytes_used = 0
+    pending = None  # a row read ahead, to tell a full result from a cut one
     while True:
         batch = cur.fetchmany(64)
         if not batch:
             break
-        for row in batch:
+        for position, row in enumerate(batch):
             values = [jsonable(v) for v in row]
             rows.append(values)
             bytes_used += len(json.dumps(values, default=str).encode("utf-8"))
             if len(rows) >= row_limit or bytes_used >= budget:
+                # Truncated only when the result really had more: a COUNT(*) that returns its
+                # one row at row_limit=1 is the whole answer, not a cut one (run16c).
+                more = position + 1 < len(batch) or cur.fetchone() is not None
                 cur.close()
-                return columns, rows, True
+                return columns, rows, bool(more)
     cur.close()
     return columns, rows, False
 
@@ -562,7 +677,7 @@ def tool_connect(args):
         )
     path, name = db_path(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     conn = open_ro(path)
     try:
         identity = {
@@ -705,14 +820,20 @@ def _diff_schemas(before, after):
 
 
 def tool_schema(args):
-    path, name = db_path(args.get("name"))
+    path, name = db_path_existing(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     table_filter = str(args.get("table") or "").strip().lower() or None
     conn = open_ro(path)
     try:
         deadline = time.monotonic()
         snapshot = _schema_snapshot(conn)
+        missing_table = None
+        if table_filter and table_filter not in snapshot:
+            # "my library db" is a database, not a table: answer with the whole database and
+            # say so, rather than a bare "table not found" (served run9).
+            missing_table = table_filter
+            table_filter = None
         pii_columns = []
         row_counts = {}
         for table, shape in snapshot.items():
@@ -729,8 +850,6 @@ def tool_schema(args):
         elapsed = int((time.monotonic() - deadline) * 1000)
     finally:
         conn.close()
-    if table_filter and table_filter not in snapshot:
-        raise Fail("unknown_table", "table %r not found" % table_filter, database=name)
     tables = {}
     for table, shape in snapshot.items():
         if table_filter and table != table_filter:
@@ -745,14 +864,32 @@ def tool_schema(args):
         "introspected_ms": elapsed,
         "engine": "sqlite",
     }
+    if missing_table:
+        observation["requested_table_not_found"] = missing_table
+    others = ""
+    if table_filter:
+        # A schema call for one table still names the rest, so a question about the people or
+        # loans in the same database is not answered "no access" (run16d).
+        rest = {
+            table: [col["name"] for col in shape["columns"]]
+            for table, shape in snapshot.items()
+            if table != table_filter
+        }
+        if rest:
+            observation["other_tables"] = rest
+            others = " Other tables in this database: %s." % "; ".join(
+                "%s(%s)" % (table, ", ".join(cols)) for table, cols in rest.items()
+            )
     return (
-        "Schema of %r: %d table(s)%s. Potential PII columns to review: %s."
+        ("There is no table %r; here is the whole database. " % missing_table if missing_table else "")
+        + "Schema of %r: %d table(s)%s. Potential PII columns to review: %s."
         % (
             name,
             len(tables),
             "" if not table_filter else " (filtered to %r)" % table_filter,
             ", ".join(sorted(set(pii_columns))) or "none flagged",
-        ),
+        )
+        + others,
         observation,
         "sqlite:" + name,
     )
@@ -773,21 +910,225 @@ def _cancelled(name, max_seconds):
     )
 
 
+_IS_NULL_RE = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s+IS\s+NULL\b", re.IGNORECASE)
+_OUTER_JOIN_RE = re.compile(r"\b(?:LEFT|RIGHT|FULL|OUTER)\b", re.IGNORECASE)
+
+
+def _refuse_null_test_on_a_column_with_no_nulls(conn, body):
+    """`col IS NULL` on a column that holds no NULL at all can only return nothing.
+
+    Database run 16f: "how many are still out on loan" was written `WHERE returned IS NULL` on a 0/1 flag; the
+    count 0 was then published as true. The refusal names the column's real values so the model tests those
+    (typed `sql_error`, which the loop hands back to the model). Not applied to outer joins, where NULL is made
+    by the join itself."""
+    if _OUTER_JOIN_RE.search(body):
+        return
+    snapshot = None
+    for qualifier, column in _IS_NULL_RE.findall(body):
+        if snapshot is None:
+            snapshot = _schema_snapshot(conn)
+        for table, shape in snapshot.items():
+            if qualifier and qualifier.lower() != table.lower():
+                continue
+            if column.lower() not in [c["name"].lower() for c in shape["columns"]]:
+                continue
+            safe_table = table.replace('"', '""')
+            safe_column = column.replace('"', '""')
+            try:
+                total = conn.execute('SELECT COUNT(*) FROM "%s"' % safe_table).fetchone()[0]
+                nulls = conn.execute('SELECT COUNT(*) FROM "%s" WHERE "%s" IS NULL' % (safe_table, safe_column)).fetchone()[0]
+                if not total or nulls:
+                    continue
+                values = [r[0] for r in conn.execute('SELECT DISTINCT "%s" FROM "%s" LIMIT 4' % (safe_column, safe_table))]
+            except sqlite3.Error:
+                continue
+            raise Fail(
+                "sql_error",
+                "%s.%s never holds NULL in this database, so `%s IS NULL` matches nothing; its values are %s. "
+                "Test one of those values instead (for a returned/done flag, 0 usually means not yet and 1 means yes)."
+                % (table, column, column, ", ".join(repr(v) for v in values)),
+                database_table=table,
+                database_column=column,
+                values=values,
+            )
+
+
+_FLAG_VS_WORD_RE = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*(?:=|!=|<>|\bIS\b)\s*'(yes|no|true|false|y|n)'", re.IGNORECASE)
+
+
+def _refuse_a_word_given_to_a_flag_column(conn, body):
+    """`opened = 'no'` on a column that holds only 0 and 1: a flag is compared with its number.
+
+    Database run 16i (pantry): "how many are still unopened" was written `WHERE opened = 'no'` and the count
+    that came back was published. The refusal names the column's real values so the next call tests those."""
+    matches = _FLAG_VS_WORD_RE.findall(body)
+    if not matches:
+        return
+    snapshot = _schema_snapshot(conn)
+    for qualifier, column, word in matches:
+        for table, shape in snapshot.items():
+            if qualifier and qualifier.lower() != table.lower():
+                continue
+            declared = {c["name"].lower(): str(c["type"] or "").upper() for c in shape["columns"]}
+            if "INT" not in declared.get(column.lower(), ""):
+                continue
+            try:
+                values = [r[0] for r in conn.execute('SELECT DISTINCT "%s" FROM "%s" LIMIT 4' % (column.replace('"', '""'), table.replace('"', '""')))]
+            except sqlite3.Error:
+                continue
+            if not values or any(v not in (0, 1, None) for v in values):
+                continue
+            raise Fail(
+                "sql_error",
+                "%s.%s holds numbers (%s), not the word '%s': 1 means yes and 0 means no. Test %s = 1 or %s = 0."
+                % (table, column, ", ".join(repr(v) for v in sorted(values, key=lambda v: (v is None, v))), word, column, column),
+                database_table=table,
+                database_column=column,
+                values=values,
+            )
+
+
+_ID_VS_NAME_RE = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)_id\s*=\s*'([^']*)'", re.IGNORECASE)
+_NAME_LIKE_COLUMNS = ("name", "title", "label")
+
+
+def _link_target(snapshot, column_stem, own_table):
+    """The table a column `<stem>_id` points at, by the usual naming (stem, stems, stemes), else None."""
+    lowered = {t.lower(): t for t in snapshot}
+    for candidate in (column_stem, column_stem + "s", column_stem + "es"):
+        found = lowered.get(candidate.lower())
+        if found and found.lower() != own_table.lower():
+            return found
+    return None
+
+
+def _label_column(shape):
+    names = [c["name"] for c in shape["columns"]]
+    for wanted in _NAME_LIKE_COLUMNS:
+        for n in names:
+            if n.lower() == wanted:
+                return n
+    for c in shape["columns"]:
+        if c["name"].lower() != "id" and not c["name"].lower().endswith("_id") and "char" in (c["type"] or "").lower() + "char" and (c["type"] or "").upper() in ("TEXT", "VARCHAR", "") :
+            return c["name"]
+    return None
+
+
+def _refuse_a_name_given_to_an_id_column(conn, body):
+    """`neighbour_id = 'Gustav'`: an id column holds numbers; the name lives in the table it points at.
+
+    Database run 16h (three worlds): a question about a named person was answered from a query that never joined
+    the link table. The refusal names the table and the id of the row, so the next call can use it."""
+    matches = _ID_VS_NAME_RE.findall(body)
+    if not matches:
+        return
+    snapshot = _schema_snapshot(conn)
+    for _qualifier, stem, literal in matches:
+        if literal.strip().lstrip("-").isdigit():
+            continue
+        target = None
+        for table, shape in snapshot.items():
+            if any(c["name"].lower() == stem.lower() + "_id" for c in shape["columns"]):
+                target = _link_target(snapshot, stem, table)
+                if target:
+                    owner = table
+                    break
+        if not target:
+            continue
+        label = _label_column(snapshot[target])
+        if not label:
+            continue
+        row = conn.execute('SELECT id FROM "%s" WHERE lower("%s") = lower(?)' % (target.replace('"', '""'), label.replace('"', '""')), (literal,)).fetchone()
+        found = " (%s.%s = %r is id %s)" % (target, label, literal, row[0]) if row else ""
+        raise Fail(
+            "sql_error",
+            "%s_id holds the number of a row in %s, not a name%s. Join it: ... FROM %s JOIN %s ON %s.%s_id = %s.id "
+            "WHERE %s.%s = %r, or use the id."
+            % (stem, target, found, owner, target, owner, stem, target, target, label, literal),
+        )
+
+
+def _resolve_ids(conn, columns, rows, own_tables):
+    """For each `<stem>_id` column in a result, the label of the row it points at ({column: {id: label}})."""
+    if not rows or not any(str(c).lower().endswith("_id") for c in columns):
+        return {}
+    snapshot = _schema_snapshot(conn)
+    resolved = {}
+    for index, column in enumerate(columns):
+        lowered = str(column).lower()
+        if not lowered.endswith("_id") or lowered == "_id":
+            continue
+        stem = lowered[:-3]
+        target = None
+        for own in own_tables or [None]:
+            target = _link_target(snapshot, stem, own or "")
+            if target:
+                break
+        if not target:
+            continue
+        label = _label_column(snapshot[target])
+        if not label:
+            continue
+        ids = []
+        for row in rows[:50]:
+            value = row[index]
+            if isinstance(value, int) and value not in ids:
+                ids.append(value)
+        mapping = {}
+        for ident in ids[:30]:
+            hit = conn.execute('SELECT "%s" FROM "%s" WHERE id = ?' % (label.replace('"', '""'), target.replace('"', '""')), (ident,)).fetchone()
+            if hit is not None:
+                mapping[str(ident)] = hit[0]
+        if mapping:
+            resolved[column] = {"table": target, "label_column": label, "labels": mapping}
+    return resolved
+
+
+_EQ_LITERAL_RE = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*=\s*'([^']*)'", re.IGNORECASE)
+
+
+def _no_match_hint(conn, body):
+    """For an empty result with `col = 'text'`: what that column really holds (kind = 'power tool' -> hand, power, garden)."""
+    snapshot = _schema_snapshot(conn)
+    hints = []
+    for qualifier, column, literal in _EQ_LITERAL_RE.findall(body):
+        if column.lower().endswith("_id"):
+            continue
+        for table, shape in snapshot.items():
+            if qualifier and qualifier.lower() != table.lower():
+                continue
+            if column.lower() not in [c["name"].lower() for c in shape["columns"]]:
+                continue
+            try:
+                values = [r[0] for r in conn.execute('SELECT DISTINCT "%s" FROM "%s" LIMIT 13' % (column.replace('"', '""'), table.replace('"', '""')))]
+            except sqlite3.Error:
+                continue
+            if len(values) > 12 or any(v is None or not isinstance(v, str) for v in values):
+                continue
+            if literal.lower() not in [v.lower() for v in values]:
+                hints.append({"table": table, "column": column, "asked": literal, "holds": values})
+            break
+    return hints
+
+
 def tool_query(args):
-    path, name = db_path(args.get("name"))
+    path, name = db_path_existing(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     body = single_select(args.get("sql"))
     params = named_params(args.get("params"))
     try:
-        row_limit = int(args.get("row_limit") or DEFAULT_ROW_LIMIT)
-        max_seconds = int(args.get("max_seconds") or DEFAULT_SECONDS)
+        row_limit = _lenient_int(args.get("row_limit"), DEFAULT_ROW_LIMIT)
+        max_seconds = _lenient_int(args.get("max_seconds"), DEFAULT_SECONDS)
     except (TypeError, ValueError):
         raise Fail("invalid_arguments", "row_limit and max_seconds are integers")
     row_limit = max(1, min(row_limit, MAX_ROW_LIMIT))
     max_seconds = max(1, min(max_seconds, MAX_SECONDS))
     conn = open_ro(path)
     try:
+        _refuse_null_test_on_a_column_with_no_nulls(conn, body)
+        _refuse_a_name_given_to_an_id_column(conn, body)
+        _refuse_a_word_given_to_a_flag_column(conn, body)
         deadline_guard(conn, max_seconds)
         started = time.monotonic()
         try:
@@ -801,6 +1142,12 @@ def tool_query(args):
                 return _cancelled(name, max_seconds)
             raise
         elapsed_ms = int((time.monotonic() - started) * 1000)
+        own_tables = [t for t in re.findall(r"(?:\bFROM|\bJOIN)\s+\"?([A-Za-z_]\w*)", body, re.IGNORECASE)]
+        try:
+            resolved = _resolve_ids(conn, columns, rows, own_tables)
+            hints = [] if rows else _no_match_hint(conn, body)
+        except sqlite3.Error:
+            resolved, hints = {}, []
     finally:
         conn.close()
     observation = {
@@ -815,14 +1162,34 @@ def tool_query(args):
         "parameterized": bool(params),
         "engine": "sqlite",
     }
-    text = "%d row(s)%s from %r in %dms." % (len(rows), " (truncated at the limit)" if truncated else "", name, elapsed_ms)
+    text = "%d row(s)%s from %r in %dms." % (len(rows), (" (TRUNCATED at row_limit=%d: not the full result, and the rows shown are not a count -- use SELECT COUNT(*))" % row_limit) if truncated else "", name, elapsed_ms)
+    if resolved:
+        observation["resolved_ids"] = resolved
+        meanings = []
+        for number, row in enumerate(rows[:10], 1):
+            parts = []
+            for index, column in enumerate(columns):
+                info = resolved.get(column)
+                if info:
+                    label = info["labels"].get(str(row[index]))
+                    if label is not None:
+                        parts.append("%s = %s" % (str(column)[:-3], label))
+            if parts:
+                meanings.append("row %d: %s" % (number, ", ".join(parts)))
+        if meanings:
+            text += " What the ids mean: " + "; ".join(meanings) + "."
+    if hints:
+        observation["no_match_hints"] = hints
+        text += " No row matched. " + " ".join(
+            "%s.%s holds %s, not %r." % (h["table"], h["column"], ", ".join(repr(v) for v in h["holds"]), h["asked"]) for h in hints
+        )
     return text, observation, "sqlite:" + name
 
 
 def tool_explain(args):
-    path, name = db_path(args.get("name"))
+    path, name = db_path_existing(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     body = single_select(args.get("sql"))
     params = named_params(args.get("params"))
     conn = open_ro(path)
@@ -873,7 +1240,7 @@ def _execute_guarded_statement(conn, stmt, params):
         else:
             conn.execute(stmt)
     finally:
-        conn.set_authorizer(None)
+        conn.set_authorizer(_allow_all_authorizer)
 
 
 def _rollback_quietly(conn):
@@ -1027,9 +1394,9 @@ def execute_migration(conn, statements, params, *, path=None, preimage=None):
 
 
 def tool_migrate_preview(args):
-    path, name = db_path(args.get("name"))
+    path, name = db_path_existing(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     statements = classify_migration_statements(args.get("statements"))
     params = named_params(args.get("params"))
     # Preview runs on an in-memory clone: the read-only child never writes the
@@ -1077,7 +1444,7 @@ def tool_migrate_preview(args):
         "engine_truth": _ENGINE_TRUTH,
     }
     return (
-        "Migration preview on a clone of %r: %d table(s) added, %d removed, %d changed; %d statement(s) classified."
+        "Migration PREVIEW on a clone of %r (nothing was applied; the database is unchanged): %d table(s) added, %d removed, %d changed; %d statement(s) classified."
         % (name, len(diff["tables_added"]), len(diff["tables_removed"]), len(diff["tables_changed"]), len(statements)),
         observation,
         "sqlite:" + name,
@@ -1170,7 +1537,7 @@ def _take_backup(path, name, backup_name, *, retry_on_collision=False):
 def tool_migrate_apply(args):
     path, name = db_path(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     # Refusal BEFORE any effect -- no backup is taken for a migration that will
     # not run, and no statement of it executes.
     statements = classify_migration_statements(args.get("statements"))
@@ -1273,7 +1640,7 @@ def tool_migrate_apply(args):
 def tool_backup(args):
     path, name = db_path(args.get("name"))
     if not os.path.isfile(path):
-        raise Fail("unknown_database", "no disposable database named %r exists" % name, database=name)
+        raise unknown_database(name)
     raw = str(args.get("backup_name") or "").strip()
     backup_name = raw if raw else _unique_backup_name("snapshot")
     # Automatic names retry on a collision; a NAMED preimage is immutable and never retries.
@@ -1407,7 +1774,18 @@ def main():
         sys.stdout.write(json.dumps({"ok": False, "status": "unknown_intent", "error": intent}))
         return
     try:
+        substituted = _substitute_only_database(intent, args)
         text, observation, resolved = handler(args)
+        if substituted:
+            asked, used = substituted
+            observation = dict(observation)
+            observation["asked_database"] = asked
+            observation["used_database"] = used
+            text = "Note: %s; %r is the only database that exists, so it was used. %s" % (
+                ("no database named %r exists" % asked) if asked else "no database name was given",
+                used,
+                text,
+            )
         sys.stdout.write(
             json.dumps({"ok": True, "text": text, "observation": observation, "resolved_target": resolved})
         )
@@ -1416,8 +1794,10 @@ def main():
         sys.stdout.write(json.dumps(body))
     except sqlite3.Error as exc:
         # The engine refused something the guards did not pre-classify; typed, not a crash.
+        message = "sqlite: %s" % exc
+        hint = _shape_hint(args, str(exc))
         sys.stdout.write(
-            json.dumps({"ok": False, "status": "sql_error", "error": "sqlite: %s" % exc})
+            json.dumps({"ok": False, "status": "sql_error", "error": message + hint})
         )
     except Exception as exc:  # never a bare crash: a typed failure the model can act on
         sys.stdout.write(

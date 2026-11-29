@@ -23,7 +23,7 @@ REASON_BINDING_REQUIRED = "credential_binding_required"
 
 RECOVERY: dict[str, str] = {
     REASON_PERMISSION_NOT_DETERMINED: "macOS has not been asked yet. Choose Import again and answer the Contacts permission prompt.",
-    REASON_PERMISSION_DENIED: "Contacts access was declined. Allow it for VOOL in System Settings > Privacy & Security > Contacts, then try again.",
+    REASON_PERMISSION_DENIED: "Contacts access was declined. Allow it for VOOL in the Mac's System Settings, under Privacy & Security > Contacts, then try again.",
     REASON_PERMISSION_RESTRICTED: "A device policy restricts Contacts access on this Mac; it cannot be granted from VOOL.",
     REASON_OS_BINDING_UNAVAILABLE: "This build has no macOS Contacts bridge. The packaged app carries it; saved contacts and other imports still work.",
     REASON_NEEDS_RECONNECT: "The account's sign-in expired or was revoked. Reconnect the account's credential, then preview again.",
@@ -33,6 +33,19 @@ RECOVERY: dict[str, str] = {
     REASON_READ_FAILED: "The provider's answer could not be read. Nothing was imported.",
     REASON_BINDING_REQUIRED: "Choose the account's stored credential first; VOOL never asks for a password here.",
 }
+
+#: reasons whose next step is a switch in the Mac's own System Settings, with the privacy pane that holds it.
+#: The pane travels beside the recovery words as ``mac_settings_pane``, so the page shows "Open Mac settings".
+MAC_SETTINGS_PANE: dict[str, str] = {
+    REASON_PERMISSION_DENIED: "contacts",
+}
+
+
+def mac_settings_pane(reason: str) -> str:
+    """The Mac settings pane for this reason's next step, or "" (none, or not on a Mac)."""
+    from core.mac_settings import settings_pane
+
+    return settings_pane(MAC_SETTINGS_PANE.get(str(reason or ""), ""))
 
 
 class ImportSourceError(Exception):
@@ -53,6 +66,9 @@ class ImportSourceError(Exception):
         out = {"reason": self.reason, "detail": self.detail[:300], "recovery": self.recovery}
         if self.retry_after is not None:
             out["retry_after"] = int(self.retry_after)
+        pane = mac_settings_pane(self.reason)
+        if pane:
+            out["mac_settings_pane"] = pane
         return out
 
 

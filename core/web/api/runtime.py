@@ -11,18 +11,22 @@ import re
 import secrets
 import subprocess
 import threading
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from core import policy_engine
 from core.agent_runtime.agent import VoolAgent
 from core.agent_runtime.daemon import VoolDaemon
 from core.app_version import VOOL_VERSION
+from core.apple_developer_tools import installed as _tool_installed
+from core.build_provenance import worktree_diff_sha256
 from core.chat_session_identity import fold_chat_session_id, is_canonical_chat_session_id
 from core.compute_mode import ComputeModeDaemon
 from core.daemon import DaemonConfig
@@ -176,6 +180,8 @@ def default_agent_source_context() -> dict[str, Any]:
 
 
 def git_output(project_root: Path, *args: str) -> str:
+    if not _tool_installed("git"):  # on a Mac without developer tools /usr/bin/git opens their install dialog
+        return ""
     try:
         completed = subprocess.run(
             ["git", "-C", str(project_root), *args],
@@ -209,7 +215,7 @@ def build_source_metadata(project_root: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         return {}
     metadata: dict[str, Any] = {}
-    for key in ("ref", "branch", "commit", "commit_full", "source_url", "source_kind"):
+    for key in ("ref", "branch", "commit", "commit_full", "source_url", "source_kind", "diff_sha256"):
         value = str(payload.get(key) or "").strip()
         if value:
             metadata[key] = value
@@ -223,6 +229,16 @@ def git_checkout_state(project_root: Path) -> dict[str, Any]:
     commit_full = git_output(project_root, "rev-parse", "HEAD")
     if not re.fullmatch(r"[0-9a-f]{40}", commit_full):
         return {"valid": False, "branch": "", "commit": "", "commit_full": "", "dirty": False}
+    # git walks UP: a plain source copy sitting anywhere inside another checkout would report that
+    # checkout's HEAD and edits as its own. Only a folder that IS a repository's top level speaks
+    # for itself; anything else is unidentified unless config/build-source.json names its source.
+    toplevel = git_output(project_root, "rev-parse", "--show-toplevel")
+    try:
+        same_root = bool(toplevel) and Path(toplevel).resolve() == Path(project_root).resolve()
+    except OSError:
+        same_root = False
+    if not same_root:
+        return {"valid": False, "branch": "", "commit": "", "commit_full": "", "dirty": False}
     branch = git_output(project_root, "branch", "--show-current")
     short_commit = git_output(project_root, "rev-parse", "--short=12", "HEAD") or commit_full[:12]
     dirty = bool(git_output(project_root, "status", "--short"))
@@ -234,6 +250,8 @@ def git_checkout_state(project_root: Path) -> dict[str, Any]:
         # repo that abbreviates differently, and the About panel has to report the exact build.
         "commit_full": commit_full,
         "dirty": dirty,
+        # Which uncommitted edits: `dirty` alone cannot tell two edited trees on one commit apart.
+        "diff_sha256": worktree_diff_sha256(project_root) if dirty else "",
     }
 
 
@@ -303,6 +321,16 @@ def _platform_release_tag() -> str:
     return "".join(ch for ch in plat if ch.isalnum())[:12]
 
 
+def _code_root_matches(project_root: Path) -> bool:
+    """Whether the imported ``core`` package lives in ``project_root`` (the folder the stamp reads)."""
+    try:
+        import core
+
+        return Path(core.__file__).resolve().parent.parent == Path(project_root).resolve()
+    except Exception:
+        return False
+
+
 def build_runtime_version_stamp(*, project_root: Path, runtime_model_tag: str, workstation_version: str) -> dict[str, Any]:
     from core.runtime_paths import runtime_home_identity
 
@@ -333,11 +361,13 @@ def build_runtime_version_stamp(*, project_root: Path, runtime_model_tag: str, w
             commit_full = packaged_commit
         commit = (commit_full or packaged_commit)[:12]
         dirty = bool(build_source.get("dirty_state"))
+        diff_sha256 = str(build_source.get("diff_sha256") or "") if dirty else ""
     elif bool(git_state.get("valid")):
         branch = str(git_state.get("branch") or build_source.get("branch") or build_source.get("ref") or "")
         commit = str(git_state.get("commit") or "").strip()
         commit_full = str(git_state.get("commit_full") or "").strip()
         dirty = bool(git_state.get("dirty"))
+        diff_sha256 = str(git_state.get("diff_sha256") or "") if dirty else ""
     else:
         branch = str(build_source.get("branch") or build_source.get("ref") or "")
         recorded_commit = str(build_source.get("commit") or "").strip()
@@ -348,6 +378,7 @@ def build_runtime_version_stamp(*, project_root: Path, runtime_model_tag: str, w
         if not commit_full and re.fullmatch(r"[0-9a-f]{40}", recorded_commit):
             commit_full = recorded_commit
         dirty = bool(build_source.get("dirty_state"))
+        diff_sha256 = str(build_source.get("diff_sha256") or "") if dirty else ""
     release_version = str(release.get("release_version") or "").strip() or "unknown-release"
     platform_tag = _platform_release_tag()
     build_parts = [release_version]
@@ -370,6 +401,15 @@ def build_runtime_version_stamp(*, project_root: Path, runtime_model_tag: str, w
         "commit": commit,
         "commit_full": commit_full,
         "dirty": dirty,
+        "diff_sha256": diff_sha256,
+        # False for a source copy with neither .git nor config/build-source.json: nothing says which
+        # code it runs, so no test may treat it as any build (ops/build_identity.py refuses it).
+        "identified": bool(commit),
+        # Whether the code this process runs is the code the stamp names: False when `core` was
+        # imported from another checkout (an editable install of an older line) while the stamp
+        # read this folder's git state. Such a mixed build served a passing identity check
+        # (approval proof, 2026-11-12); ops/build_identity.py refuses it.
+        "code_root_matches": _code_root_matches(project_root),
         "platform": platform_tag,
         "build_id": build_id,
         "started_at": started_at,
@@ -519,11 +559,34 @@ def candidate_aware_daily_runtime_model_tag(
                 if item.size_bytes > 0
             },
             probe=probe,
+            unready_local_models=_unready_installed_models(installed),
         )
     except Exception:
         return configured
     installed_by_key = {item.name.strip().lower(): item.name.strip() for item in installed}
     return installed_by_key.get(str(selected).strip().lower(), configured)
+
+
+def _unready_installed_models(installed: tuple[Any, ...]) -> frozenset[str]:
+    """Installed models the final-answer gate would refuse while another installed one is ready.
+
+    Boot must pick the model the person pressed Use this model on, not an installed model the
+    daily scoring happens to like (measured: "aligned ... qwen3:8b -> qwen2.5:7b" with only
+    qwen3:8b ready, so every turn first offered the refused qwen2.5:7b and fell back).
+    """
+
+    names = {str(item.name or "").strip().lower() for item in installed}
+    try:
+        from core.final_answer_authorship import unready_local_model_names
+
+        manifests = [
+            manifest
+            for manifest in ModelRegistry().list_manifests(enabled_only=True)
+            if str(getattr(manifest, "model_name", "") or "").strip().lower() in names
+        ]
+        return unready_local_model_names(manifests)
+    except Exception:
+        return frozenset()
 
 
 def ollama_model_installed(model_tag: str, *, env: dict[str, str] | None = None) -> bool:
@@ -550,6 +613,15 @@ def _stream_ollama_pull(model_tag: str, *, progress: ModelPullProgress) -> None:
     has no console to stream it to, so it was captured and discarded. The per-read timeout bounds a
     STALLED download without capping the total, so a slow large pull is never killed mid-way.
     """
+    from core import private_web
+
+    if private_web.current_route().active:
+        # Ollama downloads models itself, from this machine's address. VOOL cannot put that
+        # download through Tor or the VPN, so it does not start it.
+        raise RuntimeError(
+            "Model downloads wait while Private web is on, because the model app downloads "
+            "outside Tor or your VPN. Turn Private web off to download, then turn it back on."
+        )
     body = json.dumps({"model": model_tag, "stream": True}).encode("utf-8")
     request = urllib.request.Request(
         f"{progress.base_url}/api/pull",
@@ -559,6 +631,11 @@ def _stream_ollama_pull(model_tag: str, *, progress: ModelPullProgress) -> None:
     )
     from core.provider_http import urlopen
 
+    # A model is several files (weights, a vision projector, small metadata), each reported with its
+    # own digest and its own completed/total. The percent is over every file seen so far and never
+    # goes back, so the person does not watch "78%, 51%, 94%" as Ollama moves from file to file.
+    layers: dict[str, tuple[float, float]] = {}
+    shown = 0
     with urlopen(request, timeout=_OLLAMA_PULL_READ_TIMEOUT_SECONDS) as response:
         for raw_line in response:
             line = raw_line.decode("utf-8", errors="replace").strip()
@@ -577,7 +654,11 @@ def _stream_ollama_pull(model_tag: str, *, progress: ModelPullProgress) -> None:
             completed = event.get("completed")
             percent = None
             if isinstance(total, (int, float)) and isinstance(completed, (int, float)) and total > 0:
-                percent = int(completed / total * 100)
+                layers[str(event.get("digest") or "")] = (float(completed), float(total))
+                done = sum(item[0] for item in layers.values())
+                size = sum(item[1] for item in layers.values())
+                shown = max(shown, int(done / size * 100))
+                percent = shown
             progress.update(status="pulling", percent=percent, detail=str(event.get("status") or ""))
 
 
@@ -676,6 +757,117 @@ def ensure_default_provider(
         runtime_home=runtime_home,
     ):
         logger.info("Auto-registered default provider: %s", provider_id)
+
+
+def ready_a_local_model_on_boot(
+    registry: ModelRegistry,
+    *,
+    primary_model: str,
+    env: dict[str, str],
+) -> None:
+    """Check the installed local models until one is ready, so no profile stays unable to answer.
+
+    Runs after prewarm on the same background thread (the model is on disk and loaded). A profile
+    from before 0.7.7, or a fresh install, has never checked any model, and the final-answer rule
+    refuses every unchecked one: measured on a real 0.7.5 profile with 0 check runs, every file
+    question the quick router missed was refused. Off with VOOL_AUTO_READY_LOCAL_MODEL=0, and
+    skipped with the rest of prewarm.
+    """
+
+    if str(os.environ.get("VOOL_SKIP_PROVIDER_PREWARM") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        return
+    if str(env.get("VOOL_AUTO_READY_LOCAL_MODEL") or os.environ.get("VOOL_AUTO_READY_LOCAL_MODEL") or "").strip() == "0":
+        return
+    if not local_models_enabled(env=env) or not _automatic_ollama_access_allowed(env):
+        return
+    from core.local_model_readiness import mark_boot_readiness_check
+
+    mark_boot_readiness_check(True)
+    try:
+        _ready_a_local_model_on_boot(registry, primary_model=primary_model, env=env)
+    finally:
+        mark_boot_readiness_check(False)
+
+
+def _ready_a_local_model_on_boot(registry: ModelRegistry, *, primary_model: str, env: dict[str, str]) -> None:
+    try:
+        from core.local_model_policy import manifest_is_local
+        from core.local_model_readiness import READY, boot_adoptable_tags, ready_local_models
+
+        def _local_manifests() -> list[Any]:
+            return [
+                manifest
+                for manifest in registry.list_manifests(enabled_only=True)
+                if manifest_is_local(manifest) and is_text_generation_ollama_model(manifest.model_name)
+            ]
+
+        manifests = _local_manifests()
+
+        def _ready_now() -> bool:
+            from core.local_model_tool_certification import certification_status
+
+            for manifest in _local_manifests():
+                try:
+                    if (
+                        str((certification_status(manifest) or {}).get("state") or "").lower() == "verified"
+                        and _fits(manifest)
+                    ):
+                        return True
+                except Exception:
+                    continue
+            return False
+
+        def _fits(manifest: Any) -> bool:
+            # The most this machine may give one model: total memory less the share kept for
+            # the person. A model bigger than that can only swap-freeze the computer.
+            from core import system_resources
+            from core.resource_governor import _LOAD_SAFETY_FLOOR_GB, estimated_model_gb
+
+            need = float(estimated_model_gb(str(manifest.model_name or "")) or 0.0)
+            if need <= 0:
+                return True
+            snap = system_resources.snapshot()
+            ceiling = float(snap.total_ram_gb) - float(getattr(snap, "reserve_gb", 0.0) or 0.0)
+            return need + _LOAD_SAFETY_FLOOR_GB <= ceiling
+
+        def _everyday(manifest: Any) -> bool:
+            # Counted at what it holds in everyday use (core.local_model_footprint_record), not its size on disk.
+            from core.local_model_footprint_record import outgrows_everyday_memory
+
+            return not outgrows_everyday_memory(str(manifest.model_name or ""))
+
+        rows = ready_local_models(manifests, primary_model=primary_model, ready_now=_ready_now, fits=_fits,
+                                  everyday=_everyday)
+        # Adopting other installed models is off when the setup said so in so many words.
+        adoption_allowed = str(
+            env.get("VOOL_REGISTER_INSTALLED_OLLAMA_MODELS") or os.environ.get("VOOL_REGISTER_INSTALLED_OLLAMA_MODELS") or ""
+        ).strip().lower() not in {"0", "false", "no", "off"}
+        if adoption_allowed and not _ready_now() and not any(row["readiness"] == READY for row in rows):
+            # None of the registered models could answer (or none was checkable). A suggested
+            # model that is installed but was never registered (an upgrade that pulled qwen3:8b or
+            # qwen3.5:9b beside the old qwen2.5:7b primary) is registered the way Use this model
+            # does it, and checked. Only the suggested tags: boot never adopts an arbitrary model.
+            from core.runtime_provider_defaults import register_installed_local_model
+
+            registered = {str(m.model_name).strip().lower() for m in manifests}
+            installed = {
+                str(item.name).strip().lower(): str(item.name).strip()
+                for item in installed_ollama_model_inventory(env=env, base_url=ollama_base_url(env), timeout_seconds=2.0)
+            }
+            added = []
+            for tag in boot_adoptable_tags():
+                if tag in installed and tag not in registered:
+                    manifest = register_installed_local_model(registry, model_tag=installed[tag])
+                    if manifest is not None:
+                        added.append(manifest)
+            if added:
+                rows += ready_local_models(
+                    added, primary_model=added[0].model_name, ready_now=_ready_now, fits=_fits, everyday=_everyday
+                )
+        for row in rows:
+            logger.info("Local model readiness on boot: %s is %s", row["model"], row["readiness"])
+    except Exception as exc:  # pragma: no cover - boot must never fail on this
+        logger.warning("Local model readiness on boot skipped: %s", type(exc).__name__)
 
 
 def log_prewarm_results(
@@ -831,6 +1023,13 @@ def bootstrap_runtime_services(
         resolve_backend=True,
     )
 
+    # Build the command inventory before accepting concurrent browser reads.
+    # The first model-state read must not pay for importing the command groups
+    # and projecting their tools while the composer's bounded read is waiting.
+    from core.command_registry.registry import registry as command_registry
+
+    command_registry()
+
     # Explicit capability-graph bootstrap: index every registry contract so
     # model-visible tool discovery is family-true from the first turn instead
     # of lazily on the first query. Idempotent; raises loudly (never boots
@@ -842,6 +1041,18 @@ def bootstrap_runtime_services(
         "Capability graph bootstrapped: %d registry contracts indexed",
         indexed_tool_contracts,
     )
+
+    # The media edit family joins the graph on a machine that has the media tools (the
+    # nebula-media worker and ffmpeg/ffprobe), with the worker's live availability. Until this
+    # ran nowhere, the media-studio skill was refused on every machine for "unknown capability
+    # ids". A media failure never stops the runtime from booting.
+    try:
+        from core.media_capabilities import register_media_capabilities_if_present
+
+        media = register_media_capabilities_if_present()
+        logger.info("Media capabilities: %s", media)
+    except Exception:  # pragma: no cover - boot must survive a broken media stack
+        logger.exception("Media capability registration failed; media stays unregistered")
 
     if is_first_boot():
         ensure_bootstrap_identity(
@@ -997,6 +1208,15 @@ def bootstrap_runtime_services(
             configured_model_tag,
             runtime_model_tag,
         )
+    if not selection_pinned:
+        certified_tag = _certified_author_instead_of(runtime_model_tag)
+        if certified_tag and certified_tag != runtime_model_tag:
+            logger.info(
+                "Daily primary aligned with the certified local author: %s -> %s",
+                runtime_model_tag,
+                certified_tag,
+            )
+            runtime_model_tag = certified_tag
     runtime_parameter_size = parameter_size_for_model(runtime_model_tag)
     # Background, never inline: a first-run pull downloads gigabytes, and bootstrap runs BEFORE the
     # API server binds its port. The window that opens on first run must reach a server that reports
@@ -1024,6 +1244,13 @@ def bootstrap_runtime_services(
         runtime_version_stamp.get("commit") or "unknown",
         runtime_version_stamp.get("dirty"),
     )
+    if not runtime_version_stamp.get("identified"):
+        logger.warning(
+            "Runtime build is UNIDENTIFIED: %s has no .git and no %s, so nothing says which commit this "
+            "copy runs. Stamp the copy (ops/build_identity.py stamp-copy) before testing it.",
+            project_root,
+            BUILD_SOURCE_PATH,
+        )
 
     compute_mode_disabled = env_bool("VOOL_DISABLE_COMPUTE_MODE") or (
         os.name == "nt" and not env_bool("VOOL_ENABLE_WINDOWS_COMPUTE_MODE")
@@ -1045,6 +1272,29 @@ def bootstrap_runtime_services(
     )
     for warning in model_registry.startup_warnings():
         logger.warning("Model warning: %s", warning)
+    def _ready_then_relabel() -> str:
+        """Ready a model, then make every label name the model turns will use.
+
+        Boot logs and stamps its primary before the check has run: on a fresh CPU-only profile
+        that was "Primary local model: qwen2.5:7b" for the ~2 minutes qwen3:8b took to turn ready,
+        and the Settings build details kept saying so after (phone parity audit, Oct 29).
+        """
+
+        ready_a_local_model_on_boot(model_registry, primary_model=runtime_model_tag, env=provider_env)
+        from core.local_model_readiness import model_in_use
+
+        in_use = model_in_use(runtime_model_tag) or runtime_model_tag
+        if in_use != runtime_model_tag:
+            # The stamp is shared by reference with /healthz and /api/runtime/version.
+            runtime_version_stamp["model_tag"] = in_use
+            runtime_version_stamp["default_model_tag"] = in_use
+            logger.info(
+                "Primary local model is now %s (ready); %s is not ready to answer.",
+                in_use,
+                runtime_model_tag,
+            )
+        return in_use
+
     def _run_provider_prewarm() -> None:
         # Warming loads the model into memory, so it cannot start until the model is on disk.
         model_pull.wait(timeout=_MODEL_PULL_WAIT_SECONDS)
@@ -1054,6 +1304,13 @@ def bootstrap_runtime_services(
             runtime_home=runtime_home,
             requested_profile=requested_profile,
         )
+        # Its own thread: a check can take minutes and must never hold bootstrap or prewarm. Once a
+        # model is ready, the build details name the model turns use (not the boot guess).
+        threading.Thread(
+            target=_ready_then_relabel,
+            name="vool-local-model-readiness",
+            daemon=True,
+        ).start()
 
     # Provider prewarm loads models into memory and can take minutes. When run_prewarm is False the
     # API server defers it (binding the port first) and runs this closure on a background thread, so
@@ -1138,6 +1395,48 @@ def bootstrap_runtime_services(
         model_pull=model_pull,
     )
 
+
+
+def _certified_author_instead_of(model_tag: str) -> str:
+    """The certified local author to run as the daily primary, when ``model_tag`` cannot author.
+
+    Measured 2026-11-11 on the installed 0.7.8 build (24 GiB Mac): the boot primary was
+    qwen2.5:7b, which is not certified to write final answers, so every answer was handed to the
+    certified qwen3:8b -- while qwen2.5:7b stayed prewarmed for 15 minutes and was reloaded on lane
+    fallbacks. Ollama could not keep both resident and evicted the author: 9 qwen3:8b reloads in
+    one hour of ordinary chat, turns of 35-180 s. A primary that can never author only costs
+    memory; the certified model the runtime already hands every answer to is the one to keep warm.
+    Unknown certification state keeps the configured tag (never guesses)."""
+    try:
+        from core.local_model_tool_certification import certification_history
+
+        latest: dict[str, str] = {}
+        for run in certification_history(limit=200):
+            name = str(run.get("model_name") or "").strip()
+            if name and name not in latest:
+                latest[name] = str(run.get("state") or "").strip().lower()
+        verified = [name for name, state in latest.items() if state == "verified"]
+        if not verified or latest.get(str(model_tag or "").strip()) == "verified":
+            return ""
+        # Only a model this machine still HAS: certification history outlives a removed model, and
+        # a history row for a model Ollama no longer lists must never become the boot primary.
+        from core.local_ollama_inventory import installed_ollama_model_names
+
+        installed = {str(name).strip() for name in installed_ollama_model_names()}
+        verified = [name for name in verified if name in installed]
+        if not verified:
+            return ""
+        # The smallest verified author: it is the one most likely to stay resident beside the
+        # small helper models (a verified 27B is RAM-gated on a 24 GiB machine whenever it is busy).
+        def _size(name: str) -> float:
+            import re as _re
+
+            match = _re.search(r"(\d+(?:\.\d+)?)", str(parameter_size_for_model(name) or ""))
+            return float(match.group(1)) if match else 1e9
+
+        return sorted(verified, key=_size)[0]
+    except Exception:
+        return ""
 
 def _profile_fast_default_model(
     *,
@@ -1225,6 +1524,50 @@ def normalize_chat_history(messages: list[dict[str, Any]]) -> list[dict[str, str
             continue
         history.append({"role": role, "content": content})
     return history
+
+
+def history_without_forgotten_words(
+    history: list[dict[str, str]], *, chat_id: str, current_user_text: str = ""
+) -> list[dict[str, str]]:
+    """The page's re-sent messages without the ones that carry a word this chat forgot.
+
+    The chat page keeps every earlier message on screen and sends them all back with each turn. After
+    "Forget X" the messages that held X came back with the next turn and were written into its
+    checkpoint (the source context and the loop state): the forgotten words were in the runtime
+    database again one turn after "Forget applied", and the checkpoint, refused at finalization for
+    carrying an erased answer, stayed "running" with them (measured 2026-11-12 on a served build driven
+    through the chat page). The prompt already drops such messages (``core.bootstrap_context``, forget
+    law F14-01); this drops them at the door, before anything records the turn.
+
+    The current message is the person's new words and stays. When the forget list cannot be read only
+    the current message stays: unknown is "may carry", as in the prompt.
+    """
+    items = [dict(item) for item in list(history or []) if isinstance(item, dict)]
+    if not items:
+        return items
+    last = items[-1]
+    current = (
+        last
+        if str(last.get("role") or "") == "user"
+        and str(last.get("content") or "").strip() == str(current_user_text or "").strip()
+        else None
+    )
+    earlier = items[:-1] if current is not None else items
+    try:
+        from core.context_retrieval import revoked_tokens_for_chat, text_carries_revoked_token
+
+        revoked = revoked_tokens_for_chat(str(chat_id or ""))
+        kept = [
+            item for item in earlier
+            if not text_carries_revoked_token(str(item.get("content") or ""), revoked)
+        ]
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "page history kept to the current message: the forget list could not be read (%s)",
+            type(exc).__name__,
+        )
+        kept = []
+    return [*kept, *([current] if current is not None else [])]
 
 
 def extract_user_message(messages: list[dict[str, Any]]) -> str:
@@ -1369,6 +1712,21 @@ def _publish_canonical_turn_request(
         destination[TURN_REQUEST_KEY] = request
 
 
+def _k08_verify_immutable(*, unchanged: bool, message: str, arrived_unsealed: bool) -> None:
+    """Post-admission bytes are immutable (K-08) -- with ONE legal completion.
+
+    A result that arrived UNSEALED (a deterministic lane that answered before any model
+    round, so nothing was admitted) is COMPLETED here, not mutated: the backstop's first
+    application is the legal one and stands instead of raising. A sealed result keeps the
+    strict verify: re-applying any semantic transform to it must be a byte-level no-op, and
+    any divergence is refused loudly -- never applied. Shared by the honesty and grounding
+    verifies in ``_run_agent_locked`` (round 2, R14: one seam, pinned by test).
+    """
+    if unchanged or arrived_unsealed:
+        return
+    raise RuntimeError(message)
+
+
 def run_agent(
     runtime: RuntimeServices,
     user_text: str,
@@ -1386,6 +1744,8 @@ def run_agent(
     is the single gate layer; the history refresh runs INSIDE the gate so a
     queued turn sees the exchange the turn ahead of it just persisted.
     """
+    from core.auto_local_only_mode import CONTEXT_KEY as LOCAL_ONLY_KEY
+    from core.auto_local_only_mode import DEVICE_ONLY_KEY, local_only_egress_scope
     from core.followup_continuity import SIDE_ANSWER_CONTEXT_KEY
     from core.session_turn_gate import hold_session_turn_gate
 
@@ -1396,12 +1756,81 @@ def run_agent(
     # one user/assistant pair, so the transcript pairing MF-15 protects stays intact.
     side_answer = isinstance(source_context, dict) and bool(source_context.get(SIDE_ANSWER_CONTEXT_KEY))
     gate_key = f"{session_id}::followup-side-answer" if (side_answer and session_id) else session_id
-    with hold_session_turn_gate(gate_key):
+    from contextlib import ExitStack
+
+    from core.context_namespace import load_chat_namespace
+    from core.context_scope import (
+        ContextAccessPolicy,
+        ContextBindingChangedError,
+        pinned_context_access_policy,
+    )
+    from core.project_store import hold_project_context, local_context_required
+
+    policy_context = dict(source_context) if isinstance(source_context, dict) else {}
+    policy_context.pop("_context_access_policy", None)
+
+    def policy_projects(policy):
+        if policy is None:
+            return set()
+        projects = {policy.project_id, *policy.imported_project_ids} - {""}
+        for chat_id in policy.imported_chat_ids:
+            namespace = load_chat_namespace(chat_id)
+            if namespace and namespace.project_id:
+                projects.add(namespace.project_id)
+        return projects
+
+    initial_policy = ContextAccessPolicy.for_request(session_id=session_id, source_context=policy_context) if session_id else None
+    projects = policy_projects(initial_policy)
+    with ExitStack() as gates:
+        for project_id in sorted(projects):
+            gates.enter_context(hold_project_context(project_id))
+        gates.enter_context(hold_session_turn_gate(gate_key))
+        # Resolve through the same authority again after queueing. Mixing this
+        # snapshot with an independent namespace read can reject a valid policy.
+        policy = ContextAccessPolicy.for_request(session_id=session_id, source_context=policy_context) if session_id else None
+        if (policy_projects(policy) != projects or (policy and initial_policy
+                and ((policy.project_id, policy.namespace_state) != (initial_policy.project_id, initial_policy.namespace_state)
+                     or policy.imported_chat_ids != initial_policy.imported_chat_ids))):
+            from core.i18n import catalog_for
+            from core.private_chat_languages import UI_LOCALE_KEY
+
+            raise RuntimeError(catalog_for(str(policy_context.get(UI_LOCALE_KEY) or "en")).text("chatimport.context.moved"))
+        source_context = dict(source_context) if isinstance(source_context, dict) else {}
+        if policy is not None:
+            source_context["_context_access_policy"] = policy
+        if session_id:
+            from core.chat_import.store import context_pending
+
+            if context_pending(session_id):
+                from core.i18n import catalog_for
+                from core.private_chat_languages import UI_LOCALE_KEY
+
+                raise RuntimeError(catalog_for(str((source_context or {}).get(UI_LOCALE_KEY) or "en")).text("chatimport.error.incomplete"))
+        from core.chat_import.store import has_source_origin, reviewed_working_context
+
+        imported_context_active = (any(local_context_required(project_id) for project_id in projects)
+                                   or bool(policy and any(has_source_origin(chat_id) for chat_id in policy.imported_chat_ids))
+                                   or bool(session_id and reviewed_working_context(session_id)))
+        if imported_context_active and isinstance(source_context, dict):
+            source_context[LOCAL_ONLY_KEY] = True
+            source_context["allow_remote_fetch"] = False
+            if isinstance(caller_context, dict):
+                caller_context[LOCAL_ONLY_KEY] = True
+                caller_context["allow_remote_fetch"] = False
         if session_id and isinstance(source_context, dict):
             client_history = source_context.get("client_conversation_history")
             if isinstance(client_history, list):
+                from core.chat_import.store import continuation_history
                 from core.persistent_memory import augment_history_from_session_log
 
+                imported_prefix = continuation_history(session_id)
+                if imported_prefix:
+                    imported_context_active = True
+                    source_context[LOCAL_ONLY_KEY] = True
+                    source_context["allow_remote_fetch"] = False
+                    if isinstance(caller_context, dict):
+                        caller_context[LOCAL_ONLY_KEY] = True
+                        caller_context["allow_remote_fetch"] = False
                 try:
                     refreshed = augment_history_from_session_log(
                         [dict(item) for item in client_history if isinstance(item, dict)],
@@ -1413,17 +1842,48 @@ def run_agent(
                 if refreshed:
                     source_context = {
                         **source_context,
-                        "conversation_history": refreshed,
-                        "history_message_count": len(refreshed),
+                        "conversation_history": [*imported_prefix, *refreshed],
+                        "history_message_count": len(imported_prefix) + len(refreshed),
                     }
-        result = _run_agent_locked(
-            runtime,
-            user_text,
-            session_id=session_id,
-            source_context=source_context,
-            workspace_root_provider=workspace_root_provider,
-        )
+                    if imported_prefix:
+                        # The transcript assembler prefers a client-held history when both
+                        # carriers exist. This opted-in history was re-read and authorized by
+                        # the server: keep just that carrier so the short browser request
+                        # cannot hide the imported exchange again.
+                        source_context.pop("client_conversation_history", None)
+                        imported_context_active = True
+                        source_context[LOCAL_ONLY_KEY] = True
+                        if isinstance(caller_context, dict):
+                            caller_context[LOCAL_ONLY_KEY] = True
+        if imported_context_active:
+            source_context = dict(source_context or {})
+            source_context[LOCAL_ONLY_KEY] = True
+            source_context[DEVICE_ONLY_KEY] = True
+            source_context["allow_remote_fetch"] = False
+            if isinstance(caller_context, dict):
+                caller_context[LOCAL_ONLY_KEY] = True
+                caller_context[DEVICE_ONLY_KEY] = True
+                caller_context["allow_remote_fetch"] = False
+        try:
+            with pinned_context_access_policy(policy), local_only_egress_scope(imported_context_active, device_only=imported_context_active):
+                result = _run_agent_locked(
+                    runtime,
+                    user_text,
+                    session_id=session_id,
+                    source_context=source_context,
+                    workspace_root_provider=workspace_root_provider,
+                )
+        except ContextBindingChangedError:
+            from core.i18n import catalog_for
+            from core.private_chat_languages import UI_LOCALE_KEY
+
+            raise RuntimeError(catalog_for(str(source_context.get(UI_LOCALE_KEY) or "en")).text("chatimport.context.moved")) from None
         _publish_canonical_turn_request(source_context, caller_context)
+        # The transport finalizes with `caller_context`; both claim gates find this turn's tool
+        # runs through the ledger stamp, which was opened on the runtime's own copy.
+        from core.turn_model_call_ledger import carry_turn_ledger
+
+        carry_turn_ledger(source_context, caller_context)
         return result
 
 
@@ -1461,6 +1921,7 @@ def _run_agent_locked(
             session_id=session_id,
             source_context=base_context,
         )
+        base_context["_context_access_policy"] = access_policy
         base_context["chat_id"] = access_policy.chat_id
         if access_policy.project_id:
             base_context["_trusted_project_id"] = access_policy.project_id
@@ -1564,6 +2025,9 @@ def _run_agent_locked(
                 response_control.update(event_control)
         return links, response_control, conductor_receipt
 
+    from core.finalization import availability_read_scope
+
+    @availability_read_scope()
     def finalize_turn_trace(result: dict[str, Any]) -> dict[str, Any]:
         """Persist only link fields needed to audit one finished turn.
 
@@ -1862,7 +2326,11 @@ def _run_agent_locked(
         except Exception:
             pass
         return payload
-    from core.agent_runtime.action_honesty_validator import enforce_final_action_honesty, enforce_url_grounding
+    from core.agent_runtime.action_honesty_validator import (
+        enforce_final_action_honesty,
+        enforce_url_grounding,
+        sealed_turn_context,
+    )
     from core.context_retrieval import (
         capsule_exact_response,
         get_last_retrieval_telemetry,
@@ -1884,6 +2352,11 @@ def _run_agent_locked(
     # beside the turn-usage reset, because this is where one user message begins, and the id is
     # stamped into `base_context` so every shallow copy and every pool worker counts into it.
     _begin_model_call_ledger(base_context)
+    # `base_context` is this function's own copy; the caller finalizes the reply with the dict it
+    # passed in, so the stamp goes back to that dict too (see `run_agent`).
+    from core.turn_model_call_ledger import carry_turn_ledger
+
+    carry_turn_ledger(base_context, source_context)
     with remote_fetch_policy_scope(base_context):
         # The scripted web0/.null topic-answer interception that lived here is REMOVED by the
         # owner's instruction (2026-09-16): its keyword evidence was far weaker than its
@@ -1956,21 +2429,19 @@ def _run_agent_locked(
                 consumed=memory_coverage.consumed,
                 consumed_units=consumed_units,
             )
-        from core.usepod.price_wait import running_task
-        with running_task(session_id, user_text, queue_item_id=base_context.get("price_wait_queue_id", ""), source_context=base_context):
-            from core import runtime_active_clock
+        from core import runtime_active_clock
 
-            with contextlib.ExitStack() as clock_scope:
-                from core.vool_browser.live_requests import turn_scope as browser_turn_scope
+        with contextlib.ExitStack() as clock_scope:
+            from core.vool_browser.live_requests import turn_scope as browser_turn_scope
 
-                clock_scope.enter_context(browser_turn_scope(user_text, session_id))
-                if base_context.get("live_browser_wait_for_owner") and not runtime_active_clock.enabled():
-                    clock_scope.enter_context(runtime_active_clock.task_clock())
-                result = runtime.agent.run_once(
-                    user_text,
-                    session_id_override=session_id,
-                    source_context=base_context,
-                )
+            clock_scope.enter_context(browser_turn_scope(user_text, session_id))
+            if base_context.get("live_browser_wait_for_owner") and not runtime_active_clock.enabled():
+                clock_scope.enter_context(runtime_active_clock.task_clock())
+            result = runtime.agent.run_once(
+                user_text,
+                session_id_override=session_id,
+                source_context=base_context,
+            )
         # The service re-verifies the sealed reply using its original request context.
         # Publish the same owner object the executor registered, never a result field.
         _publish_canonical_turn_request(base_context, source_context)
@@ -1978,7 +2449,8 @@ def _run_agent_locked(
         # commit): the sanitizer + capsule override are completed HERE, before any transport
         # commit. A result that already carries its response.commit was sealed inside the
         # agent and is untouchable -- the K-08 verifies below are exactly that law.
-        if not isinstance((result or {}).get("vool_response_commit"), dict):
+        _arrived_unsealed = not isinstance((result or {}).get("vool_response_commit"), dict)
+        if _arrived_unsealed:
             _capsule = capsule_exact_response(
                 user_text,
                 get_last_retrieval_telemetry(),
@@ -2045,26 +2517,37 @@ def _run_agent_locked(
             result.pop("_model_answer_pre_capsule", None)
         # A-12/R-5: honesty + URL grounding ran INSIDE the sealing context
         # (pre-admit); these boundary re-applications are verify-only — any
-        # divergence means post-admission mutation was about to happen.
+        # divergence means post-admission mutation was about to happen. An
+        # UNSEALED result (a deterministic lane that answered before any model
+        # round, never admitted) is completed HERE exactly like the capsule
+        # above: the application is the legal one, not a post-admission
+        # mutation, so it stands instead of raising (measured: a web-fetch
+        # fast-path answer that quoted the request's URL was rewritten by the
+        # grounding backstop here and the turn died as HTTP 500).
         _pre_honesty = str(result.get("response") or "")
         result = enforce_final_action_honesty(
             dict(result or {}),
             user_input=user_text,
             effective_input=user_text,
             session_id=session_id,
-            source_context=base_context,
+            # Judged under the turn key the in-turn seal used (base_context never saw it).
+            source_context=sealed_turn_context(result, base_context),
         )
         if str(result.get("response") or "") != _pre_honesty:
-            raise RuntimeError(
-                "K-08 violation: final-action-honesty would mutate post-admission bytes"
+            _k08_verify_immutable(
+                unchanged=False,
+                message="K-08 violation: final-action-honesty would mutate post-admission bytes",
+                arrived_unsealed=_arrived_unsealed,
             )
         # Honesty backstop (verify-only here; the legal application is inside
         # the sealing context): invented URL summaries must already be replaced.
         _pre_grounding = str(result.get("response") or "")
         result = enforce_url_grounding(result, user_input=user_text, fetch_attempts=remote_fetch_attempt_count())
         if str(result.get("response") or "") != _pre_grounding:
-            raise RuntimeError(
-                "K-08 violation: url-grounding would mutate post-admission bytes"
+            _k08_verify_immutable(
+                unchanged=False,
+                message="K-08 violation: url-grounding would mutate post-admission bytes",
+                arrived_unsealed=_arrived_unsealed,
             )
         # A turn the person stopped feeds neither memory nor later prompts: its response is the
         # cancel notice (or an answer nobody saw), never an exchange to learn from. The turn's
@@ -2153,6 +2636,13 @@ def _admit_turn_context_page(
 
         user_part = str(user_text or "").strip()
         assistant_part = str(assistant_output or "").strip()
+        from core.context_history_authority import assistant_text_is_no_answer
+
+        if assistant_text_is_no_answer(assistant_part):
+            # The runtime's word that no answer existed is not the exchange. Served from this page as
+            # "assistant said", it stood beside a later question and the model answered that it had no
+            # context (Database run 14a, 2026-11-12). The person's words are kept.
+            assistant_part = ""
         if not user_part and not assistant_part:
             return
         content = f"[user]\n{user_part}\n[/user]\n[assistant]\n{assistant_part}\n[/assistant]"
@@ -2187,6 +2677,51 @@ def _admit_turn_context_page(
         logger.debug("turn-context admission skipped", exc_info=True)
 
 
+#: Extraction runs when the person goes QUIET, not after every turn.
+#: A background model call interleaving the chat evicts the engine's prompt cache for the next
+#: turn (measured on the hidden set: tool turns paid full prefill and ran 17% slower than BASE)
+#: and lands in every turn's byte and serial-call counts. Turn state and time only, never
+#: wording: a session's turns batch while the person keeps talking (gap under the quiet
+#: window) and flush when quiet arrives (timer) or the batch cap bounds staleness. Facts told
+#: in-session still reach the next turn through the chat's own history (needles); this lane
+#: writes the cross-conversation store, and a quiet-gap flush always runs before a later chat
+#: could need it. 0 keeps today's run-after-every-turn behaviour (tests pin that).
+#:
+#: Read AT USE, never at import: the product default ("90") is applied by the process entry
+#: point AFTER this module is imported, so a module-level read froze the test default "0"
+#: into the served daemon and the quiet batch never ran there.
+_extraction_pending: dict[str, dict[str, Any]] = {}
+_extraction_timer: dict[str, Any] = {}
+_extraction_lock = threading.Lock()
+
+
+def _extraction_quiet_seconds() -> float:
+    """The quiet window, read at use so the process entry point's product default can land."""
+    try:
+        return float(os.environ.get("VOOL_EXTRACTION_QUIET_SECONDS", "0") or 0)
+    except ValueError:
+        return 0.0
+
+
+def _extraction_batch_cap() -> int:
+    try:
+        return int(os.environ.get("VOOL_EXTRACTION_BATCH_TURNS", "8") or 8)
+    except ValueError:
+        return 8
+
+
+def _flush_memory_extraction(runtime: RuntimeServices, session_id: str) -> None:
+    """Run one session's pending batch through the extraction lane (best-effort, never raises)."""
+    with _extraction_lock:
+        batch = _extraction_pending.pop(session_id, None)
+        timer = _extraction_timer.pop(session_id, None)
+    if timer is not None:
+        with contextlib.suppress(Exception):
+            timer.cancel()
+    if batch and batch["messages"]:
+        _run_extraction_batch(runtime, batch)
+
+
 def schedule_memory_extraction(
     runtime: RuntimeServices,
     *,
@@ -2197,11 +2732,12 @@ def schedule_memory_extraction(
 ) -> None:
     if not _memory_capture_allowed(source_context):
         return
-    from core.request_trust import request_is_owner_local, turn_is_owner_authored
+    from core.request_trust import request_is_owner_local, turn_speaks_for_owner
 
-    if not turn_is_owner_authored(source_context):
+    if not turn_speaks_for_owner(source_context, str(session_id or "")):
         # An agent's turn (an agent team's brief and its reply) is not the owner speaking: measured on the
         # live agent-team run (2026-10-07), an agent brief's reply format was stored as the owner's preference.
+        # A session a team holds is an agent's even when its request did not say so.
         return
     if not request_is_owner_local(source_context):
         # This legacy extractor writes user-profile blocks. Until those blocks
@@ -2229,6 +2765,87 @@ def schedule_memory_extraction(
     )
     if not messages:
         return
+    quiet_seconds = _extraction_quiet_seconds()
+    if quiet_seconds <= 0:
+        # Today's behaviour: run after every turn.
+        _dispatch_memory_extraction(
+            runtime, source_context, access_policy, messages, clean_session_id
+        )
+        return
+    now = time.time()
+    due_gap_batch: dict[str, Any] | None = None
+    due_cap_batch: dict[str, Any] | None = None
+    with _extraction_lock:
+        pending = _extraction_pending.get(clean_session_id)
+        if pending is not None and now - pending["last"] >= quiet_seconds:
+            # The person went quiet before this turn: the held batch is due now, WITHOUT this
+            # turn's excerpt (which starts the next batch).
+            due_gap_batch = _extraction_pending.pop(clean_session_id, None)
+            pending = None
+        merged = list((pending or {}).get("messages") or [])
+        merged.extend(messages)
+        new_count = int((pending or {}).get("turns") or 0) + 1
+        _extraction_pending[clean_session_id] = {
+            "messages": merged[-40:],  # the extractor's own excerpt bound is 20 exchanges
+            "turns": new_count,
+            "session": clean_session_id,
+            "last": now,
+            "source_context": source_context,
+            "chat_id": access_policy.chat_id,
+            "project_id": access_policy.project_id,
+        }
+        if new_count >= _extraction_batch_cap():
+            # Staleness bound while the person keeps talking: the cap flushes the whole batch.
+            due_cap_batch = _extraction_pending.pop(clean_session_id, None)
+        old_timer = _extraction_timer.pop(clean_session_id, None)
+        if quiet_seconds > 0:
+            _extraction_timer[clean_session_id] = threading.Timer(
+                quiet_seconds,
+                _flush_memory_extraction,
+                args=(runtime, clean_session_id),
+            )
+            _extraction_timer[clean_session_id].daemon = True
+            _extraction_timer[clean_session_id].start()
+    if old_timer is not None:
+        with contextlib.suppress(Exception):
+            old_timer.cancel()
+    for batch in (due_gap_batch, due_cap_batch):
+        if batch and batch["messages"]:
+            _run_extraction_batch(runtime, batch)
+
+
+def _run_extraction_batch(runtime: RuntimeServices, batch: dict[str, Any]) -> None:
+    """Dispatch one held batch through the extraction lane (best-effort, never raises).
+
+    A held batch is admitted again at dispatch, by a read that creates nothing: its chat must
+    still be an active namespace. A chat deleted or archived inside the quiet window takes its
+    held turns with it, as the run-after-every-turn path never saw them after the delete. (A
+    forget said inside the window is refused at the memory write itself: every writer is fenced
+    by the revocation authority.)
+    """
+    with contextlib.suppress(Exception):
+        from core.context_namespace import load_chat_namespace
+
+        namespace = load_chat_namespace(str(batch.get("chat_id") or ""))
+        if namespace is None or namespace.lifecycle_state != "active":
+            return
+        _dispatch_memory_extraction(
+            runtime,
+            batch["source_context"],
+            SimpleNamespace(chat_id=batch["chat_id"], project_id=batch["project_id"]),
+            list(batch["messages"]),
+            str(batch.get("session") or ""),
+        )
+
+
+def _dispatch_memory_extraction(
+    runtime: RuntimeServices,
+    source_context: dict[str, Any] | None,
+    access_policy: Any,
+    messages: list[dict],
+    session_id: str,
+) -> None:
+    """The extraction lane invocation shared by the immediate and quiet-batch paths."""
     try:
         from core.context_retrieval import SEMANTIC_MEMORY_AGENT_ID
         from core.fact_extractor import FactExtractor
@@ -2240,9 +2857,12 @@ def schedule_memory_extraction(
             or SEMANTIC_MEMORY_AGENT_ID
         ).strip() or SEMANTIC_MEMORY_AGENT_ID
         memory = VoolMemory(runtime_home=runtime_home, agent_id=semantic_agent_id)
+        lane_model, lane_client = _fact_extraction_lane(str(getattr(runtime, "runtime_model_tag", "") or ""))
         extractor = FactExtractor(
             memory=memory,
             ollama_url=ollama_base_url(),
+            model=lane_model,
+            model_client=lane_client,
             close_memory_on_finish=True,
             session_id=access_policy.chat_id,
             project_id=access_policy.project_id,
@@ -2250,6 +2870,152 @@ def schedule_memory_extraction(
         extractor.trigger_async(messages)
     except Exception:
         return
+
+
+def _installed_fact_extraction_model(serving_model: str = "") -> str:
+    """The extractor's model tag, chosen from the installed inventory; "" keeps its own default.
+
+    Selection is structural (the installed inventory), never wording. See
+    _fact_extraction_lane: another model is used only when it is SMALLER than the serving
+    model; otherwise the lane runs on the serving model through the serving adapter.
+
+    `serving_model` is the model boot chose to serve (`RuntimeServices.runtime_model_tag`). The
+    machine's suggested tag (`default_runtime_model_tag`) is only the fallback: it is the model the
+    Settings Download button offers, and may not be on this computer at all. Measured on the v0.8
+    line with qwen3:8b and qwen3:4b installed: the suggested tag was qwen3.5:4b, nothing installed
+    was smaller, so every extraction batch was posted to qwen3.5:4b, a model the host did not have.
+    Whatever the reference, the tag returned is one the host installed.
+    """
+    with contextlib.suppress(Exception):
+        from core.local_ollama_inventory import installed_ollama_model_names
+        from core.runtime_provider_defaults import default_runtime_model_tag
+
+        names = [name for name in installed_ollama_model_names() if "embed" not in name.lower()]
+        if not names:
+            return ""
+        primary = str(serving_model or default_runtime_model_tag() or "").strip().lower()
+
+        def _parameter_billions(tag: str) -> float:
+            match = re.search(r":(\d+(?:\.\d+)?)b", tag.lower())
+            return float(match.group(1)) if match else 99.0
+
+        primary_size = _parameter_billions(primary) if primary else 99.0
+        smaller = [name for name in names if _parameter_billions(name) < primary_size]
+        if smaller:
+            return min(smaller, key=_parameter_billions)
+        installed = {name.lower(): name for name in names}
+        if primary in installed:
+            return installed[primary]
+        return min(names, key=_parameter_billions)
+    return ""
+
+
+def _lane_manifest_for(model_tag: str):
+    """An IN-MEMORY manifest for the extraction lane's adapter; never persisted, never ranked.
+
+    Registering the tag as a real lane would add it to the ranked candidates every tool turn
+    tries (measured: each tool round then ran twice, once per candidate, doubling the turn's
+    bytes), and the register door is a person's deliberate act. The manifest carries exactly
+    what the adapter's payload builder needs, sized by the same seam as every other lane.
+    """
+    from core.runtime_provider_defaults import (
+        _ollama_context_sizing,
+        default_local_provider_base_url,
+    )
+    from storage.model_provider_manifest import ModelProviderManifest
+
+    sizing = _ollama_context_sizing("general", model_tag=model_tag)
+    window = int(sizing["selected_num_ctx"])
+    return ModelProviderManifest(
+        provider_name="ollama-local",
+        model_name=model_tag,
+        source_type="http",
+        adapter_type="local_qwen_provider",
+        license_name="user-managed",
+        license_reference="user-managed",
+        runtime_config={
+            "base_url": default_local_provider_base_url(),
+            "context_window": window,
+            "supports_json_schema": True,
+            "temperature": 0.7,
+        },
+        metadata={"runtime_family": "ollama", "bundle_role": "general", "context_window": window},
+    )
+
+
+def _serving_lane_model_client(model_tag: str, manifest: Any = None):
+    """A model_client that runs one extraction call through the SERVING adapter.
+
+    The extractor's own lane posts straight to the engine with its own runner options; on a
+    host with no smaller installed model that would load a second large model beside the
+    serving one and flip its runner key every turn. Through the serving adapter the call
+    carries the same num_ctx/num_thread/keep_alive as the answering calls: one runner, one
+    residency, no reloads. Returns None when the serving lane cannot be
+    resolved, which leaves the extractor's own posting path in charge.
+    """
+    from core.fact_extractor import FACT_EXTRACT_SYSTEM, FACT_EXTRACT_USER
+
+    def _client(conversation: str) -> str:
+        from adapters.base_adapter import ModelRequest
+        from core.model_registry import ModelRegistry
+
+        registry = ModelRegistry()
+        resolved = (
+            manifest
+            if manifest is not None
+            else registry.get_manifest("ollama-local", model_tag)
+        )
+        if resolved is None:
+            return ""
+        from core.provider_execution_boundary import invoke_provider_execution_boundary
+
+        adapter = registry.build_adapter(resolved)
+        response = invoke_provider_execution_boundary(
+            adapter, "run_text_task",
+            ModelRequest(
+                task_kind="normalization_assist",
+                prompt="",
+                messages=[
+                    {"role": "system", "content": FACT_EXTRACT_SYSTEM},
+                    {"role": "user", "content": FACT_EXTRACT_USER.format(conversation=conversation)},
+                ],
+                temperature=0.1,
+                max_output_tokens=512,
+                output_mode="plain_text",
+                reasoning_mode="disabled",
+            ),
+        )
+        return str(getattr(response, "output_text", "") or "")
+
+    return _client
+
+
+def _fact_extraction_lane(serving_model: str = "") -> tuple[str, Any]:
+    """(model_tag, model_client) for the extraction lane, right-sized for the host.
+
+    A smaller installed chat model is the lane's tag (a background lane on a smaller model is
+    right-sizing); with no smaller model the tag is the serving model itself. Whenever the
+    tag's manifest resolves, the call rides that manifest's ADAPTER -- one runner key and one
+    keep_alive with every other lane on that model (the extractor's own posting path carries
+    unstamped runner options, which flips the runner every time it interleaves the arbiter or
+    the serving lane on the same model). Never a tag the host did not install, and never a
+    second large model loaded beside the serving one.
+    """
+    model = _installed_fact_extraction_model(serving_model)
+    if not model:
+        return "", None
+    with contextlib.suppress(Exception):
+        from core.model_registry import ModelRegistry
+
+        registry = ModelRegistry()
+        manifest = registry.get_manifest("ollama-local", model)
+        if manifest is None:
+            # An installed-but-unregistered tag: an IN-MEMORY manifest (never persisted, never
+            # ranked -- registering it would add a candidate every tool turn then tries) so the
+            # lane rides a real adapter instead of posting raw with unstamped runner options.
+            manifest = _lane_manifest_for(model)
+        return model, _serving_lane_model_client(model, manifest)
+    return model, None
 
 
 def _memory_capture_allowed(source_context: dict[str, Any] | None) -> bool:
@@ -2380,6 +3146,7 @@ def _memory_recall_response(
     # never the settings-derived identity answer.
     values: dict[str, str] = {}
     revoked_clauses: tuple[str, ...] = ()
+    forgotten_elsewhere: tuple[str, ...] = ()
     try:
         from core.context_retrieval import SEMANTIC_MEMORY_AGENT_ID
         from core.vool_memory import VoolMemory
@@ -2401,7 +3168,12 @@ def _memory_recall_response(
                     revoked_clauses = revoked_memory_recall_clauses(
                         user_text, revoked_tokens=tokens
                     )
-            if not private_recall and not revoked_clauses:
+                if not revoked_clauses:
+                    forgotten_elsewhere = _forgotten_in_another_chat_clauses(
+                        user_text, chat_id=chat_id, runtime_home=runtime_home, memory=memory,
+                        this_chat_tokens=tokens,
+                    )
+            if not private_recall and not revoked_clauses and not forgotten_elsewhere:
                 return None
             values = _private_memory_values(
                 memory,
@@ -2412,7 +3184,7 @@ def _memory_recall_response(
             )
     except Exception:
         values = {}
-    if not private_recall and not revoked_clauses:
+    if not private_recall and not revoked_clauses and not forgotten_elsewhere:
         return None
     identity_response = None
     if identity.asks_user_identity:
@@ -2496,6 +3268,16 @@ def _memory_recall_response(
             "web_calls": 0,
             "_memory_recall_clauses": revoked_clauses,
         }
+    if forgotten_elsewhere:
+        return {
+            "response": FORGOTTEN_IN_ANOTHER_CHAT_REPLY,
+            "confidence": 0.95,
+            "source": "local_private_memory",
+            "route_reason": "completed_erasure_other_chat",
+            "model_calls": 0,
+            "web_calls": 0,
+            "_memory_recall_clauses": forgotten_elsewhere,
+        }
     if not any(values.values()):
         return None
     response = _format_private_memory_recall(values, user_text=user_text)
@@ -2507,6 +3289,63 @@ def _memory_recall_response(
         "source": "local_private_memory",
         "_memory_recall_clauses": answered_clauses,
     }
+
+
+#: NO RECORD = REFUSE after a forget, asked from another chat (Codex Oct 20 thread, 2026-11-12): after "Forget PL-7731"
+#: in one chat, "What do you remember about PL-7731?" in a second chat went to the model, because the revocations are
+#: read per chat and that question shape is left to the memory lanes, which hold nothing any more.
+FORGOTTEN_IN_ANOTHER_CHAT_REPLY = "I have no record of that; it was forgotten."
+
+#: How far back this chat's own record is read for the person saying the forgotten words again here.
+_OWN_RECORD_LOOKBACK_TURNS = 200
+
+
+def _forgotten_in_another_chat_clauses(
+    user_text: str, *, chat_id: str, runtime_home: str | None, memory: Any, this_chat_tokens: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Memory recall questions whose subject a completed forget in ANOTHER chat revoked, and that nothing holds again.
+
+    The forget law is per chat: in a new chat the person may tell VOOL the words again, and then this chat's own
+    record and any new saved entry are theirs. So a clause is claimed only when no saved entry carries the words
+    and the person never stated them in this chat (their own recall questions and forget commands are not
+    statements). Any doubt (an unreadable ledger, an erasure still running, an unreadable record) claims nothing
+    and leaves the turn to the lanes after this one."""
+    try:
+        from core.memory.carriers import carries
+        from core.memory.revocation import revoked_tokens
+        from core.memory_recall_intent import revoked_memory_recall_clauses
+        from core.persistent_memory import _FORGET_RE, _is_memory_recall_question
+
+        elsewhere = tuple(token for token in revoked_tokens(None, runtime_home, owner_memory=memory)
+                          if token not in set(this_chat_tokens))
+        if not elsewhere:
+            return ()
+        # Only the questions put to memory itself ("what do you remember about ...?", "do you have notes about
+        # ...?"): the other-chat search answers a plain question ("what is the harbor access code?") with its own
+        # no-record reply and never sends it to the model, but leaves these to the memory lanes.
+        claimed = tuple(clause for clause in revoked_memory_recall_clauses(user_text, revoked_tokens=elsewhere)
+                        if _is_memory_recall_question(clause))
+        if not claimed:
+            return ()
+        named = tuple(token for token in elsewhere if any(carries(clause, token) for clause in claimed)) or elsewhere
+        from core.memory.entries import list_memory_entries
+
+        saved = list_memory_entries(chat_id=chat_id, limit=100000)
+        if any(carries(str(row.get("text") or ""), token) for row in saved for token in named):
+            return ()
+        from storage.dialogue_memory import recent_dialogue_turns
+
+        asked = " ".join(str(user_text or "").split())
+        for turn in recent_dialogue_turns(chat_id, limit=_OWN_RECORD_LOOKBACK_TURNS, speaker_roles=("user",)):
+            said = " ".join(str(turn.get("raw_input") or turn.get("normalized_input") or "").split())
+            if not said or said == asked or _FORGET_RE.match(said):
+                continue
+            if any(carries(said, token) for token in named) and not revoked_memory_recall_clauses(
+                    said, revoked_tokens=named):
+                return ()
+        return claimed
+    except Exception:
+        return ()
 
 
 def _recent_user_texts(chat_id: str, *, limit: int = 4) -> tuple[str, ...]:
@@ -2651,6 +3490,8 @@ def _messages_for_memory_extraction(
     assistant_output: str,
     source_context: dict[str, Any] | None,
 ) -> list[dict[str, str]]:
+    from core.context_history_authority import assistant_text_is_no_answer
+
     context = dict(source_context or {})
     history = list(context.get("conversation_history") or context.get("client_conversation_history") or [])
     messages: list[dict[str, str]] = []
@@ -2661,13 +3502,14 @@ def _messages_for_memory_extraction(
         if role not in {"user", "assistant"}:
             continue
         content = message_text(item.get("content") or "")
-        if content:
+        # A refusal or no-answer notice is the runtime's own word, not a fact to learn from.
+        if content and not (role == "assistant" and assistant_text_is_no_answer(content)):
             messages.append({"role": role, "content": content})
     clean_user = str(user_text or "").strip()
     if clean_user and (not messages or messages[-1] != {"role": "user", "content": clean_user}):
         messages.append({"role": "user", "content": clean_user})
     clean_assistant = str(assistant_output or "").strip()
-    if clean_assistant:
+    if clean_assistant and not assistant_text_is_no_answer(clean_assistant):
         messages.append({"role": "assistant", "content": clean_assistant})
     return messages[-20:]
 
@@ -3260,6 +4102,14 @@ def _response_commit(
             root_cause = riding.to_dict()
         elif isinstance(riding, dict):
             root_cause = riding
+    # A lane's render stamp (`record_deterministic_render`) rides the payload too: the runtime stamped its own copy of
+    # the context, and the claim gate here needs it to tell the memory lane's "Locked in" after a save from a model's
+    # promise. Byte-exact, so text changed on the way is judged as before.
+    from core.agent_runtime.response import DETERMINISTIC_RENDER_KEY
+
+    stashed_render = result_payload.get("_deterministic_render")
+    if isinstance(stashed_render, dict) and isinstance(source_context, dict):
+        source_context = {**source_context, DETERMINISTIC_RENDER_KEY: dict(stashed_render)}
     response_text = str(result_payload.get("response") or "")
     canonical_content = response_text if raw_only else strip_provenance_footer(response_text)
     # Legacy/fast providers can reach this transport seam without an attached A7 commit. This is
@@ -3498,6 +4348,127 @@ def record_stopped_turn(session_id: str, turn_id: str) -> str:
     return recorder()
 
 
+def interleave_followup_messages(spans: list[tuple[dict[str, Any], list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    """The transcript in the order it happened, from per-row message groups.
+
+    A row is one exchange, written when its answer exists -- so a message the user sent while a
+    task was still working (and VOOL's reply to it) is written BEFORE the task's own row. Shown in
+    write order the exchange would sit above the request it was about. A row that names the turn
+    it was asked inside (``followup_of_request_id``) is shown inside that turn instead: after the
+    turn's request, before its answer. A row naming a turn this read does not hold (still running,
+    or older than the window) stays where it was written.
+    """
+    task_rows = {
+        str(event.get("request_id") or "").strip()
+        for event, _ in spans
+        if str(event.get("request_id") or "").strip() and not str(event.get("followup_of_request_id") or "").strip()
+    }
+    inside: dict[str, list[dict[str, Any]]] = {}
+    for event, group in spans:
+        parent = str(event.get("followup_of_request_id") or "").strip()
+        if parent and parent in task_rows:
+            inside.setdefault(parent, []).extend(group)
+    ordered: list[dict[str, Any]] = []
+    for event, group in spans:
+        parent = str(event.get("followup_of_request_id") or "").strip()
+        if parent and parent in task_rows:
+            continue
+        held = inside.get(str(event.get("request_id") or "").strip()) if not parent else None
+        if not held:
+            ordered.extend(group)
+            continue
+        cut = next((i for i, message in enumerate(group) if message.get("role") != "user"), len(group))
+        ordered.extend(group[:cut])
+        ordered.extend(held)
+        ordered.extend(group[cut:])
+    return ordered
+
+
+def _progress_words(event: dict[str, Any] | None) -> str:
+    """One runtime event as the words a status reply may show: the typed event's stage (the same
+    word the task card shows) and the tool it names, never the runtime's internal message. An
+    event the task card would not show yields "" and is not progress."""
+    from core.task_event_model import build_task_event
+
+    try:
+        typed = build_task_event(dict(event or {}))
+    except Exception:
+        typed = None
+    if not typed:
+        return ""
+    stage = str(typed.get("stage") or "").strip()
+    if not stage or (str(typed.get("status") or "") in {"completed", "failed", "cancelled"} and not typed.get("tool")):
+        return ""
+    tool = " ".join(str(typed.get("tool") or "").replace(".", " ").replace("_", " ").split())
+    return f"{stage} ({tool})" if tool else stage
+
+
+def stop_live_turn(session_id: str, turn_id: str) -> str:
+    """Stop one in-flight turn exactly as the Stop button does: the stopped turn is recorded
+    first, then its cancel Event is set. ``"committed"`` when the turn's answer was sealed before
+    the stop counted (nothing is cancelled), else `request_cancel`'s ``cancelled`` / ``not_found``.
+    The one stop for the cancel door and for a typed "stop" / "pause" sent while the task runs."""
+    from core.web.api.turn_cancel import request_cancel
+
+    if record_stopped_turn(session_id, turn_id) == "already_recorded":
+        return "committed"
+    return request_cancel(session_id, turn_id)
+
+
+def record_followup_exchange(
+    session_id: str, user_text: str, reply_text: str, *, inside_request_id: str = ""
+) -> None:
+    """Keep a mid-task message and VOOL's direct reply to it in the chat's transcript, now.
+
+    ``inside_request_id`` names the running task's own turn when the exchange belongs inside it
+    (an amendment, a status question): the transcript reader shows it between that turn's request
+    and its answer, which is where it happened. A private chat keeps nothing, as for any turn.
+    """
+    from core.persistent_memory import _write_conversation_event
+
+    try:
+        _write_conversation_event(
+            session_id=session_id,
+            user_input=str(user_text or ""),
+            assistant_output=str(reply_text or ""),
+            source_context={"surface": "api", "platform": "api", "response_class": "followup_control"},
+            response_class="followup_control",
+            extra_fields=(
+                {"followup_of_request_id": str(inside_request_id)} if str(inside_request_id or "").strip() else None
+            ),
+        )
+    except Exception:
+        logging.getLogger("vool.api").exception("a mid-task message could not be kept in the transcript")
+
+
+# Routes whose whole reply is the door's own words: kept in the transcript by the door itself.
+_FOLLOWUP_INSIDE_TASK_ROUTES = frozenset({"status", "ack", "note_added"})
+_FOLLOWUP_AFTER_TASK_ROUTES = frozenset({"stopped", "paused"})
+
+
+def serve_followup(session_id: str, text: str, *, idempotency_key: str = "") -> dict[str, Any]:
+    """The follow-up door's one body, for every route that reaches it: decide what a message sent
+    while the chat's task runs does (`core.followup_continuity.handle_followup`), stop the task
+    the way the Stop button does when the message ends it, and keep the exchange in the
+    transcript when the reply is the door's own words."""
+    from core.followup_continuity import handle_followup
+
+    outcome = handle_followup(
+        str(session_id or ""), str(text or ""), idempotency_key=str(idempotency_key or ""), cancel=stop_live_turn
+    )
+    if not outcome.get("ok") or outcome.get("replayed"):
+        return outcome
+    route = str(outcome.get("route") or "")
+    message = str(outcome.get("message") or "")
+    if message and route in _FOLLOWUP_INSIDE_TASK_ROUTES:
+        record_followup_exchange(
+            session_id, text, message, inside_request_id=str(outcome.get("task_request_id") or "")
+        )
+    elif message and route in _FOLLOWUP_AFTER_TASK_ROUTES:
+        record_followup_exchange(session_id, text, message)
+    return outcome
+
+
 def stream_agent_with_events(
     runtime: RuntimeServices,
     user_text: str,
@@ -3646,7 +4617,7 @@ def _stream_agent_with_events_inner(
                 if _STOP_RECORDERS.get(stop_key) is stop_recorder:
                     del _STOP_RECORDERS[stop_key]
     if is_task_turn:
-        followup_continuity.begin_task(session_id, cancel_turn_id, user_text)
+        followup_continuity.begin_task(session_id, cancel_turn_id, user_text, request_id=live_request_id)
 
     def _release_followups() -> None:
         # Notes the task never reached are carried into the chat's queue and run next.
@@ -3666,24 +4637,32 @@ def _stream_agent_with_events_inner(
 
     def sink(event: dict[str, Any]) -> None:
         if is_task_turn and str((event or {}).get("event_type") or "") != "model_output_chunk":
-            followup_continuity.note_progress(
-                session_id, cancel_turn_id, str((event or {}).get("message") or "")
-            )
+            followup_continuity.note_progress(session_id, cancel_turn_id, _progress_words(event))
         event_queue.put(("event", dict(event)))
 
     def worker() -> None:
         def _body() -> None:
             queue_status = "failed"
+            delivered = False
             try:
                 agent_runner = run_agent_provider or run_agent
                 result = agent_runner(runtime, user_text, session_id=session_id, source_context=stream_context)
                 queue_status = "completed"
                 event_queue.put(("result", result))
+                delivered = True
             except Exception as exc:
                 # Make it chat-safe HERE, where the exception object still exists, so the class name
                 # (the genuinely useful, safe part) survives while paths and credentials do not.
                 event_queue.put(("error", safe_error_text(exc)))
+                delivered = True
             finally:
+                # The streaming side waits on this queue with no timeout: a turn that ends WITHOUT
+                # putting a result or an error (a BaseException out of the turn) left the chat page
+                # on "…" until the person gave up. Measured on the 0.7.8 sweep (2026-11-12, blocks 1
+                # and 1c): FAILED_PROVIDER on the server, nothing ever reached the page. Whatever
+                # ended the turn, the stream always gets its terminal.
+                if not delivered:
+                    event_queue.put(("error", "This turn stopped before it finished."))
                 _finish_consumed_queue_item(queue_status)
                 # The turn is genuinely over -- completed, failed or cancelled. This is the ONLY place
                 # the live-turn entry is released, so it can neither leak nor disappear early. Its

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from core.hardware_tier import MachineProbe
@@ -45,7 +45,9 @@ class LocalBundleSpec:
 
     @property
     def models(self) -> tuple[str, ...]:
-        return tuple(item.model for item in self.role_models)
+        # Distinct, in role order: a small machine's deep role reuses the daily model, and a model
+        # is pulled, registered and counted against the disk once.
+        return tuple(dict.fromkeys(item.model for item in self.role_models))
 
     @property
     def role_map(self) -> dict[str, str]:
@@ -87,6 +89,22 @@ MODEL_STORAGE_GB: dict[str, float] = {
     "qwen3:30b-a3b": 19.0,
     "vool-qwen3-30b-a3b:nothink": 19.0,
     "qwen3.5:35b-a3b": 23.0,
+    # The current suggestion table (core.local_model_suggestions): the largest size Ollama lists
+    # for each tag, so the load gate never under-counts the MLX build Apple machines may get.
+    "qwen3.5:0.8b": 1.3,
+    "qwen3.5:2b": 3.1,
+    "qwen3.5:4b": 4.0,
+    "qwen3.5:9b": 7.6,
+    "qwen3.6:35b": 24.0,
+    "qwen3.6:35b-a3b": 24.0,
+    "qwen3.8:27b": 18.0,
+    # The faster offer: Qwen3-30B-A3B-Instruct-2507 at Q4_K_M, 18.56 GB of layers in Ollama's
+    # registry (listed as 19GB). Without an entry the name-based guess read it as 22.5 GB, so
+    # the load gate asked for 24 GB free and could never admit it below a 32 GB machine.
+    "qwen3:30b-instruct": 19.0,
+    "qwen3:30b-a3b-instruct-2507-q4_k_m": 19.0,
+    "qwen3:1.7b": 1.4,
+    "qwen3:32b": 20.0,
     "deepseek-r1:8b": 5.2,
     "deepseek-r1:14b": 9.0,
     "deepseek-r1:32b": 20.0,
@@ -203,6 +221,25 @@ MODEL_METADATA: dict[str, dict[str, Any]] = {
         "quantization": "local-measured",
         "notes": "Measured fast local no-think default when installed.",
     },
+    **{
+        tag: {
+            "family": "qwen3",
+            "license_name": "Apache-2.0",
+            "license_reference": "https://huggingface.co/Qwen/Qwen3-30B-A3B-Instruct-2507",
+            "parameter_count": "30B",
+            "active_parameter_count": "3.3B",
+            "architecture": "moe",
+            "bundle_role": "general",
+            "eagle3_draft_eligible": False,
+            # Qwen ships the 2507 instruct release as non-thinking only (its card: "supports only
+            # non-thinking mode"), so it is the no-think daily candidate the autopilot already
+            # knows how to rank, and it never needs a reasoning budget.
+            "thinking_disabled": True,
+            "max_context": 262144,
+            "notes": "Faster local model offered next to the daily one where it fits (Settings).",
+        }
+        for tag in ("qwen3:30b-instruct", "qwen3:30b-a3b-instruct-2507-q4_k_m")
+    },
     "qwen3.5:35b-a3b": {
         "family": "qwen3.5",
         "license_name": "Apache-2.0",
@@ -214,6 +251,26 @@ MODEL_METADATA: dict[str, dict[str, Any]] = {
         "eagle3_draft_eligible": False,
         "constant_vram": True,
         "max_context": 262144,
+    },
+    **{
+        tag: {
+            "family": tag.split(":", 1)[0],
+            "license_name": "Apache-2.0",
+            "license_reference": reference,
+            "parameter_count": count,
+            **({"active_parameter_count": active, "architecture": "moe"} if active else {}),
+        }
+        for tag, reference, count, active in (
+            ("qwen3.5:0.8b", "https://huggingface.co/Qwen/Qwen3.5-0.8B", "0.8B", ""),
+            ("qwen3.5:2b", "https://huggingface.co/Qwen/Qwen3.5-2B", "2B", ""),
+            ("qwen3.5:4b", "https://huggingface.co/Qwen/Qwen3.5-4B", "4B", ""),
+            ("qwen3.5:9b", "https://huggingface.co/Qwen/Qwen3.5-9B", "9B", ""),
+            ("qwen3.6:35b", "https://huggingface.co/Qwen/Qwen3.6-35B-A3B", "35B", "3B"),
+            ("qwen3.6:35b-a3b", "https://huggingface.co/Qwen/Qwen3.6-35B-A3B", "35B", "3B"),
+            ("qwen3.8:27b", "https://huggingface.co/Qwen/Qwen3.8-27B", "27B", ""),
+            ("qwen3:1.7b", "https://ollama.com/library/qwen3", "1.7B", ""),
+            ("qwen3:32b", "https://ollama.com/library/qwen3", "32B", ""),
+        )
     },
     "deepseek-r1:8b": {
         "family": "deepseek-r1",
@@ -496,6 +553,23 @@ LOCAL_BUNDLE_SPECS: dict[str, LocalBundleSpec] = {
         ),
         summary="Bucket B without a working GPU backend: CPU-sized fast/daily/deep spread.",
     ),
+    "triple_bucket_b_ram_no_gpu": LocalBundleSpec(
+        bundle_id="triple_bucket_b_ram_no_gpu",
+        kind="triple",
+        display_name="Bucket B - tiny/daily/deep (RAM-sized, Mac or CPU)",
+        role_models=(
+            BundleRoleModel("tiny_fast", "qwen3:0.6b", expected_tokens_per_second=17.0),
+            # qwen3:8b, not qwen2.5:7b: on a 16-24GB Mac or CPU host nothing partial-offloads
+            # (the reason the VRAM-sized bucket B keeps the 7B), and qwen2.5:7b answers the
+            # tool check in prose (missing_tool_calls), so VOOL could never answer with it.
+            BundleRoleModel("daily_accelerated", "qwen3:8b", expected_tokens_per_second=7.0),
+            BundleRoleModel(
+                "deep_overnight", "deepseek-r1:14b", expected_tokens_per_second=4.0,
+                offload_note="CPU-only; queue this for overnight/batch tasks, not live chat.",
+            ),
+        ),
+        summary="Bucket B sized by RAM (Apple unified memory or CPU): daily model that passes the tool check.",
+    ),
     "triple_bucket_b_gpu_accelerated": LocalBundleSpec(
         bundle_id="triple_bucket_b_gpu_accelerated",
         kind="triple",
@@ -766,7 +840,11 @@ def installed_ollama_role_for_model(*, model_name: str, primary_model: str = "")
         return "coding"
     if "deepseek-r1" in clean or "reason" in clean:
         return "reasoning"
-    parameter_b = model_parameter_billions(clean)
+    # The size class is the model's TOTAL parameter count, which is what a listed tag's metadata
+    # gives. For an unlisted mixture-of-experts name `model_parameter_billions` reads the active
+    # count instead, and filed hf.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF:Q3_K_M (a 30B model,
+    # 3B active) as a lightweight helper, while its library twin qwen3:30b-instruct is a 30B model.
+    parameter_b = model_total_parameter_billions(clean)
     if parameter_b <= 3.0:
         return "lightweight_utility"
     if parameter_b >= 24.0:
@@ -977,7 +1055,9 @@ def resolve_local_bundle_recommendation(
         )
 
     bucket_key = bucket.lower()
-    no_gpu_bundle = bundle_spec(f"triple_bucket_{bucket_key}_no_gpu")
+    no_gpu_bundle = _with_suggested_models(
+        bundle_spec(f"triple_bucket_{bucket_key}_no_gpu"), probe=probe, free_disk_gb=free_disk_gb
+    )
     gpu_bundle = bundle_spec(f"triple_bucket_{bucket_key}_gpu_accelerated")
     if gpu_offload:
         recommended = gpu_bundle
@@ -1005,6 +1085,11 @@ def resolve_local_bundle_recommendation(
             "runs on the GPU.",
         )
     else:
+        if bucket == "B":
+            # RAM-sized B keeps its own id in the install record; its models come from the same table.
+            no_gpu_bundle = _with_suggested_models(
+                bundle_spec("triple_bucket_b_ram_no_gpu"), probe=probe, free_disk_gb=free_disk_gb
+            )
         recommended = no_gpu_bundle
         fallback = no_gpu_bundle
         reasons = (
@@ -1026,6 +1111,43 @@ def resolve_local_bundle_recommendation(
         advanced_optional_profile="local-max" if advanced_allowed else "",
         selection_reasons=reasons,
         gpu_capability_used=gpu_offload,
+    )
+
+
+def _with_suggested_models(
+    spec: LocalBundleSpec, *, probe: MachineProbe | Mapping[str, Any], free_disk_gb: float
+) -> LocalBundleSpec:
+    """The Ollama bundle for this exact machine: the bucket's id, the suggestion table's models.
+
+    A capacity bucket is too coarse to name models (bucket A spans a 4 GB netbook and a 12 GB
+    laptop; bucket C is a 24 GB Mac and a 12 GB NVIDIA card), so the models come from
+    `core.local_model_suggestions`, which sizes Apple by RAM, NVIDIA by VRAM and CPU machines for
+    speed. The id stays the bucket's so install records and the profile summary keep meaning
+    what they meant. The deep role falls back to the daily model when nothing bigger fits, so
+    every bundle still carries the three speed-tier roles.
+    """
+    from core.local_model_suggestions import suggest_local_models
+
+    suggestion = suggest_local_models(probe, free_disk_gb=free_disk_gb)
+    tiny = next((item for item in spec.role_models if item.role == "tiny_fast"), None)
+    tiny_model = tiny or BundleRoleModel("tiny_fast", suggestion.tiny)
+    deep_note = (
+        "Bigger, slower model for queued jobs; it answers live chat only if you pick it."
+        if suggestion.deep
+        else "Same model as the daily one: nothing bigger fits this computer."
+    )
+    role_models = (
+        replace(tiny_model, model=suggestion.tiny),
+        BundleRoleModel("daily_accelerated", suggestion.daily),
+        BundleRoleModel("deep_overnight", suggestion.deep or suggestion.daily, offload_note=deep_note),
+    )
+    return replace(
+        spec,
+        role_models=role_models,
+        summary=(
+            f"Picked for this computer ({suggestion.machine_kind}, {suggestion.sized_by_gb:.0f} GB): "
+            f"{suggestion.daily} answers, {suggestion.deep or suggestion.daily} takes bigger jobs."
+        ),
     )
 
 

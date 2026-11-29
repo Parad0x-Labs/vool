@@ -138,6 +138,7 @@ globalThis.VoolCore = class {
 };
 globalThis.esc = (t) => String(t == null ? '' : t);
 globalThis.pageT = (_key, fallback) => fallback;
+globalThis.pageTF = (_key, fallback, params) => String(fallback).replace(/\\{(\\w+)\\}/g, (_, k) => ((params && params[k] != null) ? params[k] : ''));
 globalThis.fmtElapsed = () => '0s';
 globalThis.fmtUsd = () => '';
 globalThis.stepsRollupText = (steps) => String(steps.length);
@@ -806,7 +807,7 @@ def test_no_execution_path_resolves_ownership_from_the_display() -> None:
     """
     runlife = _runlife_js()
     paint_only_exemptions = {
-        ": (isChatBusy(displayedChat) ? pageT('composer.queue', 'Queue') : pageT('composer.send', 'Send'));",
+        ": (isChatBusy(displayedChat) ? pageT('composer.queue', 'Wait and send') : pageT('composer.send', 'Send'));",
     }
     offenders = [
         line.strip()

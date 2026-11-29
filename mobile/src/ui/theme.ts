@@ -1,0 +1,25 @@
+// One calm dark look for every screen: near-black, warm amber for what you can press.
+export const C = {
+  bg: "#0b0d11",
+  panel: "#12151b",
+  raised: "#151920",
+  pill: "#1f2530",
+  line: "#232936",
+  ink: "#f1eee8",
+  soft: "#c3c4c8",
+  mute: "#8b909b",
+  faint: "#5c626e",
+  ok: "#63c794",
+  okBg: "#16291f",
+  wait: "#e0a84e",
+  bad: "#e2705c",
+  badBg: "#2b1815",
+  acc: "#f0b35a",
+  tint: "#2a2318",
+  send: "#f0b35a",
+  sendInk: "#1a1205",
+  sendSoft: "rgba(26,18,5,0.6)",
+  ripple: "rgba(241,238,232,0.10)",
+  rippleDark: "rgba(26,18,5,0.14)",
+} as const;
+export const R = {pill: 28, card: 20, bubble: 22} as const;

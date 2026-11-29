@@ -73,7 +73,9 @@ def undeclared_needs(metadata: dict, files: dict[str, bytes]) -> list[dict]:
     text = "\n".join(data.decode("utf-8", "replace") for name, data in sorted(files.items())
                      if name.endswith("SKILL.md")).casefold()
     return [{"need": need, "label": NEEDS[need][0],
-             "reason": f"SKILL.md seems to use \"{NEEDS[need][0]}\". If it does, add \"{need}\" to needs."}
+             "reason": f"SKILL.md seems to use \"{NEEDS[need][0]}\". If it does, add \"{need}\" to the "
+                       f"\"needs\" list in metadata.json (registry.json in the package folder), "
+                       f"like \"needs\": [\"{need}\"]."}
             for need, pattern in _SIGNS.items() if need not in declared and re.search(pattern, text)]
 
 
@@ -85,6 +87,7 @@ def package_requirements(manifest: dict, dependencies: object) -> dict:
     from core.registry.validation import manifest_authority
 
     authority = manifest_authority(manifest)
-    return {"network": any(tool["handler"]["network"] for tool in authority["tools"]),
+    # A plugin lists the websites it reaches in its access block; an earlier package says so tool by tool.
+    return {"network": bool(authority.get("network")) or any(tool["handler"].get("network", False) for tool in authority["tools"]),
             "credentials": authority["credential_bindings"], "permissions": authority["permissions"],
             "dependencies": sorted(dependencies)}

@@ -117,7 +117,12 @@ class _ForgetOutcomeRegistry:
         with self._lock:
             results = self._admission_results.get(identity, {})
             expected = self._admission_expected.get(identity, frozenset())
-            return (bool(expected) and expected <= results.keys()
+            # A demanded operand is answered by a result recorded under it, or under a target that holds its words:
+            # "forget everything about my scooter, erase that memory completely" is two operands to the request's
+            # reader and one target to the forget command. Waiting for the second operand by itself left the
+            # admission open after the forget was done, and every later read of the forgotten list in the home was
+            # refused (Mac, d585608b6: the ledger kept the admission pending).
+            return (bool(expected) and all(any(target == key or target in key for key in results) for target in expected)
                     and all(status in {"applied", "no_match"} for status in results.values()))
 
     def release_admission(self, *, request, session, source_context):
@@ -208,6 +213,21 @@ def verified_forget_outcome(
     )
 
 
+def shows_forget_outcome(response: object, execution: _ForgetExecution | None, user_input: str) -> bool:
+    """Whether the delivered reply is the executed forget outcome: its own words, or the same outcome in the person's
+    language as the final check renders it (core.agent_runtime.action_honesty_validator.enforce_final_action_honesty).
+    Mac gate 18 on bb5351e0e: every real Polish and Lithuanian forget was signed "no verified outcome" because the
+    receipt compared the localized reply with the English one."""
+    if execution is None:
+        return False
+    shown = str(response or "")
+    if shown == execution.response:
+        return True
+    from core.i18n.lane_receipts import in_the_persons_language
+
+    return shown == in_the_persons_language(execution.response, str(user_input or ""))
+
+
 def is_bound_forget_no_match(
     result: dict, *, user_input: str, effective_input: str | None,
     session_id: str | None, source_context: dict | None,
@@ -218,7 +238,7 @@ def is_bound_forget_no_match(
     )
     return bool(
         execution is not None and execution.status == "no_match"
-        and str(result.get("response") or "") == execution.response
+        and shows_forget_outcome(result.get("response"), execution, user_input)
     )
 
 
@@ -250,6 +270,8 @@ def requires_forget_outcome(
         profile_spans = [
             (proposal.source_start, proposal.source_end)
             for proposal in interpret_profile_turn(command)
+            # A name picked up from a longer sentence leaves that sentence in the turn.
+            if proposal.whole and not proposal.rejected
         ]
         if profile_spans:
             command = _remaining_memory_text(command, profile_spans)
@@ -281,7 +303,7 @@ def forget_demand_targets(user_text: str) -> frozenset[str]:
     from core.within_turn_retraction import intake_request_text
 
     command = intake_request_text(str(user_text or ""))
-    spans = [(item.source_start, item.source_end) for item in interpret_profile_turn(command)]
+    spans = [(item.source_start, item.source_end) for item in interpret_profile_turn(command) if item.whole and not item.rejected]
     if spans:
         command = _remaining_memory_text(command, spans)
     targets = set()

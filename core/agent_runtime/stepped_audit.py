@@ -689,6 +689,19 @@ def _target_path_for(evidence: Any, effective_input: str) -> str:
     return next(iter(evidence.sources), "")
 
 
+def _named_nomination_targets(evidence: Any, effective_input: str) -> tuple[str, ...]:
+    """Every file the request names that this audit read, in the order named, without repeats."""
+    from core.agent_runtime.audit_claim_verifier import _resolve_cited_path
+    from core.agent_runtime.workspace_audit import audit_targets_in
+
+    found: list[str] = []
+    for named in audit_targets_in(effective_input):
+        resolved = _resolve_cited_path(named, evidence)
+        if resolved and evidence.sources.get(resolved) and resolved not in found:
+            found.append(resolved)
+    return tuple(found)
+
+
 def _reported_target_path(evidence: Any, target_path: str) -> str:
     """The target the REPORT may name, or "" when this pass had no single subject.
 
@@ -927,6 +940,285 @@ _OUTPUT_INTEGRITY_HARM_RE = re.compile(
 )
 
 
+_SCENARIO_LITERAL_RE = re.compile(r"\d|'[^'\n]+'|\"[^\"\n]+\"|`[^`\n]+`")
+_CODE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
+_NOT_GROUNDING = frozenset({
+    "self", "None", "True", "False", "return", "raise", "import", "from", "with", "while", "lambda", "else",
+    "elif", "pass", "break", "continue", "global", "class", "def", "for", "not", "and", "the", "this", "that",
+})
+
+
+#: A story that only says what MIGHT happen ("may be hard to read", "could be slow") states no outcome.
+_SPECULATIVE_RE = re.compile(r"\b(?:may|might|could|can|would)\s+(?:be|become|get|seem|look|feel)\b", re.IGNORECASE)
+#: A wrong outcome is a contrast or an error, never a connective. Connectives ("so", "then", "still", "returns",
+#: "results in") carry praise and hunches as easily as bugs (review of 1b91da89, 2026-10-07: "clear, so the logic
+#: is correct" and "takes a while, so it is slow" reached the top severity). What a bug story states instead:
+#: expected against actual ("should be", "instead of", "but", "although", "3, not 4"), a bad value (negative
+#: stock, a coupon applied twice), a raised error, or a refused operation.
+_CONTRAST_OR_ERROR_RE = re.compile(
+    r"\bshould(?:n't|\s+not)?\s+(?:be|have|equal|return|give|stay|remain|get)\b"
+    r"|\b(?:instead\s+of|rather\s+than|although|even\s+though|despite|whereas)\b"
+    r"|(?<!nothing\s)(?<!anything\s)(?<!all\s)\bbut\b|\b(?:and|yet)\s+still\b"
+    r"|,\s*not\s+[\d'\"`]|(?<![\w.\-])-\d"
+    r"|\b(?:twice|a\s+second\s+time|doubled|double[- ](?:counted|charged|applied|discount(?:ed)?))\b"
+    r"|\b(?:refuses?|rejects?)\b|\b[Tt]raceback\b|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)",
+    re.IGNORECASE,
+)
+
+
+#: A bad value is a wrong outcome even when hedged: "on_hand could become negative" says what goes wrong, where
+#: "could be slow" says only what might. (Real-model audit attempt 3, 2026-11-12: qwen3:8b worded the real
+#: ship bug that way every time it found it, and the speculation check refused it.)
+_BAD_VALUE_RE = re.compile(
+    r"\bnegative\b|\bbelow\s+zero\b|\bless\s+than\s+zero\b|(?<![\w.\-])-\d",
+    re.IGNORECASE,
+)
+#: A condition on the code's own quantities is a concrete input, as a literal is: "if qty exceeds the available
+#: stock" can be run as surely as "ship('A', 5) with on_hand 3". It must compare or sign a value; "if something
+#: goes wrong" is not one.
+_CONDITION_RE = re.compile(
+    r"\b(?:if|when|whenever|once|after)\s+(?:the\s+)?(?P<name>[A-Za-z_][\w.\[\]]*)\s+"
+    r"(?P<pred>exceeds?|is\s+(?:already\s+|still\s+|ever\s+)?(?:(?:greater|larger|bigger|more|less|smaller|fewer"
+    r"|lower|higher)\s+than|above|below|over|under|negative|zero)|[<>]=?)\s*[^,.;]*",
+    re.IGNORECASE,
+)
+#: An assignment on a cited line, and whether it clamps the value at zero.
+_ASSIGNMENT_RE = re.compile(r"^\s*(?:self\.)?([A-Za-z_]\w*)(?:\[[^\]]*\])?\s*[-+]?=\s*(.+)$")
+_CLAMPED_AT_ZERO_RE = re.compile(r"^max\(\s*0\s*,|^max\(.*,\s*0\s*\)\s*$")
+
+
+def _scenario_states_a_wrong_outcome(text: str) -> bool:
+    """Whether the story says what goes wrong (a contrast or an error), not only what might.
+
+    A bad value (negative stock) is stated even under a hedge; anything else must not be hedged.
+    """
+    outcome = _CONDITION_RE.sub(" ", text)
+    if _BAD_VALUE_RE.search(outcome):
+        return True
+    return bool(_CONTRAST_OR_ERROR_RE.search(text)) and not _SPECULATIVE_RE.search(text)
+
+
+_CALL_IN_TEXT_RE = re.compile(r"([A-Za-z_]\w*)\(([^()]*)\)?")
+
+
+def _literals_beyond_the_code(text: str, window: str) -> bool:
+    """Whether the story gives a literal of its own, not one it copied from the cited code.
+
+    Attempt 3's false High had one literal: the 0 of "max(0, ...)", quoted from the very line it cited. A call's
+    arguments that the cited lines pass to the same callee are the source speaking, not an input; the same call
+    with the story's own values ("can_reserve('A', 5)") is one.
+    """
+    called: dict[str, set[str]] = {}
+    for name, args in _CALL_IN_TEXT_RE.findall(window):
+        called.setdefault(name, set()).update(m.group(0) for m in _SCENARIO_LITERAL_RE.finditer(args))
+
+    def _unless_copied(match: re.Match) -> str:
+        literals = {m.group(0) for m in _SCENARIO_LITERAL_RE.finditer(match.group(2))}
+        if literals and literals <= called.get(match.group(1), set()):
+            return " "
+        return match.group(0)
+
+    return bool(_SCENARIO_LITERAL_RE.search(_CALL_IN_TEXT_RE.sub(_unless_copied, text)))
+
+
+def _cited_lines_contradict(text: str, evidence: Any, path: str, start: int, end: int) -> bool:
+    """Whether the story claims a value goes negative that its own cited lines clamp at zero.
+
+    Attempt 3 promoted "potential negative values" for stock.py:25, `self.reserved[sku] = max(0, ...)`. Every
+    assignment on the cited lines whose name the story uses must be unclamped for the claim to stand.
+    """
+    if not _BAD_VALUE_RE.search(_CONDITION_RE.sub(" ", text)):
+        return False
+    lines = str(evidence.sources.get(path, "") or "").splitlines()
+    named = []
+    for line in lines[max(0, start - 1): min(len(lines), end)]:
+        match = _ASSIGNMENT_RE.match(line)
+        if match and re.search(r"(?<![\w])" + re.escape(match.group(1)) + r"(?![\w])", text, re.IGNORECASE):
+            named.append(bool(_CLAMPED_AT_ZERO_RE.search(match.group(2).strip())))
+    return bool(named) and all(named)
+
+
+_GUARD_RE = re.compile(r"^\s*if\s+(?P<test>.+?):\s*(?P<then>.*)$")
+_COMPARISON_RE = re.compile(r"([A-Za-z_][\w.]*)\s*(<=|>=|==|<|>)\s*([A-Za-z_][\w.]*|-?\d+(?:\.\d+)?)")
+_REFUSES_RE = re.compile(r"^\s*(?:raise\b|return\s*(?:False|None)?\s*$)")
+_DEF_RE = re.compile(r"^(\s*)def\s+([A-Za-z_]\w*)\s*\(")
+
+
+def _bare_name(name: str) -> str:
+    return re.sub(r"\[.*$", "", name.strip()).removeprefix("self.").lower()
+
+
+def _guards(lines: list[str]) -> list[tuple[str, str, str]]:
+    """The comparisons these lines refuse on: `if <a> <op> <b>:` followed by a raise or a bare/False return."""
+    found: list[tuple[str, str, str]] = []
+    for index, line in enumerate(lines):
+        match = _GUARD_RE.match(line)
+        if not match:
+            continue
+        then = match.group("then").strip()
+        following = next((nxt for nxt in lines[index + 1:] if nxt.strip()), "")
+        if not (_REFUSES_RE.match(then) if then else _REFUSES_RE.match(following)):
+            continue
+        for left, op, right in _COMPARISON_RE.findall(match.group("test")):
+            found.append((_bare_name(left), op, _bare_name(right)))
+    return found
+
+
+def _lines_the_citation_reaches(lines: list[str], start: int, end: int) -> list[str]:
+    """The cited lines (±1) and the bodies of same-file functions those lines call, one level deep."""
+    reached = list(lines[max(0, start - 2): min(len(lines), end + 1)])
+    called = {name for line in lines[max(0, start - 1): min(len(lines), end)]
+              for name in re.findall(r"([A-Za-z_]\w*)\s*\(", line)}
+    for index, line in enumerate(lines):
+        match = _DEF_RE.match(line)
+        if not match or match.group(2) not in called or start - 1 <= index < end:
+            continue
+        indent = len(match.group(1))
+        for body in lines[index + 1:]:
+            if body.strip() and len(body) - len(body.lstrip()) <= indent:
+                break
+            reached.append(body)
+    return reached
+
+
+def _condition_is_refused(pred: str, name: str, guards: list[tuple[str, str, str]]) -> bool:
+    """Whether a guard refuses the story's condition `<name> <pred>` before it can do harm."""
+    pred = re.sub(r"\s+", " ", pred.lower()).replace("already ", "").replace("still ", "").replace("ever ", "")
+    for left, op, right in guards:
+        # `if 0 > qty` reads as `if qty < 0`.
+        if right == name and left != name:
+            left, right, op = right, left, {"<": ">", ">": "<", "<=": ">=", ">=": "<="}.get(op, op)
+        if left != name:
+            continue
+        if pred in {"is negative", "is below", "is under"} or pred.startswith("is less") or pred.startswith(
+                "is smaller") or pred.startswith("is fewer") or pred.startswith("is lower") or pred in {"<", "<="}:
+            if op in {"<", "<="}:
+                return True
+        elif pred == "is zero":
+            if (op == "<=" and right == "0") or (op == "==" and right == "0") or (op == "<" and right == "1"):
+                return True
+        elif op in {">", ">="}:
+            return True
+    return False
+
+
+def _cited_code_contradicts(text: str, evidence: Any, path: str, start: int, end: int) -> bool:
+    """Whether the cited code already rules out what the story claims, so no wording may back it.
+
+    Two shapes, both measured on the real-model audit of 3.21: a value said to go negative that every named
+    assignment on the cited lines clamps at zero (attempt 3, stock.py:25 `max(0, ...)`), and a condition the
+    cited lines, or a same-file function they call, refuse with a raise or a False return (attempt 4,
+    stock.py:20: "if qty is negative" while can_reserve returns False for qty <= 0 and reserve raises).
+    """
+    if _cited_lines_contradict(text, evidence, path, start, end):
+        return True
+    lines = str(evidence.sources.get(path, "") or "").splitlines()
+    guards = _guards(_lines_the_citation_reaches(lines, start, end))
+    if not guards:
+        return False
+    return any(_condition_is_refused(m.group("pred"), _bare_name(m.group("name")), guards)
+               for m in _CONDITION_RE.finditer(text))
+
+
+#: A story about a feature the code lacks, a general hazard or an intent, not about what this code does wrong.
+#: Real-model audit of 3.21, attempt 6: "the subtotal function does not support line item adjustments ...
+#: which can lead to incorrect pricing" and "rounding at the end can lead to incorrect final prices due to
+#: floating-point precision issues" were served High through the harm vocabulary alone.
+_NOT_A_DEFECT_STORY_RE = re.compile(
+    r"\b(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+support\b|\bno\s+support\b|\blacks?\s+(?:support|a\s+way)\b"
+    r"|\bno\s+(?:mechanism|way)\b|\bbusiness\s+logic\b|\bintended\b|\bfloating[- ]point\b|\bprecision\b"
+    r"|\btest\s+coverage\b|\bedge\s+cases?\b|\bnotif(?:y|ies|ication)\b",
+    re.IGNORECASE,
+)
+#: The state the cited lines change is left wrong: one state changes while the state that must follow it does not,
+#: or the write is made without the check it needs. (A value gone bad, "on_hand could become negative", is
+#: `_BAD_VALUE_RE`.) Each names an outcome a test can observe on the program's own state.
+_STATE_LEFT_WRONG_RE = re.compile(
+    r"\b(?:not|never|no\s+longer)\s+(?:\w+\s+)?(?:adjusted|released|freed|updated|restored|reduced|decremented"
+    r"|incremented|reflected|synced|synchronized)\b"
+    r"|\b(?:stays?|remains?|left|kept)\s+(?:\w+\s+)?(?:reserved|stale|locked|allocated)\b"
+    r"|\bout\s+of\s+sync\b|\binconsisten(?:t|cy|cies)\b"
+    r"|\b(?:does\s+not|doesn'?t|never)\s+(?:first\s+)?check(?:s)?\b[^.]{0,80}?\bbefore\b"
+    r"|\bwithout\s+(?:first\s+)?checking\b",
+    re.IGNORECASE,
+)
+#: A name the cited line writes: `self.on_hand[sku] = ...`, `order.lines[sku] = ...`, `del order.lines[sku]`.
+_WRITTEN_NAME_RE = re.compile(
+    r"^\s*(?:del\s+)?(?P<name>[A-Za-z_][\w.]*)(?:\[[^\]]*\])?\s*(?:[-+*/]?=(?!=)|$)"
+)
+
+
+def _names_written_on(lines: list[str]) -> set[str]:
+    """The state the cited lines change, as the words a story uses for it: `self.on_hand` is "on hand",
+    `order.lines` is "order lines" and "lines"."""
+    words: set[str] = set()
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("return", "if ", "for ", "while ", "def ", "class ", "#")):
+            continue
+        match = _WRITTEN_NAME_RE.match(line)
+        if not match or (not stripped.startswith("del ") and "=" not in stripped):
+            continue
+        parts = [p for p in match.group("name").split(".") if p and p != "self"]
+        if not parts:
+            continue
+        words.add(" ".join(parts).replace("_", " ").lower())
+        if len(parts[-1]) >= 4:
+            words.add(parts[-1].replace("_", " ").lower())
+    return words
+
+
+def _state_story_is_grounded(text: str, evidence: Any, path: str, start: int, end: int) -> bool:
+    """Whether the story says the state its cited lines write is left wrong, in the source's own names.
+
+    The second way a story is checkable without a literal: "the ship method does not check if the reserved
+    stock is sufficient before reducing on_hand" (stock.py:28-29 writes on_hand) and "the quantity is updated
+    in the order lines, but the stock is not adjusted" (orders.py:25 writes order.lines). Both are the
+    fixture's real bugs, and qwen3:8b words them that way on every run of attempts 5 and 6, with no input to
+    quote, so the literal rule never fired. A feature the code lacks, a general hazard or an intent is no such
+    story, whatever outcome word it ends on.
+    """
+    if _NOT_A_DEFECT_STORY_RE.search(text):
+        return False
+    if not (_BAD_VALUE_RE.search(_CONDITION_RE.sub(" ", text)) or _STATE_LEFT_WRONG_RE.search(text)):
+        return False
+    lines = str(evidence.sources.get(path, "") or "").splitlines()
+    written = _names_written_on(lines[max(0, start - 1): min(len(lines), end)])
+    story = re.sub(r"[_\-]", " ", text.lower())
+    return any(re.search(r"(?<![\w])" + re.escape(name) + r"(?![\w])", story) for name in written)
+
+
+def _scenario_is_concrete_and_grounded(scenario: str, evidence: Any, path: str, start: int, end: int) -> bool:
+    """Whether a failure scenario can be settled by running something: it gives a concrete input (a literal of
+    its own, or a condition on a value) AND names code that sits on the cited lines (±1), AND those lines do not
+    contradict it.
+
+    The harm vocabulary alone decided this before, so a real, concrete bug worded "the 2 units remain reserved"
+    rather than "incorrect" was demoted and refused as the primary finding (live agent-team comparison,
+    2026-10-07: three correct nominations failed that way). Grounding keeps the old guard's purpose: a model
+    cannot buy the provable tier with a vague or unrelated story, only with one tied to the source it cites.
+    """
+    text = str(scenario or "")
+    if _state_story_is_grounded(text, evidence, path, start, end):
+        return not _cited_code_contradicts(text, evidence, path, start, end)
+    # A literal and a nearby name are not enough on their own (independent review, 2026-10-07: "With 2 orders,
+    # order.lines may be hard to read" and "The 3 lines that update order.lines are clear and correct" were
+    # promoted to the top severity). The story must also state the wrong outcome it claims.
+    if not _scenario_states_a_wrong_outcome(text):
+        return False
+    lines = str(evidence.sources.get(path, "") or "").splitlines()
+    window = "\n".join(lines[max(0, start - 2): min(len(lines), end + 1)])
+    if not (_literals_beyond_the_code(text, window) or _CONDITION_RE.search(text)):
+        return False
+    if _cited_code_contradicts(text, evidence, path, start, end):
+        return False
+    tokens = {t for t in _CODE_TOKEN_RE.findall(window) if len(t) >= 4 and t not in _NOT_GROUNDING}
+    # Inside a method `self.available` is called `available` (review of 6ad76ec7: "can_reserve('A', 5) with
+    # available 5 -> False, should be True" did not ground).
+    tokens |= {t[5:] for t in tokens if t.startswith("self.") and len(t) >= 9}
+    return any(re.search(r"(?<![\w.])" + re.escape(token) + r"(?![\w])", text) for token in tokens)
+
+
 def _finding_defect(
     candidate: dict[str, Any],
     evidence: Any,
@@ -976,20 +1268,37 @@ def _finding_defect(
     declared = str(candidate.get("harm_class") or "").strip().lower()
     if declared and declared not in HARM_CLASSES:
         return f"harm_class {declared!r} is not one of {', '.join(HARM_CLASSES)}"
-    provable = bool(_OUTPUT_INTEGRITY_HARM_RE.search(claim_text))
-    if declared in PROVABLE_HARM_CLASSES and not provable:
-        if allow_observations:
-            # A survey row is shown without any challenge, so its declared crash/integrity has to be
-            # backed by its words or it is downgraded to the undeclared-inference rule below.
-            declared = ""
-        else:
-            # The PRIMARY candidate keeps its declared class, and the source challenge decides
-            # (`_challenge_finding`, fail-closed: only a clean `supported` is ever shown). The vocabulary
-            # used to decide instead, and refused real bugs worded in plain language: VOOL-only pass u3,
-            # 2026-10-07, refused the right orders.py bug three times ("the 2 cancelled units stay
-            # reserved forever"). Measured on Pack 1's 42 cases through the real challenge on a paid
-            # model: 1/28 non-bugs and 12/14 real bugs shown, against 0/28 and 0/14 for the vocabulary.
-            candidate["claim_needs_challenge"] = True
+    # Words back a provable class in two ways: the harm vocabulary, or a story that gives a concrete input,
+    # names code on the cited lines and states the wrong outcome (`_scenario_is_concrete_and_grounded`).
+    # Words decide only where no challenge runs: a survey row's declared class and an undeclared class.
+    # A declared primary goes to the challenge either way, so its flag below follows the vocabulary as before.
+    worded = bool(_OUTPUT_INTEGRITY_HARM_RE.search(claim_text))
+    # Neither way backs a claim the cited code already rules out (`_cited_code_contradicts`): a user sees a
+    # false High whichever way it was backed (real-model audit of 3.21, attempt 4: "if qty is negative ...
+    # incorrect reservations" at stock.py:20, where reserve() refuses qty <= 0).
+    grounded = _scenario_is_concrete_and_grounded(failure_scenario, evidence, resolved, line_start, line_end)
+    if allow_observations:
+        # A survey row is shown with no challenge, so its words alone never make it High: the vocabulary matched
+        # "can lead to incorrect pricing" on a feature request and "incorrect final prices due to floating-point
+        # precision" on a hunch (real-model audit of 3.21, attempt 6), and "raises an error" on a guard that is
+        # right (orders.py:23). Only a story grounded in the code it cites backs the class.
+        provable = grounded
+    else:
+        provable = (worded or grounded) and not _cited_code_contradicts(
+            failure_scenario, evidence, resolved, line_start, line_end
+        )
+    if declared in PROVABLE_HARM_CLASSES and allow_observations and not provable:
+        # A survey row is shown without any challenge, so its declared crash/integrity has to be
+        # backed by its words or it is downgraded to the undeclared-inference rule below.
+        declared = ""
+    elif declared in PROVABLE_HARM_CLASSES and not allow_observations and not worded:
+        # The PRIMARY candidate keeps its declared class, and the source challenge decides
+        # (`_challenge_finding`, fail-closed: only a clean `supported` is ever shown). The vocabulary
+        # used to decide instead, and refused real bugs worded in plain language: VOOL-only pass u3,
+        # 2026-10-07, refused the right orders.py bug three times ("the 2 cancelled units stay
+        # reserved forever"). Measured on Pack 1's 42 cases through the real challenge on a paid
+        # model: 1/28 non-bugs and 12/14 real bugs shown, against 0/28 and 0/14 for the vocabulary.
+        candidate["claim_needs_challenge"] = True
     if not declared:
         # An undeclared class falls back to the historical rule, so a model that ignores the field
         # cannot smuggle an unprovable claim into the provable tier by omission.
@@ -1244,7 +1553,7 @@ def _paired_operation_source(evidence: Any, finding: SteppedFinding) -> str:
         return ""
     try:
         tree = ast.parse(body)
-    except (SyntaxError, ValueError, TypeError):
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
         return ""
     line_start = int(finding.line_start)
     line_end = int(finding.line_end)
@@ -1428,7 +1737,7 @@ def _deterministic_source_contradiction(
     body = str(evidence.sources.get(finding.file, "") or "")
     try:
         tree = ast.parse(body)
-    except (SyntaxError, ValueError, TypeError):
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
         return None
 
     ranged_names: list[ast.Name] = [
@@ -1818,8 +2127,13 @@ def _nominate_finding(
     refuted_titles: tuple[str, ...] = (),
     screened_titles: tuple[str, ...] = (),
     already_found_titles: tuple[str, ...] = (),
+    target: str = "",
+    attempts: int = _MAX_NOMINATION_ATTEMPTS,
 ) -> tuple[SteppedFinding | None, str, SteppedCallResult | None, bool, str, list[dict[str, Any]]]:
     """(finding, resolved path, last call, terminal, failure note, survey rows).
+
+    ``target`` names the file this nomination is about (default: the named or first file), and
+    ``attempts`` caps its calls, so an audit of several named files can give each one a turn.
 
     ``terminal`` means "do not try another manifest": the model produced VALID JSON twice and both
     citations were refuted by the evidence — a different model will not fix a claim the evidence
@@ -1833,7 +2147,7 @@ def _nominate_finding(
     from core.model_output_contracts import validate_contract
 
     batch_rows: list[dict[str, Any]] = []
-    target = _target_path_for(evidence, effective_input)
+    target = target or _target_path_for(evidence, effective_input)
     body = evidence.sources.get(target, "")
     if not target or not body:
         return None, "", None, False, "no_readable_target", []
@@ -1897,7 +2211,7 @@ def _nominate_finding(
     # `_MAX_NOMINATION_ATTEMPTS` is per manifest; the LEDGER bounds the turn. Those used to be the
     # same budget composed twice — three attempts per manifest across four manifests across three
     # candidates — which is how one file audit reached nine calls.
-    for _attempt in range(_MAX_NOMINATION_ATTEMPTS):
+    for _attempt in range(max(1, int(attempts))):
         if not budget.may_call("nominate"):
             # The budget stopping the loop must not overwrite WHY the loop was still going. The
             # last rejection is what the operator needs; that the ceiling then ended the search is
@@ -3420,7 +3734,20 @@ def run_stepped_audit(
     # from here; this stage's number honestly covers audit-turn setup, not file I/O.
     stage_timing["context_collection"] = time.monotonic() - _context_collection_started
 
+    # Every file the operator named gets a nomination of its own, in the order named. The nomination
+    # prompt shows ONE file with numbered lines ("what is wrong with THIS file"), and that file was
+    # always the LAST one named, so "Audit orders.py, pricing.py and stock.py" read all three and
+    # nominated from stock.py alone: real-model audit of 3.21, attempts 3 and 4 (qwen3:8b,
+    # 2026-11-12/13), no row for orders.py or pricing.py in 12 turns, though both hold keyed bugs.
+    # The read-only ceiling is three nominations, one per file for three files, so this spends no
+    # call the old loop could not; a file that yields nothing no longer ends the search while a
+    # named file is still unvisited.
+    named_targets = _named_nomination_targets(evidence, effective_input)
+
     for _candidate_index in range(_MAX_CANDIDATES):
+        rotating = len(named_targets) > 1
+        nomination_target = named_targets[_candidate_index % len(named_targets)] if rotating else ""
+        files_still_unvisited = rotating and _candidate_index + 1 < len(named_targets)
         carried_candidate = carried is not None
         if carried is not None:
             finding, carried = carried, None
@@ -3455,6 +3782,10 @@ def run_stepped_audit(
                             if row.get("title")
                         )
                     ),
+                    target=nomination_target,
+                    # One call per file while named files wait, so the first file's retries cannot
+                    # spend the turn's nominations; the last named file gets the usual retries.
+                    attempts=1 if files_still_unvisited else _MAX_NOMINATION_ATTEMPTS,
                 )
                 stage_timing["nomination"] += time.monotonic() - _nominate_started
                 used_manifest = manifest
@@ -3527,6 +3858,8 @@ def run_stepped_audit(
                 if str(fail_note).startswith("evidence_rejected:"):
                     break
         if finding is None:
+            if files_still_unvisited and budget.may_call("nominate"):
+                continue
             break
         capsule.nominated.append(finding.title)
 
@@ -4337,9 +4670,16 @@ def _failure_sentence(
     joined = "|".join(failure_notes)
     if "evidence_rejected:" in joined:
         rejection = joined.rsplit("evidence_rejected:", 1)[-1].split("|", 1)[0].strip()
+        # The rejection vocabulary is written for the person, so it is the one reason allowed to
+        # ride in the operator sentence; every other unusable-artifact detail stays a call-record
+        # fact (their plain_reason is empty by structure, not by a word list).
         failure = ProviderFailure(
             UNUSABLE_ARTIFACT,
             f"three nominated candidates failed source checking; latest rejection: {rejection}",
+            plain_reason=(
+                "three nominated candidates failed source checking; "
+                f"latest rejection: {rejection}"
+            ),
         )
     elif "not_json" in joined:
         failure = ProviderFailure(UNUSABLE_ARTIFACT, "the reply was not the JSON object required")

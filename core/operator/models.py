@@ -35,6 +35,25 @@ class OperatorActionIntent:
     # A save whose words point back at the answer they follow ("yes, save it as a note") carries that
     # answer here. Only the chat lane sets it, from this chat's own log (core.operator.notes).
     note_body: str | None = None
+    # A cancel whose words name no object, only a pointer back at the last thing ("cancel that
+    # one") carries the resolution rule here. The dispatch resolves it against this chat's own
+    # rows; it never stands in for an explicit target (an id, note or title).
+    referent: str | None = None
+    # A reminder order a model tool call typed out: the note to be reminded of and the due time as an ISO 8601
+    # date-time (with or without an offset). Read before the words, which are then only the request as written:
+    # the words' reading is English-only, the typed fields are the same in every language.
+    reminder_note: str | None = None
+    due_iso: str | None = None
+    # The repeat rule a tool call typed ("daily", "weekdays", "weekly"): the same in every language, where the words'
+    # reading knows only English "every day" / "every week".
+    repeat_every: str | None = None
+    # The weekday the person named, as a tool call typed it in English ("friday"): the handler works out its date,
+    # which a small model counts wrong.
+    due_weekday: str | None = None
+    # A note a tool call typed out: its content and title, read before the words (whose reading is English-only and
+    # took "jot in my notes: buy dog food" for a note with no content).
+    note_content: str | None = None
+    note_title: str | None = None
 
 
 @dataclass

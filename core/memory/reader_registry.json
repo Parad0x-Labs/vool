@@ -4,7 +4,8 @@
     "model_final_response_text": "transform",
     "chat_surface_cache_or_memory_source": "transform",
     "chat_surface_model_final_text": "transform",
-    "chat_surface_honest_degraded_response": "transform"
+    "chat_surface_honest_degraded_response": "transform",
+    "keep_what_the_turn_states": "writer"
   },
   "core/agent_runtime/same_chat_recall.py": {
     "gate_transcript_recall": "reader",
@@ -81,7 +82,9 @@
     "UserTextOrigin.authored_text": "transform",
     "UserTextOrigin.adoption_directive": "transform",
     "UserTextOrigin.adoptable_source_statements": "transform",
-    "classify_user_text": "transform"
+    "classify_user_text": "transform",
+    "holds_a_pasted_message": "transform",
+    "text_before_a_pasted_message": "transform"
   },
   "core/memory/carriers.py": {
     "payload_strings": "transform",
@@ -110,7 +113,8 @@
     "verified_forget_outcome": "authority",
     "is_bound_forget_no_match": "authority",
     "requires_forget_outcome": "authority",
-    "forget_demand_targets": "authority"
+    "forget_demand_targets": "authority",
+    "shows_forget_outcome": "authority"
   },
   "core/memory/entries.py": {
     "forget_profile_derivatives": "writer",
@@ -144,7 +148,49 @@
     "keyword_tokens_filtered": "transform",
     "trim_text": "writer",
     "recency_score": "transform",
-    "canonical_agent_name_in_memory": "transform"
+    "canonical_agent_name_in_memory": "transform",
+    "list_replaced_entries": "reader"
+  },
+  "core/memory/everyday_remember.py": {
+    "everyday_lead": "transform",
+    "is_question": "transform",
+    "personal_statement": "transform",
+    "list_statement": "transform",
+    "takes_back": "transform",
+    "retracts_or_corrects": "transform",
+    "strip_continuation": "transform",
+    "list_is_open": "transform",
+    "update_shaped": "transform",
+    "update_body": "transform",
+    "topic_tokens": "transform",
+    "updated_entry": "transform",
+    "EverydayLead.under_subject": "transform",
+    "clauses_kept": "transform",
+    "fact_clauses": "transform",
+    "judged_lead": "transform",
+    "lead_may_ask": "transform",
+    "led_statement": "transform",
+    "list_item": "transform",
+    "may_restate": "transform",
+    "may_restore": "transform",
+    "may_revalue": "transform",
+    "names_by_owned_phrase": "transform",
+    "names_subject": "transform",
+    "open_list": "transform",
+    "owned_phrases": "transform",
+    "points_back": "transform",
+    "points_back_only": "transform",
+    "restated_entry": "transform",
+    "restates": "transform",
+    "restore_cue": "transform",
+    "restore_wants_first": "transform",
+    "restored_body": "transform",
+    "revalued_entry": "transform",
+    "row_list_subject": "transform",
+    "stated_facts": "transform",
+    "typed_values": "transform",
+    "unlisted_statements": "transform",
+    "pointed_capture_fact": "transform"
   },
   "core/memory/files.py": {
     "memory_path": "configuration",
@@ -159,11 +205,23 @@
     "append_jsonl": "writer",
     "append_sequenced_jsonl": "writer",
     "load_jsonl": "reader",
+    "newest_served_jsonl_row": "reader",
     "write_text_atomic": "writer",
     "rewrite_jsonl": "writer",
     "trim_jsonl_file": "writer",
     "utcnow": "configuration",
     "today_iso": "configuration"
+  },
+  "core/memory/forget_marks.py": {
+    "forget_mark": "transform",
+    "home_key": "authority",
+    "is_forget_mark": "transform",
+    "mark_in_text": "transform",
+    "text_in_mark": "transform",
+    "recall_subject_in_mark": "transform",
+    "terms_of_mark_in": "transform",
+    "mark_words_named": "transform",
+    "withdrawn_by_mark": "transform"
   },
   "core/memory/learning.py": {
     "load_operator_dense_profile": "reader",
@@ -196,6 +254,7 @@
   "core/memory/reader_registry.py": {},
   "core/memory/revocation.py": {
     "serialized": "authority",
+    "fence_first": "authority",
     "begin_group": "authority",
     "prepare": "authority",
     "initialize_memory_home": "authority",
@@ -208,7 +267,8 @@
     "revoked_tokens": "authority",
     "authorize_payload": "authority",
     "writing": "authority",
-    "fenced_writer": "authority"
+    "fenced_writer": "authority",
+    "one_check_snapshot": "authority"
   },
   "core/memory/run_history.py": {
     "forget_run_history": "writer",
@@ -219,6 +279,9 @@
     "goal_words_carry": "transform",
     "goal_words_redacted": "transform",
     "resweep_forgotten_run_history": "writer"
+  },
+  "core/memory/sentences.py": {
+    "SentenceSplitter.split": "transform"
   },
   "core/memory/withdrawals.py": {
     "payload_is_withdrawn": "transform"
@@ -237,10 +300,13 @@
     "MemoryFirstRouter.stamp_planned_context_window": "transform",
     "summarize_attempt_timings": "transform",
     "apply_verifier_draft_caveat": "transform",
-    "execution_visibility": "transform"
+    "execution_visibility": "transform",
+    "pin_reservation_clearance": "authority",
+    "turn_has_private_content": "transform"
   },
   "core/memory_grounding.py": {
     "memory_record_rows": "transform",
+    "own_record_rows": "reader",
     "question_names_someone_in_the_records": "transform",
     "publish_memory_records_for_turn": "reader"
   },
@@ -314,7 +380,14 @@
     "search_session_summaries": "reader",
     "search_user_heuristics": "reader",
     "set_session_meta": "writer",
-    "summarize_memory": "reader"
+    "summarize_memory": "reader",
+    "memory_command_owns_turn": "transform",
+    "whole_memory_erase_request": "transform",
+    "everyday_memory_turn": "transform",
+    "judged_memory_ask": "transform",
+    "recall_names": "reader",
+    "keep_stated_facts": "writer",
+    "held_fact_answer_before_a_lookup": "reader"
   },
   "core/vool_memory.py": {
     "MemoryNode.to_row": "transform",
@@ -340,6 +413,8 @@
     "VoolMemory.node_delete_by_lineage": "writer",
     "VoolMemory.node_delete_for_session": "writer",
     "VoolMemory.occurrence_delete_for_chat": "writer",
+    "VoolMemory.learned_record": "writer",
+    "VoolMemory.learned_delete_for_session": "writer",
     "VoolMemory.node_delete_unlineaged_by_content": "writer",
     "VoolMemory.purge_governed_lines": "writer",
     "VoolMemory.prune": "writer",
@@ -394,5 +469,13 @@
     "save_sniffed_context": "writer",
     "get_recent_contexts": "reader",
     "search_recent_contexts": "reader"
+  },
+  "core/memory/keep_receipt.py": {
+    "KeepReceipt.as_dict": "transform",
+    "collecting": "transform",
+    "note_saved": "writer",
+    "note_refused": "writer",
+    "stamp": "writer",
+    "receipt_for": "reader"
   }
 }

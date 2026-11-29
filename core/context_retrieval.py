@@ -218,10 +218,10 @@ _TIME_LEG_DATE_TERMS = frozenset({
 #: capsules of ~630-1800 tokens while retrieved, in-scope evidence past
 #: position 8 was never offered to selection. One item per 256 tokens of
 #: allowance, floored at the historical 8 (the default 420-token allowance
-#: is unchanged) and capped at 32. The character budget still owns capsule
+#: is unchanged) and capped at 96. The character budget still owns capsule
 #: size; these limits only decide how many candidates may compete for it.
 _ALLOWANCE_TOKENS_PER_ITEM = 256
-_V2_MAX_INJECT_ITEMS_CEILING = 32
+_V2_MAX_INJECT_ITEMS_CEILING = 96
 _CAPSULE_TARGET_TOKENS = 420
 # The capsule's one-line header. "Answer from these exact facts only" read as a ban on combining
 # two records or on stating what they directly imply (a date from a relative phrase and its
@@ -245,7 +245,7 @@ _CAPSULE_FACTS_HEADER = (
 _COMPLETE_SOURCE_MAX_CHARS = 512
 
 
-def _header_with_reference_day(header: str) -> str:
+def _header_with_reference_day(header: str, updated_fact_rule: bool = False) -> str:
     """The capsule header plus one sentence naming the reader's reference day.
 
     Date arithmetic over records ("how many days ago", "how many weeks ago") needs the
@@ -257,6 +257,13 @@ def _header_with_reference_day(header: str) -> str:
     correctly for comparators that carried the date beside the question. One short sentence
     appended to the header line: the header stays one line and its first sentence, which the
     output guards key on, is unchanged. About twelve tokens per turn.
+
+    With *updated_fact_rule* (v08x, 2026-10-30) a second sentence states the answering rule
+    for changed facts. It rides ONLY when the render actually carries updated-fact markers:
+    on a marker-less capsule the sentence cost packed evidence (DEV-30 beam-100K-10
+    temporal_reasoning-0: the 3,600-word record fell out of the budget) and made the reader
+    hedge about ordering no marker asked about (beam-100K-7 knowledge_update-0). Measured
+    both directions on DEV-30 before this gate was added.
     """
     text = str(header or "")
     if not text.strip():
@@ -271,8 +278,16 @@ def _header_with_reference_day(header: str) -> str:
     # from today, but a relative phrase inside a record counts from that record's own stated date.
     # The earlier "never from a record's stated date" collapsed the two. No number or duration word
     # appears here, so the sentence can never stand as evidence for a time claim.
-    return (f"{text} Today is {today}: a question's how-long-ago counts back from this date; a relative "
+    # v08x (2026-10-30): the updated-fact answering rule rides the header only when the render
+    # carries the markers it names (see the docstring): on a marker-less capsule the sentence
+    # cost packed evidence and invited hedging, both measured on DEV-30.
+    text = (f"{text} Today is {today}: a question's how-long-ago counts back from this date; a relative "
             "phrase inside a record counts from that record's own stated date.")
+    if not updated_fact_rule:
+        return text
+    from core.updated_fact_marking import updated_fact_rule_sentence
+
+    return f"{text} {updated_fact_rule_sentence()}"
 #: Hard ceiling for coverage-driven chunk selection in the distiller
 #: fallback lane. Selection stops at query-term coverage or the char budget;
 #: the ceiling only bounds pathological queries, it is not the operative
@@ -3594,8 +3609,8 @@ def _recall_supplement_candidates(
 #: only 23; both rivals deliver whole turns of both roles. This lane ranks layer-1 occurrences of both
 #: roles (BM25 and the occurrence embeddings, plus any model-written search phrases, fused by reciprocal
 #: rank) and delivers the top turns whole, beside the capsule, under their own token allowance.
-_TURN_LANE_MAX_UNITS = 12
-_TURN_LANE_MAX_TOKENS = 4500
+_TURN_LANE_MAX_UNITS = 36
+_TURN_LANE_MAX_TOKENS = 13500
 _TURN_LANE_UNIT_MAX_CHARS = 1500
 #: An assistant turn on an ask about the assistant's own output ("the list you gave me") is usually a
 #: long enumerated reply; it is delivered whole up to this bound.
@@ -5565,7 +5580,43 @@ _ANSWER_FRAME_OPEN_RE = re.compile(
 _ANSWER_FRAME_OBJECT_RE = re.compile(
     r"\b(?:answer(?:s|ing)?|respon(?:d|se|ses)|repl(?:y|ies)|say|know|sure|"
     r"unsure|certain|brief(?:ly)?|concise(?:ly)?|short|final|format|"
-    r"sentences?|words?)\b",
+    r"sentences?|words?|lines?|paragraphs?|bullets?)\b",
+    re.IGNORECASE,
+)
+#: A bare shape of the reply, with no verb: "Two sentences.", "In one line.", "Short answer.",
+#: "50 words max.", "A sentence or two please.", "Briefly." Measured 2026-11-12 in the real app
+#: on the v0.8 head (auto model selection run 1, qwen3.5:4b): "What is a good way to keep basil
+#: alive on a windowsill? Two sentences." was planned as two requests and the reply ended in
+#: "Could not be answered: Two sentences." -- the directive grammar only knew verb-led
+#: directives ("Keep it to one sentence."). Matched on the WHOLE sentence only, so a sentence
+#: that says anything else ("Two sentences were missing from the report.") stays content.
+_REPLY_SHAPE_COUNT = (
+    r"(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|a\s+few|a\s+couple(?:\s+of)?|"
+    r"couple\s+of|single|\d{1,3})"
+)
+_REPLY_SHAPE_NOUN = r"(?:sentences?|lines?|words?|paragraphs?|bullets?|bullet\s+points?)"
+_REPLY_SHAPE_LIMIT = (
+    r"(?:in|within|under|at\s+most|max(?:imum)?|no\s+more\s+than|not\s+more\s+than|less\s+than|"
+    r"fewer\s+than|up\s+to)"
+)
+_REPLY_SHAPE_ADJ = r"(?:short|brief|quick|simple|plain|concise)"
+_BARE_REPLY_SHAPE_RE = re.compile(
+    r"^(?:(?:please|pls|plz|just|only)\s*,?\s+)?"
+    r"(?:"
+    # "two sentences", "in one line", "max 50 words", "a short paragraph"
+    r"(?:" + _REPLY_SHAPE_LIMIT + r"\s+)?" + _REPLY_SHAPE_COUNT + r"[\s\-]+(?:" + _REPLY_SHAPE_ADJ + r"\s+)?"
+    + _REPLY_SHAPE_NOUN +
+    # "in short sentences", "in bullet points"
+    r"|" + _REPLY_SHAPE_LIMIT + r"\s+(?:" + _REPLY_SHAPE_ADJ + r"\s+)?" + _REPLY_SHAPE_NOUN +
+    # "bullet points please"
+    r"|" + _REPLY_SHAPE_NOUN + r"(?=\s+(?:please|pls|plz|only)\b)"
+    # "short answer", "a one-word answer", "two-sentence reply"
+    r"|(?:" + _REPLY_SHAPE_COUNT + r"[\s\-]+)?(?:" + _REPLY_SHAPE_ADJ + r"|"
+    r"(?:one|two|three|single)[\s\-](?:sentence|line|word|paragraph))\s+(?:answer|reply|response)"
+    r"|briefly|concisely|in\s+(?:short|brief)"
+    r")"
+    r"(?:\s+(?:or\s+(?:two|three|so|less|fewer)|max(?:imum)?|tops|at\s+most|only|each|please|pls|plz))*"
+    r"\s*[.!]*$",
     re.IGNORECASE,
 )
 _ANSWER_FRAME_CONDITION_RE = re.compile(r"^(?:if|when|unless)\b[^,]{1,160},\s*", re.IGNORECASE)
@@ -5622,6 +5673,9 @@ _ANSWER_FRAME_VOCABULARY = frozenset({
     "exactly", "plain", "simple", "simply", "clear", "clearly", "sentence",
     "sentences", "word", "words", "line", "lines", "phrase", "paragraph",
     "bullet", "bullets", "list", "yes", "date", "day", "month", "year",
+    "paragraphs", "point", "points", "two", "three", "four", "five",
+    "six", "seven", "eight", "nine", "ten", "couple", "max", "maximum",
+    "most", "under", "within", "each",
     "time", "name", "number", "amount", "place", "location",
     # where the reply may come from
     "conversation", "conversations", "chat", "chats", "message", "messages",
@@ -5668,6 +5722,8 @@ def _sentence_is_answer_frame(sentence: str) -> bool:
     text = str(sentence or "").strip()
     if not text or text.endswith("?") or _INTERROGATIVE_OPEN_RE.match(text):
         return False
+    if _BARE_REPLY_SHAPE_RE.match(text):
+        return True
     if re.search(r"[0-9\"“”:]", text):
         return False
     words = re.findall(r"[A-Za-z][A-Za-z'\-]*", text)
@@ -7207,6 +7263,14 @@ def _admit_user_statement_to_index(
     secret_redacted = content != raw_text.strip()
     if len(content) < _MIN_STORE_CHARS:
         return 0, secret_redacted
+    # A message that only asks is not something the person stated. "remind me what my manager is called" was
+    # indexed here as confirmed memory with importance 0.9 (v0.8 head-to-head on f4f048f7): no question mark, and
+    # "remind" scored as a memory word. Questions still stay byte for byte in layer 1.
+    from core.memory.everyday_remember import is_question
+
+    chunks = [chunk for chunk in _sentence_chunks(content) if chunk.strip()]
+    if chunks and all(is_question(chunk) for chunk in chunks):
+        return 0, secret_redacted
     importance = _score_importance(content)
     if importance < _IMPORTANCE_THRESHOLD:
         return 0, secret_redacted
@@ -7353,13 +7417,15 @@ def store_turn(
             if not body:
                 continue
             if role == "assistant":
-                from core.context_history_authority import assistant_text_is_runtime_failure_notice
+                from core.context_history_authority import assistant_text_is_no_answer
 
-                # A runtime NO-ANSWER notice ("... hit its output limit ... Retry the turn") is not
-                # something the assistant said about anything: recalled as evidence it would hold
-                # the failed request open beside a later question, the 2026-09-15 incident the
-                # prompt-history gate already closes. The user's request is still retained.
-                if assistant_text_is_runtime_failure_notice(raw_text):
+                # A runtime NO-ANSWER notice ("... hit its output limit ... Retry the turn") or a
+                # published refusal ("I can't publish this answer: ... is not certified ...") is not
+                # something the assistant said about anything: recalled as evidence it holds the
+                # failed request open beside a later question (the 2026-09-15 incident the
+                # prompt-history gate already closes) or tells the model the chat has nothing to go
+                # on (Database run 14a, 2026-11-12). The user's request is still retained.
+                if assistant_text_is_no_answer(raw_text):
                     continue
             if body != raw_text.strip():
                 result["secret_redacted"] = True
@@ -7863,7 +7929,9 @@ def forget_session_memory(
         # request after the log scrub had already run).
         current_store = "revocation_ledger"
         mem.record_revocation(token, chat_id=policy.chat_id)
-        if _normalize_forget_token(token) not in mem.revoked_tokens(policy.chat_id, strict=True):
+        from core.memory.forget_marks import forget_mark
+
+        if forget_mark(token, mem._authority_home) not in mem.revoked_tokens(policy.chat_id, strict=True):
             raise RuntimeError("revocation write could not be verified")
         _record_erasure_store(collected, "revocation_ledger", "verified")
         current_store = "dialogue_derivatives"
@@ -8110,7 +8178,49 @@ def revoke_imported_history(
                 LOGGER.warning("historical import revoke close failed: %s", type(exc).__name__)
 
 
-def inject_retrieved(
+def inject_retrieved(*args: Any, **kwargs: Any) -> Any:
+    """Retrieval for one turn, reading the revocation authority once (see `_inject_retrieved`).
+
+    The semantic search re-checks every occurrence it serves, and each check took the authority's
+    lock: measured 2026-11-11 on the installed build, a turn's context build sat blocked in
+    occurrence_search_semantic -> revoked_tokens -> serialized for 80 minutes while other requests
+    queued on the same lock. One snapshot per retrieval, taken at first use."""
+    from core.memory.revocation import one_check_snapshot
+
+    with one_check_snapshot():
+        return _inject_retrieved(*args, **kwargs)
+
+
+#: The most retrieved evidence any one turn carries, on a model with room for it.
+_WINDOW_EVIDENCE_CEILING_TOKENS = 31000
+#: What the rest of the prompt (system, persona, tools) takes that the transcript does not show.
+_WINDOW_PROMPT_RESERVE_TOKENS = 4000
+
+
+def _window_evidence_budget(source_context: Mapping[str, Any] | None, transcript: list[dict[str, str]]):
+    """The evidence budget for the model expected to answer, or None to keep the declared default.
+
+    None covers an unknown window and one with less room than the default allowance, so a turn
+    is never left with less evidence than it had before the window was known.
+    """
+    from core.context_budgeter import available_prompt_tokens
+
+    window = available_prompt_tokens(dict(source_context or {}))
+    if window <= 0:
+        return None
+    transcript_tokens = sum(estimate_tokens(str(message.get("content") or "")) for message in transcript)
+    budget = resolve_budget(
+        bucket="B", role="general", output_reserve_tokens=2048,
+        transcript_tokens=transcript_tokens + _WINDOW_PROMPT_RESERVE_TOKENS,
+        pin_ceiling_frac=0.0, recent_floor_frac=0.0,
+        evidence_target_tokens=_WINDOW_EVIDENCE_CEILING_TOKENS,
+        retrieval_ceiling_tokens=_WINDOW_EVIDENCE_CEILING_TOKENS,
+        context_window_tokens=window,
+    )
+    return budget if budget.free_tokens >= _CAPSULE_TARGET_TOKENS else None
+
+
+def _inject_retrieved(
     session_id: str | None,
     query: str,
     transcript: list[dict[str, str]],
@@ -8187,6 +8297,8 @@ def inject_retrieved(
         from core.grounding_lifecycle import turn_identity
 
         delivery_identity = turn_identity(source_context)
+        if budget is None:
+            budget = _window_evidence_budget(source_context, transcript)
         delivery = _capsule_v2_inject_retrieved(
             resolved_session_id,
             query,
@@ -9205,6 +9317,14 @@ def _capsule_v2_inject_retrieved(
         budget = resolve_budget(
             bucket="B", role="general", evidence_target_tokens=_CAPSULE_TARGET_TOKENS,
         )
+    if int(getattr(budget, "num_ctx", 0) or 0) <= 0 or int(getattr(budget, "free_tokens", 0) or 0) <= 0:
+        _set_retrieval_telemetry({
+            "capsule_mode": "skipped_no_context_budget",
+            "web_calls": 0,
+            "model_calls": 0,
+            "evidence_refs": [],
+        })
+        return transcript
     # One resolved allowance owns distillation and evidence merging. An
     # explicit larger target never overrides the caller's remaining capacity.
     requested_evidence_tokens = int(getattr(budget, "evidence_target_tokens", _CAPSULE_TARGET_TOKENS))
@@ -13050,7 +13170,11 @@ def _capsule_v2_inject_retrieved(
             )
     if header and render_block:
         # re-attach the distiller's instruction header inside the block, with the
-        # reader's reference day beside the records it counts from
+        # reader's reference day beside the records it counts from. The updated-fact
+        # answering rule is NOT appended here: the marking pass runs after this
+        # attach (every lane must deliver first) and upgrades the header line only
+        # when the render actually carries markers — a marker-less capsule keeps
+        # its whole packing budget and no ordering talk it cannot use.
         header = _header_with_reference_day(header)
         render_block = render_block.replace(
             "<retrieved_context>\n", f"<retrieved_context>\n{header}\n", 1
@@ -13104,9 +13228,15 @@ def _capsule_v2_inject_retrieved(
         # receipt, and never reads as a distilled fact (a superseded value would then read as current).
         # v14.6: the lane is bounded by the free window the budget was resolved from as well as by its own cap, so
         # a tight caller window is never overrun by verbatim turns (tests/test_v146_capsule_whole_block_bound_20261007.py)
-        _lane_cap = _TURN_LANE_MAX_TOKENS
+        _lane_cap = 0
         with contextlib.suppress(Exception):
-            _lane_cap = max(0, min(_TURN_LANE_MAX_TOKENS, int(budget.free_tokens)))
+            # The distilled capsule spends the same free-token pool. Give the
+            # lane only what remains after packing so both lanes together fit
+            # the manifest-derived context allowance.
+            _lane_cap = max(
+                0,
+                min(_TURN_LANE_MAX_TOKENS, int(budget.free_tokens) - int(packed.tokens_used)),
+            )
         turn_lines, turn_tokens = _whole_turn_lines(
             whole_turn_units, delivered_text=render_block, max_tokens=_lane_cap, rendered=lane_rendered,
             rendered_spans=lane_spans,
@@ -13207,6 +13337,44 @@ def _capsule_v2_inject_retrieved(
             render_block = render_block.replace("\n</retrieved_context>", "\n" + lane + "\n</retrieved_context>", 1)
         else:
             render_block = "<retrieved_context>\n" + lane + "\n</retrieved_context>"
+    # v08x (2026-10-30): updated-fact marking, after every lane has delivered.
+    # The capsule already carries a changed fact's newest value beside the older
+    # ones (DEV-30 probe: 16/20 newest present, 15/20 older dated beside it) and
+    # nothing told the reader which one is current (0/20 marked). Same-subject
+    # value chains among the DELIVERED lines get suffix markers — newest
+    # [current value], older [superseded], unorderable conflicts
+    # [conflicting records] (core.updated_fact_marking; the header instruction
+    # gained the answering rule, see _header_with_reference_day). Suffixes keep
+    # every delivered-line containment check whole; no record is added or
+    # dropped, so the forget laws and the absence gate are untouched.
+    try:
+        from core.updated_fact_marking import (
+            CONFLICT_MARKER,
+            CURRENT_MARKER,
+            SUPERSEDED_MARKER,
+            conversation_log_order,
+            mark_updated_fact_lines,
+            updated_fact_rule_sentence,
+        )
+
+        render_block = mark_updated_fact_lines(
+            render_block,
+            receipts=[dict(r) for r in evidence_receipts if r.get("delivered")],
+            lane_records=[(occ, line) for occ, line in lane_rendered],
+            said_order=conversation_log_order,
+        )
+        if any(m in render_block for m in (CURRENT_MARKER, SUPERSEDED_MARKER, CONFLICT_MARKER)):
+            # the answering rule rides the already-attached header line, one
+            # clause, only beside the markers it names
+            rule = updated_fact_rule_sentence()
+            lines = render_block.split("\n")
+            for i, ln in enumerate(lines):
+                if ln.startswith("Distilled local facts.") and "[current value]" not in ln:
+                    lines[i] = f"{ln} {rule}"
+                    break
+            render_block = "\n".join(lines)
+    except Exception:
+        LOGGER.debug("updated-fact marking failed", exc_info=True)
     if revoked_now and render_block:
         # the block as the reader receives it, its own headers aside: a revoked token that survives (split between two
         # adjacent records) means no memory rides this turn

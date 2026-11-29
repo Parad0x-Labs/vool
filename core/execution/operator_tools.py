@@ -23,7 +23,7 @@ def execute_operator_tool(
     # Remote-turn fence (core.request_trust.remote_turn_tool_refusal): the local operator lane acts
     # on this computer (processes, disk, files, notes, calendar, reminders), so a turn the server
     # stamped as not the owner's own session is refused here, before anything runs.
-    from core.request_trust import REMOTE_TURN_REFUSAL_TEXT, remote_turn_tool_refusal
+    from core.request_trust import remote_turn_refusal_text, remote_turn_tool_refusal
 
     _remote_refusal = remote_turn_tool_refusal(f"operator.{operator_kind}", source_context)
     if _remote_refusal:
@@ -32,7 +32,7 @@ def execute_operator_tool(
         dispatch = OperatorActionResult(
             ok=False,
             status=_remote_refusal,
-            response_text=REMOTE_TURN_REFUSAL_TEXT,
+            response_text=remote_turn_refusal_text(f"operator.{operator_kind}", source_context),
             details={"kind": operator_kind, "executed": False, "reason": _remote_refusal},
         )
     else:
@@ -97,11 +97,65 @@ def execute_operator_tool(
 
 
 #: Operator tools whose contract input is ``{"text": "the request as written"}``.
-_REQUEST_TEXT_KINDS = frozenset({"check_availability", "propose_calendar_event", "update_calendar_event", "save_note"})
+_REQUEST_TEXT_KINDS = frozenset(
+    {"check_availability", "propose_calendar_event", "update_calendar_event", "save_note", "schedule_reminder"}
+)
+
+#: The reminder id inside a cancel request, read the way the chat parser reads it
+#: (core.operator.parser's reminder_id_match): a short UI id or a full uuid after "reminder".
+_REMINDER_ID_IN_TEXT_RE = re.compile(
+    r"\breminders?\s+(?:id\s+)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8})\b",
+    re.IGNORECASE,
+)
 
 
 def _argument(arguments: dict[str, Any], name: str) -> str:
     return str(arguments.get(name) or "").strip()
+
+
+#: The longest wait a reminder call may give as an amount of time from now: a year, in minutes.
+_LONGEST_WAIT_MINUTES = 366 * 24 * 60
+
+
+def _due_after_a_wait(arguments: dict[str, Any]) -> str | None:
+    """The due time of a reminder the call gave as minutes from now ("in 15 minutes", "za 15 minut", "dans 2 heures"),
+    worked out on the runtime's clock as a UTC time with its offset; None when the call gave none, or not a whole
+    number of minutes in range.
+
+    A model adding minutes to the clock gets it wrong: iMac gate27 on 601705f2c (qwen3:8b), "przypomnij mi za 15 minut,
+    żeby zadzwonić do mamy" sent at 04:09:10 was given due_iso 04:09, a time already past by the approval. The runtime
+    works the day out from a named weekday the same way (`day`)."""
+    raw = arguments.get("in_minutes")
+    if raw is None or isinstance(raw, bool) or str(raw).strip() == "":
+        return None
+    try:
+        minutes = float(str(raw).strip())
+    except ValueError:
+        return None
+    if minutes != int(minutes) or not 1 <= minutes <= _LONGEST_WAIT_MINUTES:
+        return None
+    import contextlib
+    from datetime import timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    from core.time_authority import CLOCK
+    from core.user_preferences import owner_timezone
+
+    due = (CLOCK.now_utc().astimezone(timezone.utc) + timedelta(minutes=int(minutes))).replace(second=0, microsecond=0)
+    # The owner's own wall clock, read in their zone like any time they type, so the reminder is stored and shown in it:
+    # a UTC instant was kept as zone "UTC+00:00" and shown in UTC to a +02:00 owner (iMac gate47 on 6ce598256).
+    with contextlib.suppress(Exception):
+        return due.astimezone(ZoneInfo(owner_timezone())).strftime("%Y-%m-%dT%H:%M")
+    return due.strftime("%Y-%m-%dT%H:%M+00:00")
+
+
+_TYPED_REMINDER_ID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{8}", re.IGNORECASE)
+
+
+def _typed_reminder_id(arguments: dict[str, Any]) -> str:
+    """The reminder id a tool call typed, as the listing shows it (8 characters) or whole; "" for anything else."""
+    match = _TYPED_REMINDER_ID_RE.fullmatch(_argument(arguments, "reminder_id").strip("()[]#"))
+    return match.group(0).lower() if match else ""
 
 
 def _notes_scope_words(arguments: dict[str, Any]) -> str:
@@ -123,6 +177,13 @@ def build_operator_action_intent(operator_kind: str, arguments: dict[str, Any]) 
     target_path = str(arguments.get("target_path") or arguments.get("path") or "").strip() or None
     destination_path = str(arguments.get("destination_path") or arguments.get("destination_dir") or "").strip() or None
     target_label: str | None = None
+    reminder_action_id: str | None = None
+    reminder_note: str | None = None
+    due_iso: str | None = None
+    repeat_every: str | None = None
+    due_weekday: str | None = None
+    note_content: str | None = None
+    note_title: str | None = None
     raw_text = ""
     if operator_kind == "move_path":
         source = str(arguments.get("source_path") or target_path or "").strip()
@@ -132,13 +193,50 @@ def build_operator_action_intent(operator_kind: str, arguments: dict[str, Any]) 
     elif operator_kind == "schedule_calendar_event":
         title = str(arguments.get("title") or "VOOL Meeting").strip()
         start_iso = str(arguments.get("start_iso") or "").strip()
+        named_day = _argument(arguments, "day")
+        if start_iso:
+            from core.operator.handlers import _owner_today
+            from core.operator.when import align_to_weekday, typed_weekday, weekday_named_in
+
+            weekday = typed_weekday(named_day) if named_day else weekday_named_in(_argument(arguments, "text"))
+            if weekday is not None:
+                start_iso = align_to_weekday(start_iso, weekday, _owner_today())
         duration_minutes = max(15, int(arguments.get("duration_minutes") or 30))
         raw_text = f'schedule a meeting "{title}" on {start_iso} for {duration_minutes}m'.strip()
+    elif operator_kind in {"cancel_reminder", "move_reminder"}:
+        # The typed reminder id first (the id the listing shows), else one in the request as written: the
+        # handler resolves exactly what the chat lane resolves — that id, the reminder the words name, or the
+        # one pending reminder; with several pending and nothing naming one it refuses rather than guess.
+        raw_text = str(arguments.get("text") or "").strip()
+        id_match = _REMINDER_ID_IN_TEXT_RE.search(raw_text)
+        # Only an id-shaped value is an id. A model that was never shown the id types the reminder's own words
+        # into reminder_id ("Water the tomatoes"; Mac gate on 12efa4e5, "actually make it 7pm" after the reminder
+        # was set in the same chat): read as an id it matched nothing and the move was refused. Those words name
+        # the reminder (reminder_note), and words that name no reminder of this chat are refused just the same,
+        # never moved onto "the one pending reminder", which may be another one entirely.
+        typed_id = _typed_reminder_id(arguments)
+        typed_words = _argument(arguments, "note") or ("" if typed_id else _argument(arguments, "reminder_id"))
+        reminder_action_id = typed_id or (id_match.group(1).lower() if id_match else "") or None
+        reminder_note = " ".join(typed_words.split()) or None
+        if operator_kind == "move_reminder":
+            due_iso = _argument(arguments, "due_iso") or None
+            due_weekday = _argument(arguments, "day") or None
     elif operator_kind in _REQUEST_TEXT_KINDS:
         # These contracts take the request as written (``text``) and their handlers read it the
         # way they read a chat request. Approval is never read from it: approval_requested stays
         # False below, so a proposal or update can only stage, never apply.
         raw_text = str(arguments.get("text") or "").strip()
+        if operator_kind == "schedule_reminder":
+            reminder_note = _argument(arguments, "note") or None
+            due_iso = _argument(arguments, "due_iso") or None
+            repeat_every = _argument(arguments, "repeat").casefold() or None
+            due_weekday = _argument(arguments, "day") or None
+            after = _due_after_a_wait(arguments)
+            if after:
+                due_iso, due_weekday = after, None
+        elif operator_kind == "save_note":
+            note_content = str(arguments.get("content") or "").strip() or None
+            note_title = _argument(arguments, "title") or None
     elif operator_kind in {"find_notes", "show_note"}:
         # A notes search reads its query, and a note read its title, from the label the chat
         # parser sets (core.operator.notes.find_notes_query, handle_show_note).
@@ -161,7 +259,13 @@ def build_operator_action_intent(operator_kind: str, arguments: dict[str, Any]) 
         target_path=target_path,
         destination_path=destination_path,
         approval_requested=False,
-        action_id=str(arguments.get("action_id") or "").strip() or None,
+        action_id=reminder_action_id or (str(arguments.get("action_id") or "").strip() or None),
         raw_text=raw_text,
         target_label=target_label,
+        reminder_note=reminder_note,
+        due_iso=due_iso,
+        repeat_every=repeat_every,
+        due_weekday=due_weekday,
+        note_content=note_content,
+        note_title=note_title,
     )

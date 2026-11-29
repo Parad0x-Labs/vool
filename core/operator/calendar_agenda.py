@@ -12,6 +12,7 @@ text, and a join address is shown only when it is https.
 """
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+LOGGER = logging.getLogger(__name__)
 AGENDA_READ_SCOPE_NAME = "calendar.agenda_read"
 
 #: Bounded by design: one agenda answers from at most this many events per source, and a
@@ -151,6 +153,20 @@ def _entry(event: Any, source: AgendaSource) -> dict[str, Any]:
     }
 
 
+def calendar_readable(*, get_connection_fn: Callable[[], Any] | None = None) -> bool:
+    """Whether an agenda has any calendar to read: one opted in under Settings, or the legacy read configuration.
+    An unreadable selections store reads as readable (the set is unknown, not empty)."""
+    try:
+        if selected_sources(get_connection_fn=get_connection_fn):
+            return True
+    except SelectionsUnavailableError:
+        return True
+    from core.operator.calendar_provider import load_read_provider_config
+
+    config = load_read_provider_config()
+    return bool(config is not None and config.configured)
+
+
 def agenda(*, start_utc: datetime, end_utc: datetime, limit: int = MAX_EVENTS_PER_SOURCE,
            get_connection_fn: Callable[[], Any] | None = None) -> dict[str, Any]:
     """Events across every opted-in selected calendar, sorted, bounded, with per-source failures."""
@@ -170,11 +186,14 @@ def agenda(*, start_utc: datetime, end_utc: datetime, limit: int = MAX_EVENTS_PE
                 "detail": "No calendars are chosen for sync in Settings yet, so there is no agenda to read."}
     entries: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
+    failed: set[str] = set()
     for source in sources:
         rows, failure = _read_source(source, start_utc=start_utc.isoformat(), end_utc=end_utc.isoformat(), limit=limit)
         entries.extend(rows)
         if failure is not None:
             failures.append(failure)
+            failed.add(source.account_id)
+    _note_reads(sources, failed, get_connection_fn=get_connection_fn)
     entries.sort(key=lambda row: (row["start_date"] or row["start_utc"] or "", row["start_utc"]))
     return {"ok": bool(entries) or not failures, "entries": entries, "sources": [s.label for s in sources],
             "failures": failures}
@@ -209,10 +228,10 @@ def parse_agenda_window(
     The zone is the user's stored zone; an unreadable request is a typed question, never a default range.
     `zone_name` stands in for the stored zone when a caller reads the request apart from this machine's settings.
     """
-    from core.user_preferences import load_user_timezone
+    from core.user_preferences import owner_timezone
 
     lowered = str(text or "").lower()
-    zone_name = zone_name or load_user_timezone() or "UTC"
+    zone_name = zone_name or owner_timezone()
     zone = ZoneInfo(zone_name)
     now = now_fn().astimezone(timezone.utc).astimezone(zone)
     today = now.date()
@@ -228,6 +247,24 @@ def parse_agenda_window(
     if re.search(r"\bnext\s+week\b", lowered):
         start = today - timedelta(days=today.weekday()) + timedelta(days=7)
         return (*_bounds(start, start + timedelta(days=6)), "next week")
+    # The everyday windows the person names beyond the week/days above. Each resolves to real
+    # bounds so "what have I got on this weekend" reads rows instead of asking which days.
+    # "next weekend" is read before the bare weekend so the possessive wins the match.
+    if re.search(r"\bnext\s+weekend\b", lowered):
+        saturday = today + timedelta(days=(5 - today.weekday()) % 7) + timedelta(days=7)
+        return (*_bounds(saturday, saturday + timedelta(days=1)), "next weekend")
+    if re.search(r"\bthis\s+weekend\b|\bthe\s+weekend\b|\bweekend\b", lowered):
+        saturday = today + timedelta(days=(5 - today.weekday()) % 7)
+        return (*_bounds(saturday, saturday + timedelta(days=1)), "this weekend")
+    if re.search(r"\bthis\s+month\b", lowered):
+        first_next = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return (*_bounds(today.replace(day=1), first_next - timedelta(days=1)), "this month")
+    if re.search(r"\bnext\s+month\b", lowered):
+        first_next = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        first_after = (first_next.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return (*_bounds(first_next, first_after - timedelta(days=1)), "next month")
+    if re.search(r"\bupcoming\b|\bcoming\s+up\b", lowered):
+        return (*_bounds(today, today + timedelta(days=13)), "the coming two weeks")
 
     range_match = re.search(
         r"\bfrom\s+([0-9]{4}-[0-9]{2}-[0-9]{2})\s+(?:to|until|through|thru)\s+([0-9]{4}-[0-9]{2}-[0-9]{2})\b",
@@ -245,8 +282,12 @@ def parse_agenda_window(
 
     if re.search(r"\btoday\b", lowered):
         return (*_bounds(today, today), "today")
+    if re.search(r"\btonight\b", lowered):
+        return (*_bounds(today, today), "tonight")
     if re.search(r"\btomorrow\b", lowered):
         return (*_bounds(today + timedelta(days=1), today + timedelta(days=1)), "tomorrow")
+    if re.search(r"\byesterday\b", lowered):
+        return (*_bounds(today - timedelta(days=1), today - timedelta(days=1)), "yesterday")
     weekday = next((word for word in _WEEKDAYS if re.search(rf"\b{word}\b", lowered)), None)
     if weekday is not None:
         days_ahead = (_WEEKDAYS.index(weekday) - today.weekday()) % 7 or 7
@@ -303,6 +344,7 @@ def busy_cal_events(*, start_utc: datetime, end_utc: datetime,
                != (exclude.provider, exclude.base_url.rstrip("/"), exclude.calendar_id)]
     events: list[Any] = []
     failures: list[dict[str, Any]] = []
+    failed: set[str] = set()
     for source in sources:
         try:
             from core.effect_gateway import named_background_effect_scope
@@ -313,7 +355,25 @@ def busy_cal_events(*, start_utc: datetime, end_utc: datetime,
         except Exception as exc:
             status, detail = classify_calendar_error(exc)
             failures.append({"source": source.label, "status": status, "detail": detail})
+            failed.add(source.account_id)
+    if exclude is None:
+        _note_reads(sources, failed, get_connection_fn=get_connection_fn)
     return events, failures, sources
+
+
+def _note_reads(sources: list[AgendaSource], failed: set[str], *, get_connection_fn: Callable[[], Any] | None) -> None:
+    """An account whose chosen calendars were all just read is Connected as of now on its Settings card. Best
+    effort: the answer never waits on, or fails over, this bookkeeping."""
+    from core.operator import calendar_accounts
+    from core.time_authority import CLOCK
+
+    kwargs = {} if get_connection_fn is None else {"get_connection_fn": get_connection_fn}
+    at = CLOCK.now_utc().isoformat()
+    for account_id in {source.account_id for source in sources if source.account_id} - failed:
+        try:
+            calendar_accounts.record_read_ok(account_id, at=at, **kwargs)
+        except Exception as exc:
+            LOGGER.warning("calendar read time not recorded (%s)", type(exc).__name__)
 
 
 __all__ = [

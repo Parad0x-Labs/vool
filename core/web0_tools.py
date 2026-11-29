@@ -50,6 +50,13 @@ def _http(
     headers: dict[str, str] | None = None,
     timeout: float = 15.0,
 ) -> dict[str, Any]:
+    if NULL_PORTAL_URL and url.startswith(NULL_PORTAL_URL):
+        from core.web0_settings import WEB0_OFF_MESSAGE, web0_enabled
+
+        if not web0_enabled():
+            # Web0 switch off: the builder works on a local draft and nothing
+            # (templates, project sync, compile, Arweave publish) leaves the machine.
+            return {"error": True, "refused": True, "code": "web0_off", "message": WEB0_OFF_MESSAGE}
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request_headers = {"Accept": "application/json"}
     if body is not None:
@@ -107,7 +114,7 @@ def _insert_block(blocks: list[dict[str, Any]], block: dict[str, Any], position:
 def _safe_block(block: dict[str, Any]) -> dict[str, Any]:
     kind = _text(block.get("kind"))
     if kind not in _ALLOWED_BLOCK_KINDS:
-        raise ValueError(f"Unsupported Web0 block kind: {kind!r}")
+        raise ValueError(f"Unsupported block kind: {kind!r}")
     return dict(block)
 
 
@@ -149,7 +156,7 @@ def web0_create_project(
     normalized_template = _text(template_id)
     normalized_domain = _text(domain)
     if not normalized_template:
-        return {"error": "template_id_required"}
+        return {"error": "template_id_required", "message": "Say which page template you mean, then try again."}
     if not normalized_domain:
         return {"error": "domain_required"}
     response = http(
@@ -376,12 +383,12 @@ def web0_open_builder_draft(
     base_url: str = NULL_PORTAL_URL,
     updated_at: str | None = None,
 ) -> dict[str, Any]:
-    clean_title = _text(title) or "VOOL-built Web0 draft"
+    clean_title = _text(title) or "VOOL-built site draft"
     clean_domain = _text(domain)
     html_code = str(code or "").strip()
     if not html_code:
         html_code = (
-            "<main><h1>VOOL-built Web0 draft</h1>"
+            "<main><h1>VOOL-built site draft</h1>"
             "<p>Local builder draft. Edit, preview, then publish only when ready.</p></main>"
         )
     project = {
@@ -514,6 +521,7 @@ def web0_publish(
         return {
             "error": "publish_requires_explicit_allow_network_publish",
             "reason": "Publishing uploads content and may require signed network transactions.",
+            "message": "Publishing to the network must be allowed first. Allow network publishing, then try again.",
         }
     preview = web0_compile_preview(project.project_id, http=http)
     if preview.get("error"):

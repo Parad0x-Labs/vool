@@ -1,0 +1,358 @@
+"""Other model apps on this computer: LM Studio, llama.cpp's server, and any OpenAI-compatible one.
+
+Ollama has its own door (``/api/models/local``). This module is the door for the rest: a person
+who runs LM Studio, ``llama-server``, vLLM, Jan, KoboldCpp or text-generation-webui can have VOOL
+find it and add its models, which then register through the same manifest path as every other
+local OpenAI-compatible lane (``core.runtime_provider_defaults.register_local_server_model``) and
+must pass the same tool check (``POST /api/model-tool-certification/run``) before they may write
+an answer.
+
+Rules this module keeps:
+
+* Only this computer. A probe goes to a loopback address only (127.0.0.1, ::1, localhost). A typed
+  address on another machine is refused BEFORE anything is sent: the tool check is restricted to
+  loopback by construction, and a model the check cannot reach must not be added as if it had.
+  A public address is refused outright and never contacted.
+* Only when asked. Nothing here runs at boot, on a timer or on page load; the Settings button
+  ("Find local servers") and the typed address are the only callers.
+* One short request per port: ``GET {base}/v1/models``, 1.5 s timeout, no redirects, no proxy,
+  bounded body. The server's kind is named only when its own reply says so (``owned_by`` in the
+  rows, or llama.cpp's ``Server`` header); otherwise it is "a model app at 127.0.0.1:PORT".
+
+The usual ports, each the documented default of the app named:
+
+* 1234 -- LM Studio's local server (lmstudio.ai/docs/developer, "localhost:1234")
+* 8080 -- llama.cpp ``llama-server`` (``--port`` default 8080, tools/server/README.md)
+* 8000 -- vLLM ``vllm serve`` (``--port`` default 8000)
+* 1337 -- Jan's Local API Server (jan.ai/docs/desktop/api-server, "127.0.0.1:1337")
+* 5001 -- KoboldCpp (default port 5001, OpenAI-compatible under /v1)
+* 5000 -- text-generation-webui with ``--api`` (OpenAI-compatible API on 5000)
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any
+
+PROBE_TIMEOUT_SECONDS = 1.5
+_MAX_BODY_BYTES = 2 * 1024 * 1024
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+#: (port, the app whose documented default it is). Kept short on purpose; see the module docstring.
+KNOWN_PORTS: tuple[tuple[int, str], ...] = (
+    (1234, "lmstudio"),
+    (8080, "llamacpp"),
+    (8000, "vllm"),
+    (1337, "jan"),
+    (5001, "koboldcpp"),
+    (5000, "text-generation-webui"),
+)
+
+#: ``owned_by`` values a server writes on its own /v1/models rows, mapped to the app it names.
+_OWNED_BY_KIND = {
+    "organization_owner": "lmstudio",
+    "llamacpp": "llamacpp",
+    "vllm": "vllm",
+    "koboldcpp": "koboldcpp",
+}
+
+#: Display names: product names, the same in every language.
+KIND_NAMES = {
+    "lmstudio": "LM Studio",
+    "llamacpp": "llama.cpp",
+    "vllm": "vLLM",
+    "koboldcpp": "KoboldCpp",
+}
+
+# Outcome codes. The page turns each into one plain sentence from the catalog.
+FOUND = "found"
+NOT_ANSWERING = "not_answering"
+NOT_A_MODEL_SERVER = "not_a_model_server"
+NEEDS_KEY = "needs_key"
+NO_MODELS = "no_models"
+ONLY_NON_CHAT = "only_non_chat"
+IS_OLLAMA = "is_ollama"
+IS_VOOL = "is_vool"
+OTHER_COMPUTER = "other_computer"
+NOT_LOCAL = "not_local"
+BAD_ADDRESS = "bad_address"
+
+
+class AddressRefused(ValueError):
+    """A typed address VOOL will not contact. ``code`` is one of the outcome codes above."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass
+class ServerProbe:
+    base_url: str
+    address: str
+    port: int
+    status: str
+    kind: str = ""
+    models: list[str] = field(default_factory=list)
+    skipped: int = 0  # listed models that are not for chat (embeddings, vision-only)
+    #: A context length the server itself states it serves (vLLM's ``max_model_len``). A training
+    #: length (llama.cpp's ``n_ctx_train``) is not what the server runs with, so it is not read.
+    context_windows: dict[str, int] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "base_url": self.base_url,
+            "address": self.address,
+            "port": self.port,
+            "status": self.status,
+            "kind": self.kind,
+            "name": KIND_NAMES.get(self.kind, ""),
+            "models": list(self.models),
+            "skipped": self.skipped,
+        }
+
+
+def _is_loopback_name(host: str) -> bool:
+    clean = str(host or "").strip().lower().strip("[]")
+    if clean == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(clean).is_loopback
+    except ValueError:
+        return False
+
+
+def normalize_address(raw: str) -> str:
+    """The base URL (ending in its API root, ``/v1`` unless the person typed another) for a typed address.
+
+    Accepts ``127.0.0.1:1234``, ``localhost:8080/v1``, ``http://[::1]:1234/v1/models`` and the like.
+    Refuses (``AddressRefused``) anything that is not this computer, before any network use: a
+    private-network address is ``other_computer``, everything else ``not_local``. A name other than
+    ``localhost`` is never looked up -- looking it up would itself be a question sent out.
+    """
+    text = str(raw or "").strip()
+    if not text or any(ch.isspace() for ch in text):
+        raise AddressRefused(BAD_ADDRESS)
+    if "://" not in text:
+        text = "http://" + text
+    try:
+        parts = urllib.parse.urlsplit(text)
+        port = parts.port
+    except ValueError as exc:
+        raise AddressRefused(BAD_ADDRESS) from exc
+    host = str(parts.hostname or "").strip().lower()
+    if parts.scheme not in {"http", "https"} or not host or parts.username or parts.password:
+        raise AddressRefused(BAD_ADDRESS)
+    if parts.query or parts.fragment:
+        raise AddressRefused(BAD_ADDRESS)
+    if not _is_loopback_name(host):
+        from core.private_web import url_stays_local
+
+        # The existing egress guard's own reading of "this computer or its own network".
+        if url_stays_local(text):
+            raise AddressRefused(OTHER_COMPUTER)
+        raise AddressRefused(NOT_LOCAL)
+    if host in {"0.0.0.0", "::"}:
+        raise AddressRefused(BAD_ADDRESS)
+    path = "/" + parts.path.strip("/") if parts.path.strip("/") else ""
+    if path.endswith("/models"):
+        path = path[: -len("/models")]
+    if not path:
+        path = "/v1"
+    netloc_host = f"[{host}]" if ":" in host else host
+    netloc = f"{netloc_host}:{port}" if port else netloc_host
+    return f"{parts.scheme}://{netloc}{path}"
+
+
+def _address_of(base_url: str) -> tuple[str, int]:
+    parts = urllib.parse.urlsplit(base_url)
+    host = str(parts.hostname or "")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    shown = f"[{host}]" if ":" in host else host
+    return f"{shown}:{port}", port
+
+
+def _is_chat_model(model_id: str, row: dict[str, Any]) -> bool:
+    declared = str(row.get("type") or "").strip().lower()
+    if declared in {"embedding", "embeddings", "vlm-only"}:
+        return False
+    # The same name rule the Ollama door applies, so one model is a chat model on both doors.
+    from core.local_ollama_inventory import is_text_generation_ollama_model
+
+    return is_text_generation_ollama_model(model_id)
+
+
+def _kind_from(rows: list[dict[str, Any]], server_header: str) -> str:
+    owners = {str(row.get("owned_by") or "").strip().lower() for row in rows}
+    for owner in owners:
+        if owner in _OWNED_BY_KIND:
+            return _OWNED_BY_KIND[owner]
+    if "llama.cpp" in server_header.lower():
+        return "llamacpp"
+    return ""
+
+
+def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS) -> ServerProbe:
+    """One ``GET {base_url}/models`` to a loopback server, read into a ``ServerProbe``. Never raises."""
+    address, port = _address_of(base_url)
+    probe = ServerProbe(base_url=base_url, address=address, port=port, status=NOT_ANSWERING)
+    if not _is_loopback_name(urllib.parse.urlsplit(base_url).hostname or ""):
+        probe.status = NOT_LOCAL
+        return probe
+    from core import provider_http
+
+    request = urllib.request.Request(f"{base_url}/models", headers={"Accept": "application/json"}, method="GET")
+    try:
+        with provider_http.urlopen(request, timeout=timeout, no_redirects=True, no_proxy=True) as response:
+            server_header = str(response.headers.get("Server") or "")
+            raw = response.read(_MAX_BODY_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        probe.status = NEEDS_KEY if exc.code in {401, 403} else NOT_A_MODEL_SERVER
+        return probe
+    except Exception:
+        return probe
+    if len(raw) > _MAX_BODY_BYTES:
+        probe.status = NOT_A_MODEL_SERVER
+        return probe
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        probe.status = NOT_A_MODEL_SERVER
+        return probe
+    rows = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        probe.status = NOT_A_MODEL_SERVER
+        return probe
+    owners = {str(row.get("owned_by") or "").strip().lower() for row in rows}
+    if "vool-runtime" in owners:
+        probe.status = IS_VOOL
+        return probe
+    if owners and owners <= {"library"}:
+        # Ollama's OpenAI-compatible layer marks its models owned by "library"; its models are
+        # listed by the Ollama door already.
+        probe.status = IS_OLLAMA
+        return probe
+    probe.kind = _kind_from(rows, server_header)
+    seen: set[str] = set()
+    for row in rows:
+        model_id = str(row.get("id") or "").strip()
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        if _is_chat_model(model_id, row):
+            probe.models.append(model_id)
+            served = row.get("max_model_len")
+            if isinstance(served, int) and not isinstance(served, bool) and 512 <= served <= 2_000_000:
+                probe.context_windows[model_id] = served
+        else:
+            probe.skipped += 1
+    if probe.models:
+        probe.status = FOUND
+    elif probe.skipped:
+        probe.status = ONLY_NON_CHAT
+    else:
+        probe.status = NO_MODELS
+    return probe
+
+
+def _excluded_ports(own_port: int | None) -> set[int]:
+    excluded: set[int] = set()
+    if own_port:
+        excluded.add(int(own_port))
+    try:
+        from core.ollama_endpoint import ollama_base_url
+
+        parts = urllib.parse.urlsplit(ollama_base_url())
+        if _is_loopback_name(parts.hostname or "") and parts.port:
+            excluded.add(int(parts.port))
+    except Exception:
+        pass
+    return excluded
+
+
+def find_local_servers(*, own_port: int | None = None, timeout: float = PROBE_TIMEOUT_SECONDS) -> list[ServerProbe]:
+    """Probe the usual ports on 127.0.0.1, all at once; return the servers that list a model.
+
+    A port nothing listens on, or a program there that is not a model server, is left out without
+    a word: the person asked "what model apps are running", not "what is on port 5000". VOOL's own
+    port and Ollama's are skipped (Ollama's models are listed by its own door).
+    """
+    excluded = _excluded_ports(own_port)
+    ports = [port for port, _ in KNOWN_PORTS if port not in excluded]
+    with ThreadPoolExecutor(max_workers=max(1, len(ports))) as pool:
+        probes = list(pool.map(lambda port: probe_server(f"http://127.0.0.1:{port}/v1", timeout=timeout), ports))
+    return [probe for probe in probes if probe.status in {FOUND, ONLY_NON_CHAT, NO_MODELS}]
+
+
+def check_address(raw: str, *, own_port: int | None = None, timeout: float = PROBE_TIMEOUT_SECONDS) -> ServerProbe:
+    """Probe one typed address after ``normalize_address`` accepts it; refusals raise ``AddressRefused``."""
+    base_url = normalize_address(raw)
+    _, port = _address_of(base_url)
+    if own_port and port == int(own_port):
+        raise AddressRefused(IS_VOOL)
+    if port in _excluded_ports(None):
+        raise AddressRefused(IS_OLLAMA)
+    return probe_server(base_url, timeout=timeout)
+
+
+def provider_name_for(base_url: str) -> str:
+    """The lane name of a server: one per port on this computer, so two apps never share a lane."""
+    _, port = _address_of(base_url)
+    return f"local-server-{port}"
+
+
+def is_local_server_provider(provider_name: str) -> bool:
+    return str(provider_name or "").startswith("local-server-")
+
+
+def registered_server_models() -> list[dict[str, Any]]:
+    """The models added from local servers, read from the stored manifests only (no network)."""
+    from core.local_model_readiness import plain_readiness
+    from core.local_model_tool_certification import certification_status
+    from core.model_registry import ModelRegistry
+
+    rows: list[dict[str, Any]] = []
+    for manifest in ModelRegistry().list_manifests(enabled_only=True):
+        if not is_local_server_provider(manifest.provider_name):
+            continue
+        meta = dict((manifest.metadata or {}).get("local_server") or {})
+        entry: dict[str, Any] = {
+            "provider_name": manifest.provider_name,
+            "provider_id": manifest.provider_id,
+            "model_name": manifest.model_name,
+            "address": str(meta.get("address") or ""),
+            "kind": str(meta.get("kind") or ""),
+            "name": KIND_NAMES.get(str(meta.get("kind") or ""), ""),
+            "readiness": plain_readiness(None),
+        }
+        try:
+            status = certification_status(manifest)
+            entry["certification_state"] = str(status.get("state") or "unknown")
+            entry["readiness"] = plain_readiness(status)
+        except Exception:
+            pass
+        rows.append(entry)
+    rows.sort(key=lambda row: (row["address"], row["model_name"].lower()))
+    return rows
+
+
+__all__ = [
+    "KIND_NAMES",
+    "KNOWN_PORTS",
+    "PROBE_TIMEOUT_SECONDS",
+    "AddressRefused",
+    "ServerProbe",
+    "check_address",
+    "find_local_servers",
+    "is_local_server_provider",
+    "normalize_address",
+    "probe_server",
+    "provider_name_for",
+    "registered_server_models",
+]

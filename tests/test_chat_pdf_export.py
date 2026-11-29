@@ -13,6 +13,10 @@ from tests import test_chat_export_api as export
 from tests import test_chat_visuals_browser as visual_browser
 from tests.test_chat_export_copy_ui import HTML
 
+EN_MESSAGES = json.loads(
+    (Path(__file__).resolve().parents[1] / 'core' / 'i18n' / 'catalogs' / 'en.json').read_text(encoding='utf-8')
+)['messages']
+
 _isolated_home = export._isolated_home
 browser = visual_browser.browser
 
@@ -69,7 +73,11 @@ def test_pdf_keeps_the_existing_availability_and_session_gate():
 @pytest.mark.parametrize('source',[
     '![image](https://example.invalid/private.png)',
     '```mermaid\nsequenceDiagram\n  participant S\n  S->>T: level\n```',
-    'Unsupported glyph: \U0001f680',
+    # A letter of a script the PDF font cannot draw: dropping it would lose a word. This case
+    # used a rocket emoji until the Nov 5 live test made emoji decoration that never refuses a
+    # whole PDF (tests/presentation/test_pdf_emoji_are_decoration.py); the rocket now exports,
+    # see test_an_emoji_in_a_chat_exports_with_every_word_kept below.
+    'Unsupported glyph: \U00013000',
 ])
 def test_unsupported_content_refuses_instead_of_shipping_an_incomplete_pdf(source):
     export._seed(assistant=source)
@@ -77,6 +85,21 @@ def test_unsupported_content_refuses_instead_of_shipping_an_incomplete_pdf(sourc
     assert response.status == 422
     assert json.loads(response.body)['error'] == 'pdf_export_refused'
     assert not response.body.startswith(b'%PDF-')
+
+
+@pytest.mark.parametrize('source,kept',[
+    ('Unsupported glyph: \U0001f680 launch day.', ['Unsupported glyph:', 'launch day.']),
+    ('Top pick ⭐ for families, alarm ⏰ at 7.', ['Top pick ★ for families', 'at 7.']),
+    ('| Feature | VOOL | Other |\n|---|---|---|\n| Offline | ✅ | ❌ |', ['Offline', '✔', '✗']),
+])
+def test_an_emoji_in_a_chat_exports_with_every_word_kept(source,kept):
+    """The export door follows the Nov 5 decision: an emoji never refuses the whole PDF. A mark
+    that means something keeps a drawable form (a check, a cross, a star); pure decoration goes;
+    every word stays."""
+    export._seed(assistant=source)
+    text = pdf_text(export._export(format='pdf'))
+    for value in kept:
+        assert value in text, (value, text)
 
 
 def test_pdf_source_ceiling_refuses_without_a_partial_download(monkeypatch):
@@ -250,9 +273,12 @@ def test_native_transcript_export_uses_save_bridge_without_blob_navigation(brows
     markup = HTML[HTML.index('<div id="exportOverlay"'):HTML.index('<div id="bugReportOverlay"')]
     script = HTML[HTML.index('(function wireExport()'):HTML.index('xpCloseEl.addEventListener')]
     response = {'ok': True} if outcome == 'save' else ({'ok': False, 'cancelled': True} if outcome == 'cancel' else {'ok': False, 'message': 'Export unavailable'})
+    # The page's catalog reader; with no catalog loaded it returns the fallback, which equals
+    # the English catalog (tests/test_chat_page_plain_words_2.py pins that law).
     setup = '''
       let displayedChat = 'chosen-chat';
       function chatTitleFor(){return 'Chosen';}
+      function pageT(key, fallback){return fallback;}
       window.saved = [];
       window.pywebview = {api:{save_chat_export:async (...args)=>{window.saved.push(args);return RESULT;}}};
       window.fetch = async (url) => {
@@ -276,7 +302,11 @@ def test_native_transcript_export_uses_save_bridge_without_blob_navigation(brows
             assert page.locator('#exportOverlay').is_hidden()
         else:
             assert page.locator('#exportOverlay').is_visible()
-            assert page.locator('#exportStatus').inner_text() == ('Export cancelled.' if outcome == 'cancel' else 'Export unavailable')
+            # A refusal from the app reads one keyed sentence; the app's own words ("Export
+            # unavailable") go to the console only (plain error words, 05eb3412).
+            refused = EN_MESSAGES['chat.try_again']
+            assert page.locator('#exportStatus').inner_text() == ('Export cancelled.' if outcome == 'cancel' else refused)
+            assert 'Export unavailable' not in page.locator('#exportOverlay').inner_text()
     finally:
         page.close()
 

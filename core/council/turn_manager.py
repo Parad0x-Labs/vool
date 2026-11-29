@@ -276,16 +276,18 @@ class TurnManager:
                 res = SeatResult(Outcome.TIMED_OUT, error=f"deadline {cfg.timeout_s}s")
             except Exception as exc:  # transport/provider failure
                 res = SeatResult(Outcome.FAILED, error=str(exc)[:200])
-            # publish EVERY attempt's typed outcome immediately (L1/L4)
+            # publish EVERY attempt's typed outcome immediately (L1/L4). Recorded and published under
+            # one hold of the state lock: the quorum check reads the results under it, so a result it
+            # counts has its completion event on the bus first and JudgeReady can never precede it
+            # (test_S3_S4 caught JudgeReady seq 4 before the third completion, seq 5, about 1 run in 3).
             with self._state_lock:
                 self._results[seat_id].append((attempt, res))
-                sealed_already = self._sealed
-            if sealed_already and res.outcome is Outcome.VALID:
-                # L10: late valid work is diagnostic only.
-                self.bus.publish(Ev.LATE_DIAGNOSTIC, seat_id=seat_id,
-                                 detail="arrived after commit; recorded, mutates nothing")
-            else:
-                self._publish_result(seat_id, res, attempt)
+                if self._sealed and res.outcome is Outcome.VALID:
+                    # L10: late valid work is diagnostic only.
+                    self.bus.publish(Ev.LATE_DIAGNOSTIC, seat_id=seat_id,
+                                     detail="arrived after commit; recorded, mutates nothing")
+                else:
+                    self._publish_result(seat_id, res, attempt)
             if res.outcome in (Outcome.VALID, Outcome.FAILED, Outcome.TIMED_OUT,
                                Outcome.CANCELLED):
                 break

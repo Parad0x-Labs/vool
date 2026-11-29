@@ -183,7 +183,9 @@ _S_LOC = re.compile(rf"\b(?:where|which|wich|whcih|whihc|what|in\s+which|in\s+wh
 #: workspace identity answer owns. A location ask is a search only about what was said or done.
 _S_HERE_NOW = re.compile(
     r"\b(?:am\s+i|are\s+(?:we|you|u))\s+(?:currently\s+|now\s+|still\s+)?"
-    r"(?:in|on|at|inside|working|using|bound|scoped|set)\b"
+    # "which project are you looking at right now?" (re-audit 2026-10-29, coding:W02) is where VOOL
+    # is pointed now, not a search of old chats.
+    r"(?:in|on|at|inside|working|using|bound|scoped|set|looking\s+(?:at|in|into)|pointed|focused|viewing)\b"
     r"|\bis\s+(?:this|that)\s*[?.!]*$"
 )
 _S_WHERE = re.compile(
@@ -228,6 +230,9 @@ _S_ALL = re.compile(
     rf"(?:{_CHAT_N}s|history|chat\s+history|past\s+{_CHAT_N}s|old\s+{_CHAT_N}s)\b"
 )
 _CHAT_NOUN = re.compile(rf"\b{_CHAT_N}s?\b")
+#: "look up how long to boil eggs" asks for knowledge. A past-chat cue elsewhere in the sentence ("i
+#: saved a recipe link somewhere, anyway can you look up how ...") is not what the lookup is about.
+_S_KNOWLEDGE_LOOKUP = re.compile(r"\blook\s+(?:\w+\s+)?up\s+(?:how|what|when|why|whether|who|which)\b")
 #: With no chat noun, a "find ... we discussed" sentence about these is a file/web/code ask.
 _NOT_CHATS = re.compile(
     r"\b(?:file|files|folder|folders|directory|repo|repository|codebase|code|function|class|"
@@ -373,7 +378,9 @@ def _fold_simple(text: str) -> str:
 
 def looks_like_search(clause: str) -> bool:
     """Whether a clause asks WHERE something was said or done across the operator's chats."""
-    f = _fold_simple(clause)
+    # Request markers inside fenced material are data; quoted search topics remain intact.
+    request_text = re.sub(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)", " ", clause, flags=re.DOTALL)
+    f = _fold_simple(request_text)
     # "got a picture somewhere called beach2, can you locate it" is a file on this disk, not a chat.
     # Measured on the Mac 2026-10-28: "somewhere" read as a past-chat cue and the chat search took it.
     from core.execution.constants import machine_file_search_intent
@@ -384,6 +391,11 @@ def looks_like_search(clause: str) -> bool:
         return False
     if _S_LOC.search(f) or _S_WHERE.search(f) or _S_FORGOT.search(f) or _S_ALL.search(f):
         return True
+    lookup = _S_KNOWLEDGE_LOOKUP.search(f)
+    if lookup and not _CHAT_NOUN.search(f) and not _S_PAST.search(f[lookup.start():]):
+        # Measured 2026-10-29 (re-audit mailweb:W11): "somewhere" in the aside sent the egg
+        # question to the chat search. Only a past cue INSIDE the lookup keeps it ours.
+        return False
     if _S_FIND.search(f) and _S_PAST.search(f):
         # "find the file we discussed" is a file ask; with a chat named it is ours again.
         return bool(_CHAT_NOUN.search(f)) or not _NOT_CHATS.search(f)
@@ -443,8 +455,17 @@ def split_clauses(text: str) -> list[str]:
 
 def parse_housekeeping(text: str) -> Plan | None:
     """The whole message as housekeeping actions, or None when any part is something else."""
-    raw = " ".join(str(text or "").split())
-    if not raw or len(raw) > 2000:
+    original = str(text or "")
+    if len(original) > 2000:
+        return None
+    raw = " ".join(original.split())
+    if not raw:
+        return None
+    # "In what order did I bring up ..." asks about remembered conversation content, never a chat
+    # action, even when a broad "all" matcher sees "ONLY and ONLY" in it (BEAM 100K/14). "List the
+    # chats where I mentioned X" stays a chat search.
+    if (re.search(r"\bin\s+what\s+order\b", raw, re.IGNORECASE)
+            and re.search(r"\b(?:i|we)\b.{0,120}\b(?:bring(?:s|ing)?\s+up|brought\s+up|mentioned|raised|discussed)\b", raw, re.IGNORECASE)):
         return None
     actions: list[Action] = []
     for clause in split_clauses(raw):
@@ -655,7 +676,10 @@ def _do_search(run: _Run, action: Action, *, wants_pin_after: bool) -> bool:
         return True
     if result.unique:
         hit = hits[0]
-        line = "Found it: " + _chat_label(hit["title"], project_name=hit["project_name"], archived=hit["archived"], current=hit["is_current_chat"])
+        # Say WHERE it was found: "in your chat X" / "in this chat" (0.7.8 sweep block 1c: "Found it:
+        # <title>" did not say the find came from another of the person's chats).
+        where = "in this chat" if hit["is_current_chat"] else "in your chat"
+        line = f"Found it {where}: " + _chat_label(hit["title"], project_name=hit["project_name"], archived=hit["archived"], current=hit["is_current_chat"])
         when = _when(hit["snippet_ts"] or hit["updated_at"])
         if when:
             line += f", {when}"
@@ -846,6 +870,34 @@ def _note_completed_write(run: _Run, position: int, kind: str, written_before: i
         run.completed.append(position)
 
 
+def _record_execution_facts(run: _Run, plan: Plan, *, session_id: str, source_context: dict[str, object] | None) -> None:
+    """File each write this turn completed as an execution fact of this turn (`core.execution_truth`).
+
+    The action-claim gate (e726cfe8) holds "Renamed this chat to **X**" and "Pinned it" to a receipt
+    of this turn, and this lane recorded none: its true report of a rename and a pin that ran and read
+    back was replaced with "I cannot verify the claimed action" (CI #681 on the v0.8 line,
+    test_housekeeping_turn_closure). Only completed writes are filed; a search, a list, an asked,
+    refused or failed action is not. Keyed like the rules lane's facts: the turn's own key and its
+    request id, so the in-turn seal and the served door both find them. Never raises.
+    """
+    try:
+        from core.execution_truth import KIND_TOOL, record_execution, resolve_turn_key
+
+        context = dict(source_context or {})
+        keys = {resolve_turn_key(context, None), str(context.get("request_id") or "").strip()} - {""}
+        for position in run.completed:
+            if position >= len(plan.actions) or plan.actions[position].kind not in _MUTATING:
+                continue
+            action = plan.actions[position]
+            name = f"{LANE_ID}.{action.kind}"
+            for turn_key in sorted(keys):
+                record_execution(session_id=str(session_id or ""), turn_key=turn_key, kind=KIND_TOOL, name=name,
+                                 ok=True, status="executed", detail={"position": position, "value": action.value},
+                                 dedupe=f"{name}:{position}:{action.value}")
+    except Exception:
+        return
+
+
 def _record_demand_receipts(message: str, run: _Run, *, plan_text: str) -> None:
     """Attest, per demand unit, the actions this turn completed -- on the same discharge channel
     the conductor and planned sub-turns use (`core.conductor.obligation_ledger`).
@@ -956,6 +1008,42 @@ def execute_plan(plan: Plan, *, session_id: str, mutations_allowed: bool = True,
     return run
 
 
+def _normalization_gains_actions(plan: Plan | None, original: Plan | None) -> bool:
+    """Whether normalization added an action the original bytes do not carry.
+
+    Multiset over (kind, value): every action of the normalized plan must be covered by one
+    in the original-bytes plan. Original bytes that do not parse carry none, so anything that
+    appears only after normalization (a fenced example, a pasted command) is gained and refused.
+    """
+    carried = [(action.kind, action.value) for action in (original.actions if original else ())]
+    for action in (plan.actions if plan else ()):
+        try:
+            carried.remove((action.kind, action.value))
+        except ValueError:
+            return True
+    return False
+
+
+def _a_file_find_the_judge_kept(plan: Plan, text: str) -> bool:
+    """Whether a plan that only searches chats is a file find the turn's own judge read and kept.
+
+    The search grammar reads a retrieval verb beside a past cue as a chat search, and "somewhere" is such a cue: iMac
+    gate34 on 571e05675, "can you locate the packing list for my ski trip somewhere on this mac?" was judged a file
+    find (kept by its own yes/no), and this lane answered "I couldn't find ... in any of your 1 chat" with no file
+    tool run. A message that names a chat or a project stays a chat search whatever the judge read."""
+    if not plan.actions or any(action.kind != "search" for action in plan.actions):
+        return False
+    folded, _offsets = fold_with_offsets(str(text or ""))
+    if _CHAT_NOUN.search(folded) or re.search(r"\bprojects?\b", folded):
+        return False
+    try:
+        from core.plugin_ask import judged_builtins
+
+        return "find" in judged_builtins(text)
+    except Exception:
+        return False
+
+
 def maybe_handle_housekeeping_request(
     agent: Any,
     *,
@@ -967,11 +1055,27 @@ def maybe_handle_housekeeping_request(
 ) -> dict[str, Any] | None:
     """The front door's housekeeping lane. Returns {"result": ...} when it owns the turn."""
     text = str(raw_user_input or effective_input or "")
+    # The shared demand authority already recognizes an explicit X retrieval.
+    # Conversation search must not consume it before the normal tool gates run.
+    from core.tool_demand_signals import resolve_demand_signals
+
+    if any(intent.startswith("x.") for intent in resolve_demand_signals(text).explicit_intents):
+        return None
     try:
+        from core.turn_contract import TURN_REQUEST_KEY, TurnRequest
+
+        request = (source_context or {}).get(TURN_REQUEST_KEY)
         plan = parse_housekeeping(text)
+        # Normalization may strip fences or collapse a document's whitespace. It cannot GAIN
+        # authority the accepted request's original bytes did not carry: a search, rename, pin,
+        # archive or move that only appears after normalization is declined.
+        if isinstance(request, TurnRequest) and _normalization_gains_actions(plan, parse_housekeeping(request.user_text)):
+            return None
     except Exception:
         plan = None
     if plan is None or not may_finalize:
+        return None
+    if _a_file_find_the_judge_kept(plan, text):
         return None
     from core import chat_housekeeping as hk
     from core.agent_runtime.intent_claims import commands_forbidden_in_context
@@ -1002,6 +1106,7 @@ def maybe_handle_housekeeping_request(
     if not private:
         hk.record_handled_request(session_id, effective_input or text)
     _record_demand_receipts(str(effective_input or text), run, plan_text=text)
+    _record_execution_facts(run, plan, session_id=session_id, source_context=source_context)
     response = "\n".join(line for line in run.lines if line).strip() or "I didn't find anything to change."
     response = response.replace("…**.", "…**").replace("….", "…")
     details = {"lane": LANE_ID, "actions": run.details}

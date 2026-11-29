@@ -167,6 +167,7 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
         # technical chip, and single-word homographs that are the correct term in
         # the locales that keep them (fr Notifications/Note/source/images, de
         # Updates, es/fr/pt local/cloud, pl/tr model, pl Alert).
+        "doctor.part.updates",
         "keys.test.refused_detail",
         "notif.images",
         "notif.pop_title",
@@ -197,10 +198,16 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
         # Local/Cloud differ translate them (the allowlist only carries the homographs
         # that are genuinely the locale's own correct word).
         "header.lane_auto",
+        # the first-run model picker's row: a model name and a size in GB, placeholders and unit only
+        "setup.picker.row",
         "header.lane_cloud",
         "header.lane_local",
         "header.update_chip",
         "header.update_pop_aria",
+        # the Settings drawer toggle (settings-phone-linux-words-20261029): "Menu" is the
+        # genuinely correct word in the locales that keep it (fr/pt/vi), the same single-word
+        # homograph class as header.model_label above.
+        "settings.nav.menu",
         "header.update_popover_title",
         "mode.auto",
         "mode.js.auto",
@@ -250,6 +257,16 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
         "vx.toolbelt.plugins",
         "wallet.pin_short",
         "wallet.signature",
+        # the private camera's "Video" tab: the locale's own word in de/tr/vi
+        "phone.capture.video",
+        # the media page's "Photos" (fr) and "Videos" (de): the locale's own words
+        "medialib.kind_photo",
+        "phone.vault.title",
+        "medialib.kind_video",
+        # camera words that are the locale's own: "Flash" (es/fr/pt), "Filter" and "Warm" (de)
+        "phone.camera.flash",
+        "phone.camera.filter",
+        "phone.camera.filter_warm",
     }
 )
 

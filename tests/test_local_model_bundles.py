@@ -4,6 +4,7 @@ from core.llamacpp_capability_probe import CapabilityProbeResult
 from core.local_model_bundles import (
     SPEED_TIER_ROLES,
     bundle_spec,
+    installed_ollama_role_for_model,
     llamacpp_offload_layers,
     model_parameter_billions,
     resolve_local_bundle_recommendation,
@@ -103,9 +104,9 @@ def test_gpu_capability_rejected_falls_back_to_cpu_bundle() -> None:
 def test_detected_nvidia_gpu_gets_vram_sized_ollama_bundle_without_llamacpp_probe() -> None:
     # The Ollama-on-GPU path (the "1080 only got a 4B" regression): a usable GTX 1080 (8GB VRAM,
     # modest 8GB RAM) with NO live llama.cpp probe is still VRAM-sized to bucket B and gets the
-    # Ollama (no_gpu) bundle. Its daily model is qwen2.5:7b, not qwen3:8b: an 8B thinking model
-    # partial-offloads on a 6-10GB GPU (~47s/turn, some failures) where the 7B fits and answers in
-    # ~4s. gpu_capability_used stays False because this is Ollama CUDA offload, not llama.cpp/GGUF.
+    # Ollama (no_gpu) bundle. Its daily model is qwen3.5:4b, not an 8-9B: an 8B partial-offloads
+    # on a 6-10GB GPU (~47s/turn, some failures) where the 4B fits the card whole.
+    # gpu_capability_used stays False because this is Ollama CUDA offload, not llama.cpp/GGUF.
     probe = {"ram_gb": 8.0, "accelerator": "cuda", "vram_gb": 8.0, "accelerator_status": "usable"}
     rec = resolve_local_bundle_recommendation(
         probe=probe, free_disk_gb=300.0, secondary_local_model_name="gemma3:4b",
@@ -114,7 +115,7 @@ def test_detected_nvidia_gpu_gets_vram_sized_ollama_bundle_without_llamacpp_prob
     assert rec.recommended_bundle.bundle_id == "triple_bucket_b_no_gpu"
     assert not rec.gpu_capability_used
     daily = {item.role: item for item in rec.recommended_bundle.role_models}["daily_accelerated"]
-    assert daily.model == "qwen2.5:7b"
+    assert daily.model == "qwen3.5:4b"
     for role_model in rec.recommended_bundle.role_models:
         assert role_model.backend == "ollama"
 
@@ -245,6 +246,23 @@ def test_model_parameter_billions_unaffected_for_registered_moe_models() -> None
     # active, count) -- the metadata lookup returns before the regex fallback is ever reached, so
     # this fix must not change its answer.
     assert model_parameter_billions("qwen3:30b-a3b") == 30.0
+
+
+def test_an_installed_mixture_of_experts_model_is_filed_by_its_total_size() -> None:
+    # The Q3_K_M build of Qwen3-30B-A3B-Instruct-2507 pulled from Hugging Face has no metadata row.
+    # Read by its active count (3B) it was registered as a lightweight helper; it is the 30B model
+    # its library twin is, and takes the same role.
+    twin = installed_ollama_role_for_model(model_name="qwen3:30b-instruct", primary_model="qwen3.5:9b")
+    assert twin == "heavy_reasoning"
+    assert (
+        installed_ollama_role_for_model(
+            model_name="hf.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF:Q3_K_M", primary_model="qwen3.5:9b"
+        )
+        == twin
+    )
+    # Small models still take the helper role, and the daily model stays general.
+    assert installed_ollama_role_for_model(model_name="qwen3:0.6b", primary_model="qwen3.5:9b") == "lightweight_utility"
+    assert installed_ollama_role_for_model(model_name="qwen3.5:9b", primary_model="qwen3.5:9b") == "general"
 
 
 # --- scan bounds (CodeQL polynomial-redos 109 and its storage twin) ------------------------------

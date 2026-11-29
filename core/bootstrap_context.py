@@ -383,6 +383,58 @@ def _log_transcript_assembled(source: str, transcript: list[dict[str, str]], ses
     return transcript
 
 
+_DATA_STORE_WORDS_RE = re.compile(
+    r"\b(?:databases?|databse|datbase|db|tables?|tabels?|spreadsheets?|sheets?|csv|workbook)\b", re.IGNORECASE
+)
+_WHAT_WAS_SAID_RE = re.compile(
+    r"\b(?:did\s+i\s+(?:say|tell|mention)|i\s+(?:said|told\s+you|mentioned)|you\s+(?:said|told\s+me)|remember|recall)\b",
+    re.IGNORECASE,
+)
+
+
+def _chat_works_on_a_data_store(transcript: list[dict[str, str]]) -> bool:
+    return any(
+        str(message.get("role") or "") == "user" and _DATA_STORE_WORDS_RE.search(str(message.get("content") or ""))
+        for message in list(transcript or [])
+        if isinstance(message, dict)
+    )
+
+
+def _asks_for_what_was_said(query: str) -> bool:
+    return bool(_WHAT_WAS_SAID_RE.search(str(query or "")))
+
+
+def _capsule_block_carries_no_evidence(text: str) -> bool:
+    """Whether a ``<retrieved_context>`` block holds no evidence at all.
+
+    A grounding block whose every evidence-bearing field is empty (no actions, no queries, no
+    sources, zero source_count) says only "nothing happened" -- measured on the model-free speed
+    harness it rode every plain turn as ~420 bytes. Blocks with content, and blocks whose body does
+    not parse as the observation JSON, are always kept (fail toward shipping).
+    """
+    body = str(text or "").strip()
+    if not body.startswith("<retrieved_context>"):
+        return False
+    brace = body.find("{")
+    close = body.rfind("}")
+    if brace == -1 or close <= brace:
+        return False
+    try:
+        payload = json.loads(body[brace : close + 1])
+    except ValueError:
+        return False
+    if not isinstance(payload, dict):
+        return False
+    return (
+        not payload.get("actions_taken")
+        and not payload.get("queries_run")
+        and not payload.get("sources")
+        and not payload.get("source_domains")
+        and not payload.get("notes")
+        and int(payload.get("source_count") or 0) == 0
+    )
+
+
 def _with_semantic_memory_capsule(
     transcript: list[dict[str, str]],
     *,
@@ -416,6 +468,12 @@ def _with_semantic_memory_capsule(
     base = list(transcript or [])
     if not clean_session or not query:
         return base
+    if _chat_works_on_a_data_store(base) and not _asks_for_what_was_said(query):
+        # A question in a chat about the person's database, table or sheet is about that data,
+        # which a tool reads. The memory capsule's "answer from these records" framing made the
+        # model answer "The records do not state how many titles we have in total" with the
+        # database tools offered, and copy that line into later answers (database run 12).
+        return base
     try:
         from core.local_ollama_inventory import env_flag_enabled
 
@@ -444,11 +502,16 @@ def _with_semantic_memory_capsule(
                     "runtime_home", "question_as_of", "search_expansions",
                     "request_id", "turn_id", "cancel_turn_id", "task_id",
                     "session_id", "runtime_session_id", "_grounding_lifecycle_id",
+                    "available_prompt_tokens", "model_context_window", "context_window", "num_ctx",
                 }
             }
             injection_context["chat_id"] = clean_session
             injection_args = {"source_context": injection_context}
-            if _context_retrieval.query_requests_complete_collection(query):
+            # A known model window sizes retrieval inside inject_retrieved, for every turn.
+            from core.context_budgeter import available_prompt_tokens
+
+            if (_context_retrieval.query_requests_complete_collection(query)
+                    and not available_prompt_tokens(injection_context)):
                 from core.context_capsule_v2 import estimate_tokens, resolve_budget
 
                 # This producer injects semantic evidence only. The existing
@@ -474,7 +537,16 @@ def _with_semantic_memory_capsule(
             )
         finally:
             _context_retrieval._set_retrieval_telemetry(prior_telemetry)
-        return [dict(message) for message in injected if message is not carrier_turn]
+        kept = [
+            dict(message)
+            for message in injected
+            if message is not carrier_turn
+            and not (
+                str(message.get("role") or "") == "system"
+                and _capsule_block_carries_no_evidence(str(message.get("content") or ""))
+            )
+        ]
+        return kept
     except Exception:
         return base
 
@@ -617,6 +689,15 @@ def _evidence_digest(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _one_spaced(value: Any) -> str:
+    """A question with every run of white space read as one space.
+
+    The seal is written from the message as it was typed. It is read back with the turn's working text, in which a
+    line break has become a space. The same words in the same order are the same question; anything else is not.
+    """
+    return " ".join(str(value or "").split())
+
+
 def _request_evidence_context_ids(context: dict) -> dict[str, str]:
     # Canonical dialogue identity, client cancellation and API request identity
     # are separate namespaces. Capture existing producer values; never invent one.
@@ -649,6 +730,7 @@ def seal_request_evidence(
         "text": text, "chat_id": clean_session, "source": "canonical_runtime_transcript",
         "turn_id": str(turn_id or "").strip(),
         "query_sha256": _evidence_digest(str(question or "").strip()),
+        "query_spaced_sha256": _evidence_digest(_one_spaced(question)),
         "request_sha256": _evidence_digest(messages),
         "text_sha256": _evidence_digest(text),
         "evidence_texts": texts, "evidence_sha256": _evidence_digest(texts),
@@ -681,7 +763,11 @@ def _request_evidence_binding_valid(
     record: dict, context: dict, question: str | None, *, validate_context_identity: bool = True,
 ) -> bool:
     if question is not None and record.get("query_sha256") != _evidence_digest(str(question).strip()):
-        return False
+        # Measured on the real app: a two-line message asking for a past time never matched its own seal, the
+        # past-time check was handed no evidence, and a right, recorded date was replaced by its refusal.
+        spaced = record.get("query_spaced_sha256")
+        if not spaced or spaced != _evidence_digest(_one_spaced(question)):
+            return False
     bindings = record.get("identity_bindings")
     if bindings is not None:
         if (not isinstance(bindings, dict)
@@ -1378,6 +1464,9 @@ def build_bootstrap_context(
             # deliberately NOT resurrected here: that was a cross-turn bleed (a screen question
             # inherited a prior "telegram" subject). A genuine follow-up still carries its
             # subject through `references`, which adapt_user_input resolves for real anaphora.
+            # The empty rendering ("none. References: none.") stays: the bootstrap budgeter's
+            # admission cascade is pinned by test_the_chat_bootstrap_budget_holds_the_mandatory_set,
+            # and omitting the item flipped which mandatory block the budget trims.
             content=(
                 f"Current topics: {_compact_join(topic_hints, limit=4) or 'none'}. "
                 f"References: {_compact_join(references, limit=3) or 'none'}."
@@ -1447,9 +1536,12 @@ def build_bootstrap_context(
             item_id="bootstrap-task",
             layer="bootstrap",
             source_type="task_constraints",
-            title="Active task constraints",
+            # Named as VOOL's routing note, not "task": asked "any tasks left to do?" about the
+            # person's own task table, the model answered from this block ("the active task
+            # constraints indicate that the task class is unknown") -- database run 9, 2026-11-12.
+            title="VOOL's internal routing note (not the person's tasks or to-do items)",
             content=(
-                f"Task class: {classification.get('task_class', 'unknown')}. "
+                f"Request type: {classification.get('task_class', 'unknown')}. "
                 f"Summary: {getattr(task, 'task_summary', '')}. "
                 f"Risk flags: {_compact_join(list(classification.get('risk_flags') or []), limit=4) or 'none'}."
             ),

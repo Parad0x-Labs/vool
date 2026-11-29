@@ -33,6 +33,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from core import apple_developer_tools
+
 from ._limits import SUBPROCESS_TIMEOUT_S
 from ._sandbox import run_confined
 from ._types import ReaderFailed, ReaderUnavailable
@@ -206,7 +208,7 @@ def toolchain_available() -> bool:
     """Buildable AND confinable. A helper this runtime could not sandbox is not available to it."""
     from . import _sandbox
 
-    return platform.system() == "Darwin" and os.access(SWIFTC, os.X_OK) and _sandbox.confinement_available()
+    return platform.system() == "Darwin" and apple_developer_tools.installed(SWIFTC) and _sandbox.confinement_available()
 
 
 def _toolchain_unavailable_words() -> tuple[str, str]:
@@ -218,7 +220,7 @@ def _toolchain_unavailable_words() -> tuple[str, str]:
     """
     if platform.system() != "Darwin":
         return "Voice typing isn't available on this computer yet.", ""
-    if not os.access(SWIFTC, os.X_OK):
+    if not apple_developer_tools.installed(SWIFTC):
         return (
             "Voice typing needs Apple's free Command Line Tools, which aren't installed on this Mac.",
             "Install them from Apple, then restart VOOL to turn on voice typing.",
@@ -275,6 +277,24 @@ def ensure_tool() -> Path:
     return binary
 
 
+def _not_authorized() -> ReaderUnavailable:
+    """Speech recognition is not granted to VOOL. The macOS state ("notDetermined", "denied", "restricted") is
+    a code, not words: dictation and audio files say this one thing, and carry the Speech Recognition pane so
+    the page shows "Open Mac settings"."""
+    from core.mac_settings import settings_pane
+
+    return ReaderUnavailable(
+        "Voice typing needs your permission: speech recognition is not granted to VOOL on this Mac.",
+        code="speech_recognizer_unauthorized",
+        remediation=(
+            "Open the Mac's System Settings, then Privacy & Security → Speech Recognition, and turn VOOL on. "
+            "Until then voice typing and audio files stay off."
+        ),
+        fmt="audio",
+        mac_settings_pane=settings_pane("speech"),
+    )
+
+
 def _run(args: list[str], *, scratch: Path, timeout: int = SUBPROCESS_TIMEOUT_S) -> dict[str, Any]:
     binary = ensure_tool()
     result = run_confined(
@@ -290,15 +310,7 @@ def _run(args: list[str], *, scratch: Path, timeout: int = SUBPROCESS_TIMEOUT_S)
         if detail.startswith("unauthorized:"):
             # The macOS authorization state ("notDetermined", "denied", "restricted") is a code, not
             # words; the person reads what to do. The code stays on the typed error for diagnostics.
-            raise ReaderUnavailable(
-                "Voice typing needs your permission: speech recognition is not granted to VOOL on this Mac.",
-                code="speech_recognizer_unauthorized",
-                remediation=(
-                    "Open System Settings → Privacy & Security → Speech Recognition and turn VOOL on. "
-                    "Until then voice typing and audio files stay off."
-                ),
-                fmt="audio",
-            )
+            raise _not_authorized()
         if "recognizer-unavailable" in detail:
             raise ReaderUnavailable(
                 "No speech recogniser is installed for this language on this machine.",
@@ -314,12 +326,20 @@ def _run(args: list[str], *, scratch: Path, timeout: int = SUBPROCESS_TIMEOUT_S)
                 fmt="audio",
             )
         if "unreadable-audio" in detail:
-            raise ReaderFailed("The audio decoder failed: the file could not be opened as audio.", code="decoder_failed", fmt="audio")
-        raise ReaderFailed(f"The audio decoder failed: {detail}", code="decoder_failed", fmt="audio")
+            raise ReaderFailed("The audio could not be opened for reading.", code="decoder_failed", fmt="audio")
+        # The helper's own output goes to the log: the message is shown to the person as written
+        # (the chat page shows dictation's typed words), so it carries no tool output.
+        _LOG.warning("speech helper could not read the audio: %s", detail)
+        raise ReaderFailed("The audio could not be read.", code="decoder_failed", fmt="audio")
     try:
         payload = json.loads(result.stdout.decode("utf-8", "replace") or "{}")
     except ValueError as exc:
-        raise ReaderFailed("The audio decoder produced output this runtime could not read.", code="decoder_bad_output", fmt="audio") from exc
+        raise ReaderFailed(
+            "I couldn't understand what the audio reader sent back. Try the file again, or attach "
+            "a transcript as text.",
+            code="decoder_bad_output",
+            fmt="audio",
+        ) from exc
     return payload if isinstance(payload, dict) else {}
 
 
@@ -394,15 +414,7 @@ def transcribe_unavailable(locale: str = DEFAULT_LOCALE) -> ReaderUnavailable | 
     if authorization != "authorized":
         # The macOS state ("notDetermined", "denied", "restricted") is a code, not words: the same
         # message as the transcription path, so dictation and audio files say one thing.
-        return ReaderUnavailable(
-            "Voice typing needs your permission: speech recognition is not granted to VOOL on this Mac.",
-            code="speech_recognizer_unauthorized",
-            remediation=(
-                "Open System Settings → Privacy & Security → Speech Recognition and turn VOOL on. "
-                "Until then voice typing and audio files stay off."
-            ),
-            fmt="audio",
-        )
+        return _not_authorized()
     if facts.get("recognizer_available") is not True:
         return ReaderUnavailable(
             "No speech recogniser is installed for this language on this machine.",

@@ -26,9 +26,9 @@ from core.kas.egress_census import modules_with_direct_egress
 #: never checked.
 KNOWN_DIRECT_EGRESS: dict[str, tuple[int, str]] = {
     # --- verified third-party egress outside the door. These are the real bypasses. ---
-    "adapters/openai_compatible_adapter.py": (11, "verified: requests-named calls now delegate to core.provider_http; raw transport is owned by its worker"),
     "core/email_providers/base.py": (2, "verified: the email lane's own provider transport -- OAuth token refresh and provider REST calls to fixed endpoints, default TLS context, bounded timeouts, typed refusal mapping; read for this entry when the census flagged it after the email lane merge"),
     "core/provider_http.py": (4, "verified: three requests imports for the provider worker and one urllib fallback for selected Ollama inventory/pulls; loopback uses an empty proxy handler and refuses redirects, non-loopback admission stays with its caller"),
+    "core/plugin_services.py": (2, "verified: requests Response/exception compatibility and one HTTPSConnection using an already connected, public-DNS-pinned TLS socket; enabled package consent, exact declared hosts, own credential slots, no redirects/proxies, bounded transfer and disable cancellation are enforced here and in core.plugin_network"),
     "core/wallet/lifecycle.py": (1, "verified: Solana JSON-RPC client; constructor checks network and RPC URL allowlists before transport"),
     "tools/probe_openrouter_reasoning_budget.py": (1, "verified: explicit development CLI sends a credentialed completion to the fixed OpenRouter endpoint"),
     "core/cloud_transport.py": (1, "verified: re-implements the door's veto->report->open sequence with its own requests call"),
@@ -41,6 +41,7 @@ KNOWN_DIRECT_EGRESS: dict[str, tuple[int, str]] = {
     "core/council/dispatch.py": (3, "verified: the local VOOL daemon on loopback"),
     "core/updater/health.py": (1, "verified: the local health endpoint on loopback"),
     "core/local_ollama_inventory.py": (1, "verified: the local Ollama inventory"),
+    "core/local_model_servers.py": (1, "verified: one urllib.request import building the GET {base_url}/models probe of a model app on this computer (LM Studio, llama.cpp); the address is refused before any network use unless it is loopback (normalize_address, probe_server), and the request itself goes through provider_http.urlopen with no redirects and no proxy"),
     "core/gpu_inference_probe.py": (1, "verified: a local inference probe"),
     "core/system_resources.py": (1, "verified: a local resource probe"),
     "core/resource_governor.py": (5, "verified: local resource probes"),
@@ -56,7 +57,7 @@ KNOWN_DIRECT_EGRESS: dict[str, tuple[int, str]] = {
     "core/craft_upgrade.py": (3, "unreviewed"),
     "core/embedding_service.py": (2, "unreviewed"),
     "core/fact_extractor.py": (2, "unreviewed"),
-    "core/intent_arbiter.py": (6, "unreviewed"),
+    "core/intent_arbiter.py": (8, "verified: four sites, each an import plus a call, all to the local Ollama endpoint from _ollama_chat_url (loopback is not enforced): the model listing GET, and three chat posts each sealed by seal_direct_provider_invocation first -- arbitrate, the follow-up arbiter (2026-11-12) and the prewarm"),
     "core/kernel/repl.py": (1, "unreviewed"),
     "core/llm_eval/procedural_runner.py": (1, "unreviewed"),
     "core/local_media_render.py": (1, "unreviewed"),

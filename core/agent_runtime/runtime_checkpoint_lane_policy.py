@@ -275,6 +275,18 @@ def _email_work_owns_follow_up(user_input: str, source_context: dict[str, object
         return False
 
 
+def _database_work_owns_follow_up(user_input: str, source_context: dict[str, object] | None) -> bool:
+    try:
+        from core.database_work_state import active_database_work_intents
+        from core.retrieval_constraints import analyze_retrieval_constraints
+
+        if analyze_retrieval_constraints(str(user_input or "")).forbids_all_tools:
+            return False
+        return bool(active_database_work_intents(dict(source_context or {})))
+    except Exception:
+        return False
+
+
 def should_keep_ai_first_chat_lane(
     agent: Any,
     *,
@@ -361,6 +373,46 @@ def should_keep_ai_first_chat_lane(
 
     if asks_for_a_file(user_input):
         return False
+    # An explicit web demand ("open the Wikipedia page for the Daugava river and tell me how long
+    # it is") needs the web tools this lane cannot offer. Measured 2026-11-11 (battery v10,
+    # installed build): the demand signal seated web.search, the turn was kept here anyway, and
+    # the model answered "Let me fetch the Wikipedia page ... give me a sec" while nothing ran.
+    from core.tool_demand_signals import resolve_demand_signals
+
+    # A fresh lookup the live-information lane serves ("latest telegram bot api updates") stays: that
+    # lane retrieves inside this one, as it did before the online reading seated web.search for it
+    # (red team R3-08, 2026-11-12); the person's own "search the web for ..." still leaves.
+    _demand = resolve_demand_signals(user_input)
+    if "web" in _demand.required_families and not (
+        _demand.web_by_online_reading_only and agent._live_info_mode(user_input, interpretation=interpretation)
+    ):
+        return False
+    # An ask the person's connected X account answers needs the X tools this lane cannot offer.
+    # Measured 2026-11-12 in the running app (X connected, account read on): "Look up the X
+    # account @vool_garden" was kept here as a live-information question and the model, offered
+    # no tools, answered "I can't use X from this chat right now".
+    from core.x_api import serves_ask as x_serves_ask
+
+    if x_serves_ask(user_input):
+        return False
+    # Database work ("whats in the users table?") needs the database tools this lane cannot
+    # offer; without them the model only promises to connect. Registered tools only.
+    from core.database_work_state import note_database_demand
+    from core.tool_demand_signals import asks_for_database_work
+
+    if asks_for_database_work(user_input):
+        note_database_demand(source_context)
+        return False
+    # An installed TOOL skill the words matched needs its tools, and this tools-less lane cannot
+    # offer them: the skill rendered as guidance beside an empty tool list and its workflow was
+    # unreachable (measured on the served rig: 14 of 26 tool-skill turns stayed here, rounds
+    # carried no catalog at all). Read through the SAME matcher the offer seats from
+    # (core.execution.planner's release arm over core.plugin_skills.rank_skills), owner-local
+    # only, so this lane, the tool gate and the offer cannot disagree about which skills matched.
+    from core.execution.planner import _matched_tool_skill_releases_the_lane
+
+    if _matched_tool_skill_releases_the_lane(str(user_input or ""), source_context):
+        return False
     from core.stipulated_frame import stipulated_frame_active
 
     if stipulated_frame_active(user_input, source_context=source_context):
@@ -435,6 +487,10 @@ def should_keep_ai_first_chat_lane(
     # wording. Placed after every specific lane decision above, so only the class-based keep below
     # is overridden -- and never for a turn that forbids tools.
     if _email_work_owns_follow_up(user_input, source_context):
+        return False
+    # Same for a session mid database work (core.database_work_state): its follow-ups ("and how
+    # many are pending?") name no database, so the wording cannot release them.
+    if _database_work_owns_follow_up(user_input, source_context):
         return False
 
     return routed_task_class in {

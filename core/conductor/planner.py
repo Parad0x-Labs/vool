@@ -27,6 +27,7 @@ exactly as they do today.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import uuid
@@ -303,7 +304,40 @@ def parse_clauses(raw: str) -> list[ProposedClause]:
                 index=index, request=request, operation=operation, depends_on=tuple(depends)
             )
         )
-    return clauses
+    # N3 / files:F02 (2026-10-29): a proposed clause that is ONLY filler ("quick one",
+    # "btw", a "like for ..." qualifier) is dropped HERE, before it can become a request.
+    # Measured as "quick one, how tall is the eiffel tower?": the planner proposed the
+    # lead-in as a clause, `_verify_no_invented_content` rightly admitted it (every word is
+    # the user's own), and the unservable node composed "- quick one -- the available
+    # answer path does not safely match this request" beside a fully answered height
+    # question. Filler is the ONE shared vocabulary (core.agent_runtime.filler_words); a
+    # clause with one word of its own still plans exactly as before, so a real second
+    # request keeps splitting. A depends_on edge into a dropped clause goes with it (a real
+    # request never depends on filler), and the survivors are re-indexed dense from 0 so
+    # the DAG checks downstream see the same shape they see today.
+    from core.agent_runtime.filler_words import is_filler_fragment, is_method_clause
+
+    kept = [clause for clause in clauses if not is_filler_fragment(clause.request)]
+    # A clause that only names HOW its neighbour is to be done ("use the calculator please", "with web search") is
+    # that neighbour's method, not a request: kept as its own clause it died unanswered beside a correct product
+    # (real-app gate on the v0.8 line, Nov 24). Dropped only while a real request is left for it to belong to.
+    if any(not is_method_clause(clause.request) for clause in kept):
+        kept = [clause for clause in kept if not is_method_clause(clause.request)]
+    if len(kept) == len(clauses):
+        return clauses
+    remap = {clause.index: new_index for new_index, clause in enumerate(kept)}
+    return [
+        replace(
+            clause,
+            index=new_index,
+            depends_on=tuple(
+                remap[dep]
+                for dep in clause.depends_on
+                if dep in remap and remap[dep] < new_index
+            ),
+        )
+        for new_index, clause in enumerate(kept)
+    ]
 
 
 def _verify_no_invented_content(clauses: Sequence[ProposedClause], original: str) -> bool:
@@ -315,6 +349,163 @@ def _verify_no_invented_content(clauses: Sequence[ProposedClause], original: str
         for clause in clauses
     ]
     return verify_plan(tasks, original)
+
+
+_REMARK_ON_WHAT_YOU_KNOW_RE = re.compile(
+    r"(?:come\s+on,?\s+)?(?:surely\s+)?you\s+(?:know|remember|should\s+know)\s+(?:this|that|it)(?:\s+one)?"
+    r"(?:\s+(?:already|by\s+now))?",
+    re.IGNORECASE,
+)
+
+
+def _spans_that_ask_nothing(original: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
+    """`(what the message says but does not ask, what it asks)` as spans of `original`, or None.
+
+    The ONE interpretation of the message (`answer_coverage.interpret_request`) already reads "my
+    mate says her life is like one big locked file" as the context of "whats she on about?", and
+    "you know this one" as a remark on "whats my sisters name?". None when it cannot be read.
+    """
+    try:
+        from core.agent_runtime.answer_coverage import interpret_request
+
+        units = tuple(interpret_request(original).units)
+    except Exception:
+        return None
+    # A constraint can be a deliverable the planner is right to plan ("and show the working", "say
+    # exactly what cannot be determined"), so of the constraints only a remark on what the assistant
+    # knows asks nothing; every context statement does. A sentence that only shapes the reply ("Two
+    # sentences.", "Keep it to one line.") asks nothing either, whatever kind it was read as:
+    # measured 2026-11-12 in the real app on the v0.8 head, "What is a good way to keep basil alive
+    # on a windowsill? Two sentences." was planned as two requests and the reply ended in "Could not
+    # be answered: Two sentences." The directive grammar is the retrieval lane's, its one owner.
+    try:
+        from core.context_retrieval import _sentence_is_answer_frame
+    except Exception:  # pragma: no cover - the grammar is part of the same build
+        def _sentence_is_answer_frame(_sentence: str) -> bool:
+            return False
+
+    def _asks_nothing(unit: Any) -> bool:
+        if unit.kind == "context":
+            return True
+        if _sentence_is_answer_frame(str(unit.text or "")):
+            return True
+        return unit.kind == "constraint" and bool(_REMARK_ON_WHAT_YOU_KNOW_RE.fullmatch(
+            " ".join(str(unit.text or "").split()).strip(" .,!?")))
+
+    return ([(u.start, u.end) for u in units if _asks_nothing(u)],
+            [(u.start, u.end) for u in units if not _asks_nothing(u)])
+
+
+def without_sentences_that_ask_nothing(original: str) -> str:
+    """The message minus what its one reading holds as context, a remark or a courtesy.
+
+    Only decides whether a planner call is worth spending; the turn itself is never rewritten. A
+    turn that is one request plus "i sell handmade candles at markets" can only plan as that one
+    request once `_without_clauses_that_ask_nothing` drops the context clause, so the planner call
+    buys nothing. The same holds for words the reading leaves outside every unit when they are a
+    courtesy ("ok and", "sorry,", "thanks,": `core.finalization`'s reading of what is not a demand).
+    Fails toward the turn: a reading that cannot be had, that holds no request, or whose spans are
+    not the message's own characters keeps the whole message.
+
+    The mark that sets off how the person opens ("yo, what's up?", "labas, kaip tau sekasi?") is
+    not a joiner either (`turn_planner.without_the_mark_after_a_lead`, a reading of shape).
+    """
+    from core.agent_runtime.turn_planner import without_the_mark_after_a_lead
+
+    original = without_the_mark_after_a_lead(original)
+    read = _spans_that_ask_nothing(original)
+    if read is None:
+        return original
+    asks_nothing, asks = read
+    if not asks:
+        return original
+    spans = sorted([*asks_nothing, *asks])
+    if any(lo2 < hi for (_lo, hi), (lo2, _hi2) in itertools.pairwise(spans)):
+        return original
+    if any(not 0 <= lo < hi <= len(original) for lo, hi in spans):
+        return original
+    try:
+        from core.finalization import _is_a_demand
+    except Exception:  # pragma: no cover - the reading is part of the same build
+        return original
+    cut = list(asks_nothing)
+    edges = [0, *[x for span in spans for x in span], len(original)]
+    for lo, hi in zip(edges[0::2], edges[1::2], strict=False):
+        gap = original[lo:hi]
+        if gap.strip(" ,;:.!?–—-\n\t") and not _is_a_demand(gap.strip(" ,;:–—-")):
+            cut.append((lo, hi))
+    if not cut:
+        return original
+    kept: list[str] = []
+    cursor = 0
+    for start, end in sorted(cut):
+        kept.append(original[cursor:start])
+        cursor = end
+    kept.append(original[cursor:])
+    # The comma, dash or joining word left at the edge of a cut goes with it: "i make leather
+    # wallets by hand, what should i post this week?" is one question, not ", what should i ...",
+    # and "ok and how many are still out on loan" is not "and how many ...".
+    pieces = (re.sub(r"^(?:and|also|plus|then|so|but)\b\s*", "", " ".join(piece.split()).strip(" ,;:–—-"),
+                     flags=re.IGNORECASE) for piece in kept)
+    remainder = " ".join(piece for piece in pieces if piece)
+    return remainder or original
+
+
+def _without_clauses_that_ask_nothing(
+    clauses: Sequence[ProposedClause], original: str
+) -> list[ProposedClause]:
+    """The proposed clauses minus those lying wholly inside what the message says but does not ask.
+
+    The model proposes, the runtime disposes: the message's one reading (`_spans_that_ask_nothing`)
+    holds "my mate says her life is like one big locked file" as context and "you know this one"
+    as a remark. Planned as their own requests they became unresolved nodes, and the reply ended
+    in "Could not be answered: - my mate says her life is like one big locked file" (measured
+    2026-10-28 on qwen3:8b, the PC and a phone alike). Only a clause no request unit overlaps is
+    dropped, and the dependency indexes are renumbered; when anything cannot be read the proposal
+    stands as it was.
+    """
+    read = _spans_that_ask_nothing(original)
+    if read is None:
+        return list(clauses)
+    asks_nothing, asks = read
+    if not asks_nothing or not asks:
+        return list(clauses)
+    kept: list[ProposedClause] = []
+    renumbered: dict[int, int] = {}
+    for clause in clauses:
+        start, end = _clause_span(original, clause.request)
+        inside = start >= 0 and any(lo <= start and end <= hi for lo, hi in asks_nothing)
+        overlaps_ask = any(start < hi and lo < end for lo, hi in asks)
+        if inside and not overlaps_ask:
+            continue
+        renumbered[clause.index] = len(kept)
+        kept.append(clause)
+    if len(kept) == len(clauses):
+        return list(clauses)
+    out: list[ProposedClause] = []
+    for clause in kept:
+        if any(dep not in renumbered for dep in clause.depends_on):
+            # A kept request built on a dropped remark: the proposal is not ours to rewire.
+            return list(clauses)
+        out.append(replace(clause, index=renumbered[clause.index],
+                           depends_on=tuple(renumbered[dep] for dep in clause.depends_on)))
+    return out
+
+
+def is_the_set_off_opener(subject: str, plan: Any) -> bool:
+    """Whether an unresolved node's whole text is the lead the message sets off at its head.
+
+    Shape only (`turn_planner.set_off_lead`: one or two letter words before a mark). Asked only of a
+    node no operation reads, so a lead the catalog serves ("weather, and ...") is never touched.
+    """
+    try:
+        from core.agent_runtime.turn_planner import set_off_lead
+
+        lead = set_off_lead(str(getattr(plan, "original_request", "") or ""))
+    except Exception:
+        return False
+    words = " ".join(str(subject or "").split()).strip(" ,;:.!?¡¿…–—-")
+    return bool(lead) and words.casefold() == lead.casefold()
 
 
 def _clause_span(original: str, clause_text: str) -> tuple[int, int]:
@@ -2493,6 +2684,18 @@ def _plan_carries_live_effects(plan: ConductorPlan) -> bool:
     return False
 
 
+def _shared_with_conversation(original: str, conversation_context: str) -> SharedTurnContext:
+    """The plan's shared context, carrying the chat's recent turns when the caller supplied them.
+
+    An empty `conversation_context` returns the plain extraction unchanged, so every caller that
+    does not know the session keeps the exact behaviour it had.
+    """
+    shared = extract_shared_context(original)
+    if not str(conversation_context or "").strip():
+        return shared
+    return replace(shared, conversation_context=str(conversation_context))
+
+
 def plan_conductor_turn(
     text: str,
     *,
@@ -2500,6 +2703,7 @@ def plan_conductor_turn(
     plan_id: str = "",
     propose_semantics: Callable[[str, str], str] | None = None,
     lane_coverage_probe: Callable[[ConductorPlan], bool] | None = None,
+    conversation_context: str = "",
 ) -> ConductorPlan | None:
     """The plan for `text`, or None when the conductor should not claim this turn.
 
@@ -2514,6 +2718,11 @@ def plan_conductor_turn(
       raising probe, or a False all keep the plan here -- fail closed, toward the lane that
       accounts for every clause.
 
+    `conversation_context` is the caller-supplied, scope-checked transcript of this chat's recent
+    turns (see `SharedTurnContext.conversation_context`); nodes' briefings show it so a reference
+    to a previous turn ("why cant you?") is answerable. Empty keeps every briefing byte-identical
+    to what it was.
+
     Every other failure -- an exception, an unparseable reply, an invented word, a single-clause
     plan, a graph that is not a DAG -- still yields None.
     """
@@ -2521,10 +2730,12 @@ def plan_conductor_turn(
         _subject_without_answer_frame,
         recall_question_needs_no_planner,
         turn_may_hold_several_requests,
+        without_reply_directives,
     )
     from core.plain_task_routing import is_ordinary_multi_part_plain_task
 
     original = str(text or "").strip()
+    shared = _shared_with_conversation(original, conversation_context)
     deterministic = _deterministic_unavailable_action_plan(original)
     if not deterministic:
         deterministic = _deterministic_reviewed_knowledge_plan(original)
@@ -2538,7 +2749,7 @@ def plan_conductor_turn(
                 deterministic,
                 original_request=original,
                 plan_id=plan_id or f"conductor-{uuid.uuid4().hex[:12]}",
-                shared_context=extract_shared_context(original),
+                shared_context=shared,
                 propose_semantics=propose_semantics,
             )
         except GraphRejectionError:
@@ -2565,7 +2776,7 @@ def plan_conductor_turn(
                     (ProposedClause(0, original, "structured_research", ()),),
                     original_request=original,
                     plan_id=plan_id or f"conductor-{uuid.uuid4().hex[:12]}",
-                    shared_context=extract_shared_context(original),
+                    shared_context=shared,
                     propose_semantics=propose_semantics,
                 )
             except GraphRejectionError:
@@ -2593,10 +2804,69 @@ def plan_conductor_turn(
         return None
     if not turn_may_hold_several_requests(original):
         return None
+    # A turn that is one request plus sentences that only shape the reply ("Two sentences.") can
+    # only plan as that one request once those sentences are dropped (above), so the planner call
+    # is not spent on it: measured at 38 s of a 79 s turn on qwen3.5:4b (2026-11-12).
+    if not turn_may_hold_several_requests(without_reply_directives(original)):
+        return None
+    # The same for one request plus what the person tells about themselves: "what should i post
+    # each day next week? i sell handmade candles at markets" spent a planner call to learn that
+    # the second sentence asks nothing (case X11, qwen3:8b, the Oct 28 rechecks), and before that
+    # clause was dropped the reply ended in "Could not be answered: - i sell handmade candles ...".
+    if not turn_may_hold_several_requests(without_sentences_that_ask_nothing(original)):
+        return None
     # One question about the speaker's own facts is one reader call from memory. A planner call
     # here returns a single clause (and so None) at the price of a whole model call; the joiner
     # inside "between the day I X and the day I Y" is what admitted it above.
     if recall_question_needs_no_planner(original):
+        return None
+    # A request about the user's OWN mailbox is the email tool lane's: the conductor has no mailbox
+    # operation, so every clause it plans from such a turn lands on one that cannot read mail, and
+    # the private-content ceiling the email tools stamp never applies. Measured 2026-11-10 on 0.7.8
+    # c684e66d through the chat page with a connected account: "Do I have any unread emails? List
+    # every one with sender and subject." was split into machine_observation ("found nothing to act
+    # on") + factual_explanation, answered "There is no information available about your emails",
+    # and email.read was never seated. Decided by the one recognizer that owns the question.
+    from core.tool_demand_signals import mailbox_retrieval_intents
+
+    if mailbox_retrieval_intents(original):
+        return None
+    # A web address to read, or an explicit web lookup, belongs to the URL-read lane and the web
+    # tools: split into sub-asks, "open https://example.com and tell me what the page says" was
+    # answered by a model writing the page from memory and then refused by the grounding gate,
+    # with web.fetch never called (0.7.8 sweep block 2, 2026-11-12).
+    try:
+        from core.agent_runtime.fast_paths_web import url_read_request
+        from core.retrieval_constraints import analyze_retrieval_constraints
+        from core.tool_demand_signals import resolve_demand_signals
+
+        # Only a web ask the person did not forbid: "Do NOT search the web for this" names the
+        # web too, and that turn is still the conductor's to split.
+        web_forbidden = analyze_retrieval_constraints(original).forbids_external_retrieval
+        # Only a single web ask: a several-part task that also searches ("Search the live web for
+        # the BTC and gold prices. Once you have both, calculate the ratio. Present ...") is the
+        # conductor's to split, so no part of it is silently dropped.
+        sentences = [part for part in re.split(r"(?<=[.!?])\s+(?=[A-Z])", " ".join(original.split())) if part.strip()]
+        single_ask = len(sentences) <= 1 and not re.search(
+            r"\b(?:and\s+then|then|once\s+you|after\s+that|calculate|compute|compare|convert)\b", original, re.IGNORECASE
+        )
+        # A web seat that comes only from reading the ask as an online fact (a price, opening hours:
+        # core.online_asks) is not the person's own web lookup; "Check the stock levels and the current
+        # price of Ethereum." is two requests and stays the conductor's (CI #681 on the v0.8 line).
+        demand = resolve_demand_signals(original) if single_ask else None
+        own_web_ask = demand is not None and "web" in demand.required_families and not getattr(
+            demand, "web_by_online_reading_only", False
+        )
+        if not web_forbidden and (url_read_request(original) or own_web_ask):
+            return None
+    except Exception:
+        pass
+    # One clause, one demanded slot, one sentence: same reasoning, any subject matter. The
+    # conductor's planner call would return the turn undivided at the cost of its catalog-sized
+    # system prompt.
+    from core.agent_runtime.turn_planner import single_shape_needs_no_planner
+
+    if single_shape_needs_no_planner(original):
         return None
 
     try:
@@ -2626,13 +2896,16 @@ def plan_conductor_turn(
         return None
     if not _verify_no_invented_content(clauses, original):
         return None
+    clauses = _without_clauses_that_ask_nothing(clauses, original)
+    if len(clauses) < 2 and not single_computation:
+        return None
 
     try:
         plan = build_plan_from_clauses(
             clauses,
             original_request=original,
             plan_id=plan_id or f"conductor-{uuid.uuid4().hex[:12]}",
-            shared_context=extract_shared_context(original),
+            shared_context=shared,
             propose_semantics=propose_semantics,
         )
     except GraphRejectionError:
@@ -2644,6 +2917,13 @@ def plan_conductor_turn(
         # A grouped proposal cannot absorb a different capability projected from the source.
         return None
     if len(plan.nodes) < 2 and not single_computation:
+        return None
+    # A part that is only the lead the message sets off at its head ("yo" of "yo, what's up?") and
+    # that no operation reads asks nothing: a plan needs two parts that each ask for something, so
+    # such a plan is the one request beside it and the ordinary path answers the whole message.
+    asking = [node for node in plan.nodes if not (
+        node.operation == UNRESOLVED_OPERATION and is_the_set_off_opener(str(node.request_text or ""), plan))]
+    if len(asking) < 2 and not single_computation:
         return None
     # The plain lane keeps pure prose turns: a plain-SHAPED message whose plan carries no
     # live-effect node (no observation, no workspace evidence, no side effect, no action status)
@@ -2711,6 +2991,7 @@ __all__ = [
     "conductor_system_prompt",
     "parse_clauses",
     "plan_conductor_turn",
+    "without_sentences_that_ask_nothing",
 ]
 
 

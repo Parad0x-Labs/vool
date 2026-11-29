@@ -45,6 +45,7 @@ import contextlib
 import errno
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -59,7 +60,18 @@ from pathlib import Path
 from typing import Any
 
 from core.chat_session_identity import canonical_chat_session_id
+from core.i18n.turn_locale import turn_text
 from core.runtime_paths import active_data_dir
+
+_LOG = logging.getLogger(__name__)
+
+# What a person reads when this computer's isolation layer stops a file from being opened.
+# Which layer is absent and why is an operator fact; it goes to the log, never the chat.
+ATTACH_READ_BLOCKED_KEY = "attach.read_blocked_security"
+ATTACH_READ_BLOCKED_EN = (
+    "This computer's security settings stop VOOL from opening this file safely, "
+    "so it wasn't read. You can paste its text instead."
+)
 
 # --- limits: stated once, carried to the client through `limits_payload` ---------------------------
 
@@ -890,6 +902,20 @@ def _read_derivative(attachment_id: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _person_refusal_text(exc: Any) -> str:
+    """The words a person reads for a typed reader refusal.
+
+    The confinement-unavailable refusal names which isolation layer is absent and why -- operator
+    facts. The person gets one plain sentence instead, and the technical detail goes to the log.
+    """
+    if getattr(exc, "code", "") == "confinement_unavailable":
+        _LOG.warning(
+            "attachment refused (%s): %s %s", exc.code, exc.message, getattr(exc, "remediation", "") or "",
+        )
+        return turn_text(ATTACH_READ_BLOCKED_KEY, ATTACH_READ_BLOCKED_EN)
+    return f"{exc.message} {exc.remediation}".strip()
+
+
 def _extract_artifact(*, name: str, data: bytes, media_type: str, question: str = "", **options: Any) -> dict[str, Any]:
     """Run the owning reader over these bytes and shape the result for storage.
 
@@ -904,7 +930,7 @@ def _extract_artifact(*, name: str, data: bytes, media_type: str, question: str 
     try:
         result = readers.read(data, name=name, extension=extension, question=question, **options)
     except readers.ReaderUnavailable as exc:
-        raise AttachmentRefused(exc.code, f"{exc.message} {exc.remediation}".strip(), http_status=415) from exc
+        raise AttachmentRefused(exc.code, _person_refusal_text(exc), http_status=415) from exc
     except readers.ReaderRefused as exc:
         raise AttachmentRefused(exc.code, f"{exc.message} {exc.remediation}".strip()) from exc
     except readers.ReaderFailed as exc:
@@ -1154,7 +1180,9 @@ def _parses_as_python(text: str) -> bool:
 
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        # CPython reports text too long or nested for its parser as MemoryError ("Parser stack
+        # overflowed"): a 1,500-word paste is prose, not code, and must not end the turn.
         return False
     return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)) for node in ast.walk(tree))
 
@@ -1251,6 +1279,33 @@ def stage_document(*, session_id: str, data: bytes, declared_name: Any = "", sou
             "type_rule": rule,
         }
         return _stage_bytes(session=session, name=name, kind="text", media_type=media_type, stored=bytes(data), extra=extra)
+
+
+def retain_inline_message(*, session_id: str, turn_id: str, text: str) -> list[dict[str, Any]] | None:
+    """Capture a large message with the document authority, once per originating turn."""
+    if len(text) < DOCUMENT_THRESHOLD_CHARS:
+        return None
+    session = _valid_session(session_id)
+    with _LOCK:
+        previous = _bound_records(session, turn_id)
+        inline = [record for record in previous if record.get("_inline_message")]
+        active = [record["id"] for record in previous if record.get("state") == "bound"
+                  or (_retained(record) and record.get("state") == "released")]
+        if inline or any(record.get("state") == "erased" for record in previous):
+            requested = list(dict.fromkeys(active + [record["id"] for record in previous
+                                                    if record.get("_inline_message") or record.get("state") == "erased"]))
+            return bind_to_turn(session_id=session, turn_id=turn_id, attachment_ids=requested)
+        document = stage_document(session_id=session, data=text.encode("utf-8", errors="surrogatepass"),
+                                  source=DOCUMENT_SOURCE_PASTE)
+        try:
+            record = _read_manifest(document["id"])
+            record["_inline_message"] = True
+            _write_manifest(record)
+            return bind_to_turn(session_id=session, turn_id=turn_id,
+                                attachment_ids=[*active, document["id"]])
+        except BaseException:
+            remove_staged(session_id=session, attachment_id=document["id"])
+            raise
 
 
 def list_documents(session_id: str) -> list[dict[str, Any]]:
@@ -1406,6 +1461,47 @@ _STOP_TERMS = frozenset(
 
 def _question_terms(question: str) -> set[str]:
     return {term.lower() for term in _TERM_RE.findall(str(question or "")) if term.lower() not in _STOP_TERMS}
+
+
+#: Words that name no subject in a question about a kept document: pronouns, helper verbs and the
+#: time words that make an ordinary question sound live. Measured 2026-11-12: "which depot does the
+#: quarry team use these days, and who is its supervisor now?" counted "its", "use", "days" and
+#: "now" as subject words and missed the crew document it was about.
+_FILLER_TERMS = frozenset({
+    "its", "it's", "use", "uses", "used", "using", "now", "today", "tonight", "currently", "current",
+    "nowadays", "days", "lately", "recently", "latest", "still", "right", "any", "some", "all", "can",
+    "may", "might", "just", "also", "very", "much", "many", "more", "most", "she", "her", "his", "him",
+    "our", "out", "get", "got", "say", "says", "said", "know", "yet", "too", "own", "only", "else",
+})
+
+
+def documents_hold_question(session_id: str, question: str) -> bool:
+    """Whether a document kept in this chat holds most of the question's own words.
+
+    Such a question ("who leads the quarry team?" after the person pasted the crew handbook) is
+    about that document, so it is answered from it, never refused as a web lookup. At least two
+    subject words, and three in five of them, must appear in one document; only a yes or no comes
+    back. A live question that shares one word with a document ("what's the weather today?") has
+    one subject word, so it is not the document's.
+    """
+    terms = _question_terms(question) - _FILLER_TERMS
+    if len(terms) < 2:
+        return False
+    need = max(2, -(-3 * len(terms) // 5))
+    try:
+        documents = list_documents(session_id)
+    except AttachmentRefused:
+        return False
+    for document in documents:
+        with _LOCK:
+            try:
+                raw = _open_regular(_bytes_path(document["id"]))
+            except (OSError, AttachmentRefused):
+                continue
+        lowered = raw[:MAX_TEXT_CHARS_PER_FILE * 4].decode("utf-8", errors="replace").lower()
+        if sum(term in lowered for term in terms) >= need:
+            return True
+    return False
 
 
 def _line_windows(text: str) -> list[tuple[int, int, str]]:
@@ -1686,6 +1782,9 @@ def evidence_items_for_turn(*, session_id: str, turn_id: str, question: str = ""
                 item["origin"] = "chat_attachment"
                 remaining = max(0, remaining - len(str(item.get("text") or "")))
             items.append(item)
+    from core.disclosure.sources import register_prepared
+
+    register_prepared(items)
     return items
 
 
@@ -1736,6 +1835,9 @@ def model_attachments_for_turn(*, session_id: str, turn_id: str, question: str =
                     if truncated:
                         entry["selection"] = selection
             entries.append(entry)
+    from core.disclosure.sources import register_prepared
+
+    register_prepared(entries)
     return entries
 
 
@@ -1791,6 +1893,9 @@ def carried_documents_for_turn(*, session_id: str, exclude_turn_id: str = "", bu
         if selection:
             entry["selection"] = selection
         entries.append(entry)
+    from core.disclosure.sources import register_prepared
+
+    register_prepared(entries)
     return entries
 
 
@@ -1952,8 +2057,19 @@ def apply_to_provider_messages(
         target = len(rendered) - 1
     original = rendered[target].get("content")
     parts: list[dict[str, Any]] = list(original) if isinstance(original, list) else [{"type": "text", "text": str(original or "")}]
+    from core.disclosure.sources import AttachmentParts
+
+    parts = AttachmentParts(parts)
     receipts: list[dict[str, Any]] = []
+    # The words the person typed in this message. A long message is retained as a pasted document
+    # (`retain_inline_message`) so later turns can read it, and on its own turn that document is
+    # the message itself: rendering it again sent the paste twice (skills A/B round 7: 20,489
+    # characters of request for a 6,260-byte paste, every call of the turn).
+    typed = "\n".join(
+        str(part.get("text") or "") for part in parts if isinstance(part, dict) and part.get("type") == "text"
+    )
     for entry in entries:
+        parts.source = str(entry.get("attachment_id") or entry.get("id") or "")
         attachment_id = str(entry.get("attachment_id") or "")
         name = str(entry.get("name") or "attachment")
         kind = str(entry.get("kind") or "").lower()
@@ -1981,6 +2097,20 @@ def apply_to_provider_messages(
             why = "the selected model cannot read images" if supports_images is False else "this model's image support is unknown, so the image was withheld"
             parts.append({"type": "text", "text": f"[Attached image: {name} — not shown: {why}. The recognised text above is what you have; you have NOT seen the picture.]"})
             receipts.append({"attachment_id": attachment_id, "name": name, "kind": "image", "outcome": "read", "reason": "ocr_text_only", "ocr": True, "pixels_withheld": reason})
+            continue
+        entry_text = str(entry.get("text") or "").strip()
+        if (
+            not entry.get("artifact")
+            and not entry.get("carried")
+            and not entry.get("truncated")
+            and entry_text
+            and entry_text in typed
+        ):
+            # Already in the message, word for word: it travels once, as the person wrote it.
+            receipts.append(
+                {"attachment_id": attachment_id, "name": name, "kind": "text", "outcome": "read",
+                 "reason": "in_the_message"}
+            )
             continue
         parts.append({"type": "text", "text": _text_block(entry)})
         if entry.get("artifact"):
@@ -2054,7 +2184,11 @@ def flatten_message_for_ollama(message: dict[str, Any]) -> dict[str, Any]:
         if part.get("type") == "image_url":
             url = str((part.get("image_url") or {}).get("url") or "")
             if url.startswith("data:") and "," in url:
-                images.append(url.split(",", 1)[1])
+                encoded = url.split(",", 1)[1]
+                from core.disclosure.sources import register_derived
+
+                register_derived(url, encoded)
+                images.append(encoded)
             continue
         text = part.get("text")
         if isinstance(text, str) and text:
@@ -2477,6 +2611,7 @@ __all__ = [
     "record_delivery",
     "release_turn",
     "remove_staged",
+    "retain_inline_message",
     "sanitize_name",
     "select_document_text",
     "sniff_media_type",

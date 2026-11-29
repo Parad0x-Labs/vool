@@ -55,6 +55,19 @@ class ModelCall:
     model_name: str
     prompt: str
     task_kind: str
+    # Everything the wire carried: system prompt, every chat message and the prompt. History reaches
+    # an answering call as chat messages, not inside `prompt`, so a leak or a recall is only visible
+    # here.
+    wire: str = ""
+
+
+def _wire_text(request) -> str:
+    parts = [str(getattr(request, "system_prompt", "") or "")]
+    for message in getattr(request, "messages", None) or []:
+        content = message.get("content") if isinstance(message, dict) else message
+        parts.append(content if isinstance(content, str) else str(content or ""))
+    parts.append(str(getattr(request, "prompt", "") or ""))
+    return "\n".join(part for part in parts if part)
 
 
 class ScriptedModel:
@@ -150,6 +163,7 @@ def _build_fake_adapter(_registry, manifest):
                     model_name=str(self.manifest.model_name),
                     prompt=str(getattr(request, "prompt", "")),
                     task_kind=str(getattr(request, "task_kind", "")),
+                    wire=_wire_text(request),
                 )
             )
             reply = SCRIPT._resolve(self.manifest, request)
@@ -342,6 +356,14 @@ def install(monkeypatch, *, machine: Any | None = None) -> None:
     # asserts on a list nobody writes to is not a test.
     monkeypatch.setattr(web_research, "_crypto_price_fallback_multi", _fake_crypto_multi, raising=False)
     monkeypatch.setattr(web_research, "_market_quote_fallback_multi", _fake_market_multi, raising=False)
+    # Web lookups ON: every weather and market wire is the harness's own fixture above, so nothing
+    # leaves the process, and with the switch off nothing is looked up at all (owner decision
+    # 2026-11-12) -- the gauntlet would measure the switch, not the scenario. Patched as a function,
+    # not as the policy cache, so the child's runtime bootstrap re-reading its home's policy file
+    # cannot undo it.
+    from core import policy_engine
+
+    monkeypatch.setattr(policy_engine, "allow_web_fallback", lambda: True, raising=True)
 
     # Observe the planner without changing it: wrap the real runner, record the plan it was handed
     # and the clocks it produced, then hand the call straight through.

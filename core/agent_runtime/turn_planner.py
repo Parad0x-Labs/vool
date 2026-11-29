@@ -89,6 +89,28 @@ _FUNCTION_WORDS = frozenset({
 # against its own original and the whole decomposition lane misfired on it.
 _WORD_RE = re.compile(r"[^\W_]+")
 
+#: What a head calls the material pasted below it: "this", "these", "the notes below".
+_PASTED_MATERIAL_REF = (
+    r"(?:(?:this|these|that|those|the|my|our)\s+(?:text|notes?|draft|article|post|piece|copy|essay|story"
+    r"|thread|message|email|letter|list|outline|paragraphs?|words)(?:\s+(?:below|above))?"
+    r"|this|these|that|it|the\s+following|(?:the\s+)?(?:below|above))"
+)
+#: A head that turns the pasted material into something: "Turn this into an X article",
+#: "Make this an X thread", "Format the notes below as a blog post". Turn-IR reads these heads as
+#: ACT ("turn" also switches things on), CREATE ("make") or UNKNOWN ("format"), so the operation
+#: test alone misses them, yet the paste is plainly the one object of the one request. Measured on
+#: the Mac A/B (11eef8dc, qwen3:8b): "Turn this into an X article:" with a pasted article was split
+#: into planned sub-turns that fetched its links, looked for files and ran 7 minutes.
+_CONVERTS_PASTED_MATERIAL_RE = re.compile(
+    r"^(?:(?:please|pls|can\s+you|could\s+you|would\s+you)\s+)?(?:"
+    r"(?:turn|make|convert|format|reformat|shape|rework|recast|adapt|transform|put)\s+"
+    + _PASTED_MATERIAL_REF
+    + r"\s+(?:into|as|to|for)\b"
+    r"|make\s+" + _PASTED_MATERIAL_REF + r"\s+(?:an?|the|my|our)\s+\w"
+    r")",
+    re.IGNORECASE,
+)
+
 PLANNER_SYSTEM_PROMPT = (
     "You split a user's message into the separate requests it makes, so each one can be answered.\n"
     "Return ONLY a JSON array. Each element is an object with:\n"
@@ -103,6 +125,9 @@ PLANNER_SYSTEM_PROMPT = (
     "  change my tyres in vilnius', the weather request must say 'vilnius' too.\n"
     "- Keep requests that must be answered together as ONE request when they share a subject\n"
     "  and answer type.\n"
+    "- Facts the user states are not requests: they belong, word for word, to the request that\n"
+    "  uses them. 'the bus leaves at 8:10 and the trip is 95 minutes, when do I arrive?' is ONE\n"
+    "  request, never 'the bus leaves at 8:10' and 'when do I arrive?'.\n"
     "- Mark depends_on only when a request genuinely needs another's answer first.\n"
     "- No prose, no explanation, no markdown fence. Only the JSON array."
 )
@@ -165,6 +190,112 @@ def turn_may_hold_several_requests(text: str) -> bool:
     return any(token in lowered for token in _JOINING_TOKENS)
 
 
+#: One or two words, letters only, set off at the head of the message by a mark ("yo,", "labas,", "na,", "¡hola!",
+#: "hey Ana,"): how the person opens, or whom they address, in any language. A number or a symbol is content, so a
+#: word that holds one is never read as an opener.
+_SET_OFF_LEAD_RE = re.compile(
+    r"^\s*[¡¿]?(?P<lead>[^\W\d_]+(?:['’-][^\W\d_]+)*(?:\s+[^\W\d_]+(?:['’-][^\W\d_]+)*)?)"
+    r"\s*[,!.…:;–—]+\s*(?P<rest>\S.*)$",
+    re.DOTALL,
+)
+
+
+def set_off_lead(text: str) -> str:
+    """The one or two words set off at the head of *text* by a mark ("yo" of "yo, what's up?"), or "".
+
+    A shape, not a vocabulary: a part this short, with no number and nothing after it but the mark, names nothing to
+    look up or do. Whether it is an opener or a terse ask ("weather, and what time is it?") is for its neighbour to
+    say: see `without_the_mark_after_a_lead`."""
+    match = _SET_OFF_LEAD_RE.match(str(text or ""))
+    return " ".join(match.group("lead").split()) if match is not None else ""
+
+
+def without_the_mark_after_a_lead(text: str) -> str:
+    """*text* with the mark after its set-off lead read as a space, when what follows is one question.
+
+    "yo, what's up?", "labas, kaip tau sekasi?", "na, alles klar bei dir?", "hola, ¿qué tal hoy?": the comma sets off
+    how the person opens, it does not join two requests. Packaged on qwen3:8b (iMac, 8b4eaa84f), "yo, what's up?" was
+    admitted to the planner by that comma alone, split into "yo" and "what's up?", and the reply ended in "Could not
+    be answered: - yo". Only when the rest is ONE question (one question mark, at its end, no other sentence): an
+    order after the mark ("weather, remind me at 6") may be a second ask and keeps the turn as it is. The lead stays
+    in the text, so a joining word after the mark still joins: "weather, and what time is it?" reads "weather and
+    what time is it?", which the planner is still shown. Only decides whether a planner call is worth spending; the
+    turn itself is never rewritten."""
+    raw = str(text or "")
+    match = _SET_OFF_LEAD_RE.match(raw)
+    if match is None:
+        return raw
+    rest = " ".join(match.group("rest").split())
+    body = rest.rstrip(" \t\r\n\"'’”)»…!.")
+    if not body.endswith("?") or body.count("?") != 1 or _SENTENCE_BOUNDARY_RE.search(body):
+        return raw
+    return f"{' '.join(match.group('lead').split())} {rest}"
+
+
+def parts_that_may_only_handle_a_tool_ask(text: str, parts: list[str] | tuple[str, ...]) -> frozenset[int]:
+    """The indexes of *parts* that may only say how to handle the tool ask in the part before them, or empty.
+
+    iMac, 3382964ea, qwen3:8b: "Saturday 10:30 I need to grab the dry cleaning, give me a nudge" was split into the
+    errand and "give me a nudge"; no tool ran, no reminder was set, and the reply explained what a nudge is. The
+    turn's judge (core.plugin_ask) had read the WHOLE message as asking for one of VOOL's own tools, and the conductor
+    has no operation for those.
+
+    Shape and the judge's own reading only, never words. Non-empty only when the judge picked exactly one of VOOL's
+    tools for the message, exactly one part holds a digit (the ask's facts), and the parts AFTER it hold no digit and
+    no question mark: a clause that hands on the errand before it ("give me a nudge", "priminsi man", "gib mir
+    Bescheid"). A part in front of the facts is an ask of its own ("tell me a joke, and remind me at 6 to call Ana"),
+    and two parts with a number each stay two. A candidate only: whether the message asks for anything else is the
+    judge's question (`core.intent_arbiter.arbitrate_only_the_tool_ask`). Read only; any error is empty."""
+    parts = [str(part or "") for part in parts]
+    if len(parts) < 2:
+        return frozenset()
+    try:
+        from core import plugin_ask
+
+        if not plugin_ask.judged_tool_ask(text) or len(set(plugin_ask.judged_builtins(text))) != 1:
+            return frozenset()
+    except Exception:
+        return frozenset()
+    with_facts = [index for index, part in enumerate(parts) if any(ch.isdigit() for ch in part)]
+    if len(with_facts) != 1 or with_facts[0] != 0:
+        return frozenset()
+    rest = range(1, len(parts))
+    if any("?" in parts[index] for index in rest):
+        return frozenset()
+    return frozenset(rest)
+
+
+_REMIND_ME_LEAD_PUNCT_RE = re.compile(
+    r"^(\s*(?:(?:can|could|would)\s+(?:you|u)\s+)?(?:please\s+)?remind\s+me)\s*[,:\u2013\u2014-]\s*",
+    re.IGNORECASE,
+)
+
+
+# "my scooter, what's its name?", "my parrot, what was the name?": the thing asked about is named first and the
+# question follows the comma. The comma joins a topic to its question, not two requests; the planner split it into
+# "my scooter" and "what's its name", and the first half was answered "this kind of request cannot be answered"
+# (served on d2dacb04 with the fact saved, 2026-11-22). The topic is the speaker's own thing and holds no verb of its
+# own; what follows the comma opens like a question.
+_FRONTED_OWN_TOPIC_RE = re.compile(
+    r"^(?P<topic>\s*(?:my|our)\s+(?:(?!(?:is|are|was|were|has|have|had|do|does|did|can|could|will|would|should)\b)"
+    r"[^\s,;:.!?]+\s*){1,7}?)\s*,\s*"
+    r"(?P<question>(?:what|which|who|where|when|how)\b[^,;:.!?]*|"
+    r"(?:do|did|does|can|could)\s+(?:you|u)\s+(?:remember|know|recall)\b[^,;:.!?]*)\??\s*$",
+    re.IGNORECASE,
+)
+
+
+def fronted_topic_question(text: str) -> str:
+    """ "my scooter, what's its name" as the one question it is, question first: "what's its name about my scooter?".
+
+    "" when the text is not a fronted topic. The result is a reading form for the request-shape tests (which look
+    for the question word ahead of "my"), never shown to anyone and never sent to a model."""
+    match = _FRONTED_OWN_TOPIC_RE.match(str(text or ""))
+    if match is None:
+        return ""
+    return f"{' '.join(match.group('question').split())} about {' '.join(match.group('topic').split())}?"
+
+
 def recall_question_needs_no_planner(text: str) -> bool:
     """Whether a planner call on *text* can only learn that it is one request.
 
@@ -181,6 +312,10 @@ def recall_question_needs_no_planner(text: str) -> bool:
     try:
         from core.plain_task_routing import single_clause_recall_question
 
+        # "remind me, what's my locker number now?" is "remind me what's ...": the comma after the lead is not a
+        # second request (on 0a84ca8f the planner split it and "remind me" alone was refused as a reminder).
+        text = _REMIND_ME_LEAD_PUNCT_RE.sub(r"\1 ", str(text or ""), count=1)
+        text = fronted_topic_question(text) or text
         subject = _subject_without_answer_frame(text)
         if not single_clause_recall_question(subject):
             return False
@@ -189,6 +324,103 @@ def recall_question_needs_no_planner(text: str) -> bool:
         return requirements_for(str(subject or "").strip()).answer_mode != "LIVE_DATA"
     except Exception:
         return False
+
+
+def single_shape_needs_no_planner(text: str) -> bool:
+    """Whether *text* is one request by the runtime's own readers, so a planner adds nothing.
+
+    The same fail-toward-the-planner law as `recall_question_needs_no_planner`, two shapes:
+
+    - A turn that SUPPLIES MATERIAL (the runtime's own paste detector,
+      ``plain_task_routing._SUPPLIED_MATERIAL_RE``: eight-plus words after a colon, newline or
+      quote) is one request over that material when the material's HEAD -- the instruction
+      before the paste -- is a single clause minting at most one demanded slot AND that clause
+      is an OPERATION over supplied text (Turn-IR kind TRANSFORM: summarise, rewrite,
+      translate), or turns the material it points at into something
+      (``_CONVERTS_PASTED_MATERIAL_RE``: "Turn this into an X article", "Make this an X
+      thread"). A colon can equally introduce a LIST of requests ("three things: ..."), and
+      those heads read as UNKNOWN/OBSERVE clauses -- operation kind is the structural
+      separator, so request lists keep the planner. The paste's own sentences mint clauses and
+      slots of their own, and the planner call spent on them returns the turn undivided
+      (measured on the model-free speed harness: a summarize-with-paste turn paid a
+      ~2.7K-token call to learn that).
+    No other turn declines on shape: a pinned test ("ok what about gold and silver price?" ->
+    two planned requests) proves the planner can find sub-requests the structural readers read
+    as one clause and one slot, so every non-material turn keeps today's behaviour (the call
+    runs). Any second clause in the head, a non-operation head, or any exception also keeps
+    the call.
+    """
+    # No other decline survives its pins: question marks do not separate splittable from
+    # unsplittable ("gold and silver price?" splits; a reordered fetch-then-compute turn with no
+    # question mark must reach the conductor), so only supplied-material turns decline.
+    return bool(pasted_material_head(text))
+
+
+def pasted_material_head_of_turn(text: str, raw_text: str = "") -> str:
+    """`pasted_material_head` of the turn's text, read from the person's raw words when the text lost its lines.
+
+    The text the lanes read has its line breaks folded into spaces, and a pasted email is found by its lines (the
+    header block, the blank line, the body). Mac gate19 on c77cf9f90: "Streść mi to krótko." over a pasted mail was
+    classified from the folded text, the mail's address (redacted to "<email>") read as the word "email", and the turn
+    became integration work answered as a plan with step lines. The raw head counts only when the text still opens
+    with it, so a turn the intake narrowed keeps its own reading."""
+    head = pasted_material_head(text)
+    if head or not str(raw_text or "").strip() or raw_text == text:
+        return head
+    raw_head = pasted_material_head(raw_text)
+    folded = " ".join(str(text or "").split())
+    return raw_head if raw_head and folded.startswith(" ".join(raw_head.split())) else ""
+
+
+def pasted_material_head(text: str) -> str:
+    """The ask before the paste when *text* is one request over supplied material, else "".
+
+    The reader `single_shape_needs_no_planner` declines on (see there). Other readers of the
+    turn's words ask it too, so the paste's own words are never read as the ask's: measured
+    served on the v0.8 round 6 candidate (11eef8dc), the article under "Turn this into an X
+    article:" said "return checklist", which the answer contract reads as a request for a plan.
+    Empty for every other turn and on any error, so a caller keeps reading the whole turn.
+    """
+    message = str(text or "").strip()
+    if not message:
+        return ""
+    try:
+        # A pasted email or message, read by its shape in any language (core.memory.admission): the words in front
+        # of it are the ask when they are one request. Gate18 on bb5351e0e: a German mail pasted under "Could you
+        # give me the gist of this?" was read whole, and the turn searched the Desktop for its subject line.
+        from core.memory.admission import text_before_a_pasted_message
+
+        # Not gated on a count of the ask's own units: the comma splitter cut "Kannst du mir sagen, worum es hier
+        # geht?" in two (Mac gate19 on c77cf9f90), and the whole mail was read as the ask again. The pasted message
+        # is one object whatever the ask says about it; the conductor leaves such a turn whole as well.
+        own = text_before_a_pasted_message(message).strip(" \t\r\n:-")
+        if own and own != message:
+            return own
+        from core.plain_task_routing import _SUPPLIED_MATERIAL_RE
+
+        material = _SUPPLIED_MATERIAL_RE.search(message)
+        if material is None:
+            return ""
+        head = message[: material.start()].strip(" \t\r\n:-")
+        if not head:
+            return ""
+        from core.agent_runtime.answer_coverage import demand_units
+        from core.turn_ir import ClauseKind, parse_turn_ir
+
+        head_units = demand_units(head)
+        head_clauses = parse_turn_ir(head).clauses
+        if (
+            (head_units is None or len(head_units) <= 1)
+            and len(head_clauses) == 1
+            and (
+                head_clauses[0].kind is ClauseKind.TRANSFORM
+                or _CONVERTS_PASTED_MATERIAL_RE.match(head) is not None
+            )
+        ):
+            return head
+        return ""
+    except Exception:
+        return ""
 
 
 def _subject_without_answer_frame(text: str) -> str:
@@ -214,6 +446,31 @@ def _subject_without_answer_frame(text: str) -> str:
     except Exception:
         return raw
     return subject if subject.strip() else raw
+
+
+def without_reply_directives(text: str) -> str:
+    """The turn minus the sentences that only shape the reply ("Two sentences.", "Keep it short.").
+
+    Unlike `_subject_without_answer_frame` this keeps no question requirement: "Explain how a heat
+    pump works. Two sentences." is one request whichever way it is asked. Such a sentence is never
+    a request (the conductor prompt says so itself), yet its sentence boundary made a one-request
+    turn look like several: measured 2026-11-12 in the real app on the v0.8 head, "What is a good
+    way to keep basil alive on a windowsill? Two sentences." spent a planner call, was split in
+    two, and the reply ended in "Could not be answered: Two sentences." Only decides whether a
+    planner call is worth spending; the turn itself is never rewritten. The grammar is the
+    retrieval lane's (`core.context_retrieval._sentence_is_answer_frame`). Fails toward the turn.
+    """
+    raw = str(text or "")
+    try:
+        from core.context_retrieval import _sentence_is_answer_frame
+
+        parts = [part for part in re.split(r"(?<=[.!?])\s+|\n+", raw) if part.strip()]
+        kept = [part for part in parts if not _sentence_is_answer_frame(part)]
+    except Exception:
+        return raw
+    if len(parts) < 2 or not kept or len(kept) == len(parts):
+        return raw
+    return " ".join(part.strip() for part in kept)
 
 
 def parse_plan(raw: str) -> list[PlannedTask]:
@@ -317,6 +574,15 @@ def plan_turn(
     # completeness guard. Keep that family in the single plain answering lane.
     if is_ordinary_multi_part_plain_task(text) or not turn_may_hold_several_requests(text):
         return []
+    # Sentences that only shape the reply are not requests (see `without_reply_directives`).
+    if not turn_may_hold_several_requests(without_reply_directives(text)):
+        return []
+    # Nor is what the person tells about themselves ("i sell handmade candles at markets"). One
+    # reading for both planners, the conductor's, so a decline there never buys the call here.
+    from core.conductor.planner import without_sentences_that_ask_nothing
+
+    if not turn_may_hold_several_requests(without_sentences_that_ask_nothing(text)):
+        return []
     # A STIPULATED turn supplies the premises for ONE computation: its bullet list is that
     # computation's parts, never several independent requests. Measured live 2026-09-16: a
     # self-contained provider-comparison ("A test run produced: ... Calculate: - total tokens -
@@ -339,6 +605,10 @@ def plan_turn(
     if is_software_authoring_request(text):
         return []
     if recall_question_needs_no_planner(text):
+        return []
+    if single_shape_needs_no_planner(text):
+        # One clause, one demanded slot, one sentence: the planner can only return the turn
+        # itself, and its ~1K-token system prompt is the whole cost of learning that.
         return []
     # A SKILL-authoring request is the same shape: one request whose clauses are the skill's spec.
     # Measured live 2026-10-05: "create a skill for this project that writes release notes from a
@@ -558,7 +828,11 @@ def merge_outcomes(outcomes: list[TaskOutcome]) -> str:
             if len(failed) == 1
             else "I could not answer these parts of your message:"
         )
-        blocks.append(header + "\n" + "\n".join(lines))
+        failure_block = header + "\n" + "\n".join(lines)
+        from core.grounding_publication import register_runtime_failure_block
+
+        register_runtime_failure_block(failure_block)
+        blocks.append(failure_block)
     return "\n\n".join(block for block in blocks if block).strip()
 
 

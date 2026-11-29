@@ -115,6 +115,28 @@ def parse_ambiguity_verdict(raw: object) -> AmbiguityVerdict | None:
     )
 
 
+def _folded_words(text: str) -> set[str]:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", str(text or "").casefold())
+    plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return {word for word in re.split(r"[\W_]+", plain) if len(word) >= 4}
+
+
+def referents_read_the_question(verdict: AmbiguityVerdict, question: str) -> bool:
+    """Whether the referents a verdict lists are meanings of a name in the question, not answers to it.
+
+    The referents of an ambiguous name carry that name ("Springfield, Illinois" and "Springfield, Missouri" for "how
+    big is Springfield?"). Answers do not: iMac gate34 on 571e05675 (qwen3:8b), "who composed The Four Seasons?" was
+    judged ambiguous between "Antonio Vivaldi" and "Giuseppe Tartini", and the person was asked which one they meant
+    instead of being told. At least two referents must share a word with the question; a verdict with fewer than two
+    referents keeps its clarification as it was."""
+    if len(verdict.referents) < 2:
+        return True
+    asked = _folded_words(question)
+    return sum(1 for referent in verdict.referents if _folded_words(referent) & asked) >= 2
+
+
 def render_clarification(verdict: AmbiguityVerdict, question: str) -> str:
     """The reader-facing ask-back. Names the referents the probe found."""
 
@@ -122,8 +144,8 @@ def render_clarification(verdict: AmbiguityVerdict, question: str) -> str:
     lead = verdict.clarification or "That name can refer to more than one place or thing."
     names = ", ".join(verdict.referents)
     if names:
-        return f"{lead} Did you mean: {names}? (asked: {asked!r})"
-    return f"{lead} (asked: {asked!r})"
+        return f"{lead} Did you mean {names}? (You asked: “{asked}”)"
+    return f"{lead} (You asked: “{asked}”)"
 
 
 #: The three states the adjudication can end in. UNRESOLVED is a state of its own —
@@ -186,22 +208,33 @@ def render_unresolved_clarification(question: str, *, attempts: int) -> str:
     is the one resolution the runtime can still reach on its own.
     """
 
+    # Plain words only (acceptance 2026-11-11): the reply used to say "a single well-known
+    # answer (tried 2x)" and echo "(asked: '...')" -- the runtime's own bookkeeping, which the
+    # person cannot act on. The attempt count stays in the recorded adjudication state.
     asked = " ".join(str(question or "").strip().split())
-    if int(attempts) > 0:
-        lead = (
-            f"I couldn't complete my check for whether this question has a single "
-            f"well-known answer (tried {int(attempts)}x)"
-        )
-    else:
-        lead = (
-            "I couldn't run my check for whether this question has a single "
-            "well-known answer"
-        )
     return (
-        f"{lead}, so I'd rather confirm than guess. "
-        f"If you meant one specific place, person or thing, tell me which — or "
-        f"rephrase with a detail that pins it down. (asked: {asked!r})"
+        f"I couldn't {'complete' if int(attempts) > 0 else 'run'} my check on which one you mean, "
+        "so I'd rather ask than guess. "
+        "Which place, person or thing do you mean? A full name or a detail such as the country "
+        f"helps. (You asked: “{asked}”)"
     )
+
+
+_OWN_DATA_STORE_RE = re.compile(
+    r"\b(?:in|from|of|on|inside)\s+(?:my|our|the|this|that)\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:tables?|tabels?|databases?|databse|db|spreadsheets?|sheets?|csv|files?|folders?|notes?|lists?|records?|"
+    r"inbox|calendar|contacts|documents?|docs?|workbook)\b",
+    re.IGNORECASE,
+)
+
+
+# A request to make something, said as the request itself: "could you put together ...", "please draw up ...".
+# "who put together the first periodic table?" is a question about the world and stays with the probe.
+_COMPOSE_ASK_RE = re.compile(
+    r"^\s*(?:(?:hey|hi|ok|okay|so)[,!]?\s+)?(?:please\s+)?(?:(?:could|can|would|will)\s+you\s+(?:please\s+)?)?"
+    r"(?:(?:put|throw|pull)\s+together|(?:come|whip)\s+up\s+with|whip\s+up|draw\s+up|sketch\s+out|map\s+out)\b",
+    re.IGNORECASE,
+)
 
 
 def single_plain_know_question(
@@ -236,6 +269,55 @@ def single_plain_know_question(
 
     if runtime_lane_question(message):
         return False
+    # A question about the person's OWN mail names a sender, not an entity to adjudicate: the
+    # mailbox holds the answer. Measured 2026-11-10 on 0.7.8 c684e66d with a connected account:
+    # "What did KuCoin email me about?" was answered "Are you referring to the cryptocurrency
+    # exchange KuCoin or a person named KuCoin?" and email.read never ran. Same recognizer that
+    # seats the read.
+    from core.tool_demand_signals import mailbox_retrieval_intents
+
+    if mailbox_retrieval_intents(message):
+        return False
+    # A question that names the person's own data -- a table, database, sheet, file, folder,
+    # notes or list -- is answered from that data, never adjudicated against the world: the
+    # probe's referents are model-made, and "who lives in Oslo in the customers table?" was asked
+    # back as "Did you mean Olaf, Elin?", names that are not in the data (database run 6,
+    # 2026-11-12). Same for any ask a tool family is seated for.
+    if _OWN_DATA_STORE_RE.search(message):
+        return False
+    # An ask to make something ("could you put together a short stretching routine I can do at my desk?") names no
+    # place, person or thing to tell apart. Turn IR reads its "could you put" head as KNOW, the probe ran, timed out
+    # under load and the turn asked "Which place, person or thing do you mean?" (Mac AQ 4a-1 on f7a80b44).
+    if _COMPOSE_ASK_RE.search(message):
+        return False
+    try:
+        from core.tool_demand_signals import resolve_demand_signals
+
+        if resolve_demand_signals(message).required_families:
+            return False
+    except Exception:
+        pass
+    # A question about the speaker's OWN facts is answered from their memory, never adjudicated
+    # against the world: measured 2026-11-10 on 0.7.8 (patched build, real chat surface), after
+    # "Remember that my favourite bakery is Kepykla Holy", a new chat asked "Which bakery is my
+    # favourite?" and was answered "Did you mean: Bakery A, Bakery B, Bakery C?" -- invented
+    # referents, memory never read. Same detector both planners consult for recall questions.
+    from core.agent_runtime.cross_chat_recall import as_question
+    from core.agent_runtime.turn_planner import recall_question_needs_no_planner
+
+    if recall_question_needs_no_planner(as_question(message)):
+        return False
+    # The same in any wording: the turn's judge read the question as one about the person's own life (a memory recall).
+    # Gate iMac on 3c92e8df3: "what's the name of Tadas's tortoise?", judged a recall in a new chat, was asked back "Are
+    # you referring to the person named Tadas or another entity named Tadas?" instead of being told it is not saved.
+    from core.persistent_memory import judged_memory_ask
+
+    if judged_memory_ask(message) == "recall":
+        return False
+    # "what bike do I have", "which hotel am I staying at": the referent is the speaker's own, so
+    # there is nothing in the world to disambiguate (measured: "Did you mean: bike?").
+    if re.search(r"\b(?:do|did|have|had|am|was|will)\s+i\b|\bi(?:'m|'ve)\b", message, re.IGNORECASE):
+        return False
     try:
         from core.agent_runtime.answer_coverage import demand_units
 
@@ -260,6 +342,22 @@ def single_plain_know_question(
             return False
     except Exception:
         pass
+    # The owner asking about their own notes, calendar, reminders, processes, files or mailbox
+    # is a live-source ask, not world knowledge: the tool lane owns it. Measured 2026-10-29 on
+    # qwen3:8b ("do i have any notes about the car insurance?"): the probe spent the turn's first
+    # model call judging entity ambiguity, the call failed under load, and the turn asked back
+    # "tell me which place, person or thing" while the notes tools it now seats never ran.
+    if source_context is not None:
+        try:
+            from core.request_trust import request_is_owner_local
+            from core.tool_demand_signals import owner_live_sources, owner_local_operator_intents
+
+            if request_is_owner_local(dict(source_context)) and (
+                owner_live_sources(message) or owner_local_operator_intents(message)
+            ):
+                return False
+        except Exception:
+            pass
     # CAPABILITY ROUTING BEFORE ADJUDICATION (FINDINGS F15, owner transcript 2026-09-10 23:43 on
     # c647b707). A turn that REFERS to work already on the table is not a plain knowledge
     # question, whatever its clause reads as: "why?" after a failed lookup is a follow-up the

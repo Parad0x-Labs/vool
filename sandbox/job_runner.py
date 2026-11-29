@@ -67,6 +67,37 @@ class HardLinkedWritableRootError(ValueError):
     """
 
 
+def isolation_unavailable_for_person() -> str:
+    """What the person reads when no command can run on this computer: one plain sentence and the
+    one thing to do. The engineering detail (`JobRunner._no_kernel_isolation_message`) stays in the
+    tool's error and the turn trace.
+
+    App bugs 2026-11-12 (real app, Linux without bubblewrap): every command turn answered with a
+    paragraph about "OS-level filesystem confinement", bwrap, sandbox-exec, util-linux and
+    `network_isolation_mode`.
+    """
+    box = "VOOL runs each command inside a safety box"
+    if _is_windows_platform():
+        return (
+            f"I can't run commands on Windows yet: {box}, and Windows has none built in. "
+            "Running VOOL in WSL2 (Linux on Windows) lets commands run."
+        )
+    if sys.platform == "darwin":
+        return f"I can't run commands on this Mac right now: {box}, and the one macOS provides isn't working here."
+    if sys.platform.startswith("linux"):
+        if shutil.which("bwrap") is None:
+            return (
+                f"I can't run commands on this computer yet: {box}, and that needs bubblewrap, a small free "
+                "tool. Install it (on Ubuntu or Debian: sudo apt install bubblewrap), then ask again."
+            )
+        return (
+            f"I can't run commands on this computer yet: {box}, and this system stops bubblewrap, the "
+            "tool that builds it, from starting. The section \"Commands in chat on Linux\" in VOOL's "
+            "install guide has the one-time fix."
+        )
+    return f"I can't run commands on this computer: {box}, and this system has none VOOL can use."
+
+
 class KernelIsolationUnavailableError(ValueError):
     """No isolation backend on this host can actually enforce no-egress.
 
@@ -182,7 +213,10 @@ def _seatbelt_baseline(*, deny_network: bool) -> str:
     and LaunchServices lookups, preference reads through cfprefsd, and hard-link creation (a
     job could link an outside file into its workspace and then write through it).
 
-    Processes may only signal and inspect processes inside the same sandbox. File READS stay
+    Processes may only signal and inspect processes inside the same sandbox. Another process's
+    starting environment (KERN_PROCARGS2) stays readable: no Seatbelt rule stops that read
+    (measured on macOS 26.5.1, 2026-10-31, even with every sysctl read denied), so keys never
+    travel in a child's environment on macOS. File READS stay
     open here and are narrowed by the layers `_macos_confined_profile` appends, which is the
     same read model as before; file WRITES are denied here and re-granted per root there.
     """
@@ -225,9 +259,15 @@ def _private_read_roots() -> tuple[Path, ...]:
     external disk) is re-allowed by the named-root layers on both backends: Seatbelt's
     last-match-wins allow clause follows the deny, and bwrap's --ro-bind/--bind restores the
     named path after the private tmpfs.
+
+    `/Users` is every account on a Mac and the folder they all share. The operator's own home was
+    always private; the shared folder and the other accounts were readable (measured on macOS
+    26.5.1, 2026-11-23: a confined child read a file in the shared folder there). A named root under
+    `/Users`, the operator's workspace or interpreter among them, is re-allowed as before.
     """
     candidates = (
         Path.home(), Path(tempfile.gettempdir()), Path("/tmp"), Path("/var/tmp"), Path("/Volumes"),
+        Path("/Users"),
     )
     return tuple(dict.fromkeys(path.resolve() for path in candidates
                                if path.is_dir() and path.resolve() != Path(path.anchor)))
@@ -948,6 +988,31 @@ class JobRunner:
                 cmd += ["--tmpfs", str(resolved_secret), "--remount-ro", str(resolved_secret)]
             else:
                 cmd += ["--ro-bind", "/dev/null", str(resolved_secret)]
+        # This runtime's own state stays hidden wherever it lives, as on macOS
+        # (core.runtime_state_protection): a profile outside the home, /tmp and /Volumes is
+        # otherwise readable through the read-only root. A writable root inside it stays the
+        # job's workspace, and a tree already behind a private tmpfs needs nothing more.
+        try:
+            from core.runtime_state_protection import protected_state_roots
+
+            state_roots = protected_state_roots()
+        except Exception:
+            state_roots = ()
+        hidden_roots = tuple(Path(root).resolve() for root in private_roots)
+        for state in state_roots:
+            try:
+                resolved_state = Path(state).resolve()
+                if not resolved_state.is_dir():
+                    continue
+            except OSError:
+                continue
+            if any(resolved_state == root or resolved_state.is_relative_to(root) for root in hidden_roots) and not any(
+                resolved_state == bound or resolved_state.is_relative_to(bound) for bound in rebound
+            ):
+                continue
+            if any(bound == resolved_state or bound.is_relative_to(resolved_state) for bound in write_binds):
+                continue
+            cmd += ["--tmpfs", str(resolved_state), "--remount-ro", str(resolved_state)]
         # Mountpoint parents created inside the private tmpfs trees are otherwise
         # writable. A child could report an unauthorized write there even though
         # the file disappears with its namespace. Freeze those trees after all

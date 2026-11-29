@@ -183,6 +183,18 @@ function mountInto(host){
     if (detail) card.appendChild(h('div', 'vcs-detail', detail));
     if (account.recovery) card.appendChild(h('div', 'vcs-recovery', recoveryText(account.status, account.recovery)));
     if (account.status_detail) card.appendChild(h('div', 'vcs-detail', account.status_detail));
+    /* A Mac permission step opens the Mac's own System Settings on the Calendars pane: the words alone
+       sent the owner looking for "Privacy & Security" inside VOOL. */
+    if (account.provider === 'eventkit' && account.status_detail && account.status !== 'connected') {
+      var macBtn = button(CT('vcs.btn.mac_settings', 'Open Mac settings'), function(){
+        request('POST', '/api/system/open-mac-settings', {pane: 'calendars'}).then(function(j){
+          if (j && j.ok) say(CT('vcs.saved.mac_settings', 'System Settings is open on Calendars. Turn VOOL on there, then choose Refresh calendar list.'));
+          else say(CT('vns.status.failed', 'That did not work.'), true);
+        }).catch(function(){ say(CT('notif.no_answer', 'VOOL did not answer; nothing was changed.'), true); });
+      });
+      macBtn.setAttribute('data-testid', 'vcs-mac-settings');
+      card.appendChild(macBtn);
+    }
     if (account.status === 'disconnected') {
       card.appendChild(button(CT('vcs.btn.reconnect', 'Reconnect'), function(){ act('/api/calendar/accounts/reconnect', {account_id: account.account_id}, CT('vcs.saved.reconnected', 'Reconnected. Choose calendars and turn sync on to fetch again.')); }));
       card.appendChild(removeButton(account, title));
@@ -242,7 +254,7 @@ function mountInto(host){
     }));
     actions.appendChild(removeButton(account, title));
     card.appendChild(actions);
-    if (account.last_sync_ok_at && !unconfirmed && readCals.some(function(c){ return c.selected; })) card.appendChild(h('div', 'vcs-detail', CTF('vcs.detail.last_sync', 'Last good sync: {when}', {when: new Date(account.last_sync_ok_at).toLocaleString()})));
+    if (account.last_sync_ok_at && !unconfirmed && readCals.some(function(c){ return c.selected; })) card.appendChild(h('div', 'vcs-detail', CTF('vcs.detail.last_sync', 'Last good sync: {when}', {when: readWhen(account.last_sync_ok_at)})));
     return card;
   }
   /* Remove account: VOOL forgets its own copy (the account, its calendar choices, the events it copied and its
@@ -264,6 +276,17 @@ function mountInto(host){
     });
     return b;
   }
+  /* When a read happened, the way a person says it: the time alone today, the day and time before that; no seconds. */
+  function readWhen(iso){
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var today = new Date();
+    var sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+    try {
+      return sameDay ? d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})
+                     : d.toLocaleString(undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+    } catch (e) { return d.toLocaleString(); }
+  }
   function calendarRow(account, calendar){
     var row = h('div', 'vcs-cal' + (calendar.present ? '' : ' vcs-gone'));
     row.appendChild(toggle(calendar.display_name, calendar.selected, function(on){
@@ -273,6 +296,13 @@ function mountInto(host){
     }));
     var access = calendar.can_write === true ? CT('vcs.access.write', 'can write') : calendar.can_write === false ? CT('vcs.access.read_only', 'read-only') : CT('vcs.access.unknown', 'write access not stated');
     row.appendChild(h('span', 'vcs-detail', access + (calendar.provider_default ? ' · ' + CT('vcs.detail.provider_default', 'provider default') : '') + (calendar.present ? '' : ' · ' + CT('vcs.detail.gone', 'no longer on the account'))));
+    /* Each chosen calendar says when VOOL last read it: every chosen calendar is read together, and a read that
+       fails on one of them leaves the account in that failure's state instead of Connected. */
+    if (calendar.selected && calendar.present && account.status === 'connected' && account.last_sync_ok_at) {
+      var read = h('span', 'vcs-detail vcs-read', CTF('vcs.detail.calendar_read', 'Read {when}', {when: readWhen(account.last_sync_ok_at)}));
+      read.setAttribute('data-testid', 'vcs-calendar-read');
+      row.appendChild(read);
+    }
     if (calendar.is_default_write) row.appendChild(h('span', 'vcs-chip vcs-connected', CT('vcs.chip.default_write', 'New events go here')));
     else if (calendar.can_write !== false && calendar.present) {
       row.appendChild(button(CT('vcs.btn.default_write', 'Use for new events'), function(){
@@ -309,15 +339,29 @@ function mountInto(host){
     nameInput.value = draft.label; addressInput.value = draft.base_url;
     addressInput.placeholder = 'https://';
     var why = h('div', 'vcs-detail');
+    /* The sign-ins this source can use: a Google calendar takes a Google sign-in, never a model or search key. Offered
+       every key, the Google list showed OpenRouter and Brave Search (sls on fe98e849, 2026-11-22). */
+    function fitting(key){
+      var allowed = String((providers[key] || {}).binding_providers || '').split(',').filter(Boolean);
+      // By the service the sign-in's provider id names as one of its words (google, google_calendar, work-gmail).
+      return (view.bindings || []).filter(function(b){
+        return !allowed.length || String(b.provider_id || '').toLowerCase().split(/[^a-z0-9]+/).some(function(w){ return allowed.indexOf(w) >= 0; });
+      });
+    }
+    function viaMacCalendar(key){ return (key === 'google' || key === 'graph') && isMacPlatform() && !!providers.eventkit; }
     function refreshFields(){
       var key = providerSelect.value; var provider = providers[key] || {};
       capability.textContent = CTF('vcs.add.capability', 'Connects with {connection}. Reads: {events}. Links: {links}.', {connection: (provider.connection || ''), events: (provider.events || ''), links: (provider.links || '')});
+      if (viaMacCalendar(key)) capability.textContent += ' ' + (key === 'google'
+        ? CE('vcs.add.google_via_mac', 'Google calendars you already have in the Mac’s Calendar app show up under “Apple Calendar on this Mac”, so most people don’t need this.')
+        : CE('vcs.add.outlook_via_mac', 'Outlook calendars you already have in the Mac’s Calendar app show up under “Apple Calendar on this Mac”, so most people don’t need this.'));
       addressRow.hidden = key !== 'caldav';
-      bindingRow.hidden = key === 'eventkit';
+      var usable = fitting(key);
+      bindingRow.hidden = key === 'eventkit' || ((key === 'google' || key === 'graph') && !usable.length);
       bindingSelect.textContent = '';
       var none = h('option', null, key === 'caldav' ? CE('vcs.add.binding_none_caldav', 'No sign-in (a server that does not need one)') : CE('vcs.add.binding_none', 'Choose a sign-in'));
       none.value = ''; bindingSelect.appendChild(none);
-      (view.bindings || []).forEach(function(binding){
+      usable.forEach(function(binding){
         var option = h('option', null, (binding.account || binding.provider_label || binding.provider_id) + (binding.account ? ' — ' + (binding.provider_label || binding.provider_id) : '') + (binding.status === 'verified' ? '' : ' · ' + CE('vcs.add.binding_unverified', 'not checked yet, cannot be used')));
         option.value = binding.binding_id; option.disabled = binding.status !== 'verified'; bindingSelect.appendChild(option);
       });
@@ -337,9 +381,11 @@ function mountInto(host){
         return '';
       }
       if ((key === 'google' || key === 'graph') && !bindingSelect.value) {
-        return (view.bindings || []).some(function(b){ return b.status === 'verified'; })
-          ? CE('vcs.add.need_binding', 'Choose the sign-in for this account first.')
-          : CE('vcs.add.need_connect', 'This calendar needs a connected account sign-in first, and there is none yet. Adding one from Settings is not available in this version.');
+        if (fitting(key).some(function(b){ return b.status === 'verified'; })) return CE('vcs.add.need_binding', 'Choose the sign-in for this account first.');
+        if (viaMacCalendar(key)) return key === 'google'
+          ? CE('vcs.add.no_google_signin_mac', 'There is no Google sign-in on this computer. To use your Google calendars, add them in the Mac’s Calendar app (Calendar, Settings, Accounts), then pick “Apple Calendar on this Mac” here.')
+          : CE('vcs.add.no_outlook_signin_mac', 'There is no Microsoft sign-in on this computer. To use your Outlook calendars, add them in the Mac’s Calendar app (Calendar, Settings, Accounts), then pick “Apple Calendar on this Mac” here.');
+        return CE('vcs.add.need_connect', 'This calendar kind needs a connected account sign-in first, and there is none yet. Pick a different Source (for example \u2018iCloud or another CalDAV server\u2019, which needs only a server address), or connect that account\u2019s sign-in on this computer first, then pick it here.');
       }
       return '';
     }
@@ -365,7 +411,6 @@ function mountInto(host){
     });
     addBox.appendChild(form);
     if (view.bindings_error) addBox.appendChild(h('div', 'vcs-bad', CTF('vcs.bindings_error', 'The credential binding list could not be read ({error}).', {error: view.bindings_error})));
-    else if (!(view.bindings || []).length) addBox.appendChild(h('div', 'vcs-detail', CE('vcs.no_bindings', 'No account sign-ins yet. Google and Microsoft calendars need a connected account sign-in; an iCloud or other CalDAV server can be added with its address.')));
     refreshFields();
   }
   load();

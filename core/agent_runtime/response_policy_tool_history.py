@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -81,6 +82,9 @@ def _receipt_reference(
             separators=(",", ":"),
         )
         receipt_id = f"tool-receipt-{hashlib.sha256(digest_input.encode('utf-8')).hexdigest()}"
+        from core.secret_redaction import register_minted_id
+
+        register_minted_id(receipt_id)
     return {"receipt_id": receipt_id, "safe_summary": safe_summary}
 
 
@@ -122,6 +126,17 @@ def append_tool_result_to_source_context(
     ]
     if not observations or observations[-1] != observation_payload:
         observations.append(observation_payload)
+    sink = updated.get("_tool_loop_web_text_sink")
+    if (
+        isinstance(sink, list)
+        and str(tool_name or "").strip().lower().startswith("web.")
+        and bool(getattr(execution, "ok", False))
+        and observation_payload.get("ok") is not False
+    ):
+        # What a web tool fetched, for the reply edge's price check (`core.agent_runtime.reply_edge`). A refused or
+        # failed step fetched no page, so it gives the check nothing to read (CI #687: a vetoed web step's refusal
+        # text made the person's own recorded prices read as unfetched).
+        sink.append(json.dumps(observation_payload, ensure_ascii=False, default=str))
     # This typed same-turn channel is consumed directly by prompt assembly.  Conversation history
     # alone is insufficient because canonical structured dialogue may outrank the caller-provided
     # history and hide freshly executed tool results from the next model step.
@@ -181,6 +196,9 @@ def normalize_tool_history_message(agent: Any, item: dict[str, Any]) -> dict[str
         "receipt_id": f"tool-receipt-{hashlib.sha256(digest_input.encode('utf-8')).hexdigest()}",
         "safe_summary": safe_summary,
     }
+    from core.secret_redaction import register_minted_id
+
+    register_minted_id(receipt_reference["receipt_id"])
     return {
         "role": "user",
         "content": agent._tool_history_observation_prompt(receipt_reference),
@@ -264,6 +282,18 @@ def tool_history_observation_payload(
         }
     payload.setdefault("mode", str(getattr(execution, "mode", "") or "").strip())
     intent = str(payload.get("intent") or tool_name or "").strip().lower()
+    if intent.startswith("vool-database.") and not str(payload.get("summary") or "").strip() and (
+        payload.get("rows") or payload.get("columns") or payload.get("tables") or payload.get("table") or payload.get("databases")
+    ):
+        # Mac run 16i (library 2, toolshed 9): a count the model wrote was withheld as "the pages I found don't state
+        # it". The query's observation carries rows and columns but none of the fields a claim is matched against,
+        # so the person's own rows supported nothing. The rows are the support, as text.
+        with contextlib.suppress(Exception):
+            payload["summary"] = f"{intent}: " + json.dumps(
+                {key: value for key, value in payload.items()
+                 if value not in (None, "", [], {}) and key not in ("schema", "tool_surface", "mode", "ok", "status", "intent", "receipts", "permission")},
+                ensure_ascii=False, default=str,
+            )[:1800]
     if intent.startswith("code.task."):
         # The task wrapper owns state, but its inner tool owns evidence formatting.
         # Preserve both: a success label alone hides the source bytes and next stage.

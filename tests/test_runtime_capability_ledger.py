@@ -183,9 +183,10 @@ def test_help_capabilities_text_comes_from_ledger_and_marks_unsupported_truthful
     ):
         text = agent._help_capabilities_text()
 
-    assert "Wired on this runtime:" in text
+    # Plain headings (0.7.8 sweep block 2: the old ones and a "BYOK" line reached the person).
+    assert "Here's what I can do on this computer:" in text and "BYOK" not in text
     assert "run live web search and fetch pages" in text
-    assert "Partially supported on this runtime:" in text
+    assert "Partly working here:" in text
     assert "bounded local build/edit/run/inspect loops" in text
     assert "telegram or discord bot scaffolds" in text.lower()
     assert "not a full autonomous research -> build -> debug -> test loop" in text
@@ -198,12 +199,19 @@ def test_chat_surface_help_model_input_uses_grounded_capability_text() -> None:
     agent = VoolAgent(backend_name="test-backend", device="channel-test", persona_id="default")
     agent.start()
 
+    # The capability question ("what can you do") is the one grounded in the capability
+    # manifest; bare `help` split off to its own short canned reply (help_short_reply).
     with mock.patch.object(agent, "_help_capabilities_text", return_value="Wired on this runtime:\n- run live web search"):
-        model_input = agent._chat_surface_smalltalk_model_input(user_input="help", phrase="help")
+        model_input = agent._chat_surface_smalltalk_model_input(
+            user_input="what can you do", phrase="what can you do"
+        )
+        help_input = agent._chat_surface_smalltalk_model_input(user_input="help", phrase="help")
 
     assert "Ground your reply in currently wired runtime capabilities only." in model_input
     assert "run live web search" in model_input
     assert "agent_commons" not in model_input
+    assert "Ground your reply in currently wired runtime capabilities only." not in help_input
+    assert "run live web search" not in help_input
 
 
 def test_disabled_web_search_reports_unsupported_capability_honestly() -> None:
@@ -220,7 +228,8 @@ def test_disabled_web_search_reports_unsupported_capability_honestly() -> None:
     assert result.handled is True
     assert result.ok is False
     assert result.status == "disabled"
-    assert "web lookup is opt-in; enable with vool_enable_web=1" in result.response_text.lower()
+    assert "web lookups are off. you can turn them on in settings, privacy & permissions" in result.response_text.lower()
+    assert "vool_enable_web" not in result.response_text.lower()
     assert result.user_safe_response_text == result.response_text
 
 

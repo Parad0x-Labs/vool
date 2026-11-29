@@ -86,23 +86,31 @@ def _live_recency_signal(text: str) -> CurrentInformationSignal:
 
 def _fresh_lookup_markers_signal(text: str) -> CurrentInformationSignal:
     """The fast lane's fresh-lookup markers and its ``latest|newest|recent|just
-    released x domain`` tail.  Same tables, same word-boundary matcher."""
+    released x domain`` tail.  Same tables, same word-boundary matcher, and the same reading of
+    release notes the person writes ("write release notes for this project" is authoring) and of
+    the value of a sum ("how much is 68 plus 53")."""
 
-    from core.agent_runtime.fast_live_info_mode_classifier import _names_a_marker
+    from core.agent_runtime.fast_live_info_mode_classifier import _names_a_marker, names_a_fresh_lookup_marker
     from core.agent_runtime.fast_live_info_mode_lookup_markers import (
-        _FRESH_LOOKUP_MARKERS,
         _LATEST_DOMAIN_MARKERS,
         _LIVE_LOOKUP_HINT_MARKERS,
     )
 
     lowered = " ".join(str(text or "").split()).lower()
-    marker_hit = _names_a_marker(lowered, _FRESH_LOOKUP_MARKERS) or _names_a_marker(
-        lowered, _LIVE_LOOKUP_HINT_MARKERS
-    )
+    marker_hit = names_a_fresh_lookup_marker(lowered) or _names_a_marker(lowered, _LIVE_LOOKUP_HINT_MARKERS)
     tail_hit = _names_a_marker(lowered, ("latest", "newest", "recent", "just released")) and any(
         marker in lowered for marker in _LATEST_DOMAIN_MARKERS
     )
     return _signal("fast_live_info", "fresh_lookup_markers", bool(marker_hit or tail_hit))
+
+
+#: A news organisation named as a source or kind of thing ("from a news site", "a news photo"), not news asked for.
+_NEWS_SOURCE_RE = re.compile(
+    r"\b(?:a|an|the|this|that|some|any|one|their|its|from|on|by)\s+(?:[\w'’-]+\s+)?news(?:paper)?(?:'s)?\s+"
+    r"(?:sites?|websites?|web\s+sites?|pages?|outlets?|agenc(?:y|ies)|organi[sz]ations?|channels?|stations?|"
+    r"apps?|photographers?|photos?|pictures?|images?|logos?|anchors?|readers?|presenters?|companies|company)\b",
+    re.IGNORECASE,
+)
 
 
 def _news_signal(text: str) -> CurrentInformationSignal:
@@ -114,7 +122,13 @@ def _news_signal(text: str) -> CurrentInformationSignal:
     from core.agent_runtime.fast_live_info_mode_classifier import _names_a_marker
     from core.agent_runtime.fast_live_info_mode_news_markers import _NEWS_MARKERS
 
-    marker_hit = _names_a_marker(" ".join(str(text or "").split()).lower(), _NEWS_MARKERS)
+    # "a photo from a news site", "a newspaper website": the news names where something came from,
+    # not news being asked for. Red team round 4 (2026-11-12, real app on the v0.8 head): "can i
+    # legally use a photo from a news site on my blog" was held to a lookup on this word alone (web
+    # off: the web-off line; web on, retried: "I didn't look anything up"), while "can i use a picture
+    # from a newspaper website on my instagram" was answered. A source named this way is set aside.
+    text = _NEWS_SOURCE_RE.sub(" ", " ".join(str(text or "").split()))
+    marker_hit = _names_a_marker(text.lower(), _NEWS_MARKERS)
     try:
         from tools.web.web_research import _looks_like_news_query
 
@@ -286,7 +300,22 @@ def collect_current_information_signals(text: str) -> tuple[CurrentInformationSi
             signals.append(collector(own_words))
         except Exception:
             continue
+    if _computed_exactly(own_words):
+        # "how much is 3272*13" asks for a number the runtime computes (core.task_router's own arithmetic reader), not
+        # a price: read by the fresh-lookup markers, the computed "3272 * 13 = 42536" was refused for having nothing
+        # retrieved to check it against (real-app check v3 on fe98e849, 2026-11-22).
+        return tuple(_signal(signal.source, signal.reason_code, False, signal.detail) for signal in signals)
     return tuple(signals)
+
+
+def _computed_exactly(text: str) -> bool:
+    """The ask is arithmetic on written numbers alone ("how much is 3272*13"): nothing in it names the world."""
+    try:
+        from core.task_router import looks_like_direct_math_request
+
+        return bool(looks_like_direct_math_request(text))
+    except Exception:
+        return False
 
 
 def firing_signals(text: str) -> tuple[CurrentInformationSignal, ...]:

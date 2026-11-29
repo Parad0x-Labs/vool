@@ -88,8 +88,14 @@ UNSUPPORTED_WORK_NOTICE_LEAD = "Withheld from this answer:"
 
 #: What ships when the bound evidence supports nothing in the answer. Never the model's bytes.
 _REFUSAL_LEAD = (
-    "I can't publish an answer to this: it needed current information, and nothing in what "
-    "this turn actually retrieved supports the answer that was written."
+    "I looked this up, but what I found doesn't back the answer I wrote, so I'm not sending it."
+)
+
+#: The same refusal for a turn that never ran a lookup. "I looked this up" there was a false statement
+#: about VOOL's own actions: a retry was answered with it while no search ran (red team R3-03, 2026-11-12).
+_NO_LOOKUP_REFUSAL_LEAD = (
+    "I didn't look anything up for this, and I had nothing to check the answer I wrote against, so I'm not "
+    "sending it."
 )
 
 #: The same refusal for a turn whose only support was this chat's own records: the answer was checked against what
@@ -120,8 +126,18 @@ _RE_PRESENTATION_OF_WITHHELD_LEAD = (
 #: Every lead `typed_refusal` can ship. A refusal is the runtime SAYING IT DECLINED; it is not
 #: answer content, and it names the request verbatim so the reader knows which ask was declined.
 #: That echo is right for a reader and wrong for a later prompt -- see `is_typed_refusal_text`.
+#: The lead this refusal carried before 2026-11-12. Transcripts written then still hold it, and a
+#: refusal is recognised as one wherever it was written.
+_LEGACY_REFUSAL_LEAD = (
+    "I can't publish an answer to this: it needed current information, and nothing in what "
+    "this turn actually retrieved supports the answer that was written."
+)
+
 _ALL_REFUSAL_LEADS = (
     _REFUSAL_LEAD,
+    _NO_LOOKUP_REFUSAL_LEAD,
+    _RECORDS_REFUSAL_LEAD,
+    _LEGACY_REFUSAL_LEAD,
     _RE_PRESENTATION_REFUSAL_LEAD,
     _RE_PRESENTATION_OF_WITHHELD_LEAD,
 )
@@ -146,27 +162,25 @@ def is_typed_refusal_text(text: str) -> bool:
     attestation claim ("provider said ...") and replacing with a non-sequitur about model
     attestation, destroying the actionable reason the operator was refused for.
     """
+    from core.agent_runtime.action_honesty_validator import is_browser_step_reply
     from core.agent_runtime.builder.pinned_generation import PINNED_BUILD_REFUSAL_LEAD
     from core.final_answer_authorship import UNCERTIFIED_AUTHOR_NOTICE_LEAD, no_model_notice_leads
 
     body = str(text or "").lstrip()
+    if is_browser_step_reply(body):
+        return True
     leads = (*_ALL_REFUSAL_LEADS, UNCERTIFIED_AUTHOR_NOTICE_LEAD, *no_model_notice_leads(), PINNED_BUILD_REFUSAL_LEAD)
     return any(body.startswith(lead) for lead in leads)
 
 
 _STAGE_EXPLANATION = {
-    STAGE_RETRIEVED: (
-        "The retrieval for this turn returned no usable rows, so there was nothing for the "
-        "answer to be built from."
-    ),
+    # Plain words for the person (0.7.8 sweep block 2c flagged the engineering wording here).
+    STAGE_RETRIEVED: "The search came back with nothing I could use.",
     STAGE_BOUND: (
-        "This turn retrieved sources, but they never reached the model call that wrote the "
-        "answer -- so the text is memory, not a reading of those sources. A retrieval receipt "
-        "records that a search ran; it cannot record that anything found was used."
+        "The pages I found never reached the step that wrote the answer, so it came from memory, "
+        "not from them."
     ),
-    STAGE_SUPPORTED: (
-        "The sources this turn retrieved do not support the statements that were written."
-    ),
+    STAGE_SUPPORTED: "The pages I found don't state it.",
 }
 
 
@@ -474,6 +488,15 @@ def _trim_unsupported_spans(line: str, unsupported_segments: list[str]) -> str |
         if span is None:
             return None
         start, end = span
+        # Trimming may preserve complete neighbouring sentences, never the tail of the sentence whose unsupported
+        # prefix was just removed: when the removed span opened the line and what is left opens with a clause joiner
+        # (", and a paint roller ($12).") it is a fragment, so the whole line is withheld. A remainder that merely
+        # starts lowercase, or follows a kept sentence, is not a fragment
+        # (tests/test_chat_correction_authority.py::test_trim_squeezes_the_punctuation_a_removed_sentence_leaves_behind).
+        tail = out[end:].lstrip()
+        if (tail and not out[:start].strip()
+                and (tail.startswith((",", ";", ":")) or re.match(r"(?:and|or|but|nor)\b", tail, re.I))):
+            return None
         out = out[:start] + " " + out[end:]
     # Emphasis markers that wrapped a removed sentence are now empty pairs or lone tokens.
     out = re.sub(r"(\*\*|__|\*|`)\s*\1", " ", out)
@@ -700,6 +723,20 @@ def unsupported_work_notice(
     return "\n\n".join(parts)
 
 
+#: Lanes whose observations are reads of the owner's own files or machine, never a lookup.
+_NON_LOOKUP_LANES = frozenset({"clean_local_loop"})
+
+
+def _lookup_observations(lifecycle: GroundingLifecycle) -> tuple[dict[str, Any], ...]:
+    """The typed observations that came from a lookup. A refusal may say "I looked this up" only when one did:
+    reading the owner's files (the clean local loop) is not a lookup, and claiming one was a false statement
+    about what ran (Mac real-app run 2026-11-12: a ticket-price ask with Web lookups off)."""
+    return tuple(
+        row for row in lifecycle.typed_observations
+        if not (isinstance(row, dict) and str(row.get("lane") or "") in _NON_LOOKUP_LANES)
+    )
+
+
 def typed_refusal(lifecycle: GroundingLifecycle, *, failed_stage: str) -> str:
     """What ships when nothing in the answer is supported. Names the stage, not a mood.
 
@@ -713,6 +750,7 @@ def typed_refusal(lifecycle: GroundingLifecycle, *, failed_stage: str) -> str:
     from core.grounding_lifecycle import REASON_RE_PRESENTATION, REASON_RE_PRESENTATION_OF_WITHHELD
 
     subject = " ".join(str(lifecycle.request_text or "").split()).strip()
+    lookups = _lookup_observations(lifecycle)
     if REASON_RE_PRESENTATION_OF_WITHHELD in tuple(lifecycle.reason_codes or ()):
         lead = _RE_PRESENTATION_OF_WITHHELD_LEAD
         return lead if not subject else f'{lead} (request: "{subject[:160]}")'
@@ -721,17 +759,53 @@ def typed_refusal(lifecycle: GroundingLifecycle, *, failed_stage: str) -> str:
         # and the reformatted bytes restated only what that answer had withheld.
         lead = _RE_PRESENTATION_REFUSAL_LEAD
         return lead if not subject else f'{lead} (request: "{subject[:160]}")'
+    if (
+        failed_stage == STAGE_RETRIEVED
+        and not lifecycle.retrieved_source_count
+        and not lifecycle.retrieved_notes
+        and not lifecycle.bound_notes
+        and not lookups
+        and not _records_only_support(lifecycle)
+    ):
+        # Nothing was retrieved because this turn cannot reach the web (the Web lookups switch, an
+        # Offline chat, a computer kept fully local): that is the reason, in the run-mode authority's
+        # words, not "nothing retrieved supports the answer" (0.7.8 sweep block 2c: a price, a URL
+        # read and "what does the guardian homepage show right now" with Web lookups off).
+        try:
+            from core.remote_fetch_policy import effective_web_available, lookup_unavailable_reason
+
+            if not effective_web_available():
+                return lookup_unavailable_reason()
+        except Exception:
+            pass
     if _records_only_support(lifecycle):
         if any(_records_absence_row(row) for row in lifecycle.memory_records):
             from core.unsourced_current_claim import RECORDS_WITHDRAWAL_NOTICE
 
             return RECORDS_WITHDRAWAL_NOTICE
         return _RECORDS_REFUSAL_LEAD if not subject else f'{_RECORDS_REFUSAL_LEAD} (request: "{subject[:160]}")'
-    parts = [_REFUSAL_LEAD if not subject else f'{_REFUSAL_LEAD} (request: "{subject[:160]}")']
+    looked = bool(
+        lifecycle.retrieval_outcome
+        or lifecycle.retrieved_source_count
+        or lifecycle.retrieved_notes
+        or lifecycle.bound_notes
+        or lookups
+    )
+    if not looked:
+        return _NO_LOOKUP_REFUSAL_LEAD if not subject else f'{_NO_LOOKUP_REFUSAL_LEAD} (request: "{subject[:160]}")'
+    parts = [_REFUSAL_LEAD]
     explanation = _STAGE_EXPLANATION.get(failed_stage or "")
     if explanation:
-        parts.append(explanation)
-    report = compose_grounded_report(list(lifecycle.bound_notes))
+        parts[0] = f"{parts[0]} {explanation}"
+    # What the pages did say, briefly: two sources, a few lines each -- the person can open them.
+    brief = []
+    for note in list(lifecycle.bound_notes)[:2]:
+        if isinstance(note, dict):
+            row = dict(note)
+            text = " ".join(str(row.get("summary") or "").split())
+            row["summary"] = text if len(text) <= 280 else text[:277].rsplit(" ", 1)[0] + " …"
+            brief.append(row)
+    report = compose_grounded_report(brief, limit=2)
     if report:
         parts.append(report)
     return "\n\n".join(parts)
@@ -948,7 +1022,92 @@ def _claim_map_with_exemptions(
     return _dc_replace(claim_map, claims=claims, coverage=coverage)
 
 
+def _aggregate_claim_support(content: str, rows: list[dict[str, Any]], claim_map: Any, request: str) -> Any:
+    """Credit a count/list only after every listed atom is bound to source content."""
+    from collections import defaultdict, deque
+    from dataclasses import replace
+
+    from core.claim_support import _build_sources, _entity_in_source, match_claims
+    from core.model_output_guard import _NUMBER_SMALL, _NUMBER_TENS, _duration_quantity
+
+    sources = _build_sources(rows)
+    changes = {}
+    pending = defaultdict(deque)
+    for claim in claim_map.claims:
+        pending[claim.text].append(claim)
+    number_word = r"(?:\d+|" + "|".join((*_NUMBER_SMALL, *_NUMBER_TENS)) + ")"
+    for line, segments in _segments_by_line(content):
+        line_claims = [pending[segment].popleft() for segment in segments if pending[segment]]
+        # Counts explicitly enumerate their operands; bare name lists answer a which-ask.
+        count_match = re.match(rf"^[^:]*?\b({number_word})(?:\s+[a-zA-Z]+(?:\s+[a-zA-Z]+){{0,3}})?:\s*(.+)$", line, re.I)
+        if count_match and re.search(r"\bhow many\b", request, re.I):
+            expected, body, rule = _duration_quantity(count_match.group(1)), count_match.group(2), "count over supported rows"
+        elif re.search(r"\bwhich\b", request, re.I) and re.fullmatch(
+                r"[^\W\d_][\w' -]+(?:,\s*|\s+and\s+)[^\W\d_][\w', -]+[.]?", line):
+            expected, body, rule = None, line, "list over supported rows"
+        else:
+            continue
+        atoms = [re.sub(r"^(?:(?:and|a|an|the)\s+)+", "", atom.strip(), flags=re.I).rstrip(" .")
+                 for atom in re.split(r",\s*(?![^()]*\))|\s+and\s+", body)]
+        atoms = [atom for atom in atoms if atom]
+        if len(atoms) < 2:
+            continue
+        supporters = set()
+        valid = len(set(atom.casefold() for atom in atoms)) == len(atoms)
+        for atom in atoms:
+            atom_map = match_claims(answer=atom, notes=rows, request_text=request)
+            witnesses = set()
+            if not atom_map.claims or any(claim.status != "supported" for claim in atom_map.claims):
+                valid = False
+            for claim in atom_map.claims:
+                claim_witnesses = set()
+                anchor = claim.anchors
+                for source in sources:
+                    # Every value and every named item must be in its own supporting row.
+                    # The ordinary matcher intentionally accepts one matching value/entity;
+                    # that is insufficient for the operands of an aggregate.
+                    if (set(anchor.numerics) <= source.numerics
+                            and set(anchor.dates) <= {day.isoformat() for day in source.dates}
+                            and all(_entity_in_source(entity, source) for entity in anchor.entities)
+                            and all(quote in source.folded for quote in anchor.quotes)
+                            and set(anchor.terms) <= source.terms
+                            and (anchor.entities or anchor.terms)):
+                        claim_witnesses.add(source.source_id)
+                if not claim_witnesses:
+                    valid = False
+                witnesses |= claim_witnesses
+            if not witnesses:
+                valid = False
+            supporters |= witnesses
+        if expected is not None and expected != len(atoms):
+            valid = False
+        for claim in line_claims:
+            changes[claim.claim_id] = replace(
+                    claim, status="supported" if valid else "unsupported",
+                    supporting_sources=tuple(sorted(supporters)) if valid else (),
+                    reasons=(rule,) if valid else ("unsupported_aggregate_operand_or_count",))
+    if not changes:
+        return claim_map
+    claims = tuple(changes.get(claim.claim_id, claim) for claim in claim_map.claims)
+    supported = any(claim.status == "supported" for claim in claims)
+    unsupported = any(claim.status == "unsupported" for claim in claims)
+    coverage = "partial" if supported and unsupported else "full" if supported else "none"
+    return replace(claim_map, claims=claims, coverage=coverage)
+
+
 def publication_verdict(lifecycle: GroundingLifecycle, content: str) -> PublicationVerdict:
+    """What may ship. A runtime failure block at the end (see `register_runtime_failure_block`)
+    is not a claim: the answer above it is judged, and the block follows it word for word."""
+    answer, failure_block = _split_runtime_failure_block(str(content or ""))
+    if not failure_block or not answer.strip():
+        return _publication_verdict_of(lifecycle, str(content or ""))
+    from dataclasses import replace as _dc_replace
+
+    verdict = _publication_verdict_of(lifecycle, answer)
+    return _dc_replace(verdict, content=verdict.content.rstrip() + "\n\n" + failure_block)
+
+
+def _publication_verdict_of(lifecycle: GroundingLifecycle, content: str) -> PublicationVerdict:
     """Decide what a current-information turn may publish, from the lifecycle and the bytes.
 
     The claim map is computed here, over `content`, and never inherited from the reasoning
@@ -968,6 +1127,38 @@ def publication_verdict(lifecycle: GroundingLifecycle, content: str) -> Publicat
             support_origin=lifecycle.support_origin,
             evidence_set_id=lifecycle.bound_evidence_set_id,
             detail="content already carries this turn's withheld-work notice",
+        )
+
+    from core.agent_runtime.action_honesty_validator import is_browser_step_reply
+
+    if is_browser_step_reply(text):
+        # The runtime's own account of a browser step that never ran ("You said no to
+        # opening ..."): it claims nothing about the page, so there is nothing to withhold.
+        # Mac run 4: replacing it said "not mentioned in the records I have" after a refusal.
+        return PublicationVerdict(
+            state=STAGE_PUBLISHED,
+            content=text,
+            coverage="runtime_composed",
+            support_origin=lifecycle.support_origin,
+            evidence_set_id=lifecycle.bound_evidence_set_id,
+            detail="browser step outcome composed by runtime code, not generated",
+        )
+
+    from core.agent_runtime.action_honesty_validator import is_web_unavailable_decline
+
+    if is_web_unavailable_decline(text):
+        # The runtime's own decline for a turn that cannot reach the web, with the reason this turn has (an Offline
+        # chat, the Web lookups switch, a computer kept local). It claims nothing to check. Replaced here, an Offline
+        # chat was told "Web lookups are off ... turn them on in Settings" (gate 43 case 15: the refusal re-derived
+        # without the turn's context) or "I didn't look anything up for this ..." once a judge had run (gate 50 case 8),
+        # neither naming Offline (CUT 33, 44).
+        return PublicationVerdict(
+            state=STAGE_PUBLISHED,
+            content=text,
+            coverage="runtime_composed",
+            support_origin=lifecycle.support_origin,
+            evidence_set_id=lifecycle.bound_evidence_set_id,
+            detail="web-unavailable decline composed by runtime code, not generated",
         )
 
     rows, origin = _support_rows(lifecycle)
@@ -1027,6 +1218,7 @@ def publication_verdict(lifecycle: GroundingLifecycle, content: str) -> Publicat
         )
 
     claim_map = match_claims(answer=text, notes=rows, request_text=lifecycle.request_text)
+    claim_map = _aggregate_claim_support(text, rows, claim_map, lifecycle.request_text)
     # F43 — stable knowledge under the runtime's authoring policy. An unsupported claim the
     # plan rendered from an OPEN-authority knowledge node may publish WITHOUT sources, but
     # only when the authorship policy's own verdict (stamped on the entry at publish time,
@@ -1100,6 +1292,39 @@ def publication_verdict(lifecycle: GroundingLifecycle, content: str) -> Publicat
         withheld_claims=tuple(claim.text for claim in claim_map.unsupported_claims),
         claim_support=claim_map.as_dict(),
     )
+
+
+# The runtime's own "I could not answer this part of your message:" blocks, by their exact bytes.
+# A multi-part turn whose part failed carries the runtime's reason for that part (measured on the
+# first-day sweep, Nov 21, no model running: "- and tell me a joke please (no local model is
+# running on this computer ...)"). The claim gate read that reason as an unsupported statement,
+# withheld its first sentence and left "- Add a cloud key ...)" under an empty header. Only bytes
+# the runtime registered are exempt, so a model that writes the same header gains nothing.
+_RUNTIME_FAILURE_BLOCKS: list[str] = []
+_RUNTIME_FAILURE_BLOCKS_MAX = 64
+
+
+def register_runtime_failure_block(block: str) -> None:
+    """Record a failure block the runtime composed, so the gate keeps it word for word."""
+    text = str(block or "").strip()
+    if not text:
+        return
+    if text in _RUNTIME_FAILURE_BLOCKS:
+        _RUNTIME_FAILURE_BLOCKS.remove(text)
+    _RUNTIME_FAILURE_BLOCKS.append(text)
+    del _RUNTIME_FAILURE_BLOCKS[:-_RUNTIME_FAILURE_BLOCKS_MAX]
+
+
+def _split_runtime_failure_block(content: str) -> tuple[str, str]:
+    """``(answer, block)`` when the content ends with a registered runtime failure block."""
+    text = str(content or "")
+    stripped = text.rstrip()
+    for block in reversed(_RUNTIME_FAILURE_BLOCKS):
+        if stripped.endswith(block):
+            head = stripped[: len(stripped) - len(block)]
+            if not head or head.endswith("\n"):
+                return head.rstrip(), block
+    return text, ""
 
 
 def gate_publishable_content(content: str, *, turn_id: str = "", runtime_notice: bool = False) -> tuple[str, dict[str, Any]]:
@@ -1255,6 +1480,7 @@ __all__ = [
     "gate_publishable_content",
     "is_typed_refusal_text",
     "publication_verdict",
+    "register_runtime_failure_block",
     "typed_refusal",
     "unsupported_work_notice",
 ]

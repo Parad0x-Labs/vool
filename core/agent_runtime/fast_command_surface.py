@@ -256,8 +256,8 @@ def _cloud_status_text(cep: Any, policy: Any, *, prefix: str = "") -> str:
         lines.append(
             "Note: no cloud key is configured yet, so nothing will burst to cloud. Give me your "
             "OpenRouter key with `cloud key <your-key>` — I seal it in the encrypted credential "
-            "store on this machine and mask it out of the chat log (Settings > Cloud and "
-            "OPENROUTER_API_KEY also work)."
+            "store on this machine and mask it out of the chat log (the API Keys group in "
+            "Settings, or OPENROUTER_API_KEY, also work)."
         )
     try:
         from core import policy_engine
@@ -317,12 +317,10 @@ def maybe_handle_cloud_key_command(user_input: str, *, owner_local: bool = False
     if not arg:
         state = "A cloud key is already set." if _any_key() else "No cloud key is set yet."
         return (
-            f"{state} You can hand it to me right here — paste `cloud key <your-key>` and I seal it "
-            "in the encrypted credential store on this machine, then mask it out of the chat log. "
-            "I detect the provider from the key; if it is ambiguous, add the provider after it "
-            "(e.g. `cloud key sk-... openai`). You can also paste it into the Cloud field in "
-            "Settings if you prefer. It stays on this machine and is only ever sent to the provider "
-            "on a cloud burst you allow. `cloud key forget` removes it."
+            f"{state} You can give it to me right here — type cloud key followed by your key and "
+            "I keep it locked and safe on this computer, and hide it from the chat history. "
+            "You can also open Settings, choose API Keys, and save the key there. "
+            "Type cloud key forget to remove it."
         )
 
     if arg.lower() in _CLOUD_KEY_FORGET_WORDS:
@@ -365,8 +363,9 @@ def maybe_handle_cloud_key_command(user_input: str, *, owner_local: bool = False
     # Too short to be any provider's key: say that (the historical message) and store nothing.
     if len(secret) < 16:
         return (
-            "That does not look like a complete API key, so I did not store anything. Paste the "
-            "whole key as `cloud key <your-key>` (an OpenRouter key starts with `sk-or-`, others vary)."
+            "That does not look like a whole API key, so I did not save anything. Send the whole "
+            "key by typing cloud key followed by the key (an OpenRouter key starts with sk-or-, "
+            "others vary)."
         )
     # Unrecognized prefix: NEVER store under a guessed default slot (credential intelligence
     # P0, 2026-09-02). A key sealed into the wrong provider's slot authenticates forever
@@ -375,8 +374,9 @@ def maybe_handle_cloud_key_command(user_input: str, *, owner_local: bool = False
     return (
         "I could not tell which provider that key belongs to from its shape, so I stored "
         "nothing. If you know it, add the provider after the key — `cloud key <your-key> "
-        "openai` (or openrouter, groq, deepseek, moonshot, anthropic) — or paste it into the "
-        "Cloud field in Settings and pick the provider there."
+        "openai` (or openrouter, groq, deepseek, moonshot, anthropic) — or open Settings, "
+        "choose API Keys, and under 'Your keys' paste it into the Key box and pick the "
+        "provider."
     )
 
 
@@ -448,8 +448,8 @@ def _seal_cloud_key(secret: str, provider_id: str = "openrouter") -> str:
 
     if len(secret) < 16:
         return (
-            "That does not look like a complete API key, so I did not store anything. Paste the "
-            "whole key as `cloud key <your-key>` (an OpenRouter key starts with `sk-or-`, others vary)."
+            "That does not look like a whole API key, so I did not save anything. Send the whole "
+            "key by typing cloud key followed by the key (an OpenRouter key starts with sk-or-, others vary)."
         )
     try:
         credential_store.store_credential(slot, secret, label=label)
@@ -484,14 +484,14 @@ def _seal_cloud_key(secret: str, provider_id: str = "openrouter") -> str:
         pass
     # Register the burst lane NOW — provider registration otherwise happens at boot, and a key
     # stored mid-session would silently do nothing until the next restart.
-    lane_note = "The cloud lane is registered and will take effect after a restart."
+    lane_note = "The cloud connection is saved and will work after a restart."
     try:
         from core.cloud_runtime import bump_cloud_broker_epoch
         from core.runtime_provider_defaults import activate_provider_byok, retire_nonactive_provider_lanes
 
         bump_cloud_broker_epoch()  # the free/paid escalation broker must see the new key
         if activate_provider_byok(provider_id):
-            lane_note = "The cloud lane is live now."
+            lane_note = "The cloud connection works right now."
         # One active provider (v1): retire any other provider's still-enabled BYOK lane so a burst
         # can never route to the provider the user just switched away from.
         retire_nonactive_provider_lanes(provider_id)
@@ -573,32 +573,51 @@ _TELEGRAM_SETUP_RE = re.compile(
     r"(?:vool|you)\s+(?:from|on|via|through)\s+(?:my\s+)?(?:phone|mobile|telegram)"
     r"|vool\s+(?:on|to|via|through)\s+telegram"
     r"|(?:connect|link)\s+(?:my\s+)?(?:tg|telegram)"
+    # Discord: the same explicit connect/setup language only. "discord bot" alone is a build ask.
+    r"|connect\s+(?:me\s+|my\s+|vool\s+)?(?:to\s+)?discord"
+    r"|discord\s+(?:bridge|setup|integration)"
+    r"|(?:use|run|access|control|reach|talk\s+to|chat\s+with|work\s+(?:with|on|from))\s+"
+    r"(?:vool|you)\s+(?:from|on|via|through)\s+(?:my\s+)?discord"
+    r"|vool\s+(?:on|to|via|through)\s+discord"
+    r"|link\s+(?:my\s+)?discord"
     r")",
     re.IGNORECASE,
 )
 
 
 def maybe_handle_telegram_setup_intent(user_input: str, *, owner_local: bool = False) -> str | None:
-    """Guide the user to connect VOOL to Telegram (chat from your phone) instead of fumbling it as a
-    file write. VOOL ships a chat bridge (relay.bridge_workers.telegram_chat_bridge); point the user
-    at @BotFather + how to start it, owner-locked."""
+    """Lead "connect VOOL to Telegram / Discord" into the Settings flow (Settings > Phone and chat apps).
+
+    The flow there is the managed chat app (core/mobile_companion/bot_runtime.py): the key is pasted
+    into Settings, never into chat; pairing is Telegram's Start button or Discord's invite; the bot
+    answers only its owner. No terminal, no command, no file.
+    """
     text = " ".join(str(user_input or "").split())
     if not text or not _TELEGRAM_SETUP_RE.search(text):
         return None
+    lowered = text.lower()
+    discord = "discord" in lowered and "telegram" not in lowered and not re.search(r"\btg\b", lowered)
+    link = "[Settings > Phone and chat apps](/settings#phone)"
+    if discord:
+        return (
+            "Yes. You can chat with me from Discord. It takes three steps:\n\n"
+            f"1. Open {link} and press **Connect Discord**.\n"
+            "2. Discord makes you create the bot yourself: press the button to open Discord's developer page, "
+            "press **New Application**, open **Bot**, press **Reset Token** and copy the key. Paste it into "
+            "Settings. It connects as soon as you paste it.\n"
+            "3. Press **Add to Discord** and pick your server. I then open a private chat with you.\n\n"
+            "Only you can talk to it. Discord can read what is sent there. Payments and actions still need "
+            "this computer. Don't paste the key here in chat."
+        )
     return (
-        "Yes — I can bridge to Telegram so you can chat with me from your phone. No cloud, no open ports: "
-        "the bridge runs here and reaches out to Telegram.\n\n"
-        "**Setup (~2 min):**\n"
-        "1. In Telegram, message **@BotFather** → `/newbot` → pick a name → it hands you a **bot token**.\n"
-        "2. On this Mac, start the bridge with that token:\n"
-        "   ```\n"
-        "   TELEGRAM_BOT_TOKEN=<your-token> ~/Applications/vool/.venv/bin/python -m relay.bridge_workers.telegram_chat_bridge\n"
-        "   ```\n"
-        "3. Open your new bot and send it any message. **The first chat to message becomes the owner** — "
-        "after that only your phone can drive this VOOL; everyone else is refused.\n\n"
-        "Your phone → your bot → the bridge → me, and the reply comes back the same way. Messages from the "
-        "bridge run as a remote *channel*, so I can chat and read but never act with your local owner "
-        "privileges. Paste the token into your own terminal — I never handle it."
+        "Yes. You can chat with me from Telegram. It takes three steps:\n\n"
+        f"1. Open {link} and press **Connect Telegram**.\n"
+        "2. Telegram makes you create the bot yourself: press **Open BotFather** and send /newbot to @BotFather, then choose a "
+        "name and a username. Copy the key BotFather sends and paste it into Settings. It connects as soon "
+        "as you paste it.\n"
+        "3. Press **Open in Telegram** (or scan the code with your phone) and press **Start**.\n\n"
+        "Only you can talk to it. Telegram can read what is sent there. Payments and actions still need "
+        "this computer. Don't paste the key here in chat."
     )
 
 
@@ -642,7 +661,7 @@ def maybe_handle_bare_secret(user_input: str, *, owner_local: bool = False) -> s
         "That looks like a secret, so I did not pass it to any model and will not repeat it — the "
         "chat log keeps only a masked copy. If it is your cloud provider key, paste it as "
         "`cloud key <key>` (or on its own — I detect the provider). For any other credential, use "
-        "Settings > credentials so it is sealed in the encrypted store."
+        "Settings → API Keys so it is sealed in the encrypted store."
     )
 
 
@@ -1008,7 +1027,7 @@ def _search_models_text(query: str) -> str:
         return f"No OpenRouter model matches “{query.strip()}”. Try a shorter/different name, or `cloud models` for the free list."
     lines = [f"Models matching “{query.strip()}” (live OpenRouter catalog):"]
     lines += [f"- `{m.model_id}` — {'free' if model_is_free(m) else 'paid'}" for m in hits]
-    lines.append("Switch with `cloud model <id>` (copy the full id).")
+    lines.append("Switch by typing cloud model followed by the model's full name from the list.")
     return "\n".join(lines)
 
 
@@ -1211,8 +1230,7 @@ _SPEND_CAP_EXPLAINER = (
     "budget alert is not a cap. Prepaid credit with auto-reload disabled may provide a harder "
     "limit, depending on the provider.\n"
     "For BYOK, the call goes from this machine to your provider using your key. VOOL cannot "
-    "refund the provider's charge. UsePod wallet payments and prepaid credit have their own "
-    "approved money grants and liability ledger; these USD ceilings do not govern that lane."
+    "refund the provider's charge."
 )
 
 
@@ -1350,6 +1368,82 @@ _CLOUD_SUBJECT_RE = re.compile(
     r"\b(open\s*[-_]?\s*router|cloud|api[-\s]?key|\bapi\b|byok|provider|openai)\b",
     re.IGNORECASE,
 )
+
+
+# "can you switch to a faster smaller model?" names no model, so the switch above falls through, and
+# the model then answered "Done, I've switched to a faster, smaller model" with nothing changed
+# (measured 2026-10-28 on qwen3:8b, the phone and the PC alike). A request to change the model
+# without naming one is answered with what is true and where the person changes it.
+_GENERIC_MODEL_CHANGE_RE = re.compile(
+    r"\b(?:switch|change|swap|move|go|use|try|pick|get)\b(?:\s+(?:me|us|over|it))?(?:\s+(?:to|for|on))?"
+    r"\s+(?:a|an|another|the|some|your)?\s*(?:(?:different|other|faster|quicker|smaller|lighter|bigger|larger"
+    r"|smarter|better|stronger|cheaper|new|simpler|lighter-weight)[\s,]+(?:and\s+|or\s+)?){1,3}(?:ai\s+)?model\b",
+    re.IGNORECASE,
+)
+_GENERIC_MODEL_CHANGE_ASK_RE = re.compile(
+    r"\b(?:can|could|would|will)\s+(?:you|u)\b|\b(?:please|pls|plz)\b|^\W*(?:ok\W+|so\W+|hey\W+|just\W+)?"
+    r"(?:switch|change|swap|use|try|pick|go)\b|\blet'?s\b|\bi\s+(?:want|need|would\s+like)\s+(?:you\s+)?to\b",
+    re.IGNORECASE,
+)
+_GENERIC_MODEL_ELSEWHERE_RE = re.compile(
+    r"\b(?:apps?|project|website|site|bot|program|function|api|config|game|class|layers?|neural|train(?:ing)?"
+    r"|dataset|pytorch|tensorflow|car|plane|kit|3d|lego)\b",
+    re.IGNORECASE,
+)
+GENERIC_MODEL_CHANGE_REPLY = (
+    "I can't change the model myself, so nothing was switched. To use a faster one, click Model at the "
+    "top of the chat on your computer and pick a smaller one, or choose one in Settings under Models & Providers."
+)
+
+
+def _only_remarks_beside_the_model_change(text: str) -> bool:
+    """Whether every other part of the message is a remark ("youre kinda slow today"), never a second ask.
+
+    The front door claims a whole turn only when it holds one request; a remark beside this one is read as a
+    unit of its own, so the turn would otherwise reach the model and its false "I've switched". Any part
+    that asks for something ("and explain entropy", a question mark) leaves the turn to the lanes that answer
+    every part.
+    """
+    try:
+        from core.agent_runtime.answer_coverage import interpret_request
+        from core.turn_ir import ClauseKind, classify_clause_kind
+
+        units = [u for u in interpret_request(text).units if u.kind == "request"]
+    except Exception:
+        return False
+    match = _GENERIC_MODEL_CHANGE_RE.search(text)
+    if match is None:
+        return False
+    # The request may be cut into pieces at a comma ("change to a bigger, smarter model"): every unit the
+    # request's own words overlap belongs to it.
+    others = [u for u in units if not (u.start < match.end() and match.start() < u.end)]
+    for unit in others:
+        part = str(unit.text or "")
+        if "?" in part or classify_clause_kind(part) is not ClauseKind.UNKNOWN:
+            return False
+    return True
+
+
+def maybe_handle_generic_model_change_ask(user_input: str, *, owner_local: bool = False) -> dict[str, Any] | None:
+    """A request to change the model that names no model: say what is true, never claim a switch."""
+    del owner_local  # the same answer on the computer and on a phone: nothing is changed either way
+    text = " ".join(str(user_input or "").split())
+    if not text or len(text) > 160:
+        return None
+    if not _GENERIC_MODEL_CHANGE_RE.search(text) or not _GENERIC_MODEL_CHANGE_ASK_RE.search(text):
+        return None
+    # A model in the person's own work ("write a script that switches my app to a smaller model") is a task.
+    if _OPENROUTER_CODING_GUARD_RE.search(text) or _GENERIC_MODEL_ELSEWHERE_RE.search(text):
+        return None
+    if not _only_remarks_beside_the_model_change(text):
+        return None
+    return {
+        "response": GENERIC_MODEL_CHANGE_REPLY,
+        "success": False,
+        "advice_only": True,
+        "reason": "generic_model_change_unnamed",
+        "details": {},
+    }
 
 
 def maybe_handle_cloud_switch_intent(user_input: str, *, owner_local: bool = False) -> dict[str, Any] | None:
@@ -1556,8 +1650,8 @@ def maybe_handle_connection_test_intent(user_input: str, *, owner_local: bool = 
         except Exception:
             model, mode = "", ""
         response = (
-            f"Connection verified — OpenRouter accepted your key just now (HTTP {result.get('http_status')}). "
-            f"Cloud model: `{model}`, bursting `{mode}`."
+            f"Connection works — OpenRouter accepted your key just now. "
+            f"Cloud model: {model}. Cloud use: {mode}."
         )
     elif result.get("detail") == "unauthorized":
         response = (
@@ -1642,14 +1736,14 @@ def maybe_handle_openrouter_intent(
         )
     policy = cep.load_policy()
     model = policy.model or default_openrouter_model_name()
-    shown = "auto (best free chat + coding)" if model == "auto" else f"`{model}`"
+    shown = "auto (best free chat + coding)" if model == "auto" else f"{model}"
     mode_note = (
-        f"bursting is `{policy.mode}`" if policy.mode != cep.MODE_OFF else "bursting is OFF — turn it on with `cloud ask` or `cloud auto`"
+        f"cloud use is {policy.mode}" if policy.mode != cep.MODE_OFF else "cloud use is off — turn it on with cloud ask or cloud auto"
     )
     return (
-        f"Already connected: your OpenRouter key is sealed in the credential store, the lane uses "
-        f"{shown}, and {mode_note}. Useful controls: `cloud status`, `cloud models` (live free "
-        "list), `cloud model <id>` or `cloud model auto`, `cloud key forget`."
+        f"Already connected: your OpenRouter key is locked safe, the cloud uses "
+        f"{shown}, and {mode_note}. Useful controls: cloud status, cloud models (live free "
+        "list), cloud model followed by a name, or cloud key forget."
     )
 
 
@@ -1999,6 +2093,13 @@ def fast_path_result(
         "topic_hints": [],
         "prompt_assembly_report": {},
         "model_execution": {"source": "fast_path", "used_model": False},
+        # The answer is a runtime fact read by runtime code (the clock). The turn's judges (tool ask, web ask) meter
+        # served usage before a fast lane answers, and the grounding lifecycle read that usage as a model having written
+        # the answer: iMac gate22 on 1e85219dc, "what time is it in Lima right now?" was answered from the clock, then
+        # replaced at publication by "Web lookups are off" because nothing had been retrieved to support "model prose".
+        # Only lanes that ANSWER from such a fact say so: a lane that asks back or declines a current-information ask
+        # ("which one do you mean?", "I did not open that link") keeps the lifecycle's web-off answer in its place.
+        "runtime_rendered_final": reason in _RUNTIME_FACT_LANES,
         "media_analysis": {"used_provider": False, "reason": "fast_path"},
         "curiosity": {"mode": "skipped", "reason": "fast_path"},
         "backend": agent.backend_name,
@@ -2009,6 +2110,10 @@ def fast_path_result(
         "response_class": turn_result.response_class.value,
         **_fast_path_route_metadata(reason, route_prefix=route_prefix, source_context=source_context),
     }
+
+
+#: Fast lanes whose answer is a fact the runtime itself holds, read by code: published as composed.
+_RUNTIME_FACT_LANES = frozenset({"date_time_fast_path"})
 
 
 def action_fast_path_result(
@@ -2153,12 +2258,20 @@ def action_fast_path_result(
             failover_used=False,
             mismatch=False,
         )
+    # The Activity row under a browser step that never ran (refused, expired, not loaded) shows
+    # what happened to the step, the same words as the reply, never the model's narration
+    # ("Would you like to try again", "there was a stale approval") from before the reply check.
+    row_text = decorated_response
+    if checkpoint_status == "failed":
+        from core.agent_runtime.action_honesty_validator import _browser_step_completed, unanswered_browser_reply
+
+        row_text = (not _browser_step_completed() and unanswered_browser_reply()) or decorated_response
     agent._emit_runtime_event(
         source_context,
         event_type=event_type,
         message=(
             f"{'Completed' if checkpoint_status == 'completed' else 'Awaiting approval for' if checkpoint_status == 'pending_approval' else 'Failed'} action response: "
-            f"{agent._runtime_preview(decorated_response)}"
+            f"{agent._runtime_preview(row_text)}"
         ),
         task_id=task_id,
         status=reason,
@@ -2168,7 +2281,7 @@ def action_fast_path_result(
         source_context,
         status=checkpoint_status,
         final_response=decorated_response if checkpoint_status == "completed" else "",
-        failure_text="" if checkpoint_status != "failed" else decorated_response,
+        failure_text="" if checkpoint_status != "failed" else row_text,
     )
     return {
         "task_id": task_id,
@@ -2179,6 +2292,11 @@ def action_fast_path_result(
         # checkpoint this same function just marked says failed. The verdict this result was
         # built from must ride the result.
         "success": bool(success),
+        # The outcome the caller declared rides the result too. run_once reads it to close a turn
+        # that paused for the operator's approval as WAITING_APPROVAL; without it a builder
+        # approval pause (success=False) was recorded as FAILED_PROVIDER, and lanes had to stamp
+        # it back on by hand after this call. Callers that declare none keep their old payload.
+        **({"task_outcome": str(task_outcome)} if task_outcome else {}),
         "confidence": float(confidence),
         "understanding_confidence": 1.0,
         "interpreted_input": user_input,
@@ -2190,7 +2308,7 @@ def action_fast_path_result(
             else "channel"
         ],
         "prompt_assembly_report": {},
-        "model_execution": {"source": "channel_action", "used_model": False},
+        "model_execution": _action_model_execution(details),
         "media_analysis": {"used_provider": False, "reason": "channel_action"},
         "curiosity": {"mode": "skipped", "reason": "channel_action"},
         "backend": agent.backend_name,
@@ -2232,6 +2350,16 @@ def _fast_path_complexity(reason: str) -> str:
     if lane == "deep":
         return "hard"
     return "medium"
+
+
+def _action_model_execution(details: dict[str, object] | None) -> dict[str, object]:
+    """Who wrote an action result's reply. The tool loop's own closing words (``respond.direct``) are the model's: the
+    result is built here like every action's, and stamped "no model", the done-claim check skipped it as a reply
+    VOOL composed. iMac gate on 7ce02be05: "nebereikia priminimo apie augalų laistymą, ištrink jį" (no such reminder,
+    no tool run) was answered "Priminimas apie augalų laistymą buvo ištrintas." and signed "no action claimed"."""
+    if str((details or {}).get("tool_name") or "") == "respond.direct":
+        return {"source": "model_tool_loop", "used_model": True}
+    return {"source": "channel_action", "used_model": False}
 
 
 def _should_emit_action_lane_proof(*, reason: str, details: dict[str, object] | None) -> bool:
@@ -2393,10 +2521,9 @@ def maybe_handle_mission_render_request(
 
 def help_capabilities_text(agent: Any) -> str:
     lines = [
-        "Wired on this runtime:",
-        "- plain-language reasoning, persistent memory, and rolling chat continuity",
-        "- local-first model with opt-in BYOK cloud burst: `cloud off|ask|auto` "
-        "and `cloud status` — monetary budgets apply; off by default, changeable only from your own local session",
+        "Here's what I can do on this computer:",
+        "- answer in plain language, remember what you ask me to, and keep track of the conversation",
+        "- think with a model on this computer; cloud models only if you turn them on in Settings, with a spending limit you set",
     ]
     supported_entries = [entry for entry in agent._capability_ledger_entries() if entry.get("supported")]
     partial_entries = [
@@ -2414,7 +2541,7 @@ def help_capabilities_text(agent: Any) -> str:
         lines.append(f"- {str(entry.get('claim') or '').strip()}")
     if partial_entries:
         lines.append("")
-        lines.append("Partially supported on this runtime:")
+        lines.append("Partly working here:")
         for entry in partial_entries:
             claim = str(entry.get("claim") or "").strip()
             note = str(entry.get("partial_reason") or "").strip()
@@ -2422,12 +2549,34 @@ def help_capabilities_text(agent: Any) -> str:
     lines.append("- I report real tool executions, approval previews, and failures directly instead of bluffing")
     if unsupported_entries:
         lines.append("")
-        lines.append("Not wired or not enabled here:")
+        lines.append("Not available or switched off here:")
         for entry in unsupported_entries:
-            reason = str(entry.get("unsupported_reason") or entry.get("claim") or "").strip()
+            reason = _plain_reason(str(entry.get("unsupported_reason") or entry.get("claim") or "").strip())
             if reason:
                 lines.append(f"- {reason}")
-    return "\n".join(lines)
+    # One line per thing: several capabilities share one reason ("X is not connected…" thirteen
+    # times on the 0.7.8 sweep), and a repeated line tells the person nothing new.
+    return "\n".join(_dedupe_lines(lines))
+
+
+def _plain_reason(reason: str) -> str:
+    """A capability reason without the runtime's configuration names (environment variables and
+    policy keys in parentheses), which mean nothing to the person reading the chat."""
+    import re as _re
+
+    clean = _re.sub(r"\s*\((?:set\s+)?[^()]*\b(?:VOOL_[A-Z_]+|[a-z]+\.[a-z_]+_enabled)\b[^()]*\)", "", reason)
+    return " ".join(clean.split())
+
+
+def _dedupe_lines(lines: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in lines:
+        if line.startswith("- ") and line in seen:
+            continue
+        seen.add(line)
+        out.append(line)
+    return out
 
 
 def compact_capabilities_text(agent: Any) -> str:

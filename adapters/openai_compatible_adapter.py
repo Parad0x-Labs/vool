@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from dataclasses import replace
 from typing import Any
@@ -24,7 +25,7 @@ from core.cloud_tool_call_contract import (
     openai_tool_payload,
     parse_native_tool_calls,
 )
-from core.compute_mode import get_active_compute_budget
+from core.compute_mode import ollama_runner_thread_count
 from core.execution_requirements import assert_envelope_carries_tools
 from core.local_model_admission import local_model_slot
 from core.memory_prompt_builder import apply_memory_prefix_to_messages, build_memory_prefix_for_request
@@ -54,8 +55,39 @@ from core.tool_call_recovery import (
     canonical_intent_text,
     resolve_tool_calls,
 )
+from core.tool_catalog_wire import messages_for_native_wire
 
 logger = logging.getLogger("vool.model_adapter")
+
+
+def _with_native_wire_catalog(request: ModelRequest, *, native: bool) -> ModelRequest:
+    """The request whose payload is being built, its prose tool catalog without the per-tool list when the
+    payload hands the model its tools as native functions (core.tool_catalog_wire). Done before the messages
+    are fitted and bound to their evidence, so the budget and the evidence record see what is sent."""
+    if not native or not request.messages:
+        return request
+    slim = messages_for_native_wire(list(request.messages))
+    if slim == list(request.messages):
+        return request
+    return replace(request, messages=slim)
+
+#: Residency a local serving call asks for when the manifest sets none. Longer than the boot
+#: prewarm's 15 m on purpose: the model must still be loaded for the first turn after a
+#: twenty-minute idle, which Ollama's 5-minute default (and the prewarm value alone) cannot
+#: cover. The resource governor can stand this down (see _build_ollama_payload).
+from core.resource_governor import OLLAMA_SERVING_KEEP_ALIVE as _SERVING_KEEP_ALIVE
+
+#: How long a loopback certification-identity read (backend version, tags digest, chat-template
+#: hash) is reused per (endpoint, model). The authorship lane asks for it on every ranked
+#: candidate of every turn, and the three round-trips it costs (/api/version, /api/tags,
+#: /api/show) were measured at roughly half a plain turn's own wall time on an instant engine
+#: (baseline dev-1: ~10 identity triples per turn). Identity drifts only with an Ollama upgrade
+#: or a model re-pull; a five-minute reuse delays a drift detection by at most that window, and
+#: the certification run's own tool-competence probe -- the actual gate -- never consults this
+#: identity at all.
+_CERTIFICATE_IDENTITY_TTL_S = 300.0
+_certificate_identity_cache: dict[tuple[str, ...], tuple[float, dict[str, str]]] = {}
+_certificate_identity_cache_lock = threading.Lock()
 
 
 def _reasoning_disabled(request: Any) -> bool:
@@ -235,6 +267,14 @@ def _credential_unavailable(credential_key: str, state: str, cause: str = "") ->
 
 
 class OpenAICompatibleAdapter(ModelAdapter):
+    def _http(self):
+        config = self.manifest.runtime_config
+        if config.get("plugin_id"):
+            from core.plugin_services import ProviderTransport
+
+            return ProviderTransport(config["plugin_id"], config.get("plugin_approval", ""))
+        return requests
+
     def supports_streaming(self) -> bool:
         return True
 
@@ -269,7 +309,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         health_path = str(self.manifest.runtime_config.get("health_path") or "/v1/models")
         timeout_seconds = float(self.manifest.runtime_config.get("health_timeout_seconds") or 3.0)
         try:
-            response = requests.get(
+            response = self._http().get(
                 f"{base_url}{health_path}",
                 headers=self._headers(base_url=base_url, api_key=dispatch_key),
                 timeout=timeout_seconds,
@@ -280,6 +320,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
             return {"ok": False, "provider_id": self.manifest.provider_id, "error": str(exc)}
 
     def prewarm(self) -> dict[str, Any]:
+        if self.manifest.runtime_config.get("plugin_id"):
+            return {"ok": True, "skipped": True, "reason": "plugin services connect only for an explicit operation"}
         prewarm_config = dict(self.manifest.runtime_config.get("prewarm") or {})
         if not prewarm_config:
             return super().prewarm()
@@ -326,7 +368,11 @@ class OpenAICompatibleAdapter(ModelAdapter):
         )
         try:
             headers = self._headers()
+            _disclosure_endpoint = endpoint
             permit = seal_direct_provider_invocation(
+                destination_url=_disclosure_endpoint,
+                control_only=prewarm_config.get("message") is None and prewarm_config.get("prompt") is None,
+                privacy_class='public',
                 provider_id=self.manifest.provider_id,
                 model_id=str(payload.get("model") or ""),
                 operation="prewarm",
@@ -336,7 +382,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 ),
                 header_names=tuple(headers),
             )
-            response = requests.post(
+            response = self._http().post(
                 endpoint,
                 json=permit.consume(),
                 headers=headers,
@@ -379,7 +425,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         strategy: str,
         prewarm_config: dict[str, Any],
     ) -> tuple[str, dict[str, Any]]:
-        keep_alive = prewarm_config.get("keep_alive", "10m")
+        keep_alive = prewarm_config.get("keep_alive", _SERVING_KEEP_ALIVE)
         native_base_url = _native_ollama_base_url(base_url)
         if strategy == "ollama_chat":
             message = prewarm_config.get("message")
@@ -445,9 +491,10 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
     def stream_text_task(self, request: ModelRequest):
         self._assert_local_only_allows(request)
-        if self._uses_native_ollama_chat():
-            return self._stream_ollama_chat(request)
-        return self._stream_openai_compatible(request)
+        from core.disclosure.restore import restore_stream
+
+        chunks = self._stream_ollama_chat(request) if self._uses_native_ollama_chat() else self._stream_openai_compatible(request)
+        return restore_stream(request, chunks)
 
     def invoke(self, request: ModelRequest) -> ModelResponse:
         force_json = request.output_mode in {"json_object", "action_plan", "tool_intent", "summary_block"}
@@ -455,13 +502,13 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
     def _invoke_http(self, request: ModelRequest, *, force_json: bool) -> ModelResponse:
         self._assert_local_only_allows(request)
-        if self._uses_native_ollama_chat():
-            return self._invoke_ollama_chat(request, force_json=force_json)
-        return self._invoke_openai_compatible(request, force_json=force_json)
+        from core.disclosure.restore import restore_response
+
+        response = self._invoke_ollama_chat(request, force_json=force_json) if self._uses_native_ollama_chat() else self._invoke_openai_compatible(request, force_json=force_json)
+        return restore_response(request, response)
 
     def _invoke_openai_compatible(self, request: ModelRequest, *, force_json: bool) -> ModelResponse:
-        if request.is_cancelled():
-            raise RuntimeError("model_call_cancelled")
+        request.raise_if_cancelled()
         # ONE coherent binding for the whole dispatch (URL, headers, and every same-lane retry
         # below): a replaceable custom endpoint cannot combine a stale manifest destination
         # with the current key (review F3), and a mid-dispatch replacement cannot split this
@@ -518,6 +565,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
             timeout_seconds = effective_timeout_seconds(request, timeout_seconds)
             for reasoning_try in range(2):
                 permit = seal_provider_invocation(
+                    destination_url=f"{base_url}{api_path}",
+                    cloud_destination=self.manifest.metadata.get("deployment_class") == "cloud",
                     request=request,
                     provider_id=self.manifest.provider_id,
                     model_id=self.manifest.model_name,
@@ -525,7 +574,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     payload=payload,
                     header_names=tuple(headers),
                 )
-                response = requests.post(
+                response = self._http().post(
                     f"{base_url}{api_path}",
                     json=permit.consume(),
                     headers=headers,
@@ -545,8 +594,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     continue
                 break
             _raise_for_status_with_cause(response)
-            if request.is_cancelled():
-                raise RuntimeError("model_call_cancelled")
+            request.raise_if_cancelled()
             data = response.json()
             if not native_tools:
                 # A cloud reasoning model that has no separate reasoning channel writes its
@@ -730,8 +778,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         )
 
     def _invoke_ollama_chat(self, request: ModelRequest, *, force_json: bool) -> ModelResponse:
-        if request.is_cancelled():
-            raise RuntimeError("model_call_cancelled")
+        request.raise_if_cancelled()
         base_url = _native_ollama_base_url(str(self.manifest.runtime_config.get("base_url") or "").rstrip("/"))
         if not base_url:
             raise RuntimeError(f"{self.manifest.provider_id}: missing runtime_config.base_url")
@@ -759,34 +806,42 @@ class OpenAICompatibleAdapter(ModelAdapter):
             ),
         )
         headers = self._headers()
-        permit = seal_provider_invocation(
-            request=request,
-            provider_id=self.manifest.provider_id,
-            model_id=self.manifest.model_name,
-            operation="structured" if force_json else "chat",
-            payload=payload,
-            header_names=tuple(headers),
-        )
-        # Admission BEFORE the socket, so a queued turn does not burn its own read timeout waiting
-        # for a model that is busy with somebody else's turn. Measured at N=24 concurrent without
-        # this: 7 of 24 died on `Read timed out (read timeout=59.99)` having never been generated
-        # for. See core/local_model_admission.py.
-        with local_model_slot(provider_id=self.manifest.provider_id):
-            timeout_seconds = effective_timeout_seconds(request, timeout_seconds)
-            body = permit.consume()
-            response = requests.post(
-                f"{base_url}/api/chat",
-                json=body,
-                headers=headers,
-                timeout=_request_timeout(timeout_seconds),
-                **_cancel_option(request),
+
+        def _post_chat(post_payload: dict) -> dict:
+            """One sealed, admitted socket round. Each round seals its own payload — a second
+            round carries different messages and must journal its own invocation."""
+            permit = seal_provider_invocation(
+                destination_url=f"{base_url}/api/chat",
+                cloud_destination=self.manifest.metadata.get("deployment_class") == "cloud",
+                request=request,
+                provider_id=self.manifest.provider_id,
+                model_id=self.manifest.model_name,
+                operation="structured" if force_json else "chat",
+                payload=post_payload,
+                header_names=tuple(headers),
             )
+            # Admission BEFORE the socket, so a queued turn does not burn its own read timeout waiting
+            # for a model that is busy with somebody else's turn. Measured at N=24 concurrent without
+            # this: 7 of 24 died on `Read timed out (read timeout=59.99)` having never been generated
+            # for. See core/local_model_admission.py.
+            with local_model_slot(provider_id=self.manifest.provider_id):
+                bounded_timeout = effective_timeout_seconds(request, timeout_seconds)
+                body = permit.consume()
+                response = self._http().post(
+                    f"{base_url}/api/chat",
+                    json=body,
+                    headers=headers,
+                    timeout=_request_timeout(bounded_timeout),
+                    **_cancel_option(request),
+                )
             _assert_response_timely(request, response)
             _raise_for_status_with_cause(response)
-        if request.is_cancelled():
-            raise RuntimeError("model_call_cancelled")
-        data = response.json()
-        self._record_benchmark_best_effort(request=request, response_payload=data)
+            request.raise_if_cancelled()
+            data = response.json()
+            self._record_benchmark_best_effort(request=request, response_payload=data)
+            return data
+
+        data = _post_chat(payload)
         # A native tool call arrives beside `content`, not inside it, so it has to be read first
         # or a model that emits a call plus a sentence of preamble looks like it only chatted.
         native_tools = self._ollama_native_tools(request)
@@ -804,6 +859,12 @@ class OpenAICompatibleAdapter(ModelAdapter):
             # would cut a block it cannot see the end of.
             output_text = strip_reasoning_block(_extract_ollama_chat_text(data))
         if bool(getattr(request, "tools_required", False)) and native_tools and not native_tool_calls:
+            # A continuation round (a tool already executed this turn) answered in prose: that is
+            # the model closing the loop, taken as respond.direct without a re-ask round.
+            native_tool_calls = _prose_closes_tool_loop(request, output_text, native_tools)
+            if native_tool_calls:
+                output_text = canonical_intent_text(native_tool_calls[0])
+        if bool(getattr(request, "tools_required", False)) and native_tools and not native_tool_calls:
             # SWITCHBOARD repair: `_extract_ollama_tool_calls` deliberately never raises on an
             # absent/empty `tool_calls` array (see its own docstring) -- a local turn that carries
             # no tools is an ordinary conversational one, and elsewhere that silence is correct.
@@ -816,7 +877,52 @@ class OpenAICompatibleAdapter(ModelAdapter):
             # call is missing" the moment `tool_calls` is absent/empty and `content` doesn't parse
             # as a call); this makes the Ollama lane raise the identical, identically-classified
             # error at the same boundary instead of deferring it downstream.
-            raise MalformedToolArgumentsError("required native tool call is missing")
+            #
+            # ONE BOUNDED RE-ASK before that refusal. Measured 2026-11-06 (operator's live
+            # session): on tool-intent turns the local model answered with a PROSE PLAN
+            # ("Searching inbox for Kucoin emails...") instead of emitting the call — three
+            # models, three 50-85s rounds, then the fallback lane answered without the tool the
+            # demand recognizer had already seated, and the person got a capability denial for
+            # an ask the runtime could serve. The prose replies show the models UNDERSTOOD the
+            # task; a single explicit re-ask ("emit the tool call now") converts the plan into
+            # the call. Bounded to exactly one re-ask: the retry carries the original payload
+            # plus one explicit instruction, is sealed and admitted like the first, and on a
+            # second prose reply the typed refusal below stands.
+            first_reply = data
+            continuation = bool((getattr(request, "metadata", None) or {}).get("tool_loop_continuation"))
+            if not request.is_cancelled():
+                repair_payload = {
+                    **payload,
+                    "messages": [
+                        *payload.get("messages", []),
+                        {"role": "user", "content": (
+                            # After a tool already ran, the answer itself closes the loop: asking for "a tool call,
+                            # no prose" there forbade the one reply that finishes the turn. Mac AQ row 12 on
+                            # 98b42315 and 66ffc11f: qwen3:8b sent no usable reply on the round after a good
+                            # web.search three runs in a row.
+                            _CONTINUATION_REASK if continuation else (
+                                "Your previous reply was plain prose, but this task requires a tool "
+                                "call. Respond with exactly one tool call from the offered tools for "
+                                "the user's request — no prose, no plan."
+                            )
+                        )},
+                    ],
+                }
+                data = _post_chat(repair_payload)
+                if native_tools:
+                    native_tool_calls, output_text = _ollama_tool_calls_with_recovery(
+                        data, definitions=native_tools, request=request
+                    )
+                if not output_text:
+                    output_text = strip_reasoning_block(_extract_ollama_chat_text(data))
+                if continuation and native_tools and not native_tool_calls:
+                    native_tool_calls = _prose_closes_tool_loop(request, output_text, native_tools)
+                    if native_tool_calls:
+                        output_text = canonical_intent_text(native_tool_calls[0])
+        if bool(getattr(request, "tools_required", False)) and native_tools and not native_tool_calls:
+            raise MalformedToolArgumentsError(
+                "required native tool call is missing" + _missing_call_shape(first_reply, data)
+            )
         usage = {
             "prompt_eval_count": data.get("prompt_eval_count"),
             "prompt_eval_duration": data.get("prompt_eval_duration"),
@@ -871,6 +977,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         )
         headers = self._headers(base_url=base_url, api_key=dispatch_key)
         permit = seal_provider_invocation(
+            destination_url=f"{base_url}{api_path}",
+            cloud_destination=self.manifest.metadata.get("deployment_class") == "cloud",
             request=request,
             provider_id=self.manifest.provider_id,
             model_id=self.manifest.model_name,
@@ -878,7 +986,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             payload=payload,
             header_names=tuple(headers),
         )
-        response = requests.post(
+        response = self._http().post(
             f"{base_url}{api_path}",
             json=permit.consume(),
             headers=headers,
@@ -895,6 +1003,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         def _iter_chunks():
             stream_usage: dict[str, Any] = {}
             response_metadata = {}
+            tool_requested = False
+            from core.model_compare.tool_observation import requested_tool
             # OpenAI-compatible streams typically repeat "model" on every frame, but the contract
             # here only promises it arrives on SOME frame -- captured once, the first time it's
             # seen, and carried on every chunk from then on (including the terminal one). Stays
@@ -907,8 +1017,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             try:
                 for raw_line in response.iter_lines(decode_unicode=True):
                     _assert_response_timely(request, response)
-                    if request.is_cancelled():
-                        raise RuntimeError("model_call_cancelled")
+                    request.raise_if_cancelled()
                     line = _normalize_stream_line(raw_line)
                     if not line:
                         continue
@@ -918,6 +1027,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     if event == "__DONE__":
                         break
                     response_metadata.update(response_body_facts(event))
+                    tool_requested |= requested_tool(event)
                     if isinstance(event, dict) and event.get("usage"):
                         # The terminal usage frame carries choices:[] (no delta) plus tokens + cost.
                         stream_usage = dict(event["usage"])
@@ -957,7 +1067,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 delta_text="",
                 done=True,
                 usage=stream_usage or None,
-                provider_metadata={"response_headers": response_header_facts(getattr(response, "headers", None)),
+                provider_metadata={**({"vool_tool_request_observed": True} if tool_requested else {}),
+                                   "response_headers": response_header_facts(getattr(response, "headers", None)),
                                    "response_metadata": response_metadata,
                                    **provider_search_metadata(
                                        granted_provider_tools(getattr(request, "metadata", None)),
@@ -990,6 +1101,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         )
         headers = self._headers()
         permit = seal_provider_invocation(
+            destination_url=f"{base_url}/api/chat",
+            cloud_destination=self.manifest.metadata.get("deployment_class") == "cloud",
             request=request,
             provider_id=self.manifest.provider_id,
             model_id=self.manifest.model_name,
@@ -1005,7 +1118,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         slot.__enter__()
         try:
             timeout_seconds = effective_timeout_seconds(request, timeout_seconds)
-            response = requests.post(
+            response = self._http().post(
                 f"{base_url}/api/chat",
                 json=permit.consume(),
                 headers=headers,
@@ -1026,17 +1139,19 @@ class OpenAICompatibleAdapter(ModelAdapter):
             # Ollama's NDJSON frame carries "model", carried on every chunk from then on.
             attested_model: str | None = None
             finish_reason = ""
+            tool_requested = False
+            from core.model_compare.tool_observation import requested_tool
             try:
                 for raw_line in response.iter_lines(decode_unicode=True):
                     _assert_response_timely(request, response)
-                    if request.is_cancelled():
-                        raise RuntimeError("model_call_cancelled")
+                    request.raise_if_cancelled()
                     line = _normalize_stream_line(raw_line)
                     if not line:
                         continue
                     event = _parse_stream_line(line)
                     if not isinstance(event, dict):
                         continue
+                    tool_requested |= requested_tool(event)
                     if attested_model is None and event.get("model"):
                         attested_model = str(event["model"])
                     if event.get("done_reason"):
@@ -1077,6 +1192,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 delta_text="",
                 done=True,
                 usage=stream_usage or None,
+                provider_metadata={"vool_tool_request_observed": True} if tool_requested else None,
                 provider_attested_model=attested_model,
                 finish_reason=finish_reason,
             )
@@ -1119,6 +1235,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
             provider_slot_for_manifest(self.manifest), str(getattr(self.manifest, "model_name", "") or "")
         ):
             raise RuntimeError(UNPRICED_BUILTIN_TOOLS_REFUSAL)
+        request = _with_native_wire_catalog(request, native=bool(
+            getattr(request, "tools", None) and request.output_mode == "tool_intent" and self._supports_native_tools()))
         generation_profile = dict(request.metadata.get("generation_profile") or {})
         context_window = self._ollama_context_window(request) if self._runtime_family() == "ollama" else 0
         max_output_tokens = (
@@ -1152,6 +1270,13 @@ class OpenAICompatibleAdapter(ModelAdapter):
             messages = project_messages_for_destination(
                 messages, destination_class="cloud_provider"
             )
+        # Cache-friendly order (core.prompt_layout), whole messages only and BEFORE the evidence
+        # seal below: the seal digests the final messages and binds evidence to its carriers by
+        # their stamps, so the order has to be settled first. A no-op with its flags off.
+        if self._runtime_family() != "ollama":
+            from core.prompt_layout import apply_prompt_layout
+
+            messages = apply_prompt_layout(messages)
         messages = _finalize_provider_evidence_messages(request, messages)
         # Explicit prompt-cache breakpoints (core.prompt_cache): only Anthropic models on the
         # OpenRouter lane, only with the prompt_cache_breakpoints flag on. The reservation for
@@ -1257,6 +1382,14 @@ class OpenAICompatibleAdapter(ModelAdapter):
             ):
                 raise RuntimeError("provider tools refused: this lane cannot carry the model's own tools")
             payload["tools"] = [dict(tool) for tool in provider_tools]
+        # OpenRouter only: an opaque per-chat session value keeps one chat on one provider
+        # (core.router_session_key). Absent unless its flag is on and the request names a chat.
+        if self._runtime_family() != "ollama":
+            from core.router_session_key import session_key_for_request
+
+            _session_key = session_key_for_request(request, openrouter_lane=self._is_openrouter_lane())
+            if _session_key:
+                payload["session_id"] = _session_key
         # Opt-in wire capture (VOOL_DEBUG_PROMPT=1). Off by default; one env read when off.
         dump_outbound_prompt(
             payload,
@@ -1273,6 +1406,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         return payload
 
     def _build_ollama_payload(self, request: ModelRequest, *, force_json: bool, stream: bool) -> dict[str, Any]:
+        request = _with_native_wire_catalog(request, native=bool(self._ollama_native_tools(request)))
         generation_profile = dict(request.metadata.get("generation_profile") or {})
         options: dict[str, Any] = {
             "temperature": request.temperature
@@ -1320,7 +1454,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         think_flag = self._ollama_think_flag(request)
         if think_flag is not None:
             payload["think"] = think_flag
-        keep_alive = str(self.manifest.runtime_config.get("keep_alive") or "").strip()
+        keep_alive = self._ollama_serving_keep_alive()
         if keep_alive:
             payload["keep_alive"] = keep_alive
         # Ollama's /api/chat speaks the OpenAI `tools` shape. Without this the local lane can
@@ -1357,6 +1491,14 @@ class OpenAICompatibleAdapter(ModelAdapter):
             payload["format"] = schema
         elif force_json and bool(self.manifest.runtime_config.get("supports_json_mode", False)):
             payload["format"] = "json"
+        # OpenRouter only: an opaque per-chat session value keeps one chat on one provider
+        # (core.router_session_key). Absent unless its flag is on and the request names a chat.
+        if self._runtime_family() != "ollama":
+            from core.router_session_key import session_key_for_request
+
+            _session_key = session_key_for_request(request, openrouter_lane=self._is_openrouter_lane())
+            if _session_key:
+                payload["session_id"] = _session_key
         # Opt-in wire capture (VOOL_DEBUG_PROMPT=1). Off by default; one env read when off.
         dump_outbound_prompt(
             payload,
@@ -1399,10 +1541,15 @@ class OpenAICompatibleAdapter(ModelAdapter):
         and the plain lane refused the whole turn. Direct timing of the same clause split:
         20.3 s on a cold runner (load 14.0 s + prompt eval 5.0 s + 1.1 s generation), 1.4 s on
         the warm one. Every native-ollama payload the runtime sends -- serving, certification,
-        prewarm -- takes these keys from this one seam so they all name ONE runner.
+        prewarm -- takes these keys from this one seam so they all name ONE runner. Lanes that
+        post to Ollama directly take the same keys from
+        `core.runtime_provider_defaults.ollama_direct_runner_options`.
+
+        The thread count is fixed for the machine (`core.compute_mode.ollama_runner_thread_count`),
+        not read from the live compute budget: that budget changes whenever the user steps away,
+        and a `num_thread` that followed it reloaded the model at every change.
         """
-        budget = get_active_compute_budget()
-        options: dict[str, Any] = {"num_thread": int(max(1, budget.cpu_threads))}
+        options: dict[str, Any] = dict(shared_ollama_thread_option())
         context_window = self._ollama_context_window(request)
         if context_window > 0:
             options["num_ctx"] = context_window
@@ -1789,6 +1936,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         return True
 
     def _probe_native_tool_support(self) -> bool | None:
+        if self.manifest.runtime_config.get("plugin_id"):
+            return None
         """Ask a LOOPBACK server whether it takes native tool schemas. `None` when not probeable.
 
         Only local servers are probed, and only over loopback. A probe is a real request, so
@@ -1843,7 +1992,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         if probe_base.rstrip("/") != base_url.rstrip("/"):
             return None  # the manifest destination is stale: not this probe's call to re-route
         try:
-            response = requests.post(
+            response = self._http().post(
                 f"{base_url}{api_path}",
                 json=payload,
                 headers=self._headers(base_url=base_url, api_key=probe_key),
@@ -1884,7 +2033,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         if self._runtime_family() != "ollama":
             return "unknown"
         try:
-            response = requests.get(
+            response = self._http().get(
                 f"{_native_ollama_base_url(base_url)}/api/version",
                 headers=self._headers(),
                 timeout=_request_timeout(5.0),
@@ -1899,9 +2048,41 @@ class OpenAICompatibleAdapter(ModelAdapter):
         """Read non-generative loopback metadata used to invalidate stale certifications.
 
         Raw templates are never returned or persisted; only their SHA-256 digest crosses this
-        boundary. Failure is represented as ``unknown`` rather than guessed identity.
+        boundary. Failure is represented as ``unknown`` rather than guessed identity. The read
+        is reused for ``_CERTIFICATE_IDENTITY_TTL_S`` per (endpoint, model): it is asked for on
+        every ranked candidate of every turn, and identity only drifts with an upgrade or
+        re-pull (see the constant's note).
         """
+        base_url_cached = str(self.manifest.runtime_config.get("base_url") or "").strip().rstrip("/")
+        model_cached = str(self.manifest.model_name or "")
+        # The identity starts from the manifest's own metadata (digest, template hash,
+        # quantization, a configured backend version), so those values are part of the key: a
+        # manifest rewritten in place (a re-pull, a re-registration, a seeded certification
+        # target) must never be read back with the identity of the row it replaced. A stale
+        # read here is stored by the certification run and then mismatches every later read.
+        metadata = dict(self.manifest.metadata or {})
+        runtime_config = dict(self.manifest.runtime_config or {})
+        cache_key = (
+            base_url_cached,
+            model_cached,
+            *(
+                str(metadata.get(name) or runtime_config.get(name) or "")
+                for name in ("backend_version", "model_digest", "digest", "chat_template_hash", "template_hash", "quantization")
+            ),
+        )
+        now = time.monotonic()
+        with _certificate_identity_cache_lock:
+            hit = _certificate_identity_cache.get(cache_key)
+            if hit is not None and hit[0] > now:
+                return dict(hit[1])
 
+        identity = self._read_tool_certification_runtime_identity()
+
+        with _certificate_identity_cache_lock:
+            _certificate_identity_cache[cache_key] = (time.monotonic() + _CERTIFICATE_IDENTITY_TTL_S, dict(identity))
+        return identity
+
+    def _read_tool_certification_runtime_identity(self) -> dict[str, str]:
         identity = {
             "backend_version": self.tool_certification_backend_version(),
             "model_digest": str(
@@ -1927,7 +2108,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             return identity
         native_base = _native_ollama_base_url(base_url)
         try:
-            tags_response = requests.get(
+            tags_response = self._http().get(
                 f"{native_base}/api/tags",
                 headers=self._headers(),
                 timeout=_request_timeout(5.0),
@@ -1949,7 +2130,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
         except Exception:
             pass
         try:
-            show_response = requests.post(
+            show_response = self._http().post(
                 f"{native_base}/api/show",
                 json={"model": self.manifest.model_name},
                 headers=self._headers(),
@@ -1967,6 +2148,23 @@ class OpenAICompatibleAdapter(ModelAdapter):
         except Exception:
             pass
         return identity
+
+    def _ollama_serving_keep_alive(self) -> str:
+        """The keep_alive every native Ollama call of this model sends, or "" for none."""
+        keep_alive = str(self.manifest.runtime_config.get("keep_alive") or "").strip()
+        if not keep_alive:
+            # One residency policy per local model. A serving call that omits keep_alive drops
+            # Ollama to its 5-minute default, so a chat left idle for twenty minutes pays a full
+            # reload (the manifest prewarm holds 15 m at boot; this never goes below it). The
+            # governor stands the extension down under active memory pressure -- its release path
+            # unloads with keep_alive 0 and nothing here re-warms until the pressure clears. An
+            # absent or failing signal keeps BASE behaviour (no keep_alive on the wire).
+            # The same rule every lane that posts straight to Ollama follows
+            # (core.resource_governor.serving_keep_alive).
+            from core.resource_governor import serving_keep_alive
+
+            keep_alive = serving_keep_alive() or ""
+        return keep_alive
 
     def tool_certification_exchange(
         self,
@@ -2027,6 +2225,13 @@ class OpenAICompatibleAdapter(ModelAdapter):
             }
             if think_flag is not None:
                 payload["think"] = think_flag
+            # The probe loads the model the person is about to chat with: it holds the same
+            # residency as every serving call, or Ollama drops it to its 5-minute default and the
+            # first turns after boot pay a full reload (iMac a6a5f29b7, 2026-11-27: the boot check
+            # loaded qwen3.5:9b with no keep_alive and the chat model was evicted twice).
+            keep_alive = self._ollama_serving_keep_alive()
+            if keep_alive:
+                payload["keep_alive"] = keep_alive
             if tools:
                 payload["tools"] = [openai_tool_payload(replace(tool, strict=False)) for tool in tools]
                 if tool_choice:
@@ -2035,6 +2240,16 @@ class OpenAICompatibleAdapter(ModelAdapter):
             dialect = "openai"
             api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
             endpoint = f"{base_url}{api_path}"
+            # A thinking model reasons before it answers on this door too, and an OpenAI-compatible
+            # server (LM Studio, llama.cpp's server, Ollama's /v1) has no standard switch to stop it,
+            # so the reasoning is paid for on top of the answer's budget, as the native branch
+            # above and the chat lane (`_cloud_tool_output_budget`) already do. iMac gate74 on
+            # 5a4a0546a: qwen3:8b served at 127.0.0.1:1234 spent the continuation's 160 tokens
+            # reasoning (finish_reason "length"), lost the sealed result, and was refused as
+            # "wrong_continuation" -- a model that answers fine with room. A non-thinking model
+            # stops at its answer; the budget is only a ceiling.
+            window = int(self.manifest.runtime_config.get("context_window") or 0)
+            max_tokens = self._thinking_aware_output_budget(max_tokens, context_window=window)
             payload = {
                 "model": self.manifest.model_name,
                 "messages": safe_messages,
@@ -2046,7 +2261,11 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 payload["tools"] = [openai_tool_payload(tool) for tool in tools]
                 if tool_choice:
                     payload["tool_choice"] = tool_choice
+        _disclosure_endpoint = endpoint
         permit = seal_direct_provider_invocation(
+            destination_url=_disclosure_endpoint,
+            control_only=True,
+            privacy_class='public',
             provider_id=self.manifest.provider_id,
             model_id=self.manifest.model_name,
             operation="local_tool_certification",
@@ -2055,12 +2274,20 @@ class OpenAICompatibleAdapter(ModelAdapter):
             max_output_tokens=max_tokens,
             header_names=tuple(headers),
         )
+        # The ceiling is a GPU-host number. The certifier already scales the per-call budget for a
+        # machine with no GPU (core/local_compute_budget), so the ceiling scales by the same one
+        # rule: capped at the GPU number it cut the scaled 600 s back to 300 s. Measured on the Intel
+        # smoke of 4e06fdc5c (2026-11-25): the cold qwen3:8b runner took 231 s to load, the first
+        # probe call hit the 300 s cap with no exchange, and the model was left uncertified.
+        from core.local_compute_budget import local_compute_seconds
+
+        ceiling = local_compute_seconds(300.0)
         started = time.perf_counter()
-        response = requests.post(
+        response = self._http().post(
             endpoint,
             json=permit.consume(),
             headers=headers,
-            timeout=_request_timeout(max(1.0, min(float(timeout_seconds or 90.0), 300.0))),
+            timeout=_request_timeout(max(1.0, min(float(timeout_seconds or 90.0), ceiling))),
         )
         latency_ms = (time.perf_counter() - started) * 1000.0
         try:
@@ -2073,6 +2300,54 @@ class OpenAICompatibleAdapter(ModelAdapter):
             "latency_ms": latency_ms,
             "dialect": dialect,
         }
+
+    def local_server_judgement(self, prompt: str, *, answer_tokens: int, timeout_seconds: float,
+                               request_id: str) -> str:
+        """The answer of this loopback model server's own model to one judgement prompt (a short yes/no).
+
+        A turn answered by a model on another model app (LM Studio, llama.cpp's server) had its judgements asked of
+        Ollama's copy of the same model: on the iMac (gate76 on db8f1e3c4) that loaded a second 8 GB copy beside
+        llama-server's, the Metal GPU ran out of memory, every judgement came back empty and the next answers failed.
+        The model that answers the turn is loaded anyway, so it is asked, on its own server, sealed like every other
+        call. llama.cpp's server is told not to reason first (its documented `chat_template_kwargs`); another server
+        that reasons anyway has the reasoning paid for on top of the answer, as the certification does."""
+        base_url = str(self.manifest.runtime_config.get("base_url") or "").strip().rstrip("/")
+        if not _strict_tool_certification_loopback(base_url) or self._uses_native_ollama_chat():
+            raise ValueError("a judgement goes only to a loopback model server that is not Ollama")
+        api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
+        endpoint = f"{base_url}{api_path}"
+        window = int(self.manifest.runtime_config.get("context_window") or 0)
+        max_tokens = self._thinking_aware_output_budget(max(1, int(answer_tokens)), context_window=window)
+        payload: dict[str, Any] = {
+            "model": self.manifest.model_name,
+            "messages": [{"role": "user", "content": str(prompt or "")}],
+            "stream": False,
+            "temperature": 0,
+            "max_tokens": max_tokens,
+        }
+        server = dict((self.manifest.metadata or {}).get("local_server") or {})
+        if str(server.get("kind") or "") == "llamacpp":
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        headers = self._headers()
+        permit = seal_direct_provider_invocation(
+            destination_url=endpoint,
+            provider_id=self.manifest.provider_id,
+            model_id=self.manifest.model_name,
+            operation="turn_judgement",
+            payload=payload,
+            request_id=str(request_id or "") or f"turn-judgement-{os.urandom(8).hex()}",
+            max_output_tokens=max_tokens,
+            header_names=tuple(headers),
+        )
+        response = self._http().post(endpoint, json=permit.consume(), headers=headers,
+                                     timeout=_request_timeout(max(1.0, float(timeout_seconds))))
+        response.raise_for_status()
+        body = response.json()
+        choices = body.get("choices") if isinstance(body, dict) else None
+        message = (choices[0] or {}).get("message") if isinstance(choices, list) and choices else None
+        content = str((message or {}).get("content") or "") if isinstance(message, dict) else ""
+        # A server that keeps the reasoning in the answer text writes it first, between think tags.
+        return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
 
     def _native_tools(self, request: ModelRequest) -> tuple[CloudToolDefinition, ...]:
         if request.output_mode != "tool_intent" or not self._supports_native_tools():
@@ -2140,6 +2415,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         ``_dispatch_credential``, which refuses before the wire instead of degrading to an
         anonymous request.
         """
+        if self.manifest.runtime_config.get("plugin_id"):
+            return ""
         api_key_env = str(self.manifest.runtime_config.get("api_key_env") or "").strip()
         if api_key_env and os.getenv(api_key_env):
             return str(os.getenv(api_key_env) or "")
@@ -2214,6 +2491,10 @@ class OpenAICompatibleAdapter(ModelAdapter):
         The snapshot is taken once per dispatch and preserved through headers, URL, routing
         and the call itself (including a same-lane retry) — a mid-flight replacement cannot
         split one request across two bindings, and no lock is held across the network."""
+        if self.manifest.runtime_config.get("plugin_id"):
+            from core.plugin_services import provider_binding
+
+            return provider_binding(self.manifest)
         base_url = str(self.manifest.runtime_config.get("base_url") or "").rstrip("/")
         if not self._is_custom_managed_lane():
             credential_key = str(self.manifest.runtime_config.get("credential_key") or "").strip()
@@ -2336,6 +2617,9 @@ def _finalize_provider_evidence_messages(
         eligible = clean_message.pop("_vool_evidence_support", False) is True
         final_messages.append(clean_message)
         if eligible:
+            from core.disclosure.sources import register_admitted_memory
+
+            register_admitted_memory(request, clean_message)
             evidence_messages.append(clean_message)
     from core.bootstrap_context import finalize_request_evidence
 
@@ -2382,6 +2666,10 @@ def _request_messages_with_memory(
         messages = [{**message, "_vool_evidence_support": index in eligible_indices}
                     for index, message in enumerate(messages)]
     memory_prefix = build_memory_prefix_for_request(request)
+    if memory_prefix:
+        from core.disclosure.sources import register_memory_content
+
+        register_memory_content(memory_prefix)
     messages = apply_memory_prefix_to_messages(messages, request, prefix=memory_prefix)
     if context_window <= 0:
         return messages
@@ -2404,6 +2692,18 @@ def _request_messages_with_memory(
     if result.telemetry["status"] == "trimmed":
         logger.warning("Trimmed Ollama prompt to preserve system instructions: %s", result.telemetry)
     return result.messages
+
+
+def shared_ollama_thread_option() -> dict[str, int]:
+    """The thread stamp every native-Ollama payload carries: the ONE runner-key seam.
+
+    Ollama keys a loaded runner on the model plus num_ctx / num_gpu / num_thread, so two calls
+    to one model that disagree on any of them reload it. The count is the machine's fixed one
+    (`core.compute_mode.ollama_runner_thread_count`), never the live compute budget, which
+    flips whenever the person steps away (measured live: 5 threads at boot, 9 after two idle
+    minutes) and re-keyed the runner at every flip.
+    """
+    return {"num_thread": ollama_runner_thread_count()}
 
 
 def _provider_error_detail(payload: dict[str, Any]) -> str:
@@ -2677,6 +2977,63 @@ def _extract_ollama_tool_call_text(
     return json.dumps(
         {"intent": calls[0].intent, "arguments": dict(calls[0].arguments)}, ensure_ascii=False
     )
+
+
+
+def _prose_closes_tool_loop(
+    request: ModelRequest,
+    output_text: str,
+    definitions: tuple[CloudToolDefinition, ...],
+) -> tuple[CloudToolCall, ...]:
+    """A prose reply on a tool-loop CONTINUATION round is the model's answer: ``respond.direct``.
+
+    Only when the router stamped the round as a continuation (a tool already executed this turn,
+    ``core.memory_first_router.TOOL_LOOP_CONTINUATION_KEY``), the reply carries text after the
+    reasoning block is stripped, and ``respond.direct`` is among the offered tools. The answer then
+    travels the loop's ordinary close path (grounding and finalization apply to it as to any
+    respond.direct). A first round is never converted: there the demanded work has not run yet.
+    """
+    if not bool((getattr(request, "metadata", None) or {}).get("tool_loop_continuation")):
+        return ()
+    text = str(output_text or "").strip()
+    if not text:
+        return ()
+    respond = next((item for item in definitions if str(item.intent) == "respond.direct"), None)
+    if respond is None:
+        return ()
+    calls = _extract_ollama_tool_calls(
+        {"message": {"tool_calls": [{"function": {"name": str(respond.name), "arguments": {"message": text}}}]}},
+        definitions=definitions,
+    )
+    request.metadata["tool_call_resolution"] = {"state": "prose_closed_loop", "intent": "respond.direct"}
+    return calls
+
+#: The re-ask on a round after a tool already ran: the answer or one more call, both are a finished round.
+_CONTINUATION_REASK = (
+    "You already have the tool results above. Reply now: either answer the user's request in plain text from those "
+    "results, or call one more tool if something the user asked for is still missing."
+)
+
+
+def _missing_call_shape(first: Any, last: Any) -> str:
+    """What came back instead of a call, for the failure record: the done reason and how much content and reasoning
+    each reply carried. The row 12 failures recorded none of it, so "only thinking" could not be told from "nothing"."""
+    def _shape(data: Any) -> str:
+        message = (data or {}).get("message") if isinstance(data, dict) else None
+        message = message if isinstance(message, dict) else {}
+        return (
+            f"done_reason={str((data or {}).get('done_reason') or '') if isinstance(data, dict) else ''},"
+            f"eval_count={(data or {}).get('eval_count') if isinstance(data, dict) else None},"
+            f"content_chars={len(str(message.get('content') or ''))},"
+            f"thinking_chars={len(str(message.get('thinking') or ''))}"
+        )
+
+    try:
+        return f" (first reply: {_shape(first)}; re-ask reply: {_shape(last)})" if first is not last else (
+            f" ({_shape(last)})"
+        )
+    except Exception:
+        return ""
 
 
 def _ollama_tool_calls_with_recovery(

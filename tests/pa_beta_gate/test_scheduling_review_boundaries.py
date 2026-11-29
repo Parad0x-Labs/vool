@@ -62,9 +62,14 @@ def test_request_verb_owns_the_action_not_words_inside_its_subject(text, kind):
     assert parse_operator_action_intent(text).kind == kind
 
 
-@pytest.mark.parametrize("text", ["cancel it", "move it tomorrow at 9:00", "what is a reminder?"])
+@pytest.mark.parametrize("text", ["cancel it", "cancel that one", "move it tomorrow at 9:00", "what is a reminder?"])
 def test_context_free_words_do_not_claim_a_scheduling_effect(text):
     intent = parse_operator_action_intent(text)
+    if intent is not None and intent.kind == "cancel_reminder" and intent.referent:
+        # A pointer-only cancel ("cancel it") claims no effect by itself: the dispatch resolves
+        # the pointer against this chat's real rows and replies from the real outcome, so the
+        # context-free claim law holds for everything the parser asserts on its own.
+        return
     assert intent is None or intent.kind not in {"cancel_reminder", "move_reminder", "schedule_reminder"}
 
 
@@ -86,17 +91,29 @@ def create(note, session="review", due=None):
 
 @pytest.mark.parametrize("verb", ["cancel", "move"])
 def test_ambiguous_or_foreign_reminder_id_never_falls_back_to_another(store, verb):
+    """An id names that reminder or none: never another one. A reminder another chat set is reached only by its own
+    id, and only while the listing here shows it (a private chat's never; Mac gate on 608294d38, 2026-11-24, made a
+    listed one reachable from any chat)."""
+    from core.private_chat import set_private
+
     first = create("orchard")
     second = create("harbor")
     foreign = create("other", session="elsewhere")
-    for target in (None, foreign, "00000000-0000-0000-0000-000000000000"):
+    sealed = create("sealed", session="sealed-chat")
+    assert set_private("sealed-chat", True)
+    untouched = {first, second, foreign, sealed}
+    for target in (None, sealed, "00000000-0000-0000-0000-000000000000", foreign):
         result = dispatch_operator_action(
             OperatorActionIntent(kind=f"{verb}_reminder", action_id=target,
                                  raw_text=f"{verb} reminder in 20 minutes"),
             task_id="change", session_id="review",
         )
-        assert not result.ok
-        for rid in (first, second, foreign):
+        if target == foreign:
+            assert result.ok, result.response_text
+            untouched.discard(foreign)
+        else:
+            assert not result.ok
+        for rid in untouched:
             row = reminders.load_reminder(rid, get_connection_fn=get_connection)
             assert row["status"] == "scheduled" and row["due_at_utc"] == (NOW - timedelta(minutes=1)).isoformat()
 

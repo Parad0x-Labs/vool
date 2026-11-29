@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from core.memory.forget_marks import forget_mark
 from core.memory.revocation import fenced_writer
 from core.runtime_paths import active_vool_home
 
@@ -329,6 +330,41 @@ class VoolMemory:
         self._conn.executescript(self.SCHEMA)
         self._migrate()
         self._conn.commit()
+        self._forget_list_to_marks()
+
+    def _forget_list_to_marks(self) -> None:
+        """Replace forgotten words kept by an older build in ``memory_revocations`` and ``memory_erasure_operations``
+        with their fingerprints (`core.memory.forget_marks`); the freed bytes are zeroed (``secure_delete``) and the
+        write-ahead log is emptied, so no copy of the words stays in the file. A store that cannot be rewritten keeps
+        its words, and every reader still reads them."""
+        from core.memory.forget_marks import forget_mark, home_key
+
+        try:
+            home_key(self._authority_home)  # the key this home's marks are read with
+            with self._lock:
+                revoked = self._conn.execute(
+                    "SELECT token, chat_id, revoked_at FROM memory_revocations WHERE token NOT LIKE 'fk1:%'").fetchall()
+                operations = self._conn.execute(
+                    "SELECT operation_id, token FROM memory_erasure_operations WHERE token != '' "
+                    "AND token NOT LIKE 'fk1:%'").fetchall()
+                if not revoked and not operations:
+                    return
+                for row in revoked:
+                    self._conn.execute(
+                        "INSERT INTO memory_revocations (token, chat_id, revoked_at) VALUES (?, ?, ?) "
+                        "ON CONFLICT(token, chat_id) DO UPDATE SET revoked_at = MAX(revoked_at, excluded.revoked_at)",
+                        (forget_mark(row["token"], self._authority_home), row["chat_id"], row["revoked_at"]))
+                    self._conn.execute("DELETE FROM memory_revocations WHERE token = ? AND chat_id = ?",
+                                       (row["token"], row["chat_id"]))
+                for row in operations:
+                    self._conn.execute("UPDATE memory_erasure_operations SET token = ? WHERE operation_id = ?",
+                                       (forget_mark(row["token"], self._authority_home), row["operation_id"]))
+                self._conn.commit()
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                self._conn.rollback()
+            LOGGER.warning("memory forget list still holds words: %s", type(exc).__name__)
 
     def _migrate(self) -> None:
         """Additively add ranking/temporal columns and backfill the FTS index.
@@ -371,10 +407,20 @@ class VoolMemory:
         # one agent does not mis-attribute other agents' rows to the opener
         # (which would leak them into the opener's BM25 leg).
         try:
-            missing = self._conn.execute(
-                "SELECT node_id, agent_id, content, keywords FROM memory_nodes n "
-                "WHERE NOT EXISTS (SELECT 1 FROM memory_fts f WHERE f.node_id = n.node_id)"
-            ).fetchall()
+            # One pass over each side, then a set difference: a correlated
+            # NOT EXISTS against an FTS5 table scans the whole index once per
+            # node, so every open of a long-lived store cost O(nodes x index).
+            indexed = {str(r[0]) for r in self._conn.execute("SELECT node_id FROM memory_fts")}
+            missing_ids = [
+                r[0] for r in self._conn.execute("SELECT node_id FROM memory_nodes")
+                if str(r[0]) not in indexed
+            ]
+            missing = []
+            for i in range(0, len(missing_ids), 500):
+                chunk = missing_ids[i:i + 500]
+                missing.extend(self._conn.execute(
+                    "SELECT node_id, agent_id, content, keywords FROM memory_nodes "
+                    f"WHERE node_id IN ({','.join('?' * len(chunk))})", chunk).fetchall())
             for row in missing:
                 self._conn.execute(
                     "INSERT INTO memory_fts (node_id, agent_id, content, keywords) VALUES (?, ?, ?, ?)",
@@ -386,12 +432,18 @@ class VoolMemory:
         # from it (e.g. a DB written before this index existed). Same
         # best-effort law as the memory_fts backfill above.
         try:
-            missing_occ = self._conn.execute(
-                "SELECT o.occurrence_id, o.body FROM source_occurrences o "
-                "WHERE o.status = 'active' AND o.body != '' "
-                "AND NOT EXISTS (SELECT 1 FROM source_fts f "
-                "                WHERE f.occurrence_id = o.occurrence_id)"
-            ).fetchall()
+            indexed_occ = {str(r[0]) for r in self._conn.execute("SELECT occurrence_id FROM source_fts")}
+            missing_occ_ids = [
+                r[0] for r in self._conn.execute(
+                    "SELECT occurrence_id FROM source_occurrences WHERE status = 'active' AND body != ''")
+                if str(r[0]) not in indexed_occ
+            ]
+            missing_occ = []
+            for i in range(0, len(missing_occ_ids), 500):
+                chunk = missing_occ_ids[i:i + 500]
+                missing_occ.extend(self._conn.execute(
+                    "SELECT occurrence_id, body FROM source_occurrences "
+                    f"WHERE occurrence_id IN ({','.join('?' * len(chunk))})", chunk).fetchall())
             for row in missing_occ:
                 self._conn.execute(
                     "INSERT INTO source_fts (occurrence_id, body) VALUES (?, ?)",
@@ -428,7 +480,195 @@ class VoolMemory:
             "CREATE INDEX IF NOT EXISTS idx_memory_erasure_operations_chat "
             "ON memory_erasure_operations(chat_id, status)"
         )
+        # Where each learned line came from (core.fact_extractor): one row per extraction run with the words it
+        # read, in its chat, and one row per block line or fact node it wrote. A forget of those words removes
+        # what was derived from them, reworded or not (`_erase_learned_from`).
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS memory_learned_runs ("
+            "run_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, session_id TEXT NOT NULL, "
+            "source_text TEXT NOT NULL, created_at REAL NOT NULL)"
+        )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS memory_learned_items ("
+            "run_id TEXT NOT NULL, agent_id TEXT NOT NULL, block_name TEXT NOT NULL, line TEXT NOT NULL, "
+            "node_id TEXT NOT NULL, PRIMARY KEY (run_id, agent_id, block_name, line, node_id))"
+        )
         self._conn.commit()
+
+    # ------------------------------------------------------------------ learned-line provenance
+
+    @fenced_writer
+    def learned_record(self, *, session_id: str, items: list[tuple[str, str, str, str]]) -> None:
+        """Record where each learned block line and fact node came from: ``items`` are
+        ``(block_name, line, node_id, source_text)``, ``source_text`` the words of the turn or turns (one clause
+        per line) that fact was learned from; ``line`` or ``node_id`` may be ''. Facts learned together from
+        different words keep separate sources, so forgetting one never takes the others."""
+        import uuid
+
+        by_source: dict[str, list[tuple[str, str, str]]] = {}
+        for block, line, node, source in items or ():
+            row = (_normalize_block_name(block), str(line or "").strip(), str(node or "").strip())
+            if row[1] or row[2]:
+                by_source.setdefault(str(source or "").strip(), []).append(row)
+        if not by_source:
+            return
+        with self._lock:
+            for source, rows in by_source.items():
+                run_id = uuid.uuid4().hex
+                self._conn.execute(
+                    "INSERT INTO memory_learned_runs (run_id, agent_id, session_id, source_text, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (run_id, self._agent_id, str(session_id or "").strip(), source, time.time()))
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO memory_learned_items (run_id, agent_id, block_name, line, node_id) "
+                    "VALUES (?, ?, ?, ?, ?)", [(run_id, self._agent_id, *row) for row in rows])
+            self._prune_learned_sources_locked()
+            self._conn.commit()
+
+    def _prune_learned_sources_locked(self) -> None:
+        """Drop provenance whose line and node are gone, then runs with nothing left: a run's words are kept
+        only while something learned from them is."""
+        blocks = {str(row["block_name"]): _learned_line_set(str(row["content"] or "")) for row in self._conn.execute(
+            "SELECT block_name, content FROM memory_blocks WHERE agent_id = ?", (self._agent_id,))}
+        nodes = {str(row["node_id"]) for row in self._conn.execute(
+            "SELECT node_id FROM memory_nodes WHERE agent_id = ?", (self._agent_id,))}
+        stale = [
+            (row["run_id"], row["block_name"], row["line"], row["node_id"])
+            for row in self._conn.execute(
+                "SELECT run_id, block_name, line, node_id FROM memory_learned_items WHERE agent_id = ?",
+                (self._agent_id,))
+            if not (row["line"] and _learned_line_key(row["line"]) in blocks.get(str(row["block_name"]), set()))
+            and not (row["node_id"] and str(row["node_id"]) in nodes)
+        ]
+        self._conn.executemany(
+            "DELETE FROM memory_learned_items WHERE run_id = ? AND agent_id = ? AND block_name = ? AND line = ? "
+            "AND node_id = ?", [(run, self._agent_id, block, line, node) for run, block, line, node in stale])
+        self._conn.execute(
+            "DELETE FROM memory_learned_runs WHERE agent_id = ? AND run_id NOT IN "
+            "(SELECT run_id FROM memory_learned_items WHERE agent_id = ?)", (self._agent_id, self._agent_id))
+
+    def learned_delete_for_session(self, session_id: str) -> int:
+        """A deleted chat keeps no copy of its words here (the lines learned from it lose their source)."""
+        scope = str(session_id or "").strip()
+        if not scope:
+            return 0
+        with self._lock:
+            # Every agent's runs: the chat is gone for all of them.
+            runs = [str(row["run_id"]) for row in self._conn.execute(
+                "SELECT run_id FROM memory_learned_runs WHERE session_id = ?", (scope,))]
+            self._conn.executemany("DELETE FROM memory_learned_items WHERE run_id = ?", [(run,) for run in runs])
+            self._conn.executemany("DELETE FROM memory_learned_runs WHERE run_id = ?", [(run,) for run in runs])
+            self._conn.commit()
+        return len(runs)
+
+    def _erase_learned_from(self, token: str, *, session_id: str, forgotten_turns: list[str] | tuple[str, ...] = ()
+                            ) -> dict[str, int]:
+        """Forget law for what the fact extractor learned: remove every block line and fact node learned from
+        this chat's forgotten words, reworded or not, and nothing else; then verify.
+
+        A line or node with recorded provenance goes when its own source words carry the token, or the forgotten
+        words hold its source clause whole. Lines and fact nodes from before provenance was recorded carry no
+        source: they go only when they carry the forgotten fact itself (``_carries_forgotten_fact`` against
+        ``forgotten_turns``, this chat's turns that carried the token, read before the forget erased them); a
+        line about the same subject that holds another fact stays. Nodes are matched only in this chat; block
+        lines are home-wide, as the blocks are. Raises when a source of this chat still carries the token."""
+        from core.fact_extractor import ALLOWED_BLOCKS
+        from core.memory.carriers import carries
+
+        scope = str(session_id or "").strip()
+        removed_lines = removed_nodes = 0
+        turns = [str(turn) for turn in forgotten_turns or () if str(turn or "").strip()]
+        with self._lock:
+            runs = [row for row in self._conn.execute(
+                "SELECT run_id, session_id, source_text FROM memory_learned_runs WHERE agent_id = ?",
+                (self._agent_id,)) if str(row["session_id"]) == scope
+                and _source_is_forgotten(str(row["source_text"]), token)]
+            doomed_runs = {str(row["run_id"]) for row in runs}
+            items = self._conn.execute(
+                "SELECT run_id, block_name, line, node_id FROM memory_learned_items WHERE agent_id = ?",
+                (self._agent_id,)).fetchall()
+            sourced_lines: dict[str, set[str]] = {}
+            doomed_lines: dict[str, set[str]] = {}
+            doomed_nodes: set[str] = set()
+            sourced_nodes = {str(row["node_id"]) for row in items if row["node_id"]}
+            kept_lines: dict[str, set[str]] = {}
+            for row in items:
+                block, line = str(row["block_name"]), str(row["line"] or "")
+                if line:
+                    sourced_lines.setdefault(block, set()).add(_learned_line_key(line))
+                if str(row["run_id"]) in doomed_runs:
+                    if line:
+                        doomed_lines.setdefault(block, set()).add(_learned_line_key(line))
+                    if row["node_id"]:
+                        doomed_nodes.add(str(row["node_id"]))
+                elif line:
+                    kept_lines.setdefault(block, set()).add(_learned_line_key(line))
+            # The same line learned again from words that were not forgotten stays (the forget names its words).
+            doomed_lines = {block: keys - kept_lines.get(block, set()) for block, keys in doomed_lines.items()}
+            for row in self._conn.execute(
+                    "SELECT block_name, content FROM memory_blocks WHERE agent_id = ?", (self._agent_id,)).fetchall():
+                block = str(row["block_name"])
+                if block not in ALLOWED_BLOCKS:
+                    continue
+                kept, dropped = [], 0
+                for line in str(row["content"] or "").splitlines():
+                    key = _learned_line_key(line)
+                    legacy = key and key not in sourced_lines.get(block, set())
+                    if key and (key in doomed_lines.get(block, set())
+                                or (legacy and _carries_forgotten_fact(line, token, turns))):
+                        dropped += 1
+                        continue
+                    kept.append(line)
+                if not dropped:
+                    continue
+                removed_lines += dropped
+                content = "\n".join(line for line in kept if line.strip())
+                if content:
+                    self._conn.execute("UPDATE memory_blocks SET content = ?, updated_at = ? "
+                                       "WHERE block_name = ? AND agent_id = ?",
+                                       (content, time.time(), block, self._agent_id))
+                else:
+                    self._conn.execute("DELETE FROM memory_blocks WHERE block_name = ? AND agent_id = ?",
+                                       (block, self._agent_id))
+            if scope and turns:
+                expected = _requested_session_scope(scope)
+                for row in self._conn.execute(
+                        "SELECT node_id, content, tags, context_description FROM memory_nodes WHERE agent_id = ?",
+                        (self._agent_id,)).fetchall():
+                    node_id = str(row["node_id"])
+                    if node_id in sourced_nodes or node_id in doomed_nodes:
+                        continue
+                    tags = [str(tag or "").strip() for tag in _json_list(row["tags"])]
+                    if not (set(tags) & ALLOWED_BLOCKS) or expected is None or _exact_stored_session_scope(
+                            tags=tags, context_description=str(row["context_description"] or "")) != expected:
+                        continue  # only the extractor's fact nodes of this chat
+                    if _carries_forgotten_fact(str(row["content"] or ""), token, turns):
+                        doomed_nodes.add(node_id)
+            if doomed_nodes:
+                removed_nodes = len(doomed_nodes)
+                self._conn.executemany("DELETE FROM memory_nodes WHERE node_id = ? AND agent_id = ?",
+                                       [(node, self._agent_id) for node in doomed_nodes])
+                with contextlib.suppress(sqlite3.Error):  # FTS is a best-effort leg
+                    self._conn.executemany("DELETE FROM memory_fts WHERE node_id = ?",
+                                           [(node,) for node in doomed_nodes])
+            self._conn.executemany("DELETE FROM memory_learned_items WHERE run_id = ? AND agent_id = ?",
+                                   [(run, self._agent_id) for run in doomed_runs])
+            self._conn.executemany("DELETE FROM memory_learned_runs WHERE run_id = ? AND agent_id = ?",
+                                   [(run, self._agent_id) for run in doomed_runs])
+            # A provenance row naming the forgotten words goes with the line the block erase removes.
+            self._conn.executemany(
+                "DELETE FROM memory_learned_items WHERE run_id = ? AND agent_id = ? AND block_name = ? AND line = ? "
+                "AND node_id = ?",
+                [(row["run_id"], self._agent_id, row["block_name"], row["line"], row["node_id"]) for row in items
+                 if str(row["run_id"]) not in doomed_runs and carries(str(row["line"] or ""), token)])
+            self._prune_learned_sources_locked()
+            self._conn.commit()
+            left = [row for row in self._conn.execute(
+                "SELECT source_text FROM memory_learned_runs WHERE agent_id = ? AND session_id = ?",
+                (self._agent_id, scope)) if _source_is_forgotten(str(row["source_text"]), token)]
+        if left:
+            raise RuntimeError("learned-line provenance still carries forgotten words")
+        return {"lines": removed_lines, "nodes": removed_nodes}
 
     @property
     def db_path(self) -> Path:
@@ -974,8 +1214,10 @@ class VoolMemory:
                     semantic[node.node_id] = sem
 
         lexical = {nid: v for nid, v in (bm25 or {}).items() if v > 0.0}
-        sem_rank = _rank_map(semantic)
-        lex_rank = _rank_map(lexical)
+        # newest first on a tie, as the recency law ranks a restatement above the value it replaced
+        tie_order = {node.node_id: (-float(node.timestamp or 0.0), str(node.content or "")) for node in nodes}
+        sem_rank = _rank_map(semantic, tie_order)
+        lex_rank = _rank_map(lexical, tie_order)
         max_fused = (self._W_LEXICAL + self._W_SEMANTIC) / (self._RRF_K + 1)
 
         scored: list[tuple[MemoryNode, float, str]] = []
@@ -1830,6 +2072,13 @@ class VoolMemory:
         if not self._row_is_current(row):
             return None
         occurrence = _row_to_occurrence(row)
+        if not diagnostic and _assistant_row_is_no_answer(occurrence.role, occurrence.body):
+            # The runtime's own word that no answer existed (a NO-ANSWER notice or a refusal) is not
+            # evidence of anything. The write no longer keeps one; a profile written before that
+            # still holds them, and no lane serves them (Database run 14a, 2026-11-12: refusals
+            # served as "assistant said" made the model answer that it had no context). The row
+            # stays on disk for the forget law and for diagnostic reads.
+            return None
         if occurrence.body_integrity == "mismatch":
             with self._lock:
                 self.integrity_refusals_total += 1
@@ -2537,7 +2786,7 @@ class VoolMemory:
             self._conn.execute(
                 "INSERT INTO memory_erasure_operations "
                 "(operation_id, chat_id, token, started_at, status) VALUES (?, ?, ?, ?, 'pending')",
-                (operation_id, str(chat_id), _normalize_forget_token(token), time.time()),
+                (operation_id, str(chat_id), forget_mark(token, self._authority_home), time.time()),
             )
             self._conn.commit()
         return operation_id
@@ -2585,7 +2834,7 @@ class VoolMemory:
         with self._lock:
             return self._conn.execute(
                 "SELECT 1 FROM memory_erasure_operations WHERE chat_id = ? AND token = ? AND status != 'complete' LIMIT 1",
-                (str(chat_id), _normalize_forget_token(token)),
+                (str(chat_id), forget_mark(token, self._authority_home)),
             ).fetchone() is not None
 
     def erasure_incomplete(self, chat_id: str) -> bool:
@@ -2670,10 +2919,10 @@ class VoolMemory:
         Chat-scoped by design — forgetting a token here never revokes it in a
         foreign chat (F14-12 preservation control).
         """
-        # Stored in canonical form: the carriers gate with the same
-        # separator-insensitive normalization, so a hyphenated variant of a
-        # revoked token cannot slip past the gate (F14-07).
-        needle = _normalize_forget_token(token)
+        # Stored as its keyed fingerprints (core.memory.forget_marks), never the words: the carriers gate with the
+        # same separator-insensitive normalization, so a hyphenated variant of a revoked token cannot slip past the
+        # gate (F14-07).
+        needle = forget_mark(token, self._authority_home)
         scope = str(chat_id or "").strip()
         if not needle or not scope:
             return None
@@ -2911,9 +3160,12 @@ def _forget_salvage_content(
     def _carries(chunk: str) -> bool:
         if text_carries_forget_token(chunk, needle):
             return True
-        return any(
-            text_carries_forget_token(chunk, part) for part in needle_parts
-        )
+        if any(text_carries_forget_token(chunk, part) for part in needle_parts):
+            return True
+        # A clause that is itself a piece of the forgotten words is forgotten with them. Mac run17 (1bf694c5): the
+        # forget of "Remember that my sledge is lilac and lives in the garage" left the learned line "Remember that my
+        # sledge is lilac": its first clause, which carried no whole needle, was kept as the salvage.
+        return len(chunk.split()) >= 2 and text_carries_forget_token(str(needle or ""), chunk)
 
     sentences = re.split(r"(?<=[.!?;])\s+", text)
     kept: list[str] = []
@@ -3013,6 +3265,110 @@ def text_carries_forget_token(text: str, needle: str) -> bool:
     return forget_needle_in(text, normalized)
 
 
+#: Words that say nothing about which fact a line holds: a learned line and the turn it came from share them
+#: by chance. Everything else of three or more letters or digits is a content word.
+_LEARNED_STOPWORDS = frozenset(
+    [
+        "the", "and", "that", "this", "these", "those", "with", "from", "for", "about", "into", "onto", "over",
+        "under", "than", "then", "them", "they", "their", "there", "what", "when", "where", "which", "while",
+        "who", "whom", "whose", "why", "how", "you", "your", "yours", "our", "ours", "his", "her", "hers",
+        "its", "was", "were", "are", "is", "be", "been", "being", "have", "has", "had", "having", "not", "but",
+        "all", "any", "can", "could", "would", "should", "will", "shall", "may", "might", "must", "just",
+        "also", "very", "really", "like", "likes", "liked", "say", "said", "says", "tell", "told", "remember",
+        "remembered", "forget", "forgot", "please", "user", "know", "knows", "thing", "things", "something",
+        "anything", "everything", "one", "ones", "some", "more", "most", "much", "many", "now", "today", "yes",
+        "okay", "sure", "got", "get", "gets", "make", "made", "let", "lets"
+    ]
+)
+_LEARNED_WORD_RE = re.compile(r"[^\W_]+")
+
+
+def _learned_line_key(line: str) -> str:
+    """One learned line as the provenance names it: whitespace and list marks are not meaning."""
+    return " ".join(str(line or "").split()).lstrip("-* ").strip().casefold()
+
+
+def _learned_line_set(content: str) -> set[str]:
+    return {key for key in (_learned_line_key(line) for line in str(content or "").splitlines()) if key}
+
+
+def _learned_word(word: str) -> str:
+    """One spelling for a word in a learned line and its source: plural and British -our are not meaning."""
+    if len(word) > 4 and word.endswith("s") and not word.endswith("ss") and not word[-2].isdigit():
+        word = word[:-1]
+    word = word.replace("ourite", "orite")
+    if len(word) > 4 and word.endswith("our"):
+        word = word[:-3] + "or"
+    return word
+
+
+def _learned_words(text: str) -> set[str]:
+    """Content words: every word with a digit (a code, a number), and other words of three or more letters that
+    are not common words."""
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    words = set()
+    for word in _LEARNED_WORD_RE.findall(folded):
+        if any(ch.isdigit() for ch in word):
+            words.add(word)
+        elif len(word) >= 3 and word not in _LEARNED_STOPWORDS:
+            words.add(_learned_word(word))
+    return words
+
+
+#: Where one fact ends and the next begins in a person's message: a sentence end, a comma, "and", "but".
+_LEARNED_CLAUSE_SPLIT_RE = re.compile(r"[.;!?\n]+|,\s+|\s+(?:and|but)\s+", re.IGNORECASE)
+
+
+def _learned_clauses(text: str) -> list[str]:
+    clauses = [clause.strip() for clause in _LEARNED_CLAUSE_SPLIT_RE.split(str(text or "")) if clause.strip()]
+    return clauses or ([str(text).strip()] if str(text or "").strip() else [])
+
+
+def _source_is_forgotten(source_text: str, token: str) -> bool:
+    """A learned fact's source is forgotten when its words carry the forgotten words, or the forgotten words hold
+    one of its source clauses whole (a forget of a whole sentence that named this fact among others)."""
+    from core.memory.carriers import carries
+
+    if carries(source_text, token):
+        return True
+    return any(len(_learned_words(clause)) >= 2 and carries(token, clause)
+               for clause in str(source_text or "").splitlines() if clause.strip())
+
+
+def _carries_forgotten_fact(line: str, token: str, turns: list[str] | tuple[str, ...]) -> bool:
+    """For a learned line or fact node with no recorded source: does it hold the forgotten fact itself?
+
+    The forgotten fact is the clause of a forgotten turn that holds the forgotten words: its subject is the
+    forgotten words (``token``), its value the clause's other content words. A line holds that fact when the
+    words it adds to the subject come at least half from that value, and it names the subject or two words of
+    the value. "Sister Ilona's favorite tree: silver birch" holds the fact of "my sister Ilona's favourite tree
+    is the silver birch" (forgotten: "Ilona's favourite tree"); "Sister Ilona's favourite flower: tulip" and
+    "Favourite tree: oak" do not. When the forgotten words are the whole fact (no value left), the line must
+    name at least two of its words and every number in it."""
+    words = _learned_words(line)
+    subject = _learned_words(token)
+    if not words or not subject:
+        return False
+    for turn in turns or ():
+        for clause in _learned_clauses(turn):
+            clause_words = _learned_words(clause)
+            if not clause_words & subject:
+                continue
+            value = clause_words - subject
+            if not value:
+                numbers = {word for word in subject if any(ch.isdigit() for ch in word)}
+                if len(words & subject) >= min(2, len(subject)) and numbers <= words:
+                    return True
+                continue
+            added = words - subject
+            shared = words & value
+            if shared and added and len(shared) * 2 >= len(added) and (words & subject or len(shared) >= 2):
+                return True
+    return False
+
+
 def _requested_session_scope(session_id: str | None) -> str | None:
     if session_id is None:
         return None
@@ -3095,9 +3451,12 @@ def _backends_comparable(a: str, b: str) -> bool:
     return str(a or "").strip() == str(b or "").strip()
 
 
-def _rank_map(scores: dict[str, float]) -> dict[str, int]:
-    """Dense rank (0 = best) over a score dict; deterministic ties by node id."""
-    ordered = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
+def _rank_map(scores: dict[str, float], tie_order: dict[str, tuple[float, str]] | None = None) -> dict[str, int]:
+    """Dense rank (0 = best) over a score dict. Equal scores break by *tie_order* (newest first, then content),
+    then node id. A node id hashes its ingest wall-clock, so ties broken by id alone ordered the same history
+    differently on every ingest (tests/test_rank_ties_follow_insertion_order.py)."""
+    tie_order = tie_order or {}
+    ordered = sorted(scores.items(), key=lambda kv: (-kv[1], *tie_order.get(kv[0], (0.0, "")), kv[0]))
     return {nid: rank for rank, (nid, _value) in enumerate(ordered)}
 
 
@@ -3130,6 +3489,18 @@ def _redacted_node(node: MemoryNode) -> MemoryNode:
     if not node.content or not contains_secret(node.content):
         return node
     return replace(node, content=redact_secrets(node.content))
+
+
+def _assistant_row_is_no_answer(role: Any, body: Any) -> bool:
+    """An assistant row whose text is the runtime saying no answer exists (never served as evidence)."""
+    if str(role or "").strip().lower() != "assistant" or not str(body or "").strip():
+        return False
+    try:
+        from core.context_history_authority import assistant_text_is_no_answer
+
+        return assistant_text_is_no_answer(body)
+    except Exception:
+        return False
 
 
 def _redacted_occurrence(occurrence: SourceOccurrence) -> SourceOccurrence:

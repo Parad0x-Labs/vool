@@ -76,6 +76,11 @@ _CARD_CSS = """
 .vcx-dispute{font-size:11.5px;color:var(--warn,#f0b429);margin:3px 0;white-space:pre-wrap}
 .vcx-stop{background:none;border:1px solid var(--bad,#f87171);color:var(--bad,#f87171);
   border-radius:7px;padding:4px 9px;font:inherit;font-size:11px;cursor:pointer;margin-top:7px}
+.vcx-watch{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:7px}
+.vcx-watch-btn{background:none;border:1px solid var(--border,#262b35);color:var(--ink,#e8eaf0);
+  border-radius:7px;padding:4px 9px;font:inherit;font-size:11px;cursor:pointer}
+.vcx-watch-btn:disabled{opacity:.5;cursor:default}
+.vcx-watch-note{font-size:11px;color:var(--muted,#9aa1af)}
 """
 
 _CARD_JS = r"""
@@ -157,6 +162,7 @@ function record(chatId, runId){
       attentionEl: null, attentionAttached: false, actionNote: '', modelDraft: {},
       verdictEl: null, scoreEl: null, score: null, scoreAsked: false,
       candidateEl: null, summaryEl: null, stopEl: null,
+      watchEl: null, watchBtn: null, watchNote: null, watching: false, watchError: '',
       timer: null, sig: '', open: {}, bodies: {}
     };
     runs[id] = rec;
@@ -176,6 +182,8 @@ function activeRuns(){
 // run convened in another tab holds it just as hard. The server refuses the turn either
 // way; this only makes the refusal visible before the operator types into it.
 var lockTimer = null;
+// The last lock the server reported: while it is held, its release is read at LOCK_POLL_MS.
+var lockHeld = false;
 
 function applyServerLock(payload){
   var a = actions();
@@ -188,6 +196,7 @@ function refreshLock(){
     .then(function(r){ return r.json(); })
     .then(function(data){
       if (!data || data.ok !== true) return null;
+      lockHeld = data.locked === true;
       applyServerLock(data);
       return data;
     })
@@ -198,6 +207,9 @@ function refreshLock(){
 
 function startLockPolling(){
   if (lockTimer) return;
+  // The shared poll scheduler (core/page_poll_scheduler.py): LOCK_POLL_MS while a turn runs or
+  // the lock is held, the idle heartbeat otherwise, paused while the page is hidden.
+  if (window.VoolPoll) { lockTimer = window.VoolPoll.every('council-lock', refreshLock, { fast: LOCK_POLL_MS, hot: function(){ return lockHeld; } }); return; }
   var tick = function(){
     refreshLock().then(function(){ lockTimer = setTimeout(tick, LOCK_POLL_MS); });
   };
@@ -244,6 +256,8 @@ function mount(rec, holder, bubble){
   holder.appendChild(card);
   if (bubble) {
     bubble.dataset.councilRun = rec.runId;
+    bubble.dataset.chatId = rec.chatId;
+    bubble.dataset.requestId = rec.runId;
     bubble.setAttribute('data-council-run', rec.runId);
   }
   rec.sig = '';   // a fresh body must be filled, never assumed current
@@ -757,6 +771,7 @@ function render(rec){
     buildRounds(rec);
   }
   ensureStop(rec);
+  ensureWatch(rec);
 }
 
 function ensureStop(rec){
@@ -766,6 +781,9 @@ function ensureStop(rec){
   // removed the only way out of exactly the run that is sitting there waiting for the
   // operator. What disqualifies a run is being FINISHED, or having no record to act on.
   var wanted = !!rec.run && !rec.missing && !isTerminal(String((rec.run || {}).state || ''));
+  // A card rebuilt after the chat was switched away and back is a new node: the old button went
+  // with the old one, and removing it from the new card would throw.
+  if (rec.stopEl && rec.stopEl.parentNode !== rec.node) rec.stopEl = null;
   if (wanted && !rec.stopEl) {
     rec.stopEl = el('button', 'vcx-stop', 'Stop council');
     rec.stopEl.type = 'button';
@@ -782,7 +800,103 @@ function ensureStop(rec){
   }
 }
 
+// The standing coordinator watches a run on request: a seat stuck with no report, a pause that
+// needs the operator and the end of the run then reach the bell, with this chat closed. The card
+// shows only what the server says: "watching" is read back from the coordinator, never assumed
+// from the click, and a refusal is shown in the server's own words.
+var WATCH_NOTE = 'Watching: you will hear under the bell if it gets stuck, needs you or finishes.';
+
+function coordinatorTeam(rec){ return 'council:' + rec.runId; }
+
+function paintWatch(rec){
+  if (!rec.watchEl) return;
+  var watching = rec.watching === true;
+  rec.watchBtn.textContent = watching ? 'Stop watching' : 'Watch this run';
+  rec.watchBtn.title = watching ? '' : 'Tell me under the bell if it gets stuck, needs me or finishes';
+  rec.watchBtn.dataset.watch = watching ? 'unwatch' : 'watch';
+  rec.watchBtn.setAttribute('data-watch', rec.watchBtn.dataset.watch);
+  var note = rec.watchError || (watching ? WATCH_NOTE : '');
+  rec.watchNote.textContent = note;
+  rec.watchNote.hidden = !note;
+}
+
+function readWatch(rec){
+  return fetch('/api/coordinator/status?team=' + encodeURIComponent(coordinatorTeam(rec)))
+    .then(function(r){ return r.json().then(function(d){ return { status: r.status, data: d }; }); })
+    .then(function(res){
+      // 404 is "not watched". Anything else unreadable leaves the control offering a watch.
+      rec.watching = res.status === 200 && !!res.data && res.data.watching === true;
+      paintWatch(rec);
+    })
+    .catch(function(){ paintWatch(rec); });
+}
+
+function toggleWatch(rec){
+  var watching = rec.watching === true;
+  var url = watching ? '/api/coordinator/unwatch' : '/api/coordinator/watch';
+  var body = watching ? { team_id: coordinatorTeam(rec) }
+    : { team_id: coordinatorTeam(rec), session_id: String(rec.chatId || '') };
+  rec.watchBtn.disabled = true;
+  rec.watchError = '';
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json().then(function(d){ return { status: r.status, data: d }; }); })
+    .then(function(res){
+      if (!res.data || res.data.ok !== true) {
+        rec.watchError = String((res.data && res.data.error) || ('the server refused this (' + res.status + ')'));
+        paintWatch(rec);
+        return null;
+      }
+      return readWatch(rec);
+    })
+    .catch(function(err){ rec.watchError = 'could not reach VOOL: ' + err; paintWatch(rec); })
+    .then(function(){ if (rec.watchBtn) rec.watchBtn.disabled = false; });
+}
+
+function ensureWatch(rec){
+  // Offered on the same runs as Stop: a run that can still get stuck or need the operator.
+  var wanted = !!rec.run && !rec.missing && !isTerminal(String((rec.run || {}).state || ''));
+  if (rec.watchEl && rec.watchEl.parentNode !== rec.node) {
+    rec.watchEl = null; rec.watchBtn = null; rec.watchNote = null;  // the card was rebuilt
+  }
+  if (wanted && !rec.watchEl) {
+    rec.watchEl = el('div', 'vcx-watch');
+    rec.watchBtn = el('button', 'vcx-watch-btn', 'Watch this run');
+    rec.watchBtn.type = 'button';
+    rec.watchBtn.addEventListener('click', function(){ toggleWatch(rec); });
+    rec.watchNote = el('span', 'vcx-watch-note');
+    rec.watchNote.hidden = true;
+    rec.watchEl.appendChild(rec.watchBtn);
+    rec.watchEl.appendChild(rec.watchNote);
+    rec.node.appendChild(rec.watchEl);
+    rec.watchError = '';
+    paintWatch(rec);
+    readWatch(rec);
+  } else if (!wanted && rec.watchEl) {
+    rec.node.removeChild(rec.watchEl);
+    rec.watchEl = null;
+    rec.watchBtn = null;
+    rec.watchNote = null;
+  }
+}
+
 // --------------------------------------------------------------------- polling
+
+// A live council is model work this page started, as a chat turn is: its seats raise
+// previews and approvals while it runs, and the person answers one while the next is already
+// on its way. So while any run this page holds is live, the shared scheduler treats the page
+// as busy and the reads a turn needs (the disclosure queue first) keep their fast cadence,
+// instead of falling back to the idle heartbeat the moment the current preview is answered.
+function councilLive(){
+  return Object.keys(runs).some(function(id){ var rec = runs[id]; return rec.live && !isTerminal(rec.state); });
+}
+var liveProbed = false;
+function noteLive(wasLive){
+  var poll = window.VoolPoll;
+  if (!poll) return;
+  if (!liveProbed) { liveProbed = true; poll.busyWhen(councilLive); }
+  // A run that just became live (or just ended) changes what is busy: re-plan now.
+  if (wasLive !== councilLive()) poll.wake();
+}
 
 function schedule(rec, delay){
   if (rec.timer) clearTimeout(rec.timer);
@@ -805,17 +919,22 @@ function refresh(runId){
       if (res.status === 404) {
         // The run's record is gone. Everything already known stays on screen; the card
         // says the details are unavailable rather than blanking into an empty box.
+        var wasLive = councilLive();
         rec.missing = true;
         rec.run = null;
+        rec.live = false;
         render(rec);
+        noteLive(wasLive);
         finish(rec);
         return rec;
       }
       if (!res.data || !res.data.ok) { schedule(rec); return rec; }
+      var before = councilLive();
       rec.missing = false;
       rec.run = res.data.run || {};
       rec.live = res.data.live === true;
       rec.state = String(rec.run.state || '');
+      noteLive(before);
       render(rec);
       if (isTerminal(rec.state)) finish(rec); else schedule(rec);
       return rec;

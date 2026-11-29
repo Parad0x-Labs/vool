@@ -1203,6 +1203,9 @@ def answer_is_tool_invocation(text: str) -> bool:
     )
 
 _CONTENT_TOKEN_RE = re.compile(r"[a-z0-9]{5,}")
+#: One value written as short pieces joined by single separators: bytes of a fingerprint, a date,
+#: an address, a version.
+_SEPARATED_VALUE_RE = re.compile(r"[a-z0-9]{1,4}(?:[:\-._/][a-z0-9]{1,4}){2,}")
 
 
 def claims_pending_tool(text: str) -> bool:
@@ -1257,10 +1260,33 @@ def is_ungrounded(text: str, observations) -> bool:
     answer_tokens = set(_CONTENT_TOKEN_RE.findall(answer.lower()))
     if not answer_tokens:
         return False
-    obs_tokens = set(_CONTENT_TOKEN_RE.findall("\n".join(obs_list).lower()))
+    observed = "\n".join(obs_list).lower()
+    obs_tokens = set(_CONTENT_TOKEN_RE.findall(observed))
     if not obs_tokens:
         return False
-    return answer_tokens.isdisjoint(obs_tokens)
+    if not answer_tokens.isdisjoint(obs_tokens):
+        return False
+    # A value written in separated pieces ("9f:86:d0:81:...", "2026-11-11", "192.0.2.7") has no
+    # 5-character piece, so an answer that repeats it exactly shared "no token" and was refused.
+    # Measured in real chat 2026-11-12: a plugin returned a fingerprint as colon-separated bytes,
+    # the model answered with that fingerprint, and the person was shown a failure instead. The
+    # value itself is the overlap: compared with the separators taken out of both sides.
+    lowered_answer = answer.lower()
+    squeezed_answer = re.sub(r"[^a-z0-9]+", "", lowered_answer)
+    answer_runs = [re.split(r"[^a-z0-9]+", run) for run in _SEPARATED_VALUE_RE.findall(lowered_answer)]
+    for run in _SEPARATED_VALUE_RE.findall(observed):
+        pieces = re.split(r"[^a-z0-9]+", run)
+        if len("".join(pieces)) >= 8 and "".join(pieces) in squeezed_answer:
+            return False   # the whole value, with or without its separators
+        # The same pieces in the same order, when a label touched the value on one side
+        # ("md5:9f:86:..." observed, "9f:86:..." answered) or the value is short ("192.0.2.7").
+        for said in answer_runs:
+            short, long = (said, pieces) if len(said) <= len(pieces) else (pieces, said)
+            if len(short) >= 4 and len("".join(short)) >= 6 and any(
+                long[i : i + len(short)] == short for i in range(len(long) - len(short) + 1)
+            ):
+                return False
+    return True
 
 
 # --- Unobserved live-value claims -------------------------------------------------------------
@@ -1450,8 +1476,242 @@ _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _LIVE_CLAIM_WINDOW = 120
 
 
+# --- Memory-stated figures: a recorded figure is an observed value, not a live claim -------------
+#
+# Measured 2026-10-30 (org-credit job 3, fresh 100-question memory run on 411efdb2): five
+# answers about figures the user themselves stated in earlier chats -- "What's my current
+# salary?" against a memory that says "my $98,000 salary", a raise history, a snack budget --
+# were replaced whole by the unverified-live-value notice, or had it spliced mid-answer,
+# because every currency figure bound to a currentness anchor read as an unobserved live
+# price.  A figure a record states is recorded fact, not a market reading: the answer stands.
+#
+# The exemption is decided by the EVIDENCE TEXT the turn carried (the admitted capsule), and
+# only by it: a figure is exempt when the SAME number AND unit/currency is stated there --
+# "$98,000" in the reply against "my $98,000 salary" in the memory, across notations ("GBP
+# 90,000" == "£90,000").  A figure the memory does not state keeps the notice (the made-up
+# salary, the Bitcoin quote, the invented FX rate), and no question keyword is consulted:
+# "salary" nowhere enters the decision, so a live price that HAPPENS to sit in a salary
+# question stays guarded.  This mirrors `user_turn_text` one level up: the user's current
+# turn is exempt at L1495; the user's recorded statements are exempt here.  Dated memory
+# still never becomes an observation channel for `turn_ran_observations` or
+# `turn_has_current_evidence`; this is a value-for-value stand-down, narrower than a channel.
+#
+# The capsule is BOTH sides of past chats -- the user's lines, VOOL's own old replies and the
+# tool results they quoted (an old "BTC was $61,250 at 14:02" record).  Review R1
+# (2026-10-30): a record's figure being present is not permission to re-assert it as a
+# CURRENT market reading -- "Bitcoin is $61,250 right now" against that record is exactly
+# the stale-price-stated-as-current failure this guard exists for.  So the exemption never
+# applies to a match whose own clause states the figure as the value of a MARKET-priced
+# subject (crypto asset/ticker, commodity, an FX conversion pair): those keep the notice
+# however old the record is.  The subject recognizers are imported, not written here -- see
+# `_clause_states_a_market_priced_value` below the keys helper.
+#
+# Scope (v0.8 merge, 2026-11-12): the measured failure was MONEY -- salary, offer, raise,
+# budget -- with the percentages that ride along ("a 12% increase to $110,000").  Those are
+# the only figures the exemption stands down.  A temperature and every other measured
+# quantity (metres, kilograms, points, days) is a reading or a record, and whether a recorded
+# one may be stated as CURRENT is the record law's call: `recorded_state_retention` binds the
+# subject, honours negations and same-day corrections, owns only the user's own lines and
+# only this chat's scope.  A bare number-and-unit match must not overrule it, and neither may
+# it stand down a figure the capsule states AS A RECORD ("My highest share price was 56
+# euros"): the record law exempts general measured quantities only, so a price or a
+# temperature stated as a record is no exemption.  The owner's frozen acceptance rounds pin
+# that law (tests/test_owner_fresh_guard_contracts.py, test_owner_fresh_round2.py,
+# test_p300_fresh_acceptance_20260930.py, test_final_repair_fresh2.py and K17/K18 of
+# test_final_repair_fresh_acceptance.py); without this scope, 23 of their cases had a stale,
+# negated, foreign, quoted or assistant-said figure stated back as the current one.
+
+#: Currency tokens the price kind reads, canonicalised to lowercase ISO codes -- the same
+#: formal standard `_LIVE_CURRENCY_CODE` cites.  "cents" stays its own unit: 42 cents is not
+#: 0.42 dollars, and no conversion is attempted (a currency conversion needs a live rate).
+_MEMORY_FIGURE_CURRENCY: dict[str, str] = {
+    "$": "usd", "€": "eur", "£": "gbp", "¥": "jpy",
+    **{code.lower(): code.lower() for code in
+       ("USD", "EUR", "GBP", "JPY", "CHF", "SEK", "NOK", "DKK", "PLN",
+        "CZK", "HUF", "CAD", "AUD", "NZD", "CNY", "INR")},
+    "dollar": "usd", "dollars": "usd", "euro": "eur", "euros": "eur",
+    "pound": "gbp", "pounds": "gbp", "cent": "cents", "cents": "cents",
+}
+#: Spoken scale words between a number and its unit ("90 thousand dollars"), so the
+#: memory-figure key of "90 thousand dollars" is (90000, "usd"), not (90, "usd").
+_MEMORY_FIGURE_SCALE: dict[str, float] = {
+    "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12,
+}
+#: Unit spellings folded onto one key so a reading and its record match across notation:
+#: "22°C" and "22 C" are the same temperature, "68 percent" and "68%" the same fraction.
+_MEMORY_FIGURE_UNIT_FOLD: dict[str, str] = {
+    "celsius": "c", "fahrenheit": "f", "kelvin": "k", "°c": "c", "°f": "f",
+    "percent": "%",
+}
+_MEMORY_FIGURE_NUMBER_RE = re.compile(r"\d[\d,._]*(?!\S*[€£¥])")
+
+
+def _memory_figure_keys(text: str) -> frozenset[tuple[float, str]]:
+    """Every ``(number, unit-or-currency)`` figure a text states, from the same value
+    vocabulary the live kinds read: the price and temperature shapes plus the prose-safe
+    measured values (``90 thousand dollars`` scales, ``12,400 tonnes`` does not).
+
+    A number alone is not a figure and yields nothing: the unit/currency IS the figure's
+    identity, which is what keeps "98,000 miles" from exempting "$98,000".
+    """
+
+    body = str(text or "")
+    keys: set[tuple[float, str]] = set()
+    for pattern in (_LIVE_PRICE_RE, _LIVE_TEMPERATURE_RE, _MEASURED_QUANTITY_RE):
+        for match in pattern.finditer(body):
+            chunk = match.group(0)
+            currency = ""
+            for token in ("$", "€", "£", "¥"):
+                if token in chunk:
+                    currency = _MEMORY_FIGURE_CURRENCY[token]
+                    chunk = chunk.replace(token, " ")
+                    break
+            number_match = _MEMORY_FIGURE_NUMBER_RE.search(chunk)
+            if number_match is None:
+                continue
+            try:
+                number = float(number_match.group(0).replace(",", "").rstrip("."))
+            except ValueError:
+                continue
+            tail = chunk[number_match.end():].strip().lower().split()
+            head = chunk[: number_match.start()].strip().lower().split()
+            if not currency:
+                # "42 EUR" / "98,000 dollars" carry the currency right of the number,
+                # "EUR 42" left of it; a scale word may sit between number and unit.
+                if len(tail) >= 2 and tail[0] in _MEMORY_FIGURE_SCALE \
+                        and tail[1] in _MEMORY_FIGURE_CURRENCY:
+                    number *= _MEMORY_FIGURE_SCALE[tail[0]]
+                    currency = _MEMORY_FIGURE_CURRENCY[tail[1]]
+                elif tail and tail[0] in _MEMORY_FIGURE_CURRENCY:
+                    currency = _MEMORY_FIGURE_CURRENCY[tail[0]]
+                elif head and head[-1] in _MEMORY_FIGURE_CURRENCY:
+                    currency = _MEMORY_FIGURE_CURRENCY[head[-1]]
+            if currency:
+                keys.add((round(number, 6), currency))
+                continue
+            if tail and tail[0] in _MEMORY_FIGURE_SCALE:
+                number *= _MEMORY_FIGURE_SCALE[tail[0]]
+                tail = tail[1:]
+            if tail:
+                unit = _MEMORY_FIGURE_UNIT_FOLD.get(tail[0].strip("°"), tail[0].strip("°"))
+                keys.add((round(number, 6), unit))
+            elif "%" in chunk:
+                keys.add((round(number, 6), "%"))
+    return frozenset(keys)
+
+
+#: Word-boundary patterns over the price lane's closed alias table, longest first so "bitcoin"
+#: is never also read as "btc" (the same law `price_assets_named` states).  Built once from
+#: `core.agent_runtime.fast_live_info_price._PRICE_ASSET_ALIASES` -- imported, not copied,
+#: so this guard can never drift from the table every market lane reads.
+_MARKET_ALIAS_BOUNDARIES: list[tuple[str, re.Pattern[str]]] | None = None
+
+
+def _clause_states_a_market_priced_value(clause: str) -> bool:
+    """Whether ``clause`` asserts a figure as the value of a MARKET-priced subject.
+
+    Review R1 (2026-10-30): the memory-figure exemption below must not stand down a match
+    whose own clause re-asserts a recorded figure as a CURRENT market reading.  Every
+    recognizer here is imported from the module that owns it -- no private market vocabulary
+    is written into this guard:
+
+    * ``price_assets_named`` (default authorization): the clause's own market semantics
+      bind a crypto asset / ticker / commodity alias -- "ETH is currently trading at
+      $3,000", "Bitcoin is trading at $97,400".  This is the G4-safe authority: an alias
+      alone authorizes nothing.
+    * the bare-subject form that authority cannot see (no market word in the clause):
+      "Bitcoin is $61,250 right now."  The quote-intent recognizer admits the clause on its
+      recency marker (the same arm the market lane's quote recognizers read), and the alias
+      table supplies the subject -- guarded by the authority's own law that an asset is a
+      proper/mass noun and never takes a common-noun determiner, which is what keeps "your
+      Gold Coast flat" an address, not an asset.
+    * ``fx_conversion_intent``: the clause itself carries a currency-pair conversion shape
+      ("100 USD to EUR is currently about 92 EUR") -- a rate statement, never a user's own
+      figure.
+    """
+
+    global _MARKET_ALIAS_BOUNDARIES
+    text = " ".join(str(clause or "").split())
+    if not text:
+        return False
+    try:
+        from core.agent_runtime.fast_live_info_price import _PRICE_ASSET_ALIASES
+        from core.currency_intent import fx_conversion_intent
+        from core.market_intent import market_quote_intent_present
+        from core.semantic_claim_authority import (
+            _COMMON_NOUN_DETERMINERS,
+            price_assets_named,
+        )
+    except Exception:
+        return False
+    if price_assets_named(text):
+        return True
+    if fx_conversion_intent(text) is not None:
+        return True
+    if not market_quote_intent_present(text):
+        return False
+    if _MARKET_ALIAS_BOUNDARIES is None:
+        _MARKET_ALIAS_BOUNDARIES = [
+            (alias, re.compile(rf"\b{re.escape(alias)}\b", re.IGNORECASE))
+            for alias in sorted(_PRICE_ASSET_ALIASES, key=len, reverse=True)
+        ]
+    lowered = text.lower()
+    for _alias, pattern in _MARKET_ALIAS_BOUNDARIES:
+        for mention in pattern.finditer(lowered):
+            before = lowered[: mention.start()].split()
+            if before and before[-1] in _COMMON_NOUN_DETERMINERS:
+                continue
+            return True
+    return False
+
+
+def _plain_number(number: float) -> str:
+    """``98000.0`` -> ``"98000"``, ``2.5`` -> ``"2.5"``: a record's number written back as text
+    the keys helper reads, never in exponent notation."""
+    text = f"{number:.6f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+@functools.lru_cache(maxsize=64)
+def _capsule_record_figure_keys(evidence_text: str) -> frozenset[tuple[float, str]]:
+    """The figure keys of every value the capsule states AS A RECORD, read by the record
+    law's own reader (`_record_assertions`: the user's own lines, quotes and foreign
+    possessors masked, asserted and denied values alike).  Cached per capsule text: the
+    sentence-level split asks once per sentence of the same reply."""
+    try:
+        from core.unsourced_current_claim import _record_assertions
+
+        assertions = _record_assertions(evidence_text)
+    except Exception:
+        return frozenset()
+    keys: set[tuple[float, str]] = set()
+    for assertion in assertions:
+        number, unit = assertion.get("number"), str(assertion.get("unit") or "")
+        if number is None or not unit:
+            continue
+        keys |= _memory_figure_keys(f"{_plain_number(float(number))} {unit}")
+    return frozenset(keys)
+
+
+def _memory_figure_exemptable(
+    kind: str, match_text: str, record_keys: frozenset[tuple[float, str]]
+) -> bool:
+    """Whether the memory-figure exemption may stand this live-shaped match down at all.
+
+    Money (the price kind) and percentages only, and never a figure the capsule states as a
+    record -- see the scope note in the memory-figure section above.
+    """
+    if kind == "measured-quantity":
+        lowered = match_text.lower()
+        if "%" not in lowered and "percent" not in lowered:
+            return False
+    elif kind != "price":
+        return False
+    return not (record_keys and _memory_figure_keys(match_text) & record_keys)
+
+
 def unobserved_live_value_claims(
-    text: str, *, user_turn_text: str = ""
+    text: str, *, user_turn_text: str = "", evidence_text: str = ""
 ) -> tuple[str, ...]:
     """The kinds of time-anchored live values this reply states, in a stable order.
 
@@ -1468,7 +1728,25 @@ def unobserved_live_value_claims(
     tonnes at the moment" after the user wrote "I have 3 tonnes of gravel at the moment" is
     retention, not invention. Values whose prose-safe measured-value string appears in the
     user's own words are skipped; kinds with NO surviving match drop out. Dated memory and
-    hydrated history are not exempt channels -- only this turn's user text.
+    hydrated history are not exempt channels for readings -- a temperature or a measured
+    quantity the memory states stays with the record law (see ``evidence_text``).
+
+    ``evidence_text`` is the memory/evidence the turn carried (the admitted capsule, BOTH
+    sides of the past chats: the user's lines, VOOL's old replies and the tool results they
+    quoted). A money or percentage figure STATED IN IT -- same number AND unit/currency,
+    notation-insensitive ("GBP 90,000" == "£90,000") -- is a recorded fact, not an
+    invention: salary, offer, budget, a raise, a price paid. A temperature, any other
+    measured quantity, and a figure the capsule states as a record are not exempted here:
+    the record law judges those (`_memory_figure_exemptable`). Each exempt match is
+    skipped exactly like a user-turn echo, and a
+    kind whose every match is memory-stated drops out -- UNLESS the match's own clause
+    states the figure as the value of a market-priced subject (crypto asset/ticker,
+    commodity, an FX pair: "Bitcoin is $61,250 right now" against a recorded "BTC was
+    $61,250"), which keeps the notice however old the record is; see
+    `_clause_states_a_market_priced_value`. A figure the evidence does not state is
+    untouched: the notice's premise ("any specific numbers I gave would be invented") is
+    true for it, and no question keyword is consulted -- see the memory-figure section
+    above.
     """
 
     body = _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", str(text or "")))
@@ -1493,6 +1771,8 @@ def unobserved_live_value_claims(
         return ()
 
     exempt_exact = set(prose_safe_measured_value_matches(user_turn_text))
+    memory_figures = _memory_figure_keys(evidence_text) if evidence_text else frozenset()
+    record_keys = _capsule_record_figure_keys(str(evidence_text)) if memory_figures else frozenset()
     found: list[str] = []
     for kind, pattern in _LIVE_VALUE_KINDS:
         for match in pattern.finditer(body):
@@ -1513,6 +1793,17 @@ def unobserved_live_value_claims(
                 if match_text in exempt_exact or reply_match_is_user_supplied(
                     match_text, user_turn_text
                 ):
+                    continue
+            if (
+                memory_figures
+                and _memory_figure_exemptable(kind, match.group(0), record_keys)
+                and _memory_figure_keys(match.group(0)) & memory_figures
+            ):
+                # R1: a figure the capsule states may be re-asserted as the user's own
+                # recorded fact, but never as the CURRENT value of a market-priced
+                # subject -- a stale recorded market price stated as current keeps the
+                # notice, whichever side of the past chats stated it first.
+                if not _clause_states_a_market_priced_value(body[clause_start:clause_end]):
                     continue
             if kind not in found:
                 found.append(kind)
@@ -1729,6 +2020,88 @@ def unverified_live_value_notice(
     )
 
 
+_UNVERIFIED_NOTICE_RE = re.compile(
+    r"I didn't run (?:any live lookup on this turn|a live lookup for this part of the request(?: \([^)]*\))?), "
+    r"so I can't verify (?:current (?P<named>[^—]+?) figures|(?P<subject>[^—]+?)) — any specific numbers I gave "
+    r"would be invented, and I'm not going to state them\. Ask again and I'll fetch the real data first\."
+)
+
+
+def web_off_live_value_notice(text: str) -> str:
+    """`text` with the unverified-live-value notice said for a turn that cannot reach the web.
+
+    The notice ends "Ask again and I'll fetch the real data first", which is not true while Web lookups are off:
+    asking again fetches nothing. With the web off it says plainly that the value needs Web lookups and where to
+    turn them on (coordinator decision 2026-11-13, mixed advice-and-prices asks).
+    """
+    def _said(match: re.Match[str]) -> str:
+        named = str(match.group("named") or "").strip()
+        if named:
+            what = "Current prices" if named in {"price", "live"} else f"Current {named} figures"
+        else:
+            what = str(match.group("subject") or "That").strip()
+            what = what[:1].upper() + what[1:]
+        return (f"{what} need Web lookups, which are off, so I've left them out. "
+                "You can turn them on in Settings, Privacy & Permissions.")
+
+    return _UNVERIFIED_NOTICE_RE.sub(_said, str(text or ""))
+
+
+def records_live_value_notice(text: str) -> str:
+    """`text` with the unverified-live-value notice said for a reading of the person's own thing.
+
+    "How long is my longest bean row?" with the saved value retracted, Web lookups off: the notice was
+    rewritten to "Current measured-quantity figures need Web lookups, which are off", which names a
+    cause that is not one (no web page holds the person's bean row) and leaks a kind name (CI #697/#699,
+    p300 served workflow). The value is not in the person's records, and that is what is said.
+    """
+    from core.unsourced_current_claim import RECORDS_WITHDRAWAL_NOTICE
+
+    return _UNVERIFIED_NOTICE_RE.sub(lambda _match: RECORDS_WITHDRAWAL_NOTICE, str(text or ""))
+
+
+def turn_ran_a_lookup(source_context: Any, web_notes: Any = None) -> bool:
+    """Whether this turn started a web lookup at all, whatever it returned.
+
+    The unverified-live-value notice opens "I didn't run any live lookup on this turn". A turn whose search ran
+    and returned pages that did not back every figure is not that turn.
+    """
+    if web_notes:
+        return True
+    context = source_context if isinstance(source_context, dict) else {}
+    if context.get("_tool_loop_lookup_ran"):
+        return True
+    receipts = context.get("web_retrieval_receipts")
+    return bool(isinstance(receipts, list) and receipts)
+
+
+_PRICE_ASK_RE = re.compile(r"\b(?:cost|costs|price|prices|priced|pay|cheap\w*|expensive|how\s+much)\b", re.IGNORECASE)
+
+
+def looked_up_live_value_notice(text: str, request: str = "") -> str:
+    """`text` with the unverified-live-value notice said for a turn whose web lookup DID run.
+
+    Mac recheck 2026-11-13 on f50e52eb (qwen3:8b, Web lookups on): web.search ran and bound four pages for
+    "suggest a good tripod for travel and tell me what it costs today"; a figure no page stated was withdrawn
+    and the reply ended "I didn't run any live lookup on this turn ... Ask again and I'll fetch the real data
+    first", beside the figures the pages did state. It says what happened instead: the lookup ran and did not
+    confirm the figure, so it was left out.
+    """
+    def _said(match: re.Match[str]) -> str:
+        named = str(match.group("named") or "").strip()
+        if named in {"price", "live"} or (named and _PRICE_ASK_RE.search(str(request or ""))):
+            # A price ask is about prices, whatever kind of figure was withheld (Mac AQ row 12 on 98b42315 said
+            # "didn't confirm current measured-quantity figures" for "what it costs today").
+            what = "current prices"
+        elif named:
+            what = "current figures" if named == "measured-quantity" else f"current {named} figures"
+        else:
+            what = str(match.group("subject") or "that").strip()
+        return f"The lookup I ran didn't confirm {what}, so I've left out any figure it didn't state."
+
+    return _UNVERIFIED_NOTICE_RE.sub(_said, str(text or ""))
+
+
 #: A sentence boundary for the mixed-answer split: terminal punctuation followed
 #: by whitespace.  Decimal points ("$64,102.50") never match because no
 #: whitespace follows the point.
@@ -1757,7 +2130,9 @@ def _attribution_only(sentence: str) -> bool:
     return not unobserved_live_value_claims(stripped)
 
 
-def replace_unobserved_live_claims(text: str, *, user_turn_text: str = "") -> str:
+def replace_unobserved_live_claims(
+    text: str, *, user_turn_text: str = "", evidence_text: str = ""
+) -> str:
     """Withdraw the sentences that assert unobserved live values, keep the rest.
 
     Until this existed, one current-anchored value replaced the WHOLE answer: a
@@ -1784,17 +2159,26 @@ def replace_unobserved_live_claims(text: str, *, user_turn_text: str = "") -> st
     ``user_turn_text`` carries the current turn's user message through to the
     sentence-level recognitions: a value the user stated this turn is exempt at
     every level of the split, exactly as it is in the whole-text trigger.
+    ``evidence_text`` carries the memory/evidence the turn held the same way:
+    a figure the capsule states is exempt at every level of the split, except a
+    clause asserting it as a market-priced subject's value (R1), which never is.
     """
 
     body = str(text or "")
-    kinds = unobserved_live_value_claims(body, user_turn_text=user_turn_text)
+    kinds = unobserved_live_value_claims(
+        body, user_turn_text=user_turn_text, evidence_text=evidence_text
+    )
     if not kinds:
         return body
     sentences = [part for part in _SENTENCE_SPLIT_RE.split(body) if part.strip()]
     if len(sentences) <= 1:
         return unverified_live_value_notice(kinds)
     convicted = [
-        bool(unobserved_live_value_claims(sentence, user_turn_text=user_turn_text))
+        bool(
+            unobserved_live_value_claims(
+                sentence, user_turn_text=user_turn_text, evidence_text=evidence_text
+            )
+        )
         for sentence in sentences
     ]
     # An attribution-only fragment adjacent to a convicted sentence is part of
@@ -1811,7 +2195,7 @@ def replace_unobserved_live_claims(text: str, *, user_turn_text: str = "") -> st
     for sentence, is_convicted in zip(sentences, convicted, strict=False):
         if is_convicted:
             for kind in unobserved_live_value_claims(
-                sentence, user_turn_text=user_turn_text
+                sentence, user_turn_text=user_turn_text, evidence_text=evidence_text
             ):
                 if kind not in convicted_kinds:
                     convicted_kinds.append(kind)
@@ -2623,6 +3007,12 @@ def _evidence_statement_clocks(evidence_texts) -> dict:
     return clocks
 
 
+#: A record head written by the evidence compiler: "- [2024-03-15] user said:" (core.evidence_compiler._render_line).
+_COMPILER_RECORD_HEAD_RE = re.compile(
+    r'(?m)^(?P<lead>\s*-\s*)\[(?P<day>\d{4}-\d{2}-\d{2})\]\s+(?P<role>user|assistant)\s+said:\s*"(?P<body>[^"\n]*)"'
+)
+
+
 def _past_support_spans(evidence_texts, *, question: str = ""):
     """Separate actor-bearing source clauses before reading their values.
 
@@ -2632,7 +3022,16 @@ def _past_support_spans(evidence_texts, *, question: str = ""):
     """
     result = []
     for text in list(evidence_texts or []):
-        chunks = re.split(r"(?m)(?=^\s*-\s+(?:user|assistant)\s+(?:said|source)\b)", str(text or ""))
+        # The evidence compiler heads each record "- [YYYY-MM-DD] user said: ..." (core.evidence_compiler
+        # _render_line). Read that day as the record's own statement label, the same as "(stated: ...)";
+        # unread, the bracketed day became a clause of its own, the record's speaker envelope was never
+        # stripped, and a recalled "starts April 1" could not support "It started April 1, 2024".
+        # The compiler quotes the speaker's own words once ('said: "..."'); that quote is the record's
+        # statement itself, not a third party quoted inside it, so it is read as the record's body.
+        text = _COMPILER_RECORD_HEAD_RE.sub(
+            lambda m: f"{m.group('lead')}{m.group('role')} said (stated: {m.group('day')}): {m.group('body')}",
+            str(text or ""))
+        chunks = re.split(r"(?m)(?=^\s*-\s+(?:user|assistant)\s+(?:said|source)\b)", text)
         for chunk in chunks:
             if not chunk.strip() or chunk.strip().startswith(("<retrieved_context>", "Distilled local facts.")):
                 continue
@@ -3235,7 +3634,7 @@ def _derived_reference_values(question: str, spans, clock: ReferenceClock | None
         # so a correct "17 days ago (on 12 February)" was withdrawn as unsupported (measured
         # 2026-10-06 on the memory benchmark); a wrong count is still withdrawn.
         elapsed = (clock.day - day).days
-        receipt = {"method": "elapsed_days", "event_date": day.isoformat(),
+        receipt = {"rule": "interval_from_dated_record_to_reference_clock", "method": "elapsed_days", "event_date": day.isoformat(),
                    "reference_date": clock.day.isoformat(), "source_units": sorted({span["unit"] for span in related})}
         if elapsed < 0:
             return set(), {**receipt, "reason": "event_after_reference_clock"}
@@ -3244,7 +3643,7 @@ def _derived_reference_values(question: str, spans, clock: ReferenceClock | None
         weeks = sorted({elapsed // 7, round(elapsed / 7)})
         return {f"d{count}week" for count in weeks}, {**receipt, "quantity": weeks, "unit": "week", "reason": "derived"}
     months = _completed_calendar_months(day, clock.day)
-    receipt = {"method": "completed_calendar_anniversaries", "event_date": day.isoformat(),
+    receipt = {"rule": "interval_from_dated_record_to_reference_clock", "method": "completed_calendar_anniversaries", "event_date": day.isoformat(),
                "reference_date": clock.day.isoformat(), "source_units": sorted({span["unit"] for span in related})}
     if months is None:
         return set(), {**receipt, "reason": "reversed_or_ambiguous_month_end"}
@@ -5059,6 +5458,48 @@ def _date_interval_values(clause: str, day_candidates, *, statement_days, event_
     return values, receipt
 
 
+def _record_duration_difference_values(question: str, spans):
+    """A goal/finish difference in the asked unit, with both source operands bound."""
+    empty = (set(), {"reason": "missing_or_ambiguous_recorded_operands"})
+    if not re.search(r"\bhow many minutes\b", question, re.I) or not re.search(
+            r"\b(?:beat|faster|quicker|difference|improve)\b", question, re.I):
+        return empty
+    actors = _support_question_actors(question) or ("user",)
+    asked = _support_terms(question) - {"beat", "faster", "quicker", "differenc", "improv", "goal", "target"}
+    operands = {"goal": [], "finish": []}
+    for span in spans:
+        if span["actor"] not in actors or span.get("polarity", "positive") != "positive":
+            continue
+        body = span["body"]
+        if asked and not asked <= _support_terms(span["context"]):
+            continue
+        kind = "goal" if re.search(r"\b(?:goal|target)\b", body, re.I) else (
+            "finish" if re.search(r"\bfinish(?:ed|ing)?\b", body, re.I) else "")
+        matches = list(re.finditer(r"(?<![\w:])(\d+):(\d{2})(?![\w:])", body))
+        if not kind or len(matches) != 1 or re.search(r"\b(?:hours?|hrs?|a\.?m\.?|p\.?m\.?)\b", body, re.I):
+            continue
+        match = matches[0]
+        if int(match.group(2)) >= 60 or not _hm_is_duration(body, match.start(), match.end()):
+            continue
+        seconds = int(match.group(1)) * 60 + int(match.group(2))
+        legacy = {f"d{int(match.group(1)) * 60 + int(match.group(2)):g}minute"}
+        if int(match.group(2)) == 0:
+            legacy.add(f"d{int(match.group(1)):g}hour")
+        operands[kind].append((seconds, span["unit"], legacy))
+    if len(operands["goal"]) != 1 or len(operands["finish"]) != 1:
+        return empty
+    goal, finish = operands["goal"][0], operands["finish"][0]
+    delta = goal[0] - finish[0]
+    if delta < 0:
+        return empty
+    unit = "minute"
+    quantity = delta / 60
+    value = f"d{quantity:g}{unit}"
+    return {f"d{goal[0] / 60:g}minute", f"d{finish[0] / 60:g}minute", value}, {
+        "rule": "difference_of_recorded_durations", "reason": "derived", "unit": unit, "quantity": quantity,
+        "operand_seconds": [goal[0], finish[0]], "legacy_values": sorted(goal[2] | finish[2]), "source_units": sorted({goal[1], finish[1]})}
+
+
 def stated_past_time_claims(
     answer: Any, *, question: str, evidence_texts: Sequence[str] | None = None,
     current_year: int | None = None, reference_clock: ReferenceClock | None = None,
@@ -5148,6 +5589,13 @@ def stated_past_time_claims(
                         units.append(span["unit"])
         derived = _derived_past_values(question, clause, spans) if not conflict and polarity == "positive" else set()
         calendar_values, calendar_receipt = _derived_reference_values(question, spans, reference_clock)
+        record_values, record_receipt = (_record_duration_difference_values(question, spans)
+                                         if not conflict and polarity == "positive" else (set(), {}))
+        supported.difference_update(record_receipt.get("legacy_values") or [])
+        if calendar_values & _canonical_time_values(clause):
+            units.extend(calendar_receipt.get("source_units") or [])
+        if record_values & _canonical_time_values(clause):
+            units.extend(record_receipt.get("source_units") or [])
         subject_record = (_anaphoric_subject_record_values(question, clause, spans)
                           if not conflict and polarity == "positive" else set())
         statement_values, statement_receipt = (_statement_time_values(question, clause, answer_actor, spans)
@@ -5156,13 +5604,13 @@ def stated_past_time_claims(
         # under the license is read against this and its month, never against a licensed year.
         core = set(supported)
         if not conflict and polarity == "positive":
-            supported.update(derived | calendar_values | subject_record | statement_values)
-            core.update(derived | calendar_values | subject_record)
+            supported.update(derived | calendar_values | record_values | subject_record | statement_values)
+            core.update(derived | calendar_values | record_values | subject_record)
             core.update(value for entry in statement_receipt if entry["rule"] != "request_licensed_statement_time"
                         for value in entry["values"])
         items.append(dict(sentence=sentence, clause=clause, clock_clause_verified=clock_clause_verified, core=core,
                           answer_actor=answer_actor, conflict=conflict, polarity=polarity, supported=supported,
-                          units=units, derived=derived, calendar_receipt=calendar_receipt,
+                          units=units, derived=derived, calendar_receipt=calendar_receipt, record_receipt=record_receipt,
                           subject_record=subject_record, statement_receipt=communicative_receipt + statement_receipt,
                           citations=citations, clock_receipt=clock_receipt, bound_clocks=bound_clocks))
     # An answer's computed value may sit in a different sentence from its operands ("19 days. You
@@ -5198,6 +5646,33 @@ def stated_past_time_claims(
     for item in items:
         conflict, supported, clause = item["conflict"], item["supported"], item["clause"]
         values = _canonical_time_values(clause)
+        invalid_record_results = set()
+        if item["record_receipt"].get("reason") == "derived":
+            # A recorded operand is not the difference the question asks for. Check
+            # explicit minute claims by their role, even when a citation in the same
+            # sentence carries that same numeric value.
+            record = item["record_receipt"]
+            duration_claims = (() if _question_echo_or_decline(clause, question)
+                               else _PAST_DURATION_RE.finditer(clause))
+            for match in duration_claims:
+                if _UNIT_NORMALIZER.get(match.group(2).lower()) != record["unit"]:
+                    continue
+                label = (re.search(r"\b(goal|target|finish)\s*(?:(?:was|of|is|in|time|:)\s*)?$",
+                                   clause[:match.start()], re.I)
+                         or re.match(r"\s*(goal|target|finish)\b", clause[match.end():], re.I))
+                expected = (record["operand_seconds"][0 if label.group(1).lower() in {"goal", "target"} else 1] / 60
+                            if label else record["quantity"])
+                quantity = _duration_quantity(match.group(1))
+                if quantity is None or abs(quantity - expected) > 1e-9:
+                    invalid_record_results |= _canonical_time_values(match.group(0))
+            record["unsupported_result_values"] = sorted(invalid_record_results)
+            for match in re.finditer(r"(?<![\w:])(\d+):(\d{2})(?![\w:])", clause):
+                if int(match.group(2)) < 60 and _hm_is_duration(clause, match.start(), match.end()):
+                    first, seconds = int(match.group(1)), int(match.group(2))
+                    values.discard(f"d{first * 60 + seconds:g}minute")
+                    if seconds == 0:
+                        values.discard(f"d{first:g}hour")
+                    values.add(f"d{first + seconds / 60:g}minute")
         def supported_value(value, supported=supported, conflict=conflict, span_values=item["span_values"]):
             if value in span_values:
                 return True
@@ -5279,12 +5754,14 @@ def stated_past_time_claims(
         for group in _ambiguous_clock_groups(clause):
             if any(supported_value(value) for value in group):
                 missing -= group - explicit_clock_values
+        missing |= invalid_record_results
         unsupported.update(missing)
         checks.append({"sentence_sha256": hashlib.sha256(item["sentence"].encode()).hexdigest(),
                        "question_actor": question_actor, "answer_actor": item["answer_actor"], "actor_conflict": conflict,
                        "polarity": item["polarity"], "extracted_values": sorted(values), "supported_values": sorted(supported),
                        "unsupported_values": sorted(missing), "supporting_source_units": sorted(set(item["units"])),
                        "day_interval_values": sorted(item["derived"]), "calendar_derivation": item["calendar_receipt"],
+                       "record_time_derivation": item["record_receipt"],
                        "anaphoric_subject_record_values": sorted(item["subject_record"]),
                        "statement_time_derivation": item["statement_receipt"] + item["span_receipt"],
                        "statement_clock_derivation": item["clock_receipt"],

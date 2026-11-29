@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vool"
-version = "0.7.7"
+version = "0.8.0"
 description = "VOOL — local-first AI agent runtime with memory, tools, optional helpers, and visible proof"
 readme = "README.md"
 license = "MIT"
@@ -30,7 +30,7 @@ dependencies = [
     "keyring>=24.0",  # OS-keystore key protection (Windows DPAPI / macOS Keychain / Linux Secret Service)
     "psutil>=5.9",
     "pyyaml>=6.0",
-    "pypdf==7.1.0",  # Confined PDF text fallback; keep installer/bundle projections in sync.
+    "pypdf==7.1.1",  # Confined PDF text fallback; keep installer/bundle projections in sync.
     "reportlab==5.1.0",
     "markdown-it-py==4.3.0",
     "xlrd==2.0.2",  # Legacy XLS reader (pure Python, no native parts); keep installer/bundle projections in sync.
@@ -127,6 +127,14 @@ desktop = [
     "pyobjc-framework-EventKit==13.0; sys_platform == 'darwin'",
     "pyobjc-framework-Contacts==13.0; sys_platform == 'darwin'",
 ]
+# A security key (YubiKey and similar) as a second thing a VOOL wallet needs to open (core/wallet/security_key.py):
+# Yubico's FIDO2 library, pure Python on the cryptography package VOOL already has. A Ledger as a Solana wallet's
+# signer (core/wallet/ledger.py): the hidapi USB HID binding; VOOL speaks the Ledger's APDUs itself. OPTIONAL and off
+# until the person adds a key or a Ledger; without them Settings says they are not supported here and nothing else changes.
+keys = [
+    "fido2==2.2.1",
+    "hidapi==0.15.0",
+]
 proof = [
     "pytest>=7.0",
 ]
@@ -138,7 +146,7 @@ dev = [
     "pytest==9.2.0",
     # Same pin as the CI gate, so `pip install -e ".[dev]"` and the gate cannot disagree about
     # which rules exist. Bump both lines together.
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "mypy>=1.8",
     # tests/test_daemon_survives_concurrent_load.py imports httpx to drive /healthz while chat turns
     # are in flight. It was never declared, so it passed only on machines that happened to have it
@@ -176,10 +184,13 @@ vool-registry = "registry_service.cli:main"
 # The canonical BIP-39 English wordlist is runtime data (core.wallet.mnemonic reads it at
 # import; core.secret_redaction arms recovery-phrase redaction from it). Without this entry
 # the built wheel omits it: an installed copy cannot import core.wallet.mnemonic at all, and
-# secret redaction cannot see a recovery phrase.
-"core.wallet" = ["bip39_english.txt"]
+# secret redaction cannot see a recovery phrase. The nine other official lists only tell a
+# recovery phrase in another language apart from an ordinary list (project file evidence).
+"core.wallet" = ["bip39_*.txt"]
 "core.registry" = ["trusted-root.json"]
 "registry_service" = ["curation.json"]
+# Builtin tool cards (core.tool_cards): when a person needs each tool. Read at runtime to route asks.
+"core" = ["tool_card_data/*.json"]
 
 [tool.setuptools.packages.find]
 include = ["adapters*", "core*", "network*", "storage*", "sandbox*", "apps*", "ops*", "retrieval*", "channels*", "tools*", "relay*", "installer*", "registry_service*"]
@@ -327,6 +338,10 @@ markers = [
     "safety: zero-tolerance money/consent/destructive-action gate — must stay 100% green to ship",
     "pa_beta: personal-assistant beta-gate check — deterministic, no live model, runs in the default CI lane",
     "pa_beta_live: PA beta-gate check that needs a live local Ollama; opt in with VOOL_ALLOW_LIVE_OLLAMA_TESTS=1 (or VOOL_ALPHA_LIVE_SOAK=1)",
+    "served: drives the real daemon over HTTP (a served journey), slower than an in-process test",
+    "real_restart_store: proves a store survives a real second process, not a cleared in-memory dict",
+    "email_live: talks to a local SMTP/IMAP test server on loopback (no outside network)",
+    "timeout(seconds): how long one setup, call or teardown phase of this test may run before ops/pytest_watchdog.py calls it a stall; raises the watchdog's phase bound (at most an hour), never lowers it (pytest-timeout is not installed)",
 ]
 
 [dependency-groups]

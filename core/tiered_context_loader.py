@@ -492,7 +492,33 @@ def _local_candidate_items(
     return items, ranked
 
 
-def _dialogue_items(session_id: str, *, query_text: str = "") -> list[ContextItem]:
+#: Exchanges the standard history window ships as chat messages: the authority's window is
+#: measured in messages (10 by default, core.context_history_authority), roughly one exchange
+#: per user+assistant pair. Rows in it are excluded from the duplicate dialogue-line carrier.
+_HISTORY_WINDOW_EXCHANGE_ROWS = 5
+
+
+def _history_covered_turn_ids(session_id: str) -> frozenset[str]:
+    """Turn ids the answering prompt's chat-history window already carries for this session.
+
+    Reads the same transcript reader the history assembly reads; any failure reads as "nothing
+    covered", which restores the pre-dedupe behaviour (the duplicate lines ride).
+    """
+    try:
+        rows = recent_dialogue_turns(session_id, limit=_HISTORY_WINDOW_EXCHANGE_ROWS)
+    except Exception:
+        return frozenset()
+    return frozenset(
+        str(row.get("turn_id") or "") for row in rows if str(row.get("turn_id") or "")
+    )
+
+
+def _dialogue_items(
+    session_id: str,
+    *,
+    query_text: str = "",
+    exclude_turn_ids: frozenset[str] | set[str] = frozenset(),
+) -> list[ContextItem]:
     items: list[ContextItem] = []
     # Forget law (F14-01): dialogue context items are a second carrier of
     # stored turns into prompts; they clear the same durable revocation
@@ -521,6 +547,11 @@ def _dialogue_items(session_id: str, *, query_text: str = "") -> list[ContextIte
     else:
         is_stale_observation_for_current_ask = None
     for turn in recent_dialogue_turns(session_id, limit=6):
+        if str(turn.get("turn_id") or "") in exclude_turn_ids:
+            # The same exchange is already riding this prompt as a chat history message
+            # (canonical_runtime_transcript); a second 260-char rendering of it is the
+            # duplication, not the memory.
+            continue
         content = str(turn.get("normalized_input") or turn.get("raw_input") or turn.get("reconstructed_input") or "")
         if text_carries_revoked_token(content, revoked):
             continue
@@ -757,6 +788,120 @@ def _requests_shared_context(user_input: str, topic_hints: list[str]) -> bool:
     return bool(_SHARED_CONTEXT_RE.search(f"{classified} {topics}"))
 
 
+#: A stay written as a day range in one month: "13-16 march", "from 9 to 13 may", "june 4-7", "4th to 7th of june".
+_DAY_RANGE_RE = re.compile(
+    r"\b(?:from\s+)?(?P<a>\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|to|until|till)\s*(?P<b>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?"
+    r"(?P<m>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b"
+    r"|\b(?P<m2>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?P<a2>\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–|to|until|till)\s*"
+    r"(?P<b2>\d{1,2})(?:st|nd|rd|th)?\b",
+    re.IGNORECASE,
+)
+
+
+#: What makes a line with a day range a stay: a word for staying somewhere, for a place one stays in, or for the
+#: booking of one.
+_STAY_RE = re.compile(
+    r"\b(?:stay(?:s|ed|ing)?|nights?|book(?:ed|ing)|reserv(?:ed|ation)|trip|holidays?|vacation|getaway|hotel|hostel|motel"
+    r"|b&b|airbnb|cabin|cottage|chalet|lodge|villa|apartment|campsite|camping|rental|check(?:ing)?[\s-]?(?:in|out)"
+    r"|dates|away|visit(?:s|ing)?)\b",
+    re.IGNORECASE,
+)
+
+
+_ORDINAL_RE = re.compile(r"\d(?:st|nd|rd|th)\b", re.IGNORECASE)
+
+
+def _with_night_counts(content: str) -> str:
+    """A saved fact with a day range, as the model is shown it, with the nights the range spans.
+
+    Measured on the real local model (H2H memory set): with "the cabin dates changed, its now 13-16 march" saved,
+    "and how many nights are we staying?" was answered "We're staying for 4 nights, from 13 March to 16 March": the
+    model counted days. The stored fact is unchanged; only the context line carries the count."""
+    notes = []
+    # A day range is a stay where the line speaks of one. Measured (the diagnosis probes of 2026-11-16): "chapters
+    # 3-9 may need a rewrite" was shown to the model with "(3-9 may is 6 nights)". A range written as dates ("the 4th
+    # to 7th of june") is days whatever stands around it, and keeps its count.
+    speaks_of_a_stay = bool(_STAY_RE.search(str(content or "")))
+    for match in _DAY_RANGE_RE.finditer(str(content or "")):
+        if not speaks_of_a_stay and not _ORDINAL_RE.search(match.group(0)):
+            continue
+        first, last = (match.group("a"), match.group("b")) if match.group("a") else (match.group("a2"), match.group("b2"))
+        nights = int(last) - int(first)
+        if 0 < nights <= 31:
+            notes.append(f"{match.group(0).strip()} is {nights} night{'s' if nights != 1 else ''}")
+    return f"{content} ({'; '.join(notes)})" if notes else content
+
+
+#: A short follow-up that leans on the ask before it ("and how many nights are we staying?", "what about the other one?").
+_FOLLOW_UP_HEAD_RE = re.compile(r"^\s*(?:and|so|then|also|but|what\s+about|how\s+about|ok(?:ay)?\s+and)\b", re.IGNORECASE)
+
+
+def _follow_up_subject(query_text: str, earlier_user_texts: list[str]) -> list[str]:
+    """The previous ask of this chat, as a memory search hint for a short follow-up.
+
+    Measured on the real local model (H2H memory set): after "if today is 1 march, how many days until the cabin trip
+    starts?", "and how many nights are we staying?" was answered "The details about the cabin trip ... aren't in the
+    information I have": its own words share nothing with "the cabin dates changed, its now 13-16 march", so the saved
+    fact was not shown to the model."""
+    query = " ".join(str(query_text or "").split())
+    if not query or len(query.split()) > 12 or not _FOLLOW_UP_HEAD_RE.match(query):
+        return []
+    for text in earlier_user_texts:  # newest first; the current turn may already be recorded
+        said = " ".join(str(text or "").split())
+        if said and said.casefold() != query.casefold():
+            return [said]
+    return []
+
+
+def _may_read_by_meaning(source_context: dict[str, Any] | None, session_id: str) -> bool:
+    """Whether this turn's context may hold saved rows found by meaning alone: the owner's own turn, outside a
+    private chat -- the memory lane's own gate (core.persistent_memory). A switch that cannot be read is a no.
+
+    Served on the first cut of this change, "is there any food the owner can't eat?" sent as a team agent's turn was
+    answered with the owner's saved allergy: the row shares no word with the question, and the wider search handed
+    it to a turn that is not the owner's. What such a turn is shown by its own words is unchanged here."""
+    try:
+        from core.private_chat import turn_is_private
+        from core.request_trust import turn_speaks_for_owner
+
+        context = dict(source_context or {})
+        return not turn_is_private(context, session_id) and turn_speaks_for_owner(context, str(session_id or ""))
+    except Exception:
+        return False
+
+
+#: Said beside a saved fact that does not hold the question's subject when nobody could judge whether it is the
+#: thing asked for in other words.
+_UNJUDGED_FACT_MARK = " (may be about a different thing than the one asked; use it only if it is the same thing)"
+
+
+def _name_the_saved_fact(
+    question: str, facts: list[str], session_id: str, source_context: dict[str, Any] | None
+) -> list[int] | None:
+    try:
+        from core.agent_runtime.cross_chat_recall import name_the_saved_fact
+
+        return name_the_saved_fact(question, facts, session_id=session_id, source_context=source_context)
+    except Exception:
+        return None
+
+
+def _facts_for_the_question(
+    query_text: str, found: list[dict[str, Any]], may_judge: bool, session_id: str, source_context: dict[str, Any] | None
+) -> dict[str, str] | None:
+    try:
+        from core.agent_runtime.cross_chat_recall import facts_shown_for_question
+
+        facts = [str(entry.get("text") or "") for entry in found if str(entry.get("category") or "fact") == "fact"]
+        if not facts:
+            return None
+        return facts_shown_for_question(
+            query_text, facts, may_judge=may_judge, session_id=session_id, source_context=source_context
+        )
+    except Exception:
+        return None
+
+
 def _persistent_memory_items(
     query_text: str,
     topic_hints: list[str],
@@ -764,24 +909,65 @@ def _persistent_memory_items(
     session_id: str,
     policy: ContextScopePolicy,
     allow_instruction_memory: bool = True,
+    by_meaning: bool = False,
+    source_context: dict[str, Any] | None = None,
 ) -> list[ContextItem]:
     items: list[ContextItem] = []
-    for entry in search_relevant_memory(
+    # A stored row whose text this chat's own history already carries verbatim is the same fact
+    # twice in one prompt: the history window ships the exchange it was extracted from. Skip
+    # those rows here, at context assembly (content identity, never wording rules); rows from
+    # OTHER conversations, or the extractor's reworded rows, still ride (and a reworded row is
+    # how recall normally reads, so a needle never depends on this skip).
+    earlier = [
+        str(turn.get("normalized_input") or turn.get("raw_input") or turn.get("reconstructed_input") or "")
+        for turn in recent_dialogue_turns(session_id, limit=10)
+    ]
+    history_blob = " \x01 ".join(earlier).lower()
+    leans_on = _follow_up_subject(query_text, earlier)
+    # On a machine with no embed model the recall lane's naming judgement names the candidate in other words. It is
+    # asked only when no fact the words find already holds the question's subject: on the first cut it was asked on
+    # every turn that may read by meaning, one call too many when "who is my gp?" had found "my gp is Dr Venn"
+    # (real app, the answering model's own judgement lane).
+    name_the_fact = None
+    if by_meaning and not leans_on:
+        by_words = search_relevant_memory(query_text, access_policy=policy, topic_hints=list(topic_hints), limit=12)
+        held = _facts_for_the_question(query_text, by_words, False, session_id, source_context) or {}
+        if "covers" not in held.values():
+            def name_the_fact(asked: str, facts: list[str]) -> list[int] | None:
+                return _name_the_saved_fact(asked, facts, session_id, source_context)
+    found = search_relevant_memory(
         query_text,
         access_policy=policy,
-        topic_hints=topic_hints,
+        topic_hints=[*topic_hints, *leans_on],
         limit=12,
-    ):
+        # A question in other words than the saved fact ("who do I ring when the drains back up?") shares no word
+        # with it; the model that answers may still read the few rows closest in meaning, and decides what they say.
+        by_meaning=by_meaning,
+        name_the_fact=name_the_fact,
+    )
+    # A fact the search found by one shared word is not the fact a question asks for ("my bread maker is on crust
+    # setting 3." for "what crust setting is my toaster on?"): the recall lane says which of the facts found hold
+    # the question's subject or mean it, and only those are shown as saved facts for the question.
+    # A short follow-up ("and how many nights are we staying?") takes its subject from the ask before it: its own
+    # words name none, so nothing is decided from them.
+    bearing = None if leans_on else _facts_for_the_question(query_text, found, by_meaning, session_id, source_context)
+    for entry in found:
         category = str(entry.get("category") or "fact")
         if category == "instruction" and not allow_instruction_memory:
             continue
         content = str(entry.get("text") or "")[:320]
+        if content and history_blob and content.lower() in history_blob:
+            continue
+        how = (bearing or {}).get(" ".join(str(entry.get("text") or "").split())) if category == "fact" else None
+        if how == "other":
+            continue
+        content = _with_night_counts(content)
         items.append(
             ContextItem(
                 item_id=f"runtime-memory-{category}-{abs(hash(str(entry.get('text') or '')))}",
                 layer="relevant",
                 source_type="runtime_memory",
-                title=f"Persistent memory {category}",
+                title=f"Persistent memory {category}" + (_UNJUDGED_FACT_MARK if how == "unjudged" else ""),
                 content=content,
                 priority=float(entry.get("score") or 0.0),
                 confidence=float(entry.get("confidence") or 0.0),
@@ -1099,6 +1285,13 @@ def _current_session_scoped_items(items: list[ContextItem], *, session_id: str) 
             or ""
         ).strip()
         if item_session and item_session == current:
+            scoped.append(item)
+        elif str((item.metadata or {}).get("scope") or "").strip().lower() == "user_profile":
+            # The owner's confirmed profile memory is THEIRS in every one of their chats -- the
+            # access policy already admitted it for this chat. An exact-value recall ("What is my
+            # bike lock code word?") restricted to this chat's own rows dropped it, and the model
+            # invented a value instead: measured 2026-11-10 on the installed 0.7.8 build, a new chat
+            # answered "velvet" for the remembered "HERON-7". Other chats' chat-scope rows stay out.
             scoped.append(item)
     return scoped
 
@@ -1720,8 +1913,17 @@ class TieredContextLoader:
                     )
                 )
             if history_selection.expands_beyond_adjacency:
+                # The answering prompt ships this same transcript as chat history
+                # (canonical_runtime_transcript): the dialogue lines below would re-serve the
+                # newest rows a second time. The rows the history window carries are excluded
+                # HERE, at context assembly, so the conversation reaches the model once.
                 relevant_candidates.extend(
-                    _dialogue_items(session_id, query_text=query_text))
+                    _dialogue_items(
+                        session_id,
+                        query_text=query_text,
+                        exclude_turn_ids=_history_covered_turn_ids(session_id),
+                    )
+                )
             persistent_items = (
                 _persistent_memory_items(
                     query_text,
@@ -1729,6 +1931,8 @@ class TieredContextLoader:
                     session_id=session_id,
                     policy=scope_policy,
                     allow_instruction_memory=exact_recall_current_session_only,
+                    by_meaning=_may_read_by_meaning(scoped_source_context, session_id),
+                    source_context=scoped_source_context,
                 )
                 if source_authority.admits(ContextSource.PERSISTENT_RETRIEVAL)
                 else []

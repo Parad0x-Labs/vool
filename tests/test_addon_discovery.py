@@ -6,7 +6,7 @@ import urllib.error
 import pytest
 
 from core import addon_discovery as github
-from core import addon_store, eyebrow_client
+from core import addon_store, plugin_scanners
 from core.web.api.addon_api import handle_addon_post
 from tests.test_addon_store import SKILL, rig
 
@@ -56,6 +56,38 @@ def test_discovery_inspection_scan_install_and_runtime_offer(source,rig,monkeypa
     assert len(rig[2])==1
 
 
+def test_picture_assets_do_not_block_import(source,rig):
+    calls,tree,content=source
+    tree.append({'path':'skills/example/assets','mode':'040000','type':'tree'})
+    tree.append({'path':'skills/example/assets/icon.png','mode':'100644','type':'blob','size':20480})
+    tree.append({'path':'skills/example/assets/banner.webp','mode':'100644','type':'blob','size':300000})
+    tree.append({'path':'skills/example/assets/mark.svg','mode':'100644','type':'blob','size':900})
+    row=github.inspect('example/skills',REF,'skills/example/SKILL.md')['entry']
+    assert row['import_ready'], row['compatibility']
+    review=addon_store.prepare(row['id'],approved=True)
+    installed=addon_store.install_review(review['review_id'],accepted=True)
+    pack=rig[0]/'addons/plugins'/installed['plugin_id']
+    assert not (pack/'assets').exists(), 'pictures are not installed'
+    assert all(not str(call[2]).endswith(('.png','.webp','.svg')) for call in calls if isinstance(call,tuple))
+
+
+@pytest.mark.parametrize('item',[
+    {'path':'skills/example/assets/run.sh','mode':'100644','type':'blob','size':100},
+    {'path':'skills/example/assets/icon.png','mode':'100755','type':'blob','size':100},
+    {'path':'skills/example/assets/huge.png','mode':'100644','type':'blob','size':5*1024*1024},
+    {'path':'skills/example/assets/icon.png','mode':'100644','type':'blob'},
+    {'path':'skills/example/assets/deep/icon.png','mode':'100644','type':'blob','size':100},
+    {'path':'skills/example/pictures/icon.png','mode':'100644','type':'blob','size':100},
+    {'path':'skills/example/assets/icon.png','mode':'120000','type':'blob','size':100},
+])
+def test_anything_else_in_assets_still_blocks_import(source,rig,item):
+    calls,tree,content=source
+    tree.append(item)
+    row=github.inspect('example/skills',REF,'skills/example/SKILL.md')['entry']
+    assert not row['import_ready']
+    assert 'supporting files' in row['compatibility']
+
+
 @pytest.mark.parametrize('shape',['script','submodule','nested_license','apache_notice','symlink','long','licence','conflicting_licence','tool_mapping'])
 def test_incompatible_sources_never_reach_scanner(source,rig,shape):
     calls,tree,content=source
@@ -71,11 +103,11 @@ def test_incompatible_sources_never_reach_scanner(source,rig,shape):
     elif shape=='conflicting_licence':content['skill']=SKILL.replace(b'description:',b'license: Apache-2.0\ndescription:')
     elif shape=='tool_mapping':content['skill']=SKILL.replace(b'description:',b'allowed-tools: [Read, Bash]\ndescription:')
     if shape=='symlink':
-        with pytest.raises(eyebrow_client.AddonError):github.inspect('example/skills',REF,'skills/example/SKILL.md')
+        with pytest.raises(plugin_scanners.AddonError):github.inspect('example/skills',REF,'skills/example/SKILL.md')
     else:
         row=github.inspect('example/skills',REF,'skills/example/SKILL.md')['entry']
         assert not row['import_ready']
-        with pytest.raises(eyebrow_client.AddonError,match='compatibility'):
+        with pytest.raises(plugin_scanners.AddonError,match='compatibility'):
             addon_store.prepare(row['id'],approved=True)
     assert not rig[2]
 
@@ -83,18 +115,18 @@ def test_incompatible_sources_never_reach_scanner(source,rig,shape):
 def test_changed_download_and_forged_inspection_fail_closed(source,rig):
     row=github.inspect('example/skills',REF,'skills/example/SKILL.md')['entry']
     source[2]['skill']+=b'changed after inspection'
-    with pytest.raises(eyebrow_client.AddonError,match='do not match'):
+    with pytest.raises(plugin_scanners.AddonError,match='do not match'):
         addon_store.prepare(row['id'],approved=True)
     assert not rig[2]
     record=addon_store._root()/'discovered'/(row['id']+'.json')
     envelope=json.loads(record.read_text());envelope['value']['import_ready']=False
     record.write_text(json.dumps(envelope))
-    with pytest.raises(eyebrow_client.AddonError):addon_store._entry(row['id'])
+    with pytest.raises(plugin_scanners.AddonError):addon_store._entry(row['id'])
 
 
 @pytest.mark.parametrize('value',['http://127.0.0.1/repo','https://github.com@evil.invalid/a/b','https://github.com/a/b?key=x','a/../b','https://github.com/a/b/tree/main','file:///private/key','a/..'])
 def test_only_explicit_github_repositories_are_accepted(value):
-    with pytest.raises(eyebrow_client.AddonError):github.repository_name(value)
+    with pytest.raises(plugin_scanners.AddonError):github.repository_name(value)
 
 
 def test_live_search_transport_is_fixed_origin_without_credentials(rig, monkeypatch):
@@ -102,8 +134,11 @@ def test_live_search_transport_is_fixed_origin_without_credentials(rig, monkeypa
     def fetch(url,**kwargs):
         calls.append((url,kwargs));return b'{"items":[],"total_count":0}',{}
     monkeypatch.setattr(github,'fetch_bytes',fetch)
+    # With no GitHub token set by whoever runs VOOL, a lookup carries no credential at all (a set
+    # token goes to api.github.com only: tests/test_a_github_lookup_uses_a_given_token_on_the_api_host_only.py).
+    monkeypatch.delenv('VOOL_GITHUB_TOKEN',raising=False)
     from core import credential_store
-    monkeypatch.setattr(credential_store,'get_credential',lambda *a:pytest.fail('Public discovery must not read keys'))
+    monkeypatch.setattr(credential_store,'get_credential',lambda *a, **kw:pytest.fail('Public discovery must not read keys'))
     github.search('git helpers & coding')
     assert calls[0][0].startswith('https://api.github.com/search/repositories?q=git+helpers+%26+coding')
     assert 'Authorization' not in calls[0][1]['headers']
@@ -124,7 +159,7 @@ def test_discovery_api_fields_and_owner_boundary(source):
 
 def test_incomplete_tree_is_not_silent_partial_catalogue(monkeypatch):
     monkeypatch.setattr(github,'_api',lambda path,**kw: {'tree':[],'truncated':True} if '/git/trees/' in path else {'private':False})
-    with pytest.raises(eyebrow_client.AddonError,match='too large'):
+    with pytest.raises(plugin_scanners.AddonError,match='too large'):
         github.repository('example/skills',REF)
 
 
@@ -157,12 +192,12 @@ def test_github_refusal_names_its_owner_and_cools_down(rig, monkeypatch, status,
         calls.append(url)
         raise urllib.error.HTTPError(url, status, 'fixture', headers, io.BytesIO(body))
     monkeypatch.setattr(github, 'fetch_bytes', fetch)
-    with pytest.raises(eyebrow_client.AddonError) as error:
+    with pytest.raises(plugin_scanners.AddonError) as error:
         github._request('https://api.github.com/example', 4096)
     assert error.value.code == expected
-    assert 'Eyebrow has not scanned' in str(error.value)
+    assert 'Nothing was scanned' in str(error.value)
     if expected == 'github_rate_limited':
-        with pytest.raises(eyebrow_client.AddonError):
+        with pytest.raises(plugin_scanners.AddonError):
             github._request('https://api.github.com/another', 4096)
         assert len(calls) == 1
     assert not rig[2]
@@ -181,3 +216,57 @@ def test_expired_or_changed_public_cache_cannot_supply_source(rig, monkeypatch):
     github._remember(identity, 'b2xk', -1)
     assert github.source_bytes('example/skills', REF, 'SKILL.md') == SKILL
     assert len(calls) == 2
+
+
+# VOOL's own skills repository writes its allowed-tools in VOOL's own tool names, so Browse lists
+# those skills when every name is a tool this VOOL has. The list only narrows what VOOL offers
+# (core.skill_origin: a discover- add-on is an import), and every call still goes through the
+# person's approvals. Before this, all 21 of VOOL's own tool skills were refused as "host-specific".
+OWN = 'Parad0x-Labs/vool-skills'
+
+
+def _with_tools(content, tools: bytes):
+    content['skill'] = SKILL.replace(b'description:', b'allowed-tools: ' + tools + b'\ndescription:')
+
+
+def test_vool_own_skill_naming_real_vool_tools_is_import_ready(source, rig):
+    calls, tree, content = source
+    _with_tools(content, b'[email.read, operator.show_note]')
+    row = github.inspect(OWN, REF, 'skills/example/SKILL.md')['entry']
+    assert row['import_ready'], row['compatibility']
+    assert row['publisher'] == 'VOOL' and row['ecosystem'] == 'VOOL'
+    assert 'email.read, operator.show_note' in row['requirements']
+    assert 'grants nothing' in row['requirements']
+    assert not rig[2], 'inspecting is not scanning'
+
+
+@pytest.mark.parametrize('tools, why', [
+    (b'[email.read, workspace.writefile]', 'does not have: workspace.writefile.'),
+    (b'[Read, Bash]', 'does not have: Read, Bash.'),
+    (b'email.read', 'not a plain list'),
+    (b'[email.read, [operator.show_note]]', 'not a plain list'),
+])
+def test_vool_own_skill_naming_a_tool_vool_lacks_never_reaches_scanner(source, rig, tools, why):
+    calls, tree, content = source
+    _with_tools(content, tools)
+    row = github.inspect(OWN, REF, 'skills/example/SKILL.md')['entry']
+    assert not row['import_ready']
+    assert why in row['compatibility']
+    with pytest.raises(plugin_scanners.AddonError, match='compatibility'):
+        addon_store.prepare(row['id'], approved=True)
+    assert not rig[2]
+
+
+@pytest.mark.parametrize('repo', ['example/skills', 'parad0x-labs-fan/vool-skills', 'Parad0x-Labs/vool-skills-fork'])
+def test_real_vool_tool_names_from_any_other_repository_stay_refused(source, rig, repo):
+    """The names being real VOOL tools proves nothing about who wrote them: only VOOL's own
+    repository is read as VOOL names."""
+    calls, tree, content = source
+    _with_tools(content, b'[email.read, operator.show_note]')
+    row = github.inspect(repo, REF, 'skills/example/SKILL.md')['entry']
+    assert not row['import_ready']
+    assert 'host-specific tool list' in row['compatibility']
+    assert 'email.read' not in row['requirements']
+    with pytest.raises(plugin_scanners.AddonError, match='compatibility'):
+        addon_store.prepare(row['id'], approved=True)
+    assert not rig[2]

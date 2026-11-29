@@ -32,7 +32,7 @@ from core.email_providers.base import (
     _load_oauth_handle,
     _OAuthClient,
 )
-from core.email_tools import EmailReadResult, EmailResult, MailSearch
+from core.email_tools import EmailReadResult, EmailResult, MailSearch, message_id_list, normalize_message_id
 
 GMAIL_API_BASE = "https://gmail.googleapis.com"
 GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -179,7 +179,46 @@ class GmailAdapter:
                 messages.append(entry)
             if len(messages) >= limit:
                 break
-        return EmailReadResult(True, "executed", f"{len(messages)} message(s) matched (Gmail).", messages=messages)
+        # A next page means more matched than are listed: the count must not read as the total.
+        note = (f" Only the newest {len(messages)} are listed here (limit {limit}); more matched and are not listed."
+                if listing.get("nextPageToken") else "")
+        return EmailReadResult(True, "executed", f"{len(messages)} message(s) matched (Gmail).{note}", messages=messages)
+
+    def unread_headers(self, *, limit: int, known_refs: frozenset[str] = frozenset()):
+        """The new-mail watcher's read: the INBOX label's documented unread counter (users.labels.get),
+        the ids of unread inbox messages, and for ids not already known only the four watched headers
+        (format=metadata with metadataHeaders). Gmail adds a snippet to every metadata answer; it is
+        dropped here, never stored or shown. Nothing is modified (no label change, so nothing is read)."""
+        from urllib.parse import quote
+
+        from core.email_tools import InboxHeaders
+
+        label = self._oauth.api_read("GET", f"{self._api_base}/gmail/v1/users/me/labels/INBOX")
+        try:
+            unread = max(0, int(label.get("messagesUnread") or 0))
+        except (TypeError, ValueError):
+            unread = 0
+        listing = self._oauth.api_read(
+            "GET", f"{self._api_base}/gmail/v1/users/me/messages"
+                   f"?maxResults={min(max(int(limit), 1), _MAX_RESULT_IDS)}&q={quote('is:unread in:inbox', safe=':')}")
+        fields = "&".join(f"metadataHeaders={name}" for name in ("Message-ID", "From", "Subject", "Date"))
+        messages: list[dict[str, Any]] = []
+        for item in (listing.get("messages") or [])[:limit]:
+            ref = str(item.get("id") or "")
+            if not ref:
+                continue
+            if ref in known_refs:
+                messages.append({"ref": ref, "known": True})
+                continue
+            data = self._message(ref, f"metadata&{fields}")
+            if data is None:
+                continue
+            headers = {str(h.get("name") or "").lower(): str(h.get("value") or "")
+                       for h in (data.get("payload") or {}).get("headers") or []}
+            messages.append({"key": normalize_message_id(headers.get("message-id")), "ref": ref,
+                             "from": headers.get("from", "")[:200], "subject": headers.get("subject", "")[:300],
+                             "date": headers.get("date", "")[:100]})
+        return InboxHeaders(True, "executed", "", unread=unread, messages=messages)
 
     def _summary(self, message_id: str) -> dict[str, str] | None:
         data = self._message(message_id, "metadata")
@@ -187,7 +226,7 @@ class GmailAdapter:
             return None
         headers = {h["name"].lower(): h["value"] for h in data.get("payload", {}).get("headers", [])}
         return {
-            "message_id": str(headers.get("message-id") or message_id),
+            "message_id": normalize_message_id(headers.get("message-id")) or message_id,
             "from": str(headers.get("from") or ""),
             "to": str(headers.get("to") or ""),
             "subject": str(headers.get("subject") or ""),
@@ -231,15 +270,15 @@ class GmailAdapter:
         headers = {h["name"].lower(): h["value"] for h in data.get("payload", {}).get("headers", [])}
         body = _payload_body(data.get("payload") or {})
         return {
-            "message_id": str(headers.get("message-id") or data.get("id") or ""),
+            "message_id": normalize_message_id(headers.get("message-id")) or str(data.get("id") or ""),
             "from": str(headers.get("from") or ""),
             "to": str(headers.get("to") or ""),
             "subject": str(headers.get("subject") or ""),
             "date": str(headers.get("date") or ""),
             "snippet": str(data.get("snippet") or ""),
             "body": body,
-            "in_reply_to": str(headers.get("in-reply-to") or ""),
-            "references": str(headers.get("references") or ""),
+            "in_reply_to": " ".join(message_id_list(headers.get("in-reply-to"))),
+            "references": " ".join(message_id_list(headers.get("references"))),
             "provider_id": str(data.get("id") or ""),
             "thread_id": str(data.get("threadId") or ""),
         }
@@ -312,7 +351,7 @@ class GmailAdapter:
             True, "executed",
             f"Gmail accepted the message for sending{note}.",
             details={"to": [str(parsed.get("To") or "")], "subject": str(parsed.get("Subject") or ""),
-                     "message_id": str(parsed.get("Message-ID") or ""), "provider_id": message_id,
+                     "message_id": normalize_message_id(parsed.get("Message-ID")), "provider_id": message_id,
                      # The RESOLVED thread binding — never the response echo.
                      "thread_id": resolved_thread,
                      "provider_echo_thread_id": str(body.get("threadId") or ""),
@@ -334,7 +373,7 @@ class GmailAdapter:
         from urllib.parse import quote as _quote
 
         binding = self.principal_binding(expected_identity) if expected_identity else None
-        needle = message_id.strip("<>")
+        needle = (normalize_message_id(message_id) or str(message_id or "")).strip("<>")
         query = _quote(f"in:anywhere rfc822msgid:{needle}", safe=":")
         try:
             listing = self._oauth.api_read(

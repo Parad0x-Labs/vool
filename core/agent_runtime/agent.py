@@ -41,8 +41,11 @@ from core.agent_runtime import turn_dispatch as agent_turn_dispatch
 from core.agent_runtime import turn_frontdoor as agent_turn_frontdoor
 from core.agent_runtime import turn_reasoning as agent_turn_reasoning
 from core.agent_runtime.action_honesty_validator import (
+    SEALED_DONE_CLAIMS_KEY,
+    SEALED_TURN_KEY,
     emit_turn_honesty_receipt,
     enforce_final_action_honesty,
+    sealed_done_claims,
 )
 from core.agent_runtime.builder_facade import BuilderFacadeMixin
 from core.agent_runtime.chat_surface_facade import ChatSurfaceFacadeMixin
@@ -305,6 +308,86 @@ def _record_conductor_demand_receipts(plan: Any, outcomes: Any, *, request: str)
         _log.exception("conductor demand receipts not recorded")
 
 
+def _skill_keeps_turn_whole(text: str, source_context: Any) -> bool:
+    """Whether a skill the ask picks, or an added plugin's tool it asks for, keeps the turn whole.
+
+    The conductor's steps, the demand seam's units and a planned split never read skills and never
+    offer an added plugin's tools: their operations are VOOL's own. A turn split there reaches the
+    skill or the plugin in no part (core.tool_offer_assembly.skill_picks_turn, the clean loop's law
+    too). For plugins the reading is the turn's own requirement decision
+    (core.execution_requirements: the plugin toolset, from the installed packages' own names and
+    descriptions), the same one the tool lane offers by. Measured on the 0.8 release candidate
+    (a7b18403, 2026-11-22, real local model): with a parcel lookup plugin enabled, "could you check
+    on shipment PX-3065-D for me, has it arrived anywhere yet" required the plugin toolset, was
+    planned by the conductor into two explanation steps, and was answered "I currently do not have
+    access to real-time tracking information" without the plugin being offered.
+    Asked only of a turn that may hold several requests, so a one-request turn pays nothing. Fails
+    toward the turn's lanes: any error is no.
+    """
+    try:
+        from core.agent_runtime.turn_planner import turn_may_hold_several_requests
+
+        if not turn_may_hold_several_requests(str(text or "")):
+            return False
+    except Exception:
+        return False
+    try:
+        from core.tool_offer_assembly import skill_picks_turn
+
+        context = source_context if isinstance(source_context, dict) else None
+        if skill_picks_turn(str(text or ""), source_context=context):
+            return True
+    except Exception:
+        # A skill reading that failed says nothing about plugins: the plugin reading still runs.
+        _log.debug("skill reading for a whole turn failed", exc_info=True)
+    return _plugin_keeps_turn_whole(text, source_context)
+
+
+def _one_tool_ask_keeps_turn_whole(text: str, source_context: Any) -> bool:
+    """Whether the message is one ask for one of VOOL's own tools, written as the errand plus how to hand it on.
+
+    iMac 3382964ea (qwen3:8b): "Saturday 10:30 I need to grab the dry cleaning, give me a nudge" went to the
+    conductor, which has no operation for VOOL's tools: it was planned as two asks, no tool ran, no reminder was set,
+    and the reply explained "give me a nudge". The turn's judge had read the whole message as a Reminders ask.
+    The request reader's units must have the shape (`turn_planner.parts_that_may_only_handle_a_tool_ask`), and the
+    judge is then asked whether the message asks for anything besides that tool's job; only a yes keeps it whole,
+    so "tell me a joke, and remind me at 6 to call Ana" stays two asks. Asked only of a turn that may hold several
+    requests. Fails toward the turn's lanes: any error, or no answer, is no."""
+    try:
+        from core.agent_runtime.answer_coverage import demand_units
+        from core.agent_runtime.turn_planner import (
+            parts_that_may_only_handle_a_tool_ask,
+            turn_may_hold_several_requests,
+        )
+
+        if not turn_may_hold_several_requests(str(text or "")):
+            return False
+        units = [str(unit.text or "") for unit in demand_units(str(text or ""))]
+        if not parts_that_may_only_handle_a_tool_ask(str(text or ""), units):
+            return False
+        from core import intent_arbiter, plugin_ask
+
+        picked = plugin_ask.judged_builtins(str(text or ""))
+        tool = next((description for key, description, _seats in plugin_ask.BUILTIN_CHOICES if key in picked), "")
+        context = source_context if isinstance(source_context, dict) else None
+        return intent_arbiter.arbitrate_only_the_tool_ask(str(text or ""), tool, source_context=context) == "yes"
+    except Exception:
+        _log.debug("one-tool-ask reading failed", exc_info=True)
+        return False
+
+
+def _plugin_keeps_turn_whole(text: str, source_context: Any) -> bool:
+    """Whether the turn's requirement decision sends it to an added plugin's tools."""
+    try:
+        from core.execution_requirements import _compute_requirements
+
+        # Computed, not recorded: this reader must not freeze the turn's decision for a planner's text.
+        context = source_context if isinstance(source_context, dict) else None
+        return tuple(_compute_requirements(str(text or ""), source_context=context).allowed_toolsets) == ("plugin",)
+    except Exception:
+        return False
+
+
 def _record_planned_turn_demand_receipts(outcomes: Any, *, request: str) -> None:
     """File the demand receipts the PLANNED SUB-TURN lane's own execution record supports.
 
@@ -475,6 +558,12 @@ def _serves_a_stipulated_contract(result: object) -> bool:
         return False
     reason = str(result.get("route_reason") or "")
     return reason.endswith("_contract") or bool(result.get("exact_response_control"))
+
+
+#: Lanes whose reply bytes are composed from what the runtime did or holds, never by a model: the memory lane's own
+#: reply and the recall lane's quote of saved facts and the owner's own words. Their results carry a render stamp
+#: (`_deterministic_render`) the claim gates read.
+_RECORDED_RENDER_REASONS = frozenset({"memory_command", "cross_chat_recall"})
 
 
 #: Keys a real serving lane puts on its result. None of them appears on a bare stub.
@@ -757,7 +846,11 @@ def _degraded_unit_synthesis(outcomes: list) -> str:
             if len(failed) == 1
             else "I could not answer these parts of your message:"
         )
-        blocks.append(header + "\n" + "\n".join(lines))
+        failure_block = header + "\n" + "\n".join(lines)
+        from core.grounding_publication import register_runtime_failure_block
+
+        register_runtime_failure_block(failure_block)
+        blocks.append(failure_block)
     return "\n\n".join(block for block in blocks if block).strip()
 
 
@@ -890,6 +983,27 @@ def _seal_semantic_result(
         result, user_text=user_input, session_id=session_id, source_context=source_context,
     )
 
+    try:
+        from core import conversation_state
+
+        _ctx = source_context if isinstance(source_context, dict) else {}
+        _extra = dict(_ctx.get("_conversation_kind_listing") or {}) if isinstance(_ctx.get("_conversation_kind_listing"), dict) else {}
+        _slots = _ctx.get("_conversation_slots") if isinstance(_ctx.get("_conversation_slots"), dict) else {}
+        if _slots.get("picked") and _slots.get("listed"):
+            # A pick keeps the list it picked from and what it picked, for "the one before it" next.
+            _extra.update({"listed": _slots["listed"], "picked": _slots["picked"]})
+        from core.finalization import _turn_cancel_marker_fired
+
+        conversation_state.record_sealed_turn(
+            session_id,
+            str(_ctx.get("_conversation_request") or user_input or ""),
+            result,
+            extra_slots=_extra or None,
+            stopped=_turn_cancel_marker_fired(_ctx),
+        )
+    except Exception:
+        pass
+
     # M3: bring the turn's grounding lifecycle up to date BEFORE the transforms, because this
     # is the last seam that holds the turn's context and its request text together -- and the
     # coverage a gate at finalization has is exactly the coverage this call gives it. Measured
@@ -905,6 +1019,9 @@ def _seal_semantic_result(
         pass
 
     result = apply_exact_response_control(dict(result or {}), user_input)
+    from core.agent_runtime.reply_edge import edge_reply
+
+    result = edge_reply(result, str(effective_input or user_input or ""), source_context)
     # A-12/R-5: URL grounding is a semantic transform — it belongs INSIDE the
     # sealing context, where it may still legally change bytes pre-admit.
     # M1: imported from its core home (`action_honesty_validator`), never through
@@ -990,6 +1107,23 @@ def _seal_semantic_result(
         or str(guarded.get("route_reason") or guarded.get("reason") or ""),
         turn_id=_turn_id,
     )
+    # The seal's turn identity rides the payload (same payload-stash law as `_closure_verdict`
+    # below): the served boundaries re-check this seal against their own pre-run context, which
+    # never saw the turn id `prepare_runtime_checkpoint` minted for this run, so without it they
+    # look this turn's executions up under another key and judge a true claim as unbacked.
+    try:
+        from core.execution_truth import resolve_turn_key as _seal_turn_key_of
+
+        _sealed_key = _seal_turn_key_of(dict(source_context or {}), None)
+        if _sealed_key:
+            admitted[SEALED_TURN_KEY] = _sealed_key
+    except Exception:
+        pass
+    # The seal's done-claim judgements ride the payload the same way, so the served boundary's re-check of these same
+    # bytes reads this judgement and does not ask the turn's judge the question a second time.
+    _sealed_claims = sealed_done_claims(source_context if isinstance(source_context, dict) else None)
+    if _sealed_claims:
+        admitted[SEALED_DONE_CLAIMS_KEY] = _sealed_claims
     # R-6 (K-05): discharge the turn's prose obligation from SERVED BYTES and
     # compute the closure verdict NOW — it must ride the payload so the
     # transport-shim finalize can consume it after ContextVar scope exit.
@@ -1050,6 +1184,21 @@ def _seal_semantic_result(
         _ledger = (source_context or {}).get(TURN_DEMAND_LEDGER_KEY)
         if isinstance(_ledger, (list, tuple)) and _ledger:
             admitted["_turn_demand_ledger"] = [dict(row) for row in _ledger if isinstance(row, dict)]
+    except Exception:
+        pass
+    # MEMORY RECORDS AS SUPPORT cross the same boundary, on the turn's own grounding lifecycle. The transport door
+    # finalizes with its pre-run context, which carries neither this turn's request seal nor its lifecycle stamp, so
+    # the publication `core.finalization` makes of the admitted records adds nothing there, the gate holds no memory
+    # rows and reads a record question as a lookup nothing answered. Measured on the served door (2026-11-19, web
+    # lookups off): "When will Ines leave for Ireland?" right after the person said it, and three questions about a
+    # stored conversation, were answered by the model from those records and replaced by "Web lookups are off, so
+    # I can't look this up online"; the in-process path, where caller and runtime share one dict, published them.
+    # Done here, where the turn's context is still held. The rows are matched claim by claim at the gate as before,
+    # and the publication is idempotent, so the finalization-side call stays as it is.
+    try:
+        from core.memory_grounding import publish_memory_records_for_turn
+
+        publish_memory_records_for_turn(source_context if isinstance(source_context, dict) else None)
     except Exception:
         pass
     # Residue-3 (H-2): the fence tuple rides the payload so DELIVERY writers
@@ -1337,6 +1486,187 @@ def _r3_open_turn_execution(
         raise
 
 
+def _conductor_conversation_context(
+    session_id: str,
+    *,
+    source_context: dict[str, object] | None,
+) -> str:
+    """This chat's recent turns, scope-checked, for conductor nodes' briefings.
+
+    Conductor nodes answer from the message and its typed facts alone; a follow-up that refers to
+    the previous turn ("why cant you?" after a refusal) was therefore unanswerable by construction
+    (measured 2026-11-03, build 8af687ca). This gathers the same turns the tiered loader's
+    dialogue layer would inject -- same store, same scope gate, same forget-law revocation check,
+    same per-turn cap -- so the node sees what the ordinary lane sees, and nothing more. Empty on
+    every refusal path: no active chat namespace, no readable store, an error anywhere.
+    """
+    clean_session = str(session_id or "").strip()
+    if not clean_session:
+        return ""
+    try:
+        from core.memory.entries import resolve_memory_access_policy
+
+        scope_policy = resolve_memory_access_policy(chat_id=clean_session)
+        if scope_policy.namespace_state != "active":
+            return ""
+    except Exception:
+        return ""
+    try:
+        from core.context_retrieval import (
+            revoked_tokens_for_chat,
+            text_carries_revoked_token,
+        )
+        from storage.dialogue_memory import recent_dialogue_turns
+
+        revoked = revoked_tokens_for_chat(clean_session)
+        lines: list[str] = []
+        for turn in recent_dialogue_turns(clean_session, limit=6, speaker_roles=None):
+            role = str(turn.get("speaker_role") or "user").strip().lower() or "user"
+            content = str(
+                turn.get("normalized_input")
+                or turn.get("raw_input")
+                or turn.get("reconstructed_input")
+                or ""
+            ).strip()
+            if not content or text_carries_revoked_token(content, revoked):
+                continue
+            lines.append(f"{'user' if role == 'user' else 'assistant'}: {content[:260]}")
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
+_CALENDAR_QUESTION_RE = None
+
+
+def _no_calendar_reply(text: str) -> str | None:
+    """A question about the person's own schedule with no calendar connected gets the plain truth.
+
+    0.7.8 sweep block 3 (2026-11-12): with no calendar connected the model answered "No meetings"
+    and "No events found" -- a look that never happened. None when a calendar is connected (the
+    calendar lanes answer) or the text is not a schedule question."""
+    import re as _re
+
+    global _CALENDAR_QUESTION_RE
+    if _CALENDAR_QUESTION_RE is None:
+        _CALENDAR_QUESTION_RE = _re.compile(
+            r"^\s*(?:(?:what|when|which|where|how\s+many|do|does|did|am|is|are|have|any|anything)\b[^?]{0,60}?)?"
+            r"\b(?:my\s+)?(?:meetings?|appointments?|events?|calendar|schedule|agenda|plans?|booked|busy|free\s+(?:on|at|tomorrow|today|this|next))\b"
+            r"[^?]{0,60}?(?:\?|$)",
+            _re.IGNORECASE,
+        )
+    clean = " ".join(str(text or "").split())
+    personal = _re.search(r"\b(?:my|i|i'm|am\s+i|do\s+i|have\s+i|me)\b", clean, _re.IGNORECASE)
+    if not clean or len(clean.split()) > 16 or not personal or not _CALENDAR_QUESTION_RE.match(clean):
+        return None
+    try:
+        from core import plugin_ask as _plugin_ask
+
+        _picked = set(_plugin_ask.judged_builtins(clean))
+    except Exception:
+        _picked = set()
+    if _picked and not _picked & {"calendar", "reminders"}:
+        # The turn's judge read it, in any language, as an ask for something else of the person's: a word like
+        # "meeting" does not make it a calendar question. iMac gate38: "what did they say at the school meeting? the
+        # notes are somewhere on my mac" was judged a file find and answered "No calendar is connected yet".
+        return None
+    if _re.search(r"\b(?:schedule|book|add|create|move|cancel|set)\s+(?:a|an|the|my)\b", clean, _re.IGNORECASE):
+        return None  # an order to change the calendar goes to its own lane and approval
+    # "plan my meals for this week" asks for a plan to be made: the verb is not the noun "plans".
+    # Measured 2026-11-12 on the frozen v0.8 candidate through the served chat door: it and "plan
+    # my posts for next week" were answered "No calendar is connected yet". Planning the day or the
+    # week itself ("plan my week") still reads the calendar.
+    plan_verb = _re.match(
+        r"\s*(?:please\s+)?plan\s+(?:out\s+)?(?:(?:my|our|a|an|the|some)\s+)?([\w'’-]+)(\s+of\b)?", clean, _re.IGNORECASE
+    )
+    if plan_verb and (plan_verb.group(2) or plan_verb.group(1).lower() not in {
+        "day", "days", "week", "weekend", "month", "morning", "afternoon", "evening", "tonight", "tomorrow",
+        "today", "schedule", "calendar", "agenda", "time",
+    }):
+        return None
+    try:
+        import os as _os
+
+        from core.operator.calendar_agenda import selected_sources
+
+        if selected_sources() or str(_os.environ.get("VOOL_CALENDAR_PROVIDER") or "").strip():
+            return None
+    except Exception:
+        return None
+    return ("No calendar is connected yet, so I can't see your meetings or events. Choose a calendar in "
+            "Settings under Calendars, then ask again.")
+
+
+def _no_mailbox_reply(text: str) -> str | None:
+    """A mail question with no mailbox connected gets the plain truth and the way to connect one.
+
+    0.7.8 sweep block 3 (2026-11-12): with no mailbox connected the model answered "Checking email
+    inbox…" and "No new mail yet" -- actions that never ran. None when a mailbox is connected (the
+    email tools answer) or the text is not a mail question."""
+    try:
+        from core.tool_demand_signals import mailbox_retrieval_intents
+
+        if not mailbox_retrieval_intents(text):
+            return None
+        from core.email_accounts import configured_accounts
+
+        if any(bool(getattr(record, "read", False)) for record in dict(configured_accounts() or {}).values()):
+            return None
+    except Exception:
+        return None
+    return ("No mailbox is connected yet, so I can't read your email. Add one under Settings > Email accounts "
+            "(your address and an app password), then ask again.")
+
+
+def _owner_folder_demand(text: str, source_context: dict[str, Any] | None) -> bool:
+    """Whether the owner's own words name one of their folders, by the recognizers that SEAT the tool.
+
+    The list-directory proof used to come from the list-directory word probe alone, while the offer
+    seats `machine.list_directory` from the owner live-source recognizer ("files") and from the
+    tool cards. The two disagreed: "which PDFs are sitting in my Downloads right now?" (fresh ask
+    fu01, 2026-10-30, qwen3:8b) was released and seated for the tool, the model called it, and the
+    executor refused with "this turn did not establish a machine or path target", which became the
+    answer. Owner-local turns only, the same law as the seat; the semantic frame check still runs
+    on the result, so a stipulated or quoted turn stays unproved.
+    """
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return False
+        from core.tool_demand_signals import owner_live_sources
+
+        if "files" in owner_live_sources(text):
+            return True
+        from core.safe_folder_names import asks_about_a_root
+
+        # The English live-source recognizer above reads English only. A question naming one of
+        # the three roots in any app language ("was liegt im Download-Ordner?", "co mam na
+        # pulpicie?") is the same demand, from the same one table the tools resolve the folder by.
+        if asks_about_a_root(text):
+            return True
+        from core.execution.constants import machine_folder_audit_intent, machine_folder_search_intent
+
+        # "what's in the garden-planner project folder?" (fresh ask fu05): the folder grammar the
+        # folder lanes already answer from names a folder, though not one of the live-source roots.
+        if machine_folder_audit_intent(text) is not None or machine_folder_search_intent(text) is not None:
+            return True
+        from core.tool_card_router import releases_lane
+
+        return any(m.intent == "machine.list_directory" for m in releases_lane(text, owner_local=True))
+    except Exception:
+        return False
+
+
+def _owner_local_turn(source_context: dict[str, Any] | None) -> bool:
+    try:
+        from core.request_trust import request_is_owner_local
+
+        return request_is_owner_local(source_context)
+    except Exception:
+        return False
+
+
 class VoolAgent(
     RuntimeCheckpointSupportMixin,
     VoolBookRuntimeMixin,
@@ -1570,6 +1900,15 @@ class VoolAgent(
         except Exception:
             pass
         observed_context: dict = {}
+        # A turn still running after 20 s logs the frame it is in (core.turn_stall_watch).
+        _stall_watch = None
+        try:
+            from core.turn_stall_watch import watch_turn
+
+            _stall_watch = watch_turn("chat turn")
+            _stall_watch.__enter__()
+        except Exception:
+            _stall_watch = None
         try:
             # Observation only: records which gate got to decide this turn, and writes one
             # `resolution_receipt_v1` onto the runtime ledger when the turn ends. It cannot change
@@ -1732,6 +2071,16 @@ class VoolAgent(
                             _m4_state.pending_approvals.append(
                                 str((result or {}).get("approval_id") or "") or "pending"
                             )
+                        # A request refused before it ran (Web lookups off, the remote-turn fence)
+                        # closes as a policy refusal of THAT request, not as a provider fault or a
+                        # finished answer; the refused request and its reason are kept with it.
+                        if str((result or {}).get("task_outcome") or "") == "refused":
+                            _refused = dict((result or {}).get("refused_request") or {})
+                            _ident = observed_context.get("_execution_identity")
+                            if isinstance(_ident, dict):
+                                _ident["refused_reason"] = str(
+                                    _refused.get("reason") or (result or {}).get("status") or "refused"
+                                )
                         from core.runtime_task_outcome import terminal_fulfillment_outcome
 
                         _terminal = terminal_fulfillment_outcome(result, source_context=observed_context)
@@ -1744,6 +2093,9 @@ class VoolAgent(
                         )
                         return result
         finally:
+            if _stall_watch is not None:
+                with contextlib.suppress(Exception):
+                    _stall_watch.__exit__(None, None, None)
             execution_gate.reset_request_autonomy_override(token)
             # ROOT-CAUSE CONTRACT — the turn-scoped diagnosis binding is
             # TURN-scoped: cleared here so a later ordinary turn never
@@ -1832,13 +2184,18 @@ class VoolAgent(
                         getattr(_turn_state, "pending_approvals", None) or []
                     ):
                         _awaiting_approval = True
+                    _refused_reason = str(_identity.get("refused_reason") or "").strip()
                     _attempt_state = (
                         "SUCCEEDED"
                         if _turn_ok
                         else (
                             AttemptLifecycle.WAITING_APPROVAL.value
                             if _awaiting_approval
-                            else ("CANCELLED" if _was_cancelled else "FAILED_PROVIDER")
+                            else (
+                                "CANCELLED"
+                                if _was_cancelled
+                                else (AttemptLifecycle.REFUSED_POLICY.value if _refused_reason else "FAILED_PROVIDER")
+                            )
                         )
                     )
                     # FULFILMENT, NOT MERELY "DID NOT RAISE" (FINDINGS F14.5 / F15): a turn
@@ -1859,7 +2216,10 @@ class VoolAgent(
                     update_runtime_attempt(
                         str(_identity["attempt_id"]),
                         lifecycle_state=_attempt_state,
-                        terminal_reason=_unfulfilled if (_turn_ok and _unfulfilled) else None,
+                        terminal_reason=(
+                            _unfulfilled if (_turn_ok and _unfulfilled)
+                            else (_refused_reason if _attempt_state == AttemptLifecycle.REFUSED_POLICY.value else None)
+                        ),
                         retryable=_provider_terminal.retryable if _provider_terminal is not None else None,
                         client_turn_id=str(observed_context.get("turn_key") or observed_context.get("client_turn_id") or ""),
                         # WAITING_APPROVAL is a resumable pause, not a terminal: the row
@@ -1950,10 +2310,15 @@ class VoolAgent(
         user_input = turn_command_text(user_input, runtime_source_context)
         # This is server-derived metadata, never model-facing prompt text and never caller-trusted.
         # A clear "do not take action" instruction applies to every execution seam in this turn.
-        from core.agent_runtime.intent_claims import NO_COMMANDS_CONTEXT_KEY, turn_action_constraints
+        from core.agent_runtime.intent_claims import (
+            NO_COMMANDS_CONTEXT_KEY,
+            NO_WRITES_CONTEXT_KEY,
+            turn_action_constraints,
+        )
 
         runtime_source_context.pop("action_policy", None)
         runtime_source_context.pop(NO_COMMANDS_CONTEXT_KEY, None)
+        runtime_source_context.pop(NO_WRITES_CONTEXT_KEY, None)
         # Two values, because "do not run tests" is a constraint on ONE operation and reading it as
         # a ban on the turn cancelled the build it was attached to. The narrower ban travels beside
         # the policy so the tool boundary can honour it without the lane being switched off.
@@ -1961,6 +2326,8 @@ class VoolAgent(
         runtime_source_context["action_policy"] = constraints.policy.value
         if constraints.forbid_commands:
             runtime_source_context[NO_COMMANDS_CONTEXT_KEY] = True
+        if constraints.forbid_writes:
+            runtime_source_context[NO_WRITES_CONTEXT_KEY] = True
         _forbid_side_answer_actions(runtime_source_context)
         # Forget admission precedes every memory-bearing effect of the turn,
         # including normalization's dialogue state and profile sibling clauses.
@@ -2035,6 +2402,17 @@ class VoolAgent(
                 route_id="private_chat_command",
             )
         private_turn = turn_is_private(runtime_source_context, session_id)
+        if not private_turn:
+            # A message that asks, inside other words, that it is not kept ("..., but don't store that anywhere") is
+            # kept out here, before its words are first stored: the turn's model reads them, asked only when they may
+            # ask that (core.private_chat.judge_keep_refusal). The judge is bound early for it and again below.
+            from core.private_chat import judge_keep_refusal, may_refuse_keeping
+
+            if may_refuse_keeping(user_input):
+                from core.agent_runtime import turn_judge as early_turn_judge
+
+                early_turn_judge.bind_for_turn(self, runtime_source_context, session_id)
+                private_turn = judge_keep_refusal(user_input, runtime_source_context, session_id)
         # A turn with no request in it is stopped HERE, ahead of everything that would record it.
         # It used to run the whole front door and die at `TaskEnvelopeV1.__post_init__` --
         # `ValueError: goal is required`, because the envelope goal is the request text stripped and
@@ -2081,6 +2459,53 @@ class VoolAgent(
                 semantic_source=SemanticSource.FAST_PATH,
                 route_id="empty_turn_fast_path",
             )
+        # Retained inline text is supplied material. Its example commands must not become
+        # independent planner tasks; answer it with its document in one reasoning context.
+        inline_document_turn = False
+        if not private_turn and not forget_turn:
+            # Only a turn that may use the chat's documents gets its runtime session id here; private
+            # and forget turns keep the context their caller sent, as before the document change.
+            runtime_source_context["runtime_session_id"] = session_id
+            from core import chat_attachments as _inline_documents
+
+            _inline_origin = str(
+                runtime_source_context.get("attachment_turn_id")
+                or runtime_source_context.get("cancel_turn_id")
+                or turn_request.turn_id
+            )
+            try:
+                _inline_bound = _inline_documents.retain_inline_message(
+                    session_id=session_id, turn_id=_inline_origin, text=user_input,
+                )
+            except _inline_documents.AttachmentRefused as exc:
+                return _seal_semantic_result(
+                    self._fast_path_result(
+                        session_id=session_id, user_input=user_input, response=exc.message,
+                        confidence=0.9, source_context=runtime_source_context,
+                        reason="inline_document_refused",
+                    ),
+                    session_id=session_id, user_input=user_input, effective_input=user_input,
+                    source_context=runtime_source_context,
+                    semantic_source=SemanticSource.REFUSAL_POLICY,
+                    route_id="inline_document_refused",
+                )
+            if _inline_bound is not None:
+                from core.inline_payload import turn_supplies_its_own_content
+
+                inline_document_turn = turn_supplies_its_own_content(
+                    user_input, source_context=runtime_source_context,
+                )
+                runtime_source_context["attachment_turn_id"] = _inline_origin
+                _other_evidence = [
+                    item for item in (runtime_source_context.get("external_evidence") or [])
+                    if not isinstance(item, dict) or item.get("origin") != "chat_attachment"
+                ]
+                runtime_source_context["external_evidence"] = bounded_evidence_items([
+                    *_other_evidence,
+                    *_inline_documents.evidence_items_for_turn(
+                        session_id=session_id, turn_id=_inline_origin, question=user_input,
+                    ),
+                ])
         runtime_source_context["conversation_history"] = _augment_history_from_session_log(
             runtime_source_context.get("conversation_history"),
             session_id=session_id,
@@ -2210,6 +2635,9 @@ class VoolAgent(
         checkpoint_source_context = dict(
             checkpoint_bundle.get("source_context") or runtime_source_context
         )
+        # What the person typed on THIS turn ("Try again"), read before a resume or retry below
+        # replaces the interpretation with the stored request. The transcript row keeps these words.
+        typed_this_turn = str(getattr(interpreted, "raw_text", "") or user_input)
         # A checkpoint's stored source context is evidence from whenever it was WRITTEN, under
         # whatever rules applied then, and the lines below replace this turn's already-bounded
         # context with it wholesale -- so a hundred-item checkpoint recreated a hundred-item runtime
@@ -2220,6 +2648,33 @@ class VoolAgent(
             checkpoint_source_context["external_evidence"] = bounded_evidence_items(
                 checkpoint_source_context.get("external_evidence")
             )
+        # Who is asking is THIS turn's, never the checkpoint's: a later turn that resumes a phone's
+        # checkpoint must not inherit that phone's rights (core.request_trust.remote_turn_has_grant).
+        from core.request_trust import (
+            HTTP_INGRESS_KEY,
+            OWNER_LOCAL_KEY,
+            REMOTE_DEVICE_KEY,
+            RESUME_GRANT_KEYS,
+            turn_is_remote,
+        )
+
+        # A turn from another device inherits none of the stored grants (push or forge
+        # authorizations, context grants, a paid reservation) from the turn it resumes.
+        _resume_trust_keys = (REMOTE_DEVICE_KEY, OWNER_LOCAL_KEY, HTTP_INGRESS_KEY) + (
+            RESUME_GRANT_KEYS if turn_is_remote(runtime_source_context) else ())
+        for _trust_key in _resume_trust_keys:
+            if _trust_key in runtime_source_context:
+                checkpoint_source_context[_trust_key] = runtime_source_context[_trust_key]
+            else:
+                checkpoint_source_context.pop(_trust_key, None)
+        # The words a stored context carries are the words of the turn that wrote it. Restored here, the
+        # retried turn's row was written with them: on the phone (2026-11-23) "Try again" turned into the
+        # first message, "Check unread emails how many i have", in the chat. This turn's row keeps its own.
+        for _typed_key in ("_typed_user_text", "_routed_user_text"):
+            if _typed_key in runtime_source_context:
+                checkpoint_source_context[_typed_key] = runtime_source_context[_typed_key]
+            else:
+                checkpoint_source_context.pop(_typed_key, None)
         # Tell the live-turn registry which durable checkpoint this worker is executing. That is what
         # lets the stale sweep tell a turn that is quiet but ALIVE from one whose process is gone --
         # without it, a long background turn that spends 15 minutes inside a single model call gets
@@ -2390,7 +2845,7 @@ class VoolAgent(
 
         list_directory_claimed = any(
             claim.family == FAMILY_LIST_DIRECTORY for claim in probe_claims(semantic_text)
-        )
+        ) or _owner_folder_demand(semantic_text, runtime_source_context)
         list_directory_admitted = False
         if list_directory_claimed:
             list_directory_candidate = explicit_text_whole_turn_candidate(
@@ -2418,6 +2873,11 @@ class VoolAgent(
         runtime_source_context.pop(NO_COMMANDS_CONTEXT_KEY, None)
         if semantic_constraints.forbid_commands or not preflight.effect_routes_safe:
             runtime_source_context[NO_COMMANDS_CONTEXT_KEY] = True
+        from core.agent_runtime.intent_claims import NO_WRITES_CONTEXT_KEY
+
+        runtime_source_context.pop(NO_WRITES_CONTEXT_KEY, None)
+        if semantic_constraints.forbid_writes:
+            runtime_source_context[NO_WRITES_CONTEXT_KEY] = True
         if not preflight.effect_routes_safe:
             from core.agent_runtime.intent_claims import ActionPolicy
 
@@ -2536,6 +2996,52 @@ class VoolAgent(
             except Exception:
                 pass
 
+        # The chat keeps the person's words as typed. Every lane below reads the normalized text
+        # ("pls" -> "please", "folder (in" -> "folder(in"), and the turn's transcript row was
+        # written from it, so the reloaded chat showed words nobody typed (red team R3-01,
+        # 2026-11-12). Taken after the secret intake, so a redacted credential stays redacted.
+        # On a resumed or retried turn `raw_turn_text` is the stored request being run again; the row
+        # keeps what was typed now. That text is a resume cue the checkpoint step recognised, not a request.
+        # A turn the secret intake redacted keeps only its redacted text, as before.
+        if (checkpoint_state in ("resumed", "retried") and secret_intake is None and typed_this_turn.strip()
+                and isinstance(runtime_source_context, dict)):
+            runtime_source_context.setdefault("_typed_user_text", typed_this_turn)
+        if isinstance(runtime_source_context, dict) and raw_turn_text.strip():
+            runtime_source_context.setdefault("_typed_user_text", raw_turn_text)
+
+        # THE KEEP STEP, after the secret intake (a carved credential is never read) and before every lane, planner
+        # and model: what the person states about their own life is saved now and recorded on the turn's receipt,
+        # which is what any save claim in the reply is later held to.
+        # On a turn no local model answers, the memory judgements are put to the model that does (the owner's own
+        # cloud model): bound here, before the keep step asks its first one.
+        from core.agent_runtime import turn_judge as agent_turn_judge
+
+        agent_turn_judge.bind_for_turn(self, runtime_source_context, session_id)
+        # Whether the turn asks for an added plugin, in any language: judged once here, before any lane reads the
+        # plugin family (core.plugin_ask). After the judge is bound, so a cloud-only machine is judged too.
+        from core import plugin_ask
+
+        plugin_ask.judge_turn(raw_turn_text, also=effective_input, source_context=runtime_source_context, session_id=session_id)
+        if not runtime_source_context.get("_semantic_machine_list_directory_admitted") and (
+            set(plugin_ask.judged_builtins(raw_turn_text)) & {"find", "read"}
+        ) and _owner_local_turn(runtime_source_context):
+            # The folder listing was admitted above, before this judgement existed, by English word probes alone:
+            # "kur laikau savo sodo planą?" ("where do I keep my garden plan?"), judged Find, had the model list the
+            # chat's project folder and the listing refused it as "no machine or path target" (iMac gate on
+            # c78c018da). The judge's reading is the demand in any language; the frame check still decides.
+            runtime_source_context["_semantic_machine_list_directory_admitted"] = admit_deterministic_candidate(
+                preflight,
+                explicit_text_whole_turn_candidate(
+                    preflight,
+                    route_id="machine.list_directory",
+                    source_id="core.agent_runtime.intent_claims.list_directory.v1",
+                    allowed_frames=frozenset({SemanticFrame.REAL, SemanticFrame.UNKNOWN}),
+                ),
+            ).admitted
+        agent_memory_runtime.keep_what_the_turn_states(
+            raw_turn_text, session_id=session_id, source_context=runtime_source_context, access_policy=access_policy,
+        )
+
         prune_stale_hive_interaction_state(session_id)
         self._emit_runtime_event(
             source_context,
@@ -2611,6 +3117,89 @@ class VoolAgent(
                         record_user_turn=False,
                     )
 
+        # A short follow-up that repeats the chat's last task for a new object ("meadow?" after a
+        # translation) or redoes it with a change ("one friend can't come, redo it") carries that
+        # task in its text from here on, so no lane or model reads it on its own
+        # (core.agent_runtime.task_continuation; 0.7.8 sweep blocks 1c/1e).
+        with contextlib.suppress(Exception):
+            from core import conversation_state
+            from core.agent_runtime.task_continuation import continuation_for_chat, last_task_request
+
+            # One resolver before any handler reads the message: a retry of the chat's recorded request (state, not a
+            # phrase list), or a pointer ("that folder") the record cannot supply, which handlers must not guess at.
+            from core.intent_arbiter import arbitrate_followup
+
+            _resolution = conversation_state.resolve(
+                session_id,
+                effective_input,
+                arbiter=lambda request, reason, message: arbitrate_followup(
+                    request, reason, message, chat_id=str(session_id or ""), source_context=runtime_source_context
+                ),
+                source_context=runtime_source_context,
+            )
+            if isinstance(runtime_source_context, dict):
+                runtime_source_context["_conversation_request"] = (
+                    _resolution.request if _resolution.kind == "retry"
+                    else _resolution.text if _resolution.kind in {"retry_changed", "pick"} else effective_input
+                )
+                if _resolution.slots:
+                    runtime_source_context["_conversation_slots"] = dict(_resolution.slots)
+                if _resolution.note:
+                    runtime_source_context["conversation_state_note"] = _resolution.note
+                if _resolution.kind == "referent_unresolved":
+                    runtime_source_context["unresolved_referent"] = True
+                if _resolution.kind == "retry_changed":
+                    runtime_source_context["_conversation_changed"] = True
+            if _resolution.closing and _resolution.answer:
+                # A message with no task in it ("thanks anyway", "meh ok"): a short plain line, no lane, no tool,
+                # no planner, no model. The chat's record is left as it was (this turn only ages it).
+                return _guard_final_result(
+                    self._fast_path_result(
+                        session_id=session_id,
+                        user_input=effective_input,
+                        response=_resolution.answer,
+                        confidence=0.9,
+                        source_context=runtime_source_context,
+                        reason="conversation_closing",
+                    )
+                )
+            if _resolution.kind == "referent_unresolved" and _resolution.answer:
+                # A pointer outside the list this chat printed ("the second one" of a one-item list): the record
+                # holds the list, so the reply names it. No lane or model gets to invent the missing item.
+                return _guard_final_result(
+                    self._fast_path_result(
+                        session_id=session_id,
+                        user_input=effective_input,
+                        response=_resolution.answer,
+                        confidence=0.9,
+                        source_context=runtime_source_context,
+                        reason="conversation_pick_outside_list",
+                    )
+                )
+            _carried = _resolution.text if _resolution.kind in {"retry", "retry_changed", "pick"} else continuation_for_chat(
+                effective_input, last_task_request(session_id), runtime_source_context
+            )
+            if _carried:
+                # The rewrite is for routing only. The chat keeps what the person typed ("retry pls"),
+                # never the rewritten request (red/blue team 2026-11-12: the history showed "Please
+                # do my previous request again now: ..." as the user's words, and later turns, recall
+                # and memory read it).
+                if isinstance(runtime_source_context, dict):
+                    runtime_source_context["_typed_user_text"] = raw_turn_text or effective_input
+                    runtime_source_context["_routed_user_text"] = _carried
+                effective_input = _carried
+                # Every lane below routes on the rerun request, including the ones that read the raw
+                # turn text (the live-data lane): "ok its on now, one more time pls" after a refused
+                # weather ask reran as a web search snippet instead of a weather reading (real-app
+                # check 2026-11-12). What the person typed is kept above for the transcript.
+                raw_turn_text = _carried
+                interpreted = adapt_user_input(
+                    effective_input,
+                    session_id=session_id,
+                    turn_id=turn_request.turn_id,
+                    record_user_turn=False,
+                )
+
         # Currency identity is stable local knowledge; currency VALUE is an observation.  Enforce
         # that boundary before the conductor, planner, or model can turn an unavailable rate into
         # plausible prose.  The same seam resolves a terse "local only" follow-up against the
@@ -2638,6 +3227,48 @@ class VoolAgent(
             browser_refusal = refuse_if_off(self, effective_input, session_id=session_id, source_context=runtime_source_context)
             if browser_refusal is not None:
                 return _guard_final_result(browser_refusal)
+
+        # Sending a file or note to, or handing a job to, another of the owner's computers while Drop
+        # or lending is off or unpaired: name the feature, say nothing was sent, and where to turn it on
+        # (GLM recheck R9 D01-D04, L01-L03). On and paired, the turn goes on as before.
+        from core.drop.chat_door import reply_if_unavailable
+
+        drop_door = reply_if_unavailable(self, effective_input, session_id=session_id, source_context=runtime_source_context)
+        if drop_door is not None:
+            return _guard_final_result(drop_door)
+
+        # An X read asked while X is not connected: say so, where to connect it, and that drafting
+        # still works, instead of falling through to a lane that cannot read X (GLM audit R9).
+        from core.x_connect_hint import reply_if_not_connected
+
+        x_hint = reply_if_not_connected(self, effective_input, session_id=session_id, source_context=runtime_source_context)
+        if x_hint is not None:
+            return _guard_final_result(x_hint)
+
+        # The to-do list VOOL keeps (core/todo_list_turn.py): add, tick off, take off and show, from
+        # the store, before the clean loop or any model can answer a list change with words alone.
+        # A read that names a to-do FILE, or a plain read before the person ever kept a VOOL list,
+        # returns None here and keeps the file lanes below.
+        if not browser_turn:
+            from core.todo_list_turn import maybe_answer as _todo_list_answer
+
+            todo_result = _todo_list_answer(
+                self, text=raw_turn_text, session_id=session_id, source_context=runtime_source_context,
+            )
+            if todo_result is not None:
+                return _guard_final_result(todo_result)
+
+        # Opt-in clean local path (VOOL_CLEAN_LOCAL_LOOP, default off): a local-model turn about the
+        # owner's own files or computer runs one plain tool loop instead of the lanes below. None
+        # (flag off, not admitted, RED, owned elsewhere) falls through unchanged. core/clean_loop.
+        from core.clean_loop.hook import maybe_answer as _clean_local_answer
+
+        clean_result = _clean_local_answer(
+            self, text=raw_turn_text, effective_input=effective_input, session_id=session_id,
+            source_context=runtime_source_context, browser_turn=browser_turn,
+        )
+        if clean_result is not None:
+            return _guard_final_result(clean_result)
 
         _currency_may_claim_whole = True
         try:
@@ -2672,6 +3303,39 @@ class VoolAgent(
                 )
             )
         semantic_reach.declined("currency_value_contract")
+
+        # A name said beside a request ("Hi, I'm Kofi, what is the capital of Portugal?") is the
+        # profile's to take before any several-part lane below reads the introduction as a
+        # request it cannot serve (core.operator_profile_turn.observe_name_beside_request).
+        parts_raw_text, parts_effective_input, parts_single_request, parts_plan_text = raw_turn_text, effective_input, False, ""
+        if not browser_turn:
+            from core.operator_profile_turn import observe_name_beside_request, turn_only_states_a_name
+
+            name_beside = observe_name_beside_request(
+                raw_turn_text, effective_input, session_id=session_id,
+                source_context=runtime_source_context, access_policy=access_policy,
+            )
+            if name_beside is not None:
+                parts_raw_text = name_beside["raw"] or raw_turn_text
+                parts_effective_input = name_beside["effective"] or effective_input
+                parts_single_request = bool(name_beside["single"])
+                parts_plan_text = str(name_beside.get("plan") or "")
+            elif turn_only_states_a_name(raw_turn_text):
+                # "my name isnt Agnes, its Sam": the profile seat answers it; there are no parts to plan.
+                parts_single_request = True
+            else:
+                from core.persistent_memory import judged_memory_ask
+
+                if judged_memory_ask(raw_turn_text):
+                    # A message the turn's judge read as asking VOOL's memory (keep, recall or forget, in any
+                    # language) is the memory lane's whole: split into steps, "kur mano palapinė dabar? Ir kokios jos
+                    # spalvos?" and "what colour is my tent, were does it live?" were each answered with every
+                    # step's internal failure reason (blind audit of 58f60bbf3).
+                    parts_single_request = True
+                elif _one_tool_ask_keeps_turn_whole(raw_turn_text, runtime_source_context):
+                    # One ask for one of VOOL's tools, written as the errand plus how to hand it on ("..., give me
+                    # a nudge"): the tool lane's whole, never parts the conductor has no operation for.
+                    parts_single_request = True
 
         # Closed whole-turn contracts do not need semantic decomposition.  Running the conductor
         # first bought a real local-model planner call for exact haikus and user-supplied FX math,
@@ -2725,9 +3389,11 @@ class VoolAgent(
         from core.agent_runtime.turn_planner_hook import ensure_shared_planner_artifact
 
         ensure_shared_planner_artifact(runtime_source_context)
-        conductor_result = None if browser_turn else self._maybe_answer_conductor_turn(
-            effective_input=effective_input,
-            raw_input=raw_turn_text,
+        conductor_result = None if (browser_turn or parts_single_request or inline_document_turn) else self._maybe_answer_conductor_turn(
+            effective_input=parts_effective_input,
+            raw_input=parts_raw_text,
+            # Named only when there is one: every other turn calls the conductor exactly as before.
+            **({"plan_text": parts_plan_text} if parts_plan_text else {}),
             session_id=session_id,
             source_context=runtime_source_context,
         )
@@ -2746,9 +3412,9 @@ class VoolAgent(
         # explanation vanished) and the currency family did the same to a conversion-plus-
         # explanation turn. Pure turns never reach the executor: one lane covering every
         # unit, or no lane covering any, returns None here and keeps its existing path.
-        demand_owned_result = None if browser_turn else self._maybe_answer_demand_owned_turn(
-            effective_input=effective_input,
-            raw_input=raw_turn_text,
+        demand_owned_result = None if (browser_turn or parts_single_request or inline_document_turn) else self._maybe_answer_demand_owned_turn(
+            effective_input=parts_effective_input,
+            raw_input=parts_raw_text,
             session_id=session_id,
             source_context=runtime_source_context,
         )
@@ -2763,7 +3429,7 @@ class VoolAgent(
         # multi-city weather clause ended up losing its own boundary. Returns None for anything
         # that is not LIVE_DATA-classified, or when the typed plan itself finds nothing to answer
         # -- the ordinary planner and every existing lane are untouched below.
-        live_data_result = None if browser_turn else self._maybe_answer_live_data_turn(
+        live_data_result = None if (browser_turn or inline_document_turn) else self._maybe_answer_live_data_turn(
             effective_input=effective_input,
             raw_input=raw_turn_text,
             session_id=session_id,
@@ -2774,8 +3440,8 @@ class VoolAgent(
             return _guard_final_result(live_data_result)
         semantic_reach.declined(semantic_reach.GATE_LIVE_DATA)
 
-        planned_result = None if browser_turn else self._maybe_answer_planned_turn(
-            effective_input=effective_input,
+        planned_result = None if (browser_turn or parts_single_request or inline_document_turn) else self._maybe_answer_planned_turn(
+            effective_input=parts_effective_input,
             session_id=session_id,
             source_context=runtime_source_context,
         )
@@ -2795,6 +3461,103 @@ class VoolAgent(
         # is served instead. No surface list: the eligibility gate is structural (ONE KNOW
         # demand, no attachments), which already excludes read/act verbs and multi-part
         # turns, and surfaces are caller-supplied strings a gate must not enumerate.
+        # A question about the owner's own fact that neither saved memory nor this chat holds is
+        # answered from their OTHER chats and projects, with where it was found -- or plainly not
+        # found -- before any probe or model that sees only this chat can answer "not in the
+        # provided context" or invent a value (core.agent_runtime.cross_chat_recall).
+        if not browser_turn:
+            from core.agent_runtime.cross_chat_recall import (
+                LANE_ID as _CROSS_CHAT_LANE,
+            )
+            from core.agent_runtime.cross_chat_recall import (
+                accept_pending_offer,
+                cross_chat_recall,
+            )
+
+            accepted = accept_pending_offer(effective_input, session_id=session_id)
+            if accepted:
+                # "yes" to "Want me to remember it?": the ordinary remember path saves exactly the
+                # quoted statement, with its scope, revocation and secret checks.
+                from core.persistent_memory import maybe_handle_memory_command
+
+                handled, saved_reply = maybe_handle_memory_command(
+                    accepted, session_id=session_id, source_context=runtime_source_context,
+                )
+                if handled:
+                    saved_result = self._fast_path_result(
+                        session_id=session_id, user_input=effective_input, response=saved_reply,
+                        confidence=1.0, source_context=runtime_source_context, reason=_CROSS_CHAT_LANE,
+                    )
+                    return _guard_final_result(saved_result)
+            from core.agent_runtime.previous_reply_count import LANE_ID as _COUNT_LANE
+            from core.agent_runtime.previous_reply_count import previous_reply_count, previous_result_arithmetic
+
+            counted = previous_reply_count(effective_input, session_id=session_id) or previous_result_arithmetic(
+                effective_input, session_id=session_id
+            )
+            _no_calendar = None
+            if counted is None:
+                _no_mailbox = _no_mailbox_reply(effective_input)
+                _no_calendar = None if _no_mailbox else _no_calendar_reply(effective_input)
+                counted = _no_mailbox or _no_calendar
+            if counted is not None and counted == _no_calendar:
+                # The calendar's own answer with no calendar connected: the operator's calendar lane
+                # owns schedule wording, so the turn says so in its route (routing acceptance
+                # negative-07, CI #681: it was labelled as a count of the previous reply).
+                calendar_result = self._fast_path_result(
+                    session_id=session_id, user_input=effective_input, response=counted,
+                    confidence=1.0, source_context=runtime_source_context,
+                    reason="operator_action_calendar_not_connected", route_prefix="action",
+                )
+                calendar_result.update({"route_skips": ["model", "web", "tool_loop"], "fast_path_hit": True})
+                return _guard_final_result(calendar_result)
+            if counted is None:
+                # A document ask in a chat bound to a project reads the project's own files first.
+                from core.agent_runtime.project_documents import project_document_answer
+
+                counted = project_document_answer(
+                    effective_input, session_id=session_id, source_context=runtime_source_context
+                )
+            if counted is not None:
+                count_result = self._fast_path_result(
+                    session_id=session_id, user_input=effective_input, response=counted,
+                    confidence=1.0, source_context=runtime_source_context, reason=_COUNT_LANE,
+                )
+                count_result.update({"route": _COUNT_LANE, "route_skips": ["model", "web", "tool_loop"],
+                                     "fast_path_hit": True})
+                return _guard_final_result(count_result)
+            cross_recall = cross_chat_recall(effective_input, session_id=session_id, source_context=runtime_source_context)
+            if cross_recall is None:
+                # Handed on to the model, "whats Pieter's last name?" with only "my manager is Pieter ..." saved was
+                # answered "Your manager's last name is Pieter." (Mac, job 19 fold ff3afc71, real local model).
+                from core.agent_runtime.cross_chat_recall import CrossChatRecall, untold_name_part
+
+                untold = untold_name_part(effective_input, session_id=session_id, source_context=runtime_source_context)
+                if untold is not None:
+                    cross_recall = CrossChatRecall(response=untold, found=True)
+            if cross_recall is not None and not cross_recall.found:
+                from core.agent_runtime.cross_chat_recall import CrossChatRecall
+                from core.persistent_memory import _judged_recall_before_not_found
+
+                held = _judged_recall_before_not_found(
+                    effective_input, session_id=session_id, source_context=runtime_source_context)
+                if held is not None:
+                    cross_recall = CrossChatRecall(response=held, found=True)
+            if cross_recall is not None:
+                from core.i18n.lane_receipts import in_the_persons_language
+
+                recall_result = self._fast_path_result(
+                    session_id=session_id,
+                    user_input=effective_input,
+                    response=in_the_persons_language(cross_recall.response, effective_input),
+                    confidence=0.95 if cross_recall.found else 0.9,
+                    source_context=runtime_source_context,
+                    reason=_CROSS_CHAT_LANE,
+                )
+                recall_result.update({"route": _CROSS_CHAT_LANE, "recall_found": cross_recall.found,
+                                      "route_skips": ["model", "web", "tool_loop"], "fast_path_hit": True})
+                return _guard_final_result(recall_result)
+
         ambiguity_result = None if browser_turn else self._maybe_clarify_ambiguous_entity(
             effective_input=effective_input,
             session_id=session_id,
@@ -3006,6 +3769,35 @@ class VoolAgent(
                 return None
         except Exception:
             pass
+        # And for one request over a paste ("Turn this into an X article:", "Summarise this:"):
+        # the pasted sentences and links are its material, not demands of their own, by the
+        # planners' own reader (turn_planner.single_shape_needs_no_planner). Measured on the v0.8
+        # round 6 candidate (11eef8dc): this seam cut "Turn this into an X article:" and a pasted
+        # article into eleven sub-turns that fetched its links and looked for files; on the Mac
+        # the turn ran seven minutes and ended in an HTTP 500. A turn a skill picks stays whole
+        # here too, as in the conductor and the turn planner (_skill_keeps_turn_whole).
+        try:
+            from core.agent_runtime.turn_planner import single_shape_needs_no_planner
+
+            if single_shape_needs_no_planner(str(raw_input or effective_input)):
+                return None
+        except Exception:
+            pass
+        if _skill_keeps_turn_whole(str(raw_input or effective_input), source_context):
+            return None
+        # And for a message the turn's judge settled as ONE recall with no tool ask beside it: "remind me, when is
+        # <name>'s wedding?" asks to be told a saved fact, and "remind me" is how it asks. iMac gate58 on 9a267b88d
+        # (qwen3:8b): the Reminders pick was turned down by its own question and the memory question read a recall,
+        # yet this seam cut the message into "remind me" and the question, and the reply ended in "I could not answer
+        # this part of your message: - remind me (I could not read a date or time in that ...)".
+        try:
+            from core import plugin_ask as _plugin_ask
+
+            _whole = str(raw_input or effective_input)
+            if _plugin_ask.judged_memory_ask(_whole) == "recall" and not _plugin_ask.judged_tool_ask(_whole):
+                return None
+        except Exception:
+            pass
         # --------------------------------------------------------------------
         # PHASE 1 — PRE-DISPATCH ELIGIBILITY. Nothing here may leave side
         # effects: no unit has been handed to a lane, so declining is free.
@@ -3021,6 +3813,10 @@ class VoolAgent(
                 return None
             coverage = demand_coverage(demand_text)
             if not coverage.mixed:
+                return None
+            from core.agent_runtime.demand_ownership import one_file_computation_owns_turn
+
+            if one_file_computation_owns_turn(demand_text, source_context, coverage=coverage):
                 return None
             # The turn's clause decomposition (one model reading, already asked by the conductor)
             # read every clause as ONE request: answer it as one. Measured on the live agent-team run
@@ -3357,6 +4153,53 @@ class VoolAgent(
                     "reason": "demand_owned_mixed_turn_degraded",
                 }
 
+        if outcomes and all(outcome.needs_approval for outcome in outcomes):
+            # A turn whose every unit ended WAITING is an ask, not a failed turn. No unit
+            # answered and none errored: each stopped at an approval boundary and asked,
+            # which is the same truth of the units the branch above stamps for a mixed
+            # turn with answers ('this will delete ... reply to confirm') — the gate that
+            # publishes that route is dead code for this shape only because an asking
+            # sub-turn is never `ok`. Measured on the merged 0.7.7 head: 'yes, delete my
+            # apple note "Tax receipts 2025", cancel that' splits into a delete ask and a
+            # pointer-cancel ask, both waited, and the turn ended "I could not answer any
+            # part of this message" — an ask both children made, misread as a failure.
+            # `merged` already carries every pending unit's request and ask (the
+            # merge-honesty check above guarantees it names each non-ok outcome).
+            _ask_reason = "demand_owned_mixed_turn_ask"
+            _ask_prefix = "deterministic"
+            try:
+                if isinstance(source_context, dict):
+                    from core.turn_contract import TURN_DEMAND_EXECUTORS_KEY
+
+                    _stamped_routes = [
+                        str((row or {}).get("route_reason") or "")
+                        for row in (source_context.get(TURN_DEMAND_EXECUTORS_KEY) or {}).values()
+                        if isinstance(row, dict)
+                    ]
+                    _operator_routes = [r for r in _stamped_routes if r.startswith("operator_action_")]
+                    if _operator_routes and all(r.endswith("approval_required") for r in _operator_routes):
+                        _ask_reason = _operator_routes[0]
+                        _ask_prefix = "action"
+            except Exception:
+                pass
+            try:
+                return self._fast_path_result(
+                    session_id=session_id,
+                    user_input=effective_input,
+                    response=merged.strip() or _degraded_unit_synthesis(outcomes),
+                    confidence=0.86,
+                    source_context=source_context,
+                    reason=_ask_reason,
+                    route_prefix=_ask_prefix,
+                )
+            except Exception:
+                return {
+                    "ok": True,
+                    "response": merged.strip() or _degraded_unit_synthesis(outcomes),
+                    "confidence": 0.5,
+                    "reason": "demand_owned_mixed_turn_ask",
+                }
+
         # Every unit failed. ONE deterministic typed failure summary naming every
         # unmet unit; the external request is not retried through another lane.
         summary = _unmet_unit_summary(tasks, outcomes)
@@ -3559,6 +4402,22 @@ class VoolAgent(
         if turn_has_provider_search(source_context):
             # Live prices and weather are the pinned cloud model's to look up with its own search.
             return None
+        from core.auto_local_only_mode import turn_selected_offline
+
+        if turn_selected_offline(source_context):
+            # The operator chose Offline for this chat: this lane's whole job is a public fetch
+            # the door will refuse, so it does not run and the front door serves the plain
+            # Offline refusal instead. A machine kept fully local still runs the lane so the
+            # door records its genuine pre-dispatch denial (the first-run denial demo reads it).
+            return None
+        from core.remote_fetch_policy import effective_web_available, local_only_active
+
+        if not local_only_active(source_context) and not effective_web_available(source_context):
+            # Web lookups are switched off: nothing goes online until the person opts in, live
+            # weather and prices included (owner decision 2026-11-12). The front door answers a
+            # whole live-data turn with the plain switch sentence; this keeps the lane from
+            # fetching for any turn that reaches it another way.
+            return None
         if dict((source_context or {}).get("raw_output_contract") or {}).get(
             "structured_labels"
         ):
@@ -3603,6 +4462,33 @@ class VoolAgent(
                 return None
         except Exception:
             pass
+
+        # Every subtask of this lane is a live lookup, so it answers to the Web lookups switch
+        # before any plan is built. Measured on 1cbf433 with the switch off: "whats the weather in
+        # London today" and "what is the bitcoin price right now" were fetched live, because only
+        # the fast path behind this lane asked the switch. A refusal here keeps the true answer
+        # on this lane; falling through would hand the model a live question with no data. Under
+        # Local Only the lane still attempts, so the door refuses there and records it: that
+        # record is what the first-run denial demo completes from.
+        from core.remote_fetch_policy import effective_web_available, local_only_active
+
+        if not effective_web_available(source_context) and not local_only_active(source_context):
+            from core.agent_runtime.fast_live_info_runtime_results import (
+                asks_only_for_general_knowledge,
+                disabled_live_info_result,
+            )
+
+            # "Explain how the bitcoin price is determined" classifies LIVE_DATA too, but asks for
+            # no reading: with nothing to look up it is the model's to answer, offline.
+            if asks_only_for_general_knowledge(str(raw_input or effective_input)):
+                return None
+
+            return disabled_live_info_result(
+                self,
+                session_id=session_id,
+                user_input=raw_input,
+                source_context=source_context,
+            )
 
         # Checkpoint 6.5 fail-closed invariant, scoped to MULTIPART LIVE_DATA turns specifically.
         # Found live: "Market data only for Bitcoin and gold." (two assets) classified LIVE_DATA
@@ -4948,7 +5834,10 @@ class VoolAgent(
             f"It's in this chat's workspace: `{absolute or top_folders[0]}`.\n"
             f"Files created/updated there: {listed}."
         )
-        if len(top_folders) == 1:
+        # A file written at the workspace's top is no folder: "seed-order.txt is a top-level folder there" was said
+        # of the very file asked about (iMac gate on c78c018da).
+        if len(top_folders) == 1 and any(len(PurePosixPath(path).parts) > 1 for path in paths
+                                         if not path.startswith(("/", "~"))):
             response += (
                 f" (`{top_folders[0]}` is a top-level folder there.)"
             )
@@ -5445,10 +6334,15 @@ class VoolAgent(
         *,
         effective_input: str,
         raw_input: str = "",
+        plan_text: str = "",
         session_id: str,
         source_context: dict[str, object] | None,
     ) -> dict | None:
         """Answer a message that spans several domains, or None to leave the turn as it was.
+
+        `plan_text`, when given, is the message with a part the profile already took (a name said
+        beside the requests) blanked out at the same length: the parts are PLANNED from it, while
+        everything that accounts for what was asked keeps reading the message as written.
 
         None is the common path and stays cheap: `turn_may_hold_several_requests` rejects a
         single-request message inside `plan_conductor_turn` before any model call is made.
@@ -5466,6 +6360,17 @@ class VoolAgent(
         a blanket `except Exception: return None` and silently retire the conductor.
         """
         if bool((source_context or {}).get("planned_subturn")):
+            return None
+        if _skill_keeps_turn_whole(str(raw_input or effective_input), source_context):
+            # A skill picked this ask: the conductor's steps never read it, so the turn stays whole
+            # for the lane that does (core.tool_offer_assembly.skill_picks_turn).
+            return None
+        from core.memory.admission import holds_a_pasted_message
+
+        if holds_a_pasted_message(str(raw_input or effective_input)):
+            # A pasted email or message is the one thing the ask works on, never more asks: split, its header
+            # lines and body came back as unanswerable requests beside the summary (Mac gate 16 on 0680a8678:
+            # "From: ... -- I couldn't do this part").
             return None
         from core.model_own_tools import turn_has_provider_search
 
@@ -5550,7 +6455,7 @@ class VoolAgent(
             # could not be resolved) plans the RECORDED request again, exactly as the
             # live-data lane re-asks its own. The raw text stays what the user wrote; the
             # plan text is the request it refers to.
-            conductor_text = str(raw_input or effective_input)
+            conductor_text = str(plan_text or raw_input or effective_input)
             try:
                 from core.live_data_continuation import continuation_inherits_live_data
 
@@ -5572,6 +6477,9 @@ class VoolAgent(
                     raw_input=conductor_text,
                     effective_input=effective_input,
                     source_context=turn_context,
+                ),
+                conversation_context=_conductor_conversation_context(
+                    session_id, source_context=turn_context
                 ),
             )
             if plan is None:
@@ -6231,6 +7139,25 @@ class VoolAgent(
                 question, has_attachments=turn_has_attachments, source_context=source_context
             ):
                 return None
+            # A question about THIS chat ("list all the things we covered here", "sum up what we discussed so far")
+            # names the conversation, not a world entity: its answer is the transcript. Real-app gate on the v0.8 line
+            # (Nov 24) and its replay: such asks were adjudicated as world entities and asked back "Which place, person
+            # or thing do you mean?".
+            from core.context_history_authority import asks_about_this_conversation, is_same_chat_history_recall
+
+            if is_same_chat_history_recall(question) or asks_about_this_conversation(question):
+                return None
+            # A fact the owner saved answers it, so no world entity is in question: "what day does Anselm water the
+            # plants?" with "my neighbour Anselm waters the plants on fridays" saved was asked back "Anselm of
+            # Canterbury or the actor?" on the Mac (cbc915ec, real local model).
+            # Nor when a saved fact ties the name to the owner: "whats Tobiah's phone number?" with "my brother Tobiah
+            # lives in Quillon" saved was asked "the biblical Tobiah or the Lion King character?" (held-out set).
+            from core.agent_runtime.cross_chat_recall import saved_memory_answers, saved_memory_names
+
+            if saved_memory_answers(question, session_id=str(session_id or ""), source_context=source_context):
+                return None
+            if saved_memory_names(question, session_id=str(session_id or ""), source_context=source_context):
+                return None
             prior_events: list = []
             try:
                 from core.chat_session_identity import canonical_chat_session_id
@@ -6244,6 +7171,49 @@ class VoolAgent(
                 )
             except Exception:
                 prior_events = []
+            # The chat itself settles the referent: an elliptical continuation ("and harbor?",
+            # "what about the second one") or a question about something the person already
+            # talked about in this chat ("what day is piano" after "my piano lesson moved to
+            # Thursday") is answered from the conversation, never asked back as a world
+            # ambiguity. Measured on the 0.7.8 sweep (2026-11-12, block 1c): both got clarifiers.
+            if prior_events:
+                import re as _re
+
+                from core.chat_housekeeping import query_terms as _terms
+
+                if _re.match(r"\s*(?:and|or|plus|also|but|so|then|what\s+about|how\s+about)\b", question, _re.IGNORECASE):
+                    return None
+                # A question that points back at what the chat just showed ("which is the biggest one
+                # there", "how many are there in it?", "the second one") names its referent by
+                # pointing; it is not a world-entity ambiguity. Red team R1-12 (2026-11-12): both got
+                # "Which place, person or thing do you mean?" one turn after VOOL listed the folder.
+                if _re.search(
+                    r"\b(?:in|from|inside)\s+(?:there|it|that|them)\b"
+                    r"|\bthat\s+(?:folder|directory|file|list|one)\b"
+                    r"|\b(?:first|second|third|fourth|fifth|last|other|previous|next)\s+one\b"
+                    r"|\bthe\s+one\s+(?:before|after)\b|\b(?:one|ones|file|files)\s+there\b",
+                    question,
+                    _re.IGNORECASE,
+                ):
+                    return None
+                asked = set(_terms(question))
+                # A chat about the person's own data (a database, table, sheet, file) answers its
+                # names from that data: "who wrote Ulysses" in a library-database chat got a
+                # world-entity clarifier (database run 8, 2026-11-12).
+                _store_re = _re.compile(
+                    r"\b(?:databases?|db|tables?|spreadsheets?|sheets?|csv|records?|rows?|columns?)\b", _re.IGNORECASE
+                )
+                if any(
+                    _store_re.search(" ".join(str((_e or {}).get(k) or "") for k in ("user", "assistant")))
+                    for _e in prior_events if isinstance(_e, dict)
+                ):
+                    return None
+                for _event in prior_events:
+                    _said = " ".join(
+                        str((_event or {}).get(key) or "") for key in ("user", "assistant", "content", "text")
+                    ) if isinstance(_event, dict) else str(_event or "")
+                    if asked & set(_terms(_said)):
+                        return None
             from core.local_compute_budget import local_compute_seconds
             from core.provider_call_deadline import bind_provider_deadline
 
@@ -6386,6 +7356,10 @@ class VoolAgent(
                 )
             if not verdict.ambiguous:
                 return None
+            from core.entity_ambiguity import referents_read_the_question
+
+            if not referents_read_the_question(verdict, question):
+                return None
             return self._fast_path_result(
                 session_id=session_id,
                 user_input=question,
@@ -6417,6 +7391,9 @@ class VoolAgent(
         """
         if bool((source_context or {}).get("planned_subturn")):
             # A sub-turn is one request by construction. Planning it again would recurse.
+            return None
+        if _skill_keeps_turn_whole(effective_input, source_context):
+            # A skill picked this ask; split, no sub-turn would carry it (skill_picks_turn).
             return None
         if dict((source_context or {}).get("raw_output_contract") or {}).get(
             "structured_labels"
@@ -6646,10 +7623,22 @@ class VoolAgent(
                 _mark_turn_unfulfilled(source_context, f"{reason}" if not failure_text else f"{reason}: {failure_text[:100]}")
             except Exception:
                 pass
-        return agent_fast_command_surface.fast_path_result(
+        result = agent_fast_command_surface.fast_path_result(
             self,
             **kwargs,
         )
+        if reason in _RECORDED_RENDER_REASONS and isinstance(response, str) and isinstance(result, dict):
+            # The memory lane wrote (or refused) the fact itself and composed these bytes from what it did. The
+            # transport's claim gate finalizes with its own context, so the render stamp rides the result, like the
+            # closure verdict: without it a planner call earlier in the turn made "Locked in. I'll remember that."
+            # read as a model's promise and "Nothing was saved" was added under a fact that WAS saved (served on
+            # 066ac524). Byte-exact: text changed after this point is judged as before.
+            # The recall lane's "Here is what I have saved:" is the same: the saved rows, quoted, and nothing a model
+            # wrote ("the boat dates changed" inside a quoted fact read as a claimed action).
+            served = result.get("response")
+            if isinstance(served, str):
+                result["_deterministic_render"] = {"render": served, "route": reason}
+        return result
 
     def _action_fast_path_result(
         self,

@@ -83,6 +83,54 @@ def value_in_text(endpoint: NormalizedEndpoint, text: str) -> bool:
     return False
 
 
+_EMAIL_IN_TEXT = re.compile(r"[^\s@<>(),;:\"']+@[^\s@<>(),;:\"']+\.[^\s@<>(),;:\"']{2,}")
+_PHONE_IN_TEXT = re.compile(r"\+?\d[\d\s().\-]{5,}\d")
+
+
+def _one_slip_apart(a: str, b: str) -> bool:
+    """Whether two values differ by at most two typed slips (a letter missing, extra or changed; two letters swapped
+    count as two)."""
+    if a == b or abs(len(a) - len(b)) > 2:
+        return a == b
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        previous = current
+    return previous[-1] <= 2
+
+
+def as_the_user_typed_it(
+    pairs: list[tuple[dict[str, Any], NormalizedEndpoint]], text: str,
+) -> list[tuple[dict[str, Any], NormalizedEndpoint]]:
+    """The model's email and phone values, each replaced by the one value of its kind in the user's own message that it
+    is a slip of. On the iMac gate of 64798c0fb "add a contact: ..., ieva.r@example.org" was saved with "ivea.r@...":
+    the guard kept the slip out of the contact, and the address the person typed was lost while the reply said it was
+    not in their message. Only the person's own value is ever saved; a wallet address is never matched this way."""
+    if not text:
+        return pairs
+    found = {KIND_EMAIL: [m.group(0).rstrip(".") for m in _EMAIL_IN_TEXT.finditer(text)],
+             KIND_PHONE: [m.group(0).strip() for m in _PHONE_IN_TEXT.finditer(text)]}
+    out = []
+    for raw, endpoint in pairs:
+        if endpoint.kind in found and not value_in_text(endpoint, text):
+            if endpoint.kind == KIND_EMAIL:
+                near = [v for v in found[KIND_EMAIL] if _one_slip_apart(v.casefold(), endpoint.value.casefold())]
+            else:
+                mine = re.sub(r"\D", "", endpoint.value)
+                near = [v for v in found[KIND_PHONE] if len(mine) >= 5 and _one_slip_apart(re.sub(r"\D", "", v), mine)]
+            if len(set(near)) == 1:
+                try:
+                    fixed = {**raw, "value": near[0]}
+                    out.append((fixed, normalize_endpoint(fixed)))
+                    continue
+                except EndpointError:
+                    pass
+        out.append((raw, endpoint))
+    return out
+
+
 def name_in_text(name: str, text: str) -> bool:
     key = names.name_key(name)
     return bool(key) and key in names.name_key(text)
@@ -343,9 +391,40 @@ def _record_suggestions(pending: list[NormalizedEndpoint], *, contact_id: str, d
     return recorded
 
 
+def save_changes_nothing(arguments: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The saved contact a contacts.save would leave as it is, or None when the save may change something.
+
+    A save of a name already saved, carrying no entry, alias or note that contact does not already have, is no change:
+    there is nothing to approve. Mac gate on 561e3e9d0 (installed app, qwen3:8b, 2026-11-23): right after Lena was
+    saved, "do you have Lena's phone number?" was called as a save of the same contact, and the person was asked to
+    approve "save a contact" before being told anything. The saved contact is the answer, read, with nothing changed.
+    Never raises; a call this cannot read may change something as far as this is concerned.
+    """
+    try:
+        args = arguments if isinstance(arguments, dict) else {}
+        name = _clean(args.get("name"))
+        if not name or _clean(args.get("contact_id")) or bool(args.get("create_new")):
+            return None
+        existing = _exact_name_matches(name)
+        if len(existing) != 1:
+            return None
+        contact = existing[0]
+        have = {(str(e.get("kind")), str(e.get("value"))) for e in contact.get("endpoints") or []}
+        if any((endpoint.kind, endpoint.value) not in have for _raw, endpoint in _normalize(_requested_endpoints(args))):
+            return None
+        known = {names.name_key(a) for a in [contact["display_name"], *(contact.get("aliases") or [])]}
+        if any(names.name_key(_clean(a)) not in known for a in _as_list(args.get("aliases")) if _clean(a)):
+            return None
+        if _clean(args.get("notes")) and _clean(args.get("notes")) != _clean(contact.get("notes")):
+            return None
+        return _contact_brief(contact)
+    except Exception:
+        return None
+
+
 def _save(args: dict[str, Any], source_context: dict[str, Any] | None) -> dict[str, Any]:
     proof = proven_user_text(source_context)
-    pairs = _normalize(_requested_endpoints(args))
+    pairs = as_the_user_typed_it(_normalize(_requested_endpoints(args)), proof)
     contact_id = _clean(args.get("contact_id"))
     name = _clean(args.get("name"))
     aliases = [_clean(a) for a in _as_list(args.get("aliases")) if _clean(a)]
@@ -427,7 +506,7 @@ def _update(args: dict[str, Any], source_context: dict[str, Any] | None) -> dict
         notes_lines.append(f"Aliases not added (not in your message): {', '.join(dropped)}.")
     add_aliases = [a for a in add_aliases if a not in dropped]
     remove_aliases = [_clean(a) for a in _as_list(args.get("remove_aliases")) if _clean(a)]
-    additions = _normalize(_requested_endpoints({**args, "endpoints": args.get("add_endpoints")}))
+    additions = as_the_user_typed_it(_normalize(_requested_endpoints({**args, "endpoints": args.get("add_endpoints")})), proof)
     proven_adds = [e for _raw, e in additions if value_in_text(e, proof)]
     unproven_adds = [e for _raw, e in additions if not value_in_text(e, proof)]
     current = {e["endpoint_id"]: e for e in target["endpoints"]}
@@ -517,4 +596,4 @@ def run(intent: str, arguments: dict[str, Any] | None, source_context: dict[str,
     return _result(False, "unsupported", f"Unknown contacts intent {intent}.")
 
 
-__all__ = ["INTENTS", "name_in_text", "proven_user_text", "run", "value_in_text"]
+__all__ = ["INTENTS", "name_in_text", "proven_user_text", "run", "save_changes_nothing", "value_in_text"]

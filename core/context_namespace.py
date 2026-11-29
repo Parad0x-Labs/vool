@@ -80,6 +80,9 @@ def _chat_is_private_now(clean_chat: str) -> bool:
 
     if private_chat.is_private(clean_chat):
         return True
+    if private_chat.chat_has_private_request_in_flight(clean_chat):
+        # A private turn of this chat still running, read from another thread (the page's poll).
+        return True
     if not private_chat.request_is_private():
         return False
     owner = private_chat.private_request_session()
@@ -552,6 +555,7 @@ def set_chat_namespace_state(chat_id: str, state: NamespaceState) -> ContextName
             # nothing left for a later saved turn to carry over.
             with _UNSAVED_LOCK:
                 _UNSAVED.pop(clean_chat, None)
+            _erase_conversation_state(clean_chat)
             if unsaved is not None:
                 return replace(unsaved[0], lifecycle_state="deleted", updated_at=_utcnow())
         raise ValueError("chat namespace does not exist")
@@ -592,10 +596,24 @@ def set_chat_namespace_state(chat_id: str, state: NamespaceState) -> ContextName
         conn.commit()
     finally:
         conn.close()
+    if clean_state == "deleted":
+        _erase_conversation_state(clean_chat)
     namespace = load_chat_namespace(clean_chat)
     if namespace is None:
         raise RuntimeError("context namespace disappeared")
     return namespace
+
+
+def _erase_conversation_state(chat_id: str) -> None:
+    """Deleting a chat deletes the record of what it last asked the runtime to do (core.conversation_state)."""
+    try:
+        from core.conversation_state import erase_chat
+
+        erase_chat(chat_id)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning("conversation_state erase failed for a deleted chat", exc_info=True)
 
 
 #: Session-meta fields a chat can have before its first message is saved without the person having

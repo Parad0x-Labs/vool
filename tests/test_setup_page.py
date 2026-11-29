@@ -114,9 +114,14 @@ def test_the_page_writes_only_through_existing_doors() -> None:
         "/api/projects",
         "/api/settings/prefs",
         "/api/profile/remember",
+        # The first-run model picker uses the same local-model doors Settings > Local models uses:
+        # download a suggested model, add it, check it. No door of its own.
+        "/api/models/local/pull",
+        "/api/models/local/register",
+        "/api/model-tool-certification/run",
     }, posts
     gets = set(re.findall(r"getJSON\('([^']+)'", html))
-    assert gets == {"/api/setup/state"}
+    assert gets == {"/api/setup/state", "/api/models/local/choices", "/api/models/local/pull?model_name="}
     assert "/api/setup/skip" not in html and "/api/setup/dismiss" not in html, "skip and dismiss are preferences, not new doors"
 
 
@@ -135,14 +140,24 @@ def test_a_light_and_a_dark_palette_are_both_declared_and_the_host_chooses() -> 
 
 def test_the_chat_bottom_checklist_is_gone_and_one_line_remains() -> None:
     html = render_vool_chat_html()
-    for gone in ('id="pactCard"', "PACT_COPY", "Step {n} of 8", "pact-card", "/api/onboarding/pact"):
+    for gone in ('id="pactCard"', "PACT_COPY", "Step {n} of 8", "pact-card"):
         assert gone not in html, gone
+    # The card's own feed is gone. What is left of the pact API is its boundary door, the same
+    # live Web lookups read and write Settings uses (vool_settings_page.WEB_LOOKUPS_READ), used by
+    # the model menu since 0.7.8; it carries no tour state.
+    at = [i for i in range(len(html)) if html.startswith("/api/onboarding/pact", i)]
+    assert all(html.startswith(("/api/onboarding/pact?view=boundary", "/api/onboarding/pact/boundary'"), i)
+               for i in at), [html[i:i + 48] for i in at]
     assert html.count('id="setupLine"') == 1
     line = html[html.index('id="setupLine"'):]
     line = line[: line.index("</div>")]
     assert "hidden" in line.split(">", 1)[0], "the line starts hidden; the derived state shows it"
     assert 'id="setupLineOpen"' in line and 'id="setupLineHide"' in line
-    assert "line.hidden = !show;" in html and "const show = !!(d && d.show_chat_line);" in html
+    assert "const show = !!(d && d.show_chat_line);" in html
+    # The line belongs to a NEW, EMPTY chat only (settings-phone-linux-words-20261029): the
+    # state's verdict alone no longer paints it, the eligibility gate does.
+    assert "line.hidden = !show;" not in html
+    assert "setupLineReflect();" in html and "function setupLineEligible()" in html
     # Dismissing is the one persisted choice, through the one prefs door.
     assert "JSON.stringify({ setup_dismissed: true })" in html
     # Opening mirrors Settings: native bridge, named window, the same frame overlay.
@@ -198,7 +213,11 @@ def test_the_prefs_door_accepts_and_reads_back_the_two_setup_fields(tmp_path, mo
 
 
 def _page_script() -> str:
-    html = render_vool_setup_html()
+    # The shared local model picker (core/local_model_picker_fragment.py) rides in the head as its own
+    # script and is checked on its own below: its lines speak the server's check verdict, not a step's state.
+    from core.local_model_picker_fragment import LOCAL_MODEL_PICKER_JS
+
+    html = render_vool_setup_html().replace("<script>" + LOCAL_MODEL_PICKER_JS + "</script>", "", 1)
     m = re.search(r"<script>(.*)</script>", html, re.S)
     assert m, "the setup page carries one inline script"
     return m.group(1)
@@ -275,3 +294,14 @@ def test_the_page_carries_no_oauth_and_no_deep_links() -> None:
             or "https://" in probe
             or re.search(r"\b[a-z][a-z0-9+.-]*://", probe.replace("http://", "").replace("https://", ""))
         ), f"the outbound scan went blind to: {hostile}"
+
+
+def test_the_model_picker_calls_a_model_ready_only_after_its_check_said_so() -> None:
+    """The picker's "ready" line is gated on the check's own readiness answer, never on the download alone."""
+    from core.local_model_picker_fragment import LOCAL_MODEL_PICKER_JS
+
+    js = LOCAL_MODEL_PICKER_JS
+    assert js.index("/api/model-tool-certification/run") < js.index("st.readiness[tag] = ")
+    ready_line = js.index("else if (result.ready)")
+    assert "ready: states.includes('ready')" in js and ready_line > js.index("st.readiness[tag] = ")
+    assert "'/api/models/local/pull'" in js and "addEventListener('click', run)" in js, "a download starts only from the button"

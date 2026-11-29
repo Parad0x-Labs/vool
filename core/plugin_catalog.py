@@ -100,29 +100,69 @@ def _enabled_store_path() -> Path:
     return active_vool_home() / "config" / "plugins_enabled.json"
 
 
+class _EveryPluginOff(frozenset):
+    """The owner's choices could not be read: every plugin counts as off until they are saved again."""
+
+    def __contains__(self, item: object) -> bool:
+        return True
+
+
 def _disabled_ids() -> set[str]:
-    """Plugins the owner turned off. Absent file / parse error -> nothing disabled (all on)."""
+    """Plugins the owner turned off. Absent file -> nothing disabled; unreadable file -> all off."""
     try:
         data = json.loads(_enabled_store_path().read_text(encoding="utf-8"))
-        return {str(x).strip() for x in (data.get("disabled") or []) if str(x).strip()}
-    except Exception:
+    except FileNotFoundError:
         return set()
+    except Exception:
+        return _EveryPluginOff()
+    rows = data.get("disabled") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return _EveryPluginOff()
+    return {str(x).strip() for x in rows if str(x).strip()}
 
 
 def set_plugin_enabled(plugin_id: str, enabled: bool) -> bool:
-    """Persist a plugin's enabled state (owner action). Returns True on a successful write."""
+    """Persist a plugin's enabled state (owner action). Returns True on a successful write.
+
+    Turning a plugin off takes effect now: its consent is withdrawn, its processes stop, and
+    its tools, models and scanner leave every list until it is turned on again.
+    """
     pid = str(plugin_id or "").strip()
     if not pid:
         return False
     disabled = _disabled_ids()
+    if isinstance(disabled, _EveryPluginOff):
+        # Rewrite the unreadable file with every known plugin still off except this choice.
+        from core.plugin_lifecycle import records
+
+        disabled = {known for known, _path in discovered_plugin_sources()} | {r.plugin_id for r in records()}
+    disabled = set(disabled)
     disabled.discard(pid) if enabled else disabled.add(pid)
     path = _enabled_store_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"disabled": sorted(disabled)}), encoding="utf-8")
-        return True
     except Exception:
         return False
+    _apply_owner_choice(pid, enabled)
+    return True
+
+
+def _apply_owner_choice(plugin_id: str, enabled: bool) -> None:
+    from core import plugin_lifecycle
+
+    with contextlib.suppress(Exception):
+        record = plugin_lifecycle.record_for(plugin_id)
+        if not enabled and record is not None and record.enabled:
+            plugin_lifecycle.disable(plugin_id)
+        plugin_lifecycle._invalidate_registration(plugin_id)
+        from core.plugin_tools import load_manifest, register_plugin
+
+        roots = dict(discovered_plugin_sources())
+        root = (Path(record.root) if record is not None and record.stage != plugin_lifecycle.STAGE_UNINSTALLED
+                else roots.get(plugin_id))
+        if root is not None:
+            register_plugin(load_manifest(Path(root) / ".codex-plugin" / "plugin.json"))
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -145,7 +185,12 @@ def _skill_frontmatter(skill_md: Path) -> dict[str, str]:
     for line in match.group(1).splitlines():
         if ":" in line:
             key, value = line.split(":", 1)
-            values[key.strip()] = value.strip()
+            value = value.strip()
+            # A quoted YAML scalar ("decline-politely") is the words inside the quotes: the
+            # add-ons page showed the quotes, and the on/off button sent them as the skill's id.
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            values[key.strip()] = value
     return values
 
 
@@ -167,9 +212,19 @@ def _plugin_entry(plugin_dir: Path, *, bundled: bool = False) -> dict[str, Any] 
             if not md.is_file():
                 continue
             front = _skill_frontmatter(md)
+            # A shipped pack's copy of a developer skill (audience: developer) stays off a
+            # person's list, like the native library's; an external pack cannot hide by it.
+            if first_party and front.get("audience", "").strip().lower() == "developer" and not _developer_skills_on():
+                continue
             skills.append({
                 "name": front.get("name") or skill_dir.name,
+                # The one disable store (core.native_skill_library) turns a skill off by its name;
+                # the add-ons page shows the state and its on/off button from this field.
+                "enabled": str(front.get("name") or skill_dir.name).strip() not in _disabled_skill_names(),
                 "description": front.get("description", ""),
+                # The one plain line a person reads (frontmatter `summary:`); the page falls back
+                # to the description when an author wrote none.
+                "summary": front.get("summary", "").strip(),
                 "slug": skill_dir.name,
                 # The Add-ons page offers "Publish to Skill Codex" only for a skill the person made.
                 "own": not first_party and is_own_skill(skill_dir),
@@ -189,6 +244,74 @@ def _plugin_entry(plugin_dir: Path, *, bundled: bool = False) -> dict[str, Any] 
     }
 
 
+def package_badges(plugin_id: str, plugin_dir: Path | None = None, *, index: dict | None = None) -> list[str]:
+    """The team badges of a plugin on this device, or none.
+
+    Only the signed badge document VOOL verified can give one, and only to the exact package: the
+    plugin's files are hashed as they are now and must equal the checksum two people signed for.
+    Nothing in the plugin's own setup file is read for this.
+    """
+    try:
+        from core.plugin_lifecycle import manifest_digest, record_for
+        from core.registry.badges import badges_for
+        from core.registry.client import local_badges
+
+        index = local_badges() if index is None else index
+        if not any(digest_type == "package" for digest_type, _ in index):
+            return []  # the usual case: no plugin badge exists, so no plugin is hashed
+        if plugin_dir is None:
+            record = record_for(plugin_id)
+            if record is None or not record.root:
+                return []
+            plugin_dir = Path(record.root)
+        return badges_for(index, "package", manifest_digest(Path(plugin_dir)), kind="plugin", package_id=plugin_id)
+    except Exception:
+        return []
+
+
+def _developer_skills_on() -> bool:
+    from core.native_skill_library import developer_skills_on
+
+    return developer_skills_on()
+
+
+def _disabled_skill_names() -> set[str]:
+    try:
+        from core.native_skill_library import disabled_skill_ids
+
+        return set(disabled_skill_ids())
+    except Exception:
+        return set()
+
+
+def skill_summary(skill_md: Path | str) -> str:
+    """The one plain line a person reads about a skill: its ``summary:`` frontmatter, or "".
+
+    ``description`` is what skill picking compares, so it is written for matching and often
+    reads as instructions. ``summary`` is display only: nothing picks a skill by it.
+    """
+    if not skill_md:
+        return ""
+    return _skill_frontmatter(Path(skill_md)).get("summary", "").strip()
+
+
+def native_skill_summaries() -> dict[str, str]:
+    """``{skill id: summary}`` for every loaded skill whose SKILL.md has a ``summary:`` line."""
+    try:
+        from core.native_skill_library import load_skill_contracts
+
+        contracts = load_skill_contracts().contracts
+    except Exception:
+        return {}
+    out: dict[str, str] = {}
+    for contract in contracts:
+        path = str(getattr(contract, "path", "") or "")
+        line = skill_summary(path) if path.endswith("SKILL.md") else ""
+        if line:
+            out[str(contract.id)] = line
+    return out
+
+
 def _native_library_entry() -> dict[str, Any] | None:
     """The first-party native skill library as one catalog entry, for the SAME projection.
 
@@ -197,30 +320,36 @@ def _native_library_entry() -> dict[str, Any] | None:
     a library that cannot be read yields no entry rather than an error page.
     """
     try:
-        from core.native_skill_library import skill_inventory
+        from core.native_skill_library import developer_skill_ids, shown_to_people, skill_inventory
 
-        rows = skill_inventory()
+        # VOOL's own developer skills are not listed for a person (developer setting off).
+        developer = developer_skill_ids()
+        rows = [row for row in skill_inventory() if shown_to_people(str(row.get("id") or ""), developer=developer)]
     except Exception:
         return None
     if not rows:
         return None
+    summaries = native_skill_summaries()
     skills = [
         {
             "name": row["id"],
             "description": row.get("description") or "",
+            "summary": summaries.get(str(row["id"]), ""),
             "version": row.get("version") or "",
             "enabled": bool(row.get("enabled")),
             "available": bool(row.get("available")),
-            "reason": row.get("reason") or "",
+            # Shown to people: the plain reason. The typed one stays under reason_code.
+            "reason": row.get("plain_reason") or row.get("reason") or "",
+            "reason_code": row.get("reason") or "",
         }
         for row in rows
     ]
     return {
         "id": "native-library",
-        "name": "Native Skill Library",
+        "name": "Built-in skills",
         "version": "1.0.0",
-        "description": "The skill packages shipped with the runtime itself.",
-        "category": "First-party",
+        "description": "The skills that come with VOOL. Turn any one of them on or off under Skills.",
+        "category": "Built in",
         "first_party": True,
         "tools": [],
         "permissions": [],
@@ -312,6 +441,7 @@ _STORAGE: dict[str, Any] = {
     "plugins_dir": "",
     "detail": "",
     "reason": "",
+    "mac_settings_pane": "",
     "entries": (),
     "packs": (),
     "loaded": (),
@@ -423,7 +553,7 @@ def _reason_for(state: str, plugins_dir: str, detail: str, budget_s: float | Non
     if state == STORAGE_DENIED:
         return (
             f"Access to the plugin folder was denied ({plugins_dir}: {detail}). Grant VOOL access to "
-            "that folder (System Settings › Privacy & Security › Files and Folders), then Rescan. "
+            "that folder (the Mac's System Settings, under Privacy & Security › Files and Folders), then Rescan. "
             "The app is running without plugins until then; nothing was disabled or changed."
         )
     if state == STORAGE_STALLED:
@@ -439,6 +569,13 @@ def _reason_for(state: str, plugins_dir: str, detail: str, budget_s: float | Non
             "without plugins. Rescan once the folder is readable. Nothing was disabled or changed."
         )
     return "Plugin storage has not been checked yet."
+
+
+def _mac_settings_pane_for(state: str) -> str:
+    """The Mac System Settings pane a denied folder's next step names (Files and Folders), or "" (no button)."""
+    from core.mac_settings import settings_pane
+
+    return settings_pane("files") if state == STORAGE_DENIED else ""
 
 
 def _publish(**fields: Any) -> None:
@@ -484,7 +621,7 @@ def _probe_and_publish(*, budget_s: float, register: bool, reason: str) -> dict[
     if root is None:
         _publish(
             state=STORAGE_MISSING, root="", plugins_dir="", detail="no `plugins/` directory at the configured root",
-            reason=_reason_for(STORAGE_MISSING, "", "", budget_s), entries=(), packs=(), loaded=(), errors=(),
+            reason=_reason_for(STORAGE_MISSING, "", "", budget_s), mac_settings_pane="", entries=(), packs=(), loaded=(), errors=(),
             last_attempt_at=now, completed_at=now, elapsed_ms=0, budget_s=float(budget_s), last_reason=reason,
             in_flight=False, probe_pid=None, probe_lingering=False, registered_root="", registered_entries=(),
         )
@@ -527,6 +664,7 @@ def _probe_and_publish(*, budget_s: float, register: bool, reason: str) -> dict[
         _publish(
             state=state, detail=str(result.get("detail") or ""),
             reason=_reason_for(state, str(plugins_dir), str(result.get("detail") or ""), budget_s),
+            mac_settings_pane=_mac_settings_pane_for(state),
             entries=entries, packs=packs, loaded=loaded_ids, errors=errors, completed_at=_utcnow(),
             elapsed_ms=result.get("elapsed_ms"), in_flight=False,
             probe_pid=result.get("probe_pid"), probe_lingering=bool(result.get("lingering")),
@@ -786,10 +924,14 @@ def read_plugin_catalog() -> dict[str, Any]:
     bundled_roots = bundled_plugin_dirs()
     external_ok = root is not None and storage.get("state") == STORAGE_ACCESSIBLE
     if external_ok or bundled_roots:
+        from core.registry.client import local_badges
+
+        badge_index = local_badges()  # read once for the whole listing
         for plugin_id, plugin_dir in discovered_plugin_sources():
             entry = _plugin_entry(plugin_dir, bundled=plugin_dir in bundled_roots)
             if entry is None:
                 continue
+            entry["badges"] = package_badges(plugin_id, plugin_dir, index=badge_index)
             entry["enabled"] = plugin_id not in disabled
             from core.addon_store import available, is_managed
             if is_managed(plugin_id):
@@ -804,6 +946,10 @@ def read_plugin_catalog() -> dict[str, Any]:
                 entry["enabled"] = entry["enabled"] and is_available(plugin_id, root=plugin_dir)
                 entry["registry_id"] = record.source.removeprefix("registry:")
                 entry["registry_available"] = is_available(plugin_id, root=plugin_dir)
+                from core.registry.client import installed_facts
+
+                # Rate button and the team's notice, for the installed card. Read from this device only.
+                entry["registry"] = installed_facts(entry["registry_id"])
             entry["origin"] = "bundled" if (bundled_root is not None and plugin_dir.parent == bundled_root) else "installed"
             entry["root"] = str(plugin_dir.parent.parent)
             plugins.append(entry)

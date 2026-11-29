@@ -324,6 +324,22 @@ def _denial_subjects(sentence: str, evidence: TurnEvidence) -> list[tuple[str, s
     return found
 
 
+#: Attempt statuses that mean the runtime refused the call before anything left the machine.
+_REFUSED_BEFORE_DISPATCH = frozenset({
+    "disabled", "disabled_by_policy", "unsupported", "unavailable", "refused", "blocked",
+    "private_target_refused", "runtime_origin_refused", "web_off", "offline",
+})
+_DENIES_TRYING_RE = re.compile(r"\b(?:try|tried|trying|attempt(?:ed|ing)?|call(?:ed)?|contact(?:ed)?)\b", re.IGNORECASE)
+
+
+def _refused_before_dispatch(attempts: tuple[Any, ...]) -> bool:
+    return all(
+        not bool(getattr(a, "ok", True))
+        and str(getattr(a, "status", "") or "").strip().lower() in _REFUSED_BEFORE_DISPATCH
+        for a in attempts
+    )
+
+
 def _matching_attempts(kind: str, subject: str, evidence: TurnEvidence, *, whole_conversation: bool):
     if kind == SUBJECT_HOST:
         return evidence.attempts_against_host(subject, whole_conversation=whole_conversation)
@@ -448,13 +464,27 @@ def _repair_denial(
     )
 
 
+# "called" that NAMES a thing ("a file called budget.pdf", "anything called notes") is no call. Read as
+# the access verb, the disk-PDF lane's own true sentence "I could not find a file called
+# site-survey-vk73.pdf anywhere in ~" became a denial of calling that file, and the reply was replaced
+# with "I cannot verify from runtime evidence whether a read of site-survey-vk73.pdf occurred"
+# (served, round-8 head 2026-11-13, clean loop on and off alike).
+_NAMING_CALLED_RE = re.compile(
+    r"\b(?:(?:a|an|the|any|some|one|no)\s+(?:[\w-]+\s+){0,2}?|"
+    r"(?:anything|something|nothing|everything|files?|folders?|documents?|pdfs?|apps?|notes?)\s+)"
+    r"(?:called|named)\b",
+    re.IGNORECASE,
+)
+
+
 def _check_denial(sentence: str, evidence: TurnEvidence, *, whole_conversation: bool) -> ClaimFinding | None:
+    probe = _NAMING_CALLED_RE.sub(lambda m: m.group(0)[: -len(m.group(0).split()[-1])] + "named", sentence)
     if not (
-        _VERB_DENIAL_RE.search(sentence)
-        or _EVENT_DENIAL_RE.search(sentence)
-        or _PASSIVE_DENIAL_RE.search(sentence)
-        or _ACTIVE_QUANTIFIED_DENIAL_RE.search(sentence)
-        or _FRONTED_NEGATION_DENIAL_RE.search(sentence)
+        _VERB_DENIAL_RE.search(probe)
+        or _EVENT_DENIAL_RE.search(probe)
+        or _PASSIVE_DENIAL_RE.search(probe)
+        or _ACTIVE_QUANTIFIED_DENIAL_RE.search(probe)
+        or _FRONTED_NEGATION_DENIAL_RE.search(probe)
     ):
         return None
     if _NOT_A_SELF_REPORT_RE.search(sentence):
@@ -464,6 +494,20 @@ def _check_denial(sentence: str, evidence: TurnEvidence, *, whole_conversation: 
         return None
     for kind, subject in subjects:
         attempts = _matching_attempts(kind, subject, evidence, whole_conversation=whole_conversation)
+        if attempts and _refused_before_dispatch(attempts) and not _DENIES_TRYING_RE.search(sentence):
+            # "Web lookups are off, so I didn't open example.com": every matching attempt was refused
+            # before anything left the machine, so the page was never opened -- the denial is the
+            # trace's own fact. Rewriting it as "Activity shows tried example -- failed (disabled).
+            # I cannot claim otherwise" replaced a true plain sentence with a false-sounding one
+            # (0.7.8 sweep block 2c, WEB-READ-01). A denial of TRYING stays contradicted.
+            return ClaimFinding(
+                kind="tool_action_denial",
+                subject=f"{kind}:{subject}",
+                verdict=VERDICT_SUPPORTED,
+                sentence=sentence,
+                replacement=sentence,
+                detail="every matching attempt was refused before dispatch",
+            )
         if attempts:
             replacement, detail = _repair_denial(kind, subject, VERDICT_CONTRADICTED, attempts, evidence)
             return ClaimFinding(

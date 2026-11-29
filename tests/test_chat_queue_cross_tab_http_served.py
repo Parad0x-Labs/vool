@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -48,6 +49,26 @@ def _sid(name: str) -> str:
 def _queue_state(daemon, session_id: str) -> dict:
     with urlopen(daemon.base_url + "/api/chat/queue?session=" + session_id, timeout=3) as response:
         return json.load(response)
+
+
+def _queue_rows(home, session_id: str) -> list[dict]:
+    """The chat's message-queue rows as the daemon's database holds them, any status."""
+    import sqlite3
+
+    rows: list[dict] = []
+    for path in sorted(Path(home).rglob("*.db")) + sorted(Path(home).rglob("*.sqlite3")):
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        except sqlite3.Error:
+            continue
+        try:
+            conn.row_factory = sqlite3.Row
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_queue'").fetchone():
+                continue
+            rows += [dict(r) for r in conn.execute("SELECT * FROM message_queue WHERE session_id = ? ORDER BY seq", (session_id,))]
+        finally:
+            conn.close()
+    return rows
 
 
 def _queue_post(daemon, body: dict) -> dict:
@@ -308,7 +329,9 @@ def test_an_instant_answer_frees_the_chat_at_once(http_rig):
 
     status, body = _turn_post(daemon, "what version are you running?", session_id, turn_id="t-ver-1", timeout=60.0)
     assert status == 200, (status, body)
-    assert "VOOL release" in json.dumps(body), body
+    # The door's own build answer names the running version ("You are on VOOL 0.8.0-beta ..."); the
+    # wording may change, the instant answer and the free slot below may not.
+    assert re.search(r"VOOL \d+\.\d+\.\d+", json.dumps(body)), body
     assert _queue_state(daemon, session_id).get("turn_active") is False, "the instant answer left the chat busy"
     status, body = _turn_post(daemon, M2, session_id, turn_id="t-ver-2", timeout=120.0)
     assert status == 200, (status, body)
@@ -676,17 +699,21 @@ def test_opening_a_chat_pumps_its_pending_queue_robust(tmp_path, monkeypatch):
             tab_c = context.new_page()
             tab_c.goto(daemon.base_url + "/chat", wait_until="domcontentloaded")
             _wait_for(lambda: tab_c.evaluate("displayedChat") == session_id, 10, "third page never settled")
+            # A message typed while the task works goes to the task first (V-025): it is kept on disk
+            # as a held row the task may still take in, and becomes the chat's next queued message
+            # when the task ends without it.
             tab_c.locator("#input").fill(M2)
             tab_c.locator("#send").click()
-            _wait_for(
-                lambda: [i for i in _queue_state(daemon, session_id).get("queue") or [] if i.get("status") == "pending"],
-                15,
-                "M2 never queued",
-            )
+            _wait_for(lambda: [r for r in _queue_rows(home, session_id) if r["status"] == "held"], 15, "M2 was never kept")
             tab_c.close()
             tab_a.close()
             provider.release(M1)
             _wait_for(lambda: not _queue_state(daemon, session_id).get("turn_active"), 45, "worker never finished")
+            _wait_for(
+                lambda: [i for i in _queue_state(daemon, session_id).get("queue") or [] if i.get("status") == "pending"],
+                15,
+                "M2 never queued after the task ended",
+            )
 
             tab_b.locator("#newChat").click()
             _wait_for(lambda: tab_b.evaluate("displayedChat") != session_id, 5, "tab B never opened a fresh chat")

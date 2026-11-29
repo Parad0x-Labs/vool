@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from dataclasses import replace as dataclass_replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -87,6 +88,8 @@ def dispatch_operator_action(
         return _handle_cleanup_temp_files(intent, task_id=task_id, session_id=session_id)
     if intent.kind == "move_path":
         return _handle_move_path(intent, task_id=task_id, session_id=session_id)
+    if intent.kind == "make_directory":
+        return _handle_make_directory(intent, task_id=task_id, session_id=session_id)
     if intent.kind == "schedule_calendar_event":
         # An approval id that names a PROVIDER proposal/update/cancel belongs to that lane;
         # only ids with no provider row fall through to the local .ics draft handler. An
@@ -304,7 +307,245 @@ def _handle_move_path(
         evaluate_local_action_fn=ExecutionGate.evaluate_local_action,
         move_fn=shutil.move,
         audit_log_fn=audit_logger.log,
+        resolve_everyday_move_fn=resolve_everyday_move,
     )
+
+
+def _folder_target(place: str, name: str) -> Path:
+    """The folder a make_directory ask names: exactly ``<home>/<place>/<name>``, or ValueError in plain words.
+
+    The operator lane's own authority (the move lane's class of guard, not the generic machine-tool
+    one): the target is CONSTRUCTED inside the owner's own home root from a place on the fixed
+    root list and a name with no path separators, then verified to have stayed there; the denied
+    paths list and this runtime's own state directories refuse it. The generic tool authority's
+    protected-state probe also covers the active database's parent directory, which on the test
+    rig (and any runtime that keeps its database beside the person's folders) is an ancestor of
+    the person's own home -- there it would refuse every owner-local folder, so it is not the
+    authority this lane resolves through.
+    """
+    roots = {"Desktop": "Desktop", "Downloads": "Downloads", "Documents": "Documents"}
+    root = roots.get(str(place or ""))
+    clean_name = str(name or "").strip(" '\"")
+    if root is None or not clean_name:
+        raise ValueError("Tell me the folder's name and where it belongs (Desktop, Downloads, or Documents).")
+    if re.search(r"[/\\\x00]", clean_name) or clean_name in {".", ".."} or clean_name.startswith("."):
+        raise ValueError(f"I won't use \"{name}\" as a folder name: it is not a plain folder name.")
+    home = Path.home().resolve()
+    outside = f"I can only set a folder up inside your own Desktop, Downloads, or Documents, not \"{name}\"."
+    # Every check reads the real place: a Desktop that is a link elsewhere (into this runtime's own state, or
+    # anywhere outside the home) is followed first, and both the root and the folder must stay in the home.
+    root_dir = (home / root).resolve()
+    if root_dir == home or not str(root_dir).startswith(str(home) + os.sep):
+        raise ValueError(outside)
+    unresolved = root_dir / clean_name
+    if unresolved.is_symlink():
+        raise ValueError(f"I won't use \"{name}\": something with that name is already there and points elsewhere.")
+    resolved = unresolved.resolve()
+    if resolved.parent != root_dir or not str(resolved).startswith(str(root_dir) + os.sep):
+        raise ValueError(outside)
+    if _path_is_denied(resolved):
+        raise ValueError(f"I won't create folders at \"{_home_label(resolved)}\": that path is on this computer's denied list.")
+    from core import runtime_paths
+
+    for state_root in (runtime_paths.active_data_dir(), runtime_paths.active_config_home_dir()):
+        try:
+            state_form = Path(state_root).resolve()
+        except Exception:
+            continue
+        if str(resolved).startswith(str(state_form) + os.sep) or str(state_form).startswith(str(resolved) + os.sep):
+            raise ValueError(
+                f"{_home_label(resolved)} is this runtime's own state, so I won't put a person's folder there; nothing was touched."
+            )
+    return resolved
+
+
+def _handle_make_directory(
+    intent: OperatorActionIntent,
+    *,
+    task_id: str,
+    session_id: str,
+) -> OperatorActionResult:
+    def _resolve(previewed_path: str, write: bool = True) -> Path:
+        # The preview stored the exact target; the same authority re-resolves it at execution time.
+        scope_place = ""
+        scope_name = ""
+        candidate = Path(str(previewed_path or ""))
+        if candidate.name and candidate.parent.name in {"Desktop", "Downloads", "Documents"}:
+            scope_place = candidate.parent.name
+            scope_name = candidate.name
+        return _folder_target(scope_place, scope_name)
+
+    return operator_handlers.handle_make_directory(
+        intent,
+        task_id=task_id,
+        session_id=session_id,
+        load_pending_action_fn=_load_pending_action,
+        create_pending_action_fn=_create_pending_action,
+        mark_action_executed_fn=_mark_action_executed,
+        evaluate_local_action_fn=ExecutionGate.evaluate_local_action,
+        resolve_machine_directory_fn=lambda raw, write=True: _resolve(raw),
+        home_label_fn=_home_label,
+        audit_log_fn=audit_logger.log,
+    )
+
+
+def resolve_everyday_move(text: str) -> dict[str, str] | str | None:
+    """The one file "move the cat photo from Pictures to my Desktop" means, as a move request.
+
+    Returns ``{"source_path", "destination_dir"}``, a plain sentence when no file or several files fit, or ``None``
+    when the words are not such a move. Finds by the file's name words in the folder named (or in the owner's
+    readable folders), the same lookup as "find the pic of the cat on the sofa".
+    """
+    from core.execution.constants import _DESCRIBED_KIND, _DESCRIBED_STOP
+    from core.operator.parser import EVERYDAY_MOVE_RE
+    from core.runtime_execution_tools import _machine_find_file
+
+    match = EVERYDAY_MOVE_RE.search(str(text or ""))
+    if match is None:
+        return None
+    # Resolved, like the finder's own roots and the write guard's probe: on macOS the OS home
+    # symlink (/var -> /private/var) would otherwise make the in-folder test below drop the one
+    # file the finder did find (measured 2026-10-31: "move the cat photo from Pictures").
+    home = Path.home().resolve()
+    destination = home / match.group("dst").capitalize()
+    source_place = (match.group("src") or "").capitalize()
+    what = match.group("what").strip(" .'\"")
+    tokens = re.findall(r"[a-z0-9]+", what.lower())
+    if any(token in ("all", "every", "each", "both", "everything", "files", "photos", "pictures", "pics", "images",
+                     "screenshots", "videos", "documents", "pdfs") for token in tokens):
+        return "I move one file at a time here. Name the one file to move, like \"move cat_on_sofa.png to my Desktop\"."
+    kind = next((_DESCRIBED_KIND[token] for token in tokens if token in _DESCRIBED_KIND), "")
+    words = [token for token in tokens if token not in _DESCRIBED_STOP and token not in _DESCRIBED_KIND and len(token) >= 2]
+    named = Path(what).suffix and len(what.split()) == 1
+    if not words and not named:
+        return None
+    lead = what if named else max(words, key=len)
+    found = _machine_find_file({"name": lead})
+    if found.ok and ((found.details or {}).get("observation") or {}).get("truncated"):
+        return f"Too many files match \"{what}\" to pick one. Give more of its name, and nothing was moved."
+    candidates = [Path(os.path.expanduser(str(path))) for path in ((found.details or {}).get("matches") or [])] if found.ok else []
+    suffixes = {"image": (".png", ".jpg", ".jpeg", ".heic", ".heif", ".gif", ".webp", ".tif", ".tiff", ".bmp"),
+                "video": (".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"), "pdf": (".pdf",)}.get(kind)
+    fits = []
+    for path in dict.fromkeys(candidates):
+        lowered = str(path).lower()
+        if named and path.name.lower() != what.lower():
+            continue
+        if not named and not _has_every_word(path.stem, words):
+            continue
+        if suffixes and not lowered.endswith(suffixes):
+            continue
+        if source_place and (home / source_place) not in path.parents:
+            continue
+        if destination in path.parents and path.parent == destination:
+            continue
+        fits.append(path)
+    where = f"your {source_place}" if source_place else "your folders"
+    if not fits:
+        return f"I couldn't find a file like \"{what}\" in {where}, so nothing was moved."
+    if len(fits) > 1:
+        listed = "\n".join(f"- {_home_label(path)}" for path in fits[:10])
+        return f"More than one file fits \"{what}\" in {where}. Say which one to move:\n{listed}"
+    return {"source_path": str(fits[0]), "destination_dir": str(destination)}
+
+
+def _has_every_word(name: str, words: list[str]) -> bool:
+    """Each described word is a whole word of the file name ("cat" in cat_on_sofa, not in "allison_headshot")."""
+    have = set()
+    for token in re.findall(r"[a-z0-9]+", name.lower()):
+        have.update({token, token[:-1] if token.endswith("s") else token})
+    return all(word in have or (word.endswith("s") and word[:-1] in have) for word in words)
+
+
+def _home_label(path: Path) -> str:
+    try:
+        return "~/" + str(path.relative_to(Path.home()))
+    except ValueError:
+        return str(path)
+
+
+_BARE_GO_AHEAD = frozenset({"ok", "okay", "sure", "yes move it", "move it", "ok move it", "yes go", "yep", "yeah", "y"})
+# The approval line each staged preview ends with, and the staged kind it belongs to.
+_OFFERED_PREVIEW_KINDS = (
+    ("move_path", re.compile(r"Reply with: approve move (?P<id>[0-9a-f][0-9a-f\-]{7,63})\s*$", re.IGNORECASE),
+     "Move preview ready.", "move"),
+    ("make_directory", re.compile(r"Reply with: approve folder (?P<id>[0-9a-f][0-9a-f\-]{7,63})\s*$", re.IGNORECASE),
+     "Folder preview ready.", "folder"),
+)
+
+
+def _served_last_assistant_text(session_id: str) -> str:
+    """The last reply THIS server showed this chat, from its own dialogue record.
+
+    A client that sends no conversation history of its own still answers a preview this server
+    showed in the same chat; the served store (dialogue_turns, speaker_role="assistant") is the
+    record of that preview. Read-only, and only the text — every approval condition (pending in
+    this chat, offered recently, preview-shaped) is still checked by the caller.
+    """
+    try:
+        from storage.dialogue_memory import recent_dialogue_turns
+
+        rows = recent_dialogue_turns(str(session_id or ""), speaker_roles=("assistant",), limit=1)
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    return str(rows[0].get("raw_input") or rows[0].get("normalized_input") or "").strip()
+
+
+def approval_the_answer_offered(
+    text: str, *, session_id: str, source_context: dict[str, Any] | None = None
+) -> OperatorActionIntent | None:
+    """A bare "yes please" right after the preview this chat just showed approves THAT staged action.
+
+    Measured in the 2026-10-27 audit: the person answered the preview with "yes please" and nothing moved, because
+    only "approve move <id>" was read. Only a whole message that is a go-ahead counts, only when the answer the chat shows
+    last is a staged preview ending in its approval line, and only while that action is still
+    pending in this chat and was offered in the last 15 minutes; anything else is not an approval.
+    When the client sent no conversation history at all, the record of what this server itself
+    showed in this chat (the served dialogue store) stands in as that answer — the same conditions
+    are checked against it.
+    """
+    from core.agent_runtime.proceed_intent_support import _PROCEED_PATTERNS
+
+    if str(text or "").strip().endswith("?"):
+        return None  # "yes?" asks; it does not approve
+    words = " ".join(re.sub(r"[.!,]+", " ", str(text or "").lower()).split())
+    if not words or (words not in _PROCEED_PATTERNS and words not in _BARE_GO_AHEAD):
+        return None
+    if words == "no proceed":
+        return None
+    # The answer the chat window shows last (what the person said yes to). It can only name an action this
+    # server previewed: the id must still be pending in THIS chat, and a fresh one.
+    history = [item for item in (list((source_context or {}).get("client_conversation_history") or [])
+                                 if isinstance(source_context, dict) else []) if isinstance(item, dict)]
+    if history and history[-1].get("role") == "user" and str(history[-1].get("content") or "").strip() == str(text or "").strip():
+        history = history[:-1]  # the window may send this very message along
+    last = history[-1] if history else {}
+    answer = str(last.get("content") or "").strip() if last.get("role") == "assistant" else ""
+    if not answer and not history:
+        answer = _served_last_assistant_text(session_id)
+    for kind, offered_re, preview_prefix, word in _OFFERED_PREVIEW_KINDS:
+        offered = offered_re.search(answer)
+        if offered is None or not answer.startswith(preview_prefix):
+            continue
+        action_id = offered.group("id")
+        pending = _load_pending_action(session_id=session_id, action_kind=kind, action_id=action_id)
+        if pending is None or not _offered_recently(pending):
+            return None
+        return OperatorActionIntent(kind=kind, approval_requested=True, action_id=action_id,
+                                    raw_text=f"approve {word} {action_id}")
+    return None
+
+
+def _offered_recently(pending: dict[str, Any], *, minutes: int = 15) -> bool:
+    try:
+        created = datetime.fromisoformat(str(pending.get("created_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - created <= timedelta(minutes=minutes)
 
 
 def _handle_schedule_calendar_event(
@@ -355,7 +596,9 @@ def _handle_list_reminders(
         intent,
         task_id=task_id,
         session_id=session_id,
-        list_reminders_fn=_list_reminders,
+        list_owner_reminders_fn=_list_owner_reminders,
+        chat_label_fn=_ChatLabels().get,
+        is_private_chat_fn=_is_private_chat,
         now_fn=lambda: CLOCK.now_utc().isoformat(),
         audit_log_fn=audit_logger.log,
     )
@@ -367,6 +610,8 @@ def _handle_cancel_reminder(
     task_id: str,
     session_id: str,
 ) -> OperatorActionResult:
+    if str(getattr(intent, "referent", "") or ""):
+        return _handle_cancel_referent(intent, task_id=task_id, session_id=session_id)
     return operator_handlers.handle_cancel_reminder(
         intent,
         task_id=task_id,
@@ -375,6 +620,88 @@ def _handle_cancel_reminder(
         list_reminders_fn=_list_reminders,
         cancel_reminder_fn=_cancel_reminder,
         audit_log_fn=audit_logger.log,
+        owner_rows_fn=_visible_owner_reminders,
+    )
+
+
+def _handle_cancel_referent(
+    intent: OperatorActionIntent,
+    *,
+    task_id: str,
+    session_id: str,
+) -> OperatorActionResult:
+    """Resolve a pointer-only cancel ("cancel that one") against what this chat actually holds.
+
+    The pointer means the last thing waiting: the most recently created still-pending reminder in
+    this chat, else the newest still-waiting queued message. Either way the REAL cancel runs and
+    the reply is its real result; when this chat holds nothing to point at, the reply says so
+    and asks which thing was meant, instead of claiming a cancel that did not happen or ending
+    the request as a failure. The turn's own message cannot be a
+    candidate: a dispatched turn has claimed its queue row (it is in flight, not pending), and a
+    reminder row only exists once a scheduling turn created it.
+    """
+    rows = _list_reminders(session_id=session_id, include_delivered=False)
+    pending = [row for row in rows if str(row.get("status")) in {"scheduled", "delivery_uncertain"}]
+    if pending:
+        latest = max(
+            pending,
+            key=lambda row: (str(row.get("created_at") or ""), str(row.get("due_at_utc") or "")),
+        )
+        resolved = dataclass_replace(intent, action_id=str(latest.get("reminder_id")), referent=None)
+        return operator_handlers.handle_cancel_reminder(
+            resolved,
+            task_id=task_id,
+            session_id=session_id,
+            load_reminder_fn=_load_reminder,
+            list_reminders_fn=_list_reminders,
+            cancel_reminder_fn=_cancel_reminder,
+            audit_log_fn=audit_logger.log,
+        )
+    from core import runtime_continuity
+
+    waiting = runtime_continuity.list_queued_messages(session_id, statuses=("pending",))
+    if waiting:
+        newest = waiting[-1]  # rows come back in send order; the last one is the newest
+        queue_item_id = str(newest.get("queue_item_id") or "")
+        preview = str((newest.get("payload") or {}).get("text") or "").strip()
+        cancelled = runtime_continuity.cancel_queue_item(queue_item_id, session_id=session_id)
+        audit_logger.log(
+            "operator_action_cancel_queued_message",
+            target_id=task_id,
+            target_type="task",
+            details={"queue_item_id": queue_item_id, "outcome": "cancelled" if cancelled else "not_cancellable"},
+        )
+        if cancelled:
+            shown = f" '{preview[:80]}'" if preview else ""
+            return OperatorActionResult(
+                ok=True,
+                status="executed",
+                response_text=f"Cancelled the queued message{shown}. It will not be sent.",
+                details={"kind": "cancel_queued_message", "queue_item_id": queue_item_id, "cancelled": True},
+            )
+        return OperatorActionResult(
+            ok=False,
+            status="failed",
+            response_text="That message was already on its way out, so I could not stop it there.",
+            details={"kind": "cancel_queued_message", "queue_item_id": queue_item_id, "cancelled": False},
+        )
+    # Nothing to point at is a question, not a failure: the person meant SOME thing by the
+    # pointer, so ask which one instead of ending the request. Routed as the operator lane's
+    # own ask-back shape (the Notes delete ask uses the same status), so a served turn asks
+    # plainly and the next reply can name the thing to cancel.
+    return OperatorActionResult(
+        ok=False,
+        status="approval_required",
+        response_text=(
+            "I couldn't find a reminder to cancel in this chat, and no message is waiting to be "
+            "sent. What would you like me to cancel?"
+        ),
+        details={
+            "kind": "cancel_reminder",
+            "referent": str(intent.referent),
+            "resolved": False,
+            "requires_user_answer": True,
+        },
     )
 
 
@@ -393,7 +720,81 @@ def _handle_move_reminder(
         list_reminders_fn=_list_reminders,
         move_reminder_fn=_move_reminder,
         audit_log_fn=audit_logger.log,
+        owner_rows_fn=_visible_owner_reminders,
     )
+
+
+def reminder_call_before_approval(intent: str, arguments: dict[str, Any], *, session_id: str) -> tuple[dict[str, Any], str]:
+    """A model's cancel or move of a reminder, read before any approval is asked: the call pinned to the reminder it
+    means (its whole id), or the plain refusal when there is none to act on ("" when the call is fine as it is).
+
+    The outside review of 261a0389 (2026-11-22): "scrap the reminder ..." was approved first and resolved after, and the
+    reminder was then not found; the card could only say "cancel a reminder", never which one. Found first, the card
+    names it, the approved call runs by that id, and a call that cannot be carried out asks nothing."""
+    args = dict(arguments or {})
+    kind = str(intent or "").partition(".")[2]
+    if not str(intent or "").startswith("operator.") or kind not in {"cancel_reminder", "move_reminder"}:
+        return args, ""
+    from core.execution.operator_tools import build_operator_action_intent
+
+    asked = build_operator_action_intent(kind, args)
+    if kind == "move_reminder":
+        typed = operator_handlers._typed_reminder_when(asked, _parse_when)
+        when = typed[0] if typed is not None else _parse_when(asked.raw_text)
+        if not when.ok:
+            return args, str(when.problem or "")
+        if operator_when.has_passed(when):
+            return args, operator_handlers._passed_due_time_result(when, kind=kind).response_text
+    target, refusal = operator_handlers.reminder_target_or_refusal(
+        asked,
+        kind=kind,
+        session_id=session_id,
+        load_reminder_fn=_load_reminder,
+        list_reminders_fn=_list_reminders,
+        owner_rows_fn=_visible_owner_reminders,
+    )
+    if refusal is not None or target is None:
+        return args, str(getattr(refusal, "response_text", "") or "")
+    return {**args, "reminder_id": str(target.get("reminder_id") or "")}, ""
+
+
+def reminder_shown_as(reminder_id: str) -> str:
+    """A reminder as a person knows it: its note and when it is due; "" when no such reminder is stored."""
+    try:
+        row = _load_reminder(str(reminder_id or "").strip())
+    except Exception:
+        return ""
+    if not row:
+        return ""
+    wall = operator_when.format_due_time(
+        str(row.get("due_at_utc") or ""), str(row.get("tz_name") or ""), str(row.get("due_wall") or "")
+    )
+    return f"“{row.get('note')}”, {wall}"
+
+
+def calendar_event_shown_as(intent: str, arguments: dict[str, Any]) -> str:
+    """A calendar event a model's call would add, as a person knows it: its title and the day and time the call's
+    own handler reads from these arguments (“Parents' evening”, Thu 03 Dec 2026 at 17:45); the title alone when no
+    time can be read yet, "" when neither."""
+    from core.execution.operator_tools import build_operator_action_intent
+    from core.operator.calendar_provider import parse_event_proposal
+    from core.user_preferences import owner_timezone
+
+    kind = str(intent or "").partition(".")[2]
+    asked = build_operator_action_intent(kind, dict(arguments or {}))
+    title, start = "", ""
+    if kind == "schedule_calendar_event":
+        parsed = _parse_calendar_request(asked.raw_text) or {}
+        title, start = str(parsed.get("title") or ""), str(parsed.get("start_iso") or "")
+    elif kind == "propose_calendar_event":
+        title = str(parse_event_proposal(asked.raw_text).get("title") or "")
+        when = _parse_when(asked.raw_text)
+        start = str(when.due_at_utc or "") if when.ok else ""
+    title = title.strip()
+    wall = operator_when.format_due_time(start, owner_timezone()) if start else ""
+    if title and wall:
+        return f"“{title}”, {wall}"
+    return f"“{title}”" if title else wall
 
 
 def _handle_complete_reminder(
@@ -516,9 +917,9 @@ def _provider_adapter_or_refusal(action: str, *, read_only: bool = False):
     except SelectionsUnavailableError as exc:
         return None, OperatorActionResult(
             ok=False, status="storage_unavailable",
-            response_text=(f"I could not read which calendars are chosen for sync ({exc}), so no calendar action can be "
-                           "proved safe right now. Nothing was sent; check the calendar settings storage."),
-            details={"reason": "selections_unavailable"},
+            response_text=("I could not read which calendars are chosen for sync, so no calendar action can be "
+                           "proved safe right now. Nothing was sent. Check your calendar settings, then try again."),
+            details={"reason": "selections_unavailable", "detail": str(exc)},
         )
     if config is None:
         if not read_only and _readable_settings_calendars():
@@ -554,8 +955,8 @@ def _handle_check_availability(
             )
         except calendar_provider.SelectionsUnavailableError as exc:
             result = OperatorActionResult(ok=False, status="storage_unavailable",
-                                          response_text=f"I could not read which calendars are chosen for sync ({exc}); I will not claim free time over an unknown set.",
-                                          details={"reason": "selections_unavailable"})
+                                          response_text="I could not read which calendars are chosen for sync, so I did not check your free time. Try again in a moment.",
+                                          details={"reason": "selections_unavailable", "detail": str(exc)})
     if result.ok and result.details.get("options"):
         # The offered slots are the selection state for the next 'option N' reply. Reusing
         # the pending-action store keeps ONE live offer per session and no new framework.
@@ -657,9 +1058,15 @@ def _handle_apple_note_list(
         lines.append(f"(first {len(shown)} shown)")
     if not names:
         lines.append(f"Apple Notes reports no notes{scope}.")
+    # A topic the request asked to find ("search my Apple Notes for packing"): the listing does not read note bodies,
+    # so the reply says what it did not do instead of letting the list pass for search results.
+    topic = str(intent.target_label or "").strip()
+    if topic:
+        lines.append(f"I did not search Apple Notes for {topic!r}: I can list the notes here, and read one when you "
+                     "name its title.")
     return OperatorActionResult(ok=True, status="reported", response_text="\n".join(lines),
                                 details={"notes": shown, "total": len(names), "folder": destination["folder"],
-                                         "account": destination["account"]})
+                                         "account": destination["account"], "unsearched_topic": topic})
 
 
 def _handle_apple_note_read(
@@ -904,6 +1311,14 @@ def _composed_request_parts(intent: OperatorActionIntent, *, task_id: str, sessi
                 str(((booking.details or {}) if booking is not None else {}).get("tz_name") or ((availability.details or {}).get("zone") if "check_availability" in present else "") or "UTC")
                 part_raw = (f"remind me about the proposed event on {due.astimezone(_tz.utc):%Y-%m-%d %H:%M} UTC "
                             f"({minutes} minutes before its start)")
+            elif not lead and "save_note" in present and by_kind.get("save_note") is not None and by_kind["save_note"].ok:
+                # "...due 2026-11-10. remind me on 2026-11-08 at 09:00" names a time but no subject:
+                # the reminder is about the note just saved, so it says so instead of reading "2026-11-08".
+                title = str((by_kind["save_note"].details or {}).get("title") or "").strip()
+                last_sentence = re.split(r"[.!?]\s+", raw.strip())[-1]
+                if title and re.search(r"\bremind\s+me\b", last_sentence, re.IGNORECASE) \
+                        and not operator_handlers.reminder_names_a_subject(raw):
+                    part_raw = f'{raw.rstrip(" .")} about the note "{title}"'
         part_intent = OperatorActionIntent(kind=kind, raw_text=part_raw)
         handler = {"check_availability": _handle_check_availability,
                    "schedule_reminder": _handle_schedule_reminder,
@@ -958,7 +1373,7 @@ def _handle_show_agenda(
                                     details={"reason": "selections_unavailable"})
     if not window.get("ok") and not window.get("entries"):
         return OperatorActionResult(ok=False, status="unavailable", response_text=window.get("detail") or "No calendars are available to read.", details={"reason": window.get("reason")})
-    zone_name = (load_user_timezone_name() or "UTC")
+    zone_name = owner_zone_name()
     lines = [f"Agenda for {understood} ({zone_name}), from the calendars chosen in Settings:"]
     for row in window["entries"]:
         lines.append(_agenda_line(row, zone_name))
@@ -1000,7 +1415,7 @@ def _handle_search_calendar(
                                     details={"reason": "selections_unavailable"})
     if not found.get("ok") and not found.get("entries"):
         return OperatorActionResult(ok=False, status="unavailable", response_text=found.get("detail") or "No calendars are available to read.", details={"reason": found.get("reason")})
-    zone_name = (load_user_timezone_name() or "UTC")
+    zone_name = owner_zone_name()
     lines = [f"Events matching \"{term}\" on the chosen calendars (searched {found['window_days_back']} days back to {found['window_days_ahead']} days ahead):"]
     for row in found["entries"]:
         lines.append(_agenda_line(row, zone_name))
@@ -1039,13 +1454,16 @@ def _agenda_line(row: dict, zone_name: str) -> str:
     return " ".join(bits)
 
 
-def load_user_timezone_name() -> str:
+def owner_zone_name() -> str:
+    """The zone the owner's times are shown in (`core.user_preferences.owner_timezone`): the one they set, else this
+    computer's own, else UTC. The agenda and search lines fell back to UTC when no zone was saved, while reminders
+    were shown on the computer's clock (CUT-LIST 39): one owner, one zone."""
     try:
-        from core.user_preferences import load_user_timezone
+        from core.user_preferences import owner_timezone
 
-        return str(load_user_timezone() or "")
+        return str(owner_timezone() or "UTC")
     except Exception:
-        return ""
+        return "UTC"
 
 
 def _handle_list_calendars(
@@ -1457,9 +1875,16 @@ def _handle_move_calendar_event(
     )
 
 
+def _host_timezone_name() -> str:
+    """This computer's IANA time zone, or "" (core.user_preferences.host_timezone_name)."""
+    from core.user_preferences import host_timezone_name
+
+    return host_timezone_name()
+
+
 def _scheduling_now():
     from core.user_preferences import load_user_timezone
-    return CLOCK.now_for_timezone(load_user_timezone() or 'UTC')
+    return CLOCK.now_for_timezone(load_user_timezone() or _host_timezone_name() or 'UTC')
 
 
 def _parse_when(text: str):
@@ -1475,6 +1900,71 @@ def _schedule_reminder(**kwargs):
 
 def _list_reminders(**kwargs):
     return operator_reminders.list_reminders(get_connection_fn=get_connection, **kwargs)
+
+
+def _list_owner_reminders(**kwargs):
+    return operator_reminders.list_owner_reminders(get_connection_fn=get_connection, **kwargs)
+
+
+def _visible_owner_reminders(session_id: str) -> list[dict]:
+    """The pending reminders a listing in this chat shows: this chat's, and every other chat's that is not private
+    (an unreadable privacy store hides, never leaks), each other chat's row with that chat's name for saying where
+    it lives."""
+    visible = []
+    labels = _ChatLabels()
+    for row in _list_owner_reminders(include_delivered=False):
+        owner_session = str(row.get("session_id") or "")
+        if owner_session != session_id:
+            try:
+                if _is_private_chat(owner_session):
+                    continue
+            except Exception:
+                continue
+            row = dict(row)
+            try:
+                row["_chat_label"] = str(labels.get(owner_session) or "")
+            except Exception:
+                row["_chat_label"] = ""
+        visible.append(row)
+    return visible
+
+
+def _is_private_chat(session_id: str) -> bool:
+    from core.private_chat import is_private
+
+    return is_private(session_id)
+
+
+#: The plain-words cap on a chat's title in a reminder listing line (the sidebar keeps 80).
+_CHAT_LABEL_MAX_CHARS = 48
+
+
+class _ChatLabels:
+    """Chat titles for a listing ask: ONE snapshot of the sidebar's source, read lazily.
+
+    The log parse happens on the first foreign row and is shared by every row of the same
+    ask; a store fault leaves the map empty and every origin falls back to plain words.
+    """
+
+    def __init__(self) -> None:
+        self._labels: dict[str, str] | None = None
+
+    def get(self, session_id: str) -> str:
+        if self._labels is None:
+            try:
+                from core.memory.entries import list_conversation_sessions
+
+                self._labels = {
+                    str(row.get("session_id") or ""): str(row.get("title") or "").strip()
+                    for row in list_conversation_sessions(limit=1_000_000)
+                    if str(row.get("session_id") or "")
+                }
+            except Exception:
+                self._labels = {}
+        label = self._labels.get(str(session_id or ""), "")
+        if len(label) > _CHAT_LABEL_MAX_CHARS:
+            label = label[:_CHAT_LABEL_MAX_CHARS - 1].rstrip() + "…"
+        return label
 
 
 def _load_reminder(reminder_id: str):

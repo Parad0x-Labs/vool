@@ -64,6 +64,7 @@ threads by the same mechanism, which is why Activity had the truth all along.
 from __future__ import annotations
 
 import contextlib
+import math
 import threading
 import uuid
 from collections import OrderedDict
@@ -149,9 +150,16 @@ class _TurnLedger:
     #: It travels here — keyed by the stamped id — because provider execution
     #: crosses shallow context copies, exactly like `served_usage`.
     presentation_selection: dict[str, Any] | None = None
+    #: What each successful read-only tool of this turn returned, as (intent, text), with what it was asked
+    #: removed (`record_tool_result`). The action-claim check reads it to tell a sentence that says back a read
+    #: from a change only a read ran for; it travels here for the same reason as `tools`.
+    tool_results: list[tuple[str, str]] = field(default_factory=list)
 
 
 _LOCK = threading.Lock()
+#: Per result and per turn, so a long listing cannot grow a turn's ledger without bound.
+_TOOL_RESULT_CHARS = 4000
+_TOOL_RESULTS_PER_TURN = 16
 _COUNTS: OrderedDict[str, _TurnLedger] = OrderedDict()
 
 
@@ -189,6 +197,23 @@ def begin_turn(source_context: dict[str, Any] | None) -> str:
     return ledger_id
 
 
+def carry_turn_ledger(source: dict[str, Any] | None, destination: dict[str, Any] | None) -> None:
+    """Stamp ``destination`` with the ledger ``source`` was opened under.
+
+    The served runtime opens the ledger on its own copy of the transport's context, and the
+    transport then finalizes with the context it holds. Without the stamp on that context the
+    claim gates read no ledger, so a turn that ran `contacts.search` read as one that ran
+    nothing and its answer was replaced with "I haven't looked in your contacts".
+    """
+    if not isinstance(source, dict) or not isinstance(destination, dict) or destination is source:
+        return
+    ledger_id = str(source.get(LEDGER_ID_KEY) or "").strip()
+    if not ledger_id:
+        return
+    destination[LEDGER_ID_KEY] = ledger_id
+    destination[LEDGER_TURN_KEY] = source.get(LEDGER_TURN_KEY, "")
+
+
 def _ledger(source_context: dict[str, Any] | None) -> _TurnLedger | None:
     """This turn's ledger, or None when the caller never opened one. Callers hold `_LOCK`."""
     ledger_id = str((source_context or {}).get(LEDGER_ID_KEY) or "").strip()
@@ -198,6 +223,39 @@ def _ledger(source_context: dict[str, Any] | None) -> _TurnLedger | None:
     if ledger is not None:
         _COUNTS.move_to_end(ledger_id)
     return ledger
+
+
+def provider_call_id_for_model(model_call_id: str, provider_id: str) -> str:
+    """Bind a physical invocation, refusing an ambiguous retry history."""
+    if not isinstance(model_call_id, str) or not model_call_id or not isinstance(provider_id, str):
+        return ""
+    with _LOCK:
+        matches = [call for ledger in _COUNTS.values() for call in ledger.calls
+                   if call.model_call_id == model_call_id and call.provider_id == provider_id]
+        active = [call for call in matches if call.outcome == "attempted"]
+        candidates = active if active else matches
+        return candidates[0].call_id if len(candidates) == 1 else ""
+
+
+def provider_call_metrics(call_id: str) -> dict[str, Any] | None:
+    """Read only one exact invocation's recorded numeric display evidence."""
+    if not isinstance(call_id, str) or not call_id:
+        return None
+    with _LOCK:
+        matches = [call for ledger in _COUNTS.values() for call in ledger.calls if call.call_id == call_id]
+        if len(matches) != 1:
+            return None
+        call = matches[0]
+        details = dict(call.usage_details or {})
+        amount = details.get('amount')
+        currency = details.get('currency')
+        exact = (details.get('cost_state') == 'exact' and currency in {'USD', 'USDC'}
+                 and type(amount) in {int, float} and math.isfinite(amount) and amount >= 0)
+        return {"state": call.outcome, "prompt_tokens": details.get("input_tokens"),
+                "output_tokens": details.get("output_tokens"),
+                "billed_amount": amount if exact else None,
+                "billed_currency": currency if exact else None,
+                "billed_usd": amount if exact and currency == 'USD' else None}
 
 
 def record_provider_call(
@@ -625,6 +683,110 @@ def record_tool_execution(source_context: dict[str, Any] | None, intent: str) ->
         return
 
 
+def record_tool_result(source_context: dict[str, Any] | None, intent: str, text: str, asked: Any = None) -> None:
+    """What a tool that ran this turn returned, kept on the turn's ledger.
+
+    Every string value of ``asked`` (the call's arguments) is cut out of ``text`` first: a search that found nothing
+    says back what it looked for ('No reminders match "dentist Friday"'), and that echo is the person's words, not
+    something the tool observed. Never raises.
+    """
+    try:
+        name = str(intent or "").strip()
+        body = str(text or "")
+        values: list[str] = []
+
+        def gather(value: Any) -> None:
+            if isinstance(value, str) and value.strip():
+                values.append(value.strip())
+            elif isinstance(value, dict):
+                for item in value.values():
+                    gather(item)
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    gather(item)
+
+        gather(asked)
+        for value in sorted(set(values), key=len, reverse=True):
+            body = body.replace(value, " ")
+        body = body.strip()[:_TOOL_RESULT_CHARS]
+        if not name or not body:
+            return
+        with _LOCK:
+            ledger = _ledger(source_context)
+            if ledger is None or len(ledger.tool_results) >= _TOOL_RESULTS_PER_TURN:
+                return
+            if (name, body) not in ledger.tool_results:
+                ledger.tool_results.append((name, body))
+    except Exception:
+        return
+
+
+#: Per chat: the argument values of the tool calls its turns ran, newest last, so a later turn can tell a value it
+#: was given from one an earlier message asked for (`earlier_turn_call_values`).
+_SESSION_CALLS: OrderedDict[str, list[tuple[str, str, tuple[str, ...]]]] = OrderedDict()
+_SESSION_CALLS_KEPT = 12
+_MAX_TRACKED_SESSIONS = 256
+
+
+def _string_values(value: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(value, str):
+        if value.strip():
+            found.append(value.strip())
+    elif isinstance(value, dict):
+        for item in value.values():
+            found.extend(_string_values(item))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found.extend(_string_values(item))
+    return found
+
+
+def record_session_call(source_context: dict[str, Any] | None, intent: str, arguments: Any) -> None:
+    """Keep the string argument values of a call that ran on this turn, under its chat. Never raises."""
+    try:
+        context = source_context or {}
+        session = str(context.get("session_id") or "").strip()
+        turn = _turn_fingerprint(context)
+        values = tuple(dict.fromkeys(_string_values(arguments)))
+        if not session or not turn or not values:
+            return
+        with _LOCK:
+            rows = _SESSION_CALLS.setdefault(session, [])
+            rows.append((turn, str(intent or "").strip(), values))
+            del rows[:-_SESSION_CALLS_KEPT]
+            _SESSION_CALLS.move_to_end(session)
+            while len(_SESSION_CALLS) > _MAX_TRACKED_SESSIONS:
+                _SESSION_CALLS.popitem(last=False)
+    except Exception:
+        return
+
+
+def earlier_turn_call_values(source_context: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """(intent, value) for every string argument of calls that ran on this chat's EARLIER turns; [] when none."""
+    try:
+        context = source_context or {}
+        session = str(context.get("session_id") or "").strip()
+        turn = _turn_fingerprint(context)
+        if not session or not turn:
+            return []
+        with _LOCK:
+            rows = list(_SESSION_CALLS.get(session) or ())
+        return [(intent, value) for row_turn, intent, values in rows if row_turn != turn for value in values]
+    except Exception:
+        return []
+
+
+def turn_tool_results(source_context: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """(intent, text) for what this turn's read-only tools returned (`record_tool_result`); [] when none."""
+    try:
+        with _LOCK:
+            ledger = _ledger(source_context)
+            return list(ledger.tool_results) if ledger is not None else []
+    except Exception:
+        return []
+
+
 def turn_model_calls(source_context: dict[str, Any] | None) -> int:
     """Provider calls entered so far on this turn. 0 when nothing was counted for it."""
     try:
@@ -645,6 +807,12 @@ def turn_served_usage(source_context: dict[str, Any] | None) -> dict[str, Any] |
             return dict(ledger.served_usage)
     except Exception:
         return None
+
+
+#: The role of a call whose whole output is a yes or a no read by the runtime (the keep-ask judge of
+#: `core.intent_arbiter`). It is a model call of the turn, counted and shown as one, but it writes none of the reply:
+#: a reply a lane composed after it is still the lane's (`core.final_answer_authorship.model_authored_turn`).
+JUDGEMENT_ROLE = "judgement"
 
 
 def turn_call_accounting(source_context: dict[str, Any] | None) -> dict[str, Any]:
@@ -669,6 +837,7 @@ def turn_call_accounting(source_context: dict[str, Any] | None) -> dict[str, Any
     providers: list[str] = []
     models: list[str] = []
     completed_calls = 0
+    judgement_calls = 0
     failed_calls = 0
     pending_calls = 0
     failed_error_classes: list[str] = []
@@ -681,6 +850,7 @@ def turn_call_accounting(source_context: dict[str, Any] | None) -> dict[str, Any
             models.append(call.model_id)
         if call.outcome == "completed":
             completed_calls += 1
+            judgement_calls += int(call.call_role == JUDGEMENT_ROLE)
         elif call.outcome == "failed":
             failed_calls += 1
             if call.error_class and call.error_class not in failed_error_classes:
@@ -690,6 +860,8 @@ def turn_call_accounting(source_context: dict[str, Any] | None) -> dict[str, Any
     return {
         "calls": len(calls),
         "completed_calls": completed_calls,
+        # Of the completed calls, those that only answered yes or no to the runtime (`JUDGEMENT_ROLE`).
+        "judgement_calls": judgement_calls,
         "failed_calls": failed_calls,
         "pending_calls": pending_calls,
         "failed_error_classes": failed_error_classes,
@@ -710,6 +882,7 @@ def reset_for_tests() -> None:
     """Drop every tracked turn. Test hook only."""
     with _LOCK:
         _COUNTS.clear()
+        _SESSION_CALLS.clear()
 
 
 def record_presentation_selection(
@@ -752,15 +925,22 @@ __all__ = [
     "ProviderCallAlreadyTerminalized",
     "ProviderCallAlreadyTerminalizedError",
     "begin_turn",
+    "carry_turn_ledger",
+    "earlier_turn_call_values",
     "fail_pending_provider_calls",
+    "provider_call_id_for_model",
+    "provider_call_metrics",
     "record_presentation_selection",
     "record_provider_call",
     "record_provider_call_outcome",
     "record_served_usage",
+    "record_session_call",
     "record_tool_execution",
+    "record_tool_result",
     "reset_for_tests",
     "turn_call_accounting",
     "turn_model_calls",
     "turn_presentation_selection",
     "turn_served_usage",
+    "turn_tool_results",
 ]

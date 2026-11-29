@@ -148,6 +148,8 @@ _UNFINISHED_ENUMERATION = "unfinished_enumeration"
 _DANGLING_TAIL = "dangling_tail"
 _FEWER_ITEMS_THAN_ANNOUNCED = "fewer_items_than_announced"
 _TABLE_CUT_MID_ROW = "table_cut_mid_row"
+_PLAN_NOT_CARRIED_OUT = "plan_not_carried_out"
+_LEAD_IN_WITHOUT_CONTENT = "lead_in_without_content"
 
 # Reasons that mean there is no answer at all, as opposed to a partial one. The distinction decides
 # what the final backstop may do: replacing text costs the user nothing when the text carries
@@ -162,6 +164,8 @@ _REASON_DESCRIPTIONS = {
     _DANGLING_TAIL: "the last sentence ends mid-clause",
     _FEWER_ITEMS_THAN_ANNOUNCED: "fewer items were listed than the answer said it would list",
     _TABLE_CUT_MID_ROW: "the table stops part-way through a row",
+    _PLAN_NOT_CARRIED_OUT: "it only says what I would do next, and I did not do it",
+    _LEAD_IN_WITHOUT_CONTENT: "it stops right after saying what comes next",
 }
 
 
@@ -249,6 +253,14 @@ def _announced_item_count(text: str) -> int:
     match = _ANNOUNCED_ITEMS_RE.search(str(text or ""))
     if match is None:
         return 0
+    if match.group(0).lower().startswith("there are"):
+        # "There are 3 PDF files in your Documents folder." states a count; it announces no list. Only
+        # a "there are N ...:" that opens a list counts (real-app check 2026-11-12: a correct count
+        # was marked "fewer items were listed than the answer said it would list").
+        tail = str(text or "")[match.end():]
+        stop = re.search(r"[.:!?\n]", tail)
+        if stop is None or stop.group(0) != ":":
+            return 0
     raw = str(match.group("count") or "").strip().lower()
     if raw.isdigit():
         value = int(raw)
@@ -310,6 +322,80 @@ def _table_truncation_reasons(text: str) -> list[str]:
     return []
 
 
+
+#: A reply that announces VOOL's OWN next actions ("I'll open the link...", "Let me navigate to...",
+#: "First, I'll search...") and stops there. Measured 2026-11-11 (browser round 6, case 5): qwen3:8b
+#: published "I'll open the link... Step 1: Navigate to..." as the final answer without clicking
+#: anything, and it showed "Record verified". Instructions written FOR the person ("Step 1: open
+#: Settings") are an answer and are never matched: only the first person promising to act is.
+_ANNOUNCED_ACTION_RE = re.compile(
+    r"^\s*(?:(?:sure|okay|ok|alright|great|got\s+it)[,!.]?\s+)?(?:(?:first|now|next)[,]?\s+)?"
+    r"(?:i'?ll|i\s+will|let\s+me|let'?s|let\s+us|we'?ll|i'?m\s+going\s+to|i\s+am\s+going\s+to|i\s+need\s+to|"
+    r"i'?m\s+about\s+to)\s+"
+    r"(?:now\s+|first\s+|quickly\s+|go\s+(?:ahead\s+and\s+)?|help\s+(?:you\s+)?)?"
+    r"(?:open|navigate|go\s+to|click|search|look\s+(?:up|for|at)|check|visit|browse|read|fetch|scroll|find|"
+    r"follow|load|access|pull\s+up|start\s+by|begin\s+by|head\s+to|try|connect|inspect|list|query|run|count|"
+    r"adjust|recalculate|recompute|redo|rework|update|calculate|compute|work\s+(?:that|it|this)\s+out)\b",
+    re.IGNORECASE,
+)
+_PLAN_STEP_RE = re.compile(
+    r"^\s*(?:(?:step\s*\d+|\d+[.)]|[-*•])\s*:?\s*)?(?:then|next|after\s+that|finally|first)?[,\s]*"
+    r"(?:i'?ll\s+|i\s+will\s+|let\s+me\s+)?"
+    r"(?:open|navigate|go\s+to|click|search|look|check|visit|browse|read|fetch|scroll|find|follow|load|access|"
+    r"locate|extract|identify|return|report|summari[sz]e|compile|gather)\b",
+    re.IGNORECASE,
+)
+
+
+#: Sentences that carry nothing either way: an acknowledgement or a "hold on" ("I'm on it,
+#: baby!", "Just give me a sec...", "Hang tight."). Battery v10 (2026-11-11, installed build):
+#: "I'm on it, baby! Let me fetch the Wikipedia page ... Just give me a sec..." -- no lookup ran
+#: -- passed as an answer because the acknowledgement stood in front of the announced step.
+_FILLER_PHRASE = (
+    r"(?:(?:hey|hi|hello)(?:\s+there)?|sure(?:\s+thing)?|okay|ok|alright|great|got\s+it|you\s+got\s+it|"
+    r"(?:i'?m\s+)?on\s+it|no\s+problem|absolutely|of\s+course|(?:just\s+)?(?:give|gimme)\s+me\s+a\s+(?:sec|second|moment|minute)|"
+    r"(?:one|just\s+a)\s+(?:sec|second|moment|minute)|hang\s+tight|hold\s+on|stay\s+tuned|be\s+right\s+back|"
+    r"let'?s\s+(?:check|see|find\s+out|take\s+a\s+look)(?:\s+(?:that|it|this))?(?:\s+out)?)"
+)
+_FILLER_SENTENCE_RE = re.compile(
+    rf"{_FILLER_PHRASE}(?:[,\s]+{_FILLER_PHRASE})*(?:[,\s]+[a-z]+){{0,2}}?\s*[!.…]*",
+    re.IGNORECASE,
+)
+
+
+#: Asking leave to do the announced step is part of the plan, not an answer: database run 3
+#: (2026-11-12, installed-line source) replied "Let's connect to your database and list the
+#: tables. Would you like me to proceed?" five times while no tool ran.
+_PERMISSION_ASK_RE = re.compile(
+    r"(?:would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|shall\s+i|should\s+i)\s+"
+    r"(?:proceed|go\s+ahead|continue|do\s+(?:that|it|this|so)|start|begin|run\s+it)"
+    r"(?:\s+with\s+(?:that|it|this))?\s*[?.!]*",
+    re.IGNORECASE,
+)
+
+
+def _only_a_plan(text: str) -> bool:
+    sentences = [part.strip() for part in re.split(r"(?:\n+|(?<=[.!?…])\s+)", str(text or "")) if part.strip()]
+    substantive = [part for part in sentences if not _FILLER_SENTENCE_RE.fullmatch(part)]
+    # A short acknowledgement before the announcement carries no answer either ("Got it — we're
+    # one more. Let me adjust that." -- 0.7.8 sweep block 1c, no number ever came).
+    while (len(substantive) > 1 and not _ANNOUNCED_ACTION_RE.match(substantive[0])
+           and len(substantive[0].split()) <= 6 and not re.search(r"\d", substantive[0])):
+        substantive = substantive[1:]
+    if not substantive or not _ANNOUNCED_ACTION_RE.match(substantive[0]):
+        return False
+    planned = sum(
+        1 for part in substantive
+        if _ANNOUNCED_ACTION_RE.match(part) or _PLAN_STEP_RE.match(part) or _PERMISSION_ASK_RE.fullmatch(part)
+    )
+    return planned * 3 >= len(substantive) * 2
+
+def _lone_number_is_no_list_start(text: str) -> bool:
+    """Whether a reply that is one number ("126.", "(3)") is not the opening marker of a list: lists open on 1."""
+    digits = re.search(r"\d+", str(text or ""))
+    return digits is not None and int(digits.group(0)) != 1
+
+
 def inspect_answer_completeness(text: str, *, question: str | None = None) -> AnswerCompleteness:
     """Whether `text` has the shape of an answer that was cut off before it finished.
 
@@ -321,7 +407,13 @@ def inspect_answer_completeness(text: str, *, question: str | None = None) -> An
     if not _visible(text):
         return AnswerCompleteness(incomplete=True, reasons=(_EMPTY_ANSWER,), has_content=False)
 
-    if _BARE_NUMBER_ANSWER_RE.fullmatch(str(text or "")) and question and _COUNT_OR_ORDINAL_ASK_RE.search(str(question)):
+    if _BARE_NUMBER_ANSWER_RE.fullmatch(str(text or "")) and (
+        _lone_number_is_no_list_start(text)
+        or (question and (_COUNT_OR_ORDINAL_ASK_RE.search(str(question)) or re.search(r"\d", str(question))))
+    ):
+        # Mac gate on 91e898675: "wie viel ist 9 mal 14?" answered "126." and the person was told the answer came back
+        # cut off. A lone number is an answer in any language: a list the model started and never wrote opens on
+        # "1.", and a question that itself holds a number (sums, dates, sizes) is answered by one.
         return AnswerCompleteness(incomplete=False, reasons=(), has_content=True)
 
     lines = _lines(text)
@@ -349,10 +441,19 @@ def inspect_answer_completeness(text: str, *, question: str | None = None) -> An
         )
 
     reasons.extend(_table_truncation_reasons(text))
+    if _only_a_plan(text):
+        reasons.append(_PLAN_NOT_CARRIED_OUT)
 
     announced = _announced_item_count(text)
     if announced and markers and len(markers) < announced:
         reasons.append(_FEWER_ITEMS_THAN_ANNOUNCED)
+
+    # The last line opens something and nothing follows it: "Here's who they're from (newest
+    # first):" was the whole tail of an unread-mail answer cut at the output budget (measured
+    # 2026-11-06 on the operator's machine), and it shipped as finished. A colon at the very end
+    # of an answer promises what comes next; it is never where an answer ends.
+    if lines and lines[-1].content.rstrip("*_` ").endswith(":"):
+        reasons.append(_LEAD_IN_WITHOUT_CONTENT)
 
     stripped = str(text or "").rstrip()
     if stripped and stripped[-1] not in _TERMINAL_PUNCTUATION:

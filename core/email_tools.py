@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import contextlib
 import email as email_lib
+import email.policy
 import email.utils
 import imaplib
 import ipaddress
 import json
+import re
 import smtplib
 import socket
 import ssl
@@ -72,6 +74,83 @@ def _header_safe(value: Any) -> str:
     """Collapse CR/LF (and trim) out of a header value so it can neither inject extra headers nor
     raise a ValueError when assigned to an EmailMessage."""
     return " ".join(str(value or "").splitlines()).strip()
+
+
+_WIRE_POLICY = email.policy.default.clone(max_line_length=998)
+
+
+def _strip_comments(text: str) -> str:
+    """Drop RFC 5322 comments `( ... )` (nested, with quoted-pairs) outside angle brackets."""
+    out: list[str] = []
+    depth = 0
+    in_angle = False
+    escaped = False
+    for ch in text:
+        if depth:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            continue
+        if ch == "<":
+            in_angle = True
+        elif ch == ">":
+            in_angle = False
+        elif ch == "(" and not in_angle:
+            depth = 1
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def message_id_list(value: Any) -> list[str]:
+    """Every msg-id in a Message-ID / In-Reply-To / References value, in order, deduplicated.
+
+    RFC 5322 lets these headers be folded across lines, padded with whitespace, carry
+    comments, and (In-Reply-To / References) list several ids. Each id comes back in its
+    canonical `<left@right>` form with all folding whitespace removed, so a stored id, a
+    wire header and a lookup key compare equal however the header was folded. A value
+    without angle brackets (a bare legacy id) is kept as its whitespace-separated tokens.
+    Lists/tuples are flattened."""
+    if isinstance(value, (list, tuple)):
+        parts: list[str] = []
+        for item in value:
+            for mid in message_id_list(item):
+                if mid not in parts:
+                    parts.append(mid)
+        return parts
+    text = _strip_comments(str(value or ""))
+    ids: list[str] = []
+    if "<" in text:
+        rest = text
+        while "<" in rest:
+            _before, _lt, after = rest.partition("<")
+            inner, gt, rest = after.partition(">")
+            if not gt:
+                break
+            core_id = "".join(inner.split())
+            if core_id:
+                mid = f"<{core_id}>"
+                if mid not in ids:
+                    ids.append(mid)
+        return ids
+    for token in text.split():
+        if token not in ids:
+            ids.append(token)
+    return ids
+
+
+def normalize_message_id(value: Any) -> str:
+    """The single canonical msg-id in a Message-ID value ('' when there is none).
+
+    `'\\n <abc@host>'` (a folded header), `' <abc@host> (comment)'` and `'<abc@host>'`
+    all normalise to `'<abc@host>'`."""
+    ids = message_id_list(value)
+    return ids[0] if ids else ""
 
 
 def _decoded_header(parsed: Any, name: str) -> str:
@@ -272,10 +351,47 @@ def _selected_account(kind: str, account: str) -> tuple[str, dict[str, Any] | No
     from core.email_accounts import select_account
 
     selection = select_account(kind, account=account)
+    result_type = EmailReadResult if kind == "imap" else EmailResult
     if not selection.ok:
-        result_type = EmailReadResult if kind == "imap" else EmailResult
         return "", None, result_type(False, selection.status, selection.message)
-    return selection.account, _load_account(kind, selection.account), None
+    creds = _load_account(kind, selection.account)
+    refusal = _offline_refusal(kind, creds)
+    if refusal:
+        return "", None, result_type(False, "offline", refusal)
+    return selection.account, creds, None
+
+
+#: Every mail read and send selects its account through `_selected_account`, so this is where an
+#: Offline turn stops mail before any connection (the process guard in core.private_web would also
+#: stop it, but as "could not connect").
+OFFLINE_MAIL_TEXT = (
+    "This chat is Offline, so nothing leaves this computer and your mailbox was not opened. "
+    "To read or send mail, choose Computer + web or Local first in the model menu."
+)
+
+
+#: An Offline chat asked to read or send mail with no email account connected: both facts, Offline first.
+OFFLINE_NO_MAIL_ACCOUNT_TEXT = (
+    "This chat is Offline, so nothing leaves this computer: no mailbox was opened and nothing was sent. "
+    "No email account is connected yet either; you can add one under Settings > Email accounts."
+)
+
+
+def _offline_refusal(kind: str, creds: dict[str, Any] | None) -> str:
+    """The Offline refusal for this mailbox, or "" when this turn may reach it.
+
+    A mail server on this computer or the home network stays reachable, as when the account was
+    added (core.email_setup); a provider mailbox (Gmail, Outlook) is always a public address.
+    """
+    from core.remote_fetch_policy import offline_refuses, offline_turn_active
+
+    if not offline_turn_active():
+        return ""
+    host = str((creds or {}).get("host") or "").strip() if isinstance(creds, dict) else ""
+    provider = str((creds or {}).get("provider") or "").strip().lower() if isinstance(creds, dict) else ""
+    if host and provider in {"", "imap", "smtp"}:
+        return OFFLINE_MAIL_TEXT if offline_refuses(f"{kind}://{host}") else ""
+    return OFFLINE_MAIL_TEXT
 
 
 def email_signature_for(*, principal: str | None = None, session_id: str = "") -> str:
@@ -304,12 +420,11 @@ def threading_headers(*, in_reply_to: str = "", references: list[str] | None = N
     In-Reply-To names the message being answered; References carries the WHOLE
     ancestor chain (parent's references + parent's own id) so MUAs thread on
     any ancestor. All values pass through header injection sanitizing."""
-    parent = _header_safe(in_reply_to)
+    parent = normalize_message_id(_header_safe(in_reply_to))
     if not parent:
         return None
     chain: list[str] = []
-    for ref in [*(references or []), parent]:
-        clean = _header_safe(ref)
+    for clean in [*message_id_list([_header_safe(ref) for ref in (references or [])]), parent]:
         if clean and clean not in chain:
             chain.append(clean)
     return {"In-Reply-To": parent, "References": " ".join(chain)}
@@ -344,10 +459,14 @@ def send_email(
     if creds is None:
         return EmailResult(
             False, "needs_credentials",
-            f"No SMTP credentials stored for account '{account}'. I can send once this account is "
-            "configured: store its host, port, username and an app password via the runtime's "
-            "credential setup (ask me to open email account setup). I will never ask you to paste "
-            "a password into chat." + _configured_choices("smtp", account),
+            f"No SMTP credentials stored for account '{account}'. Two ways forward: "
+            "(1) If the user meant mail involving this name as a CONTACT or SERVICE (not a "
+            "mailbox of theirs), do NOT pass `account`: retry without it to send from the "
+            "default account. "
+            "(2) Only if the user truly owns a separate mailbox by this name: it must be "
+            "configured first (host, port, username, app password via email account setup in "
+            "Settings; never ask you to paste a password into chat)."
+            + _configured_choices("smtp", account),
         )
     recipients = [to] if isinstance(to, str) else [str(r) for r in (to or [])]
     recipients = [r.strip() for r in recipients if str(r).strip()]
@@ -372,10 +491,13 @@ def send_email(
     # The draft flow reserves its Message-ID BEFORE dispatch (the durable send
     # reservation), so the wire message must carry exactly that id — never a fresh
     # one that the reservation cannot reconcile.
-    message_id = (_header_safe(message_id_override)
+    message_id = (normalize_message_id(_header_safe(message_id_override))
                   or _generate_message_id(creds.get("from_addr") or creds.get("username") or ""))
     try:
-        message = EmailMessage()
+        # Header lines up to RFC 5322's 998-character limit: at the default 78 a long generated
+        # Message-ID is folded onto its own line ('Message-ID:\n <id>'), and a receiver reading the
+        # raw value back gets ' <id>', which no longer matches the id we reserved (audit R10).
+        message = EmailMessage(policy=_WIRE_POLICY)
         message["From"] = _header_safe(creds.get("from_addr") or creds.get("username") or "")
         message["To"] = _header_safe(", ".join(recipients))
         message["Subject"] = _header_safe(subj)
@@ -396,16 +518,26 @@ def send_email(
     except Exception as exc:
         return _provider_error_result(exc)
     if adapter is not None:
-        reply_to_rfc = str((extra_headers or {}).get("In-Reply-To") or "").strip()
+        reply_to_rfc = normalize_message_id((extra_headers or {}).get("In-Reply-To"))
         # Every provider send is bound to a mailbox: the approval's identity when a
         # reviewed draft is sent, otherwise the mailbox this account slot is
         # configured for. The adapter proves it under the dispatching credential.
         bound_identity = str(expected_identity or "") or configured_identity(account, creds)
         try:
-            return adapter.send(raw_mime=message.as_bytes(), thread_id="", reply_to_rfc=reply_to_rfc,
-                                expected_identity=bound_identity)
+            result = adapter.send(raw_mime=message.as_bytes(), thread_id="", reply_to_rfc=reply_to_rfc,
+                                  expected_identity=bound_identity)
         except Exception as exc:
             return _provider_error_result(exc)
+        # The receipt id is read back off the wire, where a runtime can keep a fold's
+        # whitespace ('\n <id>', ' <id>'). Whatever the adapter's parse kept, the id this
+        # result carries into every receipt store and reconciliation is the canonical one,
+        # identical to the id the draft reserved.
+        details = getattr(result, "details", None)
+        if isinstance(details, dict) and details.get("message_id"):
+            receipt_id = normalize_message_id(details.get("message_id"))
+            if receipt_id:
+                details["message_id"] = receipt_id
+        return result
     username = str(creds.get("username") or "")
     password = str(creds.get("password") or "")
     try:
@@ -535,7 +667,7 @@ def _summary_from_parsed(parsed: Any) -> dict[str, str]:
         "to": _decoded_header(parsed, "To"),
         "subject": _decoded_header(parsed, "Subject"),
         "date": str(parsed.get("Date") or ""),
-        "message_id": str(parsed.get("Message-ID") or "").strip(),
+        "message_id": normalize_message_id(parsed.get("Message-ID")),
         "snippet": _text_snippet(parsed),
     }
 
@@ -656,16 +788,28 @@ def _configured_choices(kind: str, account: str) -> str:
 
 def _needs_credentials(kind: str, account: str) -> EmailReadResult | EmailResult | None:
     if _load_account(kind, account) is None:
+        # MEASURED 2026-11-05 (operator's live 0.7.8 test): "check for Kucoin emails" — the
+        # model passed account='Kucoin' (a SENDER it hallucinated into an account name), this
+        # refusal answered "configure that account", and the model retried the same wrong
+        # account twice. The recoverable path for a mail-FROM-X ask is the DEFAULT account
+        # with the sender filter — say so explicitly, or the loop burns turns re-hallucinating.
         if kind == "imap":
             return EmailReadResult(
                 False, "needs_credentials",
-                f"No IMAP credentials stored for account '{account}'. I can read once this account "
-                "is configured: store its host, port, username and password via the runtime's "
-                "credential setup (ask me to open email account setup). I will never ask you to "
-                "paste a password into chat." + _configured_choices(kind, account),
+                f"No IMAP credentials stored for account '{account}'. Two ways forward: "
+                "(1) If the user meant mail FROM this name (a sender, contact or service — "
+                "e.g. emails from an exchange or a bank), do NOT pass `account`: retry with "
+                f"the default account and sender='{account}'. "
+                "(2) Only if the user truly owns a separate mailbox by this name: it must be "
+                "configured first (host, port, username, app password via email account setup "
+                "in Settings; never ask you to paste a password into chat)."
+                + _configured_choices(kind, account),
             )
         return EmailResult(False, "needs_credentials",
-                           f"No SMTP credentials stored for account '{account}'." + _configured_choices(kind, account))
+                           f"No SMTP credentials stored for account '{account}'. If the user meant "
+                           f"sending AS this name, it needs its own configured mailbox; otherwise "
+                           "retry without the `account` argument to send from the default account."
+                           + _configured_choices(kind, account))
     return None
 
 
@@ -729,6 +873,42 @@ def _provider_search_request(*, folder: str, sender: str, subject: str, since: s
                       before=days.get("before", ""), unseen_only=bool(unseen_only), seen_only=bool(seen_only))
 
 
+
+
+def _sender_matches(wanted: str, from_header: str) -> bool:
+    """Whether a sender filter names this From header, on word boundaries.
+
+    A plain substring test matched inside other words: measured 2026-11-10 on 0.7.8, a read for
+    sender 'Ana' returned Ryanair's check-in mail ("ry-ana-ir") beside Ana's own message."""
+    needle = " ".join(str(wanted or "").casefold().split())
+    if not needle:
+        return True
+    haystack = " ".join(str(from_header or "").casefold().split())
+    return re.search(rf"(?<![\w]){re.escape(needle)}(?![\w])", haystack) is not None
+
+class _FolderNotSelectable(RuntimeError):
+    """The server refused to open the folder (it does not exist or is not visible)."""
+
+
+def _canonical_folder(folder: str) -> str:
+    """RFC 3501 section 5.1: the name INBOX is case-insensitive; every other name is the server's."""
+    name = str(folder or "").strip() or "INBOX"
+    return "INBOX" if name.casefold() == "inbox" else name
+
+
+def _select_readonly(imap: Any, folder: str) -> str:
+    """Open ``folder`` read-only and return the name opened, or raise ``_FolderNotSelectable``.
+
+    The select status used to be ignored: measured 2026-11-10 on 0.7.8 against a standards IMAP
+    server, a model's ``folder='Inbox'`` was refused, the connection stayed unselected, and the
+    person read "Email search failed (error): command SEARCH illegal in state AUTH" instead of
+    their mail."""
+    name = _canonical_folder(folder)
+    status, _data = imap.select(name, readonly=True)
+    if status != "OK":
+        raise _FolderNotSelectable(name)
+    return name
+
 def search_email(
     *,
     account: str = "",
@@ -783,6 +963,7 @@ def search_email(
     password = str(creds.get("password") or "")
     folder = str(folder or "INBOX")
     messages: list[dict[str, str]] = []
+    ids: list[bytes] = []
     scan_bounded = False
     scanned = 0
     criteria: list[str] = []
@@ -803,7 +984,7 @@ def search_email(
         limit = max(1, min(100, int(limit or 25)))
         with _imap_connect(creds) as imap:
             imap.login(username, password)
-            imap.select(folder, readonly=True)
+            folder = _select_readonly(imap, folder)
             _typ, data = imap.search(None, *criteria) if criteria else imap.search(None, "ALL")
             ids = data[0].split() if data and data[0] else []
             # No header filter: the server already matched everything; newest N is exact.
@@ -820,19 +1001,33 @@ def search_email(
                         continue
                     scanned += 1
                     parsed = email_lib.message_from_bytes(raw)
-                    if sender_l and sender_l not in _decoded_header(parsed, "From").lower():
+                    if sender_l and not _sender_matches(sender_l, _decoded_header(parsed, "From")):
                         continue
                     if subject_l and subject_l not in _decoded_header(parsed, "Subject").lower():
                         continue
                     entry = _summary_from_parsed(parsed)
                     entry["seq"] = mid.decode("latin-1", "replace")
                     messages.append(entry)
+                    if len(messages) >= limit:
+                        break
                 if len(messages) >= limit or scan_bounded:
                     break
+    except _FolderNotSelectable as exc:
+        return EmailReadResult(
+            False, "no_folder",
+            f"The mailbox has no folder named '{exc}' that this account can open. Use INBOX, or a folder "
+            "name exactly as the mail server lists it.",
+        )
     except Exception as exc:  # network / auth / config
         return EmailReadResult(False, "read_failed", f"Email search failed ({type(exc).__name__}): {exc}")
+    # The count is what matched, never just what was listed: measured 2026-11-24 on sls's iMac, a read
+    # with limit 8 of 9 unread said "8 message(s) matched" and the reply told him he had 8 unread.
+    listed = len(messages)
+    matched = len(ids) if not header_filter else listed
+    more_unlisted = (not header_filter and matched > listed) or (
+        header_filter and listed >= limit and scanned < len(ids) and not scan_bounded)
     summary = (
-        f"{len(messages)} message(s) matched in {folder}"
+        f"{matched} message(s) matched in {folder}"
         + f" (from {sender!r})" * bool(sender)
         + f" (subject {subject!r})" * bool(subject)
         + f" (since {since})" * bool(since)
@@ -840,6 +1035,12 @@ def search_email(
         + " (unread only)" * bool(unseen_only)
         + "."
     )
+    if more_unlisted:
+        summary += (
+            f" Only the newest {listed} are listed here (limit {limit}); "
+            + (f"{matched - listed} more matched and are not listed." if not header_filter
+               else "more matches may exist and are not listed.")
+        )
     if scan_bounded and len(messages) < limit:
         summary += (
             f" Search bounded: {scanned} message(s) scanned (cap {_SEARCH_SCAN_CAP}) before "
@@ -856,7 +1057,7 @@ def _fetch_all(creds: dict[str, Any], folder: str, cap: int = 500) -> tuple[list
     reported as bounded incompleteness rather than confident absence."""
     with _imap_connect(creds) as imap:
         imap.login(str(creds.get("username") or ""), str(creds.get("password") or ""))
-        imap.select(folder, readonly=True)
+        _select_readonly(imap, folder)
         _typ, data = imap.search(None, "ALL")
         all_ids = data[0].split() if data and data[0] else []
         ids = all_ids[-cap:]
@@ -870,11 +1071,10 @@ def _fetch_all(creds: dict[str, Any], folder: str, cap: int = 500) -> tuple[list
 
 
 def _references_of(parsed: Any) -> list[str]:
-    refs = str(parsed.get("References") or "").split()
-    in_reply_to = str(parsed.get("In-Reply-To") or "").strip()
-    chain = [r for r in refs if r.strip()]
-    if in_reply_to and in_reply_to not in chain:
-        chain.append(in_reply_to)
+    chain = message_id_list(parsed.get("References"))
+    for in_reply_to in message_id_list(parsed.get("In-Reply-To")):
+        if in_reply_to not in chain:
+            chain.append(in_reply_to)
     return chain
 
 
@@ -902,16 +1102,17 @@ def open_message(*, account: str = "", folder: str = "INBOX", message_id: str) -
     if missing is not None:
         return missing  # type: ignore[return-value]
     creds = _load_account("imap", account)
+    wanted_id = normalize_message_id(wanted)
     try:
         raws, folder_total = _fetch_all(creds, str(folder or "INBOX"))
         bounded = folder_total > len(raws)
         for seq, raw in raws:
             parsed = email_lib.message_from_bytes(raw)
-            if str(parsed.get("Message-ID") or "").strip() == wanted:
+            if normalize_message_id(parsed.get("Message-ID")) == wanted_id:
                 entry = _summary_from_parsed(parsed)
                 entry["seq"] = seq
                 entry["body"] = _body_text(parsed)
-                entry["in_reply_to"] = str(parsed.get("In-Reply-To") or "").strip()
+                entry["in_reply_to"] = " ".join(message_id_list(parsed.get("In-Reply-To")))
                 entry["references"] = " ".join(_references_of(parsed))
                 entry["reply_to"] = _decoded_header(parsed, "Reply-To") or entry["from"]
                 return EmailReadResult(True, "executed", f"Opened message {wanted}.", messages=[entry])
@@ -966,9 +1167,10 @@ def open_thread(*, account: str = "", folder: str = "INBOX", message_id: str, li
     parsed_by_id: dict[str, tuple[str, Any]] = {}
     for seq, raw in raws:
         parsed = email_lib.message_from_bytes(raw)
-        mid = str(parsed.get("Message-ID") or "").strip()
+        mid = normalize_message_id(parsed.get("Message-ID"))
         if mid:
             parsed_by_id[mid] = (seq, parsed)
+    anchor = normalize_message_id(anchor) or anchor
     if anchor not in parsed_by_id:
         return EmailReadResult(
             False, "not_found",
@@ -1005,7 +1207,7 @@ def open_thread(*, account: str = "", folder: str = "INBOX", message_id: str, li
         entry = _summary_from_parsed(parsed)
         entry["seq"] = seq
         entry["body"] = _body_text(parsed)
-        entry["in_reply_to"] = str(parsed.get("In-Reply-To") or "").strip()
+        entry["in_reply_to"] = " ".join(message_id_list(parsed.get("In-Reply-To")))
         entry["references"] = " ".join(_references_of(parsed))
         entry["reply_to"] = _decoded_header(parsed, "Reply-To") or entry["from"]
         messages.append(entry)
@@ -1028,7 +1230,7 @@ def message_in_folder(*, account: str = "", folder: str = "Sent", message_id: st
     Provider lookups are bound to `expected_identity` (the reservation's mailbox;
     the slot's configured mailbox when none is given): a credential that cannot
     be proven to reach it yields that refusal as the status, never an absence."""
-    wanted = str(message_id or "").strip()
+    wanted = normalize_message_id(message_id)
     if not wanted:
         return FolderLookupResult(False, "missing_message_id", "No message id given to look up.")
     account, creds, refusal = _selected_account("imap", str(account or ""))
@@ -1086,11 +1288,102 @@ def message_in_folder(*, account: str = "", folder: str = "Sent", message_id: st
                 if raw is None:
                     continue
                 parsed = email_lib.message_from_bytes(raw)
-                if str(parsed.get("Message-ID") or "").strip() == wanted:
+                if normalize_message_id(parsed.get("Message-ID")) == wanted:
                     return FolderLookupResult(True, "found", f"{wanted} is present in {folder}.", found=True)
     except Exception as exc:
         return FolderLookupResult(False, "read_failed", f"Sent-folder lookup failed ({type(exc).__name__}): {exc}")
     return FolderLookupResult(True, "absent", f"{wanted} was not found in {folder}.", found=False)
+
+
+@dataclass
+class InboxHeaders:
+    """What the new-mail watcher may know about one inbox: the unread count and the headers of the newest
+    unread messages. Never a body, never a snippet, and reading it never marks anything read."""
+
+    ok: bool
+    status: str
+    message: str = ""
+    unread: int = 0
+    #: newest first where the provider says so: {"key", "ref", "from", "subject", "date"}; an entry whose
+    #: "ref" was in ``known_refs`` carries only {"ref", "known": True} and was not fetched again.
+    messages: list[dict[str, Any]] = field(default_factory=list)
+
+
+#: The header fields the watcher fetches. Nothing else of a message is ever requested.
+WATCH_HEADER_FIELDS = ("MESSAGE-ID", "FROM", "SUBJECT", "DATE")
+
+
+def _header_entry(parsed: Any, *, ref: str) -> dict[str, Any]:
+    return {
+        "key": normalize_message_id(parsed.get("Message-ID")),
+        "ref": ref,
+        "from": _decoded_header(parsed, "From")[:200],
+        "subject": _decoded_header(parsed, "Subject")[:300],
+        "date": str(parsed.get("Date") or "")[:100],
+    }
+
+
+def unread_inbox_headers(*, account: str, window: int = 20, known_refs: frozenset[str] = frozenset(),
+                         addresses: tuple[str, ...] = ()) -> InboxHeaders:
+    """The unread count of ``account``'s inbox and the headers of its ``window`` newest unread messages.
+
+    IMAP opens the inbox with EXAMINE (read-only) and fetches ``BODY.PEEK[HEADER.FIELDS (...)]`` for the
+    four watched fields only, so no flag changes. Gmail and Graph read their documented unread counter and
+    the metadata of unread inbox messages. ``addresses`` pins the IMAP connection to already-checked IPs.
+    Never raises: every failure is a typed status."""
+    window = max(1, min(50, int(window or 20)))
+    account, creds, refusal = _selected_account("imap", str(account or ""))
+    if refusal is not None:
+        return InboxHeaders(False, refusal.status, refusal.message)
+    try:
+        adapter = _provider_adapter(account, creds)
+    except Exception as exc:
+        failure = _provider_read_error(exc)
+        return InboxHeaders(False, failure.status, failure.message)
+    if adapter is not None:
+        try:
+            return adapter.unread_headers(limit=window, known_refs=known_refs)
+        except Exception as exc:
+            failure = _provider_read_error(exc)
+            return InboxHeaders(False, failure.status, failure.message)
+    if not creds:
+        return InboxHeaders(False, "needs_credentials", f"No IMAP credentials stored for account '{account}'.")
+    try:
+        imap = _imap_connect(creds, addresses=addresses)
+    except Exception as exc:
+        return InboxHeaders(False, "read_failed", f"Could not reach the mail server ({type(exc).__name__}).")
+    try:
+        with imap:
+            try:
+                imap.login(str(creds.get("username") or ""), str(creds.get("password") or ""))
+            except imaplib.IMAP4.error:
+                return InboxHeaders(False, "auth_failed", "The mail server refused the saved sign-in.")
+            try:
+                _select_readonly(imap, "INBOX")
+            except _FolderNotSelectable:
+                return InboxHeaders(False, "no_folder", "The mail server did not open the inbox.")
+            _typ, data = imap.search(None, "UNSEEN")
+            seqs = data[0].split() if data and data[0] else []
+            newest = list(reversed(seqs[-window:]))
+            messages: list[dict[str, Any]] = []
+            if newest:
+                spec = "(BODY.PEEK[HEADER.FIELDS (" + " ".join(WATCH_HEADER_FIELDS) + ")])"
+                _t, fetched = imap.fetch(b",".join(newest).decode("ascii"), spec)
+                by_seq: dict[str, dict[str, Any]] = {}
+                for part in fetched or []:
+                    if not (isinstance(part, tuple) and len(part) >= 2 and isinstance(part[1], (bytes, bytearray))):
+                        continue
+                    head = part[0].decode("latin-1", "replace") if isinstance(part[0], (bytes, bytearray)) else str(part[0])
+                    seq = head.split(" ", 1)[0].strip()
+                    parsed = email_lib.message_from_bytes(bytes(part[1]))
+                    by_seq[seq] = _header_entry(parsed, ref="")
+                for raw_seq in newest:
+                    entry = by_seq.get(raw_seq.decode("ascii", "replace"))
+                    if entry is not None:
+                        messages.append(entry)
+            return InboxHeaders(True, "executed", "", unread=len(seqs), messages=messages)
+    except Exception as exc:  # network drop mid-session
+        return InboxHeaders(False, "read_failed", f"The mail check stopped ({type(exc).__name__}).")
 
 
 def read_email(*, account: str = "", folder: str = "INBOX", limit: int = 10) -> EmailReadResult:
@@ -1102,6 +1395,7 @@ __all__ = [
     "EmailReadResult",
     "EmailResult",
     "FolderLookupResult",
+    "InboxHeaders",
     "email_signature_for",
     "has_email_account",
     "message_in_folder",
@@ -1113,4 +1407,5 @@ __all__ = [
     "search_email",
     "send_email",
     "threading_headers",
+    "unread_inbox_headers",
 ]

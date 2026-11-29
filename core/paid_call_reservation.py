@@ -58,7 +58,7 @@ _DEFAULT_MONTHLY_USD = 25.00
 
 _POLICY_PREFIX = "model_orchestration.paid_call"
 _TERMINAL_PAID_GENERATION_ROLES = frozenset(
-    {"answer_generation", "conductor_generation", "audit_step", "tool_intent"}
+    {"answer_generation", "conductor_generation", "audit_step", "tool_intent", "clean_loop_step"}
 )
 # Roles whose reservations this module emits spend receipts for, with the words the receipt uses.
 # The conductor has its own owner. An audit step keeps the answer-generation wording it always had.
@@ -66,8 +66,15 @@ _RECEIPT_ROLES = {
     "answer_generation": "answer generation",
     "audit_step": "answer generation",
     "tool_intent": "tool selection",
+    # A clean-loop step on the owner's paid cloud model writes (part of) the answer, one call a step.
+    "clean_loop_step": "answer generation",
 }
-_GENERATION_KIND = {"conductor_generation": "conductor", "audit_step": "audit", "tool_intent": "tool_selection"}
+_GENERATION_KIND = {
+    "conductor_generation": "conductor",
+    "audit_step": "audit",
+    "tool_intent": "tool_selection",
+    "clean_loop_step": "clean_loop",
+}
 
 
 def _positive_policy_float(key: str, default: float) -> float:
@@ -97,14 +104,28 @@ def _daily_call_cap() -> int | None:
 
 
 def spend_limits() -> Any:
-    """Monetary ceilings enforced together in the spend reservation transaction."""
+    """Monetary ceilings enforced together in the spend reservation transaction.
+
+    A limit the person set in Settings (core.ai_spend) wins over the policy default; a missing or
+    damaged one falls back to the default, never to no limit. One task may always hold at least one
+    answer: a per-answer limit above the task ceiling raises the task ceiling to match, or the
+    per-answer setting could never be used.
+    """
     from core.model_spend_ledger import SpendLimits
 
+    try:
+        from core.ai_spend import person_limits
+
+        mine = person_limits()
+    except Exception:
+        mine = {}
+    per_call = float(mine.get("per_call") or _positive_policy_float("per_call_max_usd", _DEFAULT_PER_CALL_USD))
+    per_task = _positive_policy_float("per_task_max_usd", _DEFAULT_PER_TASK_USD)
     return SpendLimits(
-        per_call_usd=_positive_policy_float("per_call_max_usd", _DEFAULT_PER_CALL_USD),
-        per_task_usd=_positive_policy_float("per_task_max_usd", _DEFAULT_PER_TASK_USD),
-        daily_usd=_positive_policy_float("daily_max_usd", _DEFAULT_DAILY_USD),
-        monthly_usd=_positive_policy_float("monthly_max_usd", _DEFAULT_MONTHLY_USD),
+        per_call_usd=per_call,
+        per_task_usd=max(per_task, per_call) if "per_call" in mine else per_task,
+        daily_usd=float(mine.get("daily") or _positive_policy_float("daily_max_usd", _DEFAULT_DAILY_USD)),
+        monthly_usd=float(mine.get("monthly") or _positive_policy_float("monthly_max_usd", _DEFAULT_MONTHLY_USD)),
         daily_call_cap=_daily_call_cap(),
     )
 
@@ -216,7 +237,7 @@ def reserve_owner_pick_paid_call(
     caller-supplied ``authorized_paid_call`` is never read, here or by the caller.
     """
     from core.model_selection_policy import is_verified_free_cloud_manifest, provider_cost_class
-    from core.request_trust import request_is_owner_local
+    from core.request_trust import request_is_owner_local, turn_may_use_owner_models
 
     def _refuse(reason: str) -> None:
         if denial is not None:
@@ -225,8 +246,9 @@ def reserve_owner_pick_paid_call(
 
     if manifest is None:
         return _refuse("no_explicit_paid_pick")
-    # Only the owner's own local session may spend the owner's key.
-    if not request_is_owner_local(source_context):
+    # Only the owner's own local session, or a paired phone the owner gave "paid services" on the
+    # computer, may spend the owner's key. The spend caps below apply to both.
+    if not turn_may_use_owner_models(source_context):
         return _refuse("not_owner_local")
     # A free lane needs no reservation and must not consume the paid cap.
     if provider_cost_class(manifest) != "paid_cloud" or is_verified_free_cloud_manifest(manifest):
@@ -238,17 +260,22 @@ def reserve_owner_pick_paid_call(
     # openai/gpt-4.1-mini pinned, 0 of 4 tool requests ran a tool. An unpinned turn never reaches
     # here with a manifest (``no_explicit_paid_pick`` above), so paid fallback is not widened.
 
-    # CONVERGENCE BOUNDARY (the money-law migration route task 03 documented): a UsePod lane's
-    # paid calls reserve, claim, dispatch and settle on the atomic money law
-    # (core.effect_budget_money) inside the adapter, BEFORE any byte leaves. This legacy USD
-    # reservation must NOT also be created for it: a second reservation here is a second ledger,
-    # and its ``call_failed`` release returns a possibly-billed ceiling to the cap -- exactly the
-    # exposure the money law's held/unknown states exist to prevent. The marker returned below
-    # satisfies the router's paid-lane gates; every legacy release/settle path no-ops on it
-    # (empty model_call_id), and the lane's real cap is the operator's money grant. Unrelated
-    # paid providers keep this legacy path and its limits unchanged.
-    if str(getattr(manifest, "provider_id", "") or "").startswith("usepod"):
-        return _authorize_money_law_pick(manifest, task=task, denial=denial)
+    # A paired phone's calls are booked to that phone, and its own monthly cloud limit (set on the
+    # computer) is checked in the same transaction as the computer's caps.
+    spender, spender_monthly_usd = "", None
+    if not request_is_owner_local(source_context):
+        from core.request_trust import remote_turn_chat_app, remote_turn_device
+
+        # A chat app the owner allowed cloud models for: booked to that app, under the same caps.
+        device = remote_turn_device(source_context) or remote_turn_chat_app(source_context)
+        if device is None:
+            return _refuse("not_owner_local")
+        spender = f"phone:{device['device_id']}"
+        limit = device.get("cloud_monthly_usd")
+        if limit is not None:
+            if type(limit) not in (int, float) or not limit > 0:
+                return _refuse("device_monthly_spend_cap_exceeded")
+            spender_monthly_usd = float(limit)
 
     context = source_context or {}
     task_id = str(getattr(task, "task_id", "") or context.get("task_id") or "").strip()
@@ -292,6 +319,8 @@ def reserve_owner_pick_paid_call(
             task_id=task_id,
             model_id=model_id,
             local_model_id=str(context.get("local_model_id") or "local"),
+            spender=spender,
+            spender_monthly_usd=spender_monthly_usd,
         )
     except PermissionError as exc:
         # A ledger cap (per-call / per-task / daily / monthly USD) refused the reservation. The
@@ -317,7 +346,15 @@ def reserve_owner_pick_paid_call(
     return authorization
 
 
-def _authorize(*, context: dict[str, Any], task_id: str, model_id: str, local_model_id: str) -> Any | None:
+def _authorize(
+    *,
+    context: dict[str, Any],
+    task_id: str,
+    model_id: str,
+    local_model_id: str,
+    spender: str = "",
+    spender_monthly_usd: float | None = None,
+) -> Any | None:
     from core import cloud_escalation_policy
     from core.model_escalation_policy import EscalationReason, PaidModelMode, PaidModelPolicy
     from core.model_handoff_capsule import build_model_handoff_capsule
@@ -331,7 +368,7 @@ def _authorize(*, context: dict[str, Any], task_id: str, model_id: str, local_mo
     subtask_id = str(context.get("subtask_id") or "").strip() or f"owner_explicit_model_pick:{uuid.uuid4().hex[:16]}"
     session_id = str(context.get("runtime_session_id") or context.get("session_id") or "local").strip() or "local"
 
-    limits = spend_limits()
+    limits = replace(spend_limits(), spender=spender, spender_monthly_usd=spender_monthly_usd)
     hard_cap_usd = _reservation_ceiling_usd(
         provider_id=str(context.get("paid_call_provider_id") or ""),
         model_id=model_id,
@@ -483,6 +520,7 @@ def settle_owner_pick_paid_call(
     source_context: dict[str, Any] | None = None,
     call_role: str = "",
     invocation_id: str = "",
+    cost_basis: str = "",
 ) -> None:
     """Record one priced response exactly once; retain the hold for missing usage or uncertain billing.
 
@@ -507,6 +545,8 @@ def settle_owner_pick_paid_call(
         _take_correction_hold(model_call_id)
         ambiguous = before is not None and before.status == "billing_ambiguous"
         options: dict[str, Any] = {"billing_ambiguous": ambiguous}
+        if cost_basis:
+            options["cost_basis"] = str(cost_basis)
         if ambiguous or invocation:
             # The ledger re-reads the row inside its transaction: an earlier attempt that turned
             # the row ambiguous after the read above keeps its hold and its known charges.
@@ -606,166 +646,6 @@ def unverified_paid_charges() -> list[dict[str, Any]]:
     from core.model_spend_ledger import unverified_supplemental_charges
 
     return unverified_supplemental_charges()
-
-
-def _authorize_money_law_pick(manifest: Any, *, task: Any, denial: dict[str, str] | None) -> Any:
-    """Authorize a UsePod paid pick against the money law, without the legacy USD ledger.
-
-    The gate here is read-only (an active grant whose allowlist covers the pinned model); the
-    authoritative reservation -- grant consumption, liquidity, caps -- happens atomically inside
-    ``core.effect_budget_money.reserve_liability`` at dispatch, before any byte leaves. A refusal
-    here names the money law's code so the router surfaces the real reason.
-    """
-    from core.usepod import monetary, money_law
-
-    model_id = str(getattr(manifest, "model_name", "") or "").strip()
-
-    # The route check that used to live in this function's legacy reservation ceiling still
-    # belongs HERE: a pinned model with no approved route bound refuses at the pick, before the
-    # lane is attempted at all (the adapter's own authorize_dispatch is the second line).
-    try:
-        from core.usepod import routing
-
-        _route_state = routing.load_route_state()
-        _bound = _route_state.bounds.get(model_id) if hasattr(_route_state, "bounds") else None
-        if _bound is None:
-            reason = "usepod_route_not_approved"
-            if denial is not None:
-                denial["reason"] = reason
-            logger.info("usepod paid pick refused: no approved route bound for %s", model_id)
-            return None
-    except Exception:
-        pass
-
-    # An EXPLICITLY installed authority (a labelled test double) is the lane's gate: the adapter
-    # consults it before any byte leaves, and this router-level check steps aside. Only the
-    # production money law is grant-gated here, so a paid pin without a grant refuses visibly at
-    # the pick instead of dying at dispatch.
-    installed_label = str(getattr(monetary.monetary_authority(), "label", "") or "")
-
-    # The lane's OWN transport decides which dependency a pick names. Accountless x402 needs the
-    # wallet payment authority AND a network it can pay on now; either missing is refused here,
-    # before any quote, reservation or payment, with the code the Settings panel names.
-    x402_lane = False
-    x402_networks: tuple[str, ...] = ()
-    try:
-        from core.usepod.lane import load_lane_preference
-        from core.usepod.transport import payment_authority
-
-        _preference, _lane_error = load_lane_preference()
-        x402_lane = str(_preference.transport_mode) == "x402"
-        if x402_lane:
-            _payment = payment_authority()
-            if str(getattr(_payment, "label", "")).startswith("unavailable:"):
-                reason = "wallet_payment_authority_unavailable"
-                if denial is not None:
-                    denial["reason"] = reason
-                logger.info("usepod x402 pick refused: no wallet payment authority is integrated")
-                return None
-            x402_networks = tuple(str(item) for item in (getattr(_payment, "networks", ()) or ()))
-            if not x402_networks:
-                # Crypto off, another environment, no ready pilot wallet on a documented row, or
-                # the row's endpoint unproven: the wallet can pay nowhere, so nothing is attempted.
-                reason = "wallet_payment_network_unverified"
-                if denial is not None:
-                    denial["reason"] = reason
-                logger.info("usepod x402 pick refused: the wallet payment authority pays on no network now")
-                return None
-    except Exception:
-        pass
-
-    if installed_label != money_law.AUTHORITY_LABEL:
-        class _PassthroughPick:
-            """The marker for a lane whose installed monetary authority gates the call itself."""
-
-            __slots__ = ("escalation", "model_call_id", "provider_id", "reservation")
-
-            def __init__(self) -> None:
-                self.escalation = type("_E", (), {"model_id": model_id, "capsule": type("_C", (), {"task_id": str(getattr(task, "task_id", "") or "")})()})()
-                self.reservation = type("_R", (), {"status": "reserved", "model_call_id": ""})()
-                self.model_call_id = ""
-                self.provider_id = str(getattr(manifest, "provider_id", "") or "")
-
-        return _PassthroughPick()
-
-    # The consents that may cover this pick are the lane's own kind: prepaid spends the account
-    # balance, x402 pays from the wallet.
-    operation_kind = money_law.OPERATION_X402 if x402_lane else money_law.OPERATION_PREPAID
-    grant_rows = money_law.active_grants(money_law.OPERATION_X402) if x402_lane else money_law.active_prepaid_grants()
-    grants = [
-        row
-        for row in grant_rows
-        if not (row["spec"].get("models") or ()) or model_id in tuple(row["spec"].get("models") or ())
-    ]
-    if not grants:
-        # Name WHY: a revoked or expired grant says so; only a grant that never existed reads
-        # as AUTHORITY_INVALID. The refusal the router surfaces is the money law's own code. An
-        # x402 consent names one asset, so each asset UsePod may quote is asked and the most
-        # precise answer wins.
-        from core.usepod.monetary import ProviderLiability
-
-        if x402_lane:
-            network = x402_networks[0] if x402_networks else ""
-            shapes = [("x402", "USDC", "usdc_microunit", "x402_payer_wallet", network), ("x402", "SOL", "lamport", "x402_payer_wallet", network)]
-        else:
-            shapes = [("prepaid_token", "USDC", "usdc_microunit", "usepod_prepaid_token_balance", "usepod_internal_account_ledger")]
-        codes = []
-        for transport_mode, asset, unit, account_kind, network in shapes:
-            probe = ProviderLiability(
-                operation_id=f"usepod-pin-probe-{model_id[:48]}",
-                provider_id="usepod",
-                transport_mode=transport_mode,
-                asset=asset,
-                unit=unit,
-                account_kind=account_kind,
-                account_ref="",
-                network=network,
-                max_amount_atomic=1,
-                model_id=model_id,
-                route_approval_id="",
-                envelope_binding_sha256="",
-                basis={},
-            )
-            codes.append(money_law.grant_refusal_code(probe, operation_kind=operation_kind))
-        reason = next((code for code in ("MONEY_AUTHORITY_REVOKED", "MONEY_AUTHORITY_EXPIRED", "MONEY_AUTHORITY_EXHAUSTED") if code in codes), codes[0])
-        if denial is not None:
-            denial["reason"] = reason
-        logger.info("usepod paid pick refused (%s): no active spend grant for %s", reason, model_id)
-        return None
-
-    class _MoneyLawEscalation:
-        __slots__ = ("capsule", "model_id")
-
-        def __init__(self) -> None:
-            self.model_id = model_id
-            self.capsule = type("_Capsule", (), {"task_id": str(getattr(task, "task_id", "") or "")})()
-
-    class _MoneyLawReservation:
-        # An intentionally EMPTY model_call_id: no legacy ledger row exists for this call, so
-        # every legacy release/settle path (which all guard on a non-empty id) is a no-op. The
-        # durable monetary truth is the money law's liability under the operation id.
-        __slots__ = ("model_call_id", "status")
-
-        def __init__(self) -> None:
-            self.status = "reserved"
-            self.model_call_id = ""
-
-    class MoneyLawAuthorizedPick:
-        """The router-facing authorization for a lane whose money is governed by the money law.
-
-        Releases and settlements on this object are no-ops by construction; the lane's caps are
-        the operator's money grant, and its uncertain outcomes are held by the money law.
-        """
-
-        __slots__ = ("escalation", "model_call_id", "provider_id", "reservation")
-
-        def __init__(self) -> None:
-            self.escalation = _MoneyLawEscalation()
-            self.reservation = _MoneyLawReservation()
-            self.model_call_id = ""
-            self.provider_id = str(getattr(manifest, "provider_id", "") or "")
-
-    return MoneyLawAuthorizedPick()
 
 
 def release_owner_pick_paid_call(
@@ -877,6 +757,8 @@ def _emit_answer_spend_receipt(
         "daily_call_count": int(daily_count),
         "daily_call_cap": getattr(limits, "daily_call_cap", None),
         "spend_status": str(getattr(terminal, "status", "reserved") or "reserved"),
+        # "provider_reported" is the provider's own bill; any other basis is VOOL's estimate.
+        "cost_basis": str(getattr(terminal, "cost_basis", "") or ""),
         **({"reason": str(reason)} if reason else {}),
     }
     try:

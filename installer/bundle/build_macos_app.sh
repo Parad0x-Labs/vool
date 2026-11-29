@@ -74,7 +74,9 @@ esac
 # and `plugins` (the first-party bundled packs, e.g. vool-database) are runtime CONTENT, not
 # repositories of developer conveniences: a bundle without them ships a runtime whose catalog
 # and library are silently empty (measured on the e1034c9b bundle: neither directory present).
-SRC_PACKAGES=(apps core adapters storage network relay retrieval sandbox tools ops installer config skills plugins)
+# `vendor/nebula-media` is the Media Studio worker (MIT, see its LICENSE):
+# core.media_worker_client finds it beside the code, at app/vendor/nebula-media.
+SRC_PACKAGES=(apps core adapters storage network relay retrieval sandbox tools ops installer config skills plugins vendor/nebula-media)
 
 # Version the bundle from the SHARED release manifest so it tracks the release instead of a
 # hardcoded 1.0. The Apple-numeric short version drops the channel suffix (0.4.2-closed-test ->
@@ -85,6 +87,24 @@ SHORT_VERSION="${RELEASE_VERSION%%-*}"; [[ -n "${SHORT_VERSION}" ]] || SHORT_VER
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+# hdiutil on macOS runners sometimes answers "Resource busy" while the disk-image driver or a file
+# scanner still holds the freshly written bundle. That one error is transient: wait and try again.
+# Any other hdiutil error fails at once, with hdiutil's own words.
+make_dmg() {  # make_dmg <srcfolder> <dmg>
+  local err attempt
+  err="$(mktemp)"
+  for attempt in 1 2 3 4; do
+    if hdiutil create -volname "VOOL" -srcfolder "$1" -ov -format UDZO "$2" >/dev/null 2>"${err}"; then
+      rm -f "${err}"; return 0
+    fi
+    grep -q 'Resource busy' "${err}" || break
+    printf 'hdiutil: resource busy (attempt %s of 4), retrying\n' "${attempt}" >&2
+    sleep $((attempt * 5))
+  done
+  printf '%s\n' "$(tr '\n' ' ' <"${err}")" >&2
+  rm -f "${err}"
+  return 1
+}
 
 # ── Build provenance gate ─────────────────────────────────────────────────────────────────
 # The bundle's bytes must come from ONE commit. A dirty tree cannot prove that: uncommitted
@@ -264,6 +284,25 @@ if [[ -n "${RELEASE_SIGN_DIR}" ]]; then
     || die "release signing preflight failed (see above); no release build was started."
   DISTRIBUTION_SIGNING="developer-id"
 fi
+# One fixed signing identity -- VOOL's publisher certificate, imported by the build workflow
+# (import_codesign_identity.sh) -- keeps the bundle's designated requirement the same from build
+# to build, so macOS keeps VOOL's privacy permissions (Calendar, Contacts, Files, microphone)
+# across updates. Without it the bundle is signed ad hoc and every build is a new app to macOS.
+CODESIGN_ID="-"
+CODESIGN_KEYCHAIN=""
+# The build runs under its own HOME, and a keychain cannot sign from there ("The specified item
+# could not be found in the keychain", measured on the runner); signing runs with the HOME the
+# keychain was imported under.
+CODESIGN_HOME="${VOOL_CODESIGN_HOME:-${HOME}}"
+if [[ -z "${RELEASE_SIGN_DIR}" && -n "${VOOL_CODESIGN_IDENTITY:-}" ]]; then
+  # The keychain is named outright: the build runs under its own HOME, whose search list is not the runner's.
+  CODESIGN_KEYCHAIN="${VOOL_CODESIGN_KEYCHAIN:-}"
+  [[ -x /usr/bin/security ]] && /usr/bin/security find-identity -p codesigning ${VOOL_CODESIGN_KEYCHAIN:+"${VOOL_CODESIGN_KEYCHAIN}"} 2>/dev/null \
+      | grep -q "${VOOL_CODESIGN_IDENTITY}" \
+    || die "VOOL_CODESIGN_IDENTITY is set but no such signing identity is in the keychain."
+  CODESIGN_ID="${VOOL_CODESIGN_IDENTITY}"
+  DISTRIBUTION_SIGNING="publisher"
+fi
 say "Build id: ${VOOL_BUILD_ID}"
 
 # macOS TCC: processes spawned by Finder/LaunchServices (and launchd agents) cannot read
@@ -351,6 +390,31 @@ bundle_ollama_runtime() {
   if grep -a -q -F "llama-server binary not found" "${dst}/ollama" && [[ ! -x "${dst}/llama-server" ]]; then
     die "the bundled ollama runs models through llama-server, but no ${arch} llama-server was found next to it in ${src}"
   fi
+  return 0
+}
+
+# Wheels for macOS are often universal2: pyobjc 13 ships objc/_objc, _machsignals, the EventKit and
+# Contacts extensions and _objc's dSYM with both an arm64 and an x86_64 slice. The arm64 app never
+# runs the Intel half, but it still ships Intel code, which the arm64 package must not carry
+# (0.8 Mac check on 247124ed). Every Mach-O under the embedded Python that holds more than the
+# target slice keeps only the target slice, written back over the same file so its mode stays.
+# A file without the target slice is left as it is: the architecture gate names it and fails the
+# build. Runs after the lock drift check (which compares names and versions, not file bytes) and
+# before the per-file signature repair, which re-signs every thinned file. Fails closed when lipo
+# cannot thin a file it read as universal.
+thin_embedded_python() {
+  local root="$1" arch="$2" f archs thinned=0
+  while IFS= read -r -d '' f; do
+    archs="$(lipo -archs "${f}" 2>/dev/null)" || continue
+    [[ -n "${archs}" && "${archs}" != "${arch}" ]] || continue
+    [[ " ${archs} " == *" ${arch} "* ]] || continue
+    lipo -thin "${arch}" -output "${f}.thin" "${f}" || die "could not thin ${f#"${root}/"} to ${arch} (slices: ${archs})"
+    cat "${f}.thin" > "${f}" || die "could not write the ${arch} slice of ${f#"${root}/"}"
+    rm -f "${f}.thin"
+    say "        thinned ${f#"${root}/"} to ${arch} (slices: ${archs})"
+    thinned=$((thinned + 1))
+  done < <(find "${root}" -type f \( -name '*.so' -o -name '*.dylib' -o -path '*.dSYM/Contents/Resources/DWARF/*' -o -perm -u+x \) -print0)
+  say "        ${thinned} universal file(s) in the embedded Python thinned to ${arch}"
   return 0
 }
 
@@ -639,7 +703,7 @@ stage_self_contained() {
     fi
   fi
   # EXACTLY THE LOCK. The set is uv.lock's own export for the project's base dependencies plus the
-  # extras the app ships (ops/macos_locked_requirements.py EXTRAS: companion, evm, x402, desktop),
+  # extras the app ships (ops/macos_locked_requirements.py EXTRAS: companion, evm, x402, desktop, keys, browser),
   # evaluated for this architecture and the embedded CPython. Up to 0.7.7 this step installed a
   # hand-written list of names and loose specifiers with `uv pip install`, which resolved against
   # the live index: the 0.7.7 app shipped 32 of its 80 packages at versions the lock does not pin
@@ -652,7 +716,7 @@ stage_self_contained() {
   # What the lanes need is unchanged: the wallet's EVM lanes (eth-abi/eth-utils/eth-account, from
   # `evm`), the x402 Foundation SDK with web3 (`x402`), zstandard for the command registry
   # (`companion`), pywebview for the native window and pyobjc EventKit/Contacts for Apple Calendar
-  # and Contacts (`desktop`).
+  # and Contacts (`desktop`), playwright to drive the browser window (`browser`).
   # --python-platform pins wheel selection to the target. A host cache holding the other
   # architecture's wheels cannot contaminate the bundle: an arm64 CPython that loads an
   # x86_64-only extension is an ImportError at the user's first launch, not at build time.
@@ -690,6 +754,8 @@ stage_self_contained() {
   "${embedded}" -I "${PROJECT_ROOT}/ops/macos_locked_requirements.py" check --arch "${TARGET_ARCH}" \
       --python-version "${embedded_minor}" --site-packages "${site_packages}" --requirements "${locked_reqs}" \
     || die "the installed dependencies differ from uv.lock (see DRIFT above)"
+  say "  [2a/4] keep only the ${TARGET_ARCH} slice of universal files in the embedded Python"
+  thin_embedded_python "${res}/python" "${TARGET_ARCH}"
 
   # Deterministic bytecode for the embedded runtime: wipe any install-time caches, then compile
   # in unchecked-hash invalidation mode — the .pyc embeds the source HASH, not a timestamp, so
@@ -731,7 +797,9 @@ stage_self_contained() {
     say "        NON-RELEASE: copying the WORKING TREE (uncommitted changes ride along)"
     local d
     for d in "${SRC_PACKAGES[@]}"; do
-      [[ -d "${PROJECT_ROOT}/${d}" ]] && cp -R "${PROJECT_ROOT}/${d}" "${res}/app/${d}"
+      # A nested entry (vendor/nebula-media) needs its parent folder first.
+      [[ -d "${PROJECT_ROOT}/${d}" ]] && mkdir -p "$(dirname "${res}/app/${d}")" \
+        && cp -R "${PROJECT_ROOT}/${d}" "${res}/app/${d}"
     done
   fi
   find "${res}/app" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
@@ -765,6 +833,26 @@ stage_self_contained() {
       || die "pinned Ollama download failed"
   bundle_ollama_runtime "${input_scratch}/ollama" "${res}/ollama" "${TARGET_ARCH}"
   [[ -x "${res}/ollama/ollama" ]] || die "the pinned Ollama executable is missing"
+
+  # Private web helpers: the pinned, SHA-256-checked tor and wireproxy land where
+  # core.tor_runtime / core.wireguard_runtime look (app/third_party/<tool>/<platform>/), with
+  # their licence notice. wireproxy is built with Go from the pinned module, or taken from
+  # VOOL_WIREPROXY_FILE (a prebuilt file that must match the pinned SHA-256). Without them the
+  # Settings choices Tor and "My VPN file" refuse plainly; nothing else changes.
+  local pw_platform
+  case "${TARGET_ARCH}" in
+    arm64) pw_platform="macos-arm64" ;;
+    x86_64) pw_platform="macos-x64" ;;
+    *) die "no Private web helpers for architecture ${TARGET_ARCH}" ;;
+  esac
+  say "        private web helpers (${pw_platform})"
+  "${embedded}" "${PROJECT_ROOT}/installer/private_web_helpers.py" \
+      --platform "${pw_platform}" --dest "${res}/app" --cache "${input_scratch}/cache" \
+      ${VOOL_WIREPROXY_FILE:+--wireproxy-file "${VOOL_WIREPROXY_FILE}"} \
+      || die "Private web helpers (tor, wireproxy) could not be fetched and checked"
+  mkdir -p "${res}/app/third_party/NOTICES"
+  cp -f "${PROJECT_ROOT}/third_party/NOTICES/private-web-helpers.md" "${res}/app/third_party/NOTICES/" \
+      || die "could not place the Private web helpers licence notice"
   rm -rf "${input_scratch}"
 
   # ---- BUILDER-FOOTPRINT SCRUB (must run before any code signature) ------------------------
@@ -1290,10 +1378,12 @@ verify_bundle
 if [[ -n "${RELEASE_SIGN_DIR}" ]]; then
   say "  ad-hoc signature skipped: Developer ID signing follows the manifest checks"
 elif [[ -x /usr/bin/codesign ]]; then
-  if codesign --force --deep --sign - "${APP}" >/dev/null 2>&1; then
-    say "  ad-hoc code signature applied to the bundle"
+  sign_err="$(mktemp -t vool-codesign)"
+  if HOME="${CODESIGN_HOME}" codesign --force --deep --sign "${CODESIGN_ID}" ${CODESIGN_KEYCHAIN:+--keychain "${CODESIGN_KEYCHAIN}"} "${APP}" >/dev/null 2>"${sign_err}"; then
+    rm -f "${sign_err}"
+    say "  code signature applied to the bundle ($([[ "${CODESIGN_ID}" == "-" ]] && echo ad-hoc || echo publisher certificate))"
     codesign --verify --deep --strict "${APP}" >/dev/null 2>&1 \
-      || die "ad-hoc signature did not verify after signing"
+      || die "the bundle signature did not verify after signing"
     # `--deep` seals the bundle but does not sign Mach-O files under Contents/Resources (the
     # embedded interpreter, libpython, extension modules, ollama). Each must still carry a valid
     # signature of its own -- the footprint scrub rewrote some of them with install_name_tool --
@@ -1324,21 +1414,30 @@ MACHO
       while IFS= read -r -d '' macho; do
         seen_macho=$((seen_macho + 1))
         codesign --verify --strict "${macho}" >/dev/null 2>&1 && continue
-        codesign --force --sign - "${macho}" >/dev/null 2>&1 \
+        HOME="${CODESIGN_HOME}" codesign --force --sign "${CODESIGN_ID}" ${CODESIGN_KEYCHAIN:+--keychain "${CODESIGN_KEYCHAIN}"} "${macho}" >/dev/null 2>&1 \
           && codesign --verify --strict "${macho}" >/dev/null 2>&1 \
           || { say "  invalid signature: ${macho#"${APP}/"}" >&2; bad_macho=$((bad_macho + 1)); }
       done < <("${SYS_PY:-python3}" -c "${macho_lister}" "${APP}/Contents/Resources")
       [[ "${seen_macho}" -gt 0 ]] || die "found no Mach-O files under Contents/Resources; the signature check enumerated nothing"
       [[ "${bad_macho}" -eq 0 ]] || die "${bad_macho} Mach-O file(s) in the bundle carry no valid signature; Apple Silicon would refuse to load them"
-      codesign --force --sign - "${APP}" >/dev/null 2>&1 \
+      HOME="${CODESIGN_HOME}" codesign --force --sign "${CODESIGN_ID}" ${CODESIGN_KEYCHAIN:+--keychain "${CODESIGN_KEYCHAIN}"} "${APP}" >/dev/null 2>&1 \
         && codesign --verify --deep --strict "${APP}" >/dev/null 2>&1 \
         || die "the bundle seal did not verify after per-file signature repair"
       say "  all ${seen_macho} Mach-O files in Contents/Resources carry a valid signature"
     fi
+    if [[ "${CODESIGN_ID}" != "-" ]]; then
+      # macOS keeps a permission only while the app meets the same requirement: it must name the
+      # certificate, never this build's own hash.
+      codesign -d -r- "${APP}" 2>&1 | grep '^designated => ' | grep -q 'certificate' \
+        || die "the publisher-signed bundle does not carry a certificate requirement"
+      say "  designated requirement names the publisher certificate"
+    fi
   else
     # Apple Silicon refuses to execute arm64 code without a valid signature, so an unsigned
     # self-contained bundle would not start at all on the machines it is built for.
-    [[ "${SELF_CONTAINED}" -ne 1 ]] || die "ad-hoc codesign failed; an unsigned self-contained bundle cannot run on Apple Silicon."
+    sed 's/^/  codesign: /' "${sign_err}" | head -20 >&2
+    rm -f "${sign_err}"
+    [[ "${SELF_CONTAINED}" -ne 1 ]] || die "codesign failed; an unsigned self-contained bundle cannot run on Apple Silicon."
     say "WARNING: ad-hoc codesign failed; the bundle ships unsigned."
   fi
 else
@@ -1405,8 +1504,7 @@ if [[ "${MAKE_DMG}" -eq 1 ]]; then
   STAGE="$(mktemp -d)"
   cp -R "${APP}" "${STAGE}/"
   ln -s /Applications "${STAGE}/Applications" 2>/dev/null || true
-  hdiutil create -volname "VOOL" -srcfolder "${STAGE}" -ov -format UDZO "${DMG}" >/dev/null \
-    || die "hdiutil failed to build ${DMG}"
+  make_dmg "${STAGE}" "${DMG}" || die "hdiutil failed to build ${DMG}"
   rm -rf "${STAGE}"
   say "OK: ${DMG}  (ad-hoc signed, NOT notarized: Gatekeeper asks users to Open Anyway; --release-sign notarizes)"
   if [[ -n "${RELEASE_DIR}" ]]; then

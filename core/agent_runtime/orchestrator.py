@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -198,6 +199,289 @@ def _step_succeeded(step: dict[str, Any]) -> bool:
     return str(step.get("status") or "").lower() in {"executed", "ok", "success"}
 
 
+
+def _mailbox_observation_message(executed_steps: list[dict[str, Any]]) -> str:
+    """The mail a successful read returned, rendered from its own observation, when no model wrote it.
+
+    Measured 2026-11-10 on 0.7.8 c684e66d: email.read returned the 8 unread messages, every model
+    round after it failed, and the person got "1 of 2 tool steps succeeded. Last result: 8
+    message(s) matched in INBOX" -- the count of their mail, not the mail. The headers are the
+    tool's own evidence (never model text), so listing them is grounded and stays on this machine.
+    """
+    for step in reversed(executed_steps):
+        if str(step.get("tool_name") or "") not in {"email.read", "email.open"} or not _step_succeeded(step):
+            continue
+        observation = step.get("observation")
+        if not isinstance(observation, dict):
+            continue
+        messages = [item for item in list(observation.get("messages") or []) if isinstance(item, dict)]
+        count = observation.get("count")
+        if not messages:
+            if count == 0:
+                return "The mailbox search matched no messages."
+            continue
+        lines = [f"Here is what the mailbox returned ({len(messages)} message(s)):"]
+        for item in messages:
+            sender = str(item.get("from") or "(unknown sender)").strip()
+            subject = str(item.get("subject") or "(no subject)").strip()
+            date = str(item.get("date") or "").strip()
+            lines.append(f"- {sender} — {subject}" + (f" ({date})" if date else ""))
+            body = str(item.get("body") or item.get("snippet") or "").strip()
+            if body:
+                lines.append(f"  {body[:400]}")
+        omitted = observation.get("messages_omitted")
+        if omitted:
+            lines.append(f"({omitted} more message(s) matched and are not shown.)")
+        return "\n".join(lines)
+    return ""
+
+#: How much of a command's own output a reply written without a model shows inline. Longer output
+#: stays whole in the turn's saved command output.
+_COMMAND_OUTPUT_INLINE_CHARS = 3000
+
+
+def _command_output_block(text: str) -> str:
+    body = str(text or "").rstrip()
+    if len(body) > _COMMAND_OUTPUT_INLINE_CHARS:
+        body = body[:_COMMAND_OUTPUT_INLINE_CHARS].rstrip() + "\n… (shortened here; the full output is saved with this turn)"
+    return "```\n" + body.replace("```", "'''") + "\n```"
+
+
+def _command_observation_message(executed_steps: list[dict[str, Any]]) -> str:
+    """What the last command did and printed, from its own result, when no model wrote the reply.
+
+    Measured 2026-11-12 (served chat, v0.8 line): `python3 build.py` ran, no model wrote the reply,
+    and the person got "1 of 1 tool steps succeeded. Last result: Command executed in `.`:" -- the
+    first line of the tool's report, cut at its colon, without the output they asked about. The
+    command, its exit code and its output are the tool's own evidence, so they are the reply. A
+    command that never started (no exit code) keeps the generic line.
+    """
+    last = executed_steps[-1] if executed_steps else {}
+    if str(last.get("tool_name") or "") != "sandbox.run_command":
+        return ""
+    observation = last.get("observation")
+    if not isinstance(observation, dict):
+        return ""
+    command = " ".join(str(observation.get("command") or "").split()).strip()
+    returncode = observation.get("returncode")
+    if not command or returncode is None or isinstance(returncode, bool):
+        return ""
+    try:
+        code = int(returncode)
+    except (TypeError, ValueError):
+        return ""
+    stdout = str(observation.get("stdout") or observation.get("stdout_excerpt") or "").rstrip()
+    stderr = str(observation.get("stderr") or observation.get("stderr_excerpt") or "").rstrip()
+    outcome = "It finished without errors" if code == 0 else f"It stopped with an error (exit code {code})"
+    lines: list[str] = []
+    if len(executed_steps) > 1:
+        completed = sum(_step_succeeded(step) for step in executed_steps)
+        lines.append(f"{completed} of {len(executed_steps)} steps succeeded.")
+    if stdout:
+        lines.append(f"I ran `{command}`. {outcome} and printed:")
+        lines.append(_command_output_block(stdout))
+    elif stderr:
+        lines.append(f"I ran `{command}`. {outcome}.")
+    else:
+        lines.append(f"I ran `{command}`. {outcome} and printed nothing.")
+    if stderr:
+        lines.append("Its error output:")
+        lines.append(_command_output_block(stderr))
+    return "\n\n".join(lines)
+
+
+def database_rows_answer(executed_steps: list[dict[str, Any]]) -> str:
+    """The answer built from the last database query's rows ("" unless that query ran and succeeded)."""
+    for step in reversed(executed_steps):
+        name = str(step.get("tool_name") or "")
+        if not name.startswith("vool-database."):
+            continue
+        if name == "vool-database.query" and _step_succeeded(step) and isinstance(step.get("observation"), dict):
+            return _database_observation_message([step])
+        return ""
+    return ""
+
+
+_HOLDING_ASK_RE = re.compile(
+    r"\b(?:holding|checked\s+out|borrowed|borrowing|anything\s+(?:out|on\s+loan)|out\s+right\s+now|"
+    r"at\s+the\s+moment|given\s+(?:\w+\s+)?back|returned\s+(?:everything|it\s+all|all)|still\s+(?:have|has|got))\b",
+    re.IGNORECASE,
+)
+_RETURN_COLUMN_RE = re.compile(r"^(?:returned(?:_on|_at|_date)?|date_returned|given_back(?:_on)?)$", re.IGNORECASE)
+_LABEL_COLUMN_RE = re.compile(r"(?:^|_)(?:name|title|item|tool|book)$", re.IGNORECASE)
+
+
+def database_holding_answer(question: str, executed_steps: list[dict[str, Any]]) -> str:
+    """What is out and what came back, read off the rows of a who-holds-what query ("" when the rows do not say).
+
+    Mac run 16c-16i: the rows said `returned: 1` or a returned_on date, and the model wrote "Yara has Kafka checked
+    out" (returned = 1), "Noor still has the Saw and Drill" (both back) and "Gustav is not holding any tools" (the
+    hedge trimmer, returned_on empty). Whether a row is out is a fact of its returned column, so it is read here,
+    not by the model: a flag column is out at 0, a date column is out while empty."""
+    if not _HOLDING_ASK_RE.search(str(question or "")):
+        return ""
+    for step in reversed(executed_steps):
+        observation = step.get("observation")
+        if str(step.get("tool_name") or "") != "vool-database.query" or not _step_succeeded(step) or not isinstance(observation, dict):
+            continue
+        columns = [str(c) for c in list(observation.get("columns") or [])]
+        rows = [list(r) for r in list(observation.get("rows") or []) if isinstance(r, (list, tuple))]
+        returned = next((i for i, c in enumerate(columns) if _RETURN_COLUMN_RE.match(c)), -1)
+        labels = [i for i, c in enumerate(columns) if _LABEL_COLUMN_RE.search(c)]
+        if returned < 0 or not labels or not rows or observation.get("truncated"):
+            return ""
+        is_flag = columns[returned].lower() == "returned"
+        item = labels[-1]
+        person = str(rows[0][labels[0]]) if len(labels) >= 2 and rows[0][labels[0]] not in (None, "") else ""
+        out, back = [], []
+        for row in rows:
+            value = row[returned]
+            outstanding = value in (None, "", 0, "0", False) if is_flag else value in (None, "")
+            (out if outstanding else back).append(str(row[item]))
+        out, back = list(dict.fromkeys(out)), list(dict.fromkeys(back))
+        if not person:
+            # Run 16i (toolshed 6, 8): "what does Noor have out" over a read of the tool names alone said "They have
+            # out right now". The person the question names is the subject.
+            named = re.findall(r"(?<!^)(?<![.?!]\s)\b([A-Z][a-z]{2,})\b", str(question or "").strip())
+            named = [n for n in named if n.lower() not in {"what", "who", "whos", "which", "does", "did", "has", "have", "how", "the", "are", "any", "and"}]
+            person = named[0] if len(set(named)) == 1 else ""
+        who, verb = (person, "has") if person else ("They", "have")
+        lines = [f"{who} {verb} out right now: {', '.join(out)}." if out else f"{who} {verb} nothing out right now."]
+        if back:
+            lines.append(f"Already returned: {', '.join(back)}.")
+        return " ".join(lines)
+    return ""
+
+
+_CLAIM_BOLD_RE = re.compile(r"\*\*([^*\n]{2,60})\*\*|\"([^\"\n]{2,60})\"|`([^`\n]{1,60})`")
+_CLAIM_NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+
+
+def database_claims_unsupported(answer: str, executed_steps: list[dict[str, Any]], question: str = "") -> bool:
+    """Whether the model's answer states a value the turn's database rows do not contain.
+
+    Measured 2026-11-12 (Database run 16e, qwen3:8b): the rows said Yara's loan was returned; the answer said
+    "Yes, Yara has **"Beloved"** (book ID 5) ... value `0`" -- a title that no row of the turn held. Names, titles
+    and numbers the answer puts in bold, quotes or code must be in a row (or the question); a number may also be a
+    count of the rows. Only judged when the turn ran a database query that succeeded."""
+    db_steps = [s for s in executed_steps if str(s.get("tool_name") or "").startswith("vool-database.query") and _step_succeeded(s)]
+    if not db_steps:
+        return False
+    corpus_parts = [str(question or "")]
+    row_total = 0
+    for step in db_steps:
+        observation = step.get("observation")
+        if isinstance(observation, dict):
+            corpus_parts.append(json.dumps(observation, default=str))
+            row_total += len(list(observation.get("rows") or []))
+    corpus = "\n".join(corpus_parts).lower()
+    text = str(answer or "")
+    for match in _CLAIM_BOLD_RE.finditer(text):
+        value = next((g for g in match.groups() if g), "").strip().lower()
+        if value and value not in corpus and not value.isdigit():
+            return True
+    body = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text)
+    for number in _CLAIM_NUMBER_RE.findall(body):
+        if number.lower() in corpus:
+            continue
+        try:
+            if float(number) <= max(row_total, 1) and float(number).is_integer():
+                continue
+        except ValueError:
+            pass
+        return True
+    return False
+
+
+def _database_observation_message(executed_steps: list[dict[str, Any]]) -> str:
+    """The rows a database query returned, rendered from the tool's own observation, when no model wrote the answer.
+
+    Measured 2026-11-12 (Database run 16d, qwen3:8b): the query ran and returned the person's loans, the
+    synthesis round failed, and the person got "1 of 3 tool steps succeeded. Last result: Plugin
+    `vool-database.query` returned output". The rows are the tool's evidence, never model text."""
+    for step in reversed(executed_steps):
+        name = str(step.get("tool_name") or "")
+        if not name.startswith("vool-database."):
+            continue
+        observation = step.get("observation")
+        if name == "vool-database.query" and _step_succeeded(step) and isinstance(observation, dict):
+            columns = [str(c) for c in list(observation.get("columns") or [])]
+            rows = [list(r) for r in list(observation.get("rows") or []) if isinstance(r, (list, tuple))]
+            if not rows:
+                return "The query ran and found no matching rows in the database."
+            if len(rows) == 1 and len(columns) == 1:
+                return f"{columns[0]}: {rows[0][0]}"
+            resolved = observation.get("resolved_ids") if isinstance(observation.get("resolved_ids"), dict) else {}
+
+            def _shown(col: str, val: Any, resolved: dict = resolved) -> str:
+                label = (resolved.get(col) or {}).get("labels", {}).get(str(val)) if isinstance(resolved.get(col), dict) else None
+                return f"{col}: {val} ({label})" if label is not None else f"{col}: {val}"
+
+            lines = [f"The database returned {len(rows)} row(s):"]
+            for row in rows[:20]:
+                lines.append("- " + ", ".join(_shown(col, val) for col, val in zip(columns, row, strict=False)))
+            if observation.get("truncated"):
+                lines.append("(More rows matched than are shown.)")
+            return "\n".join(lines)
+        if not _step_succeeded(step):
+            detail = str(step.get("summary") or step.get("status") or "").strip()
+            return "The database query did not work: " + (detail or "it was refused") + " Nothing was changed."
+        return ""
+    return ""
+
+
+_NOT_A_NOUN = frozenset({"are", "is", "do", "does", "did", "have", "has", "were", "was", "in", "on", "out", "there", "still", "now", "right", "all", "we", "i", "you", "they", "the", "a", "an", "of", "total", "currently", "open", "left"})
+
+
+def database_plain_answer(question: str, executed_steps: list[dict[str, Any]]) -> str:
+    """The rows of the last successful database query as plain sentences, or "" when they do not fit that shape.
+
+    Mac run 16i (library 1, 5, 8): "COUNT(*): 1", "id: 1, title: Dune ..." and a list with no number for "how many"
+    read like a dev tool. A lone count, a table overview and a short list are said in words; anything with resolved
+    labels, truncation or many columns keeps the raw rendering (`database_rows_answer`)."""
+    for step in reversed(executed_steps):
+        if not str(step.get("tool_name") or "").startswith("vool-database."):
+            continue
+        observation = step.get("observation")
+        if str(step.get("tool_name")) != "vool-database.query" or not _step_succeeded(step) or not isinstance(observation, dict):
+            return ""
+        if observation.get("truncated") or observation.get("resolved_ids"):
+            return ""
+        columns = [str(c) for c in list(observation.get("columns") or [])]
+        rows = [list(r) for r in list(observation.get("rows") or []) if isinstance(r, (list, tuple))]
+        if not rows or any(len(r) != len(columns) for r in rows):
+            return ""
+        ask = str(question or "")
+        if len(rows) == 1 and len(columns) == 1 and isinstance(rows[0][0], (int, float)) and not isinstance(rows[0][0], bool):
+            number = rows[0][0]
+            number = int(number) if float(number).is_integer() else number
+            noun = re.search(r"\bhow\s+many\s+((?:[a-z]+\s+)??[a-z]+)\s+(?:are|is|do|does|did|have|has|were|in|on|out|there)\b", ask, re.IGNORECASE)
+            word = noun.group(1).strip() if noun else ""
+            if set(word.lower().split()) & _NOT_A_NOUN:
+                word = ""
+            if word and re.fullmatch(r"[A-Za-z ]{3,30}", word):
+                if number == 1:
+                    return f"There is 1 {word[:-1] if word.endswith('s') else word}."
+                return f"There are {number} {word}."
+            if re.search(r"\b(?:how\s+many|count|number\s+of|total)\b", ask, re.IGNORECASE):
+                return f"The answer is {number}."
+            return ""
+        lowered = [c.lower() for c in columns]
+        if lowered == ["table_name", "row_count"]:
+            parts = [f"{name} ({count} {'row' if count == 1 else 'rows'})" for name, count in rows]
+            return "Your database has these tables: " + ", ".join(parts) + "."
+        if len(rows) > 12 or len(columns) > 5:
+            return ""
+        lines = []
+        for row in rows:
+            shown = [str(v) for c, v in zip(lowered, row, strict=False) if v not in (None, "") and not (c == "id" or c.endswith("_id")) and len(columns) > 1] \
+                or [str(v) for v in row if v not in (None, "")]
+            lines.append("- " + ", ".join(shown))
+        head = f"{len(rows)} in all:" if re.search(r"\bhow\s+many\b", ask, re.IGNORECASE) else (f"I found {len(rows)}:" if len(rows) > 1 else "I found:")
+        return head + "\n" + "\n".join(lines)
+    return ""
+
+
 def tool_loop_final_message(synthesis: Any, executed_steps: list[dict[str, Any]]) -> str:
     structured = getattr(synthesis, "structured_output", None)
     if isinstance(structured, dict):
@@ -217,17 +501,94 @@ def tool_loop_final_message(synthesis: Any, executed_steps: list[dict[str, Any]]
     output_text = str(getattr(synthesis, "output_text", "") or "").strip()
     if output_text and not _internal_payload(output_text):
         return output_text
+    # A step of the model's own tool navigation (listing the tools, asking for another family's) only serves its next
+    # round; its text is addressed to the model. Measured on 58f60bbf3 (blind audit, a Lithuanian "remember this"):
+    # the model asked for a family that does not exist and the person got "0 of 1 tool steps succeeded. Last result:
+    # `translation` is not a capability family. Ask `operator.list_tools` for the family table first."
+    executed_steps = [step for step in executed_steps if not _navigation_step(step)]
     if executed_steps:
         last_step = executed_steps[-1]
         observation_message = _git_summary_observation_message(last_step)
         if observation_message:
             return observation_message
+        mailbox_message = _mailbox_observation_message(executed_steps)
+        if mailbox_message:
+            return mailbox_message
+        command_message = _command_observation_message(executed_steps)
+        if command_message:
+            return command_message
+        database_message = _database_observation_message(executed_steps)
+        if database_message:
+            return database_message
         completed = sum(_step_succeeded(step) for step in executed_steps)
         return (
             f"{completed} of {len(executed_steps)} tool steps succeeded. "
             f"Last result: {str(last_step.get('summary') or last_step.get('status') or 'outcome unconfirmed').strip()}"
         )
-    return "I ran the available tools, but I do not have a grounded final synthesis yet."
+    return "I could not finish this: no tool did any work for it and no answer was written. Nothing was changed."
+
+
+def _navigation_step(step: dict[str, Any]) -> bool:
+    """Whether a step is the model's own tool navigation: the tools seated on every round of every turn so the model
+    can find the others (`core.capability_graph._ALWAYS_VISIBLE`), apart from a direct answer."""
+    try:
+        from core.capability_graph import _ALWAYS_VISIBLE
+    except Exception:
+        return False
+    intent = str(step.get("tool_name") or step.get("intent") or "").strip()
+    return intent in _ALWAYS_VISIBLE and intent != "respond.direct"
+
+
+#: A record id as VOOL shows one: 8 hex characters (a reminder's or an action's short id) or a whole uuid, holding at
+#: least one digit so an ordinary word ("deadbeef" aside, "facade") never reads as one.
+_SHOWN_ID_RE = re.compile(
+    r"(?<![0-9A-Za-z-])(?=[0-9a-fA-F-]*\d)([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{8})(?![0-9A-Za-z-])"
+)
+
+
+def _changes_something(intent: str) -> bool:
+    """Whether the tool's own contract says it changes something (a read that ran confirms nothing made)."""
+    try:
+        from core.tool_registry import registry_map
+
+        contract = registry_map().get(str(intent or "").strip())
+    except Exception:
+        return False
+    return contract is not None and str(getattr(contract, "side_effect_class", "") or "read_only") != "read_only"
+
+
+def _receipt_text(step: dict[str, Any]) -> str:
+    parts = [str(step.get(key) or "") for key in ("response_text", "summary")]
+    for key in ("details", "arguments", "observation"):
+        try:
+            parts.append(json.dumps(step.get(key) or {}, default=str, ensure_ascii=False))
+        except (TypeError, ValueError):
+            parts.append(str(step.get(key) or ""))
+    return "\n".join(parts).lower()
+
+
+def answer_with_receipt_ids(message: str, executed_steps: list[dict[str, Any]]) -> str:
+    """The answer, or the last changing step's own words when the answer names an id none of this turn's steps holds.
+
+    Measured on the installed fe98e849 (real-app check v3 and the outside tooling audit, 2026-11-22): after the calendar
+    tool made an event, the reply confirmed "Reminder scheduled ... (reminder id 3bbb4fbf)", the id of an older
+    recycling reminder from earlier in the chat. An id is a token in every language: one this turn's receipts do not
+    hold confirms something these steps did not do, so the receipt speaks instead."""
+    text = str(message or "")
+    shown = [match.group(1).lower() for match in _SHOWN_ID_RE.finditer(text)]
+    if not shown or not executed_steps:
+        return text
+    changed = [
+        step for step in executed_steps
+        if _step_succeeded(step) and str(step.get("mode") or "tool_executed") == "tool_executed"
+        and str(step.get("response_text") or "").strip() and _changes_something(str(step.get("tool_name") or ""))
+    ]
+    if not changed:
+        return text
+    known = "\n".join(_receipt_text(step) for step in executed_steps)
+    if all(token in known for token in shown):
+        return text
+    return str(changed[-1].get("response_text") or "").strip() or text
 
 
 def render_tool_loop_response(
@@ -236,7 +597,7 @@ def render_tool_loop_response(
     executed_steps: list[dict[str, Any]],
     include_step_summary: bool = True,
 ) -> str:
-    message = str(final_message or "").strip()
+    message = answer_with_receipt_ids(str(final_message or "").strip(), executed_steps)
     if not executed_steps or not include_step_summary:
         return message
     # One result, one user-facing answer: when the final message already restates the
@@ -512,10 +873,16 @@ def build_tool_action_record(
         "parameters_hash": parameters_hash,
         "identifiers": identifiers,
     }
-    action_id = _safe_identifier(details.get("action_id")) or f"tool-action-{_stable_json_hash(identity_payload)}"
+    from core.secret_redaction import register_minted_id
+
+    action_id = _safe_identifier(details.get("action_id"))
+    if not action_id:
+        action_id = f"tool-action-{_stable_json_hash(identity_payload)}"
+        register_minted_id(action_id)
     receipt_id = _safe_identifier(details.get("receipt_id") or details.get("receipt_key"))
     if not receipt_id:
         receipt_id = f"tool-receipt-{_stable_json_hash({'action_id': action_id})}"
+        register_minted_id(receipt_id)
 
     failed = normalized_event == "tool_failed" or mode == "tool_failed"
     outcome = "failed" if failed else "pending_approval" if normalized_event == "tool_preview" else "succeeded"

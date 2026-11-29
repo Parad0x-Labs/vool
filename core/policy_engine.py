@@ -59,6 +59,10 @@ _DEFAULT_POLICY = {
             "inspect_processes",
             "inspect_services",
             "move_path",
+            # One new folder inside the owner's own Desktop/Downloads/Documents: creates,
+            # destroys nothing, and carries its own preview + explicit approval turn
+            # (core.operator.handlers.handle_make_directory).
+            "make_directory",
             "schedule_calendar_event",
             "schedule_reminder",
             "list_reminders",
@@ -124,6 +128,9 @@ _DEFAULT_POLICY = {
         "pow_min_difficulty": 4,
         "report_abuse_gossip_ttl": 2,
         "report_abuse_gossip_fanout": 8,
+        # Private web (core/private_web.py): off, tor, wireguard or system_vpn. Off by default:
+        # a fresh install stays offline until the person opts in, and Tor would go online.
+        "private_web": {"route": "off", "socks_port": 0},
     },
     "orchestration": {
         "max_subtasks_per_parent": 3,
@@ -366,6 +373,13 @@ def _env_is_truthy(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def web_forced_off_by_environment(env: dict[str, str] | None = None) -> bool:
+    """Whether `VOOL_DISABLE_WEB` (or its alias `VOOL_NO_WEB`) holds web lookups off. The Settings
+    switch cannot turn them back on then, so no reply sends the person there."""
+    env_map = os.environ if env is None else env
+    return _env_is_truthy(env_map.get("VOOL_DISABLE_WEB")) or _env_is_truthy(env_map.get("VOOL_NO_WEB"))
+
+
 def _apply_env_overrides(config: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
     """Apply explicit, documented environment overrides on top of file/default policy.
 
@@ -398,7 +412,7 @@ def _apply_env_overrides(config: dict[str, Any], env: dict[str, str] | None = No
         if not bool(system.get("local_only_mode", config.get("system", {}).get("local_only_mode"))):
             system["allow_web_fallback"] = True
         config["system"] = system
-    if _env_is_truthy(env_map.get("VOOL_DISABLE_WEB")) or _env_is_truthy(env_map.get("VOOL_NO_WEB")):
+    if web_forced_off_by_environment(env_map):
         system = dict(config.get("system") or {})
         system["allow_web_fallback"] = False
         config["system"] = system
@@ -406,6 +420,13 @@ def _apply_env_overrides(config: dict[str, Any], env: dict[str, str] | None = No
         system = dict(config.get("system") or {})
         system["allow_null_dial"] = True
         config["system"] = system
+    # Tool cards route words to tools (core.tool_card_router); on by default.
+    # `VOOL_TOOL_CARD_ROUTING=1` turns it on for a run, `=0` off, whatever the policy file says.
+    card_routing = env_map.get("VOOL_TOOL_CARD_ROUTING")
+    if card_routing is not None and str(card_routing).strip():
+        tools = dict(config.get("tools") or {})
+        tools["card_routing"] = _env_is_truthy(card_routing)
+        config["tools"] = tools
     return config
 
 def load(force_reload: bool = False) -> dict[str, Any]:
@@ -626,6 +647,8 @@ _OPERATOR_POLICY_KEYS: frozenset[str] = frozenset(
         "system.local_only_mode",
         "system.allow_web_fallback",
         "network.outbound_enabled",
+        "network.private_web.route",
+        "network.private_web.socks_port",
         "shards.default_share_scope",
     }
 )

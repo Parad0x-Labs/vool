@@ -283,14 +283,14 @@ class OperatorActionTests(unittest.TestCase):
         self.assertEqual(result["mode"], "tool_executed")
         response = result["response"]
         self.assertIn("Tool families on this runtime:", response)
-        self.assertIn("- operator: 20 available", response)  # 7 legacy + calendar/notes vertical + its read kinds declared 2026-09-15
+        self.assertIn("- operator: 23 available", response)  # 7 legacy + calendar/notes vertical + its read kinds declared 2026-09-15 + the two reminder tools (Job 6) + the reminder move (outside review R2, 2026-11-22)
         self.assertIn("- workspace:", response)
         self.assertIn("capability.expand_family", response)
         # Disabled lanes stay visible as unavailable metadata with their reason. The per-tool
         # lines are sampled per family, so the stable pin is the family's own unavailable count
-        # plus the send flag its reason names.
+        # plus the plain reason it gives (0.7.8: no policy key names in the person's text).
         self.assertIn("- email: 0 available", response)
-        self.assertIn("(set email.send_enabled)", response)
+        self.assertIn("no sending account is connected", response)
 
     def test_inspect_processes_reports_top_rows(self) -> None:
         agent = VoolAgent(backend_name="test-backend", device="openclaw-test", persona_id="default")

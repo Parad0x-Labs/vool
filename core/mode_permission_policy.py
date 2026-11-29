@@ -108,7 +108,8 @@ class PermissionDecision:
     reason: str
     approval_request: dict[str, Any] | None = None
     #: Who allowed the call when it was not the mode itself: "exact_approval" (the operator's
-    #: approval token matched this call), "task_grant", "project_grant" or "internal_scope".
+    #: approval token matched this call), "task_grant", "project_grant", "internal_scope" or
+    #: "device_grant" (the right the owner switched on for the paired phone or chat app that asked).
     #: Empty for a mode-matrix ALLOW and for every non-ALLOW.
     granted_by: str = ""
 
@@ -198,9 +199,12 @@ MODE_PERMISSION_MATRIX: dict[OperatingMode, dict[PermissionAction, PermissionEff
             PermissionAction.FINANCIAL_ACTION,
             PermissionAction.CHANGE_SECURITY_SETTINGS,
             PermissionAction.UNKNOWN_SIDE_EFFECT,
+            PermissionAction.SEND_EXTERNAL_MESSAGES,
         },
-        # Money retains its own explicit consent boundary even in bypass mode.
-        prompt={PermissionAction.FINANCIAL_ACTION},
+        # Money retains its own explicit consent boundary even in bypass mode, and so does anything sent to a
+        # person (mail, a reply, Drop, a chat app): with no card, a bad model's words or the person's private data
+        # could leave in someone else's inbox unseen (local-model leak check G3, 2026-11-26).
+        prompt={PermissionAction.FINANCIAL_ACTION, PermissionAction.SEND_EXTERNAL_MESSAGES},
     ),
 }
 
@@ -276,8 +280,10 @@ def _persist_pending_approvals_locked() -> None:
     pending = {
         token: {key: (list(value) if isinstance(value, tuple) else value) for key, value in entry.items()}
         for token, entry in _APPROVALS.items()
-        if entry.get("status") == "pending"
+        if entry.get("status") == "pending" and not entry.get("memory_only")
     }
+    if not pending and not path.exists():
+        return  # nothing durable to keep: a memory-only prompt must not leave even an empty file behind
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
@@ -285,6 +291,24 @@ def _persist_pending_approvals_locked() -> None:
         os.replace(tmp, path)
     except Exception:
         pass  # durability is best-effort; in-memory truth remains authoritative
+
+
+def _memory_only(session_id: str) -> bool:
+    """A prompt raised in a private chat is kept in memory only, never mirrored to disk.
+
+    Private chat promises that nothing in it is saved, and a pending prompt carries the asking message
+    and the call's arguments. macOS Intel package smoke on 02c37a13b: "My cousin's boat is called Quillmere.
+    Remember that." in a private chat raised a contact-save prompt, and pending_approvals.json appeared
+    under the profile during the private turn. Unreadable privacy state counts as private (fail closed).
+    A restart drops such a prompt, which is what private chat already promises for everything else."""
+    if not str(session_id or "").strip():
+        return False
+    try:
+        from core.private_chat import is_private
+
+        return bool(is_private(session_id))
+    except Exception:
+        return True
 
 
 def _restore_persisted_approvals() -> None:
@@ -485,6 +509,22 @@ def set_active_mode(
             state["bypass_revocation_not_durable"] = non_durable_revocation
         _ACTIVE_MODES[clean_session] = state
     return dict(state)
+
+
+def _logical_turn_id(context: dict[str, Any], state: dict[str, Any], task_id: Any) -> str:
+    """The turn a permission ask and its approval are bound to.
+
+    An approved resume that sent no turn id of its own carries ``approval_turn_id``: the turn the
+    allowed approval was asked under, set by the chat door from the approval record itself (never
+    from the caller). Otherwise the client turn id, then the internal task id.
+    """
+    return str(
+        context.get("approval_turn_id")
+        or context.get("cancel_turn_id")
+        or state.get("client_turn_id")
+        or task_id
+        or ""
+    ).strip()
 
 
 def active_mode_state(source_context: dict[str, Any] | None) -> dict[str, Any]:
@@ -739,6 +779,66 @@ def pending_approval_record(session_id: str, approval_id: str, *, include_approv
         return dict(entry)
 
 
+#: The fields of a pending approval a chat page may show: the same prompt the turn stream carries
+#: when it asks, never the fingerprint, mode or grant bookkeeping behind it.
+_PROMPT_FIELDS = (
+    "approval_id", "task_id", "intent", "action", "action_plain", "command", "affected_resources",
+    "expected_side_effects", "reversible", "scope_options", "one_time", "edit_batch",
+    "diff_preview", "expires_at", "planned_actions", "planned_action_count", "excluded_actions",
+    "planned_action_label", "request_text",
+)
+
+
+def pending_approvals_for_session(session_id: str) -> list[dict[str, Any]]:
+    """This chat's open approval prompts, oldest first, as the turn stream showed them.
+
+    The prompt used to exist on the page only for as long as the turn's stream was open: a reload,
+    a restart, or a turn sent from another window left "needs your approval" in the transcript and
+    no Allow anywhere (fresh-user test on 1cbf433, 2026-10-29). The store already keeps the prompt
+    durably; this is its read. Resolved, consumed, expired and other chats' approvals are absent.
+    """
+    clean_session = str(session_id or "").strip()
+    if not clean_session:
+        return []
+    _ensure_approvals_restored()
+    now = time.time()
+    rows: list[dict[str, Any]] = []
+    with _LOCK:
+        for entry in _APPROVALS.values():
+            if str(entry.get("session_id") or "") != clean_session:
+                continue
+            if entry.get("status") != "pending" or float(entry.get("expires_at") or 0) <= now:
+                continue
+            row = {
+                key: (list(entry[key]) if isinstance(entry[key], tuple) else entry[key])
+                for key in _PROMPT_FIELDS
+                if key in entry
+            }
+            # A turn a chat app (Telegram, Discord) sent is finished by that app's worker once the
+            # owner answers here (core.mobile_companion.bot_runtime), and its answer goes back to the
+            # app: the page answers the prompt and does not run the turn again itself.
+            device = str(entry.get("remote_device") or "")
+            if device.startswith("bot:"):
+                row["asked_from"] = device.split(":", 1)[1]
+            rows.append(row)
+    rows.sort(key=lambda row: float(row.get("expires_at") or 0))
+    return rows
+
+
+def _asking_request_text(source_context: dict[str, Any] | None) -> str:
+    """The user's own message for the turn that raised a prompt (a sub-turn's parent message)."""
+    request = dict(source_context or {}).get("turn_request")
+    text = str(getattr(request, "user_text", "") or "")
+    if not text and isinstance(request, dict):
+        text = str(request.get("user_text") or "")
+    # Masked exactly as the chat transcript masks it: the page finds the asking message in that
+    # transcript, and this text is mirrored to disk with the prompt, where a typed card number or
+    # password must never land in the clear.
+    from core.secret_redaction import redact_secrets
+
+    return redact_secrets(text)[:4000]
+
+
 def session_has_pending_workspace_approval(session_id: str) -> bool:
     """Whether THIS chat currently shows a pending permission ask inside the chat-workspace class.
 
@@ -793,6 +893,13 @@ def _internal_authority_scope(source_context: dict[str, Any] | None) -> dict[str
     """
     token = str((source_context or {}).get("internal_authority_token") or "").strip()
     if not token:
+        from core.request_trust import REMOTE_DEVICE_KEY, turn_is_remote
+
+        # The standing scope is the owner's answer at the computer. A phone continuing that chat
+        # (or any other remote turn) asks again: security review 2026-10-29 traced injected text in
+        # such a turn editing files with no approval on either side.
+        if turn_is_remote(source_context) or (source_context or {}).get(REMOTE_DEVICE_KEY):
+            return None
         context_session = str(
             (source_context or {}).get("runtime_session_id")
             or (source_context or {}).get("session_id")
@@ -2571,6 +2678,15 @@ def actions_for_tool(
         from core.tool_registry import registry_map
 
         declared = tuple(getattr(registry_map().get(name), "permission_actions", ()) or ())
+        if not declared and str(getattr(registry_map().get(name), "source", "") or "").startswith("plugin:"):
+            # A plugin tool that declares nothing is classified by its declared class, never by
+            # a name its author chose: the class floor, an existing-file question for a write
+            # class, and the unknown action for a class with no floor.
+            from core.plugin_lifecycle import WRITE_CLASSES, authority_floor
+
+            plugin_class = str(getattr(registry_map().get(name), "side_effect_class", "") or "").strip()
+            declared = authority_floor(plugin_class) or (
+                ("overwrite_existing_files",) if plugin_class in WRITE_CLASSES else ("unknown_side_effect",))
     except Exception:
         declared = ()
     if declared:
@@ -2736,6 +2852,14 @@ def actions_for_tool(
             actions.add(PermissionAction.READ_FILES)
         elif name == "operator.save_note":
             actions.add(PermissionAction.CREATE_FILES)
+        elif name in {"operator.schedule_reminder", "operator.cancel_reminder"}:
+            # A reminder row is a write to this runtime's own store, never an outward send:
+            # the "schedule" in the name must not class it with external messages.
+            actions.add(
+                PermissionAction.CREATE_FILES
+                if name == "operator.schedule_reminder"
+                else PermissionAction.DELETE_FILES
+            )
         elif name in {"operator.propose_calendar_event", "operator.update_calendar_event"}:
             # Creating/updating an event on an external provider's calendar. The mode
             # matrix governs the tool call; the provider lane adds its own explicit
@@ -2857,6 +2981,9 @@ def _resolved_action_identity(
         identity["content_hash"] = _write_content_signature(intent, arguments)
     else:
         identity["arguments"] = arguments
+    skill_file = _unbound_skill_file_digest(str(intent or ""), arguments, source_context)
+    if skill_file:
+        identity["skill_file_sha256"] = skill_file
     return identity
 
 
@@ -3204,13 +3331,38 @@ def _approval_effect_summary(actions: tuple[PermissionAction, ...]) -> str:
 
 def _affected_resources(arguments: dict[str, Any]) -> list[str]:
     resources: list[str] = []
-    for key in ("path", "paths", "cwd", "resource", "url", "recipient", "channel", "target"):
+    # "to"/"cc"/"bcc": an email send or reply names WHO receives it. Measured 2026-11-10 on 0.7.8:
+    # the Manual-mode card for email.send said "Affects: No specific path reported" while the
+    # model had addressed it to an invented address -- the one fact the person needed was absent.
+    for key in ("path", "paths", "cwd", "resource", "url", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
         value = arguments.get(key)
         if isinstance(value, list):
-            resources.extend(str(item) for item in value[:12] if str(item).strip())
-        elif value not in (None, ""):
+            resources.extend(str(item) for item in value[:12] if isinstance(item, str) and item.strip())
+        elif isinstance(value, (str, int, float)) and value != "":
+            # A structured value (the X request's path parameters, {"username": ...}) names no
+            # file: shown as one, it read "Affects: <workspace>/{'username': 'vool_garden'}".
             resources.append(str(value))
     return resources[:12]
+
+
+def _x_request_resources(intent: str, arguments: dict[str, Any]) -> list[str]:
+    """What an X API call reaches, in the X catalog's own words ("X: Get Users by Username
+    (username vool_garden)"), so a read or a post is approved knowing which one it is. Measured
+    2026-11-12 in the running app: the read's card said "Affects:" a workspace folder joined to the
+    request's path parameters, and the post's said "No specific path reported"."""
+    if intent != "x.api.request":
+        return []
+    operation_id = str(arguments.get("operation_id") or "").strip()
+    try:
+        from core.x_endpoint_catalog import operation
+
+        summary = str(operation(operation_id).get("summary") or "").strip()
+    except Exception:
+        summary = ""
+    params = arguments.get("path") if isinstance(arguments.get("path"), dict) else {}
+    named = ", ".join(f"{key} {value}" for key, value in params.items() if str(value or "").strip())
+    label = f"X: {summary or operation_id or 'a request'}"
+    return [f"{label} ({named})" if named else label]
 
 
 def _affected_resources_display(
@@ -3224,6 +3376,29 @@ def _affected_resources_display(
     by asking (measured live 2026-09-18). Only the filesystem fields (path/paths/cwd) are
     resolved; url/recipient/channel are not paths and pass through untouched.
     """
+    return [_home_relative(item) for item in _affected_resources_resolved(arguments, source_context)]
+
+
+def _home_relative(value: str) -> str:
+    """A location under the person's home as "~/..." (the place stays plain, the account name and disk layout are not
+    shown). Benchmark on d9a520dca: an approval card showed the full absolute path. Anything else passes unchanged."""
+    text = str(value or "")
+    if not text.startswith("/"):
+        return text
+    try:
+        from pathlib import Path
+
+        home = str(Path.home()).rstrip("/")
+    except Exception:
+        return text
+    if home and home != "/" and (text == home or text.startswith(home + "/")):
+        return "~" + text[len(home):]
+    return text
+
+
+def _affected_resources_resolved(
+    arguments: dict[str, Any], source_context: dict[str, Any]
+) -> list[str]:
     root = _trusted_write_root(source_context).rstrip("/")
     raw = _affected_resources(arguments)
     if not root:
@@ -3235,17 +3410,98 @@ def _affected_resources_display(
             path_like.update(str(item).strip() for item in value)
         elif value not in (None, ""):
             path_like.add(str(value).strip())
+    # The working directory is shown where the command will run, read by the runner's own reader
+    # (`sandbox_working_directory`): a cwd that names the workspace itself ("myproject", "workspace",
+    # "./myproject") runs in the root. Joined as written, the run_tests card said
+    # "Affected: <root>/myproject" for a command that ran in <root> (intl file/web thread, 2026-11-22).
+    cwd_value = arguments.get("cwd")
+    cwd_shown = ""
+    if isinstance(cwd_value, str) and cwd_value.strip() and not cwd_value.strip().startswith(("/", "~")):
+        try:
+            from pathlib import Path
+
+            from core.runtime_execution_tools import sandbox_working_directory
+
+            resolved = sandbox_working_directory(cwd_value, workspace_root=Path(root))
+            parts = [part for part in resolved.replace("\\", "/").split("/") if part not in {"", "."}]
+            cwd_shown = f"{root}/{'/'.join(parts)}" if parts else root
+        except Exception:
+            cwd_shown = ""
     displayed: list[str] = []
     for item in raw:
         value = str(item).strip()
-        if value in path_like and value and not value.startswith(("/", "~")):
+        if cwd_shown and isinstance(cwd_value, str) and value == cwd_value.strip():
+            if cwd_shown not in displayed:
+                displayed.append(cwd_shown)
+        elif value in path_like and value and not value.startswith(("/", "~")):
             displayed.append(f"{root}/{value}")
         else:
             displayed.append(value)
     return displayed
 
 
+def _email_preview(intent: str, arguments: dict[str, Any]) -> str:
+    """What an email send/reply will put on the wire, shown on its approval card before it runs."""
+
+    def _joined(value: Any) -> str:
+        if isinstance(value, (list, tuple)):
+            return ", ".join(str(item) for item in value if str(item or "").strip())
+        return str(value or "").strip()
+
+    lines = [f"To: {_joined(arguments.get('to')) or '(no recipient)'}"]
+    for key, label in (("cc", "Cc"), ("bcc", "Bcc")):
+        if _joined(arguments.get(key)):
+            lines.append(f"{label}: {_joined(arguments.get(key))}")
+    lines.append(f"From account: {str(arguments.get('account') or '').strip() or 'default'}")
+    lines.append(f"Subject: {str(arguments.get('subject') or '').strip()}")
+    body = str(arguments.get("body") or "").strip()
+    if len(body) > 1500:
+        body = body[:1500] + f" ...[{len(body) - 1500} more characters]"
+    return "\n".join(lines) + "\n\n" + body
+
+
+def _draft_send_preview_arguments(arguments: dict[str, Any], source_context: dict[str, Any] | None) -> dict[str, Any]:
+    """The stored draft's recipient, subject, body and account, for the draft.send card; {} when unknown."""
+    try:
+        from core.email_drafts import get_draft
+
+        context = source_context if isinstance(source_context, dict) else {}
+        session_id = str(context.get("runtime_session_id") or context.get("session_id") or "").strip()
+        draft_id = str(arguments.get("draft_id") or "").strip()
+        result = get_draft(draft_id, session_id=session_id, latest=not draft_id)
+        draft = dict(result.draft or {}) if result.ok else {}
+    except Exception:
+        return {}
+    if not draft:
+        return {}
+    return {
+        "to": draft.get("to") or "",
+        "subject": draft.get("subject") or "",
+        "body": draft.get("body") or "",
+        "account": draft.get("account_resolved") or "",
+    }
+
+
+def _email_read_preview(arguments: dict[str, Any]) -> str:
+    """Which mail a read will open, so the person can deny a read aimed at the wrong sender."""
+    bits = [f"Folder: {str(arguments.get('folder') or 'INBOX').strip()}"]
+    for key, label in (("sender", "From"), ("from", "From"), ("subject", "Subject"), ("since", "Since"),
+                       ("before", "Before"), ("message_id", "Message")):
+        value = str(arguments.get(key) or "").strip()
+        if value:
+            bits.append(f"{label}: {value}")
+    if arguments.get("unseen_only"):
+        bits.append("Unread only")
+    if str(arguments.get("account") or "").strip():
+        bits.append(f"Account: {str(arguments.get('account')).strip()}")
+    return "\n".join(bits)
+
+
 def _edit_preview(intent: str, arguments: dict[str, Any], source_context: dict[str, Any]) -> str:
+    if intent in {"email.send", "email.reply", "email.draft.send"}:
+        return _email_preview(intent, arguments)
+    if intent in {"email.read", "email.open"}:
+        return _email_read_preview(arguments)
     if intent not in {"workspace.write_file", "workspace.replace_in_file", "machine.write_file"}:
         return ""
     raw_path = str(arguments.get("path") or "").strip()
@@ -3295,6 +3551,134 @@ def _edit_preview(intent: str, arguments: dict[str, Any], source_context: dict[s
     )
     preview = "\n".join(lines[:120])
     return preview if len(preview) <= 6000 else preview[:5999] + "…"
+
+
+def _skill_card_tools_line(source: Any, digest: str, *, bound: bool) -> str:
+    """What turning this skill on does with the tools it lists, said on the card (audit H1).
+
+    Approving this card is what lets a drafted skill's tools be offered, so the card says so in
+    words, and says plainly when they will not be added.
+    """
+    try:
+        from core import skill_tools
+        from core.skill_origin import created_here_digest, drafted_digest
+
+        imported = skill_tools.imported_mark(Path(source).parent) is not None
+        if not imported and created_here_digest(digest):
+            return "You made this skill in your chat, so VOOL may offer these tools when it is used."
+        if not imported and drafted_digest(digest):
+            if bound:
+                return ("If you allow this, VOOL may offer these tools whenever this skill is used. Allow it only "
+                        "if you asked for this skill and want it to use these tools.")
+            return ("These tools will not be added: this request is not tied to the exact version you saw, so "
+                    "the skill only works with the tools VOOL already offers.")
+    except Exception:  # fall through to the narrow-only line, which is always true
+        pass
+    return ("These tools will not be added: the skill was not made here from your own words, so it only "
+            "works with the tools VOOL already offers.")
+
+
+def _unbound_skill_file_digest(intent: str, arguments: dict[str, Any], source_context: dict[str, Any]) -> str:
+    """The digest of the skill file a ``skill.install`` without ``sha256`` would turn on, or "".
+
+    Put into the call's permission identity, so approving the card approves the version the card
+    showed: when the file changes before the approved call runs, the fingerprint no longer matches
+    and the person is asked again with the new check code (audit M7).
+    """
+    if intent != "skill.install" or str(arguments.get("sha256") or "").strip():
+        return ""
+    if str(arguments.get("kind") or "").strip().lower() == "plugin":
+        return ""
+    try:
+        import hashlib
+
+        from core import skill_tools
+        from core.skill_scopes import scope_keys
+
+        keys = scope_keys(source_context) if isinstance(source_context, dict) else None
+        source = skill_tools.resolve_skill_markdown(str(arguments.get("path") or ""), keys)
+        if not source.is_file() or not skill_tools.skill_path_allowed(source, keys):
+            return ""
+        return hashlib.sha256(source.read_bytes()).hexdigest()
+    except Exception:  # no file read: nothing to bind, the install refuses on its own
+        return ""
+
+
+def _skill_install_card(arguments: dict[str, Any], source_context: dict[str, Any]) -> dict[str, Any]:
+    """What turning a skill on will do, for the approval card: its name, check code and tools.
+
+    "Run skill.install / trip-notes" asked the person to approve a name, not a skill: whatever sat
+    in the draft folder by then was what went live (red team t15). The card now reads the staged
+    file the install will read and names the skill, the check code of the version the request is
+    bound to (the same code the chat showed), every tool it asks for, and whether it replaces a
+    skill the person already has. The fingerprint already binds the digest argument, so approving
+    this card approves exactly that version. Plain words; any failure reading it leaves the
+    ordinary card.
+    """
+    try:
+        import hashlib
+
+        from core import skill_tools
+        from core.skill_frontmatter import parse
+        from core.skill_scopes import scope_keys
+
+        if str(arguments.get("kind") or "").strip().lower() == "plugin":
+            name = str(arguments.get("path") or arguments.get("name") or "").strip()
+            code = str(arguments.get("sha256") or "").strip().lower()[:12]
+            words = " ".join(code[i:i + 4] for i in range(0, len(code), 4))
+            preview = (f'Turn on the plugin "{name}" for all of VOOL.\n'
+                       + (f"Check code: {words}" if words else "No check code: this is not bound to a version you saw."))
+            return {"action": f'Turn on the plugin "{name}"', "preview": preview,
+                    "skill": {"name": name, "kind": "plugin", "sha256": str(arguments.get("sha256") or "")}}
+        keys = scope_keys(source_context) if isinstance(source_context, dict) else None
+        source = skill_tools.resolve_skill_markdown(str(arguments.get("path") or ""), keys)
+        if not source.is_file() or not skill_tools.skill_path_allowed(source, keys):
+            asked = " ".join(re.sub(r"[-_/]+", " ", source.parent.name or str(arguments.get("path") or "")).split())
+            asked = asked[:1].upper() + asked[1:]
+            return {"action": f'Turn on the skill "{asked}"',
+                    "preview": "VOOL found no saved skill by this name in its skill folders, so this will not "
+                               "turn anything on.",
+                    "skill": {"name": asked, "sha256": str(arguments.get("sha256") or ""), "found": False}}
+        raw = source.read_bytes()
+        parsed = parse(raw.decode("utf-8"))
+        header = parsed[0] if parsed else {}
+        name = str(header.get("name") or source.parent.name).strip()
+        shown = " ".join(re.sub(r"[-_/]+", " ", name).split()).strip()
+        shown = shown[:1].upper() + shown[1:]
+        bound = str(arguments.get("sha256") or "").strip().lower()
+        actual = hashlib.sha256(raw).hexdigest()
+        code = (bound or actual)[:12]
+        words = " ".join(code[i:i + 4] for i in range(0, len(code), 4))
+        tools = header.get("allowed-tools", header.get("allowed_tools")) or []
+        tools = [str(item) for item in (tools if isinstance(tools, (list, tuple)) else str(tools).split(","))
+                 if str(item).strip()]
+        scope = str(arguments.get("scope") or "global").strip().lower()
+        where = {"chat": "this chat", "project": "this project"}.get(scope, "all of VOOL")
+        lines = [f'Turn on the skill "{shown}" for {where}.',
+                 f"Check code: {words}" if bound else
+                 f"Check code: {words} (the file as it is now; if it changes before it is turned on, "
+                 "you are asked again)"]
+        if bound and bound != actual:
+            lines.append("The file changed since you saw it, so this will be refused.")
+        lines.append("This skill asks to use these tools: " + ", ".join(tools) + "." if tools
+                     else "This skill does not ask to use any tools.")
+        if tools:
+            lines.append(_skill_card_tools_line(source, actual, bound=bool(bound) and bound == actual))
+        slug = skill_tools._slug(name)
+        if bool(arguments.get("overwrite")) and slug:
+            if scope in ("chat", "project"):
+                dirs = skill_tools._scoped_dirs(scope, keys)
+                existing = bool(dirs) and (dirs[1] / slug / "SKILL.md").is_file()
+            else:
+                existing = (skill_tools.plugins_root() / "plugins" / (skill_tools._slug(str(arguments.get("plugin_id") or "")) or "local-skills")
+                            / "skills" / slug / "SKILL.md").is_file()
+            if existing:
+                lines.append(f'It replaces your skill "{shown}"; your current one is kept in its history.')
+        return {"action": f'Turn on the skill "{shown}"', "preview": "\n".join(lines),
+                "skill": {"name": name, "sha256": bound or actual, "bound": bool(bound), "tools": tools,
+                          "scope": scope}}
+    except Exception:
+        return {}
 
 
 def _prior_allow_covers_locked(
@@ -3458,9 +3842,7 @@ def request_batch_grant_covers(
     session_id = str(
         context.get("runtime_session_id") or context.get("session_id") or state.get("session_id") or ""
     ).strip()
-    logical_task_id = str(
-        context.get("cancel_turn_id") or state.get("client_turn_id") or task_id or ""
-    ).strip()
+    logical_task_id = _logical_turn_id(context, state, task_id)
     fingerprint, _actions, _args, _identity = _call_permission_identity(
         intent=str(intent or ""),
         arguments=arguments,
@@ -3499,6 +3881,7 @@ def register_external_approval(request: dict[str, Any]) -> str:
         "status": "pending",
         "one_time": True,
         "expires_at": float(request.get("expires_at") or (time.time() + 86400)),
+        "memory_only": _memory_only(str((request or {}).get("session_id") or "")),
     }
     with _LOCK:
         _ensure_approvals_restored()
@@ -3619,6 +4002,16 @@ def _planned_batch_label(planned_actions: tuple[dict[str, str], ...]) -> str:
     return "planned workspace changes" if setup else "planned changes"
 
 
+def _raising_device(source_context: dict[str, Any] | None) -> str:
+    from core.request_trust import OWNER_LOCAL_KEY, REMOTE_DEVICE_KEY
+
+    context = source_context if isinstance(source_context, dict) else {}
+    device_id = context.get(REMOTE_DEVICE_KEY)
+    if context.get(OWNER_LOCAL_KEY) is True or not isinstance(device_id, str):
+        return ""
+    return device_id
+
+
 def _new_approval_request(
     *,
     session_id: str,
@@ -3655,6 +4048,12 @@ def _new_approval_request(
             display_intent, display_arguments = inner_intent, arguments["arguments"]
             # The diff the operator reviews is of the file the TASK writer replaces.
             display_context = _step_execution_context(source_context, arguments) or source_context
+    if display_intent == "email.draft.send":
+        # The draft id is all the call carries; the card shows what the DRAFT will send. Measured
+        # 2026-11-11 (battery v11, installed build): "reply to the latest kucoin email saying
+        # thanks" reached the draft.send card as "Affects: No specific path reported", with no
+        # recipient, subject or body to check before allowing it.
+        display_arguments = {**display_arguments, **_draft_send_preview_arguments(display_arguments, display_context)}
     # A command is approved by reading it: the card names the exact line that will run, whole,
     # never just the tool that runs it.
     command_line = ""
@@ -3667,37 +4066,96 @@ def _new_approval_request(
         if command_line
         else f"Run {display_intent}" + (" through code.task.step" if display_intent != intent else "")
     )
+    # The plain-words name of the same action, from the keyed phrase table
+    # (approval.action.<intent>), in the page's own language, naming the target by its name
+    # when the ask knows one -- so a page can read the ask without the dotted id the exact
+    # `action` line still carries (pinned by an existing test). A command card names the exact
+    # line that will run, so it has no second name; a tool without a keyed phrase keeps "" and
+    # the page falls back to `action`.
+    from core.approval_action_phrases import (
+        approval_effect_words,
+        approval_target_kind,
+        approval_target_name,
+        localized_action_words,
+        localized_target_words,
+    )
+    from core.private_chat_languages import ui_locale_of
+
+    ask_locale = ui_locale_of(source_context)
+    action_plain = (
+        ""
+        if command_line
+        else localized_action_words(display_intent, ask_locale, display_arguments)
+    )
+
+    def _named_rows(rows: tuple[dict[str, str], ...]) -> list[dict[str, str]]:
+        # Each bullet the page renders carries its own plain phrase (the keyed everyday
+        # words, never the dotted id) and, when the plan names a target, its own "called
+        # Receipts" clause -- so the page never re-derives either from the id.
+        named = []
+        for row in rows:
+            member_intent = str(row.get("intent") or "")
+            target = {"target": str(row.get("target") or "")}
+            named.append(
+                {
+                    "intent": member_intent,
+                    "target": row.get("target", ""),
+                    "phrase": localized_action_words(member_intent, ask_locale, None),
+                    "target_plain": localized_target_words(member_intent, ask_locale, target),
+                }
+            )
+        return named
+
+    skill_card = _skill_install_card(display_arguments, display_context) if display_intent == "skill.install" else {}
+    if skill_card:
+        action_text = skill_card["action"]
     request = {
         "approval_id": token,
         "task_id": task_id,
         "intent": intent,
         "action": action_text,
+        "action_plain": action_plain,
+        **({"skill": skill_card["skill"]} if skill_card else {}),
         **({"command": command_line} if command_line else {}),
-        "affected_resources": _affected_resources_display(display_arguments, display_context),
-        "expected_side_effects": _approval_effect_summary(actions),
+        "affected_resources": _x_request_resources(display_intent, display_arguments)
+        or ([target_plain] if (target_plain := approval_target_name(display_intent, display_arguments))
+            and approval_target_kind(display_intent) in {"reminder", "event"} else [])
+        or _affected_resources_display(display_arguments, display_context),
+        "expected_side_effects": approval_effect_words(display_intent) or _approval_effect_summary(actions),
         "reversible": bool(edit_batch or PermissionAction.GIT_COMMIT in actions),
         "scope_options": scope_options,
         "one_time": True,
         "edit_batch": edit_batch,
-        "diff_preview": _edit_preview(display_intent, display_arguments, display_context) if edit_batch else "",
+        "diff_preview": (
+            skill_card["preview"]
+            if skill_card
+            else _edit_preview(display_intent, display_arguments, display_context)
+            if edit_batch or display_intent in {"email.send", "email.reply", "email.draft.send", "email.read", "email.open"}
+            else ""
+        ),
         "expires_at": time.time() + 86400,
         # What the "allow all planned changes" button would actually cover, named file by file, so
         # the operator approves a visible list rather than a count.
-        "planned_actions": [dict(item) for item in planned_actions],
+        "planned_actions": _named_rows(planned_actions),
         "planned_action_count": len(batch_fingerprints),
         # And what it would NOT cover, from the same plan, named the same way. A batch that quietly
         # dropped the `sandbox.run_command` sitting beside the writes still showed a truthful count,
         # so the operator could only learn the command was excluded by being asked about it later.
-        "excluded_actions": [dict(item) for item in excluded_actions],
+        "excluded_actions": _named_rows(excluded_actions),
         # Server-derived button copy. The composition of the covered set is what decides it, so the
         # browser never has to classify anything to phrase the grant it is offering.
         "planned_action_label": _planned_batch_label(planned_actions),
     }
+    memory_only = _memory_only(session_id)
     with _LOCK:
         _APPROVALS[token] = {
             **request,
             "fingerprint": fingerprint,
             "session_id": session_id,
+            "memory_only": memory_only,
+            # The message that asked, so a page that reloads (or never sent the turn) can find the
+            # turn to resume once the operator allows it. Served to the owner's page with the prompt.
+            "request_text": _asking_request_text(source_context),
             "mode": mode.value,
             "mode_revision": mode_revision,
             "actions": tuple(action.value for action in actions),
@@ -3706,6 +4164,9 @@ def _new_approval_request(
             "batch_fingerprints": tuple(batch_fingerprints),
             "remaining_batch": (),
             "status": "pending",
+            # The paired phone whose turn raised this, stamped by the server (REMOTE_DEVICE_KEY):
+            # only that phone may answer it from the phone (core.web.api.mobile_companion_api).
+            "remote_device": _raising_device(source_context),
         }
         # Mirror the pending prompt durably so a restart cannot silently erase it.
         _persist_pending_approvals_locked()
@@ -3804,7 +4265,7 @@ def _decide_tool_call(
     # The browser/API turn id is the stable logical task identity across an approval pause and
     # controller resume. Internal TaskRecord ids may be regenerated when the HTTP stream restarts.
     # Falling back to the internal id preserves the contract for non-chat callers.
-    logical_task_id = str(context.get("cancel_turn_id") or state.get("client_turn_id") or task_id or "").strip()
+    logical_task_id = _logical_turn_id(context, state, task_id)
     fingerprint, actions, args, identity = _call_permission_identity(
         intent=str(intent or ""),
         arguments=args,
@@ -3949,6 +4410,28 @@ def _decide_tool_call(
                 actions=actions,
                 reason="This project allows low-risk reads and in-project writes without a new prompt.",
                 granted_by="project_grant",
+            ), meta
+        # A turn from a paired phone or chat app, for an action the right its owner switched on for
+        # that device covers: that switch is the owner's answer, so the turn is not stopped for a
+        # prompt only the computer shows. Like the project grant, it comes after every DENY above.
+        from core.request_trust import remote_standing_grant
+
+        device_grant = remote_standing_grant(str(intent or ""), actions, context)
+        if device_grant:
+            if consume:
+                _record_approval_event(
+                    session_id=session_id,
+                    family="approval_device_grant",
+                    intent=str(intent or ""),
+                    detail=device_grant,
+                    handled=True,
+                )
+            return PermissionDecision(
+                effect=PermissionEffect.ALLOW,
+                mode=mode,
+                actions=actions,
+                reason="The owner allowed this on this device in Settings.",
+                granted_by="device_grant",
             ), meta
         meta["approval_requested"] = True
         if not consume:

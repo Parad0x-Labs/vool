@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import hashlib
 import hmac
 import json
 import math
 import os
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -53,6 +55,7 @@ PIN_MIN, PIN_MAX = 6, 12
 
 _KDF_ITERATIONS = 200_000
 _SEAL_LABEL = "vool-wallet-pilot-seal-v3"
+_SECURITY_KEY_LABEL = b"vool-wallet-security-key-v1"
 _KDF_NAME = "pbkdf2-sha256-200000+device-secret-v3"
 
 WALLET_LOCK_AFTER = 5
@@ -171,28 +174,62 @@ def _device_secret() -> bytes:
     return bytes(derive_local_secret(_SEAL_LABEL, length=32))
 
 
-def _credential_key(credential: str, salt: bytes) -> bytes:
+def _mix(key: bytes, factor: bytes | None) -> bytes:
+    """With a security key added, the sealing key also needs that key's 32-byte hmac-secret answer
+    (:mod:`core.wallet.security_key`): the seal opens only with the PIN (or Touch ID) AND the key touched."""
+    return key if factor is None else hashlib.sha256(key + _SECURITY_KEY_LABEL + bytes(factor)).digest()
+
+
+def _credential_key(credential: str, salt: bytes, factor: bytes | None = None) -> bytes:
     stretched = hashlib.pbkdf2_hmac("sha256", str(credential).encode("utf-8"), salt, _KDF_ITERATIONS, dklen=32)
-    return hashlib.sha256(_device_secret() + stretched).digest()
+    return _mix(hashlib.sha256(_device_secret() + stretched).digest(), factor)
 
 
-def _device_key(unlock_secret: bytes) -> bytes:
-    return hashlib.sha256(_device_secret() + b"pilot-device-unlock" + bytes(unlock_secret)).digest()
+def _device_key(unlock_secret: bytes, factor: bytes | None = None) -> bytes:
+    return _mix(hashlib.sha256(_device_secret() + b"pilot-device-unlock" + bytes(unlock_secret)).digest(), factor)
+
+
+# --- a security key as a second thing the seal needs ---------------------------------------------------------
+
+def security_key_of(wallet_id: str, *, conn: Any = None) -> dict[str, str] | None:
+    """The security key added to this wallet (credential id, salt, the key's name, when), or None. No secret here:
+    the key's answer is computed inside the key each time."""
+    def read(c: Any) -> dict[str, str] | None:
+        found = c.execute("SELECT credential_id, salt, name, added_at FROM wallet_security_keys WHERE wallet_id = ?", (str(wallet_id),)).fetchone()
+        return {"credential_id": str(found[0]), "salt": str(found[1]), "name": str(found[2]), "added_at": str(found[3])} if found else None
+
+    if conn is not None:
+        return read(conn)
+    with connection() as c:
+        return read(c)
+
+
+def _factor(row: dict[str, Any], *, source_context: dict[str, Any] | None) -> bytes | None:
+    """The added security key's answer for this wallet (the person touches the key), or None without one."""
+    enrolled = security_key_of(row["wallet_id"])
+    if enrolled is None:
+        return None
+    from core.wallet import security_key
+
+    try:
+        return security_key.secret(enrolled["credential_id"], enrolled["salt"])
+    except security_key.KeyProblem as problem:
+        raise _fault("wallet_security_key_needed", wallet_id=row["wallet_id"], reason=problem.reason, source_context=source_context) from None
 
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-def _seal_with_credential(secret: bytes, credential: str, aad: bytes) -> str:
+def _seal_with_credential(secret: bytes, credential: str, aad: bytes, factor: bytes | None = None) -> str:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     salt, nonce = os.urandom(16), os.urandom(12)
-    ciphertext = AESGCM(_credential_key(credential, salt)).encrypt(nonce, bytes(secret), aad)
+    ciphertext = AESGCM(_credential_key(credential, salt, factor)).encrypt(nonce, bytes(secret), aad)
     return json.dumps({"ciphertext": _b64(ciphertext), "nonce": _b64(nonce), "salt": _b64(salt), "kdf": _KDF_NAME, "sealkind": SEAL_POLICY})
 
 
-def _seal_with_device(wallet_id: str, secret: bytes, aad: bytes, *, source_context: dict[str, Any] | None) -> str:
+def _seal_with_device(wallet_id: str, secret: bytes, aad: bytes, *, source_context: dict[str, Any] | None, factor: bytes | None = None) -> str:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     authority = device_auth.current_authority()
@@ -204,11 +241,33 @@ def _seal_with_device(wallet_id: str, secret: bytes, aad: bytes, *, source_conte
     except device_auth.DeviceAuthUnavailable as exc:
         raise _fault("wallet_device_auth_unavailable", reason=str(exc) or "unavailable", source_context=source_context) from None
     nonce = os.urandom(12)
-    ciphertext = AESGCM(_device_key(unlock_secret)).encrypt(nonce, bytes(secret), aad)
+    ciphertext = AESGCM(_device_key(unlock_secret, factor)).encrypt(nonce, bytes(secret), aad)
     return json.dumps({"ciphertext": _b64(ciphertext), "nonce": _b64(nonce), "sealkind": SEAL_POLICY})
 
 
+#: The security key's answer already fetched for the seal being opened now, so :func:`_unseal` stays the one place
+#: every seal is opened and the person still touches the key once per action.
+_FETCHED_FACTOR: contextvars.ContextVar[tuple[str, bytes | None] | None] = contextvars.ContextVar("vool_wallet_fetched_factor", default=None)
+
+
 def _unseal(row: dict[str, Any], credential: str, *, source_context: dict[str, Any] | None) -> bytes:
+    fetched = _FETCHED_FACTOR.get()
+    factor = fetched[1] if fetched is not None and fetched[0] == row["wallet_id"] else _factor(row, source_context=source_context)
+    return _open_seal(row, credential, factor, source_context=source_context)
+
+
+def _unseal_with_factor(row: dict[str, Any], credential: str, *, source_context: dict[str, Any] | None) -> tuple[bytes, bytes | None]:
+    """The key, and the security key's answer it needed (None without one): a re-seal that keeps the security key
+    uses the same answer, so the person touches the key once per action."""
+    factor = _factor(row, source_context=source_context)
+    token = _FETCHED_FACTOR.set((row["wallet_id"], factor))
+    try:
+        return _unseal(row, credential, source_context=source_context), factor
+    finally:
+        _FETCHED_FACTOR.reset(token)
+
+
+def _open_seal(row: dict[str, Any], credential: str, factor: bytes | None, *, source_context: dict[str, Any] | None) -> bytes:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     spec = chains.resolve_network(row["network"])
@@ -225,14 +284,14 @@ def _unseal(row: dict[str, Any], credential: str, *, source_context: dict[str, A
             raise _fault("wallet_device_auth_unavailable", wallet_id=row["wallet_id"], reason=str(exc) or "unavailable", source_context=source_context) from None
         blob = json.loads(row["device_sealed_blob"])
         try:
-            return AESGCM(_device_key(unlock_secret)).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), aad)
+            return AESGCM(_device_key(unlock_secret, factor)).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), aad)
         except Exception:
             raise _fault("wallet_device_auth_denied", wallet_id=row["wallet_id"], reason="device_unseal_failed", source_context=source_context) from None
     if not row["sealed_blob"]:
         raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="no_sealed_key", source_context=source_context)
     blob = json.loads(row["sealed_blob"])
     try:
-        return AESGCM(_credential_key(credential, base64.b64decode(blob["salt"]))).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), aad)
+        return AESGCM(_credential_key(credential, base64.b64decode(blob["salt"]), factor)).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), aad)
     except Exception:
         code = "wallet_password_invalid" if row["approval_method"] == custody.APPROVAL_PASSWORD else "wallet_pin_invalid"
         raise _fault(code, wallet_id=row["wallet_id"], reason="unseal_failed", source_context=source_context) from None
@@ -328,19 +387,26 @@ def _verify(row: dict[str, Any], credential: str, *, source_context: dict[str, A
     """Open the seal through the throttle. The row is read again after the attempt is reserved: a recovery or a
     credential change that committed since the caller loaded it makes the old credential fail against the new seal,
     and the generation that was actually opened is returned so a signer can be fenced before the transmit site."""
+    secret, generation, _factor_used = _verify_with_factor(row, credential, source_context=source_context)
+    return secret, generation
+
+
+def _verify_with_factor(row: dict[str, Any], credential: str, *, source_context: dict[str, Any] | None) -> tuple[bytes, int, bytes | None]:
+    """:func:`_verify`, also returning the security key's answer the seal needed (None without a security key). A
+    missing, wrong or untouched security key refunds the attempt: it is not a wrong PIN."""
     _reserve_attempt(row["wallet_id"], source_context=source_context)
     fresh = _load(row["wallet_id"]) or row
     if _generation(fresh) != _generation(row):
         _settle_attempt(row["wallet_id"], "refund")
         raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="credential_generation_changed", source_context=source_context)
     try:
-        secret = _unseal(fresh, credential, source_context=source_context)
+        secret, factor = _unseal_with_factor(fresh, credential, source_context=source_context)
     except WalletFault as exc:
         failed = exc.code in {"wallet_pin_invalid", "wallet_password_invalid", "wallet_device_auth_denied"}
         _settle_attempt(row["wallet_id"], "failure" if failed else "refund")
         raise
     _settle_attempt(row["wallet_id"], "success")
-    return secret, _generation(fresh)
+    return secret, _generation(fresh), factor
 
 
 # --- rows and views ------------------------------------------------------------------------------------
@@ -358,6 +424,13 @@ def _require_pilot_row(wallet_id: str, *, source_context: dict[str, Any] | None)
     if row["seal_policy"] != SEAL_POLICY:
         raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="not_a_crypto_pilot_wallet", source_context=source_context)
     return row
+
+
+def _refuse_agent_wallet(wallet_id: str, *, source_context: dict[str, Any] | None) -> None:
+    """An agent's wallet keeps the one credential this machine derives for it: a changed or recovered credential would
+    be one the agent's payments could never open, or one a caller chose for a wallet that is not theirs to hold."""
+    if custody.agent_of(wallet_id):
+        raise _fault("wallet_setup_state_invalid", wallet_id=str(wallet_id)[:64], reason="agent_wallet_credential_is_fixed", source_context=source_context)
 
 
 def _backup_target(spec: chains.ChainIdentity) -> str:
@@ -409,9 +482,12 @@ def _journal(kind: str, payload: dict[str, Any], *, source_context: dict[str, An
 
 def create_pilot_wallet(
     *, network: str, method: str, credential: str = "", credential_confirmation: str = "", creation_key: str = "",
-    label: str = "", source_context: dict[str, Any] | None = None,
+    label: str = "", source_context: dict[str, Any] | None = None, agent_id: str = "", agent_return_address: str = "", kind: str = "",
 ) -> dict[str, Any]:
-    """Reserve, generate, seal. Returns the public setup view; never key material."""
+    """Reserve, generate, seal. Returns the public setup view; never key material.
+
+    ``agent_id`` marks the row as an agent's own wallet in the transaction that reserves it (only
+    ``core.wallet.agent_wallets`` passes one): it is never an owner's wallet, not for one moment."""
     custody.require_enabled(source_context=source_context)
     if not str(network or "").strip():
         raise _fault("wallet_setup_state_invalid", reason="network_required", source_context=source_context)
@@ -439,17 +515,33 @@ def create_pilot_wallet(
     if not key:
         raise _fault("wallet_setup_state_invalid", reason="creation_key_required", source_context=source_context)
 
+    from core.wallet import wallet_roles
+
+    wanted_kind = str(kind or "").strip().lower() or wallet_roles.KIND_EVERYDAY
+    if not agent_id and wanted_kind not in wallet_roles.CREATABLE_KINDS:
+        raise _fault("wallet_setup_state_invalid", reason="unknown_wallet_kind", kinds=list(wallet_roles.CREATABLE_KINDS), source_context=source_context)
     wallet_id = f"wallet-{uuid.uuid4().hex[:16]}"
     now = utcnow()
     with connection() as conn:
         limits._begin_immediate(conn)
         existing = conn.execute("SELECT wallet_id FROM wallet_profiles WHERE network = ? AND creation_key = ?", (spec.network, key)).fetchone()
         if existing is None:
+            name = wallet_roles.clean_name(label) if not agent_id else str(label or "")[:80]
+            if not agent_id:
+                # today's Main and default are pinned BEFORE this wallet exists, so a wallet added later never takes them
+                wallet_roles.freeze(conn)
+                if not name:
+                    first_here = not wallet_roles.main_wallet_id(spec.network, conn=conn)
+                    name = wallet_roles.DEFAULT_MAIN_NAME if first_here and wanted_kind != wallet_roles.KIND_BURNER else wanted_kind.capitalize()
             conn.execute(
                 "INSERT INTO wallet_profiles (wallet_id, mode, network, public_key, label, created_at, approval_method, is_default,"
-                " seal_policy, setup_state, creation_key, setup_updated_at) VALUES (?, ?, ?, '', ?, ?, ?, 0, ?, ?, ?, ?)",
-                (wallet_id, custody.MODE_POCKET_SEALED, spec.network, str(label or "")[:80], now, chosen, SEAL_POLICY, STATE_GENERATING, key, now),
+                " seal_policy, setup_state, creation_key, setup_updated_at, agent_id, agent_return_address) VALUES (?, ?, ?, '', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                (wallet_id, custody.MODE_POCKET_SEALED, spec.network, name, now, chosen, SEAL_POLICY, STATE_GENERATING, key, now,
+                 str(agent_id or ""), str(agent_return_address or "")),
             )
+            if not agent_id:
+                wallet_roles.record_new_wallet(conn, wallet_id, kind=wanted_kind)
+                wallet_roles.freeze(conn)
     if existing is not None:
         return _view(_load(existing[0]) or {})
 
@@ -526,6 +618,9 @@ def import_solana_pilot_wallet(
                 raise _fault("wallet_setup_state_invalid", reason="import_conflicts_with_existing_wallet", source_context=source_context)
             wallet_id = existing[0][0]
         else:
+            from core.wallet import wallet_roles
+
+            wallet_roles.freeze(conn)  # an imported wallet never takes today's Main or default either
             conn.execute(
                 "INSERT INTO wallet_profiles (wallet_id, mode, network, public_key, label, created_at, approval_method, is_default, "
                 "sealed_blob, seal_kind, seal_policy, setup_state, creation_key, revealed_at, setup_updated_at) "
@@ -533,6 +628,8 @@ def import_solana_pilot_wallet(
                 (wallet_id, custody.MODE_POCKET_SEALED, spec.network, address, str(label or "")[:80], now, method,
                  sealed_blob, SEAL_POLICY, SEAL_POLICY, STATE_READY, key, now, now),
             )
+            wallet_roles.record_new_wallet(conn, wallet_id, kind=wallet_roles.KIND_EVERYDAY)
+            wallet_roles.freeze(conn)
     if existing:
         prove_credential(wallet_id, credential, source_context=source_context)
     else:
@@ -714,8 +811,59 @@ class PilotSigner:
         self.closed = True
 
 
+class LedgerPilotSigner:
+    """The signer of a wallet whose key lives only on a Ledger: the PIN was proven through the same seal and throttle,
+    and each Solana message goes to the Ledger, where the person reads it and presses. Nothing here holds a key. The
+    Ledger must still hold this wallet's address at its path; the signature is checked before it is handed out."""
+
+    def __init__(self, *, path: str, public_key: str, family: str, wallet_id: str, generation: int = 1) -> None:
+        self.path, self.public_key, self.family, self.wallet_id, self.closed = str(path), str(public_key), str(family), str(wallet_id), False
+        self.generation = int(generation)
+
+    def sign_svm(self, message: bytes) -> bytes:
+        from core.wallet import ledger
+        from core.wallet.signers import _verify
+
+        if self.closed or self.family != chains.FAMILY_SVM:
+            raise _fault("wallet_signing_unavailable", wallet_id=self.wallet_id, reason="signing_session_closed" if self.closed else "not_a_solana_key")
+        try:
+            signature = ledger.sign_solana_message(ledger.parse_path(self.path), bytes(message), expected_public_key=self.public_key)
+        except ledger.LedgerProblem as problem:
+            raise _fault("wallet_signing_unavailable", wallet_id=self.wallet_id, reason=f"ledger_{problem.reason}") from None
+        if not _verify(self.public_key, bytes(message), signature):
+            raise _fault("wallet_signature_invalid", wallet_id=self.wallet_id, reason="ledger_signature_mismatch")
+        return signature
+
+    def sign_evm_type2(self, params: dict[str, Any]) -> tuple[bytes, str]:
+        raise _fault("wallet_signing_unavailable", wallet_id=self.wallet_id, reason="ledger_signs_solana_only")
+
+    def sign_evm_typed_data(self, typed: dict[str, Any]) -> str:
+        raise _fault("wallet_signing_unavailable", wallet_id=self.wallet_id, reason="ledger_signs_solana_only")
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def ledger_of(wallet_id: str, *, conn: Any = None) -> dict[str, str] | None:
+    """The Ledger account a wallet signs with (its path and when it was added), or None for a wallet VOOL holds."""
+    query = "SELECT path, added_at FROM wallet_ledgers WHERE wallet_id = ?"
+    if conn is not None:
+        found = conn.execute(query, (str(wallet_id),)).fetchone()
+    else:
+        with connection() as own:
+            found = own.execute(query, (str(wallet_id),)).fetchone()
+    return {"path": str(found[0]), "added_at": str(found[1])} if found else None
+
+
+def refuse_ledger_wallet(wallet_id: str, *, what: str, source_context: dict[str, Any] | None = None) -> None:
+    """A Ledger wallet has no key in VOOL: its backup is the Ledger's own recovery words, so nothing here can save,
+    reveal or restore one, and a security key adds nothing to a Ledger."""
+    if ledger_of(wallet_id) is not None:
+        raise _fault("wallet_setup_state_invalid", wallet_id=str(wallet_id), reason=f"ledger_wallet_{what}", source_context=source_context)
+
+
 @contextlib.contextmanager
-def signing_session(wallet_id: str, credential: str, *, source_context: dict[str, Any] | None = None) -> Iterator[PilotSigner]:
+def signing_session(wallet_id: str, credential: str, *, source_context: dict[str, Any] | None = None) -> Iterator[PilotSigner | LedgerPilotSigner]:
     """Open a ready pilot wallet's seal ONCE (one throttle attempt, one device prompt) and yield a signer for the
     session's body; the key reference is dropped when the body ends, however it ends. Callers keep every network read
     outside the body: no secret exists while the chain is read."""
@@ -726,7 +874,13 @@ def signing_session(wallet_id: str, credential: str, *, source_context: dict[str
         _require_credential_shape(row["approval_method"], credential, source_context=source_context)
     spec = chains.resolve_network(row["network"])
     secret, generation = _verify(row, credential, source_context=source_context)
-    signer = PilotSigner(secret, public_key=row["public_key"], family=spec.family, wallet_id=row["wallet_id"], generation=generation)
+    on_ledger = ledger_of(row["wallet_id"])
+    if on_ledger is not None:
+        # the seal of a Ledger wallet holds no key, only proof of the PIN: the Ledger signs
+        signer: PilotSigner | LedgerPilotSigner = LedgerPilotSigner(path=on_ledger["path"], public_key=row["public_key"], family=spec.family,
+                                                                     wallet_id=row["wallet_id"], generation=generation)
+    else:
+        signer = PilotSigner(secret, public_key=row["public_key"], family=spec.family, wallet_id=row["wallet_id"], generation=generation)
     del secret
     try:
         yield signer
@@ -866,18 +1020,20 @@ def _same_address(spec: chains.ChainIdentity, left: str, right: str) -> bool:
     return str(left) == str(right) if spec.is_svm else str(left).lower() == str(right).lower()
 
 
-def _staged_envelope(spec: chains.ChainIdentity, wallet_id: str, secret: bytes, address: str, method: str, credential: str, *, source_context: dict[str, Any] | None) -> tuple[str, str]:
-    """The new seal, built before anything persistent changes (a device seal enrols a fresh unlock secret)."""
+def _staged_envelope(spec: chains.ChainIdentity, wallet_id: str, secret: bytes, address: str, method: str, credential: str, *,
+                     source_context: dict[str, Any] | None, factor: bytes | None = None) -> tuple[str, str]:
+    """The new seal, built before anything persistent changes (a device seal enrols a fresh unlock secret). With
+    ``factor`` the seal also needs the security key; without it, the seal is the PIN (or Touch ID) alone."""
     aad = _aad(spec, address)
     if method == custody.APPROVAL_DEVICE:
         if not device_auth.current_authority().available():
             raise _fault("wallet_device_auth_unavailable", wallet_id=wallet_id, reason="no_device_authentication_on_this_machine", source_context=source_context)
-        return "", _seal_with_device(wallet_id, secret, aad, source_context=source_context)
-    return _seal_with_credential(secret, credential, aad), ""
+        return "", _seal_with_device(wallet_id, secret, aad, source_context=source_context, factor=factor)
+    return _seal_with_credential(secret, credential, aad, factor), ""
 
 
 def _commit_envelope(row: dict[str, Any], *, sealed_blob: str, device_blob: str, method: str, expected_generation: int, event: str,
-                     source_context: dict[str, Any] | None) -> dict[str, Any]:
+                     source_context: dict[str, Any] | None, security_key: dict[str, str] | None = None) -> dict[str, Any]:
     """ONE fenced write: the new seal replaces the old only while the row still carries the generation the proof was
     made against; the generation advances; a setup left at backup_revealed/cancelled with a proven backup is ready.
     Then the wallet's unlock count clears, every open preview of the wallet is withdrawn (a fresh review is required),
@@ -888,6 +1044,7 @@ def _commit_envelope(row: dict[str, Any], *, sealed_blob: str, device_blob: str,
     new_generation = int(expected_generation) + 1
     with connection() as conn:
         limits._begin_immediate(conn)
+        had_key = security_key_of(wallet_id, conn=conn) is not None
         cursor = conn.execute(
             "UPDATE wallet_profiles SET sealed_blob = ?, device_sealed_blob = ?, approval_method = ?, credential_generation = ?, setup_state = ?, setup_updated_at = ?"
             " WHERE wallet_id = ? AND credential_generation = ? AND seal_policy = ?",
@@ -895,19 +1052,56 @@ def _commit_envelope(row: dict[str, Any], *, sealed_blob: str, device_blob: str,
         )
         if cursor.rowcount != 1:
             raise _fault("wallet_setup_state_invalid", wallet_id=wallet_id, reason="recovery_conflict_generation_changed", source_context=source_context)
+        # in the same write as the seal: a seal made with a security key's answer records that key; a seal made
+        # without one (every backup recovery: the lost-key way back) leaves no key behind that it does not need
+        if security_key is None:
+            conn.execute("DELETE FROM wallet_security_keys WHERE wallet_id = ?", (wallet_id,))
+        else:
+            conn.execute("INSERT INTO wallet_security_keys (wallet_id, credential_id, salt, name, added_at) VALUES (?, ?, ?, ?, ?) "
+                         "ON CONFLICT(wallet_id) DO UPDATE SET credential_id = excluded.credential_id, salt = excluded.salt, name = excluded.name, "
+                         "added_at = excluded.added_at",
+                         (wallet_id, security_key["credential_id"], security_key["salt"], str(security_key.get("name") or "")[:60],
+                          str(security_key.get("added_at") or utcnow())))
+    # the old seal must not stay readable in the database file: copy the write-ahead log back now and truncate it
+    old_seal_cleared = _checkpoint_database()
     if row["approval_method"] == custody.APPROVAL_DEVICE and method != custody.APPROVAL_DEVICE:
         # the device secret no longer opens anything: the blob it guarded is gone; a failed forget changes nothing
         with contextlib.suppress(Exception):
             device_auth.current_authority().forget(wallet_id)
     _clear_wallet_unlock_attempts(wallet_id)
     withdrawn = quotes.supersede_open_quotes_for_wallet(wallet_id, reason=event)
+    # a backup recovery re-seals without the security key: say so, in the journal and to the person
+    key_dropped = had_key and security_key is None and event != "wallet_security_key_removed"
     _journal(event, {"wallet_id": wallet_id, "network": row["network"], "method_from": row["approval_method"], "method_to": method,
-                     "credential_generation": new_generation, "previews_withdrawn": withdrawn}, source_context=source_context)
+                     "credential_generation": new_generation, "previews_withdrawn": withdrawn, "security_key_removed": key_dropped,
+                     "old_seal_cleared": old_seal_cleared}, source_context=source_context)
     view = _view(_load(wallet_id) or row)
-    view.update({"recovered": event != "wallet_pilot_credential_changed", "credential_generation": new_generation, "previews_withdrawn": withdrawn,
-                 "note": "The old credential no longer opens this wallet on this device. Open payment previews were withdrawn; review them again before approving. "
-                         "The blockchain key is unchanged: anyone holding a copy of the exported private key still controls the address."})
+    note = ("The old credential no longer opens this wallet on this device. Open payment previews were withdrawn; review them again before approving. "
+            "The blockchain key is unchanged: anyone holding a copy of the exported private key still controls the address.")
+    if key_dropped:
+        note += " " + SECURITY_KEY_DROPPED_NOTE
+    view.update({"recovered": event not in ("wallet_pilot_credential_changed", "wallet_security_key_added", "wallet_security_key_removed"), "credential_generation": new_generation, "previews_withdrawn": withdrawn,
+                 "security_key_removed": key_dropped, "note": note})
     return view
+
+
+SECURITY_KEY_DROPPED_NOTE = "This wallet no longer needs its security key. Add it again in Settings > Crypto."
+
+
+def _checkpoint_database(*, attempts: int = 5) -> bool:
+    """Copy the write-ahead log into the database file and truncate it, so a replaced seal is gone from both files
+    (``secure_delete`` zeroes the freed space). A reader in the middle of a read can hold it off for a moment; the
+    caller journals whether it finished."""
+    for attempt in range(attempts):
+        try:
+            with connection() as conn:
+                busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if busy is None or int(busy[0]) == 0:
+                return True
+        except Exception:
+            pass
+        time.sleep(0.05 * (attempt + 1))
+    return False
 
 
 def _require_new_credential(method: str, credential: str, confirmation: str, *, source_context: dict[str, Any] | None) -> str:
@@ -981,9 +1175,11 @@ def recover_with_backup(wallet_id: str, *, backup_value: str, method: str, crede
     from core.secret_redaction import register_exact_secret
 
     custody.require_enabled(source_context=source_context)
+    _refuse_agent_wallet(wallet_id, source_context=source_context)
     text = str(backup_value or "").strip()
     if text:
         register_exact_secret(text)
+    refuse_ledger_wallet(wallet_id, what="backup_is_on_the_ledger", source_context=source_context)
     row = _require_recoverable_row(wallet_id, source_context=source_context)
     chosen = _require_new_credential(method, credential, credential_confirmation, source_context=source_context)
     spec = chains.resolve_network(row["network"])
@@ -1013,6 +1209,7 @@ def recover_with_device(wallet_id: str, *, challenge: str, method: str, credenti
     credential. The challenge binds the operation to this wallet and its current generation: a stale one is refused
     before any prompt. A denial or a cancellation writes nothing and counts on the recovery throttle."""
     custody.require_enabled(source_context=source_context)
+    _refuse_agent_wallet(wallet_id, source_context=source_context)
     row = _require_recoverable_row(wallet_id, source_context=source_context)
     spec = chains.resolve_network(row["network"])
     if not row["device_sealed_blob"]:
@@ -1024,6 +1221,8 @@ def recover_with_device(wallet_id: str, *, challenge: str, method: str, credenti
         raise _fault("wallet_recovery_refused", wallet_id=row["wallet_id"], reason="stale_or_foreign_recovery_challenge", source_context=source_context)
     chosen = _require_new_credential(method, credential, credential_confirmation, source_context=source_context)
     expected_generation = _generation(row)
+    enrolled = security_key_of(row["wallet_id"])
+    factor = _factor(row, source_context=source_context)  # a wallet with a security key still needs it here
     _reserve_attempt(row["wallet_id"], source_context=source_context, scopes=_recovery_scopes(row["wallet_id"]))
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -1036,7 +1235,7 @@ def recover_with_device(wallet_id: str, *, challenge: str, method: str, credenti
             raise _fault("wallet_device_auth_unavailable", wallet_id=row["wallet_id"], reason=str(exc) or "unavailable", source_context=source_context) from None
         blob = json.loads(row["device_sealed_blob"])
         try:
-            secret = AESGCM(_device_key(unlock_secret)).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), _aad(spec, row["public_key"]))
+            secret = AESGCM(_device_key(unlock_secret, factor)).decrypt(base64.b64decode(blob["nonce"]), base64.b64decode(blob["ciphertext"]), _aad(spec, row["public_key"]))
         except Exception:
             raise _fault("wallet_device_auth_denied", wallet_id=row["wallet_id"], reason="device_unseal_failed", source_context=source_context) from None
         derived = _svm_address(secret) if spec.is_svm else evm_address_for_key(secret)
@@ -1048,11 +1247,12 @@ def recover_with_device(wallet_id: str, *, challenge: str, method: str, credenti
         raise
     _settle_attempt(row["wallet_id"], "success", scopes=_recovery_scopes(row["wallet_id"]))
     try:
-        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], chosen, credential, source_context=source_context)
+        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], chosen, credential, source_context=source_context,
+                                                    factor=factor)
     finally:
         del secret
     return _commit_envelope(row, sealed_blob=sealed_blob, device_blob=device_blob, method=chosen, expected_generation=expected_generation,
-                            event="wallet_pilot_recovered_with_device", source_context=source_context)
+                            event="wallet_pilot_recovered_with_device", source_context=source_context, security_key=enrolled if factor is not None else None)
 
 
 def change_pilot_credential(wallet_id: str, *, current_credential: str, method: str, credential: str = "", credential_confirmation: str = "",
@@ -1061,6 +1261,7 @@ def change_pilot_credential(wallet_id: str, *, current_credential: str, method: 
     opens the seal through the unlock throttle; the same key is re-sealed under the new credential, fenced like a
     recovery. Resetting the local credential never rotates the blockchain key."""
     custody.require_enabled(source_context=source_context)
+    _refuse_agent_wallet(wallet_id, source_context=source_context)
     row = _require_pilot_row(wallet_id, source_context=source_context)
     if row["setup_state"] not in {"", STATE_READY}:
         raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="setup_not_finished", source_context=source_context)
@@ -1068,13 +1269,203 @@ def change_pilot_credential(wallet_id: str, *, current_credential: str, method: 
     if row["approval_method"] != custody.APPROVAL_DEVICE:
         _require_credential_shape(row["approval_method"], current_credential, source_context=source_context)
     spec = chains.resolve_network(row["network"])
-    secret, generation = _verify(row, current_credential, source_context=source_context)
+    enrolled = security_key_of(row["wallet_id"])
+    secret, generation, factor = _verify_with_factor(row, current_credential, source_context=source_context)
     try:
-        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], chosen, credential, source_context=source_context)
+        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], chosen, credential, source_context=source_context,
+                                                    factor=factor)
     finally:
         del secret
     return _commit_envelope(row, sealed_blob=sealed_blob, device_blob=device_blob, method=chosen, expected_generation=generation,
-                            event="wallet_pilot_credential_changed", source_context=source_context)
+                            event="wallet_pilot_credential_changed", source_context=source_context, security_key=enrolled if factor is not None else None)
+
+
+# --- adding and removing a security key ------------------------------------------------------------------------
+
+_RESEAL_GUARDS: dict[str, threading.Lock] = {}
+_RESEAL_GUARDS_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _one_reseal_at_a_time(wallet_id: str, *, source_context: dict[str, Any] | None) -> Iterator[None]:
+    """Adding or removing a security key holds the wallet from the PIN check to the commit. A second add or remove
+    of the same wallet meanwhile (another window, an agent route) is refused at once: it never re-seals, so it never
+    replaces the Touch ID unlock secret the first one committed under."""
+    with _RESEAL_GUARDS_LOCK:
+        guard = _RESEAL_GUARDS.setdefault(str(wallet_id), threading.Lock())
+    if not guard.acquire(blocking=False):
+        raise _fault("wallet_setup_state_invalid", wallet_id=str(wallet_id), reason="security_key_change_in_progress", source_context=source_context)
+    try:
+        yield
+    finally:
+        guard.release()
+
+
+def add_security_key(wallet_id: str, *, credential: str = "", key_pin: str = "", source_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Make this wallet need a security key as well as its PIN or Touch ID (see :func:`_add_security_key`)."""
+    with _one_reseal_at_a_time(wallet_id, source_context=source_context):
+        return _add_security_key(wallet_id, credential=credential, key_pin=key_pin, source_context=source_context)
+
+
+def remove_security_key(wallet_id: str, *, credential: str = "", source_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Stop this wallet needing its security key (see :func:`_remove_security_key`)."""
+    with _one_reseal_at_a_time(wallet_id, source_context=source_context):
+        return _remove_security_key(wallet_id, credential=credential, source_context=source_context)
+
+
+def _add_security_key(wallet_id: str, *, credential: str = "", key_pin: str = "", source_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Make this wallet need a security key as well as its PIN (or Touch ID). The PIN opens the seal first; the ONE
+    key plugged in makes a new credential (touch 1) and answers for this wallet (touch 2); the same key is sealed
+    again under the PIN AND that answer, in one fenced write that records the key. Nothing is signed or sent."""
+    from core.wallet import hardware_keys
+
+    if not hardware_keys.offered():
+        raise _fault("wallet_setup_state_invalid", wallet_id=str(wallet_id), reason=hardware_keys.REASON_NOT_OFFERED, source_context=source_context)
+    from core.wallet import security_key as keys
+
+    custody.require_enabled(source_context=source_context)
+    _refuse_agent_wallet(wallet_id, source_context=source_context)
+    refuse_ledger_wallet(wallet_id, what="needs_no_security_key", source_context=source_context)
+    row = _require_pilot_row(wallet_id, source_context=source_context)
+    if row["setup_state"] not in {"", STATE_READY}:
+        raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="setup_not_finished", source_context=source_context)
+    if security_key_of(row["wallet_id"]) is not None:
+        raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="security_key_already_added", source_context=source_context)
+    if not keys.library_available():
+        raise _fault("wallet_security_key_needed", wallet_id=row["wallet_id"], reason="key_support_not_installed", source_context=source_context)
+    if row["approval_method"] != custody.APPROVAL_DEVICE:
+        _require_credential_shape(row["approval_method"], credential, source_context=source_context)
+    if not keys.plugged_in():
+        raise _fault("wallet_security_key_needed", wallet_id=row["wallet_id"], reason="no_security_key", source_context=source_context)
+    spec = chains.resolve_network(row["network"])
+    secret, generation = _verify(row, credential, source_context=source_context)
+    try:
+        try:
+            enrolled = keys.enroll(wallet_label=str(row.get("label") or "Wallet"), key_pin=str(key_pin or ""))
+        except keys.KeyProblem as problem:
+            raise _fault("wallet_security_key_needed", wallet_id=row["wallet_id"], reason=problem.reason, source_context=source_context) from None
+        factor = enrolled.pop("answer")
+        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], row["approval_method"], credential,
+                                                    source_context=source_context, factor=factor)
+        # the new seal must open with the key's answer before it replaces the one that opens without it
+        probe = dict(row, sealed_blob=sealed_blob, device_blob=device_blob, device_sealed_blob=device_blob)
+        if row["approval_method"] != custody.APPROVAL_DEVICE and _open_seal(probe, credential, factor, source_context=source_context) != secret:
+            raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="security_key_seal_check_failed", source_context=source_context)
+        del factor
+    finally:
+        del secret
+    view = _commit_envelope(row, sealed_blob=sealed_blob, device_blob=device_blob, method=row["approval_method"], expected_generation=generation,
+                            event="wallet_security_key_added", source_context=source_context,
+                            security_key={"credential_id": enrolled["credential_id"], "salt": enrolled["salt"], "name": enrolled["name"], "added_at": utcnow()})
+    view["security_key"] = {"name": enrolled["name"]}
+    return view
+
+
+def _remove_security_key(wallet_id: str, *, credential: str = "", source_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Stop needing the security key: the PIN (or Touch ID) AND the key open the seal once more, and the same key
+    is sealed again under the PIN alone. A lost key is not removed here; the backup key brings the wallet back."""
+    custody.require_enabled(source_context=source_context)
+    _refuse_agent_wallet(wallet_id, source_context=source_context)
+    row = _require_pilot_row(wallet_id, source_context=source_context)
+    if row["setup_state"] not in {"", STATE_READY}:
+        raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="setup_not_finished", source_context=source_context)
+    if security_key_of(row["wallet_id"]) is None:
+        raise _fault("wallet_setup_state_invalid", wallet_id=row["wallet_id"], reason="no_security_key_added", source_context=source_context)
+    if row["approval_method"] != custody.APPROVAL_DEVICE:
+        _require_credential_shape(row["approval_method"], credential, source_context=source_context)
+    spec = chains.resolve_network(row["network"])
+    secret, generation, _factor_used = _verify_with_factor(row, credential, source_context=source_context)
+    try:
+        sealed_blob, device_blob = _staged_envelope(spec, row["wallet_id"], secret, row["public_key"], row["approval_method"], credential,
+                                                    source_context=source_context)
+    finally:
+        del secret
+    return _commit_envelope(row, sealed_blob=sealed_blob, device_blob=device_blob, method=row["approval_method"], expected_generation=generation,
+                            event="wallet_security_key_removed", source_context=source_context, security_key=None)
+
+
+
+def add_ledger_wallet(*, network: str, account: int = 0, method: str, credential: str = "", credential_confirmation: str = "",
+                      creation_key: str = "", label: str = "", source_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Add the Solana account on the ONE Ledger plugged in as a VOOL wallet. The Ledger proves it holds the key: it
+    shows a 0 SOL transfer to the wallet's own address that can never land, and the person presses approve; VOOL keeps
+    only the address and its path. The new PIN (or password) is sealed like
+    any wallet's, but the seal holds no key: it proves the PIN through the same throttle, and every send is then read
+    and pressed on the Ledger. The same quote, caps, approval and receipt path as every VOOL wallet; never an agent's.
+
+    The same Ledger account added again (after a delete, or a forgotten PIN) gets the new PIN on the same wallet."""
+    from core.wallet import hardware_keys, ledger, wallet_roles
+
+    custody.require_enabled(source_context=source_context)
+    if not hardware_keys.offered():
+        raise _fault("wallet_setup_state_invalid", reason=hardware_keys.REASON_NOT_OFFERED, source_context=source_context)
+    net = custody.require_network(network, source_context=source_context)
+    spec = environment.require_active(net, source_context=source_context)
+    if not spec.is_svm:
+        raise _fault("wallet_setup_state_invalid", reason="ledger_solana_only", source_context=source_context)
+    chosen = str(method or "").strip().lower()
+    if chosen not in (custody.APPROVAL_PIN, custody.APPROVAL_PASSWORD):
+        raise _fault("wallet_setup_state_invalid", reason="ledger_needs_pin_or_password", source_context=source_context)
+    chosen = _require_new_credential(chosen, credential, credential_confirmation, source_context=source_context)
+    key = str(creation_key or "").strip()[:128]
+    if not key:
+        raise _fault("wallet_setup_state_invalid", reason="creation_key_required", source_context=source_context)
+    try:
+        index = int(account)
+        path = ledger.solana_path(index)
+    except (TypeError, ValueError, ledger.LedgerProblem):
+        raise _fault("wallet_setup_state_invalid", reason="ledger_account_invalid", source_context=source_context) from None
+    if not ledger.library_available():
+        raise _fault("wallet_signing_unavailable", reason="ledger_support_not_installed", source_context=source_context)
+    try:
+        address = ledger.public_key(path)
+        # an address is public, so anything can answer with one: before any PIN is set (first add, or the same Ledger
+        # added again after a forgotten PIN), the Ledger signs a transfer that can never land and the signature must
+        # check against the address. Only the device that HOLDS the key can set a PIN on a Ledger wallet.
+        ledger.prove_key(path, address)
+    except ledger.LedgerProblem as problem:
+        raise _fault("wallet_signing_unavailable", reason=f"ledger_{problem.reason}", source_context=source_context) from None
+    path_text = ledger.path_text(path)
+    # the seal proves the PIN; it holds 32 random bytes that are no key of anything
+    stand_in = secrets.token_bytes(32)
+    sealed_blob = _seal_with_credential(stand_in, credential, _aad(spec, address))
+    del stand_in
+    with connection() as conn:
+        found = conn.execute("SELECT wallet_id FROM wallet_profiles WHERE network = ? AND public_key = ? AND agent_id = ''",
+                             (spec.network, address)).fetchall()
+    if found:
+        if len(found) != 1 or ledger_of(found[0][0]) is None:
+            # a wallet VOOL holds the key of is never turned into a Ledger wallet, nor the other way round
+            raise _fault("wallet_setup_state_invalid", reason="ledger_address_already_a_vool_wallet", source_context=source_context)
+        row = _load(found[0][0]) or {}
+        view = _commit_envelope(row, sealed_blob=sealed_blob, device_blob="", method=chosen, expected_generation=_generation(row),
+                                event="wallet_ledger_pin_set", source_context=source_context, security_key=None)
+        with connection() as conn:
+            limits._begin_immediate(conn)
+            wallet_roles.freeze(conn)
+        view["ledger"] = {"path": path_text}
+        return view
+    wallet_id, now = f"wallet-{uuid.uuid4().hex[:16]}", utcnow()
+    with connection() as conn:
+        limits._begin_immediate(conn)
+        if conn.execute("SELECT 1 FROM wallet_profiles WHERE network = ? AND (creation_key = ? OR public_key = ?)", (spec.network, key, address)).fetchone():
+            raise _fault("wallet_setup_state_invalid", reason="ledger_add_conflict", source_context=source_context)
+        wallet_roles.freeze(conn)  # today's Main stays Main; on a network with no wallet yet the Ledger wallet is the first, so it is Main
+        conn.execute(
+            "INSERT INTO wallet_profiles (wallet_id, mode, network, public_key, label, created_at, approval_method, is_default, "
+            "sealed_blob, seal_kind, seal_policy, setup_state, creation_key, revealed_at, setup_updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+            (wallet_id, custody.MODE_POCKET_SEALED, spec.network, address, wallet_roles.clean_name(label) or "Ledger", now, chosen,
+             sealed_blob, SEAL_POLICY, SEAL_POLICY, STATE_READY, key, now, now),
+        )
+        conn.execute("INSERT INTO wallet_ledgers (wallet_id, network, path, added_at) VALUES (?, ?, ?, ?)", (wallet_id, spec.network, path_text, now))
+        wallet_roles.record_new_wallet(conn, wallet_id, kind=wallet_roles.KIND_EVERYDAY)
+        wallet_roles.freeze(conn)
+    _journal("wallet_ledger_added", {"wallet_id": wallet_id, "network": spec.network, "address": address, "path": path_text, "method": chosen},
+             source_context=source_context)
+    view = _view(_load(wallet_id) or {}, created=True)
+    view["ledger"] = {"path": path_text}
+    return view
 
 
 __all__ = [
@@ -1084,22 +1475,30 @@ __all__ = [
     "KAT_EVM_K1_ADDRESS",
     "METHODS",
     "SEAL_POLICY",
+    "SECURITY_KEY_DROPPED_NOTE",
     "STATE_AWAITING_BACKUP",
     "STATE_BACKUP_REVEALED",
     "STATE_CANCELLED",
     "STATE_GENERATING",
     "STATE_READY",
+    "LedgerPilotSigner",
     "acknowledge_pilot_backup",
+    "add_ledger_wallet",
+    "add_security_key",
     "cancel_pilot_setup",
     "change_pilot_credential",
     "create_pilot_wallet",
     "credential_generation",
     "evm_address_for_key",
+    "ledger_of",
     "recover_with_backup",
     "recover_with_device",
     "recovery_challenge",
     "recovery_options",
+    "refuse_ledger_wallet",
+    "remove_security_key",
     "resume_pilot_setup",
     "reveal_pilot_backup",
+    "security_key_of",
     "setup_view",
 ]

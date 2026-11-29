@@ -84,6 +84,31 @@ def redact_for_public_artifact(text: str, home: Path) -> str:
     return redacted
 
 
+def attach_evidence_note(exc: BaseException, note: str) -> None:
+    """Attach ``note`` to ``exc``, raising nothing.
+
+    ``BaseException.add_note`` (PEP 678) is the seam on every Python this project runs on.
+    An exception that refuses it (a subclass overriding ``add_note``, an object that cannot
+    take attributes) gets the note under the same ``__notes__`` attribute for programmatic
+    readers, and on standard error, which a failed test's report carries. Whichever
+    mechanism fails, the note degrades to the standard-error write alone: a diagnostic must
+    never replace the step's own error with its own failure.
+    """
+    try:
+        add_note = getattr(exc, "add_note", None)
+        if callable(add_note):
+            add_note(note)
+            return
+        exc.__notes__ = [*getattr(exc, "__notes__", ()), note]
+        return
+    except Exception:
+        pass
+    try:
+        print(note, file=sys.stderr)
+    except Exception:
+        pass
+
+
 class CapturingProvider:
     """An Ollama-dialect endpoint that answers from a table and keeps every request in full."""
 
@@ -427,6 +452,16 @@ class ServedDaemon:
         env.pop("PYTEST_CURRENT_TEST", None)
         return env
 
+    def switch_web_lookups_on(self) -> None:
+        """Settings > Privacy & Permissions > Web lookups, on, in this home -- before `start()`.
+
+        A fresh home has it off, and every lookup (weather, prices, rates, news, search) answers to
+        it at the shared door. A drive of a lookup lane switches it on exactly as the person would:
+        the same operator-policy write Settings makes, run inside this home."""
+        from tests._web_lookups import switch_web_lookups_on_in_home
+
+        switch_web_lookups_on_in_home(self.env())
+
     def register_provider(self) -> str:
         """Register the scripted provider as its OWN local model, in this home's manifest store.
 
@@ -536,22 +571,32 @@ class ServedDaemon:
         """Carry this daemon's process status and redacted server evidence on a failed step.
 
         Wraps one navigation or request step. The step's OWN exception propagates unchanged
-        -- same type, same traceback -- with one note attached recording what the daemon's
-        process was at failure time (``alive`` / ``exited rc=N`` / ``never started``) plus
-        the redacted server log tail, captured before any teardown can dispose of the home.
+        -- same object, same type, same traceback -- with one note recording what the
+        daemon's process was at failure time (``alive`` / ``exited rc=N`` / ``never
+        started``) plus the redacted server log tail, captured before any teardown can
+        dispose of the home. A capture that itself fails reports the failure in the note,
+        and a note the exception refuses goes to standard error (``attach_evidence_note``):
+        neither replaces the step's error with its own.
         Evidence capture only: no retry, no swallow, no state change.
         """
         try:
             yield
         except BaseException as exc:
-            if self.process is None:
-                state = "never started"
-            else:
-                code = self.process.poll()
-                state = "alive" if code is None else f"exited rc={code}"
-            exc.add_note(
-                f"[served-daemon] {context}: process {state}; server evidence:\n"
-                f"{self.await_failure_log_tail()}"
+            try:
+                if self.process is None:
+                    state = "never started"
+                else:
+                    code = self.process.poll()
+                    state = "alive" if code is None else f"exited rc={code}"
+            except Exception as state_failure:
+                state = f"state unreadable ({type(state_failure).__name__})"
+            try:
+                tail = self.await_failure_log_tail()
+            except Exception as capture_failure:
+                tail = f"unavailable (capture failed: {type(capture_failure).__name__})"
+            attach_evidence_note(
+                exc,
+                f"[served-daemon] {context}: process {state}; server evidence:\n{tail}",
             )
             raise
 
@@ -679,7 +724,7 @@ class ServedDaemon:
         )
         try:
             with urlopen(request, timeout=timeout + 60) as response:
-                return json.loads(response.read().decode("utf-8"))
+                answered = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             return self._report_failure({
                 "state": "error",
@@ -696,6 +741,14 @@ class ServedDaemon:
                 "body": f"{type(exc).__name__}: {exc}"[:600],
                 "server_log_tail": self.await_failure_log_tail(),
             })
+        if isinstance(answered, dict) and answered.get("state") != "verified":
+            # A run that answered but did not verify: pytest cuts the dict repr before its stages, so the stage that
+            # failed and why never reached the job log (CI shard 9 on 11fad6b79: "degraded" and nothing else).
+            # Diagnostics only: the verdict is untouched.
+            print(f"served certification not verified: state={answered.get('state')}\n"
+                  f"stages: {json.dumps(answered.get('stages'), default=str)[:4000]}\n"
+                  f"server_log_tail:\n{self.failure_log_tail()}", file=sys.stderr, flush=True)
+        return answered
 
     @staticmethod
     def _report_failure(failure: dict[str, Any]) -> dict[str, Any]:

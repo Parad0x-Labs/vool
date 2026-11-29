@@ -180,13 +180,13 @@ def parse_availability_window(
     an unreadable phrase is a typed clarification, not a default window. `zone_name` stands in
     for the stored zone when a caller reads the request apart from this machine's settings.
     """
-    from core.user_preferences import load_user_timezone
+    from core.user_preferences import owner_timezone
 
     lowered = str(text or "").lower()
     day_match = re.search(r"\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", lowered)
     if not day_match:
         return None, None, "Which day should I check? Tell me the date or weekday (for example 'Tuesday afternoon')."
-    zone_name = zone_name or load_user_timezone() or "UTC"
+    zone_name = zone_name or owner_timezone()
     zone_match = re.search(r"\b([A-Za-z][A-Za-z_]*(?:/[A-Za-z0-9_+\-]+){1,2})\b", str(text or ""))
     if zone_match:
         try:
@@ -2998,10 +2998,9 @@ def missing_configuration_result(action: str) -> OperatorActionResult:
         ok=False,
         status="unavailable",
         response_text=(
-            f"I can't {action} because no calendar provider is configured on this runtime. "
-            "Add a calendar account in Settings, under Calendars (a headless install can set "
-            "VOOL_CALENDAR_PROVIDER and VOOL_CALENDAR_URL instead). Without a provider I can still "
-            "write a clearly-labelled local .ics draft — it would not be an event on any calendar."
+            f"I can't {action} because no calendar is connected yet. Add a calendar account in "
+            "Settings, under Calendars. Until then I can write a clearly-labelled local calendar "
+            "file (.ics) — it would not be an event on any calendar."
         ),
         details={"reason": "missing_calendar_configuration"},
     )

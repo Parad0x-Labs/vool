@@ -364,7 +364,17 @@ def parse_note_request(text: str) -> dict[str, Any]:
     labeled = re.search(r"\bwith\s+([A-Za-z][\w \-]{0,30}?)\s*(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
     bare = re.search(r"\bwith\s*:\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
     unlabeled = re.search(r"\b(?:saying|that\s+says|containing|with\s+body|with\s+text)\s*:\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
-    if labeled:
+    logged = re.match(
+        r"^\W*(?:please\s+)?(?:log|track)\s+(?P<title>(?:(?:today|tonight|yesterday)['’]?s?|my)\s+[^:\n]{1,40}?)\s*:\s*(?P<body>\S.*)$",
+        raw, re.IGNORECASE | re.DOTALL,
+    )
+    if logged and not labeled and not bare and not unlabeled:
+        # "log today's session: 5k run, 28 minutes" (Mac AQ row 4b): the entry after the colon, titled by its thing.
+        body = logged.group("body").strip()
+        if not title:
+            title = logged.group("title").strip()
+            title = title[:1].upper() + title[1:]
+    elif labeled:
         body = labeled.group(2).strip()
         if not title:
             title = labeled.group(1).strip().capitalize()
@@ -375,6 +385,20 @@ def parse_note_request(text: str) -> dict[str, Any]:
     elif quoted and len(quoted) >= 2:
         body = quoted[1].strip()
     else:
+        # An "about ..."/"for ..." span holds the note's words only when it says more than a bare
+        # topic: a comma clause ("about the boiler service, it was 90 euros") or a longer clock-free
+        # phrase ("for the plumber visit on friday"). "about the meeting at 10:30" or "for the 9:15
+        # train" names a thing — and a clock to schedule it with — without giving any words, so the
+        # ask still comes back for them.
+        topic = (
+            re.search(r"\bnotes?\b(?:\s+down)?\s+about\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\bnotes?\b(?:\s+down)?\s+for\s+(?!me\b|later\b)(.+)$", raw, re.IGNORECASE | re.DOTALL)
+        )
+        topic_body = ""
+        if topic:
+            span = topic.group(1).strip()
+            has_clock = re.search(r"(?<!\d)\d{1,2}:\d{2}(?!\d)", span) is not None
+            topic_body = span if ("," in span or len(span.split()) >= 4) and not has_clock else ""
         # The plain ways people say what a note holds: "save a note saying buy milk", "take a note: the boiler
         # is due", "note to self: call the bank", "write down a note that the key is under the mat".
         plain = (
@@ -382,16 +406,39 @@ def parse_note_request(text: str) -> dict[str, Any]:
             # A clock time's colon ("at 10:30") is part of the words, never the separator.
             or re.search(r"\b(?:note|down)\b(?:[^:\n\"“]|(?<=\d):(?=\d)){0,40}?(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
             or re.search(r"\bnote\s+that\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            # "save this: buy zucchini", "save this one for me: ..." (the parser's colon-save form).
+            or re.search(r"^\W*(?:(?:please|pls|can\s+you|could\s+you)\s+)*(?:save|keep|jot\s+down)\s+(?:this|that)(?:\s+one)?"
+                         r"(?:\s+for\s+me)?\s*(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # "take a note to buy milk": the words are the thing to do, not a person or a place.
             or re.search(
                 r"\bnote\s+to\s+(?!(?:my|our|the|a|an|his|her|their|your|self|myself|me|him|them|us)\b)([a-z]+\b.*)$",
                 raw, re.DOTALL,
             )
+            # "add a note to my notes app that the boiler service is due nov 12": a few words (at most six) may
+            # sit between "note" and the "that" clause carrying the content; a "that" farther away is not it.
+            or re.search(r"\bnote\b(?:\s+\w+){1,6}?\s+that\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            # "save this one: buy zucchini for saturday's bbq": a demonstrative (optionally "one") then the
+            # content colon; a clock time's colon never sits right after the demonstrative, so it never separates.
+            # The same demonstrative may name its destination first ("stick this in my notes: call the bank"),
+            # so a short note-free span may sit between it and the colon.
+            or re.search(r"\b(?:this|that)\b(?:\s+one)?[^\n:\"“]{0,40}?(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            # The dash forms of the same separators: "keep a note - the bike lock code is 7291",
+            # "stick this in my notes - the gate code is 1199" (a spaced hyphen or any en/em dash).
+            or re.search(r"\bnotes?\b[^\n]{0,40}?\s[-\u2013\u2014]\s*(.+)$", raw, re.DOTALL)
+            or re.search(r"\b(?:this|that)\b(?:\s+one)?[^\n]{0,40}?\s[-\u2013\u2014]\s*(.+)$", raw, re.DOTALL)
+            # "note down the gate code 1199" / "write down that the meter reads 4471": the phrasal verbs
+            # whose words are the object itself; a note word after them belongs to the note-anchored
+            # patterns above, not to this one.
+            or re.search(r"\b(?:note|write|jot)\s+down\s+(?!notes?\b)(?!(?:for|about)\b)(?:(?:that|[-\u2013\u2014])\s*)?(.+)$", raw, re.IGNORECASE | re.DOTALL)
         )
         if plain:
             body = plain.group(1).strip()
+        elif topic_body:
+            body = topic_body
     wants_schedule = bool(re.search(r"\b(?:and\s+)?(?:schedule|add\s+it\s+to\s+(?:the\s+)?calendar|put\s+it\s+on\s+(?:the\s+)?calendar|book\s+it)\b", raw, re.IGNORECASE))
-    return {"title": title, "body": body, "wants_schedule": wants_schedule}
+    # A log entry ("log today's session: 5k run") is answered with the entry itself, so the person sees what was kept.
+    logged_entry = bool(logged and not labeled and not bare and not unlabeled and body)
+    return {"title": title, "body": body, "wants_schedule": wants_schedule, "logged_entry": logged_entry}
 
 
 # A save request that points back at the conversation instead of carrying its own words: "yes, save it as a
@@ -438,17 +485,87 @@ def _ends_in_save_offer(answer: str) -> bool:
     return _is_save_offer(last)
 
 
-def _answer_note(answer: str) -> tuple[str, str]:
-    """(title, body) of a note made from an answer: its closing save offer dropped, its first line as the title."""
+_REFERENT_RE = re.compile(
+    r"\b(?:that|this|the|those|these)\s+(?P<noun>[a-z][\w'-]*)\s+(?:in|into|to|on|as)\b", re.IGNORECASE
+)
+_VAGUE_REFERENTS = frozenset({"answer", "reply", "response", "one", "note", "text", "message", "bit", "stuff", "thing"})
+_TITLE_STOP_WORDS = frozenset(
+    [
+        "a", "an", "the", "this", "that", "these", "those", "your", "my", "our", "some", "any", "here", "here's",
+        "is", "are", "of", "for", "to", "and", "or", "with", "quick", "short", "simple", "easy", "basic", "good",
+        "great", "nice", "little",
+    ]
+)
+_LEAD_IN_RE = re.compile(
+    r"^(?:(?:sure|of course|absolutely|okay|ok|certainly|great|alright|no problem)\b[!.,]*\s*)?"
+    r"(?:here(?:'s|’s| is| are)\s+)?(?:(?:a|an|the|your|some)\s+)?",
+    re.IGNORECASE,
+)
+
+
+def _subject_title(answer: str, words: str) -> str:
+    """The thing the person pointed at, named as the answer names it: "keep that routine in my notes" after "Here's
+    a short, easy-to-do desk stretching routine" -> "Desk stretching routine" (Mac AQ row 4a-2 on 0a84ca8f titled the
+    note with the reply's opening words)."""
+    found = _REFERENT_RE.search(str(words or ""))
+    noun = found.group("noun").lower() if found else ""
+    if not noun or noun in _VAGUE_REFERENTS:
+        return ""
+    for line in str(answer or "").splitlines():
+        tokens = re.sub(r"[*_`#>]+", " ", line).split()
+        for index, token in enumerate(tokens):
+            if token.lower().strip(".,;:!?") != noun:
+                continue
+            phrase = [token.strip(".,;:!?")]
+            for previous in reversed(tokens[max(0, index - 2):index]):
+                if previous[-1:] in ",;:!?." or previous.lower() in _TITLE_STOP_WORDS or "-" in previous:
+                    break
+                phrase.insert(0, previous)
+            title = " ".join(phrase)
+            return title[:1].upper() + title[1:]
+    return ""
+
+
+def _answer_note(answer: str, words: str = "") -> tuple[str, str]:
+    """(title, body) of a note made from an answer: its closing save offer dropped; titled by the thing the person
+    pointed at when the answer names it, else by the answer's first line without a chatty lead-in."""
     lines = [line.rstrip() for line in str(answer or "").strip().splitlines()]
     while lines and (not lines[-1].strip() or _is_save_offer(lines[-1])):
         lines.pop()
     body = "\n".join(lines).strip()
+    subject = _subject_title(body, words)
+    if subject:
+        return subject, body
     first = next((line for line in lines if line.strip()), "")
     title = re.sub(r"[*_`]+", "", re.sub(r"^[\s#>*\-\d.)]+", "", first)).strip().rstrip(":").strip()
+    trimmed = _LEAD_IN_RE.sub("", title, count=1).strip()
+    if trimmed and trimmed != title:
+        title = trimmed[:1].upper() + trimmed[1:]
     if len(title) > 60:
         title = title[:60].rsplit(" ", 1)[0].rstrip(",;:")
     return title, body
+
+
+_NAMES_THE_NOTES_STORE_RE = re.compile(
+    r"\b(?:to|in|into|inside|on)\s+(?:(?:my|the)\s+)?(?:own\s+)?(?:notes|notes\s+app|notebook|apple\s+notes)\b",
+    re.IGNORECASE,
+)
+
+
+# The runtime's own ask-back carries the asked words back ("... (You asked: “...”)", core.entity_ambiguity).
+_ASK_BACK_MARK_RE = re.compile(r"\(You asked: [“\"]")
+
+
+def _is_an_ask_back(answer: str) -> bool:
+    """Whether the answer only asks something back: the runtime's clarification, or a reply whose every sentence is a
+    question. An answer that also says something is not."""
+    text = " ".join(str(answer or "").split())
+    if not text:
+        return False
+    if _ASK_BACK_MARK_RE.search(text):
+        return True
+    sentences = [part for part in re.split(r"(?<=[.!?])\s+", text) if part.strip()]
+    return bool(sentences) and all(part.rstrip(" )\"”").endswith("?") for part in sentences)
 
 
 def _asks_to_save(words: str) -> bool:
@@ -480,14 +597,30 @@ def with_the_answer_it_follows(
     except Exception:
         return intent
     answer = str((message or {}).get("text") or "")
-    if not _ends_in_save_offer(answer):
+    from core.context_history_authority import assistant_text_is_no_answer
+
+    if assistant_text_is_no_answer(answer) or _is_an_ask_back(answer):
+        # A stop, a refusal or a question back is not the thing "that" points at. Mac AQ 4a-2 on f7a80b44 saved the
+        # certification stop, then the entity check's "Which place, person or thing do you mean?", as "the routine"
+        # and reported it saved. Nothing is saved; the request still asks what the note should say.
         return intent
-    title, body = _answer_note(answer)
+    if not _ends_in_save_offer(answer) and not _NAMES_THE_NOTES_STORE_RE.search(words):
+        # An answer that did not offer the save is still saved when the person names their notes as the place
+        # ("keep that routine in my notes", Mac AQ row 4a on cbc915ec).
+        return intent
+    title, body = _answer_note(answer, words)
     if not body:
         return intent
     from dataclasses import replace
 
     return replace(intent, note_body=body, target_label=title or None)
+
+
+def _title_from_body(body: str, *, limit: int = 60) -> str:
+    first = " ".join(str(body or "").strip().splitlines()[0].split()) if str(body or "").strip() else ""
+    if len(first) > limit:
+        first = first[:limit].rsplit(" ", 1)[0] or first[:limit]
+    return first.strip(" .,;:!?") or "Note"
 
 
 def handle_save_note(
@@ -506,12 +639,20 @@ def handle_save_note(
     parsed = parse_note_request(intent.raw_text)
     title = parsed["title"]
     body = parsed["body"]
+    typed_body = str(getattr(intent, "note_content", "") or "").strip()
+    if typed_body:
+        # A tool call typed the note out: its content and title stand, in any language; the English reading of the
+        # words is only for a request that came with none.
+        body = typed_body
+        title = str(getattr(intent, "note_title", "") or "").strip()
     if not body and intent.note_body:
         # The answer these words point back at (`with_the_answer_it_follows`); a quoted title still wins.
         body = str(intent.note_body).strip()
         title = title or str(intent.target_label or "").strip()
     if not title and body:
-        title = "Note"
+        # An untitled note is named by its own opening words, so the receipt says what was kept
+        # ("save this: buy zucchini" -> "Note saved: 'buy zucchini'"), never a bare "Note".
+        title = _title_from_body(body)
     if not body:
         return OperatorActionResult(
             ok=False,
@@ -532,7 +673,12 @@ def handle_save_note(
             details={"note_path": record["note_path"], "title": title, "requested_destination": "workspace"},
         )
         actions = note_action_items(record["note_path"])
-        response = f"Note saved: '{title}' at {record['note_path']}"
+        response = f"Saved your note '{title}'."
+        if parsed.get("logged_entry"):
+            # sls (Nov 21, CI item 177): a log ask is kept and the reply names the entry in the person's words.
+            entry = " ".join(body.split()).rstrip(".")
+            entry = entry if len(entry) <= 200 else entry[:199].rstrip() + "…"
+            response = f"Saved your note '{title}': {entry}."
         details: dict[str, Any] = {**record, "actions_found": actions}
         if actions and parsed["wants_schedule"]:
             details["schedule_proposal_hint"] = actions[0]
@@ -562,15 +708,15 @@ def handle_save_note(
             details={"title": title, "requested_destination": "apple_notes", "apple_note_reference": delivered.get("note_reference", ""),
                      "operation_id": operation_id, "replayed": bool(delivered.get("replayed"))},
         )
-        response = f"Note saved in Apple Notes: '{title}'{where}. Created through the real Notes app bridge; verify it in Notes."
+        response = f"Saved your note '{title}' in Apple Notes{where}. Check it in the Notes app."
         if delivered.get("replayed"):
             response += " This same request was already delivered, so I answered from its recorded receipt; nothing was created twice."
         earlier = delivered.get("identical_earlier_note")
         if isinstance(earlier, dict):
-            response += (" An earlier, separate request had already created a note with identical content"
-                         f" (reference {str(earlier.get('note_reference') or 'unknown')[:80]}); this new request created its own.")
+            response += (" An earlier, separate request had already created a note with identical content;"
+                         " this new request created its own.")
         if delivered.get("receipt_unrecorded"):
-            response += (" WARNING: the note was created, but its delivery record could not be saved. Repeating this same"
+            response += (" The note was created, but its delivery record could not be saved. Repeating this same"
                          " request will not send it again; check Notes before asking for another copy.")
         return OperatorActionResult(
             ok=True,
@@ -602,7 +748,7 @@ def handle_save_note(
     )
     actions = note_action_items(record["note_path"])
     response = (
-        f"Note saved: '{title}' at {record['note_path']}"
+        f"Saved your note '{title}'."
         f"\n\nDestination note: you asked for Apple Notes{where} and that destination is NOT resolved ({reason}). {detail}"
         " A file under workspace/notes is NOT an Apple Notes note — what I saved is a clearly-labelled workspace fallback"
         " artifact, and the Apple Notes obligation remains open. " + _destination_guidance(delivery_state)
@@ -613,6 +759,13 @@ def handle_save_note(
                                    # The fallback write is an executed effect of this failed request (see
                                    # `operator_step_executed`); a reused fallback wrote nothing this time.
                                    "files_modified": not bool(record.get("reused"))}
+    # A refusal whose next step is a switch in the Mac's System Settings carries that pane, so the answer
+    # shows "Open Mac settings" (read from the typed reason, also when the outcome is a recorded replay).
+    from core.operator.apple_notes import mac_settings_pane
+
+    pane = mac_settings_pane(reason)
+    if pane:
+        details_out["mac_settings_pane"] = pane
     if actions and parsed["wants_schedule"]:
         details_out["schedule_proposal_hint"] = actions[0]
         response += _schedule_hint_text(actions[0])
@@ -629,7 +782,7 @@ def _schedule_hint_text(action: str) -> str:
 def _destination_guidance(delivery_state: str) -> str:
     """What the user can do next, given the delivery operation's recorded state."""
     if delivery_state == "refused":
-        return ("Nothing reached Notes. Fix the cause (for Automation access: System Settings > Privacy & Security >"
+        return ("Nothing reached Notes. Fix the cause (for Automation access: the Mac's System Settings, under Privacy & Security >"
                 " Automation), then ask again — a new request makes one new attempt.")
     if delivery_state == "unresolved":
         return ("Whether the note reached Notes is not established, so I will not send it again on my own — that could"
@@ -656,9 +809,139 @@ def named_action_reference(text: str) -> tuple[str, str] | None:
     return match.group("action") or match.group("action2") or "", raw[match.end():].strip()
 
 
+# The words of an ASK about notes, as opposed to its topic. A notes search requires every term it
+# is given, so each of these left in the query is a term no note holds: the model called
+# `operator.find_notes` with {"query": "any notes"} for a "have I got any notes" ask and the reply
+# was "No notes ... match 'any notes'" over a home that had a note in it. Dropping one of these can
+# only widen a search (fewer required terms), never hide a note that matched before.
+_NOTES_ASK_WORDS = frozenset(
+    {
+        # the note nouns and how they are kept
+        "note", "notes", "noted", "saved", "stored", "kept", "written", "jotted", "existing", "notebook",
+        "save", "store", "keep", "write", "wrote", "make", "made", "take", "took", "jot",
+        # quantifiers, articles, possessives
+        "any", "all", "some", "every", "anything", "something", "a", "an", "the", "my", "mine", "your",
+        "our", "these", "those", "this", "that", "of", "single", "one", "ones", "few", "many", "much",
+        # the asking frame
+        "do", "does", "did", "i", "i've", "ive", "we", "me", "you", "have", "has", "had", "got",
+        "is", "are", "was", "were", "there", "there's", "theres", "can", "could", "would", "will",
+        "please", "pls", "plz", "find", "search", "searching", "look", "looking", "up", "through",
+        "show", "list", "see", "display", "open", "read", "check", "pull", "tell", "give", "get",
+        "what", "what's", "whats", "which", "where", "where's", "how", "count", "if", "whether",
+        "even", "still", "already", "yet", "ever", "at", "in", "on", "for", "about", "with",
+        "containing", "contain", "contains", "matching", "match", "mentioning", "mention",
+        "mentions", "regarding", "re", "around", "from", "to", "and", "or", "here", "anywhere",
+        "now", "right", "currently", "so", "far", "thanks", "thank", "just", "quick", "quickly",
+        "hey", "hi", "ok", "okay", "um", "workspace", "app", "vool", "lately", "recently", "recent",
+        "latest", "newest", "last", "summarize", "summarise", "recap",
+    }
+)
+_NOTES_QUOTED_RE = re.compile(r'["\u201c]([^"\u201d]{2,})["\u201d]')
+
+
+# When the notes were written, as opposed to what they are about: "summarise my notes from this week".
+# Skills A/B rerun on the v0.8 head f4f048f7 (Mac, real model, 2026-11-13): the model searched the notes
+# for 'week' twice and found nothing, so a time window read as a topic hid every note of the week.
+_NOTES_WINDOW_RE = re.compile(
+    r"\b(?:(?P<dir>this|last|past|previous)\s+(?P<unit>week|month|morning|afternoon|evening|night)"
+    r"|(?P<day>today|tonight|yesterday))(?:'s|\u2019s)?\b",
+    re.IGNORECASE,
+)
+# A query that is nothing but the unit a window was cut down to ("week", "this week's").
+_BARE_WINDOW_UNIT_RE = re.compile(r"^(?:week|month|morning|afternoon|evening|weekly|monthly)(?:'s)?$", re.IGNORECASE)
+
+
+def notes_window(words: str, *, now: datetime | None = None) -> tuple[float, float, str] | None:
+    """The span of time a notes ask names, as (start, end) epoch seconds in this computer's local time and
+    the phrase that named it ("this week"); None when it names none. A week starts on Monday. Read only."""
+
+    text = " ".join(str(words or "").split())
+    bare = _BARE_WINDOW_UNIT_RE.match(text.strip(" ?!.,;:"))
+    if bare is not None:
+        # The model's own query is often the unit alone ("week" for "my notes from this week"): the current one.
+        unit = bare.group(0).casefold()
+        text = "today" if unit in {"morning", "afternoon", "evening"} else f"this {'month' if unit.startswith('month') else 'week'}"
+    match = _NOTES_WINDOW_RE.search(text)
+    if match is None:
+        return None
+    from datetime import timedelta
+
+    local = (now or datetime.now()).astimezone()
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    day = (match.group("day") or "").casefold()
+    direction = (match.group("dir") or "").casefold()
+    unit = (match.group("unit") or "").casefold()
+    if day in {"today", "tonight"}:
+        start, end = midnight, midnight + timedelta(days=1)
+    elif day == "yesterday":
+        start, end = midnight - timedelta(days=1), midnight
+    elif unit == "week":
+        monday = midnight - timedelta(days=midnight.weekday())
+        if direction == "this":
+            start, end = monday, monday + timedelta(days=7)
+        elif direction == "past":
+            start, end = midnight - timedelta(days=6), midnight + timedelta(days=1)
+        else:
+            start, end = monday - timedelta(days=7), monday
+    elif unit == "month":
+        first = midnight.replace(day=1)
+        following = (first + timedelta(days=32)).replace(day=1)
+        if direction == "this":
+            start, end = first, following
+        elif direction == "past":
+            start, end = midnight - timedelta(days=29), midnight + timedelta(days=1)
+        else:
+            start, end = (first - timedelta(days=1)).replace(day=1), first
+    else:
+        # Part of a day: "this morning" is today, "last night" ran into today.
+        base = midnight - timedelta(days=1) if direction in {"last", "previous"} and unit != "night" else midnight
+        if unit == "night":
+            start, end = midnight - timedelta(hours=6), midnight + timedelta(hours=6)
+        else:
+            start, end = base, base + timedelta(days=1)
+    phrase = day or f"{direction} {unit}"
+    return start.timestamp(), end.timestamp(), phrase
+
+
+def notes_search_topic(words: str) -> str:
+    """The topic a notes ask searches for, with the ask itself taken off ("" = no topic: list).
+
+    "have I got any notes saved?" -> "", "any notes on the dentist?" -> "dentist", "notes about
+    the boiler service" -> "boiler service", "my notes from this week" -> "" (a window, see
+    `notes_window`, never a topic). A quoted topic is kept exactly as quoted. Read only."""
+
+    text = " ".join(str(words or "").split())
+    quoted = _NOTES_QUOTED_RE.search(text)
+    if quoted:
+        return quoted.group(1).strip()
+    text = " ".join(_NOTES_WINDOW_RE.sub(" ", text).split())
+    if _BARE_WINDOW_UNIT_RE.match(text.strip(" ?!.,;:")):
+        return ""
+    kept = []
+    for raw in re.split(r"\s+", text):
+        word = raw.strip(" \t?!.,;:()[]{}").replace("\u2019", "'")
+        if word and word.casefold() not in _NOTES_ASK_WORDS:
+            kept.append(word)
+    return " ".join(kept)
+
+
 def find_notes_query(intent: OperatorActionIntent) -> str:
-    """What a notes search looks for: the parsed query, or the request with its leading 'find my notes about' removed."""
-    return intent.target_label or re.sub(r"^\s*(?:find|search|show|list)\s+(?:my\s+)?notes?\s+(?:about|on|for|containing|matching|with)?\s*", "", intent.raw_text, flags=re.IGNORECASE).strip()
+    """What a notes search looks for: the topic of the parsed query or of the request ("" lists the notes).
+
+    A request that names no terms ("show me my notes", "can you list all my notes?") lists every note: it used to
+    search for its own words (audit N10). The model's own `query` argument is read the same way, since it is
+    usually the request's words ("any notes")."""
+    return notes_search_topic(intent.target_label or intent.raw_text or "")
+
+
+_NEWEST_NOTES_SHOWN = 10
+
+
+def _note_recency(row: dict[str, Any]) -> float:
+    try:
+        return Path(str(row.get("note_path") or "")).stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def handle_find_notes(
@@ -670,12 +953,24 @@ def handle_find_notes(
 ) -> OperatorActionResult:
     del session_id
     query = find_notes_query(intent)
+    window = notes_window(intent.target_label or "") or notes_window(intent.raw_text or "")
+    if window is not None:
+        return _notes_in_window(query, window, task_id=task_id, audit_log_fn=audit_log_fn)
     if not query:
-        rows = search_notes(query="")
-        lines = [f"Notes in this workspace ({len(rows)}):"] if rows else ["There are no notes in this workspace yet."]
-        for row in rows:
-            lines.append(f"- {row['title']} [{row['note_path']}]" + (f" (event {row['linked_event_uid'][:8]})" if row["linked_event_uid"] else ""))
-        return OperatorActionResult(ok=True, status="reported", response_text="\n".join(lines), details={"count": len(rows), "notes": rows})
+        # No topic: the newest notes first, and how many there are in all.
+        rows = sorted(search_notes(query=""), key=_note_recency, reverse=True)
+        total = len(rows)
+        shown = rows[:_NEWEST_NOTES_SHOWN]
+        if not rows:
+            lines = ["There are no notes in this workspace yet."]
+        else:
+            lines = [f"Notes in this workspace ({total})" + (f", newest {len(shown)} first:" if total > len(shown) else ", newest first:")]
+        for row in shown:
+            # Titles only: a path or an event id is the runtime's, kept in the details (train fix).
+            lines.append(f"- {row['title']}" + (" (linked to an event)" if row["linked_event_uid"] else ""))
+        if total > len(shown):
+            lines.append(f"…and {total - len(shown)} older.")
+        return OperatorActionResult(ok=True, status="reported", response_text="\n".join(lines), details={"count": total, "notes": shown})
     rows = search_notes(query=query)
     audit_log_fn(
         "operator_action_find_notes",
@@ -687,9 +982,43 @@ def handle_find_notes(
         return OperatorActionResult(ok=True, status="reported", response_text=f"No notes in this workspace match {query!r}.", details={"query": query, "count": 0})
     lines = [f"Notes matching {query!r} ({len(rows)}):"]
     for row in rows:
-        lines.append(f"- {row['title']}: {row['excerpt']}" + (f" — linked event {row['linked_event_uid'][:8]}" if row["linked_event_uid"] else ""))
-        lines.append(f"  {row['note_path']}")
+        lines.append(f"- {row['title']}: {row['excerpt']}" + (" (linked to an event)" if row["linked_event_uid"] else ""))
     return OperatorActionResult(ok=True, status="reported", response_text="\n".join(lines), details={"query": query, "count": len(rows), "notes": rows})
+
+
+def _notes_in_window(
+    query: str, window: tuple[float, float, str], *, task_id: str, audit_log_fn: Any,
+) -> OperatorActionResult:
+    """The notes written or changed in a span of time ("my notes from this week"), newest first, with
+    what each one says, so a summary of them has their words; narrowed to a topic when one was named."""
+    start, end, phrase = window
+    rows = [row for row in search_notes(query=query) if start <= _note_recency(row) < end]
+    rows.sort(key=_note_recency, reverse=True)
+    audit_log_fn(
+        "operator_action_find_notes",
+        target_id=task_id,
+        target_type="task",
+        details={"query": query, "window": phrase, "matches": len(rows)},
+    )
+    about = f" about {query!r}" if query else ""
+    if not rows:
+        return OperatorActionResult(
+            ok=True, status="reported",
+            response_text=f"No notes in this workspace{about} were written or changed {phrase}.",
+            details={"query": query, "window": phrase, "count": 0},
+        )
+    shown = rows[:_NEWEST_NOTES_SHOWN]
+    lines = [f"Notes{about} written or changed {phrase} ({len(rows)}), newest first:"]
+    for row in shown:
+        excerpt = " ".join(str(row.get("excerpt") or "").split())
+        lines.append(f"- {row['title']}" + (f": {excerpt}" if excerpt else "")
+                     + (" (linked to an event)" if row["linked_event_uid"] else ""))
+    if len(rows) > len(shown):
+        lines.append(f"…and {len(rows) - len(shown)} older.")
+    return OperatorActionResult(
+        ok=True, status="reported", response_text="\n".join(lines),
+        details={"query": query, "window": phrase, "count": len(rows), "notes": shown},
+    )
 
 
 def handle_show_note(

@@ -813,6 +813,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/chat/approvals": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/chat/approvals",
+      "note": "chat read feed (open approval prompts)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/chat/attachments": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/chat/attachments",
@@ -866,6 +873,13 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/chat/history",
       "note": "chat read feed (transcript)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/chat/import/batches": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/chat/import/batches",
+      "note": "chat-import lane (persistent batch ownership and undo status)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -981,20 +995,6 @@
       "registry_command_id": "",
       "surface": "http"
     },
-    "http:GET:/api/cloud/usepod/discovery": {
-      "classification": "EXTERNAL_TRANSPORT_ONLY",
-      "name": "GET /api/cloud/usepod/discovery",
-      "note": "usepod lane read feed (discovery)",
-      "registry_command_id": "",
-      "surface": "http"
-    },
-    "http:GET:/api/cloud/usepod/x402/unresolved": {
-      "classification": "EXTERNAL_TRANSPORT_ONLY",
-      "name": "GET /api/cloud/usepod/x402/unresolved",
-      "note": "usepod lane read feed (unresolved x402 state)",
-      "registry_command_id": "",
-      "surface": "http"
-    },
     "http:GET:/api/commands": {
       "classification": "REGISTRY_OWNED",
       "name": "GET /api/commands",
@@ -1086,6 +1086,27 @@
       "registry_command_id": "context.pages.list",
       "surface": "http"
     },
+    "http:GET:/api/coordinator/decisions": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/coordinator/decisions",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.decisions",
+      "surface": "http"
+    },
+    "http:GET:/api/coordinator/status": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/coordinator/status",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.status",
+      "surface": "http"
+    },
+    "http:GET:/api/coordinator/watches": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/coordinator/watches",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.watches",
+      "surface": "http"
+    },
     "http:GET:/api/council/events": {
       "classification": "GENERATED_ADAPTER",
       "name": "GET /api/council/events",
@@ -1128,10 +1149,24 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/disclosure/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/disclosure/*",
+      "note": "cloud disclosure lane read feed family (pending preview, settings, projects, local models, comparison job; loopback-only)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/discovery": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/discovery",
       "note": "provider discovery lane read feed",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/doctor": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/doctor",
+      "note": "VOOL Doctor feed: each part read fresh from its owner, with its repair (core/vool_doctor.py)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1184,10 +1219,24 @@
       "registry_command_id": "learning.list",
       "surface": "http"
     },
+    "http:GET:/api/mail/alerts": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/mail/alerts",
+      "note": "new-mail alerts: the top mail icon's unread count and the Settings line, stored state only (core/mail_watch.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/market/watches": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/market/watches",
       "note": "market watch feed for Settings (the chat's watch.* tools are the operator path)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/media/item": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/media/item",
+      "note": "protected media library item feed, owner-local, opened for the page only and never cached",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1240,6 +1289,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/mobile/settings": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/mobile/settings",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "mobile.settings.read",
+      "surface": "http"
+    },
     "http:GET:/api/model-radar/feed": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/model-radar/feed",
@@ -1265,6 +1321,27 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/models/local",
       "note": "model registry read feed (local models)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/models/local/auto": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/models/local/auto",
+      "note": "model registry read feed (the local model Auto answers with now)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/models/local/choices": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/models/local/choices",
+      "note": "model registry read feed (first-run local model picker)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/models/local/pull": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/models/local/pull",
+      "note": "model registry read feed (recommended model download progress)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1314,6 +1391,20 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/money/rules",
       "note": "money contract lane read feed (rules)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/my-things": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/my-things",
+      "note": "household records owner-local listing",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/my-things/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/my-things/*",
+      "note": "household records owner-local views",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1373,6 +1464,13 @@
       "registry_command_id": "plugins.lifecycle.state",
       "surface": "http"
     },
+    "http:GET:/api/private-web": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/private-web",
+      "note": "owner-local Private web state for Settings (route, whether it is up, plain reason)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/profile": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/profile",
@@ -1413,6 +1511,20 @@
       "name": "GET /api/repoops/sessions",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "repoops.sessions",
+      "surface": "http"
+    },
+    "http:GET:/api/routines": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/routines",
+      "note": "routines owner-local listing",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/routines/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/routines/*",
+      "note": "routines owner-local views (folders, watch, names)",
+      "registry_command_id": "",
       "surface": "http"
     },
     "http:GET:/api/runtime/capabilities": {
@@ -1534,10 +1646,24 @@
       "registry_command_id": "skills.list",
       "surface": "http"
     },
+    "http:GET:/api/spend": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/spend",
+      "note": "AI spending feed: paid model spend from the enforced ledger against its limits (core/ai_spend.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/tags": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/tags",
       "note": "machine/model-lane or satellite transport",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/today": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/today",
+      "note": "Today in VOOL feed: reminders, calendar, to-dos and goals read fresh from their stores (core/today_view.py)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1546,6 +1672,20 @@
       "name": "GET /api/update/status",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "update.status",
+      "surface": "http"
+    },
+    "http:GET:/api/wallet/agents": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/wallet/agents",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.status",
+      "surface": "http"
+    },
+    "http:GET:/api/wallet/agents/balance": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/wallet/agents/balance",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.balance",
       "surface": "http"
     },
     "http:GET:/api/wallet/balance": {
@@ -1560,6 +1700,20 @@
       "name": "GET /api/wallet/dna-fees",
       "note": "delegated route forwards through execute_command",
       "registry_command_id": "wallet.dna_fees.status",
+      "surface": "http"
+    },
+    "http:GET:/api/wallet/keychain": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/wallet/keychain",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.keychain.status",
+      "surface": "http"
+    },
+    "http:GET:/api/wallet/ledger": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/wallet/ledger",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.ledger.status",
       "surface": "http"
     },
     "http:GET:/api/wallet/pocket/terms": {
@@ -1590,6 +1744,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/wallet/security-key": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/wallet/security-key",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.security_key.status",
+      "surface": "http"
+    },
     "http:GET:/api/wallet/status": {
       "classification": "GENERATED_ADAPTER",
       "name": "GET /api/wallet/status",
@@ -1604,11 +1765,11 @@
       "registry_command_id": "wallet.transfers",
       "surface": "http"
     },
-    "http:GET:/api/wallet/usepod/status": {
+    "http:GET:/api/wallet/usb": {
       "classification": "GENERATED_ADAPTER",
-      "name": "GET /api/wallet/usepod/status",
+      "name": "GET /api/wallet/usb",
       "note": "delegated route forwards through execute_command",
-      "registry_command_id": "wallet.usepod.status",
+      "registry_command_id": "wallet.usb.status",
       "surface": "http"
     },
     "http:GET:/api/wallet/wallets/{id}": {
@@ -1622,6 +1783,20 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/web0/resolve",
       "note": "web0 gateway feed",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/web0/settings": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "GET /api/web0/settings",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "settings.web0.show",
+      "surface": "http"
+    },
+    "http:GET:/api/x/oauth/callback": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/x/oauth/callback",
+      "note": "X sign-in callback: X's redirect back to this machine, loopback only, single-use state",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1660,6 +1835,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/media": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /media",
+      "note": "protected media library page (VOOL Vault), owner-local",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/media-editor": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /media-editor",
@@ -1688,10 +1870,24 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/my-things": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /my-things",
+      "note": "household records page transport",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/null-browser": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /null-browser",
       "note": "UI page/feed transport",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/routines": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /routines",
+      "note": "My routines page transport",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -1817,7 +2013,7 @@
     "http:POST:/api/addons": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/addons",
-      "note": "add-on lane operator surface family (review/install/risk acceptance, Eyebrow key and scan consent; its own loopback and approval gates)",
+      "note": "add-on lane operator surface family (review/install/risk acceptance, plugin and scan consent; its own loopback and approval gates)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2010,6 +2206,13 @@
       "registry_command_id": "chat.followup",
       "surface": "http"
     },
+    "http:POST:/api/chat/import/context": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/chat/import/context",
+      "note": "chat-import lane (explicit working-context review before any owner mutation)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/chat/import/discard": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/chat/import/discard",
@@ -2028,6 +2231,13 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/chat/import/start",
       "note": "chat-import lane (imports the ticked chats from the preview)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/chat/import/undo": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/chat/import/undo",
+      "note": "chat-import lane (canonical conversation deletion with later-work refusal)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2077,13 +2287,6 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/cloud/test",
       "note": "cloud connection probe lane",
-      "registry_command_id": "",
-      "surface": "http"
-    },
-    "http:POST:/api/cloud/usepod/*": {
-      "classification": "EXTERNAL_TRANSPORT_ONLY",
-      "name": "POST /api/cloud/usepod/*",
-      "note": "usepod lane operator surface family (its own spend/consent gates)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2206,6 +2409,34 @@
       "registry_command_id": "context.pages.archive",
       "surface": "http"
     },
+    "http:POST:/api/coordinator/decide": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/coordinator/decide",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.decide",
+      "surface": "http"
+    },
+    "http:POST:/api/coordinator/forget": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/coordinator/forget",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.forget",
+      "surface": "http"
+    },
+    "http:POST:/api/coordinator/unwatch": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/coordinator/unwatch",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.unwatch",
+      "surface": "http"
+    },
+    "http:POST:/api/coordinator/watch": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/coordinator/watch",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "coordinator.watch",
+      "surface": "http"
+    },
     "http:POST:/api/council/convene": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/council/convene",
@@ -2241,10 +2472,24 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/disclosure/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/disclosure/*",
+      "note": "cloud disclosure lane operator surface family (preview decision, local retry, settings, source rules, comparisons; loopback, host and origin gated)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/discovery/refresh": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/discovery/refresh",
       "note": "provider discovery lane operator action (refresh)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/drop": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/drop",
+      "note": "VOOL Drop lane: default-off local prototype controls for the owner's Settings page",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2339,6 +2584,13 @@
       "registry_command_id": "learning.invalidate",
       "surface": "http"
     },
+    "http:POST:/api/lend": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/lend",
+      "note": "Default-off lending controls; owner-local decisions and bounded guest jobs over Drop",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/market/watches/pause": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/market/watches/pause",
@@ -2357,6 +2609,13 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/market/watches/resume",
       "note": "market watch lane: the owner's Settings switch for one watch, same-origin only",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/media": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/media",
+      "note": "protected media library owner-local actions (list, add, remove, backup, check, restore), each behind the owner check",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2402,6 +2661,13 @@
       "registry_command_id": "mobile.pairing.start",
       "surface": "http"
     },
+    "http:POST:/api/mobile/settings": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/mobile/settings",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "mobile.settings.configure",
+      "surface": "http"
+    },
     "http:POST:/api/mode": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/mode",
@@ -2444,10 +2710,31 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/models/local/pull": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/models/local/pull",
+      "note": "model registry operator action (recommended local model download)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/models/local/register": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/models/local/register",
       "note": "model registry operator action (local model registration)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/models/local/servers/add": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/models/local/servers/add",
+      "note": "model registry operator action (add one model a local model app serves)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/models/local/servers/find": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/models/local/servers/find",
+      "note": "model registry operator action (find model apps on this computer's loopback ports, on request)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2462,6 +2749,13 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/money/reconcile",
       "note": "money contract lane operator action (reconcile)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/my-things/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/my-things/*",
+      "note": "household records owner-local actions with confirmation",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -2563,6 +2857,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/private-web/*": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/private-web/*",
+      "note": "legacy surface forwards through execute_command; typed family: private_web.settings, private_web.vpn_file, private_web.forget_vpn_file",
+      "registry_command_id": "private_web.settings",
+      "surface": "http"
+    },
     "http:POST:/api/profile/*": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/profile/*",
@@ -2610,6 +2911,13 @@
       "name": "POST /api/repoops/authorize-push",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "repoops.authorize_push",
+      "surface": "http"
+    },
+    "http:POST:/api/routines/*": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/routines/*",
+      "note": "routines owner-local actions with confirmation",
+      "registry_command_id": "",
       "surface": "http"
     },
     "http:POST:/api/runtime/unresolved-effects/resolve": {
@@ -2689,6 +2997,27 @@
       "registry_command_id": "skills.set_enabled",
       "surface": "http"
     },
+    "http:POST:/api/spend/keep-defaults": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/spend/keep-defaults",
+      "note": "AI spending limits card: keep the built-in limits (credential door; core/ai_spend.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/spend/limits": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/spend/limits",
+      "note": "AI spending limits write (credential door; core/ai_spend.py feeds paid_call_reservation.spend_limits)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/system/open-mac-settings": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/system/open-mac-settings",
+      "note": "owner-local action: open one allowlisted privacy pane of the Mac's System Settings",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/task/recovery": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/task/recovery",
@@ -2722,6 +3051,48 @@
       "name": "POST /api/update/rollback",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "update.rollback",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/addons/allowance": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/addons/allowance",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.addons.allowance.set",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/agents/allowance": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/agents/allowance",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.allowance.set",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/agents/allowance/state": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/agents/allowance/state",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.allowance.state",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/agents/backup": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/agents/backup",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.backup.reveal",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/agents/caps": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/agents/caps",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.caps.set",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/agents/wallet": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/agents/wallet",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.agents.wallet.create",
       "surface": "http"
     },
     "http:POST:/api/wallet/ai-endpoints": {
@@ -2801,6 +3172,41 @@
       "registry_command_id": "wallet.facilitators.list",
       "surface": "http"
     },
+    "http:POST:/api/wallet/keychain/forget": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/keychain/forget",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.keychain.forget",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/keychain/recover": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/keychain/recover",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.keychain.recover",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/keychain/restore": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/keychain/restore",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.keychain.restore",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/keychain/save": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/keychain/save",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.keychain.save",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/ledger/add": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/ledger/add",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.ledger.add",
+      "surface": "http"
+    },
     "http:POST:/api/wallet/limits": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/wallet/limits",
@@ -2862,6 +3268,20 @@
       "name": "POST /api/wallet/reject",
       "note": "delegated route forwards through execute_command",
       "registry_command_id": "wallet.reject",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/security-key/add": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/security-key/add",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.security_key.add",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/security-key/remove": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/security-key/remove",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.security_key.remove",
       "surface": "http"
     },
     "http:POST:/api/wallet/setup/acknowledge": {
@@ -2927,11 +3347,39 @@
       "registry_command_id": "wallet.transfers.stop_waiting",
       "surface": "http"
     },
-    "http:POST:/api/wallet/usepod/topup": {
+    "http:POST:/api/wallet/usb/open": {
       "classification": "GENERATED_ADAPTER",
-      "name": "POST /api/wallet/usepod/topup",
+      "name": "POST /api/wallet/usb/open",
       "note": "delegated route forwards through execute_command",
-      "registry_command_id": "wallet.usepod.topup",
+      "registry_command_id": "wallet.usb.open",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/usb/save": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/usb/save",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.usb.save",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/wallets/main": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/wallets/main",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.wallets.main",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/wallets/name": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/wallets/name",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.wallets.name",
+      "surface": "http"
+    },
+    "http:POST:/api/wallet/wallets/remove": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/wallet/wallets/remove",
+      "note": "delegated route forwards through execute_command",
+      "registry_command_id": "wallet.wallets.remove",
       "surface": "http"
     },
     "http:POST:/api/wallet/watch-only": {
@@ -2962,11 +3410,46 @@
       "registry_command_id": "wallet.x402.retry",
       "surface": "http"
     },
+    "http:POST:/api/web0/settings": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/web0/settings",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "settings.web0.set",
+      "surface": "http"
+    },
     "http:POST:/api/x/activity": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/x/activity",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "x.activity",
+      "surface": "http"
+    },
+    "http:POST:/api/x/capabilities": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/x/capabilities",
+      "note": "X feature settings for the owner's Settings page, owner-local JSON only (the chat's x.api.request tool is the operator path)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/x/cards": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/x/cards",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "x.cards",
+      "surface": "http"
+    },
+    "http:POST:/api/x/feedback": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/x/feedback",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "x.feedback.manage",
+      "surface": "http"
+    },
+    "http:POST:/api/x/oauth": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/x/oauth",
+      "note": "X sign-in for bookmarks: starts or removes the owner's sign-in from Settings, owner-local JSON only",
+      "registry_command_id": "",
       "surface": "http"
     },
     "http:POST:/api/x/setup": {
@@ -3029,6 +3512,20 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "UPLOAD /api/chat/import/upload",
       "note": "chat-import lane (export-zip staging door; nothing parsed until preview)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:UPLOAD:/api/drop/send": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "UPLOAD /api/drop/send",
+      "note": "VOOL Drop lane: the owner's file upload for one Drop packet, size-capped",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:UPLOAD:/api/lend/send": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "UPLOAD /api/lend/send",
+      "note": "Owner-local lending upload; invitation limits and complete input digest required",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -3224,8 +3721,8 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 313,
-    "GENERATED_ADAPTER": 138,
+    "EXTERNAL_TRANSPORT_ONLY": 348,
+    "GENERATED_ADAPTER": 174,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
   }

@@ -20,8 +20,9 @@ Laws baked in (demo-companion-vooling-ux pass-001, docs 02/03/04/05/10):
 * Exactly ONE companion sprite: it presents the one served worker that exists today.
   There is no code path that can spawn a second sprite, so a fake fleet is impossible
   by construction; multi-worker rendering waits for real AGENT_* producers.
-* No chain-of-thought: the channel is allowlist-only upstream; the popover renders only
-  typed fields (model provenance tiers, lane, measurable progress, review verdict).
+* No chain-of-thought: the channel is allowlist-only upstream. A tap on the pet opens no
+  panel: the old worker/model-provenance card was engine detail full of "unknown" rows, and
+  the owner removed it (2026-11-23). The Activity panel is where a run's detail lives.
 * Drag/dock/hide changes presentation geometry only, persisted client-side under
   ``vool_ninja_pos_v1``; nothing here touches run/event/store objects.
 
@@ -39,7 +40,7 @@ _VN_CSS = r"""
 body.vn-motion-reduced #companionLayer .vn-caption{transition:none}
 .vn-lab-matrix{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
 .vn-lab-cell{display:flex;flex-direction:column;align-items:center;gap:2px}
-.vn-lab-cell canvas{width:64px;height:64px;image-rendering:pixelated;background:#101216;border:1px solid #262b35;border-radius:8px}
+.vn-lab-cell canvas{width:64px;height:64px;background:#101216;border:1px solid #262b35;border-radius:8px}
 .vn-lab-cell small{font-size:9px;color:#9aa1af;font-family:ui-monospace,Menlo,monospace}
 /* vool-ninja companion layer — presentation only, appended by companion_presentation_fragment */
 #companionLayer { position: fixed; inset: 0; pointer-events: none; z-index: 30; --vn-tone: #94a3b8; --vn-size: 168px; }
@@ -72,7 +73,7 @@ body.vn-motion-reduced #companionLayer .vn-caption{transition:none}
    artwork is unchanged. Only the DISPLAY basis grew -- 56px -> 144px, an integer 3x multiple
    of the 48 grid, so every art pixel stays a crisp 3x3 block. Negative space inside the canvas
    is preserved, so the painted body grows with the canvas instead of the canvas being padded. */
-#companionLayer .vool-ninja canvas { width: 144px; height: 144px; flex: 0 0 auto; image-rendering: pixelated; }
+#companionLayer .vool-ninja canvas { width: 144px; height: 144px; flex: 0 0 auto; }
 #companionLayer .vool-ninja.chip { --vn-size: 116px; border-radius: 8px; }
 #companionLayer .vool-ninja.chip canvas { width: 96px; height: 96px; }
 /* The status bubble sits ABOVE the character, never below it, and is taken out of flow so a
@@ -117,22 +118,6 @@ body.vn-motion-reduced #companionLayer .vn-caption{transition:none}
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 body.vn-motion-reduced #companionLayer .vool-ninja { transition: none !important; }
-.vool-ninja-pop {
-  /* The layer is click-through; its own panels must take the clicks they draw (otherwise a
-     menu row presses whatever app control sits under it). */
-  pointer-events: auto;
-  position: fixed; z-index: 45; width: 300px; max-height: min(70vh, 480px); overflow-y: auto;
-  background: var(--panel,#1b1b1e); color: var(--ink, #e6ebf2); border: 1px solid var(--border, #2a3140);
-  border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 10px 12px; font-size: 12px;
-}
-.vool-ninja-pop h4 { margin: 8px 0 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8b94a3); }
-.vool-ninja-pop h4:first-child { margin-top: 0; }
-.vool-ninja-pop .vn-row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
-.vool-ninja-pop .vn-row b { font-weight: 600; }
-.vool-ninja-pop .vn-row span { color: var(--muted, #8b94a3); text-align: right; word-break: break-word; }
-.vool-ninja-pop .vn-verdict { font-weight: 700; }
-.vool-ninja-pop .vn-close { position: absolute; right: 8px; top: 6px; background: none; border: none;
-  color: var(--muted, #8b94a3); cursor: pointer; font-size: 14px; }
 .vool-ninja-menu {
   pointer-events: auto;
   position: fixed; z-index: 46; min-width: 180px; background: var(--panel, #14181f);
@@ -157,12 +142,14 @@ body.vn-motion-reduced #companionLayer .vool-ninja { transition: none !important
 .vool-character-lab .vn-lab-sub { margin: 4px 0 14px; color: var(--muted, #8b94a3); font-size: 11px; }
 .vool-character-lab .vn-lab-close { border: 0; background: none; color: var(--muted, #8b94a3); cursor: pointer; font-size: 18px; }
 .vool-character-lab .vn-lab-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.vool-character-lab .vn-lab-group { grid-column: 1 / -1; margin: 6px 0 0; color: var(--muted, #8b94a3); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+.vool-character-lab .vn-lab-group:first-child { margin-top: 0; }
 .vool-character-lab .vn-character-card {
   color: inherit; background: var(--field,#232326); border: 1px solid var(--border,#39393f); border-radius: 10px; padding: 8px;
   cursor: pointer; text-align: left; min-width: 0;
 }
 .vool-character-lab .vn-character-card.selected { border-color: var(--accent,#c3b8a8); box-shadow: inset 0 0 0 1px var(--accent,#c3b8a8); }
-.vool-character-lab .vn-character-card canvas { display: block; width: 96px; height: 96px; max-width: 100%; margin: auto; image-rendering: pixelated; }
+.vool-character-lab .vn-character-card canvas { display: block; width: 96px; height: 96px; max-width: 100%; margin: auto; }
 .vool-character-lab .vn-character-card b { display: block; margin-top: 5px; font-size: 11px; }
 .vool-character-lab .vn-character-card small { display: block; color: var(--muted, #8b94a3); font-size: 9px; }
 .vool-character-lab .vn-pack-title { margin: 15px 0 7px; color: var(--muted, #8b94a3); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
@@ -406,6 +393,12 @@ function vnNewView() {
     model: null, cost: null, measurable: null, activeMode: null, expiresAt: null,
     lastSummary: null, lastTool: null, diagnostics: null,
     phraseId: null, phraseCategory: null, rotation: {},
+    // The run card's own words for this turn's newest step (see vnConsume), the approval's own
+    // words, and when the turn was sent and ended: what the bubble says is what really happens.
+    liveWords: "", askWords: "", sentAt: 0, endedAt: 0, receivedAt: 0,
+    // The page sent this lane's newest turn (task.submitted): the pet is starting, whatever the
+    // server has or has not said yet. Cleared by nothing but a new view; terminal truth wins.
+    sent: false,
   };
 }
 function vnView(chatId) {
@@ -437,6 +430,19 @@ function vnApply(view, ev) {
       // tool. Carrying the previous turn's category here would narrate work not yet started.
       view.started = false; view.category = null; view.catFp = null; view.catN = -1;
       view.activeTool = null; view.lastSummary = null; view.lastTool = null;
+      view.liveWords = ""; view.askWords = ""; view.endedAt = 0; view.sent = true;
+      // When the request left the composer, as the page stamped it (0 = unknown: no duration).
+      view.sentAt = vnEventTime(ev, view.receivedAt);
+      // The user's own words for THIS turn: the bubble follows the conversation ("as we go")
+      // instead of the chat title frozen at the first message (measured 2026-11-05: the pet
+      // said "yO BRO" for the whole chat). The page's own fact, presentation-only, bounded;
+      // the screen-privacy mask covers it before it reaches the native pet.
+      if (typeof ev.userText === "string" && ev.userText.trim()) {
+        view.lastUserText = ev.userText.trim().slice(0, 200);
+        // The bubble names the TASK, not the raw message (operator 2026-11-11: "instead of my
+        // message it should show the title of that current task"). "" for a greeting-only turn.
+        view.taskTitle = vnTaskTitle(view.lastUserText);
+      }
     }
   }
   // Terminal truth is immutable: a late DONE can never repaint a FAILED turn
@@ -446,7 +452,7 @@ function vnApply(view, ev) {
     return true;
   }
 
-  // Typed field capture for the identity popover (the popover renders only these).
+  // Typed field capture.
   if (ev.model) view.model = ev.model;
   if (ev.cost) view.cost = Object.assign({}, view.cost, ev.cost);
   if (ev.measurable) view.measurable = ev.measurable;
@@ -462,7 +468,20 @@ function vnApply(view, ev) {
     case "task.submitted": break;
     case "tool.started": view.activeTool = ev.tool || "tool"; break;
     case "tool.completed": case "tool.failed": view.activeTool = null; break;
-    case "permission.required": view.approvalSeq = fp; break;
+    case "permission.required":
+      view.approvalSeq = fp;
+      // What the approval is FOR, in the request's own words ("Send the email to Anna?").
+      // The approval's plain action is what the permission bar names. The summary is only for an
+      // ask that never named its action: a later event of the same ask that carries no approval
+      // ("Awaiting approval for action response: ...", seen on the Mac 1.2 s into an ask) never
+      // replaces the action the bar shows.
+      {
+        const named = String((ev.approval && (ev.approval.action_plain || ev.approval.action)) || "")
+          .replace(/\s+/g, " ").trim().slice(0, 160);
+        if (named) view.askWords = named;
+        else if (!view.askWords) view.askWords = String(ev.summary || "").replace(/\s+/g, " ").trim().slice(0, 160);
+      }
+      break;
     case "permission.resolved": view.approvalSeq = null; break;
     case "task.finalizing": view.finishSeq = fp; break;
     case "model.call_failed":
@@ -470,10 +489,13 @@ function vnApply(view, ev) {
       // running/completed evidence recovers it; only task.failed makes it terminal.
       view.failureSeq = fp; view.failureN = view.events; view.retrySeq = -1; break;
     case "task.failed":
+      view.endedAt = vnEndTime(view, ev);
       view.terminal = "FAILED"; view.finishSeq = null; view.approvalSeq = null; break;
     case "task.cancelled":
+      view.endedAt = vnEndTime(view, ev);
       view.terminal = "CANCELLED"; view.finishSeq = null; view.approvalSeq = null; break;
     case "task.completed": {
+      view.endedAt = vnEndTime(view, ev);
       const rs = view.reviewState;
       // Terminal truth by verdict: PASS only on a real passed review; a reviewer that ran
       // without a verdict is VERIFIER_INCOMPLETE; ordinary completion WITHOUT a verifier is
@@ -500,10 +522,37 @@ function vnApply(view, ev) {
   }
   return true;
 }
+/* An event's own time stamp (ms or ISO), 0 when it carries none. Never the clock: the reducer
+   only records times the events state. */
+function vnEventTime(ev, at) {
+  const ts = ev && ev.ts;
+  const t = typeof ts === "number" ? ts : Date.parse(String(ts || ""));
+  return Number.isFinite(t) && t > 0 ? t : (Number(at) > 0 ? Number(at) : 0);
+}
+/* When the turn ended, on the same clock as its start. A turn the page sent is timed on the
+   page's clock at both ends (sent -> the end handed over), like the card's "22s total": the
+   server's own end stamp is on another clock and read 1-2 s short on the Mac ("Done · 21s"
+   beside "22s total"). Otherwise the event's own time. */
+function vnEndTime(view, ev) {
+  if (view.sent && view.receivedAt > 0) return view.receivedAt;
+  return vnEventTime(ev, view.receivedAt);
+}
 let vnLastChat = "";
-function vnConsume(chatId, ev) {
+/* `words` is what the chat page's run card says for this same event (runCardWords: "Looking up
+   the weather in Rome", "Reading report.pdf", "Writing the answer with qwen3:8b"), else the
+   event's own summary. The pet repeats those words instead of inventing its own, so the bubble
+   and the card can never tell two different stories. Presentation only: words never change
+   state. An event without words keeps the previous step's words, exactly as the card does. */
+/* `at` is when the page handed the event over (the engine's clock, see VoolCompanion.consume):
+   used only to time a turn whose events carry no time stamp of their own. */
+function vnConsume(chatId, ev, words, at) {
   const view = vnView(chatId);
+  view.receivedAt = Number(at) > 0 ? Number(at) : 0;
   const changed = vnApply(view, ev);
+  if (changed && !view.terminal && typeof words === "string" && words.trim()
+      && ev && ev.type !== "permission.required") {
+    view.liveWords = words.replace(/\s+/g, " ").trim().slice(0, 160);
+  }
   vnLastChat = String(chatId || "");
   if (changed) vnSchedulePaint();
   return view;
@@ -530,6 +579,8 @@ function vnResolve(view) {
     r.state = "APPROVAL_REQUIRED"; r.override = "APPROVAL_REQUIRED";
     r.tone = VN_OVERRIDE_TONES.APPROVAL_REQUIRED;
     r.phraseId = VN_FIXED.APPROVAL_REQUIRED[0]; r.phraseText = VN_FIXED.APPROVAL_REQUIRED[1];
+    // The request's own words say WHAT needs the OK; the fixed phrase is only the fallback.
+    if (view.askWords) { r.phraseId = "approval_live"; r.phraseText = view.askWords; }
     r.stage = view.middleSeen ? "MIDDLE" : "START";
     return r;
   }
@@ -553,10 +604,22 @@ function vnResolve(view) {
     r.stage = view.middleSeen ? "MIDDLE" : "START";
   } else if (view.started) {
     r.state = "START"; r.category = "UNDERSTANDING"; r.tone = "start"; r.stage = "START";
+  } else if (view.sent) {
+    // Sent, not yet acknowledged: starting, in the card's own words ("Request sent"). No category:
+    // nothing is claimed about the server's progress (measured on the Mac: 7-20 s of "Idle" beside
+    // a card that said "Working" while a cold model loaded, and again after every Allow).
+    r.state = "START"; r.tone = "start"; r.stage = "START";
+    if (view.liveWords) { r.phraseId = "live:" + vnFnv1a(view.liveWords); r.phraseText = view.liveWords; }
   }
   if (r.category) {
-    const phrase = vnToolPhrase(view, r.category) || vnPhraseFor(view, r.category);
-    r.phraseId = phrase[0]; r.phraseText = phrase[1];
+    // The real step first: the run card's own words for the newest event of this turn. The
+    // category phrase is only the fallback for a moment no event has described yet.
+    if (view.liveWords) {
+      r.phraseId = "live:" + vnFnv1a(view.liveWords); r.phraseText = view.liveWords;
+    } else {
+      const phrase = vnToolPhrase(view, r.category) || vnPhraseFor(view, r.category);
+      r.phraseId = phrase[0]; r.phraseText = phrase[1];
+    }
   }
   return r;
 }
@@ -677,6 +740,95 @@ function vnClampBubble() {
   else if (b.right > window.innerWidth - m) dx = window.innerWidth - m - b.right;
   vnBubble.style.setProperty("--vn-bubble-dx", dx + "px");
 }
+/* A short task title from the user's own words, for the bubble's first line. Deterministic and
+   local (no model call): the first clause that names something, with greetings, request wrappers ("can you", "please",
+   "what's") and pronoun filler dropped, at most VN_TASK_TITLE_WORDS words, sentence case, no
+   trailing connector or punctuation. "can you check my email from Anna and summarize it" ->
+   "Check email from Anna"; "whats the weather in Paris?" -> "Weather in Paris". A turn that is
+   only a greeting ("yo bro") has no task to name: "" (the bubble then shows its fun line only).
+   Wrapper words are English; other languages keep their first clause, shortened. */
+const VN_TASK_TITLE_WORDS = 6;
+const VN_TITLE_LEAD = new RegExp("^(?:" + [
+  "hey+", "hi+", "hello", "yo+", "bro", "dude", "mate", "ok(?:ay)?", "so", "well", "um+", "hmm+",
+  "pl[sz]", "please", "kindly", "btw", "quick question", "also", "and", "then", "now", "just",
+  "can (?:you|u)", "could (?:you|u)", "would (?:you|u)", "will (?:you|u)", "would you mind",
+  "i (?:want|need) (?:you )?to", "i(?:['\u2019]?d| would) like (?:you )?to", "i need", "i want",
+  "help me(?: to)?", "let['\u2019]?s", "go ahead and", "tell me(?: about)?",
+  "what(?:['\u2019]?s| is| are)", "who(?:['\u2019]?s| is)",
+  "remind me to", "(?:on|in|at|about|for)(?= )"
+].join("|") + ")\\b[\\s,!.:;-]*", "i");
+const VN_TITLE_DROP = { the: 1, a: 1, an: 1, my: 1, me: 1, our: 1, your: 1, please: 1, pls: 1,
+  plz: 1, thanks: 1, thank: 1, thx: 1, some: 1 };
+const VN_TITLE_TAIL = { and: 1, or: 1, but: 1, to: 1, in: 1, on: 1, at: 1, of: 1, for: 1, with: 1,
+  from: 1, about: 1, it: 1, then: 1, the: 1, a: 1, an: 1, by: 1, into: 1, is: 1, are: 1 };
+/* A token that is only an operator is part of what was asked ("Calculate 23 * 19", "5 + 3",
+   "x = 2"): it stays when it sits between two kept words. The word trim below empties it, which
+   made the bubble say "Calculate 23 19" while the chat list said "Calculate 23 * 19" (v0.8 Linux
+   window run, 2026-11-12). A bullet at the start ("* buy milk", "- buy milk") and a mark at the
+   end still go. */
+const VN_TITLE_OPERATOR = /^[*+\-\/=<>^%×÷±−≠≤≥≈]+$/u;
+function vnTaskTitle(text) {
+  const strip = function (v) {
+    for (let i = 0; i < 12; i++) {
+      const next = v.replace(VN_TITLE_LEAD, "").trim();
+      if (next === v) break;
+      v = next;
+    }
+    return v;
+  };
+  const wordsOf = function (clause) {
+    let words = [];
+    clause.split(" ").forEach(function (token) {
+      const w = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      if (w) { if (!VN_TITLE_DROP[w.toLowerCase()]) words.push(w); return; }
+      // An operator after a kept word stays; a trailing one is popped below with the connectors.
+      if (words.length && VN_TITLE_OPERATOR.test(token)) words.push(token);
+    });
+    // A clause of "X and Y" keeps X: the title names the first thing asked.
+    const cut = words.findIndex(function (w, i) { return i > 1 && /^(?:and|then)$/i.test(w); });
+    if (cut > 0) words = words.slice(0, cut);
+    words = words.slice(0, VN_TASK_TITLE_WORDS);
+    while (words.length && (VN_TITLE_TAIL[words[words.length - 1].toLowerCase()] || VN_TITLE_OPERATOR.test(words[words.length - 1]))) words.pop();
+    return words;
+  };
+  let s = String(text || "").replace(/https?:\/\/(?:www\.)?([^\/\s]+)\S*/gi, "$1");
+  // Greetings go before the sentence split, so "hi! how do I ..." names the question, not "hi".
+  s = strip(s.replace(/[ \t\r\f\v]+/g, " ").trim());
+  // The sentence that names the ask wins: "Thanks. In one sentence, what did you just put in that
+  // file?" is a thank-you, then the ask (its title was empty for the whole turn on the Mac). In a
+  // question, the question's own clause goes first ("For the report, can you check the numbers?"
+  // names the check, not "Report").
+  // By shape, not by word lists or lengths: a question is the ask; otherwise the LAST plain
+  // sentence, since what comes before the ask is a thank-you or the background ("Thanks for
+  // sorting all of that out. Summarise the file.", "I fly to Rome on Friday. Find me a hotel.");
+  // an exclamation ("Super!") only when nothing else names the task. On the Mac, first-sentence
+  // and sentence-length rules titled such follow-ups "You so much", "Lovely" and "Great".
+  const shape = function (v) { return /\?\s*$/.test(v) ? 0 : (/!\s*$/.test(v) ? 2 : 1); };
+  const sentences = s.replace(/([.!?])\s+/g, "$1\n").split("\n")
+    .map(function (v, i) { return { v: v.trim(), i: i }; })
+    .filter(function (x) { return x.v; })
+    .sort(function (a, b) { return shape(a.v) - shape(b.v) || (shape(a.v) === 1 ? b.i - a.i : a.i - b.i); })
+    .map(function (x) { return x.v; });
+  for (let i = 0; i < sentences.length; i++) {
+    const sentence = sentences[i];
+    const clauses = sentence.replace(/[.!?]+$/, "").split(/[;,](?:\s|$)|:\s/);
+    if (/\?\s*$/.test(sentence) && clauses.length > 1) clauses.unshift(clauses.pop());
+    for (let j = 0; j < clauses.length; j++) {
+      const words = wordsOf(strip(clauses[j].trim()));
+      if (!words.length) continue;
+      const title = words.join(" ");
+      return title.charAt(0).toUpperCase() + title.slice(1);
+    }
+  }
+  return "";
+}
+/* Line 1 of the bubble (in-app and detached pet alike): the current task's title; a turn with
+   no nameable task (a greeting) shows no title line; a legacy turn with no user words falls back
+   to the chat's REAL title only (an untitled chat sends none; the in-app bubble says "New chat"). */
+function vnBubbleTitleFor(view, chatId) {
+  if (view && typeof view.taskTitle === "string") return view.taskTitle;
+  return vnBoundChatTitle(chatId) || "";
+}
 /* The BOUND chat's title. The chat page already owns chat titles, so reuse that owner instead
    of duplicating the lookup. A chat with no title yet reads "New chat" in the UI language, never
    a raw id tail a person cannot place. Never another chat's title -- always the id this pet is
@@ -694,67 +846,58 @@ function vnBoundChatTitle(chatId) {
   }
   return "";
 }
-/* The bubble's second line, chosen from the TYPED state only.
-   - Working: a playful line for the typed activity (search, read, ...), a new one each time the
-     reducer moves on (a new phrase, activity or state) -- never on a timer.
-   - Waiting on the user: a line that always says a decision is needed. Stays until answered.
-   - Finished: a "done" line for a few seconds, then the bubble goes quiet.
-   - Failed, cancelled, flagged, unverified: the reducer's own plain phrase, no joke, for a while.
-   Playful lines are English; other languages keep the translated plain phrase. */
-const VN_DONE_LINGER_MS = 12000, VN_QUIP_HOLD_MS = 4000;
+/* The bubble's second line: what VOOL is really doing for this chat right now.
+   - Working: the run card's own words for the newest step ("Looking up the weather in Rome",
+     "Reading report.pdf", "Writing the answer with qwen3:8b"); the category phrase only when no
+     event has described the step yet. It changes when the work changes, never on a timer.
+   - Waiting on the user: what the approval is for, in the request's own words. Stays until
+     answered.
+   - Finished: "Done" with the turn's real duration, for a few seconds, then the bubble goes quiet.
+   - Failed, cancelled, flagged, unverified: the reducer's own plain phrase, for a while.
+   No line is picked from a list of jokes: a person reading the pet learns what is happening
+   (owner, 2026-11-22: the popup must show the actual work, not fixed phrases). */
+const VN_DONE_LINGER_MS = 12000;
 // One record PER CHAT: going back to a finished chat does not replay its "done" line, and a
 // working chat keeps its line across chat switches (navigation is not a reducer change).
 const vnQuipByChat = new Map();
-const vnQuipCursor = {};
-function vnPlayful() {
-  const root = document.documentElement;
-  const lang = String((root && (root.lang || (root.getAttribute && root.getAttribute("lang")))) || "en");
-  return lang.toLowerCase().indexOf("en") === 0;
+/* A duration exactly as the run card writes its total: the card's own formatter when the chat page
+   is there (one owner, so "Done · 10s" can never stand beside "9s total" again, seen on the Mac),
+   the same whole-second floor and "1m 05s" shape where it is not. */
+function vnSeconds(ms) {
+  if (typeof fmtElapsed === "function") return fmtElapsed(ms);
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return s + "s";
+  const r = s % 60;
+  return Math.floor(s / 60) + "m " + (r < 10 ? "0" : "") + r + "s";
 }
-function vnQuipPool(pres, nextState) {
-  if (pres.state === "APPROVAL_REQUIRED") return "ask";
-  if (pres.state === "COMPLETED_UNREVIEWED" || pres.state === "PASS") return "done";
-  if (nextState === "retry") return "retry";
-  if (nextState === "waiting") return "queued";
-  if (nextState === "starting" || nextState === "thinking") return "think";
-  if (nextState === "tool") {
-    const act = vnActivity(pres);
-    return act && VN_QUIPS[act] ? act : "think";
-  }
-  return "";  // failure, cancelled, flagged, unverified: the plain phrase, no joke
-}
-function vnNextQuip(pool) {
-  const lines = VN_QUIPS[pool] || [];
-  if (!lines.length) return "";
-  if (!(pool in vnQuipCursor)) vnQuipCursor[pool] = Math.floor(Math.random() * lines.length);
-  const line = lines[vnQuipCursor[pool] % lines.length];
-  vnQuipCursor[pool] = (vnQuipCursor[pool] + 1) % lines.length;
-  return line;
-}
-function vnBubbleLine(chatId, pres, nextState, now) {
+function vnBubbleLine(chatId, pres, nextState, now, view) {
   const id = String(chatId || "");
   if (!pres || nextState === "idle") { vnQuipByChat.delete(id); return ""; }
-  const pool = vnQuipPool(pres, nextState);
-  const key = pres.state + "|" + nextState + "|" + (vnActivity(pres) || "") + "|" + (pres.phraseId || "");
+  const finished = pres.state === "COMPLETED_UNREVIEWED" || pres.state === "PASS";
+  let line = pres.phraseText ? String(pres.phraseText) : vnStateWord(nextState);
+  if (finished) {
+    // The finish says it is done and how long the turn really took; it never claims the
+    // answer was checked (an ordinary finish is unreviewed: PASS keeps its own phrase).
+    const took = view && view.sentAt && view.endedAt >= view.sentAt ? view.endedAt - view.sentAt : -1;
+    if (pres.state === "COMPLETED_UNREVIEWED") {
+      line = vnLabel("companion.state.success", "Done") + (took >= 0 ? " \u00b7 " + vnSeconds(took) : "");
+    } else if (took >= 0) {
+      line = line.replace(/[.\u2026]+$/, "") + " \u00b7 " + vnSeconds(took);
+    }
+  }
+  const kind = finished ? "done" : (pres.state === "APPROVAL_REQUIRED" ? "ask" : "work");
+  const key = pres.state + "|" + nextState + "|" + line;
   let q = vnQuipByChat.get(id);
   if (!q || key !== q.key) {
-    const plain = pres.phraseText ? String(pres.phraseText) : vnStateWord(nextState);
-    const playful = !!pool && vnPlayful();
-    // A fresh joke at most every few seconds within the same kind of work, so a burst of
-    // events does not flicker the bubble; a change of kind (working -> asking) shows at once.
-    const working = function (k) { return !!k && k !== "ask" && k !== "done"; };
-    const hold = q && playful && working(q.pool) && working(pool) && now - q.lineAt < VN_QUIP_HOLD_MS;
-    const line = hold ? q.line : (playful ? vnNextQuip(pool) : plain);
-    q = { key: key, pool: pool, since: q && q.pool === pool ? q.since : now,
-          line: line, lineAt: hold ? q.lineAt : now };
+    q = { key: key, pool: kind, since: q && q.pool === kind ? q.since : now, line: line, lineAt: now };
     vnQuipByChat.set(id, q);
   }
   // Only a finished or cancelled job goes quiet on its own. Asking, failures and flagged stay up
   // until something changes, because they are what the user needs to see on coming back.
-  if ((pool === "done" || pres.state === "CANCELLED") && now - q.since > VN_DONE_LINGER_MS) return "";
+  if ((kind === "done" || pres.state === "CANCELLED") && now - q.since > VN_DONE_LINGER_MS) return "";
   return q.line;
 }
-/* Two grounded lines. `activity` is a line chosen from the typed state (see vnBubbleLine). */
+/* Two grounded lines. `activity` is the real current step (see vnBubbleLine). */
 function vnSetBubble(title, activity, visible) {
   if (!vnBubble) return;
   vnBubbleTitle.textContent = vnSafeText(title, VN_TITLE_MAX);
@@ -776,7 +919,7 @@ let vnLayer = null, vnSprite = null, vnCanvas = null, vnCtx = null, vnSr = null;
 let vnBubble = null, vnBubbleTitle = null, vnBubbleActivity = null;
 /* Bounded display lengths. Chat names are operator-facing labels, not documents. */
 const VN_TITLE_MAX = 42, VN_ACTIVITY_MAX = 34;
-let vnPop = null, vnMenu = null, vnLab = null;
+let vnMenu = null, vnLab = null;
 //: Minimum time one activity phrase stays readable before a newer phrase replaces it.
 //: Presentation cadence ONLY (the pack allows wall-clock to animate cadence); it never creates,
 //: delays or reorders execution truth, and terminal states ignore it.
@@ -826,7 +969,10 @@ function vnLoadPos() {
     if (Number.isFinite(parsed.y)) vnPos.y = Number(parsed.y);
     if (typeof parsed.edge === "string" || parsed.edge === null) vnPos.edge = parsed.edge;
     vnPos.hidden = parsed.hidden === true;
-    if (window.VoolCompanionWorld && window.VoolCompanionWorld.characters[parsed.personality]) vnPos.personality = parsed.personality;
+    // A pet saved under a retired look ("rm_golem") comes back as the same creature's kept look.
+    const savedPet = window.VoolCompanionWorld && window.VoolCompanionWorld.resolvePet
+      ? window.VoolCompanionWorld.resolvePet(parsed.personality) : parsed.personality;
+    if (savedPet && window.VoolCompanionWorld && window.VoolCompanionWorld.characters[savedPet]) vnPos.personality = savedPet;
     if (window.VoolCompanionWorld && window.VoolCompanionWorld.packs[parsed.pack]) vnPos.pack = parsed.pack;
     if (parsed.motion === "system" || parsed.motion === "reduced" || parsed.motion === "allow") vnPos.motion = parsed.motion;
     // The detached pet's last native screen position, kept in the SAME preference as every other
@@ -883,11 +1029,18 @@ function vnAvoidCritical(c) {
 function vnCriticalRects() {
   const out = [];
   for (let i = 0; i < VN_CRITICAL_SELECTORS.length; i++) {
-    const el = document.querySelector(VN_CRITICAL_SELECTORS[i]);
-    if (!el || typeof el.getBoundingClientRect !== "function") continue;
-    const r = el.getBoundingClientRect();
-    if (!r || !r.width || !r.height) continue;
-    out.push(r);
+    // EVERY live instance counts. The transcript keeps one Stop per turn and every ended
+    // turn hides its own, so the first .tc-stop in document order is usually a display:none
+    // leftover with a zero rect. Reading only the first match dropped the one Stop actually
+    // on screen, and the docked home sat on it.
+    const found = document.querySelectorAll(VN_CRITICAL_SELECTORS[i]);
+    for (let j = 0; j < found.length; j++) {
+      const el = found[j];
+      if (!el || typeof el.getBoundingClientRect !== "function") continue;
+      const r = el.getBoundingClientRect();
+      if (!r || !r.width || !r.height) continue;
+      out.push(r);
+    }
   }
   return out;
 }
@@ -906,8 +1059,8 @@ function vnResolveDrop(x, y) {
 // Hit area. Chat controls always outrank the pet: the pet's hit layer is the pet box minus the
 // visible part of every control under it, so an ordinary click on Send / Stop / Approve reaches
 // the control even with the pet parked on it, and the pet is still dragged by everything else.
-// Recomputed (rAF-coalesced) when the pet moves, the DOM outside the layer changes, anything
-// scrolls or resizes, and on the re-assert tick; never while a drag owns the pointer.
+// Recomputed at once when the pet moves, rAF-coalesced when the DOM outside the layer changes,
+// anything scrolls or resizes, and on the re-assert tick; never while a drag owns the pointer.
 const VN_CONTROL_SELECTOR = 'button, input:not([type="hidden"]), textarea, select, a[href], summary, '
   + '[role="button"], [role="link"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="tab"], '
   + '[contenteditable=""], [contenteditable="true"]';
@@ -1155,9 +1308,14 @@ function vnApplyPos() {
   if (!vnDrag) vnSprite.classList.toggle("over-critical", covering);
   const onDesktop = (vnPos.mode === "desktop" && vnDesktopActive) || vnDetachPending;
   vnSprite.style.display = (vnPos.hidden || onDesktop) ? "none" : "flex";
-  // A moved or re-shown pet covers different controls: re-clip its hit area.
+  // A moved or re-shown pet covers different controls: re-clip its hit area NOW, in the same task
+  // that moved it. The clip is drawn relative to the pet box, so until it is redrawn the old holes
+  // sit at the new place: a control the pet just moved onto went to the pet for a frame, and the
+  // pet's own body passed clicks through where a control had been (CI shard 9 on d8da327bc: a
+  // docked pet re-homed above a late composer control, and the press measured on it in that frame
+  // went to the page under it).
   const place = vnSprite.style.left + "," + vnSprite.style.top + "," + vnSprite.style.display;
-  if (place !== vnHitPlace) { vnHitPlace = place; vnScheduleHitMask(true); }
+  if (place !== vnHitPlace) { vnHitPlace = place; if (vnHit) { vnHitForce = true; vnUpdateHitMask(); } else vnScheduleHitMask(true); }
 }
 /* Live worker counts, per chat — fed ONLY from the monolith's ledger-derived agent rows
    (agent_node_started/completed). A scene is drawn when the DISPLAYED chat truly has that many
@@ -1212,8 +1370,10 @@ function vnDrawFrame(state, frame) {
    The renderer uses it to pick a legible pose; it never influences the state itself. */
   window.VoolCompanionWorld.draw(vnCtx, state, frame, {character:vnPos.personality,pack:vnPos.pack,tone:vnPaint.tone,activity:vnPaint.activity,reduced:vnPrefersReducedMotion(),elapsed:vnPaint.elapsed});
   // Idle rare-moment: pure decoration, deterministic, long-idle only, motion-allowed only,
-  // never while a puppet or any non-idle truth is on screen.
-  if (state === "idle" && !vnDevPuppet && !vnPrefersReducedMotion() && window.VoolCompanionWorld.egg) {
+  // never while a puppet or any non-idle truth is on screen. A painted pet shows its own rest
+  // (it sits, then lies down and sleeps), so the old pixel zzz and coffee are not drawn over it.
+  if (state === "idle" && !vnDevPuppet && !vnPrefersReducedMotion() && window.VoolCompanionWorld.egg
+      && !(window.VoolCompanionWorld.resolvePet && window.VoolCompanionWorld.resolvePet(vnPos.personality))) {
     var idleMs = Date.now() - (vnPaint.stateStart || Date.now());
     if (idleMs > 360000) {
       var idleMinutes = Math.floor(idleMs / 60000);
@@ -1241,14 +1401,23 @@ function vnPaintNow(now) {
     vnPos.personality, nextState, now - vnPaint.stateStart, vnPrefersReducedMotion());
   vnPaint.activity = vnActivity(pres);
   vnPaint.elapsed = Math.max(0, now - (vnPaint.stateStart || now));
-  vnDrawFrame(nextState, vnPaint.frame);
+  // Redraw the picture only when it changes (a new frame, state, pet or activity) or something
+  // asked for a paint: the frame clock is time-based, so the screen's refresh rate never
+  // multiplies the drawing work.
+  const drawKey = [nextState, vnPaint.frame, vnPos.personality, vnPos.pack, vnPaint.activity || "",
+    vnPrefersReducedMotion() ? 1 : 0, vnDevPuppet ? JSON.stringify(vnDevPuppet) : ""].join("|");
+  if (vnPaint.dirty || drawKey !== vnPaint.drawKey) { vnDrawFrame(nextState, vnPaint.frame); vnPaint.drawKey = drawKey; }
   /* The bubble above the pet. Line 1 is the BOUND chat's title; line 2 is the real current
      activity. Both come from the reducer's own resolution for THIS chat -- never another
      chat's activity, never model prose. Idle keeps the title and drops the activity line, so
      a finished turn stops advertising stale work. */
   {
-    // A chat with no title yet is named in words in the window, never by its id.
-    const bound = vnBoundChatTitle(chatId) || (chatId ? vnLabel("companion.untitled_chat", "New chat") : "");
+    // Line 1 names THIS turn's task (a short title made from the latest ask, never the raw
+    // message), so it follows the conversation; the frozen first-message chat title alone read
+    // as the pet being stuck (measured 2026-11-05). The chat title is the fallback only when the
+    // page has not told the companion what was asked.
+    const bound = vnBubbleTitleFor(view, chatId)
+      || ((view && typeof view.taskTitle === "string") || !chatId ? "" : vnLabel("companion.untitled_chat", "New chat"));
     let line2;
     if (vnDevPuppet) {
       line2 = String(vnDevPuppet.scene || vnDevPuppet.state || "").toUpperCase() + " · PREVIEW";
@@ -1256,7 +1425,7 @@ function vnPaintNow(now) {
       line2 = "";
       vnQuipByChat.delete(String(chatId || ""));
     } else {
-      line2 = vnBubbleLine(chatId, pres, nextState, now);
+      line2 = vnBubbleLine(chatId, pres, nextState, now, view);
     }
     vnPaint.bubbleLine = line2;
     // The bubble speaks only while there is something to say: working, waiting on the user,
@@ -1359,90 +1528,15 @@ let vnLoopTimer = null;
 setInterval(function () { if (vnBooted && (!document.hidden || vnDesktopActive)) vnPaintNow(Date.now()); }, 1200);
 
 // ---------------------------------------------------------------------------
-// Popover: identity inspection from typed fields only. Provenance renders as data
-// columns (actual > selected > requested/policy > recorded > unknown); unknown tiers
-// render the literal word. No chain-of-thought surface exists in these payloads.
-function vnProvRow(label, value) {
-  return '<div class="vn-row"><b>' + label + '</b><span>' + esc(String(value == null || value === "" ? "unknown" : value)) + "</span></div>";
-}
-function vnRenderPopover(chatId) {
-  if (!vnPop) return;
-  vnCloseMenu(false);  // one pet panel at a time
-  const view = VN_VIEWS.get(String(chatId || ""));
-  const pres = vnResolve(view);
-  const m = (view && view.model) || {};
-  const actual = m.actual_adapter_provider_id && m.actual_adapter_model_id
-    ? m.actual_adapter_provider_id + "/" + m.actual_adapter_model_id : null;
-  const selected = m.selected_provider_id && m.selected_model_id
-    ? m.selected_provider_id + "/" + m.selected_model_id : null;
-  const requested = (m.requested_provider_id || m.requested_model_id)
-    ? (m.requested_provider_id || "?") + "/" + (m.requested_model_id || "?") : null;
-  const policy = (m.policy_provider_id || m.policy_model_id)
-    ? (m.policy_provider_id || "?") + "/" + (m.policy_model_id || "?") : null;
-  const recorded = m.provider_id && m.model_id ? m.provider_id + "/" + m.model_id : null;
-  const paid = m.paid === true ? "paid" : m.lane ? "free" : "unknown";
-  let progress = "unknown";
-  if (view && view.measurable && view.measurable.total) {
-    progress = Math.round(1000 * (view.measurable.current || 0) / view.measurable.total) / 10 + "%";
-  }
-  const diag = (view && view.diagnostics) || {};
-  let html = '<button type="button" class="vn-close" aria-label="Close">×</button>';
-  html += "<h4>Worker</h4>";
-  html += '<div class="vn-row"><b>identity</b><span>VOOL served lane</span></div>';
-  html += '<div class="vn-row"><b>chat lane</b><span>' + esc(String(chatId || "unknown")) + "</span></div>";
-  html += "<h4>Model provenance</h4>";
-  html += vnProvRow("actual adapter", actual);
-  html += vnProvRow("selected", selected);
-  html += vnProvRow("requested", requested);
-  html += vnProvRow("planned (policy)", policy);
-  html += vnProvRow("recorded", recorded);
-  html += vnProvRow("locality", m.locality);
-  html += "<h4>Lane &amp; spend class</h4>";
-  html += vnProvRow("lane", m.lane);
-  html += vnProvRow("spend class", paid);
-  html += "<h4>Current activity</h4>";
-  html += '<div class="vn-row"><b>state</b><span>' + esc(pres.state) + "</span></div>";
-  html += '<div class="vn-row"><b>category</b><span>' + esc(pres.category || "unknown") + "</span></div>";
-  html += '<div class="vn-row"><b>status</b><span>' + esc(pres.phraseText || "unknown") + "</span></div>";
-  html += "<h4>Progress</h4>";
-  html += '<div class="vn-row"><b>measurable</b><span>' + esc(progress) + "</span></div>";
-  html += "<h4>Result verdict</h4>";
-  html += '<div class="vn-row vn-verdict"><b>verdict</b><span>' + esc(pres.state) + "</span></div>";
-  if (view && view.reviewState) html += vnProvRow("review state", view.reviewState);
-  if (diag && (diag.reason || diag.error_kind)) {
-    html += "<h4>Failure cause</h4>";
-    html += vnProvRow("reason", diag.reason);
-    html += vnProvRow("error kind", diag.error_kind);
-    if (diag.retryable === true) html += vnProvRow("recovery", "recoverable");
-  }
-  html += '<div class="vn-row" style="margin-top:8px"><button type="button" class="vn-ledger" style="width:100%;cursor:pointer">Open Activity ledger</button></div>';
-  vnPop.innerHTML = html;
-  vnPop.style.display = "block";
-  if (vnSprite) {
-    const sr = vnSprite.getBoundingClientRect();
-    const pw = 300, vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
-    let px = sr.left - pw - 12;
-    if (px < 8) px = Math.min(sr.right + 12, vw - pw - 8);
-    const ph = Math.min(vh * 0.7, 480);
-    let py = Math.min(Math.max(8, sr.top - 40), Math.max(8, vh - ph - 8));
-    vnPop.style.left = Math.round(px) + "px";
-    vnPop.style.top = Math.round(py) + "px";
-  }
-  const close = vnPop.querySelector(".vn-close");
-  if (close && close.addEventListener) close.addEventListener("click", function () { vnPop.style.display = "none"; });
-  const ledger = vnPop.querySelector(".vn-ledger");
-  if (ledger && ledger.addEventListener) ledger.addEventListener("click", function () {
-    vnPop.style.display = "none";
-    if (typeof window.openPanel === "function") window.openPanel();
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Drag / dock / hide. Pointer pipeline with capture; dragging mutates presentation
 // geometry ONLY and can never reach run/event/store objects.
 function vnBindDrag(el) {
   el.addEventListener("pointerdown", function (e) {
     if (vnPos.hidden) return;
+    // Only the primary button drags or taps. On macOS and Linux the context menu opens on
+    // the press, so a right-button release read as a tap opened the status card over the
+    // pet menu the same instant, and the menu could not be reached with the mouse.
+    if (typeof e.button === "number" && e.button !== 0) return;
     const start = { x: e.clientX, y: e.clientY, ox: parseFloat(el.style.left) || 0, oy: parseFloat(el.style.top) || 0, moved: false };
     vnDrag = start;
     el.setPointerCapture && el.setPointerCapture(e.pointerId);
@@ -1471,11 +1565,9 @@ function vnBindDrag(el) {
       vnDrag = null;
       el.classList.remove("dragging");
       el.classList.remove("over-critical");
-      if (!wasMoved) {
-        if (vnPop && vnPop.style.display === "block") { vnPop.style.display = "none"; return; }
-        vnRenderPopover(typeof displayedChat !== "undefined" ? displayedChat : "");
-        return;
-      }
+      // A tap (press and release without a drag) opens nothing: the pet is a companion, not a
+      // control panel. Right-click (or Space) still opens the pet menu.
+      if (!wasMoved) return;
       let nx = parseFloat(el.style.left) || 0, ny = parseFloat(el.style.top) || 0;
       if (vnEdgeSnap) {
         const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
@@ -1556,7 +1648,7 @@ function vnOpenCharacterLab() {
   const copy = document.createElement("div");
   const title = document.createElement("h3"); title.id = "vnLabTitle"; title.textContent = "Character Lab";
   const sub = document.createElement("p"); sub.className = "vn-lab-sub";
-  sub.textContent = "Original pixel family · ten companions · cosmetic only. Runtime state and outcome truth never change.";
+  sub.textContent = "Pick a companion. It only changes how your pet looks, never what it reports.";
   copy.appendChild(title); copy.appendChild(sub); head.appendChild(copy);
   const close = document.createElement("button"); close.type = "button"; close.className = "vn-lab-close";
   close.setAttribute("aria-label", "Close Character Lab"); close.textContent = "×"; close.addEventListener("click", vnCloseCharacterLab);
@@ -1567,8 +1659,9 @@ function vnOpenCharacterLab() {
     const key = keys[i], meta = window.VoolCompanionWorld.characters[key];
     const card = document.createElement("button"); card.type = "button";
     card.className = "vn-character-card" + (vnPos.personality === key ? " selected" : "");
+    card.setAttribute("aria-label", meta.name + (meta.note ? ", " + meta.note : ""));
     card.setAttribute("aria-pressed", vnPos.personality === key ? "true" : "false");
-    const preview = document.createElement("canvas"); preview.width = 48; preview.height = 48;
+    const preview = window.VoolCompanionWorld.fit(document.createElement("canvas"), 96); preview.setAttribute("aria-hidden", "true");
     const label = document.createElement("b"); label.textContent = meta.name;
     /* Every pet is an authored drawing with its own baked palette, so the note comes from the
        renderer's own registry rather than a table that would drift as the roster grows. */
@@ -1578,75 +1671,49 @@ function vnOpenCharacterLab() {
     card.addEventListener("click", (function (chosen) { return function () { vnChooseCharacter(chosen); }; })(key));
     grid.appendChild(card);
     const g = preview.getContext && preview.getContext("2d");
-    if (g) { g.imageSmoothingEnabled = false; window.VoolCompanionWorld.draw(g, "idle", 0, {character:key,pack:vnPos.pack}); }
+    if (g) window.VoolCompanionWorld.draw(g, "idle", 0, {character:key,pack:vnPos.pack,elapsed:0});
   }
   modal.appendChild(grid);
   const selectedMeta = window.VoolCompanionWorld.characters[vnPos.personality] || {};
-  const packTitle = document.createElement("div"); packTitle.className = "vn-pack-title";
-  packTitle.textContent = "Cosmetic palette — every companion is an authored drawing with its own baked palette, so a pack never recolours one. Packs are never system truth.";
-  modal.appendChild(packTitle);
-  const packGrid = document.createElement("div"); packGrid.className = "vn-pack-grid";
-  const packNames = {default:"🧃 Default",ninja:"🥷 Ninja",moss:"🌿 Moss",cyber:"🤖 Cyber"};
-  const packs = Object.keys(window.VoolCompanionWorld.packs);
-  for (let j = 0; j < packs.length; j++) {
-    const pack = packs[j], button = document.createElement("button"); button.type = "button";
-    button.className = "vn-pack-card" + (vnPos.pack === pack ? " selected" : "");
-    button.setAttribute("aria-pressed", vnPos.pack === pack ? "true" : "false"); button.textContent = packNames[pack] || pack;
-    button.addEventListener("click", (function (chosen) { return function () { vnChoosePack(chosen); }; })(pack));
-    packGrid.appendChild(button);
-  }
-  modal.appendChild(packGrid);
+  /* No colour styles here any more: every painted pet keeps the colours it was painted in. */
+  const stateLabels = {idle:"Resting",starting:"Starting",thinking:"Thinking",tool:"Working",waiting:"Waiting",approval:"Needs your OK",retry:"Trying again",success:"Done",failure:"Problem",cancelled:"Stopped",unknown:"Unsure"};
   // State matrix for the SELECTED character: every typed sprite state, painted by the real
   // renderer. A preview canvas, never the live sprite — the caption under each cell is the
   // typed state name, so art review reads against the state vocabulary, not vibes.
   const states = ["idle","starting","thinking","tool","waiting","approval","retry","success","failure","cancelled","unknown"];
   const matrixTitle = document.createElement("div"); matrixTitle.className = "vn-pack-title";
-  matrixTitle.textContent = "State matrix — " + ((window.VoolCompanionWorld.characters[vnPos.personality] || {}).name || vnPos.personality);
+  matrixTitle.textContent = "How " + ((window.VoolCompanionWorld.characters[vnPos.personality] || {}).name || vnPos.personality) + " looks";
   modal.appendChild(matrixTitle);
   const matrix = document.createElement("div"); matrix.className = "vn-lab-matrix";
   for (let si = 0; si < states.length; si++) {
     const cell = document.createElement("div"); cell.className = "vn-lab-cell";
-    const cv = document.createElement("canvas"); cv.width = 48; cv.height = 48;
-    const cap = document.createElement("small"); cap.textContent = states[si];
+    const cv = window.VoolCompanionWorld.fit(document.createElement("canvas"), 64);
+    const cap = document.createElement("small"); cap.textContent = stateLabels[states[si]] || states[si];
     cell.appendChild(cv); cell.appendChild(cap); matrix.appendChild(cell);
     const g2 = cv.getContext && cv.getContext("2d");
-    if (g2) { g2.imageSmoothingEnabled = false; window.VoolCompanionWorld.draw(g2, states[si], 2, {character:vnPos.personality,pack:vnPos.pack}); }
+    // A moment into each state, so a one-shot (done, problem) shows its pose, not its first frame.
+    if (g2) window.VoolCompanionWorld.draw(g2, states[si], 2, {character:vnPos.personality,pack:vnPos.pack,elapsed:states[si] === "success" ? 300 : 1200,activity:states[si] === "tool" ? "search" : null});
   }
   modal.appendChild(matrix);
   // Silhouette readability test (the design authority's black-flood check): draw, then flood
   // the drawn pixels with one ink — a readable silhouette survives with no interior detail.
   const silTitle = document.createElement("div"); silTitle.className = "vn-pack-title";
-  silTitle.textContent = "Silhouette test"; modal.appendChild(silTitle);
+  silTitle.textContent = "Outline"; modal.appendChild(silTitle);
   const silRow = document.createElement("div"); silRow.className = "vn-lab-matrix";
   ["idle","tool","success","failure"].forEach(function (st) {
     const cell = document.createElement("div"); cell.className = "vn-lab-cell";
-    const cv = document.createElement("canvas"); cv.width = 48; cv.height = 48;
-    const cap = document.createElement("small"); cap.textContent = st;
+    const cv = window.VoolCompanionWorld.fit(document.createElement("canvas"), 64);
+    const cap = document.createElement("small"); cap.textContent = stateLabels[st] || st;
     cell.appendChild(cv); cell.appendChild(cap); silRow.appendChild(cell);
     const g3 = cv.getContext && cv.getContext("2d");
     if (g3) {
-      g3.imageSmoothingEnabled = false;
-      window.VoolCompanionWorld.draw(g3, st, 0, {character:vnPos.personality,pack:vnPos.pack});
+      window.VoolCompanionWorld.draw(g3, st, 0, {character:vnPos.personality,pack:vnPos.pack,elapsed:0,reduced:true});
+      if (typeof g3.setTransform === "function") g3.setTransform(1, 0, 0, 1, 0, 0);
       g3.globalCompositeOperation = "source-atop"; g3.fillStyle = "#e8eaf0";
-      g3.fillRect(0, 0, 48, 48); g3.globalCompositeOperation = "source-over";
+      g3.fillRect(0, 0, cv.width, cv.height); g3.globalCompositeOperation = "source-over";
     }
   });
   modal.appendChild(silRow);
-  // Multi-worker scene preview — ILLUSTRATIVE ONLY, labelled as such. The live sprite shows a
-  // scene exclusively when the runtime reports that many real workers (vnLiveAgentCount).
-  const sceneTitle = document.createElement("div"); sceneTitle.className = "vn-pack-title";
-  sceneTitle.textContent = "Worker scenes — preview only; the live sprite shows these exclusively when real workers run";
-  modal.appendChild(sceneTitle);
-  const sceneRow = document.createElement("div"); sceneRow.className = "vn-lab-matrix";
-  [["pair", "2 workers"], ["huddle", "3+ workers"]].forEach(function (pairDef) {
-    const cell = document.createElement("div"); cell.className = "vn-lab-cell";
-    const cv = document.createElement("canvas"); cv.width = 48; cv.height = 48;
-    const cap = document.createElement("small"); cap.textContent = pairDef[1];
-    cell.appendChild(cv); cell.appendChild(cap); sceneRow.appendChild(cell);
-    const g4 = cv.getContext && cv.getContext("2d");
-    if (g4) { g4.imageSmoothingEnabled = false; window.VoolCompanionWorld.scene(g4, pairDef[0], 6, {character:vnPos.personality,pack:vnPos.pack}); }
-  });
-  modal.appendChild(sceneRow);
   vnLab.appendChild(modal); vnLab.style.display = "flex"; close.focus();
 }
 let vnMenuFromKeyboard = false;
@@ -1662,17 +1729,9 @@ document.addEventListener("keydown", function (e) {
     vnCloseMenu(vnMenuFromKeyboard);
     return;
   }
-  if (e.key === "Escape" && vnPop && vnPop.style.display === "block") {
-    e.preventDefault(); e.stopPropagation();
-    vnPop.style.display = "none";
-  }
 }, true);
 document.addEventListener("pointerdown", function (e) {
   if (vnMenuOpen() && !vnMenu.contains(e.target)) vnCloseMenu(false);
-  if (!vnPop || vnPop.style.display !== "block") return;
-  if (vnPop.contains(e.target)) return;
-  if (vnSprite && vnSprite.contains(e.target)) return;  // the tap-toggle owns this case
-  vnPop.style.display = "none";
 }, true);
 
 function vnNativeCompanionApi() {
@@ -1692,7 +1751,8 @@ function vnDesktopPayload(pres, state) {
      for the bound chat; neither is model prose, and the native side re-validates both. */
   const chatId = (typeof displayedChat !== "undefined" && displayedChat) ? displayedChat
     : (vnLastChat && VN_VIEWS.has(vnLastChat)) ? vnLastChat : "";
-  const title = vnBoundChatTitle(chatId);
+  const view = VN_VIEWS.get(String(chatId || ""));
+  const title = vnBubbleTitleFor(view, chatId);
   if (title) payload.chatTitle = title;
   const activity = vnActivity(pres);
   if (activity) payload.activity = activity;
@@ -1809,7 +1869,6 @@ function vnOpenMenu(x, y, fromKeyboard) {
   // Focus goes back to the pet on close only when the menu came from the pet's own key: a
   // right-click while typing must leave the keyboard where the user was typing.
   vnMenuFromKeyboard = fromKeyboard === true;
-  if (vnPop) vnPop.style.display = "none";  // one pet panel at a time
   vnMenu.innerHTML = "";
   const spec = (window.VoolCompanionWorld.characters || {})[vnPos.personality] || {};
   const items = [
@@ -1822,8 +1881,7 @@ function vnOpenMenu(x, y, fromKeyboard) {
   // desktop pet's own button and Settings carry it.
   items.push(
     ["Motion: " + vnPos.motion, vnCycleMotion],
-    ["Pet: " + String(spec.name || vnPos.personality), vnCyclePersonality],
-    ["Activity detail", function () { vnRenderPopover(typeof displayedChat !== "undefined" ? displayedChat : ""); }]
+    ["Pet: " + String(spec.name || vnPos.personality), vnCyclePersonality]
   );
   for (let i = 0; i < items.length; i++) {
     const b = document.createElement("button");
@@ -1884,8 +1942,8 @@ function vnBoot() {
   vnSprite.setAttribute("role", "button");
   vnSprite.setAttribute("tabindex", "0");
   vnSprite.setAttribute("aria-label", vnLabel("companion.label", "Companion"));
-  vnCanvas = document.createElement("canvas");
-  vnCanvas.width = 48; vnCanvas.height = 48;
+  // Backed at the screen's pixel density: the painted pets stay sharp on Retina at 144 px.
+  vnCanvas = window.VoolCompanionWorld.fit(document.createElement("canvas"), 144);
   /* Bubble is the FIRST child and absolutely positioned, so it reads above the character and
      cannot push it when its text changes. */
   vnBubble = document.createElement("div");
@@ -1911,9 +1969,6 @@ function vnBoot() {
   vnSprite.appendChild(vnHit);
   // No pill is left behind when the pet is hidden: a hidden pet is simply gone, and Settings
   // (Companion > Show pet) brings it back. The old "Companion" pill sat over the sidebar's buttons.
-  vnPop = document.createElement("div");
-  vnPop.className = "vool-ninja-pop";
-  vnPop.style.display = "none";
   vnMenu = document.createElement("div");
   vnMenu.className = "vool-ninja-menu";
   vnMenu.style.display = "none";
@@ -1923,12 +1978,12 @@ function vnBoot() {
   vnLab.addEventListener("click", function (e) { if (e.target === vnLab) vnCloseCharacterLab(); });
   vnLayer.appendChild(vnSr);
   vnLayer.appendChild(vnSprite);
-  vnLayer.appendChild(vnPop);
   vnLayer.appendChild(vnMenu);
   vnLayer.appendChild(vnLab);
   document.body.appendChild(vnLayer);
   vnCtx = vnCanvas.getContext && vnCanvas.getContext("2d");
-  if (vnCtx) vnCtx.imageSmoothingEnabled = false;
+  // A painting that finishes decoding after boot repaints at once, also under reduced motion.
+  if (window.VoolCompanionWorld.onReady) window.VoolCompanionWorld.onReady(function () { vnSchedulePaint(); });
   vnBindDrag(vnSprite);
   vnBindKeyboard(vnSprite);
   vnSprite.addEventListener("contextmenu", function (e) {
@@ -1940,10 +1995,26 @@ function vnBoot() {
   // the composer grows. Each re-clips the hit area; the layer's own per-frame repaints do not.
   document.addEventListener("scroll", vnScheduleHitMask, { capture: true, passive: true });
   if (typeof MutationObserver === "function") {
+    const critical = VN_CRITICAL_SELECTORS.join(",");
     new MutationObserver(function (records) {
+      let outside = false;
       for (let i = 0; i < records.length; i++) {
-        if (!vnLayer.contains(records[i].target)) { vnScheduleHitMask(); return; }
+        const rec = records[i];
+        if (vnLayer.contains(rec.target)) continue;
+        outside = true;
+        // A control the docked pet must keep clear of (a new turn's Stop) was just added: move the
+        // pet now, before the browser paints or takes a click, not on the next animation frame
+        // (on the Mac a click in that first frame landed on the pet).
+        if (vnPos.mode === "docked" && rec.addedNodes) {
+          for (let j = 0; j < rec.addedNodes.length; j++) {
+            const n = rec.addedNodes[j];
+            if (n && n.nodeType === 1 && ((n.matches && n.matches(critical)) || (n.querySelector && n.querySelector(critical)))) {
+              vnApplyPos(); vnScheduleHitMask(true); return;
+            }
+          }
+        }
       }
+      if (outside) vnScheduleHitMask();
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   setInterval(function () { if (!document.hidden) vnScheduleHitMask(true); }, 1200);
@@ -1971,7 +2042,8 @@ function vnBoot() {
 window.VoolCompanionBoot = vnBoot;
 // The single typed-event entry the house consumer calls. Nothing else feeds the layer.
 window.VoolCompanion = {
-  consume: vnConsume,
+  // The hand-over time travels with the event; the reducer itself never reads the clock.
+  consume: function (chatId, ev, words) { return vnConsume(chatId, ev, words, Date.now()); },
   view: vnView,
   resolve: vnResolve,
   classify: vnClassify,
@@ -2003,7 +2075,6 @@ window.VoolCompanion = {
   isHidden: function () { return vnPos.hidden === true; },
   pos: function () { return vnPos; },
   spriteCount: function () { return vnSprite && !vnPos.hidden ? 1 : (vnSprite ? 0 : 0); },
-  popoverHtml: function (chatId) { vnRenderPopover(chatId); return vnPop ? vnPop.innerHTML : ""; },
   clamp: vnClampFree,
   resolveDrop: vnResolveDrop,
   loadPos: vnLoadPos,
@@ -2019,13 +2090,12 @@ else vnBoot();
 
 def render_companion_fragment() -> str:
     """The companion layer as ``<style> + <script>``, concatenated after the page."""
-    from core.companion_quips import quips_json
     from core.companion_world_fragment import COMPANION_WORLD_JS
 
     return (
         "<style>" + _VN_CSS + "</style>"
         + "<script>(function(){\n'use strict';\n"
         + COMPANION_WORLD_JS + "\n" + _VN_LIBRARY_JS + "\n"
-        + "const VN_QUIPS = " + quips_json() + ";\n" + _VN_ENGINE_JS
+        + _VN_ENGINE_JS
         + "\n})();</script>"
     )

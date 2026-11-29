@@ -37,6 +37,7 @@ retrieved from the web whatever words surround it.
 from __future__ import annotations
 
 import dataclasses
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -236,12 +237,13 @@ def _email_account_action_demand(text: str) -> bool:
     would seat it; the account anchors (my/inbox/thread/unread/reply-to-the/forward/send-to)
     are what separate operating the account from writing about email."""
     try:
-        from core import policy_engine
+        from core.runtime_tool_contracts import _email_lane_available
 
-        if not (
-            bool(policy_engine.get("email.read_enabled", False))
-            or bool(policy_engine.get("email.send_enabled", False))
-        ):
+        # Same authority the tool contracts read: an explicit policy key wins both ways, an
+        # unset one (the shipped state — nothing in the product ever wrote it) follows the
+        # account the user connected. Reading the dead keys here kept a Settings-green mailbox
+        # from escalating its own asks into actions (measured 2026-11-03, build 8af687ca).
+        if not (_email_lane_available("read") or _email_lane_available("send")):
             return False
         from core.tool_demand_signals import resolve_demand_signals
 
@@ -279,6 +281,31 @@ def _contacts_action_demand(text: str) -> bool:
         return False
 
 
+def owner_file_demand_allowed(text: str, source_context: dict[str, Any] | None) -> bool:
+    """Whether the words ask about the owner's own files AND this turn may use the machine tools.
+
+    "where is my resume", "send day4.jpg to my phone": served only through the machine file tools,
+    which the tools-less chat lane cannot call (measured 2026-10-27 with the tool-seating offer
+    probe: 13 of 16 such asks reached a pinned model with no tool list). ADDITIVE, unlike the arms
+    above: it only turns a turn that would have stayed tools-less into one offered the file tools,
+    and adds them beside a grounded turn's web toolsets; it never replaces a live or grounded
+    reading. The owner's own session, or a phone the owner gave the computer grant (its folder
+    fence still decides every call); a missing context is remote, never the owner.
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return False
+    try:
+        from core.request_trust import REMOTE_GRANT_COMPUTER, remote_turn_has_grant, request_is_owner_local
+
+        if not (request_is_owner_local(source_context) or remote_turn_has_grant(source_context, REMOTE_GRANT_COMPUTER)):
+            return False
+        from core.tool_demand_signals import owner_file_demand
+
+        return owner_file_demand(text)
+    except Exception:
+        return False
+
+
 def _x_action_demand(text: str) -> bool:
     """Whether the text asks VOOL to read or act on X AND the user connected X.
 
@@ -294,6 +321,152 @@ def _x_action_demand(text: str) -> bool:
         from core.tool_demand_signals import resolve_demand_signals
 
         return "x" in resolve_demand_signals(str(text or "")).required_families
+    except Exception:
+        return False
+
+
+def _operator_action_demand(text: str, source_context: dict[str, Any] | None = None) -> bool:
+    """Whether the words ask VOOL's own note/agenda/reminder/Apple Notes/calendar tools to act.
+
+    Same law as the wallet, email, Contacts and X arms, read through the SAME typed recognizer
+    the tool offer seats from (core.tool_demand_signals.owner_local_operator_intents), so the
+    lane release and the offer cannot disagree. Two gates the other arms do not have:
+
+    - OWNER-LOCAL ONLY: the operator tools touch this machine's own notes and calendars, so a
+      remote session's words never release the lane (core.request_trust owns the verdict). A
+      MISSING or unsure context is remote too (section 12): the owner-local stamp must be
+      present before the arm can fire, so context-free callers (classify_requirements, the
+      recall recursion, agent.py) never release the lane through this arm.
+    - The chat lane stays the authority for typed words; the recognizer is deliberately the
+      narrower of the two wherever the parser's width is a typed-turn UX choice.
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return False
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return False
+        from core.tool_demand_signals import owner_local_operator_intents
+
+        return bool(owner_local_operator_intents(str(text or "")))
+    except Exception:
+        return False
+
+
+def _judged_operator_demand(text: str, source_context: dict[str, Any] | None = None) -> bool:
+    """Whether the turn's judge, reading the person's whole message, picked one of VOOL's own operator tools.
+
+    The arm above reads the eligible text, which has reported speech and format directives carved out; the judge was
+    asked about the message as written, and its record is keyed by it. Carved, "anything i asked you to nudge me
+    about?" kept only "anything", the reminder pick was never found, and the turn stayed in the tools-less chat lane
+    (CI on 412af1a79: the model wrote the reminder back with no read behind it). Owner-local turns only, as the judgement
+    itself. Read here, never asked."""
+    if not isinstance(source_context, dict) or not source_context:
+        return False
+    try:
+        from core.plugin_ask import judged_builtin_seats
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return False
+        return any(seat.startswith("operator.") for seat in judged_builtin_seats(str(text or "")))
+    except Exception:
+        return False
+
+
+def _owner_live_source_toolsets(text: str, source_context: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """The toolsets of the owner's live sources the words ask about (core.tool_demand_signals.owner_live_sources).
+
+    Same two gates as `_operator_action_demand`: owner-local turns only (a missing context is
+    remote), and the recognizer is the one the offer seats from, so the lane release and the
+    offer cannot disagree. The mailbox joins only while an email lane is on; with none on, the
+    turn is answered from that fact before any model (`email_not_connected_reply`).
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return ()
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return ()
+        from core.tool_demand_signals import OWNER_LIVE_SOURCE_TOOLSET, owner_live_sources
+
+        sources = owner_live_sources(str(text or ""))
+    except Exception:
+        return ()
+    toolsets: list[str] = []
+    for source in sources:
+        if source == "mail" and not _email_lane_enabled():
+            continue
+        toolset = OWNER_LIVE_SOURCE_TOOLSET.get(source)
+        if toolset and toolset not in toolsets:
+            toolsets.append(toolset)
+    return tuple(toolsets)
+
+
+#: The toolsets a judged built-in tool belongs to, for the tools the judge can seat beyond the operator, contacts and
+#: mail arms above (core.plugin_ask.BUILTIN_CHOICES).
+_JUDGED_TOOLSETS = (("workspace.", ("workspace",)), ("web.", ("web_search", "web_fetch")))
+
+
+def _judged_tool_toolsets(text: str, source_context: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """The toolsets of the open folder's work (write a file, run its tests) and of the web, when the turn's judge read
+    the message as asking for them in any language (core.plugin_ask; read here, never asked).
+
+    Blind audit of 58f60bbf3 (2026-11-22, app from source, qwen3:8b): once the judge picked writing a file for
+    "Sukurk naują failą prekes.txt ...", the writer was offered but the turn read as stable knowledge, stayed in the
+    tools-less chat lane, and the model promised "Sukursiu ..." with nothing written. The judgement joins the turn's
+    requirements as the operator, contacts and mail ones do. Owner-local turns only, as the judgement itself."""
+    if not isinstance(source_context, dict) or not source_context:
+        return ()
+    try:
+        from core.plugin_ask import judged_builtin_seats
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return ()
+        seats = judged_builtin_seats(str(text or ""))
+    except Exception:
+        return ()
+    toolsets: list[str] = []
+    for prefix, sets in _JUDGED_TOOLSETS:
+        if any(seat.startswith(prefix) for seat in seats):
+            toolsets.extend(toolset for toolset in sets if toolset not in toolsets)
+    return tuple(toolsets)
+
+
+def _tool_card_toolsets(text: str, source_context: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """The toolsets of the tools whose cards strongly fit the words (core.tool_card_router).
+
+    The same gates as the owner live-source arm: owner-local turns only, and the matcher is the one
+    the offer seats from (`model_visible_specs`), so the lane release and the offer cannot
+    disagree. On unless the ``tools.card_routing`` policy flag is off. A plugin tool's card works
+    here the moment the plugin is registered; no recognizer in this module knows any tool.
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return ()
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return ()
+        from core.tool_card_router import releases_lane
+        from core.tool_navigator import _family_for_intent
+
+        matches = releases_lane(str(text or ""), owner_local=True)
+        return tuple(dict.fromkeys(_family_for_intent(m.intent) for m in matches))
+    except Exception:
+        return ()
+
+
+def _email_lane_enabled() -> bool:
+    # The email seats' own rule (core.runtime_tool_contracts): an unset policy key follows the
+    # account the person connected; only an explicit off is off.
+    try:
+        from core.runtime_tool_contracts import _email_lane_available
+
+        return _email_lane_available("read") or _email_lane_available("send")
     except Exception:
         return False
 
@@ -389,6 +562,78 @@ def _current_evidence_toolsets(text: str) -> tuple[str, ...]:
     return ("web_search", "web_fetch")
 
 
+#: Category nouns and purchase verbs of an ask over the user's own records, in _support_terms' stemmed form. They name
+#: the collection or the act, never the subject a dated record must carry.
+_ASK_CATEGORY_TERMS = frozenset({"gear", "item", "thing", "stuff", "purchas", "bought", "buy", "spent", "spend", "kit"})
+
+
+def _dated_chat_records_scope(text: str, source_context: dict[str, Any] | None) -> bool:
+    """A private record ask dated within this turn's reference frame needs no live observation."""
+    import re
+
+    if not isinstance(source_context, dict) or not re.search(r"\b(?:I|my|we|our)\b", text, re.I):
+        return False
+    from core.agent_runtime.grounded_mode import explicitly_promises_evidence
+
+    if explicitly_promises_evidence(text) or _live_data_classification(text) is not None:
+        return False
+    from core.bootstrap_context import admitted_capsule_evidence_text, admitted_request_reference_clock
+    from core.memory_grounding import memory_record_rows
+    from core.model_output_guard import _past_support_spans, _support_question_actors, _support_terms
+
+    evidence = admitted_capsule_evidence_text(source_context, question=text)
+    clock = admitted_request_reference_clock(source_context, question=text)
+    if not evidence:
+        return False
+    reference = clock.day if clock is not None else None
+    if reference is None and not (source_context.get("admitted_capsule_evidence") or {}).get("request_sha256"):
+        # Before provider sealing, the runtime's plumbed as-of frame owns the day.
+        from core.temporal_selection import resolve_question_as_of
+
+        frame = resolve_question_as_of(text, plumbed=source_context.get("question_as_of"))
+        reference = frame.as_of_end.date() if frame.as_of_end is not None else None
+    if reference is None:
+        return False
+    # The ask's category nouns ("garden GEAR", "the ITEMS I bought", "hiking STUFF") name the collection, not a subject a
+    # record must repeat: a record says "a garden spade", never "garden gear" (tests/test_dated_records_answer_a_present_
+    # tense_ask_20261007.py::test_a_category_noun_is_not_a_subject_a_record_must_repeat).
+    subjects = _support_terms(text) - {"much", "total", "current", "most", "expensiv", "item"} - _ASK_CATEGORY_TERMS
+    if not subjects:
+        return False
+    actors = _support_question_actors(text) or ("user",)
+    for row in memory_record_rows(evidence):
+        for span in _past_support_spans([row["summary"]], question=text):
+            if (span["actor"] in actors and span.get("polarity", "positive") == "positive"
+                    and span.get("statement") is not None and span["statement"] <= reference
+                    and all(day <= reference for day in span["dates"])
+                    and subjects <= _support_terms(span["context"])):
+                return True
+    return False
+
+
+def _record_scoped_requirements() -> ExecutionRequirements:
+    return ExecutionRequirements(answer_mode="DIRECT", external_evidence_required=False,
+                                 current_information_required=False, user_material_supplied=False,
+                                 tools_required=False, reason_codes=("dated_chat_records",))
+
+
+def _refine_dated_record_requirement(
+    source_context: dict[str, Any], record: CurrentRequirementRecord
+) -> CurrentRequirementRecord:
+    """Refine a surface freshness reading before synthesis; never erase bound work."""
+    if (record.synthesis_started or not record.requirements.current_information_required
+            or not _dated_chat_records_scope(record.request_text, source_context)):
+        return record
+    from core.grounding_lifecycle import lifecycle_for_context, withdraw_required
+
+    lifecycle = lifecycle_for_context(source_context)
+    if lifecycle is not None and not withdraw_required(source_context, reason="dated_chat_records"):
+        return record
+    refined = dataclasses.replace(record, requirements=_record_scoped_requirements())
+    source_context[CURRENT_REQUIREMENT_KEY] = refined
+    return refined
+
+
 def requirements_for(
     user_input: str,
     *,
@@ -403,7 +648,8 @@ def requirements_for(
     stated in their own words.
 
     M1 (2026-09-01) adds the freeze this module always implied: the FIRST decision computed for a
-    text inside a turn's context is THE turn's decision.  Later callers reading the same text get
+    text inside a turn's context is THE turn's decision. Before synthesis, admitted dated records
+    may refine a surface freshness reading when no bound work would be erased.  Later callers reading the same text get
     the same frozen object back, so no stage can re-litigate what an earlier stage already
     scheduled or guarded on.  A different text (a planner sub-turn) computes its own decision
     without disturbing the turn's record.
@@ -420,11 +666,48 @@ def requirements_for(
             # task_class-bearing callers keep their escalation path: the frozen return
             # is for the classless readers (guards, schedulers), which are the readers
             # the freeze exists to unify.
-            return record.requirements
+            return _refine_dated_record_requirement(source_context, record).requirements
     requirements = _compute_requirements(user_input, task_class=task_class, source_context=source_context)
+    requirements = _without_a_lookup_the_message_does_not_ask_for(text, requirements, source_context)
     if isinstance(source_context, dict):
         _record_requirements(source_context, text, requirements)
     return requirements
+
+
+def _without_a_lookup_the_message_does_not_ask_for(
+    text: str, requirements: ExecutionRequirements, source_context: dict[str, Any] | None,
+) -> ExecutionRequirements:
+    """The current-information hold, kept only when the message's own reading agrees it needs the internet.
+
+    The hold is read from topic signals ("news", "latest", a price word). A message that only tells something with
+    such a word asks nothing to be looked up: "so happy, got news this morning that my sister's visa was approved" was
+    held to a lookup, and with Web lookups off its answer was withheld as "I didn't look anything up for this ... so
+    I'm not sending it" (routing-gaps rig, qwen3:8b, 2026-11-23, N-011). Only a hold whose sole tools are the web's
+    is lifted, and only on a "no" from the turn's judge (`core.online_asks.web_ask_verdict`, any language); with no
+    judgement the hold stands, as before."""
+    if not requirements.current_information_required:
+        return requirements
+    toolsets = tuple(requirements.allowed_toolsets or ())
+    if not toolsets or not all(str(toolset).startswith("web") for toolset in toolsets):
+        return requirements
+    if requirements.user_material_supplied:
+        return requirements
+    try:
+        from core.online_asks import judged_to_need_no_web
+
+        if not judged_to_need_no_web(text, source_context):
+            return requirements
+    except Exception:
+        return requirements
+    return dataclasses.replace(
+        requirements,
+        answer_mode="DIRECT",
+        external_evidence_required=False,
+        current_information_required=False,
+        tools_required=False,
+        allowed_toolsets=(),
+        reason_codes=(*tuple(requirements.reason_codes or ()), "judged_no_web"),
+    )
 
 
 #: Where the turn's frozen requirement decision rides.  Reserved exactly like the turn
@@ -439,8 +722,9 @@ class CurrentRequirementRecord:
     """The turn's frozen requirement decision plus its lifecycle state.
 
     `requirements` is replaced -- monotonically, pre-synthesis only -- when a lane
-    contributes a signal that widens it; `synthesis_started` closes that window, after
-    which the decision can neither widen nor flip.
+    contributes a signal that widens it. Admitted dated records may narrow a surface
+    freshness reading before any bound work or synthesis. `synthesis_started` closes
+    that window, after which the decision can neither widen nor flip.
     """
 
     requirements: ExecutionRequirements
@@ -553,6 +837,7 @@ def escalate_current_requirement(
         record = current_requirement_record(source_context)
     if record is None:
         return False
+    record = _refine_dated_record_requirement(source_context, record)
     widened = record.requirements
     if not widened.current_information_required:
         if record.synthesis_started:
@@ -572,6 +857,8 @@ def escalate_current_requirement(
             if declined not in widened.reason_codes:
                 widened = dataclasses.replace(widened, reason_codes=(*widened.reason_codes, declined))
                 source_context[CURRENT_REQUIREMENT_KEY] = dataclasses.replace(record, requirements=widened)
+            return False
+        if _dated_chat_records_scope(text, source_context):
             return False
         widened = dataclasses.replace(widened, current_information_required=True)
     if code in widened.reason_codes:
@@ -667,6 +954,7 @@ def begin_synthesis_freeze(source_context: dict[str, Any] | None, text: str) -> 
         requirements_for(text, source_context=source_context)
         record = current_requirement_record(source_context)
     if record is not None and not record.synthesis_started:
+        record = _refine_dated_record_requirement(source_context, record)
         source_context[CURRENT_REQUIREMENT_KEY] = dataclasses.replace(record, synthesis_started=True)
     _register_lifecycle(source_context, current_requirement_record(source_context))
 
@@ -747,11 +1035,61 @@ def _record_retrieval_is_prohibited(record: CurrentRequirementRecord) -> bool:
         return False
 
 
+#: The turn gives today's date itself ("if today is 1 march, how many days until ...", "say it's the 3rd of may"): the
+#: date is the user's premise, not a current reading to look up.
+_MONTH_WORD = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|"
+    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_SUPPLIED_TODAY_RE = re.compile(
+    r"\b(?:if|say|assuming|suppose|given\s+(?:that\s+)?)\s+(?:today|it)\s*(?:is|'s|’s|were|was)\s+(?:the\s+)?"
+    rf"(?:\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_WORD}\b|{_MONTH_WORD}\s+\d{{1,2}}(?:st|nd|rd|th)?\b|"
+    r"\d{4}-\d{2}-\d{2}\b|\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\d{1,2}/\d{1,2}\b(?![./]?\d))",
+    re.IGNORECASE,
+)
+#: What a supplied date is FOR: date arithmetic. Anything else in the turn ("if today is 1 march, what is the weather
+#: in Oslo?", "say it is 12.30, is the pharmacy open now?") keeps its current-information need (independent review of
+#: job 19, C4).
+_DATE_ARITHMETIC_RE = re.compile(
+    r"\bhow\s+many\s+(?:more\s+)?(?:days?|weeks?|months?|nights?|years?|weekends?|sleeps?|mondays?|tuesdays?|wednesdays?|"
+    r"thursdays?|fridays?|saturdays?|sundays?)\b|\bhow\s+long\s+(?:until|till|til|before|since|ago|to|is\s+it)\b|"
+    r"\b(?:what|which)\s+(?:day|date|weekday)\b|\bwhat\s+(?:is|'s|’s)\s+the\s+date\b|"
+    r"\b(?:days?|weeks?|months?)\s+(?:until|till|left|before|since|ago|from|to)\b|\bhow\s+old\b|\bcount\s*down\b|"
+    r"\b(?:in|after)\s+\d+\s+(?:days?|weeks?|months?)\b",
+    re.IGNORECASE,
+)
+
+
+def _points_back_at_figures_given(text: str, source_context: dict[str, Any] | None) -> bool:
+    """"how much is the second one?" right after the person gave both figures: the chat holds the answer.
+
+    Held-out set on the real local model: the model's answer was replaced by "Web lookups are off" because this turn
+    was held to current information; the front door's own exemption (0a5474f5) could not reach the later guards."""
+    try:
+        from core.online_asks import asks_about_a_chat_referent
+
+        return asks_about_a_chat_referent(text, source_context)
+    except Exception:
+        return False
+
+
+def _supplies_todays_date(text: str) -> bool:
+    """Measured on the real local model (H2H memory set): "if today is 1 march, how many days until the cabin trip
+    starts?" was held to current information and withheld ("That is not mentioned in the records I have ...")."""
+    value = str(text or "")
+    supplied = _SUPPLIED_TODAY_RE.search(value)
+    if not supplied:
+        return False
+    rest = (value[: supplied.start()] + " " + value[supplied.end():]).strip()
+    return bool(_DATE_ARITHMETIC_RE.search(rest))
+
+
 def _compute_requirements(
     user_input: str,
     *,
     task_class: str = "unknown",
     source_context: dict[str, Any] | None = None,
+    _operator_arm_silent: bool = False,
 ) -> ExecutionRequirements:
     """The classification itself.  Callers reach it through `requirements_for`, which
     owns the turn-scoped freeze; this function stays pure so the freeze is impossible to
@@ -761,7 +1099,13 @@ def _compute_requirements(
     from core.stipulated_frame import stipulated_frame_active
 
     text = " ".join(str(user_input or "").split())
-    if stipulated_frame_active(text, source_context=source_context):
+    if _dated_chat_records_scope(text, source_context):
+        return _record_scoped_requirements()
+    if (
+        stipulated_frame_active(text, source_context=source_context)
+        or _supplies_todays_date(text)
+        or _points_back_at_figures_given(text, source_context)
+    ):
         return ExecutionRequirements(
             answer_mode="DIRECT",
             external_evidence_required=False,
@@ -814,6 +1158,15 @@ def _compute_requirements(
         _conservation_reasons = (*tuple(_conserved_parent.reason_codes), REASON_CONSERVED)
     candidate_text = constraints.eligible_text
     mode = answer_mode_for(candidate_text)
+    # In a chat mid database work, "does Yara have anything checked out right now" asks for the
+    # person's own data as it stands: the database tools observe it, the web cannot. Measured on the
+    # Mac (Database run 16b, 2026-11-12): the query ran, and the answer was then withheld because
+    # "the pages I found don't state it". Only the freshness words stand down; a live-data ask, an
+    # evidence promise or any other signal keeps its reading.
+    own_data_now = _freshness_reads_own_database(candidate_text, source_context) or _freshness_dates_own_records(
+        candidate_text)
+    if own_data_now and mode is AnswerMode.GROUNDED:
+        mode = AnswerMode.DIRECT
     # The software-authoring register (see `answer_mode_for`): the request asks the runtime to
     # BUILD something, and no explicit evidence contract was stated. The live-data recognizers and
     # the freshness signals below would otherwise read the artifact's specification as a lookup.
@@ -950,6 +1303,31 @@ def _compute_requirements(
             reason_codes=tuple(reasons),
         )
 
+    # Registered plugin intents are the same closed vocabulary the tool offer seats.
+    # Consent controls availability; naming one still requires a tool-capable lane
+    # so a disabled package is explained instead of a fabricated result.
+    from core.tool_demand_signals import plugin_follow_up, resolve_demand_signals
+
+    plugin_wanted = "plugin" in resolve_demand_signals(candidate_text).required_families
+    if not plugin_wanted and plugin_follow_up(candidate_text, source_context):
+        # A follow-up to a plugin turn inherits the plugin only when the words, read alone, belong
+        # to no other lane: "and what's the weather in Vilnius now?" is a weather question and
+        # "what did you say about that earlier?" is a recollection, whatever came before them.
+        alone = _compute_requirements(candidate_text, task_class="unknown", source_context=None)
+        plugin_wanted = not (
+            alone.tools_required or alone.current_information_required
+            or alone.external_evidence_required or "conversation_recall" in alone.reason_codes
+        )
+    if (plugin_wanted
+            and not constraints.forbids_all_tools and not constraints.forbids("plugin")):
+        reasons.append("plugin_tool_request")
+        return ExecutionRequirements(
+            answer_mode="DIRECT", external_evidence_required=False,
+            current_information_required=False, user_material_supplied=supplied,
+            tools_required=True, allowed_toolsets=("plugin",),
+            inference_allowed=not no_guessing, reason_codes=tuple(reasons),
+        )
+
     if _wallet_action_demand(candidate_text) and not constraints.forbids_all_tools and not constraints.forbids("wallet"):
         reasons.append("wallet_action_request")
         return ExecutionRequirements(
@@ -998,10 +1376,72 @@ def _compute_requirements(
             reason_codes=tuple(reasons),
         )
 
+    # An operator action demand ("show my agenda for today", "save this as a note", "list my
+    # Apple Notes", "put a dentist appointment on my calendar") is served only through the
+    # operator tools: the tools-less chat lane cannot read a calendar or keep a note. Same law
+    # as the wallet/Contacts/email arms -- the demand signal is the same typed recognizer the
+    # tool offer seats from -- with the operator's own two gates: owner-local turns only
+    # (core.request_trust), and the recognizer narrower than the chat parser wherever the
+    # parser's width is a typed-turn UX choice, so ordinary prose that merely mentions notes or
+    # calendars releases nothing. The model still decides whether any operator tool is called.
+    live_toolsets = () if _operator_arm_silent else _owner_live_source_toolsets(candidate_text, source_context)
+    card_toolsets = () if _operator_arm_silent else _tool_card_toolsets(candidate_text, source_context)
+    judged_toolsets = () if _operator_arm_silent else tuple(dict.fromkeys((
+        *_judged_tool_toolsets(candidate_text, source_context), *_judged_tool_toolsets(user_input, source_context),
+    )))
+    live_toolsets = tuple(dict.fromkeys((*live_toolsets, *card_toolsets, *judged_toolsets)))
+    operator_demand = not _operator_arm_silent and (
+        _operator_action_demand(candidate_text, source_context) or _judged_operator_demand(user_input, source_context)
+    )
+    if (
+        not _operator_arm_silent
+        and (operator_demand or live_toolsets)
+        and not constraints.forbids_all_tools
+        # The explicit prohibited set, not `forbids("operator")`: that helper also blocks on any
+        # external-retrieval prohibition, and "do not search the web, just show my agenda" must
+        # still reach the operator tools -- they never leave this machine.
+        and "operator" not in set(getattr(constraints, "prohibited_toolsets", ()) or ())
+    ):
+        # ADDITIVE, never a replacement (round 2, R1): the operator demand JOINS the
+        # requirements the evidence arms set. Returning ("operator",) here with
+        # current_information_required=False used to cut those arms off, so
+        # "is tomorrow free? what is the current bitcoin price" lost its LIVE_DATA
+        # market_prices toolsets and "which reminders app is best for Android right now?"
+        # lost grounded web. Recompute the turn once with this arm silent and merge:
+        # operator appends to the toolsets, tools_required rises, and every evidence
+        # verdict (mode, current_information_required, external evidence) keeps what the
+        # other arms found. A pure operator ask still lands operator-only: with the arm
+        # silent the turn falls through to the plain DIRECT contract below.
+        base = _compute_requirements(
+            user_input, task_class=task_class, source_context=source_context, _operator_arm_silent=True
+        )
+        return ExecutionRequirements(
+            answer_mode=base.answer_mode,
+            external_evidence_required=base.external_evidence_required,
+            current_information_required=base.current_information_required,
+            user_material_supplied=base.user_material_supplied,
+            tools_required=True,
+            allowed_toolsets=tuple(dict.fromkeys((
+                *base.allowed_toolsets,
+                *(("operator",) if operator_demand else ()),
+                *live_toolsets,
+            ))),
+            inference_allowed=base.inference_allowed,
+            reason_codes=tuple(dict.fromkeys((
+                *base.reason_codes,
+                "operator_action_request" if operator_demand
+                else "owner_live_source_request",
+                *(("tool_card_request",) if card_toolsets else ()),
+                *(("judged_tool_request",) if judged_toolsets else ()),
+            ))),
+            multipart=getattr(base, "multipart", None),
+            parallel_preferred=getattr(base, "parallel_preferred", None),
+        )
+
     # Asking what was said earlier in this conversation is answered from the conversation and memory.
     # The live arms below read the topic of the recollection ("the latest bitcoin news", "the weather
     # at my wedding") as a lookup; an ask beside the recollection still arms them on its own reading.
-    from core.execution.constants import conversation_recall_remainder
+    from core.execution.constants import conversation_recall_remainder, records_scoped_ask
 
     recall_rest = conversation_recall_remainder(text)
     if recall_rest is not None and not any(
@@ -1020,6 +1460,14 @@ def _compute_requirements(
             inference_allowed=not no_guessing,
             reason_codes=tuple(reasons),
         )
+
+    # An ask that names the user's own notes/records/chats as its source of truth is widened by no
+    # currency word: the two "currently"-class arms below would send it to a live retrieval that can
+    # never hold its answer. Measured on the wls base (2026-10-29): a tonnage ask with "according
+    # to my notes" was widened by the present-anchored amount arm and refused as unmet current
+    # information, where the truthful contract is the records reading itself. The recall arm above
+    # answers a bare what-was-said turn first; this override disarms only the currency arms.
+    records_scoped = records_scoped_ask(text)
 
     # A live instrument reads the PRESENT. A past-anchored market/weather ask
     # ("What was the BTC price at its 2021 peak?") classified LIVE_DATA on the
@@ -1097,6 +1545,15 @@ def _compute_requirements(
             extra_reasons=_conservation_reasons,
         )
 
+    file_demand = (
+        not constraints.forbids_all_tools
+        and not constraints.forbids("filesystem")
+        and owner_file_demand_allowed(candidate_text, source_context)
+    )
+    file_toolsets = ("filesystem",) if file_demand else ()
+    if file_demand:
+        reasons.append("owner_file_request")
+
     if mode is AnswerMode.GROUNDED:
         if constraints.forbids_external_retrieval:
             return _retrieval_prohibited_requirements(
@@ -1120,7 +1577,7 @@ def _compute_requirements(
             current_information_required=not (past_only or current_input_only),
             user_material_supplied=supplied,
             tools_required=True,
-            allowed_toolsets=_current_evidence_toolsets(candidate_text),
+            allowed_toolsets=(*_current_evidence_toolsets(candidate_text), *file_toolsets),
             inference_allowed=not no_guessing,
             reason_codes=tuple(reasons),
         )
@@ -1149,9 +1606,31 @@ def _compute_requirements(
     # quoted demands and every pasted line keep the as-written clause boundaries above.
     _example_stripped = _strip_reported_examples(asked_text(str(user_input or "")) if not constraints.has_prohibition else asked_text(candidate_text))
     signals = firing_signals(_example_stripped)
+    # A period that only says when the person's own output happens ("what should i post this
+    # week?") fires the temporal-markers signal alone, which wraps the very markers
+    # `answer_mode_for` stands down for it (`_period_scopes_own_output`). Every other signal
+    # keeps its say.
+    from core.agent_runtime.grounded_mode import _period_scopes_own_output
+
+    if _period_scopes_own_output(candidate_text):
+        signals = tuple(signal for signal in signals if signal.reason_code != "temporal_markers")
     # A historically anchored ask, or one whose numbers are the current input the user supplied, is
     # not a request for a present observation: the same exemptions the live-data lane honours above.
-    if signals and not (past_only or current_input_only) and not _is_about_the_assistant(candidate_text) and not authoring_request:
+    # An own-files ask is exempt for the same reason `answer_mode_for` stands it down: its
+    # freshness words describe the machine's own storage, which the machine file lane observes
+    # directly -- no fresh-world signal may send it to the retrieval gate (measured 2026-10-28:
+    # "whats on my desktop right now?" widened here, retrieved nothing, and the publication gate
+    # refused the turn with the canned no-usable-rows refusal on the PC and on a phone alike).
+    from core.agent_runtime.grounded_mode import (
+        _asks_to_read_the_own_machines_files,
+        _machine_files_remainder_asks_for_current,
+    )
+
+    own_machine_read = (
+        _asks_to_read_the_own_machines_files(candidate_text)
+        and not _machine_files_remainder_asks_for_current(candidate_text)
+    )
+    if signals and not (past_only or current_input_only) and not _is_about_the_assistant(candidate_text) and not authoring_request and not own_machine_read and not records_scoped and not own_data_now:
         signal_codes = tuple(f"{SIGNAL_REASON_PREFIX}{signal.reason_code}" for signal in signals)
         if constraints.forbids_external_retrieval:
             # The user vetoed the only evidence lane: the requirement still stands
@@ -1169,7 +1648,7 @@ def _compute_requirements(
             current_information_required=True,
             user_material_supplied=supplied,
             tools_required=True,
-            allowed_toolsets=("web_search", "web_fetch"),
+            allowed_toolsets=("web_search", "web_fetch", *file_toolsets),
             inference_allowed=not no_guessing,
             reason_codes=tuple(reasons) + signal_codes,
         )
@@ -1203,31 +1682,117 @@ def _compute_requirements(
     from core.unsourced_current_claim import question_asks_for_measured_amount
 
     amount_ask = question_asks_for_measured_amount(text)
-    present_anchored = amount_ask and _scope_for_amount(text).asks_current and not past_only
-    if present_anchored and not _is_about_the_assistant_ask(text):
+    amount_scope = _scope_for_amount(text)
+    present_anchored = (
+        amount_ask and amount_scope.asks_current and not past_only and not records_scoped
+    )
+    if present_anchored and not _is_about_the_assistant_ask(text) and not own_data_now:
         return ExecutionRequirements(
             answer_mode="DIRECT",
             external_evidence_required=False,
             current_information_required=True,
             user_material_supplied=supplied,
-            tools_required=False,
-            allowed_toolsets=(),
+            tools_required=file_demand,
+            allowed_toolsets=file_toolsets,
             inference_allowed=True,
             reason_codes=tuple(
                 [*reasons, "present_anchored_measured_amount"],
             ),
         )
+    # The records-scope override above must stay visible exactly when it CHANGED the contract:
+    # a currency widening that stood down leaves its trace on the DIRECT reading it replaced.
+    if records_scoped and (
+        (
+            amount_ask
+            and amount_scope.asks_current
+            and not past_only
+            and not _is_about_the_assistant_ask(text)
+        )
+        or (
+            signals
+            and not (past_only or current_input_only)
+            and not _is_about_the_assistant(candidate_text)
+            and not authoring_request
+        )
+    ):
+        reasons.append("records_scoped_not_current")
     return ExecutionRequirements(
         answer_mode="DIRECT",
         external_evidence_required=False,
         current_information_required=False,
         user_material_supplied=supplied,
-        tools_required=False,
-        allowed_toolsets=(),
+        tools_required=file_demand,
+        allowed_toolsets=file_toolsets,
         inference_allowed=True,
         reason_codes=tuple(reasons),
         world_facts_requested=world_facts,
     )
+
+
+_FRESHNESS_WORDS_RE = re.compile(
+    r"\b(?:current(?:ly)?|latest|today['’]?s|right\s+now|now|as\s+of\s+(?:today|now)|at\s+the\s+moment|"
+    r"this\s+(?:week|month|quarter|year)|still)\b",
+    re.IGNORECASE,
+)
+_ASKS_THE_WEB_RE = re.compile(
+    r"\b(?:web|online|internet|google|search|news|headlines?|website|site)\b", re.IGNORECASE
+)
+
+
+def _freshness_reads_own_database(text: str, source_context: dict[str, Any] | None) -> bool:
+    """Whether the only reason to look anything up now is a freshness word, in a chat mid database work.
+
+    Then "right now" describes the person's own data, which the read-only database tools the session keeps
+    (`core.database_work_state`) observe. Never raises; False keeps the reading as it was."""
+    try:
+        from core.database_work_state import active_database_work_intents
+
+        if not active_database_work_intents(source_context):
+            return False
+    except Exception:
+        return False
+    return _only_freshness_asks_for_a_lookup(text)
+
+
+def _freshness_dates_own_records(text: str) -> bool:
+    """Whether a freshness word only dates the person's own notes, journal, mail or files.
+
+    "summarise my notes from this week" asks about the person's own records, which no web page holds:
+    "this week" says which of them, it does not make them news. Skills A/B rerun on the v0.8 head
+    f4f048f7 (Mac, real model, 2026-11-13): the notes were searched, then the answer was withheld as "I
+    looked this up, but what I found doesn't back the answer ... The pages I found don't state it",
+    loop on and off. Never raises; False keeps the reading as it was."""
+    try:
+        from core.online_asks import dates_own_records
+
+        if not dates_own_records(text):
+            return False
+    except Exception:
+        return False
+    return _only_freshness_asks_for_a_lookup(text)
+
+
+def _only_freshness_asks_for_a_lookup(text: str) -> bool:
+    """Whether the only reason to look anything up is a freshness word: with those masked, the ask is
+    answered directly, and no live-data, currency, evidence or other current-information signal fires."""
+    try:
+        clean = " ".join(str(text or "").split())
+        if not clean or _ASKS_THE_WEB_RE.search(clean):
+            return False
+        from core.agent_runtime.grounded_mode import AnswerMode, answer_mode_for, explicitly_promises_evidence
+        from core.currency_value_contract import asks_for_dynamic_currency_value
+        from core.current_information_signals import firing_signals
+
+        if explicitly_promises_evidence(clean) or asks_for_dynamic_currency_value(clean):
+            return False
+        if _live_data_classification(clean) is not None:
+            return False
+        if any(signal.reason_code != "temporal_markers" for signal in firing_signals(clean)):
+            return False
+        masked = " ".join(_FRESHNESS_WORDS_RE.sub(" ", clean).split())
+        return answer_mode_for(masked) is AnswerMode.DIRECT
+    except Exception:
+        return False
 
 
 def _strip_reported_examples(text: str) -> str:
@@ -1440,3 +2005,47 @@ def assert_envelope_carries_tools(
             f"REQUIRED_TOOLS_NOT_OFFERED: lane={lane_name or 'unknown'} offered={offered_tool_count} -- "
             "the built envelope carries neither native tools nor a structured-output fallback"
         )
+
+
+def email_not_connected_reply(text: str, source_context: dict[str, Any] | None = None) -> str | None:
+    """The plain answer for an owner's mailbox question when no email account is connected, else None.
+
+    Asked before any model: with no account there is no inbox to read, and a model handed the
+    question anyway answers it from its weights ("No new emails received today. - Checked email
+    inbox", re-audit 2026-10-29 mailweb:E05). The fact is the answer. Owner-local turns only; an
+    unknown account state (the reader failed) is not "none" and leaves the turn alone.
+    """
+    if not isinstance(source_context, dict) or not source_context:
+        return None
+    try:
+        from core.request_trust import request_is_owner_local
+
+        if not request_is_owner_local(source_context):
+            return None
+        from core.tool_demand_signals import mailbox_retrieval_intents, owner_live_sources
+
+        asks_mail = "mail" in owner_live_sources(str(text or "")) or bool(mailbox_retrieval_intents(str(text or "")))
+        if not asks_mail:
+            return None
+        from core.action_claim_gate import _mail_connected, no_action_reply, reply_language
+
+        if _mail_connected() is not False:
+            return None
+        from core.remote_fetch_policy import local_only_active
+
+        if local_only_active(source_context):
+            # An Offline chat says so first: "email hello to ..." was answered as an inbox read with no account,
+            # never naming Offline (gate 43 case 18, CUT 33).
+            from core.email_tools import OFFLINE_NO_MAIL_ACCOUNT_TEXT
+
+            return OFFLINE_NO_MAIL_ACCOUNT_TEXT
+        # A message to write or send is not an inbox read: its line says nothing was sent.
+        form = "read" if mailbox_retrieval_intents(str(text or "")) else "action"
+        return no_action_reply(
+            ["mail"],
+            connected=lambda name: False if name == "mail" else None,
+            forms={"mail": {form}},
+            language=reply_language(str(text or "")),
+        )
+    except Exception:
+        return None

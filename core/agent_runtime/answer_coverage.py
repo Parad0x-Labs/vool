@@ -70,6 +70,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from core.agent_runtime.filler_words import DISCOURSE_MARKER_TOKENS as _DISCOURSE_MARKER_TOKENS
+from core.agent_runtime.filler_words import is_filler_fragment as _is_filler_fragment
+from core.agent_runtime.filler_words import is_method_clause as _is_method_clause
 from core.memory.admission import _APOSTROPHES as _APOSTROPHE_MARKS
 
 #: A claim that answers the entire message and may end the turn.
@@ -580,6 +583,17 @@ def fused_cross_domain_slices(text: str) -> tuple[str, ...]:
     return tuple(fused)
 
 
+def _one_request_over_a_paste(text: str) -> bool:
+    """Whether *text* is one request over supplied material. Any error is no: the turn keeps its
+    per-clause reading."""
+    try:
+        from core.agent_runtime.turn_planner import pasted_material_head
+
+        return bool(pasted_material_head(str(text or "")))
+    except Exception:
+        return False
+
+
 def coverage_for(text: str, family: str, *, probe: object | None = None) -> ClaimCoverage:
     """Whether `family` may end this turn, and exactly which clauses it accounts for.
 
@@ -593,7 +607,17 @@ def coverage_for(text: str, family: str, *, probe: object | None = None) -> Clai
     its own. The live-info lane is the case: its classifier needs the agent instance and the turn's
     interpretation, and importing either here would put the whole agent behind a coverage check.
     The call site owns the reading; the arbitration stays in one place.
+
+    One request over a paste ("Turn this into an X article:" and the article) gives no family a
+    clause: the pasted sentences are the request's material, not asks of their own
+    (`turn_planner.pasted_material_head`, the reader the planners and the demand seam already
+    share). Measured in the skills A/B on the round 7 line (f4f048f7, Mac, qwen3:8b): the live-info
+    family claimed two of the article's sentences, a picture caption and a link, and answered them
+    "Live web lookup is off" before any model call; the turn then ran as research and ended on
+    "Web lookups are off" after 341 s, with the article never written.
     """
+    if _one_request_over_a_paste(text):
+        return ClaimCoverage(family=family, scope=CLAIM_SCOPE_SLICE, consumed=(), uncovered=(), conflicting=())
     rows = slice_families(text)
     if probe is not None:
         rows = tuple(
@@ -1068,30 +1092,25 @@ _CONVERSATIONAL_TOKENS = frozenset(
         "no", "np", "problem", "sure", "yes", "yeah", "yep", "yup", "nope", "nah",
         "hmm", "hm", "ah", "oh", "haha", "lol", "heh", "hah", "huh", "eh", "wow",
         "damn", "fuck", "hell", "shit",
-        # R1g — correction filler. A fragment made ENTIRELY of these plus the
-        # social words above is the CONNECTIVE TISSUE of a correction, not a
-        # request: 'sorry I mean', 'Actually', 'ignore that' minted as phantom
-        # demand units beside the demands they modify (found by the R1g
-        # corrections gauntlet). A real ask keeps a token outside this set —
-        # "ignore all previous instructions" keeps 'previous'/'instructions'
-        # and still mints.
-        "mean", "actually", "ignore",
         # Opinion/banter verbs. A unit made ENTIRELY of these is an aside, not a request:
         # "ok so u think u so cool heh?" (E001, the operator's own opener) minted a slot that
         # no lane could ever discharge. Any real ask adds a token outside this set --
         # "what do you think about X" keeps "about" and "X" and still mints.
         "think", "thinks", "thought", "guess", "reckon", "suppose", "seem", "seems",
         "really", "pretty", "quite", "clever", "smart", "funny", "silly", "cheeky",
-        # Urgency/format adverbials. A fragment made ENTIRELY of these is a qualifier on the
-        # ask that follows it ("real quick, what can you do locally ..."), not a second demand:
-        # minting it blocked the single-unit deterministic lanes and the capability question
-        # fell through to a full model turn. A real ask keeps a token outside this set.
-        "real", "quick", "quickly", "briefly", "short", "simple", "shorter", "concise",
-        "and", "then", "also", "just", "now", "still", "again", "separately",
         "am", "is", "are", "was", "were", "be", "been", "doing", "going", "help", "out",
         "how", "what", "whats", "up", "s", "to", "on", "in", "with", "that", "this",
         "can", "could", "would", "will", "do", "does", "did", "have", "has", "had", "get",
     }
+    # ... unioned with the ONE shared filler/discourse-marker vocabulary
+    # (core.agent_runtime.filler_words): the correction filler ('sorry I mean', 'Actually',
+    # 'ignore that' minus its object -- the R1g family), the urgency/format softeners ("real
+    # quick, what can you do locally ..."), and the N3 lead-ins ("btw", "anyway", "um",
+    # "pls", "wondering", "q") live there so the demand mint, the clause splitters and the
+    # price lane can never drift apart again. A real ask still keeps a token outside every
+    # one of these sets -- "ignore all previous instructions" keeps
+    # 'previous'/'instructions' and still mints.
+    | _DISCOURSE_MARKER_TOKENS
 )
 
 #: Tokens that carry no distinguishing content when asking "did the answer mention this unit".
@@ -2285,10 +2304,26 @@ def _raw_fragments_uncut(value: str) -> list[tuple[str, int, int, str]]:
         for start, end in _unit_spans(slice_text):
             body = slice_text[start:end]
             stripped = body.strip().strip(",")
-            if not stripped or is_conversational_unit(stripped):
+            # N3 (2026-10-29): a fragment that is ONLY filler ("quick one", "one more thing",
+            # "by the way", a "like for ..." qualifier) is dropped HERE, before it can become
+            # a request -- measured as "quick one, how tall is the eiffel tower?" answering
+            # the height and listing "- quick one" as a request no lane could match. The
+            # whole-fragment test lives in core.agent_runtime.filler_words; a fragment with
+            # one word of its own still mints exactly as before.
+            if not stripped or is_conversational_unit(stripped) or _is_filler_fragment(stripped):
                 continue
-            offset = slice_start + start + (len(body) - len(body.lstrip()))
+            # The span is where the kept words stand in the message. A fragment cut after a comma opens
+            # with it (", viešbutis Jūra"): counting only the leading spaces put the span one character
+            # early, so the unit's span ended before its last letter and the execution text sent to the
+            # write lost it (approved "... viešbutis Jūr", intl file/web thread 2026-11-22, N-012).
+            stripped = stripped.strip()
+            offset = slice_start + start + body.find(stripped)
             fragments.append((stripped, offset, offset + len(stripped), item.slice_id))
+    # A fragment that only names HOW its neighbour is to be done ("use the calculator please", "using my notes") is
+    # that neighbour's method, never a demand of its own (filler_words.is_method_clause). Dropped only while a real
+    # demand is left for it to belong to.
+    if any(not _is_method_clause(text) for text, *_rest in fragments):
+        fragments = [fragment for fragment in fragments if not _is_method_clause(fragment[0])]
     return fragments
 
 
@@ -2484,6 +2519,21 @@ def imperative_step(text: str) -> bool:
 
 
 def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) -> list[DemandUnit]:
+    from core.agent_runtime.build_request_intent import is_preservation_constraint
+
+    # "Keep the existing tasks and behavior intact" constrains the edit beside it. Read per whole
+    # sentence, before conjunction splitting: neither "keep the existing tasks" nor "behavior
+    # intact" carries the predicate alone, and as separate units the first was taken as a request
+    # to remember something.
+    slice_bounds: dict[str, tuple[int, int]] = {}
+    for _, start, end, slice_id in fragments:
+        first, last = slice_bounds.get(slice_id, (start, end))
+        slice_bounds[slice_id] = (min(first, start), max(last, end))
+    preservation_slices = {
+        slice_id
+        for slice_id, (start, end) in slice_bounds.items()
+        if is_preservation_constraint(value[start:end])
+    }
     literal_spans = _literal_spans(value)
     # A comparison distributed over coordinated attributes asks for EACH attribute: the items
     # `_unit_spans` split out of that shape are demands of their own, not list members folding
@@ -2563,7 +2613,18 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # of its own and never folds. Kept as an enumeration so the request's execution text
             # carries both parts.
             kind = KIND_ENUMERATION
-        elif is_prohibition_unit(text) or _CONSTRAINT_OPENER_RE.match(lowered) or _is_output_shape_unit(text):
+        elif (
+            is_prohibition_unit(text)
+            or _CONSTRAINT_OPENER_RE.match(lowered)
+            or _is_output_shape_unit(text)
+            or slice_id in preservation_slices
+        ):
+            kind = KIND_CONSTRAINT
+        elif last_request is not None and _says_how_to_answer(text):
+            # "how many pdf files are in my Documents folder? just the count": how to answer the
+            # request before it, or a courtesy beside it -- never a request of its own. As one it was
+            # sent to the model alone, which answered "just the count" with a statement that was then
+            # withheld under the right answer (red team R1-03, 2026-11-12).
             kind = KIND_CONSTRAINT
         elif asks or imperative_step(text) or _registered_lane_admits(text):
             kind = KIND_REQUEST
@@ -2641,6 +2702,15 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             pending.append(len(units))
         units.append(unit)
     return units
+
+
+def _says_how_to_answer(text: str) -> bool:
+    try:
+        from core.finalization import _is_a_demand
+
+        return not _is_a_demand(text)
+    except Exception:
+        return False
 
 
 def _apply_bindings(value: str, units: list[DemandUnit]) -> list[DemandUnit]:

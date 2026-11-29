@@ -23,12 +23,11 @@ import math
 import re
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from core.disclosure import urllib_transport as urllib
 from core.ollama_endpoint import ollama_base_url
 from core.provider_invocation_gateway import (
     seal_direct_provider_invocation,
@@ -157,12 +156,21 @@ def _ollama_embed_batch(texts: list[str], model: str, timeout: int = 15) -> list
         return None
     if model.split(":")[0] == "nomic-embed-text":
         texts = [f"{_RETRIEVAL_TASK.get()}: {text}" for text in texts]
-    payload = {"model": model, "input": list(texts)}
+    from core.runtime_provider_defaults import ollama_direct_residency_fields
+
+    # The one residency every call to a local model sends. With none, Ollama kept the embedding model for its own
+    # 5-minute default, so a chat with pauses between messages reloaded it again and again (13 loads in a day on the
+    # owner's 24 GB iMac, 2026-11-27). The window stays the model's own: this is the only lane that posts to it, and
+    # Ollama caps an embedding model at its trained context.
+    payload = {"model": model, "input": list(texts), **ollama_direct_residency_fields()}
     request_id = "embedding-" + hashlib.sha256(
         "\x00".join(texts).encode("utf-8")
     ).hexdigest()
     try:
+        _disclosure_endpoint = f"{ollama_base_url()}/api/embed"
         permit = seal_direct_provider_invocation(
+            destination_url=_disclosure_endpoint,
+            privacy_class='persistent-memory',
             provider_id="ollama:embedding",
             model_id=model,
             operation="embedding",
@@ -174,7 +182,7 @@ def _ollama_embed_batch(texts: list[str], model: str, timeout: int = 15) -> list
         return None
     req = urllib.request.Request(
         f"{ollama_base_url()}/api/embed",
-        data=json.dumps(permit.consume()).encode(),
+        data=permit.consume(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -409,6 +417,43 @@ def _embed_chunks_resilient(chunks: list[str], model: str) -> list[list[float]] 
     return vecs
 
 
+def embed_texts_neural(texts: Sequence[str], *, query: bool = False) -> tuple[list[list[float]], str] | None:
+    """Vectors from the installed embed model for several short texts, and the space they are in.
+
+    None when no embed model answers -- never the hash fallback: hashed words are word overlap again, and a caller
+    that wants meaning next to word overlap must be told there is none to have (it then keeps to the words). The
+    breaker and the model probe are the ones `embed_stamped` uses, so an outage costs one failed request per
+    cooldown, not one per call. ``query`` binds the retrieval role of the texts (a question, not a stored line)."""
+    global _neural_down_until
+    clean = [str(text or "").strip()[:EMBED_MAX_CHARS] for text in texts]
+    if not clean or any(not text for text in clean) or time.monotonic() < _neural_down_until:
+        return None
+    model = _best_embed_model()
+    if not model:
+        return None
+    vectors: list[list[float]] = []
+    token = _RETRIEVAL_TASK.set("search_query") if query else None
+    try:
+        for start in range(0, len(clean), 32):
+            part = _embed_chunks_resilient(clean[start:start + 32], model)
+            if not part:
+                with _stats_lock:
+                    _stats["neural_failures"] += 1
+                _neural_down_until = time.monotonic() + _NEURAL_COOLDOWN_S
+                return None
+            vectors.extend(part)
+    finally:
+        if token is not None:
+            _RETRIEVAL_TASK.reset(token)
+    with _stats_lock:
+        _stats["neural_calls"] += 1
+        _stats["chunks_embedded"] += len(clean)
+    is_nomic = model.split(":")[0] == "nomic-embed-text"
+    backend = (f"{NEURAL_BACKEND_PREFIX}{model}#retrieval-mrl{EMBED_DIM}-v1"
+               if is_nomic else f"{NEURAL_BACKEND_PREFIX}{model}#p{EMBED_DIM}")
+    return [_nomic_retrieval_vector(v) if is_nomic else project_to_dim(v, EMBED_DIM) for v in vectors], backend
+
+
 def embedding_stats() -> dict[str, int | str]:
     """Observable embedding accounting: neural vs fallback calls, chunk counts,
     and the active backend label. Fallback must never be silent or relabeled."""
@@ -465,6 +510,7 @@ __all__ = [
     "embed",
     "embed_batch",
     "embed_stamped",
+    "embed_texts_neural",
     "embedding_backend",
     "embedding_stats",
     "project_to_dim",

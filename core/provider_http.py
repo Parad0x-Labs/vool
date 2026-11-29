@@ -7,6 +7,7 @@ the runtime. No request data is placed in argv, environment or temporary files.
 from __future__ import annotations
 
 import base64
+import hashlib
 import ipaddress
 import json
 import os
@@ -58,13 +59,72 @@ class _RefuseLoopbackRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, "loopback provider redirect refused", headers, fp)
 
 
-def urlopen(request, *, timeout):
-    """Loopback means a direct local socket, with no ambient proxy or redirects."""
+def urlopen(request, *, timeout, no_redirects=False, no_proxy=False):
+    """Local provider calls use direct sockets; reviewed calls refuse redirects."""
     url = getattr(request, "full_url", request)
-    if is_loopback_url(url):
+    if is_loopback_url(url) or no_proxy or _local_under_private_web(url):
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RefuseLoopbackRedirect())
         return opener.open(request, timeout=timeout)
+    route = _private_route()
+    if route is not None:
+        if route.uses_socks:
+            from core import private_web
+
+            handlers = [urllib.request.ProxyHandler({}), *private_web.socks_http_handlers(route, isolation="vool")]
+            if no_redirects:
+                # A reviewed request is the approved bytes to the approved host: no redirect, on any route.
+                handlers.append(_RefuseLoopbackRedirect())
+            return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
+    if no_redirects:
+        return urllib.request.build_opener(_RefuseLoopbackRedirect()).open(request, timeout=timeout)
     return urllib.request.urlopen(request, timeout=timeout)
+
+
+class PrivateWebUnavailable(_requests.exceptions.ConnectionError):
+    """Private web is on and its route is down: the call was not made. The message is plain."""
+
+
+def _private_route():
+    """The Private web route in force, or None when it is off. Raises when it is on but down."""
+    try:
+        from core import private_web
+    except ImportError:  # the worker process, which has no package path
+        return None
+    route = private_web.current_route()
+    if not route.active:
+        return None
+    problem = private_web.route_problem(route)
+    if problem:
+        raise PrivateWebUnavailable(problem)
+    return route
+
+
+def _local_under_private_web(url):
+    """True when Private web is on and the URL is on this machine or the home network (a model
+    served from another computer at home). Those calls go direct: a Tor exit or a VPN server
+    cannot reach a private address, and they never touch the internet. They also go ahead while
+    the route is down. With Private web off this is False, so nothing changes there."""
+    try:
+        from core import private_web
+    except ImportError:  # the worker process, which has no package path
+        return False
+    return private_web.current_route().active and private_web.url_stays_local(url)
+
+
+def _route_for_worker(url):
+    """What the worker must do with the route: nothing for loopback or Private web off, and a
+    direct, proxy-free call for the home network while Private web is on."""
+    if is_loopback_url(url):
+        return None
+    if _local_under_private_web(url):
+        return {"kind": "local"}
+    route = _private_route()
+    if route is None:
+        return None
+    if route.uses_socks:
+        return {"kind": route.kind, "socks_port": int(route.socks_port)}
+    # A checked system VPN: traffic leaves directly through the person's VPN.
+    return None
 
 
 class _Transfer:
@@ -79,9 +139,14 @@ class _Transfer:
         self.expired = threading.Event()
         self.lock = threading.Lock()
         self.frames = queue.Queue(maxsize=8)
+        # Decided BEFORE a worker exists: a route that is down refuses here, with nothing spawned.
+        route = _route_for_worker(url)
         wire = json.dumps({"method": method, "url": url, "options": options,
-                           "deadline": self.deadline}).encode()
-        env = dict(os.environ)
+                           "deadline": self.deadline, "private_route": route}).encode()
+        # Imported here: this file also runs as the bare worker (-P, no PYTHONPATH), without core.
+        from core.secret_env import child_env
+
+        env = child_env()
         for name in ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT"):
             env.pop(name, None)
         self.process = subprocess.Popen(
@@ -228,6 +293,22 @@ class _Response(_requests.Response):
 
 
 def _request(method, url, **options):
+    from core.disclosure.wire import DisclosureRefused, WirePayload
+
+    payload = options.get("json")
+    preview_id = ""
+    if isinstance(payload, WirePayload):
+        wire = payload.consume_wire(url)
+        preview_id = payload.preview_id
+        options.pop("json")
+        options["_disclosure_body_b64"] = base64.b64encode(wire).decode("ascii")
+        options["_disclosure_sha256"] = hashlib.sha256(wire).hexdigest()
+        options["_disclosure_no_proxy"] = payload.cloud_destination is False
+        options["headers"] = {**dict(options.get("headers") or {}), "Content-Type": "application/json"}
+        # A reviewed destination cannot redirect the body to an unreviewed one.
+        options["allow_redirects"] = False
+    elif not is_loopback_url(url) and isinstance(payload, dict) and ("messages" in payload or "prompt" in payload):
+        raise DisclosureRefused("Cloud model requests must pass the disclosure boundary.")
     streaming = bool(options.pop("stream", False))
     # ``cancel_check``: a callable the transfer polls while it waits; when it returns true the
     # worker is ended and ProviderCallCancelled is raised. A check that raises ends the call too.
@@ -237,6 +318,12 @@ def _request(method, url, **options):
         header = owner.receive()
         if header.get("type") != "response":
             raise exceptions.ConnectionError("provider worker did not return response headers")
+        if preview_id:
+            from core.disclosure.wire import note_sent
+
+            note_sent(preview_id)
+        if isinstance(payload, WirePayload) and 300 <= header.get("status", 0) < 400:
+            raise exceptions.TooManyRedirects("reviewed provider redirect refused")
         response = _Response(owner, header)
         if not streaming:
             _ = response.content
@@ -280,13 +367,32 @@ def _worker():
         timer.daemon = True
         timer.start()
         options = invocation["options"]
+        if "_disclosure_body_b64" in options:
+            body = base64.b64decode(options.pop("_disclosure_body_b64"), validate=True)
+            if hashlib.sha256(body).hexdigest() != options.pop("_disclosure_sha256"):
+                raise ValueError("provider body changed after preview")
+            options["data"] = body
         if isinstance(options.get("timeout"), list):
             options["timeout"] = tuple(options["timeout"])
-        loopback = is_loopback_url(invocation["url"])
+        direct_local = options.pop("_disclosure_no_proxy", False) is True
+        loopback = is_loopback_url(invocation["url"]) or direct_local
+        # Private web stays the authority for every non-loopback socket: the parent decided the
+        # route before this worker existed, and a local-model destination still takes it.
+        private_route = invocation.get("private_route")
+        if private_route and private_route.get("kind") == "local":
+            # Home network under Private web: direct, and never through an ambient proxy that
+            # could carry it past the route. Same rules as loopback.
+            loopback, private_route = True, None
+        if private_route:
+            _worker_use_private_route(private_route)
         return_redirect = options.get("allow_redirects") is False
         # Each transfer owns its session. A local invocation never changes the
         # proxy/redirect behavior of a later explicitly authorized cloud call.
         with _KeySafeSession() as session:
+            if loopback or private_route:
+                session.trust_env = False
+            if private_route:
+                options.pop("proxies", None)
             if loopback:
                 session.trust_env = False
                 options.pop("proxies", None)
@@ -304,6 +410,42 @@ def _worker():
     finally:
         if timer is not None:
             timer.cancel()
+
+
+def _worker_use_private_route(spec):
+    """Inside the worker: every socket goes through the route's SOCKS port, by name, and the
+    egress guard stops anything that would leave directly. The worker has no package path, so
+    the route module is loaded from its file next to this one."""
+    import importlib.util
+
+    import urllib3.util.connection as urllib3_connection
+
+    module_path = Path(__file__).resolve().with_name("private_web.py")
+    loader_spec = importlib.util.spec_from_file_location("vool_private_web_worker", module_path)
+    private_web = importlib.util.module_from_spec(loader_spec)
+    sys.modules["vool_private_web_worker"] = private_web
+    loader_spec.loader.exec_module(private_web)
+    route = private_web.RouteState(kind=str(spec["kind"]), socks_port=int(spec["socks_port"]))
+    if not route.uses_socks or not route.socks_port:
+        raise exceptions.ConnectionError("private route is not usable")
+    private_web.set_route_for_process(route)
+    private_web.install_egress_guard(refresh_state=False)
+
+    import socket as _socket
+
+    from urllib3.util.timeout import _DEFAULT_TIMEOUT
+
+    def create_connection(address, timeout=_DEFAULT_TIMEOUT, source_address=None, socket_options=None):
+        host, port = address
+        if timeout is _DEFAULT_TIMEOUT:
+            timeout = _socket._GLOBAL_DEFAULT_TIMEOUT
+        sock = private_web.socks5_connect(route.endpoint, str(host), int(port), timeout=timeout, isolation="vool")
+        for option in socket_options or ():
+            with suppress(OSError):
+                sock.setsockopt(*option)
+        return sock
+
+    urllib3_connection.create_connection = create_connection
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--worker"]:

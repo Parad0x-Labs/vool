@@ -1514,6 +1514,34 @@ def execution_unit_members(text: str) -> dict[str, tuple[str, ...]]:
     return {span.unit_id: span.member_unit_ids or (span.unit_id,) for span in execution_unit_spans(text)}
 
 
+_OPERATOR_LANE = "operator_action_dispatch"
+
+
+def _the_operator_reads_it_as_an_argument(unit: Any, group: list[Any], served: dict[str, frozenset[str]]) -> bool:
+    """Whether `unit` is what a bare notes search before it looks for: bound to that request by the operator lane's
+    whole-text reading (`_operator_action_binds`), while the fragment alone is no operator action."""
+    if served.get(unit.unit_id, frozenset()) != frozenset({_OPERATOR_LANE}):
+        # Read by another lane too ("..., and what is the price of gold?"): a request of its own.
+        return False
+    if not any(_OPERATOR_LANE in served.get(member.unit_id, frozenset()) for member in group):
+        return False
+    try:
+        from core.operator.notes import find_notes_query
+        from core.operator.parser import parse_operator_action_intent
+
+        if _operator_action_covers(unit.text):
+            return False
+        # Only a notes search that names nothing to look for on its own ("check my notes"): a search with its
+        # own topic ("check my notes for the plumber") is complete, and a question after it is a request apart.
+        for member in group:
+            intent = parse_operator_action_intent(member.text)
+            if intent is not None and intent.kind == "find_notes" and not find_notes_query(intent):
+                return True
+        return False
+    except Exception:
+        return False
+
+
 def _legacy_execution_unit_spans(text: str, minted: Any) -> tuple[ExecutionUnitSpan, ...]:
     """The grouping law that preceded the interpretation (R1e, amended) -- SHADOW ONLY.
 
@@ -1555,6 +1583,16 @@ def _legacy_execution_unit_spans(text: str, minted: Any) -> tuple[ExecutionUnitS
             # became its own paid sub-turn -- six attempts for one design answer, one of them
             # asking the model "Explain the architecture" with nothing to explain. The accounting
             # grain is untouched: every heading stays a member obligation of the unit that ran.
+            groups[-1].append(unit)
+            continue
+        if groups and opens_fresh and readers_intact and _the_operator_reads_it_as_an_argument(
+            unit, groups[-1], served
+        ):
+            # The operator lane's reading of the WHOLE text takes this question as what it acts on
+            # ("check my notes, did I write anything down about the dentist?": the question is what the
+            # notes search looks for), and the fragment is no operator request of its own. Split, the
+            # bare "check my notes" listed the notes and the question went to the saved-chat search
+            # (served claim gates, CI on the v0.8 line, 2026-11-13).
             groups[-1].append(unit)
             continue
         # A single-action parser cannot batch another complete action into its
@@ -1625,7 +1663,18 @@ def demand_coverage(text: str) -> DemandCoverage:
     Every catalog spec declaring a per-unit capability contributes its lane id
     wherever its capability claims the unit; 'none'/composite/fallback
     declarations contribute nothing here. An unknown capability name raises
-    TypeError — see `_capability_impl`."""
+    TypeError — see `_capability_impl`.
+
+    One request over a paste ("Turn this into an X article:" and the article) is ONE unit that no
+    per-unit lane claims: the pasted sentences are that request's material, not demands
+    (`turn_planner.pasted_material_head`, the reader the planners and the demand seam share).
+    Measured in the served article turn on the round 7 line: minting and probing the article's
+    sentences here, once for every lane the front door asks about, was 79% of the turn's wall time
+    (about two minutes in the cloud rig and on the Mac before the first model call)."""
+    from core.agent_runtime.answer_coverage import _one_request_over_a_paste
+
+    if _one_request_over_a_paste(str(text or "")):
+        return DemandCoverage(units=(("u1", str(text or "")),), per_unit_lanes=((),))
     from core.lane_registry import active_catalog
 
     probes = tuple(
@@ -1694,6 +1743,61 @@ def lane_may_claim_whole_turn(text: str, lane_id: str) -> bool:
     # turn is a lane that covers none of the demand trying to end the turn —
     # not "its own admission still decides".
     return len(coverage.lane_unit_ids(lane_id)) == coverage.unit_count
+
+
+_CONTINUATION_OPENING_RE = re.compile(r"^\s*(?:and|then|also|plus)\b", re.IGNORECASE)
+
+
+def one_file_computation_owns_turn(
+    text: str, source_context: dict[str, object] | None, *, coverage: DemandCoverage | None = None
+) -> bool:
+    """Whether a multi-unit turn is ONE computation over ONE file at hand, its later units continuing it.
+
+    "Compute the total in tally.txt, per group, and who owes whom if shared equally." mints two
+    units: the read lane claims the first and nothing claims "and who owes whom if shared equally.",
+    so the turn read as mixed. The splitter cut it in two, the second part ran without the file, and
+    the merge answered "I could not answer any part of this message"; with the splitter held back,
+    the finalize law above still kept the read lane off the turn, and the model answered without the
+    file (both measured 2026-11-12 in-process on the v0.8 line, re-landing prompt cache bench B2).
+    For a question worked out from a file the read lane ends nothing: it hands the file and the
+    totals computed in code to ONE model call, which sees every part of the message. So the read lane
+    owns the turn when it names exactly one file, that file is attached or in the chat's folder, every
+    unit the read lane claims asks for something worked out from the file, no other lane claims any
+    unit, and every unit the read lane does not claim opens as a continuation ("and ...", "then ...")
+    naming no file of its own. A missing file keeps the split, so a "no file" answer never stands in
+    for a separate ask beside it, and a part another lane serves ("what time is it in Tokyo?",
+    "37 x 19") stays its own part.
+    """
+    try:
+        from core.agent_runtime.fast_paths_utility import (
+            _FILE_TOKEN,
+            _direct_workspace_read_requests,
+            named_file_is_at_hand,
+        )
+        from core.agent_runtime.tabular_evidence import file_question_requires_synthesis
+
+        coverage = coverage if coverage is not None else demand_coverage(text)
+        if coverage.unit_count < 2:
+            return False
+        paths = {str(request.get("path") or "") for request in _direct_workspace_read_requests(text)}
+        if len({path.casefold() for path in paths}) != 1:
+            return False
+        path = next(iter(paths))
+        if not named_file_is_at_hand(path, source_context):
+            return False
+        claimed_any = False
+        for (_unit_id, unit_text), lanes in zip(coverage.units, coverage.per_unit_lanes, strict=True):
+            if lanes:
+                # Each part the read lane claims asks for something worked out from the file: a
+                # plain "Read tally.csv" beside a separate ask is still a read of its own.
+                if set(lanes) != {LANE_WORKSPACE_READ} or not file_question_requires_synthesis(unit_text, path):
+                    return False
+                claimed_any = True
+            elif not _CONTINUATION_OPENING_RE.match(unit_text) or re.search(_FILE_TOKEN, unit_text, re.IGNORECASE):
+                return False
+        return claimed_any
+    except Exception:
+        return False
 
 
 # =====================================================================
@@ -2117,6 +2221,7 @@ __all__ = [
     "executor_capability",
     "is_coverage_capability",
     "lane_may_claim_whole_turn",
+    "one_file_computation_owns_turn",
     "registered_lane_for",
     "registered_owner_ahead_of",
     "scoped_coverage_capabilities",

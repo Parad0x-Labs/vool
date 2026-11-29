@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from core import policy_engine
 from core.canonical_project_knowledge import has_canonical_project_entity
+from core.disclosure.direct import assert_helper_endpoint, received_headers, request_options
 from core.hive_command_shape import is_short_hive_clause, matches_hive_command
 from core.learning import load_procedure_shards, rank_reusable_procedures
 from core.learning_integration import _inert_guidance_line
@@ -26,6 +27,8 @@ from core.provider_invocation_gateway import (
 from core.task_state_machine import transition
 from core.trace_id import ensure_trace
 from storage.db import get_connection
+
+_SHELL_WORD_RE = re.compile(r"\b(?:run|execute)\s|\b(?:command|shell|terminal)")
 
 _PATH_PATTERNS = [
     re.compile(r"[A-Za-z]:\\[^\s]+"),         # Windows paths
@@ -123,6 +126,17 @@ _HARD_ENTITY_LOOKUP_QUESTION_PATTERNS = (
     re.compile(r"\bi\s+see\s+(?:him|her|them)\s+mentioned\b"),
     re.compile(r"\bwho\s+(?:runs?|owns?|founded|created|built|leads?)\b"),
     re.compile(r"\bfind\s+(?:me\s+)?who\b"),
+)
+#: "who is my dentist?" asks about someone in the person's own life, which only their own memory knows; no web page
+#: does. Read as a public entity lookup it was refused with Web lookups off, and its correct answer from the saved
+#: fact was withheld as an unobserved current claim (served on 066ac524). An office the public holds for the person
+#: ("who is my MP?") is still a lookup.
+_OWN_PERSON_RE = re.compile(
+    r"^(?:(?:and|so|ok|okay|hey|also)\b[\s,]*)?(?:remind\s+me\s+)?who(?:'s|\s+is|\s+was)\s+(?:my|our)\s+"
+    r"(?!(?:local\s+|current\s+|new\s+)?(?:mp|mep|mla|member\s+of\s+parliament|representative|rep|congress\w*|senators?|"
+    r"councill?or|council\s+member|alderman|mayor|governor|state\s+rep\w*|premier|president|prime\s+minister|"
+    r"ambassador|consul|minister|bishop|pope)\b)"
+    r"[\w'-]+(?:\s+[\w'-]+){0,2}(?<!\bto)(?<!\bwith)(?<!\bof)(?<!\bfor)(?<!\bby)\s*\??$"
 )
 _SOFT_ENTITY_LOOKUP_QUESTION_PATTERNS = (
     re.compile(r"\btell\s+me\s+about\b"),
@@ -395,6 +409,20 @@ def _is_mailbox_request(text: str) -> bool:
         return False
 
 
+_OWN_PROJECT_RE = re.compile(r"\b(?:this|my|our|current|the\s+current)\s+(?:own\s+)?(?:project|repo|repository|codebase)\b")
+
+
+#: Words that put a lookup about someone or something in public, matched as whole words (a plural or a possessive
+#: too). Matched inside other words, "cto" in "october" made "find my gas bill from October" a public lookup, and in
+#: an Offline chat the found bill was withheld as an unsupported web answer (iMac gate35 on 584863ad5); "person" in
+#: "personal" did the same for the person's own things.
+_PUBLIC_CONTEXT_RE = re.compile(
+    r"\b(?:solana|founder|ceo|cto|person|guy|girl|crypto\w*|ethereum|bitcoin|helius|blockchain|defi|nft|company|"
+    r"compan(?:y|ies)|startup|project|protocol|influencer|community|communities|developer|engineer|owner|co-founder)"
+    r"(?:s|'s|\u2019s)?\b"
+)
+
+
 def looks_like_public_entity_lookup_request(text: str) -> bool:
     from core.retrieval_constraints import analyze_retrieval_constraints
     from core.stipulated_frame import stipulated_frame_forbids_retrieval
@@ -407,20 +435,42 @@ def looks_like_public_entity_lookup_request(text: str) -> bool:
         return False
     if any(marker in lowered for marker in _NON_WEB_LOOKUP_EXCLUSIONS) or _is_mailbox_request(lowered):
         return False
-    if any(pattern.search(lowered) for pattern in _HARD_ENTITY_LOOKUP_QUESTION_PATTERNS):
+    if any(pattern.search(lowered) for pattern in _HARD_ENTITY_LOOKUP_QUESTION_PATTERNS) and not _OWN_PERSON_RE.search(
+        lowered
+    ):
         return True
     soft_entity_prompt = any(pattern.search(lowered) for pattern in _SOFT_ENTITY_LOOKUP_QUESTION_PATTERNS)
     has_lookup_marker = any(marker in lowered for marker in _EXPLICIT_LOOKUP_MARKERS)
     has_web_or_social_cue = any(marker in lowered for marker in _WEB_SOCIAL_LOOKUP_MARKERS)
-    has_public_context = any(marker in lowered for marker in (
-        "solana", "founder", "ceo", "cto", "person", "guy", "girl", "crypto",
-        "ethereum", "bitcoin", "helius", "blockchain", "defi", "nft",
-        "company", "startup", "project", "protocol", "influencer",
-        "community", "developer", "engineer", "owner", "co-founder",
-    ))
+    # "this project" / "my project" is the person's own workspace, never a public one: "Fix the
+    # failing check in this project" read as a public lookup ("check" + "project") and, with Web
+    # lookups off, the turn was refused before the code task could open (CI #681).
+    public_text = _OWN_PROJECT_RE.sub(" ", lowered)
+    has_public_context = bool(_PUBLIC_CONTEXT_RE.search(public_text))
     if soft_entity_prompt:
         return bool(has_web_or_social_cue or has_public_context)
     return bool(has_lookup_marker and (has_web_or_social_cue or has_public_context))
+
+
+#: Endings that make "name.ext" a file the person keeps, not a website: "read notes.txt" and "read
+#: tally.csv" were refused as web lookups with Web lookups off (measured 2026-11-12 on the v0.8
+#: candidate). Endings that are also busy web domains (.io, .ai, .rs, .sh, .co, .me ...) are left out.
+_FILE_NAME_ENDINGS = frozenset({
+    "txt", "text", "csv", "tsv", "json", "md", "markdown", "pdf", "doc", "docx", "xls", "xlsx", "xlsm",
+    "ppt", "pptx", "odt", "ods", "odp", "rtf", "log", "yaml", "yml", "toml", "ini", "cfg", "conf", "xml",
+    "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff", "mp3", "mp4", "m4a", "wav", "mov", "mkv",
+    "zip", "epub", "ics", "vcf", "eml", "py", "js", "ts", "tsx", "jsx", "ipynb", "sqlite", "db",
+})
+_DOMAIN_LIKE_RE = re.compile(r"(?<![\w/.-])(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,63}\b")
+
+
+def _names_a_site(lowered: str) -> bool:
+    """A web address written without a scheme ("read example.com"); a file name is not one."""
+    for match in _DOMAIN_LIKE_RE.finditer(lowered):
+        token = match.group(0)
+        if token.startswith("www.") or token.rsplit(".", 1)[-1] not in _FILE_NAME_ENDINGS:
+            return True
+    return False
 
 
 def looks_like_explicit_lookup_request(text: str) -> bool:
@@ -454,7 +504,7 @@ def looks_like_explicit_lookup_request(text: str) -> bool:
         re.search(r"\b(?:look\s+up|lookup|search\s+online|check\s+online|browse)\b", lowered)
         or (
             re.search(r"\b(?:fetch|read|summarize|summarise)\b", lowered)
-            and re.search(r"\b(?:website|webpage|https?)\b|\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b", lowered)
+            and (re.search(r"\b(?:website|webpage|https?)\b", lowered) or _names_a_site(lowered))
             and not re.search(r"\bhow\s+(?:to|do|can|should|would)\b|\b(?:explain|teach|show)\s+(?:me\s+)?how\b", lowered)
         )
         # "find [me] [the] official <thing>" is an explicit retrieval demand for an external,
@@ -621,8 +671,130 @@ def _direct_math_expression(text: str) -> str:
     # the model instead of being computed from a guessed number.
     expression = _GROUPED_NUMBER_RE.sub(lambda m: m.group(0).replace(",", ""), expression)
     if not _DIRECT_MATH_EXPRESSION_RE.fullmatch(expression):
-        return ""
+        # The strips above are a list of known openers and fillers, and every wording outside the
+        # list fell through to the model. Gate v3 on 07803d62d (2026-11-22, fresh wording each run):
+        # "42+33?", "ok whtas 42+33?", "quick q: calculate 8616 * 37 :)" and "mulitply 8835 by 73"
+        # all reached local qwen3:8b, which answered 248,792 for 318,792, 644,205 for 644,955, and
+        # once only an emoji. The sum is found by its SHAPE instead: see `_expression_by_shape`.
+        return _expression_by_shape(normalized)
     if not any(marker in expression for marker in ("+", "-", "*", "/", "%")):
+        return ""
+    if len(re.findall(r"\d+(?:\.\d+)?", expression)) < 2:
+        return ""
+    return expression
+
+
+#: Words that ASK for a result or are politeness, greeting or filler around it. A closed set: a
+#: message is computed by shape only when every word outside the arithmetic is one of these, so any
+#: other word ("binary", "apples", "explain", "round", "in", "why") leaves the turn to the model.
+#: Nothing here changes what is computed; a word that could ("percent", "over", "squared") is
+#: deliberately absent.
+_SHAPE_ASK_WORDS = frozenset(
+    ["what", "whats", "what's", "wat", "is", "are", "was", "equals", "equal", "equal's", "the", "a", "an", "of", "to", "for", "me", "my", "please", "pls", "plz", "thanks", "thank", "thx", "ty", "hi", "hey", "hello", "yo", "ok", "okay", "so", "well", "um", "uh", "hmm", "and", "then", "also", "next", "now", "quick", "quickly", "q", "question", "calc", "calculate", "compute", "work", "out", "figure", "solve", "eval", "evaluate", "just", "tell", "give", "show", "answer", "result", "value", "how", "much", "can", "could", "would", "will", "you", "u", "do", "does", "did", "i", "need", "want", "know", "get", "asap", "fast", "already", "mate", "man", "again", "sum", "total", "lol", "haha", "hehe", "btw", "yeah", "yep", "hm", "right", "alright", "random", "randomly", "but", "oh", "ah", "sorry", "actually", "real", "quickly", "math", "maths", "sums"]
+)
+#: Typed shorthand for an emotion around the sum (":)", ":-D", ";p", "xD", "<3"). Not words.
+_SHAPE_EMOTICON_RE = re.compile(r"(?:^|\s)(?:[:;=8][-']?[()dDpPoO3\]\[/\\|*]+|[xX][dD]+|<3)(?=\s|$)")
+#: A run of arithmetic: numbers joined by operators, with optional parentheses and leading sign.
+_SHAPE_EXPRESSION_RE = re.compile(
+    r"(?<![\w.])[-+]?\(*\s*\d+(?:\.\d+)?\s*\)*(?:\s*[-+*/%]\s*\(*\s*[-+]?\d+(?:\.\d+)?\s*\)*)+(?![\w.]*\d)"
+)
+#: "multiply 8835 by 73", "divide 90 by 6": the operation said as a verb in front of its operands.
+#: The verb may carry one typo ("mulitply"): the "<verb> N by M" frame around it is what makes the
+#: correction safe, as with `_repair_mistyped_operator_words`.
+_SHAPE_VERB_FORM_RE = re.compile(
+    r"\b(?P<verb>[a-z]{5,9})\s+(?P<a>\d+(?:\.\d+)?)\s+by\s+(?P<b>\d+(?:\.\d+)?)\b"
+)
+_SHAPE_VERB_OPERATORS = {"multiply": "*", "divide": "/"}
+#: "add 3 and 4", "add 3 to 4", "subtract 3 from 10". Exact verbs only: three letters is too short
+#: to correct safely, and "subtract ... from" reverses its operands.
+_SHAPE_ADD_FORM_RE = re.compile(r"\badd\s+(?P<a>\d+(?:\.\d+)?)\s+(?:and|to)\s+(?P<b>\d+(?:\.\d+)?)\b")
+_SHAPE_SUBTRACT_FORM_RE = re.compile(
+    r"\bsubtract\s+(?P<a>\d+(?:\.\d+)?)\s+from\s+(?P<b>\d+(?:\.\d+)?)\b"
+)
+
+
+#: The grammar words of English that carry no subject of their own: personal pronouns,
+#: auxiliaries and the subordinators that frame a sum as a supposition ("and if i divide it by 2",
+#: "what would it be if we halve... "). They can sit around a sum without asking anything else, so
+#: a message made of a sum and these words is still only the sum. Kept apart from the ask words
+#: because they are a closed grammatical class, not a list of ways to ask: real-app gate on the
+#: v0.8 line (Nov 24) sent "quick q: and if i divide it by 2 pls" to the model because "if" was not
+#: an ask word, and the model divided both operands of the previous sum instead of its result.
+#: Negation, comparison and quantity words ("not", "more", "than", "half") are left out on purpose:
+#: each changes what the sum means.
+_SHAPE_FUNCTION_WORDS = frozenset(
+    [
+        "i", "i'm", "i'd", "i'll", "we", "we'd", "you'd", "he", "she", "they", "it's", "that's",
+        "am", "be", "been", "being", "were", "will", "shall", "should", "might", "may", "must",
+        "would", "have", "has", "had", "if", "when", "once", "suppose", "say", "let's", "lets",
+        "us", "our", "your", "ur", "its", "by", "happens", "happen",
+    ]
+)
+
+
+def _shape_word_is_ask(word: str) -> bool:
+    if word in _SHAPE_ASK_WORDS or word in _SHAPE_FUNCTION_WORDS:
+        return True
+    # One typo in a longer ask word ("whtas", "calcualte", "pleas"). Short words are never
+    # corrected: at three letters nearly every word is one edit from another.
+    if len(word) < 4:
+        return False
+    return any(len(target) >= 4 and _within_one_edit(word, target) for target in _SHAPE_ASK_WORDS)
+
+
+def _expression_by_shape(normalized: str) -> str:
+    """The one arithmetic expression in ``normalized``, when nothing else in it asks for anything.
+
+    The expression is found by what it is made of (numbers and operators, operator words between
+    numbers already turned into symbols), wherever it sits and whatever opener, typo, emoticon or
+    punctuation is around it. The rest of the message must hold no other number and only words
+    from `_SHAPE_ASK_WORDS`; otherwise "" and the turn goes where it went before."""
+    text = _repair_mistyped_operator_words(normalized, original=normalized)
+    for pattern, symbol in (
+        (r"\bmultiplied\s+by\b", "*"),
+        (r"\bdivided\s+by\b", "/"),
+        (r"\btimes\b", "*"),
+        (r"\bplus\b", "+"),
+        (r"\bminus\b", "-"),
+    ):
+        text = re.sub(pattern, symbol, text)
+    text = re.sub(r"(?<=\d)\s*[x\u00d7]\s*(?=\d)", "*", text)
+    text = text.replace("\u00f7", "/")
+
+    def _verb_form(match: re.Match[str]) -> str:
+        verb = match.group("verb")
+        for name, symbol in _SHAPE_VERB_OPERATORS.items():
+            if _within_one_edit(verb, name):
+                return f"{match.group('a')} {symbol} {match.group('b')}"
+        return match.group(0)
+
+    text = _SHAPE_VERB_FORM_RE.sub(_verb_form, text)
+    text = _SHAPE_ADD_FORM_RE.sub(lambda m: f"{m.group('a')} + {m.group('b')}", text)
+    text = _SHAPE_SUBTRACT_FORM_RE.sub(lambda m: f"{m.group('b')} - {m.group('a')}", text)
+    text = _GROUPED_NUMBER_RE.sub(lambda m: m.group(0).replace(",", ""), text)
+    spans = list(_SHAPE_EXPRESSION_RE.finditer(text))
+    if len(spans) != 1:
+        return ""
+    expression = " ".join(spans[0].group(0).split())
+    rest = f"{text[: spans[0].start()]} {text[spans[0].end() :]}"
+    if re.search(r"\d", rest):
+        return ""
+    # "use the calculator please", "using my calc": how the sum is to be done, not a second ask beside it.
+    from core.agent_runtime.filler_words import without_method_clauses
+
+    rest = without_method_clauses(rest)
+    rest = _SHAPE_EMOTICON_RE.sub(" ", rest)
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", rest)
+    # Anything that is neither a word, an emoticon nor plain punctuation (an "=" that is not a
+    # trailing ask, a "^", "!" as factorial right after the sum) is not part of an ask.
+    leftover = re.sub(r"[a-z]+(?:'[a-z]+)?|[\s,.!?:;'\"\-()]", "", rest)
+    leftover = re.sub(r"=+\s*$", "", leftover.strip())
+    if leftover and leftover != "=":
+        return ""
+    # One "!" right after the sum may be a factorial ("5!"); a run of them ("4+5!!") is emphasis.
+    if re.match(r"\s*!(?!!)", text[spans[0].end() :]):
+        return ""
+    if not all(_shape_word_is_ask(word) for word in words):
         return ""
     if len(re.findall(r"\d+(?:\.\d+)?", expression)) < 2:
         return ""
@@ -693,6 +865,19 @@ def _format_number(value: float) -> str:
     return f"{rounded:.{significant}g}"
 
 
+#: Arithmetic beside a named operation that the operation does not compute: another number, an operator sign, or an
+#: operation word in the words this lane reads ("squared", "percent of" are English too).
+_MORE_ARITHMETIC_RE = re.compile(r"\d|[+*/\u00d7\u00f7^=]|(?<![\w-])-|\b(?:plus|minus|times|divided|multiplied)\b",
+                                 re.IGNORECASE)
+
+
+def _more_arithmetic_beside(body: str, match: re.Match[str]) -> bool:
+    """True when the message asks more arithmetic than the matched operation: "what's 9 squared minus 7?" was answered
+    "9^2 = 81." (iMac gate27 on 601705f2c), the "minus 7" dropped. Such a turn goes to the model, which reads all of
+    it, rather than being served part of the sum as exact."""
+    return bool(_MORE_ARITHMETIC_RE.search(body[:match.start()] + " " + body[match.end():]))
+
+
 def evaluate_named_math_request(text: str) -> str | None:
     """A named arithmetic operation stated in words, computed exactly.
 
@@ -707,7 +892,8 @@ def evaluate_named_math_request(text: str) -> str | None:
 
     percent = _PERCENT_OF_RE.search(body)
     if percent is not None:
-        if _ambiguous_operand(body, percent, "pct") or _ambiguous_operand(body, percent, "n"):
+        if (_ambiguous_operand(body, percent, "pct") or _ambiguous_operand(body, percent, "n")
+                or _more_arithmetic_beside(body, percent)):
             return None
         pct = _math_operand(percent.group("pct"))
         base = _math_operand(percent.group("n"))
@@ -715,7 +901,7 @@ def evaluate_named_math_request(text: str) -> str | None:
 
     power = _POWER_RE.search(body)
     if power is not None:
-        if _ambiguous_operand(body, power, "n"):
+        if _ambiguous_operand(body, power, "n") or _more_arithmetic_beside(body, power):
             return None
         base = _math_operand(power.group("n"))
         exponent = 2 if power.group("word").lower() == "squared" else 3
@@ -723,7 +909,7 @@ def evaluate_named_math_request(text: str) -> str | None:
 
     root = _SQUARE_ROOT_RE.search(body)
     if root is not None:
-        if _ambiguous_operand(body, root, "n"):
+        if _ambiguous_operand(body, root, "n") or _more_arithmetic_beside(body, root):
             return None
         value = _math_operand(root.group("n"))
         if value < 0:
@@ -1392,8 +1578,6 @@ def evaluate_direct_math_request(text: str) -> str | None:
             return _eval(node.body)
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
             return float(node.value)
-        if isinstance(node, ast.Num):  # pragma: no cover
-            return float(node.n)
         if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_ARITHMETIC_OPERATORS:
             return _SAFE_ARITHMETIC_OPERATORS[type(node.op)](_eval(node.left), _eval(node.right))
         if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_ARITHMETIC_OPERATORS:
@@ -2145,9 +2329,18 @@ def classify(user_input: str, context: dict[str, Any] | None = None) -> dict[str
     routing_input = (
         structured_directive.task_text if structured_directive is not None else user_input
     )
+    from core.memory.admission import text_before_a_pasted_message
+
+    # A pasted email's own words (its sender, "meeting", "email", "install") are what the ask works on, never what
+    # kind of task it is: Mac gate 17 on f04d8289c read "Can you sum this up for me?" over a pasted email as
+    # integration work, and the answer came with a plan's step lines glued on.
+    routing_input = text_before_a_pasted_message(routing_input) or routing_input
     from core.retrieval_constraints import analyze_retrieval_constraints
 
-    raw_text = redact_text(routing_input).lower()
+    # An address is not the word "email": the redactor's "<email>" stand-in met the integration list's "email" and
+    # made "Streść mi to krótko." over a pasted mail integration work (Mac gate19 on c77cf9f90). The stand-in is read
+    # as a bare address mark here, so only words the person wrote decide the class.
+    raw_text = redact_text(routing_input).lower().replace("<email>", "<@>")
     # A prohibited operation is not positive task authority. Keep the complete
     # request for risk detection; classify only the existing parser's eligible work.
     # Authority-sensitive lookup checks below need raw_text: stripping their
@@ -2381,7 +2574,10 @@ def classify(user_input: str, context: dict[str, Any] | None = None) -> dict[str
     elif any(k in text for k in ["read file", "inspect file", "open file", "check file"]):
         task_class = "file_inspection"
         confidence_hint = 0.68
-    elif any(k in text for k in ["run ", "execute ", "command", "shell", "terminal"]):
+    elif _SHELL_WORD_RE.search(text):
+        # Whole words: "could it outrun me?" held "run " inside "outrun", was routed to the command
+        # lane, and the model was offered only sandbox.run_command, so a penguin question came back
+        # as an approval card for `echo` (iMac gate 43 on the installed 7eaa8608c).
         task_class = "shell_guidance"
         confidence_hint = 0.72
 
@@ -2451,10 +2647,10 @@ def _classify_via_model(user_input: str) -> str:
     try:
         import requests as _req
 
-        from core.hardware_tier import recommended_ollama_model
         from core.ollama_endpoint import ollama_base_url
 
         base_url = ollama_base_url()
+        assert_helper_endpoint(base_url)
         parsed = urlparse(base_url)
         host = str(parsed.hostname or "127.0.0.1").strip() or "127.0.0.1"
         port = int(parsed.port or (443 if parsed.scheme == "https" else 80))
@@ -2468,14 +2664,27 @@ def _classify_via_model(user_input: str) -> str:
             f"User message: {user_input[:300]}\n\n"
             f"Reply with ONLY the category name, nothing else."
         )
-        model = recommended_ollama_model()
+        # The classifier lane's own model on the classifier lane's own runner: the intent arbiter's model, window,
+        # runner keys and residency (core.intent_arbiter). This call named the hardware tier's suggested tag
+        # (qwen3.5:9b on a 24 GB Mac) through Ollama's OpenAI-compatible door, which takes no window, so a second
+        # 9B model loaded at the server's own context (262,144 on the owner's iMac) beside the chat model.
+        from core import intent_arbiter
+        from core.runtime_provider_defaults import ollama_direct_residency_fields
+
+        model = intent_arbiter._resolve_model()
+        if not model:
+            return ""
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.1,
-            "max_tokens": 20,
+            "stream": False,
+            "think": False,
+            **ollama_direct_residency_fields(),
+            "options": {"temperature": 0.1, "num_predict": 20, **intent_arbiter._arbiter_runner_options(model)},
         }
+        _disclosure_endpoint = f"{base_url.rstrip('/')}/api/chat"
         permit = seal_direct_provider_invocation(
+            destination_url=_disclosure_endpoint,
             provider_id="ollama:task-classifier",
             model_id=model,
             operation="classification",
@@ -2489,13 +2698,15 @@ def _classify_via_model(user_input: str) -> str:
             max_output_tokens=20,
             header_names=("Content-Type",),
         )
+        _disclosure_body = permit.consume()
         resp = _req.post(
-            f"{base_url}/v1/chat/completions",
-            json=permit.consume(),
+            _disclosure_endpoint,
+            **request_options(_disclosure_body, _disclosure_endpoint),
             timeout=4,
         )
+        received_headers(_disclosure_body)
         resp.raise_for_status()
-        raw = resp.json()["choices"][0]["message"]["content"].strip().lower()
+        raw = str(((resp.json().get("message") or {}).get("content")) or "").strip().lower()
         clean = raw.strip().strip("'\"`.").strip()
         if clean in _VALID_TASK_CLASSES:
             return clean

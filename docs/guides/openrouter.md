@@ -1,28 +1,31 @@
 ---
-description: How to connect OpenRouter to VOOL so one API key reaches many cloud AI models, and what the authorization page does.
+description: How to connect OpenRouter to VOOL so one API key reaches many cloud AI models.
 ---
 
 # Connect OpenRouter
 
-OpenRouter provides access to many providers behind one key. VOOL supports connecting an
-OpenRouter account.
+OpenRouter provides access to many providers behind one key. VOOL supports adding an
+OpenRouter key.
 
-## Connect
+## Add the key
 
-{% hint style="warning" %}
-One-click **Connect** / **Disconnect** for OpenRouter is planned for 0.8, not released yet.
-{% endhint %}
+Create a key in your OpenRouter account, paste it under **Settings → API Keys** and press
+**Save key**. VOOL checks the key with OpenRouter once, then keeps it in an encrypted file on
+this computer (see [Security model](../trust/security.md#keys)).
 
-In 0.7.7: create a key in your OpenRouter account, paste it under **Settings → API Keys** and press **Save key**.
-It is stored in the macOS Keychain (on Linux and Windows, in an encrypted vault in your profile).
+## Use it
 
-## What the callback page will do (planned for 0.8, not released yet)
+A saved OpenRouter key makes its models available in the model menu in the chat header:
 
-The callback page is a relay and nothing more. It passes
-the authorization code and state to the desktop app and then clears them from the URL.
+* **VOOL Auto (Local first)** starts on this computer and may use the free backup model you
+  choose in that menu when the local model cannot handle a message. Auto never picks a paid
+  model.
+* **Pin an exact model** for a chat by choosing it in the menu. A free model runs without
+  any spending check. A paid model asks you to accept its price first, and your spending
+  limits apply; see [Spending limits and price guards](spending-limits.md).
 
-It never receives the PKCE verifier, never exchanges the code for a key, never stores a
-key, and carries no analytics or third-party scripts.
+If OpenRouter rejects the key, VOOL rests it for 10 minutes instead of retrying it on every
+message. A model you pinned as the only way to answer is still tried.
 
 ## Billing and attribution
 
@@ -33,6 +36,6 @@ usage may appear in VOOL's public aggregate OpenRouter statistics, but individua
 and identities are not published.
 {% endhint %}
 
-## Disconnect
+## Remove the key
 
 Remove the key under **Settings → API Keys**. Revoke the key in your OpenRouter account as well if you want it dead server-side.

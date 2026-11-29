@@ -82,6 +82,10 @@ class RuntimeToolContract:
     # must call SOMETHING every round: measured live 2026-10-06 it rebuilt the same file up to five
     # times, then closed with respond.direct prose that dropped the download link.
     completes_turn: bool = False
+    # When a person needs this tool (core.tool_cards.ToolCard): set from a plugin or MCP manifest's
+    # `card`. Builtins leave it None and are carded from core/tool_card_data/. Routing only: no
+    # authority reads it.
+    card: Any = None
 
     @property
     def read_only(self) -> bool:
@@ -196,6 +200,40 @@ def _apply_edition_floor(
     return floored
 
 
+def _email_lane_available(kind: str) -> bool:
+    """Whether the email tools of this lane may run, from the ACCOUNT the user actually connected.
+
+    Measured 2026-11-03 (build 8af687ca, served chats): the Settings page showed the email
+    account green (core.email_accounts state "configured" — credentials stored, transport
+    selectable), while every chat ask ("check my email...") died — the tool contracts read
+    ``policy_engine.get("email.read_enabled"/"email.send_enabled", False)`` and NOTHING in the
+    product ever wrote those keys: not the setup flow, not the settings page, not the API, not
+    the shipped default policy. The two green systems never met; the served answer was a model
+    honestly reporting "I cannot access your email directly".
+
+    Semantics: an explicitly set policy key wins in BOTH directions (an operator who wrote
+    ``email.read_enabled: false`` keeps it off); an UNSET key (the shipped state — the key is in
+    no default policy) derives from the accounts the operator actually connected — the same
+    stored-credential authority the Settings page renders as connected. ``policy_engine.get(key, None)`` distinguishes unset from explicit false.
+    """
+    explicit = policy_engine.get(f"email.{kind}_enabled", None)
+    if explicit is not None:
+        return bool(explicit)
+    try:
+        # The authority the Settings page renders: accounts with stored credentials for this
+        # transport. (resolve_default_account is NOT that signal — its selection falls back to
+        # the legacy "default" name with nothing configured at all, measured in a bare home.)
+        from core.email_accounts import configured_accounts
+
+        want_read = kind == "read"
+        return any(
+            (record.read if want_read else record.send)
+            for record in configured_accounts().values()
+        )
+    except Exception:
+        return False
+
+
 def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[RuntimeToolContract]:
     read_enabled = bool(policy_engine.get("filesystem.allow_read_workspace", True))
     write_enabled = bool(policy_engine.get("filesystem.allow_write_workspace", False))
@@ -211,8 +249,8 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
 
         web_enabled = bool(effective_web_available())
     browser_enabled = bool(policy_engine.browser_runtime_enabled())
-    email_send_enabled = bool(policy_engine.get("email.send_enabled", False))
-    email_read_enabled = bool(policy_engine.get("email.read_enabled", False))
+    email_send_enabled = _email_lane_available("send")
+    email_read_enabled = _email_lane_available("read")
     image_gen_enabled = bool(policy_engine.get("image.generate_enabled", False)) or _has_image_service()
     video_gen_enabled = bool(policy_engine.get("video.generate_enabled", False))
     x_connected = _x_reads_available()
@@ -222,7 +260,12 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
 
     wallet_tools_enabled = _wallet_enabled()
     media_studio_enabled = bool(policy_engine.get("media.studio_enabled", True))
+    from core.my_things.tools import contracts as things_contracts
+    from core.pdf_tools import ocr_available as _ocr_available
+
+    ocr_available = _ocr_available()
     return [
+        *things_contracts(),
         RuntimeToolContract(
             intent="workspace.list_tree",
             description="List the visible file and directory tree inside the active workspace.",
@@ -273,6 +316,10 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
                 "limit": "integer optional",
                 # "how many files are in ~/Downloads" wants the number, not the first page of names.
                 "count_only": "boolean optional",
+                # "the latest 10 pics in Downloads": only one kind of file, newest first.
+                "kind": "string optional (image|screenshot|video|audio|pdf|document|spreadsheet)",
+                "newest_first": "boolean optional",
+                "size_order": "string optional (largest|smallest: files only, by size)",
             },
             output_schema={"entries": "list[directory_entry]", "truncated": "boolean"},
             side_effect_class="read_only",
@@ -331,13 +378,13 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="machine.find_folder",
-            description="Search local drives for folders whose name matches a query. Case-insensitive, bounded depth/time, skips system folders, never follows links. Read-only.",
+            description="Search the home folder (and plugged-in drives when drives is true) for folders whose name matches a query. Case-insensitive, bounded depth/time, skips system folders, never follows links. Read-only.",
             tool_surface="machine",
             capability_id="filesystem.read",
             capability_claim="inspect grounded host specs, drive space, recent system errors, and running processes on this machine",
             supported=read_enabled,
             unsupported_reason="Local machine inspection is disabled on this runtime.",
-            input_schema={"name": "string"},
+            input_schema={"name": "string", "drives": "boolean optional", "any_kind": "boolean optional"},
             output_schema={"matches": "list[string]"},
             side_effect_class="read_only",
             approval_requirement="none",
@@ -373,7 +420,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_claim="inspect grounded host specs, drive space, recent system errors, and running processes on this machine",
             supported=read_enabled,
             unsupported_reason="Local machine inspection is disabled on this runtime.",
-            input_schema={"drive": "string optional", "top": "integer optional", "kind": "string optional (files|folders|both)"},
+            input_schema={"drive": "string optional", "top": "integer optional", "kind": "string optional (files|folders|both)", "cleanup_context": "boolean optional — true when the ask is about freeing space or deleting; adds the delete-safety notes to the rows"},
             output_schema={"entries": "list[largest_entry]", "complete": "boolean"},
             side_effect_class="read_only",
             approval_requirement="none",
@@ -482,6 +529,60 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             claim=ToolClaim(target_argument="path", resolved_target_key="path"),
         ),
         RuntimeToolContract(
+            intent="machine.send_to_phone",
+            description=(
+                "Send one file from this computer (Desktop, Downloads, Documents and the other safe folders) to the "
+                "owner's paired VOOL phone app, where it shows under \"From your computer\" to save. Use it when the "
+                "user asks to send, get or move a file to their phone. Find the file first with machine.find_file."
+            ),
+            tool_surface="machine",
+            capability_id="filesystem.read",
+            capability_claim="send a file from a safe local folder to the owner's paired phone",
+            supported=read_enabled,
+            unsupported_reason="Safe local file reads are disabled on this runtime.",
+            input_schema={"path": "string"},
+            output_schema={"name": "string", "size_bytes": "integer", "sha256": "string", "phone": "string"},
+            # Reads one file and copies it into VOOL's own data folder for the owner's paired phone
+            # (same class as a saved note); nothing leaves this computer until that phone pulls it
+            # over its sealed link (core.mobile_companion.outgoing_files). Permission-wise a read.
+            side_effect_class="creative_state",
+            permission_actions=("read_files",),
+            approval_requirement="none",
+            timeout_policy="local_only_default",
+            retry_policy="none",
+            artifact_emission="none",
+            error_contract="returns_structured_error_result",
+            claim=ToolClaim(target_argument="path", resolved_target_key="path", asserts_action=True),
+        ),
+        RuntimeToolContract(
+            intent="machine.send_with_drop",
+            description=(
+                "Send one file from this computer (Desktop, Downloads, Documents and the other safe folders), with "
+                "an optional short note, to a person in the owner's Drop list: another person's VOOL, or another of "
+                "the owner's own computers. Use it when the user asks to send, share, hand over or drop a file to a "
+                "person or to their other computer with Drop. Find the file first with machine.find_file. Never say "
+                "it was sent unless this tool answered that it was."
+            ),
+            tool_surface="machine",
+            capability_id="filesystem.read",
+            capability_claim="send a file from a safe local folder to a person in the owner's Drop list",
+            supported=read_enabled,
+            unsupported_reason="Safe local file reads are disabled on this runtime.",
+            input_schema={"path": "string", "to": "string, the person's name as the user said it",
+                          "note": "string optional"},
+            output_schema={"name": "string", "size_bytes": "integer", "sha256": "string", "person": "string"},
+            # The file leaves this computer for another person, sealed, through the owner's shared
+            # folder. That is a message to someone: every mode asks the owner first.
+            side_effect_class="network_send",
+            permission_actions=("read_files", "external_messages"),
+            approval_requirement="runtime_policy",
+            timeout_policy="local_only_default",
+            retry_policy="none",
+            artifact_emission="none",
+            error_contract="returns_structured_error_result",
+            claim=ToolClaim(target_argument="path", resolved_target_key="path", asserts_action=True),
+        ),
+        RuntimeToolContract(
             intent="machine.ensure_directory",
             description="Create a directory inside a safe local directory such as Desktop, Downloads, or Documents.",
             tool_surface="machine",
@@ -506,7 +607,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_claim="create bounded local directories and text files inside Desktop, Downloads, and Documents",
             supported=write_enabled,
             unsupported_reason="Safe local machine writes are disabled on this runtime.",
-            input_schema={"path": "string", "content": "string"},
+            input_schema={"path": "string", "content": "string", "create_only": "boolean optional (true: only create a new file; refuse with status=already_exists if the path exists)"},
             output_schema={"path": "string", "line_count": "integer", "action": "created|updated"},
             side_effect_class="workspace_write",
             approval_requirement="runtime_policy",
@@ -541,7 +642,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_send",
             capability_claim="send email from a locally-configured SMTP account, gated by an explicit per-call opt-in and metered by tier quota",
             supported=email_send_enabled,
-            unsupported_reason="Email send is disabled on this runtime (set email.send_enabled and store SMTP credentials).",
+            unsupported_reason="Email sending is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={
                 "to": "string|list[string]",
                 "subject": "string",
@@ -565,11 +666,11 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_read",
             capability_claim="read and search email headers and snippets from a locally-configured IMAP account, read-only",
             supported=email_read_enabled,
-            unsupported_reason="Email read is disabled on this runtime (set email.read_enabled and store IMAP credentials).",
+            unsupported_reason="Email reading is unavailable: no email account is connected (add one in Settings), or email reading is switched off in policy.",
             input_schema={
                 "account": "string optional",
                 "folder": "string optional",
-                "limit": "integer optional",
+                "limit": "integer optional, the most messages to list (default 25); leave it out unless the person asked for a number",
                 "sender": "string optional, substring match on From",
                 "subject": "string optional, substring match on Subject",
                 "since": "string optional, YYYY-MM-DD",
@@ -591,7 +692,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_read",
             capability_claim="open a specific message or thread with full content from a locally-configured IMAP account, read-only",
             supported=email_read_enabled,
-            unsupported_reason="Email open is disabled on this runtime (set email.read_enabled and store IMAP credentials).",
+            unsupported_reason="Email open is unavailable: no email account is connected (add one in Settings), or email reading is switched off in policy.",
             input_schema={
                 "message_id": "string, the Message-ID to open",
                 "thread": "boolean optional, open the whole thread",
@@ -615,7 +716,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             # A draft exists to be sent: it is offered only where sending is enabled, so a policy that
             # disables email leaves the email family metadata-only (never seated, never admitted).
             supported=email_send_enabled,
-            unsupported_reason="Email drafts are part of sending, which is disabled on this runtime (set email.send_enabled).",
+            unsupported_reason="Email drafts need sending, which is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={
                 "to": "string|list[string]",
                 "subject": "string",
@@ -646,7 +747,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_send",
             capability_claim="re-show the draft under review",
             supported=email_send_enabled,
-            unsupported_reason="Email drafts are part of sending, which is disabled on this runtime (set email.send_enabled).",
+            unsupported_reason="Email drafts need sending, which is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={"draft_id": "string optional, defaults to the session's latest draft"},
             output_schema={"draft": "email_draft", "status": "string"},
             side_effect_class="read_only",
@@ -664,7 +765,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_send",
             capability_claim="bind the user's send approval to the exact reviewed draft content",
             supported=email_send_enabled,
-            unsupported_reason="Email drafts are part of sending, which is disabled on this runtime (set email.send_enabled).",
+            unsupported_reason="Email drafts need sending, which is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={
                 "draft_id": "string optional, defaults to the session's latest draft",
                 "expected_version": "integer optional, the version the user reviewed",
@@ -685,7 +786,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_send",
             capability_claim="send the reviewed, approved draft from a locally-configured SMTP account with a durable receipt",
             supported=email_send_enabled,
-            unsupported_reason="Email send is disabled on this runtime (set email.send_enabled and store SMTP credentials).",
+            unsupported_reason="Email sending is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={
                 "draft_id": "string optional, defaults to the session's latest draft",
             },
@@ -705,7 +806,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_read",
             capability_claim="reconcile an uncertain send outcome against the account's Sent folder",
             supported=email_read_enabled,
-            unsupported_reason="Email reconciliation is disabled on this runtime (set email.read_enabled and store IMAP credentials).",
+            unsupported_reason="Email reconciliation is unavailable: no email account is connected (add one in Settings), or email reading is switched off in policy.",
             input_schema={"draft_id": "string"},
             output_schema={"draft": "email_draft", "status": "string"},
             side_effect_class="read_only",
@@ -722,7 +823,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_id="email.native_send",
             capability_claim="reply to email from a locally-configured SMTP account, gated by an explicit per-call opt-in and metered by tier quota",
             supported=email_send_enabled,
-            unsupported_reason="Email reply is disabled on this runtime (set email.send_enabled and store SMTP credentials).",
+            unsupported_reason="Email reply is unavailable: no sending account is connected (add one in Settings), or email sending is switched off in policy.",
             input_schema={
                 "to": "string|list[string]",
                 "subject": "string",
@@ -880,7 +981,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="x.trending",
-            description="Fetch trending topics from X for a location (read-only). Off unless enabled and a bearer token is configured.",
+            description="Read X trends for a location through the owner's selected feature and cost limits in Settings.",
             tool_surface="x",
             capability_id="x.read_trending",
             capability_claim="read trending X topics for a location through a locally-configured bearer token",
@@ -1176,9 +1277,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Create a local web0.null builder URL from a title and self-contained code draft.",
             tool_surface="web0",
             capability_id="web0.local_builder",
-            capability_claim="generate local Web0 builder draft URLs for self-contained pages without publishing",
+            capability_claim="generate local site builder draft URLs for self-contained pages without publishing",
             supported=True,
-            unsupported_reason="Local Web0 builder draft generation is disabled on this runtime.",
+            unsupported_reason="Local site builder draft generation is disabled on this runtime.",
             input_schema={"title": "string", "code": "string", "domain": "string optional"},
             output_schema={"builder_url": "string", "template": "string", "domain": "string optional"},
             side_effect_class="builder_state",
@@ -1193,9 +1294,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Start a local web0.null builder project from a template and target .null domain.",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="build a web0.null page locally: create a project, fill slots, add blocks, gate content, preview",
+            capability_claim="build a .null page locally: create a project, fill slots, add blocks, gate content, preview",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"template_id": "string", "domain": "string", "project_name": "string optional"},
             output_schema={"project_id": "string", "template_id": "string", "domain": "string", "status": "string"},
             side_effect_class="builder_state",
@@ -1210,9 +1311,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Fill named content slots (title, tagline, sections) on a local web0.null builder project.",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="build a web0.null page locally: create a project, fill slots, add blocks, gate content, preview",
+            capability_claim="build a .null page locally: create a project, fill slots, add blocks, gate content, preview",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"project_id": "string", "slots": "object"},
             output_schema={"project_id": "string", "updated_slots": "list[string]", "status": "string"},
             side_effect_class="builder_state",
@@ -1227,9 +1328,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Append a content block (heading/text/quote/callout/image/divider) to a page in the builder project.",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="build a web0.null page locally: create a project, fill slots, add blocks, gate content, preview",
+            capability_claim="build a .null page locally: create a project, fill slots, add blocks, gate content, preview",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"project_id": "string", "page_id": "string optional", "block": "object", "position": "integer optional"},
             output_schema={"project_id": "string", "page_id": "string", "block_count": "integer", "status": "string"},
             side_effect_class="builder_state",
@@ -1244,9 +1345,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Encrypt a section behind a wallet whitelist and insert it as a gated block (AES-GCM; only the ciphertext ships).",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="gate web0.null content behind a Solana wallet whitelist so only allowed wallets can decrypt it",
+            capability_claim="gate .null page content behind a Solana wallet whitelist so only allowed wallets can decrypt it",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"project_id": "string", "page_id": "string optional", "content": "string", "whitelist": "list[string]", "mode": "string optional", "label": "string optional"},
             output_schema={"project_id": "string", "block_id": "string", "wallets_registered": "integer", "status": "string"},
             side_effect_class="builder_state",
@@ -1261,9 +1362,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Encrypt every text-bearing block on every page behind one wallet whitelist; only ciphertext remains in the project.",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="gate web0.null content behind a Solana wallet whitelist so only allowed wallets can decrypt it",
+            capability_claim="gate .null page content behind a Solana wallet whitelist so only allowed wallets can decrypt it",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"project_id": "string", "whitelist": "list[string]", "mode": "string optional", "label": "string optional"},
             output_schema={"project_id": "string", "blocks_protected": "integer", "status": "string"},
             side_effect_class="builder_state",
@@ -1278,9 +1379,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Compile the builder project to a self-contained HTML preview without publishing.",
             tool_surface="web0",
             capability_id="web0.builder",
-            capability_claim="build a web0.null page locally: create a project, fill slots, add blocks, gate content, preview",
+            capability_claim="build a .null page locally: create a project, fill slots, add blocks, gate content, preview",
             supported=True,
-            unsupported_reason="Local Web0 builder is disabled on this runtime.",
+            unsupported_reason="Local site builder is disabled on this runtime.",
             input_schema={"project_id": "string"},
             output_schema={"project_id": "string", "html": "string", "size_kb": "number", "status": "string"},
             side_effect_class="builder_state",
@@ -1295,9 +1396,9 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             description="Publish the builder project to Arweave. Gated off: the publish opt-in and the wallet are both supplied by the trusted caller, never by the model.",
             tool_surface="web0",
             capability_id="web0.publish",
-            capability_claim="publish a web0.null page to Arweave only with a trusted-caller opt-in and wallet — never autonomously",
+            capability_claim="publish a .null page to Arweave only with a trusted-caller opt-in and wallet — never autonomously",
             supported=True,
-            unsupported_reason="Web0 publishing is disabled on this runtime.",
+            unsupported_reason="Site publishing is disabled on this runtime.",
             input_schema={
                 "project_id": "string",
                 "allow_network_publish": "ignored; trusted source_context only",
@@ -1347,12 +1448,12 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="web.fetch",
-            description="Fetch a public web page over HTTP(S) and return bounded text plus honest fetch status.",
+            description="Fetch a public web page over HTTP(S) and return bounded text plus the fetch status.",
             tool_surface="web",
             capability_id="web.fetch",
             capability_claim="fetch public web pages when web access is enabled and report policy, network, or page barriers honestly",
             supported=web_enabled,
-            unsupported_reason="Web fetch is disabled by runtime web policy.",
+            unsupported_reason="Web lookups are off. You can turn them on in Settings, Privacy & Permissions.",
             # `timeout_s` is what core/execution/web_tools.py:140 actually reads. This declared
             # `timeout_seconds`, so the argument a model was told to send was discarded on arrival
             # and every fetch silently used the 15s default.
@@ -2201,16 +2302,20 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             intent="pdf.extract_text",
             description=(
                 "Read the text a PDF already carries, page by page. Exact and instant. Returns "
-                "no_text_layer for a scanned PDF, which pdf.ocr can read instead."
+                + (
+                    "no_text_layer for a scanned PDF, which pdf.ocr can read instead."
+                    if ocr_available
+                    else "no_text_layer for a scanned PDF; reading scanned pages is not available on this computer."
+                )
             ),
             tool_surface="pdf",
             capability_id="pdf.read",
             capability_claim="read the text of a PDF on this machine",
             supported=read_enabled,
             unsupported_reason="Local file reading is disabled on this runtime.",
-            input_schema={"path": "string", "max_pages": "integer optional"},
+            input_schema={"path": "string", "start_page": "integer optional", "max_pages": "integer optional"},
             output_schema={
-                "status": "ok|no_text_layer|not_found|unreadable|missing_dependency|timeout|error",
+                "status": "ok|no_text_layer|not_found|unreadable|too_large|missing_dependency|timeout|error",
                 "text": "string",
                 "pages_total": "integer",
                 "pages_read": "integer",
@@ -2234,8 +2339,14 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             tool_surface="pdf",
             capability_id="pdf.read",
             capability_claim="recognise text on a scanned PDF on this machine, without sending it anywhere",
-            supported=read_enabled,
-            unsupported_reason="Local file reading is disabled on this runtime.",
+            # Vision is macOS only. Off macOS the tool is not offered at all, so the model is never
+            # handed a tool that can only answer "not available" (ledger V-043).
+            supported=read_enabled and ocr_available,
+            unsupported_reason=(
+                "Local file reading is disabled on this runtime."
+                if not read_enabled
+                else "Reading text from scanned PDFs needs macOS; it is not available on this computer yet."
+            ),
             input_schema={
                 "path": "string",
                 "max_pages": "integer optional",
@@ -2656,13 +2767,13 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         # broadcast are operator-only doors (core/web/api/wallet_api.py) and are not tools at all.
         RuntimeToolContract(
             intent="wallet.status",
-            description="Read the wallet's public-safe status: custody mode, network, public key, spending limits, pending approvals and the last receipt. Read-only; never returns key material.",
+            description="Answer the owner's question about their own wallets and money from the wallet's records: what every wallet holds (Main, Burner, the assistant's own wallet, the Skills & plugins wallet; coins and tokens, per network, with totals), what the assistant or plugins spent and on what (today, yesterday, this week...), allowance limits and what is left, payments waiting for approval, and recent payments. Pass the owner's question as `question`. Read-only: never proposes, pays or changes anything, and never returns key material.",
             tool_surface="wallet",
             capability_id="wallet.read",
             capability_claim="read the wallet's public status",
             supported=wallet_tools_enabled,
             unsupported_reason="The wallet is switched off on this runtime (VOOL_WALLET_ENABLED).",
-            input_schema={},
+            input_schema={"question": "str (optional): the owner's question about their wallets, in their own words"},
             output_schema={"status": "wallet_status"},
             side_effect_class="read_only",
             permission_actions=("read_files",),
@@ -2981,7 +3092,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_claim="read one Apple Notes note",
             supported=True,
             unsupported_reason="",
-            input_schema={"title": "string"},
+            input_schema={"title": "string", "folder": "string (optional)", "account": "string (optional)"},
             output_schema={"body": "string", "note": "note_row"},
             side_effect_class="read_only",
             approval_requirement="none",
@@ -3076,7 +3187,14 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_claim="write notes inside the bound workspace when asked",
             supported=True,
             unsupported_reason="",
-            input_schema={"text": "string (the request as written)"},
+            input_schema={
+                "content": (
+                    "string (what the note says, in the person's own words and language, without the words that "
+                    "ask to save it)"
+                ),
+                "title": "string optional (a short name for the note, when the person gave one)",
+                "text": "string optional (the request as written)",
+            },
             output_schema={"note_path": "string"},
             side_effect_class="workspace_write",
             approval_requirement="explicit_user_opt_in",
@@ -3086,6 +3204,114 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             error_contract="returns_structured_error_result",
             handler="external_lane",
             permission_actions=("create_files",),
+        ),
+        RuntimeToolContract(
+            intent="operator.schedule_reminder",
+            description=(
+                "Set a reminder: VOOL itself tells the person in this chat at the due time. Not a calendar "
+                "event. Give the note and the due time; the due time goes through the same when-reading "
+                "as the chat lane, and a due time in the past is refused."
+            ),
+            tool_surface="operator",
+            capability_id="operator.mutate",
+            capability_claim="schedule this runtime's own reminders from the owner's words",
+            supported=True,
+            unsupported_reason="",
+            input_schema={
+                "note": "string (what to remind the person of, in their own words and language)",
+                "due_iso": "string (when: ISO 8601 local date and time, for example 2026-11-23T15:00)",
+                "in_minutes": (
+                    "integer optional (when the person asks to be reminded after an amount of time from now, in any "
+                    "language: that amount in minutes, 15 for a quarter of an hour, 120 for two hours; VOOL works out "
+                    "the time)"
+                ),
+                "day": (
+                    "string optional (when the person names a day of the week, in any language: that day in "
+                    "English, monday to sunday; VOOL works out its date)"
+                ),
+                "repeat": (
+                    "string optional (daily, weekdays or weekly when the person asks for a reminder that comes "
+                    "back, in any language: every day, every workday Monday to Friday, every week; leave it out "
+                    "for once)"
+                ),
+                "text": "string optional (the request as written)",
+            },
+            output_schema={"reminder_id": "string", "due_at_utc": "string"},
+            # In-app, local state: a reminder row in this runtime's own store (the same class as
+            # contacts.save). What may be written is decided by the runtime (request provenance,
+            # the past-time refusal), never by the model alone.
+            side_effect_class="creative_state",
+            approval_requirement="runtime_policy",
+            timeout_policy="local_only_default",
+            retry_policy="none",
+            artifact_emission="none",
+            error_contract="returns_structured_error_result",
+            handler="external_lane",
+            permission_actions=("create_files",),
+        ),
+        RuntimeToolContract(
+            intent="operator.cancel_reminder",
+            description=(
+                "Cancel a pending reminder: one this chat set, or one the reminder list shows from another "
+                "chat. Give the reminder id the reminder list shows, or when no id was shown, the reminder's "
+                "own words as note; without either, this chat's only pending reminder. To change only when it is due, use operator.move_reminder. "
+                "The reminder is found before anything is asked, and anything unclear is refused."
+            ),
+            tool_surface="operator",
+            capability_id="operator.mutate",
+            capability_claim="cancel this runtime's own pending reminders",
+            supported=True,
+            unsupported_reason="",
+            input_schema={
+                "reminder_id": "string optional (the id the reminder list shows)",
+                "note": "string optional (the reminder's own words, when no id was shown)",
+                "text": "string optional (the request as written)",
+            },
+            output_schema={"reminder_id": "string", "cancelled": "boolean"},
+            # In-app, local state, same class as schedule_reminder: removing a row of this
+            # runtime's own store, never an outward send.
+            side_effect_class="creative_state",
+            approval_requirement="runtime_policy",
+            timeout_policy="local_only_default",
+            retry_policy="none",
+            artifact_emission="none",
+            error_contract="returns_structured_error_result",
+            handler="external_lane",
+            permission_actions=("delete_files",),
+        ),
+        RuntimeToolContract(
+            intent="operator.move_reminder",
+            description=(
+                "Move a pending reminder (one this chat set, or one the reminder list shows from another "
+                "chat) to a new due time; it stays the same reminder with the same id. Give the new due time "
+                "and the reminder id the reminder list shows, or when no id was shown, the reminder's own "
+                "words as note; without either, this chat's only pending reminder."
+            ),
+            tool_surface="operator",
+            capability_id="operator.mutate",
+            capability_claim="move this runtime's own pending reminders to a new time",
+            supported=True,
+            unsupported_reason="",
+            input_schema={
+                "reminder_id": "string optional (the id the reminder list shows)",
+                "note": "string optional (the reminder's own words, when no id was shown)",
+                "due_iso": "string (the new time: ISO 8601 local date and time, for example 2026-11-23T15:00)",
+                "day": (
+                    "string optional (when the person names a day of the week, in any language: that day in "
+                    "English, monday to sunday; VOOL works out its date)"
+                ),
+                "text": "string optional (the request as written)",
+            },
+            output_schema={"reminder_id": "string", "due_at_utc": "string"},
+            # In-app, local state, same class as schedule_reminder and cancel_reminder.
+            side_effect_class="creative_state",
+            approval_requirement="runtime_policy",
+            timeout_policy="local_only_default",
+            retry_policy="none",
+            artifact_emission="none",
+            error_contract="returns_structured_error_result",
+            handler="external_lane",
+            permission_actions=("modify_files",),
         ),
         RuntimeToolContract(
             intent="operator.propose_calendar_event",
@@ -3133,7 +3359,15 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             capability_claim="delete, move or schedule on this machine when explicitly authorised",
             supported=True,
             unsupported_reason="",
-            input_schema={"title": "string", "start_iso": "string", "duration_minutes": "integer optional"},
+            input_schema={
+                "title": "string",
+                "start_iso": "string",
+                "day": (
+                    "string optional (when the person names a day of the week, in any language: that day in "
+                    "English, monday to sunday; VOOL works out its date)"
+                ),
+                "duration_minutes": "integer optional",
+            },
             output_schema={"event_id": "string", "created": "boolean"},
             side_effect_class="workspace_write",
             approval_requirement="explicit_user_opt_in",
@@ -3232,6 +3466,51 @@ def runtime_tool_contract_map() -> dict[str, RuntimeToolContract]:
     return {contract.intent: contract for contract in runtime_tool_contracts()}
 
 
+# ---- The plain-words name of what a tool does, for approval asks --------------------------------
+#
+# An approval ask a person reads must never lead with a raw dotted tool id
+# ("machine.ensure_directory needs your approval...") and never with the tool's developer
+# contract description ("Create a directory inside a safe local directory...", "Run one
+# bounded shell command..."). The words a person reads come from the ONE keyed phrase table
+# in core/approval_action_phrases.py (approval.action.<intent> in the catalogs, translated
+# in every locale), covering every intent that can REQUIRE APPROVAL; a tool without a keyed
+# phrase (a plugin, an MCP tool, anything unknown) returns "" so every caller shows its one
+# general fallback sentence -- by construction, never by enumerating third-party names, and
+# never the tool's id.
+
+_GENERAL_ACTION_LABEL = "Run this request"
+
+
+def plain_action_phrase(intent: str) -> str:
+    """What the tool DOES, in plain words a person reads: the keyed everyday phrase.
+
+    Empty when the intent has no keyed phrase: the caller then uses its general fallback, so
+    a third-party tool can neither leak its dotted id into a sentence nor be given a name
+    nobody wrote for it. The contract's developer description is never read for words a
+    person sees.
+    """
+    from core.approval_action_phrases import approval_action_phrase
+
+    return approval_action_phrase(intent)
+
+
+def plain_approval_ask(intent: str) -> str:
+    """The leading sentences of the approval ask, in English source words.
+
+    The live ask is minted per page language (and with the target named) by
+    localized_approval_ask in core/approval_action_phrases.py.
+    """
+    from core.approval_action_phrases import localized_approval_ask
+
+    return localized_approval_ask(intent, "en")
+
+
+def plain_action_label(intent: str) -> str:
+    """The approval card's action line: the plain action, or a general phrase for a tool
+    without a builtin contract. Never the tool's dotted id."""
+    return plain_action_phrase(intent) or _GENERAL_ACTION_LABEL
+
+
 _X_UNSUPPORTED = "X is not connected. Add your X keys in Settings > API Keys > X to turn the X tools on."
 _X_READ_ACTIONS = ("use_network_access", "access_external_providers")
 
@@ -3253,9 +3532,55 @@ def _x_contracts(connected: bool) -> list[RuntimeToolContract]:
     """The X tools. Reads use the user's own keys and count against the user's X usage limit;
     actions that act as the user are only PROPOSED here and go out after the user approves them in
     the app (core.x_actions)."""
+    from core import x_oauth2
+    from core.x_feedback import mutation_declaration
+
+    bookmarks_connected = x_oauth2.connected()
     page = {"max_results": "int optional", "next_token": "string optional (from the previous page)"}
     window = {"start_time": "string optional (ISO date/time, UTC)", "end_time": "string optional (ISO date/time, UTC)"}
     return [
+        RuntimeToolContract(
+            intent="x.api.catalog", description="Discover documented X features by query, inspect one operation_id's "
+            "path/query/body schemas, or resolve a referenced schema name. Local, including before keys are connected. "
+            "Reports saved access and reservation limits; an absent entitlement is never assumed.",
+            tool_surface="x", capability_id="x.api_catalog", capability_claim="inspect documented X operations and saved access",
+            supported=True, unsupported_reason="", input_schema={"query": "string optional", "operation_id": "string optional",
+            "schema": "string optional", "offset": "int optional"}, output_schema={"features": "list", "access": "object"},
+            side_effect_class="read_only", permission_actions=("read_files",), approval_requirement="none",
+            timeout_policy="local_only_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result"),
+        RuntimeToolContract(
+            intent="x.api.request", description="Call a documented X operation discovered with x.api.catalog. "
+            "Requires the owner's enabled access profile and explicit price reservation. GET reads are bounded; "
+            "mutations only create an immutable proposal for Settings approval. Never accepts a URL or an approval flag. "
+            "Bookmarks and OAuth 2-only features wait for their separate sign-in feature. Paid costs use wallet approval "
+            "and the shared spend caps; ambiguous billing stays held, never reported as free.",
+            tool_surface="x", capability_id="x.api_request", capability_claim="read X or propose a documented X mutation",
+            supported=connected, unsupported_reason=_X_UNSUPPORTED,
+            input_schema={"operation_id": "string", "path": "object optional", "query": "object optional", "body": "object optional"},
+            json_schema={"type": "object", "properties": {"operation_id": {"type": "string"},
+                "path": {"type": "object"}, "query": {"type": "object"}, "body": {"type": "object"}},
+                "required": ["operation_id"], "additionalProperties": False},
+            output_schema={"result": "object", "receipt": "object", "action": "object"},
+            side_effect_class="creative_state", permission_actions=_X_READ_ACTIONS, approval_requirement="none",
+            timeout_policy="network_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result"),
+        RuntimeToolContract(
+            intent="x.api.receipts", description="Read this chat's local X request, quota and cost-reservation receipts. "
+            "Unknown billing is not a zero cost, and a sent request is never repeated automatically.",
+            tool_surface="x", capability_id="x.api_receipts", capability_claim="inspect this chat's recorded X calls",
+            supported=True, unsupported_reason="", input_schema={"limit": "int optional"}, output_schema={"receipts": "list"},
+            side_effect_class="read_only", permission_actions=("read_files",), approval_requirement="none",
+            timeout_policy="local_only_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result"),
+        _x_read_contract(
+            "x.replies.unanswered", "Read comments on one own post with no answer observed in a complete recent own-reply search. Partial candidate pages are labelled. Draft and propose each reply separately; every reply needs its own app approval. No sends or automatic proposals.",
+            "x.replies.unanswered", "read unanswered comments on own posts", {"post": "string", **page},
+            {"posts": "list", "coverage": "string", "answer_status": "string", "next_token": "string"}, connected),
+        _x_read_contract(
+            "x.results", "Refresh observed views and interactions of up to ten own posts, storing IDs and numbers only. Missing metrics are not available. Comparisons require equal ages. No automatic retry.",
+            "x.results", "observe own-post results at comparable ages", {"posts": "list[string] optional, own post IDs"},
+            {"posts": "list", "comparisons": "list", "deleted": "list", "unavailable": "list", "reset_at": "integer|null"}, connected),
         _x_read_contract(
             "x.search",
             "Search X posts. Give `token` (a contract address, a $CASHTAG or a coin name) or a raw X `query` "
@@ -3348,11 +3673,26 @@ def _x_contracts(connected: bool) -> list[RuntimeToolContract]:
             {"kind": "string (muted|blocked|trends|x_usage)", **page},
             {"users": "list", "trends": "list", "x_usage": "object"}, connected),
         RuntimeToolContract(
+            intent='x.feedback.save', description='Record an explicit 1-10 rating and verbatim user comment. A short reply such as 7 is accepted only when the stored previous assistant message in this owner-local chat asked to rate its draft; the server selects that draft, so omit text and action_id. Otherwise require explicit N/10 with action_id from this chat or text quoted in the user turn. Never infer a rating.', tool_surface="x", capability_id='x.feedback.save',
+            capability_claim='Record an explicit 1-10 rating and verbatim user comment. A short reply such as 7 is accepted only when the stored previous assistant message in this owner-local chat asked to rate its draft; the server selects that draft, so omit text and action_id. Otherwise require explicit N/10 with action_id from this chat or text quoted in the user turn. Never infer a rating.', supported=True, unsupported_reason="", input_schema={'rating': 'integer 1-10', 'comment': 'string optional, verbatim user comment', 'action_id': 'string optional', 'text': 'string optional, exact user-quoted draft', 'kind': 'string optional'}, output_schema={'id': 'string', 'rating': 'integer'},
+            side_effect_class='workspace_write', permission_actions=('create_files', 'modify_files'), approval_requirement="runtime_policy",
+            mutation=mutation_declaration(),
+            timeout_policy="local_only_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result",
+        ),
+        RuntimeToolContract(
+            intent='x.feedback.list', description='Bounded best and worst ratings with comments for this project and global guidance.', tool_surface="x", capability_id='x.feedback.list',
+            capability_claim='Bounded best and worst ratings with comments for this project and global guidance.', supported=True, unsupported_reason="", input_schema={}, output_schema={'summary': 'string'},
+            side_effect_class='read_only', permission_actions=('read_files',), approval_requirement="none",
+            timeout_policy="local_only_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result",
+        ),
+        RuntimeToolContract(
             intent="x.usage",
             description="How much of the X API the user's keys used this month (requests, posts and accounts "
                         "read, actions sent) against the monthly limits the user set. Local; nothing is sent.",
             tool_surface="x", capability_id="x.usage", capability_claim="report X API usage against the user's limits",
-            supported=connected, unsupported_reason=_X_UNSUPPORTED, input_schema={},
+            supported=connected or bookmarks_connected, unsupported_reason=_X_UNSUPPORTED, input_schema={},
             output_schema={"usage": "object"}, side_effect_class="read_only", permission_actions=("read_files",),
             approval_requirement="none", timeout_policy="local_only_default", retry_policy="none",
             artifact_emission="none", error_contract="returns_structured_error_result",
@@ -3384,11 +3724,25 @@ def _x_contracts(connected: bool) -> list[RuntimeToolContract]:
             artifact_emission="none", error_contract="returns_structured_error_result",
         ),
         RuntimeToolContract(
+            intent="x.bookmarks",
+            description="Propose reading, adding or removing the signed-in user's X bookmarks. Nothing is sent "
+                        "until the user approves that exact request in Settings > API Keys > X. After approval, "
+                        "x.action.status returns the posts and next_token from a read. Each next page needs approval.",
+            tool_surface="x", capability_id="x.propose_action", capability_claim="propose an X bookmark request",
+            supported=bookmarks_connected, unsupported_reason="Sign in for bookmarks in Settings > API Keys > X.",
+            input_schema={"operation": "string (read|add|remove)", "post": "string (post link or id, add/remove)",
+                          "max_results": "int optional (1-100, read)", "next_token": "string optional (read)"},
+            output_schema={"action": "object (id, kind, state)"}, side_effect_class="creative_state",
+            permission_actions=("read_files",), approval_requirement="none",
+            timeout_policy="local_only_default", retry_policy="none", artifact_emission="none",
+            error_contract="returns_structured_error_result",
+        ),
+        RuntimeToolContract(
             intent="x.action.status",
             description="Check a proposed X action: waiting for the user's approval, declined, sent (with the "
                         "post link) or failed. Local; nothing is sent.",
             tool_surface="x", capability_id="x.action_status", capability_claim="check a proposed X action",
-            supported=connected, unsupported_reason=_X_UNSUPPORTED, input_schema={"action_id": "string optional"},
+            supported=connected or bookmarks_connected, unsupported_reason=_X_UNSUPPORTED, input_schema={"action_id": "string optional"},
             output_schema={"action": "object"}, side_effect_class="read_only", permission_actions=("read_files",),
             approval_requirement="none", timeout_policy="local_only_default", retry_policy="none",
             artifact_emission="none", error_contract="returns_structured_error_result",

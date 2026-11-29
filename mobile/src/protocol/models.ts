@@ -1,3 +1,4 @@
+import type {Compat} from "./compat.ts";
 // Typed API models — the one shared contract between the phone app and the
 // desktop (core/web/api/mobile_companion_api.py). Field names are the wire
 // names; nothing here re-derives or renames.
@@ -48,6 +49,7 @@ export interface PairingClaimResponse {
   desktop_short_fingerprint: string;
   desktop_public_key: string;
   desktop_proof: DesktopProof;
+  compat?: Compat;
 }
 
 export interface CompanionOk<T> {
@@ -66,6 +68,11 @@ export interface CompanionError {
 export type CompanionResponse<T> = CompanionOk<T> | CompanionError;
 
 export interface DeviceInfo {
+  compat?: Compat;
+  rules?: Record<string, boolean>;
+  right_expiry?: Record<string, number>;
+  payment_cap?: {wallet_id: string; network: string; asset: string};
+  payment_cap_display?: {per_payment: string; daily: string; asset: string};
   device_id: string;
   name: string;
   platform: string;
@@ -94,11 +101,41 @@ export interface ChatMessage {
 }
 
 export interface SendResult {
+  pending?: boolean;
+  /** The question this turn stopped on, which the owner answers before it can finish. */
+  approval?: PendingApproval;
+  turn_id?: string;
   chat_id: string;
   reply: string;
   done_reason: string | null;
   commit: { type?: string; request_id?: string };
   model: string | null;
+}
+
+/** One item of the computer's protected media library, as VOOL Vault lists it. */
+export interface MediaItem {
+  id: string;
+  section: "mobile" | "local";
+  kind: "photo" | "video" | "audio";
+  name: string;
+  media_type: string;
+  size: number;
+  taken_at: number;
+  added_at: number;
+  damaged?: boolean;
+  /** Starred by the person, to find it quickly. */
+  favorite?: boolean;
+}
+
+/** A file the computer sent to this phone ("send day4.jpg to my phone"); kept 24 hours. */
+export interface SentFile {
+  id: string;
+  name: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  sent_at: number;
+  expires_at: number;
 }
 
 export interface AttachmentRecord {
@@ -120,6 +157,8 @@ export interface PendingApproval {
   task_id: string | null;
   intent: string | null;
   action: string | null;
+  /** What it would do, in plain words in this phone's language ("read your email"). */
+  action_plain?: string | null;
   affected_resources: string[] | null;
   expected_side_effects: string[] | null;
   reversible: boolean | null;
@@ -129,6 +168,8 @@ export interface PendingApproval {
   diff_preview: string | null;
   raised_at: number | string | null;
   expires_at: number | string | null;
+  /** True when this phone's own turn asked for it and the phone may answer it here. */
+  phone_may_answer?: boolean;
 }
 
 export interface ApprovalRecord {
@@ -141,6 +182,7 @@ export interface ApprovalRecord {
 }
 
 export interface StatusSnapshot {
+  compat?: Compat;
   desktop: {
     display_name: string;
     runtime_started_at: string | null;
@@ -171,17 +213,31 @@ export interface TurnProof {
 }
 
 export interface NotificationEvent {
+  security_notice?: string;
+  os_notification_allowed?: boolean;
   seq?: number;
   event_type: string;
   message?: string;
   turn_key?: string;
   session_id?: string;
   mobile_kind: "completion" | "failure" | "info";
+  /** When the computer wrote the event (ISO, UTC); a step's time on the phone. */
+  created_at?: string;
   [key: string]: unknown;
 }
 
 export interface PollResult {
+  badge?: number;
+  attention?: boolean;
+  gate?: boolean;
   events: NotificationEvent[];
   next_after: number;
   session: string;
+}
+
+export interface NotificationPreferences {
+  preset: string;
+  types: Record<string, {enabled: boolean; details: boolean}>;
+  quiet: {enabled: boolean; start: string; end: string; offset_minutes: number;
+    approvals_through: boolean; payments_through: boolean};
 }

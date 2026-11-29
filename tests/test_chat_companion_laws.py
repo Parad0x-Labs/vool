@@ -30,7 +30,7 @@ FRAGMENT = render_companion_fragment()
 
 # The three owned anchor additions. Each must be present exactly once -- a doubled
 # dispatch would double-consume events, a moved one would silently break the lane.
-ANCHOR_CONSUME = "if (typeof window !== 'undefined' && window.VoolCompanion) window.VoolCompanion.consume(run.chatId, ev);"
+ANCHOR_CONSUME = "if (typeof window !== 'undefined' && window.VoolCompanion) window.VoolCompanion.consume(run.chatId, ev, plain || '');"
 ANCHOR_BOOT = "if (window.VoolCompanionBoot) window.VoolCompanionBoot();"
 SHEET_STATES = ["idle", "starting", "thinking", "tool", "waiting", "approval",
                 "retry", "success", "failure", "cancelled", "unknown"]
@@ -258,17 +258,14 @@ law("T6.stale_seq_rejected_no_ghosts", () => {
   eq(VC.spriteCount(), 1, "exactly one companion sprite while one real worker exists");
 });
 
-// -- T7 progress only from measurable ---------------------------------------------
-function progressValue(html) {
-  const m = html.match(/measurable<\/b><span>([^<]*)</);
-  assert(m, "popover must render a measurable row");
-  return m[1];
-}
-law("T7.progress_only_from_measurable", () => {
+// -- T7 a tap on the pet opens no engine card (owner 2026-11-23) --------------------
+law("T7.no_engine_card_on_the_pet", () => {
   VC.consume("m1", { type: "task.started", seq: 1 });
-  eq(progressValue(VC.popoverHtml("m1")), "unknown", "absent numbers must render unknown");
   VC.consume("m1", { type: "tool.completed", seq: 2, measurable: { current: 2, total: 4 } });
-  eq(progressValue(VC.popoverHtml("m1")), "50%", "measurable current/total is the only percent source");
+  assert(typeof VC.popoverHtml === "undefined", "the worker/model-provenance card is gone");
+  const walk = (n) => [n].concat((n.children || []).reduce((a, c) => a.concat(walk(c)), []));
+  const pops = walk(document.body).filter((n) => n.className === "vool-ninja-pop");
+  eq(pops.length, 0, "no provenance card node is built");
 });
 
 // -- T8 FINISH gate ------------------------------------------------------------------
@@ -468,16 +465,19 @@ law("SHEET.manifest", () => {
 });
 
 law("WORLD.authority", () => {
-  const ids = Object.keys(VC.characters).sort();
-  eq(ids.join(","), "beetle,ember,golem,prime,prism,rascal,raven,spark,tide,veil", "ten authored companions ship");
-  for (const id of ids) eq(VC.characters[id].renderer, "pet", id + " renders through the shared authored family");
-  for (const id of ["beetle", "raven", "golem", "tide"]) eq(VC.characters[id].original, true, id + " preserves approved art");
+  // Owner 2026-11-22: ten painted pets, one look each, are the only pets. The retired looks
+  // (rm_*) are not offered; a saved one resolves to the same creature.
+  const all = Object.keys(VC.characters).sort();
+  eq(all.join(","), "beetle,ember,golem,prime,prism,rascal,raven,spark,tide,veil", "the ten painted pets are the only pets");
+  for (const id of all) eq(VC.characters[id].renderer, "painted", id + " is drawn from its painting");
+  const W = window.VoolCompanionWorld;
+  eq(W.resolvePet("rm_golem"), "golem", "a retired look is the same creature");
+  eq(W.resolvePet("not-real"), null, "an unknown id is no pet");
   const layer = document.body.children.find((c) => c.id === "companionLayer");
   const sprite = layer.children.find((c) => c.attrs && c.attrs.role === "button");
   const canvas = sprite.children.find((c) => c.tagName === "CANVAS");
-  eq(canvas.width, 48, "approved world canvas is 48 pixels wide");
-  eq(canvas.height, 48, "approved world canvas is 48 pixels high");
-  eq(VC.pos().v, 2, "placement schema records the BigHead-family generation");
+  assert(canvas.width >= 144 && canvas.width === canvas.height, "the canvas is backed at least at its 144 px display size");
+  eq(VC.pos().v, 2, "placement schema is unchanged");
 });
 
 law("WORLD.character_lab_selects_one_cosmetic_identity", () => {
@@ -492,19 +492,18 @@ law("WORLD.character_lab_selects_one_cosmetic_identity", () => {
   const layer = document.body.children.find((c) => c.id === "companionLayer");
   const lab = layer.children[layer.children.length - 1];
   eq(lab.style.display, "flex", "Character Lab opens as a real chooser");
-  const modal = lab.children[0], candidateGrid = modal.children[1], packGrid = modal.children[3];
-  // pet-original-style-20260930: the exact six-ID roster is obsolete. The four approved
-  // originals (beetle/raven/golem/tide) are added and the six saved ids (spark/rascal/prime/
-  // prism/veil/ember) are preserved, so the chooser must offer all ten -- and each must be a
-  // DISTINCT authored drawing, never an alias of another id.
-  eq(candidateGrid.children.length, 10, "all ten companions are selectable");
-  const labels = Array.from(candidateGrid.children).map((c) => c.querySelector("b").textContent);
-  eq(new Set(labels).size, 10, "every companion is its own character, not a recolour of another");
+  const modal = lab.children[0], candidateGrid = modal.children[1];
+  const headings = Array.from(candidateGrid.children).filter((c) => c.className === "vn-lab-group");
+  eq(headings.length, 0, "one family: no legacy/sidekick groups any more");
+  const cards = Array.from(candidateGrid.children).filter((c) => c.className.indexOf("vn-character-card") === 0);
+  eq(cards.length, 10, "the ten painted pets are selectable");
+  const labels = cards.map((c) => c.querySelector("b").textContent);
+  eq(new Set(labels).size, 10, "every companion is its own character");
   ["MORROW BEETLE","CLOCKWORK RAVEN","STONE GOLEM","TIDE WISP","SPARK","RASCAL","PRIME","PRISM","VEIL","EMBER"]
     .forEach(function (name) {
-      eq(labels.some(function (l) { return l.indexOf(name) >= 0; }), true, name + " is offered in the chooser");
+      eq(labels.some(function (l) { return l.indexOf(name) >= 0 && !/ II$/.test(l); }), true, name + " is offered in the chooser");
     });
-  eq(packGrid.children.length, 4, "the four authoritative cosmetic packs are selectable");
+  eq(Array.from(modal.children).some((c) => c.className === "vn-pack-grid"), false, "no colour styles: painted pets keep their own colours");
   VC.chooseCharacter("spark"); VC.choosePack("default");
 });
 """
@@ -535,7 +534,7 @@ def js_law_results() -> dict:
     "T4.replay_determinism",
     "T5.override_priority_stack",
     "T6.stale_seq_rejected_no_ghosts",
-    "T7.progress_only_from_measurable",
+    "T7.no_engine_card_on_the_pet",
     "T8.finish_unreachable_without_task_finalizing",
     "T9.ended_run_only_verification_mutates",
     "T10.drag_presentation_only",

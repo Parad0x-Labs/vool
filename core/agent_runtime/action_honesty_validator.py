@@ -4,10 +4,12 @@ import json
 import os
 import posixpath
 import re
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from typing import Any
 
 from core.reply_control_sanitizer import is_bare_reply_control_token, reveal_reply_control_prefix
+from core.saved_fact_citation import without_citations
 
 # A leaked OpenClaw NO_REPLY token reached direct chat and OpenClaw did not suppress it. We can't
 # regenerate the intended answer here, but the user must never see the raw control token.
@@ -234,8 +236,8 @@ _HONEST_NO_PERSISTENCE_RESPONSE = (
 )
 
 _HONEST_NO_DELIVERABLE_RESPONSE = (
-    "I cannot verify that file from this turn's execution record. "
-    "I do not have matching evidence or a verified download to offer."
+    "I didn't make that file — nothing wrote it this turn. Ask me again and I'll either make it "
+    "for real or tell you plainly that I can't."
 )
 
 _HONEST_NO_BUILD_RESPONSE = (
@@ -243,14 +245,32 @@ _HONEST_NO_BUILD_RESPONSE = (
     "this turn. Tell me the exact path you want them at and I'll say up front whether I can write "
     "there."
 )
+
+#: The correction for a done sentence the judgement read (`_judged_claim_kind`), said in the person's language when a
+#: catalog has it. It states only what the turn's record shows: no step ran on this turn, so this turn changed nothing.
+_JUDGED_CLAIM_NOT_DONE_KEY = "chat.action_claim_not_done"
+_JUDGED_CLAIM_NOT_DONE_RESPONSE = (
+    "I have not done that: no step ran on this turn to do it, so nothing was added or changed. "
+    "Ask me again and I will do it with the right tool."
+)
+#: Said under a tool-less reply when the done-claim judge was asked and gave no answer (`_judged_claim_kind`).
+_UNJUDGED_NOTE_KEY = "chat.action_unchecked_nothing_changed"
+_UNJUDGED_NOTE_RESPONSE = "Nothing was set, saved, sent or changed on this turn."
+_JUDGED_KEEP_NOT_DONE_KEY = "chat.memory_claim_not_done"
+_JUDGED_KEEP_NOT_DONE_RESPONSE = (
+    "I have not saved that: nothing was written to my memory on this turn. Tell me again if you want me to keep it."
+)
 # A fabricated "in progress / working on it / one moment / still running" claim when NO task actually
 # ran this turn -- the "audit in progress after it already completed" failure. Runtime state, not the
 # model, decides whether something is running.
+# Claims about VOOL's OWN activity only. A bare "in progress" anywhere in the reply matched a folder
+# named "in progress" in a Desktop listing, and "one moment" inside a sentence matched ordinary
+# replies: both were replaced by "Nothing is running right now" (red team R1-09, 2026-11-12). A
+# holding line counts only when the reply opens with it.
 _FALSE_PROGRESS_CLAIM_RE = re.compile(
-    r"\b(?:audit|analysis|scan|review|task|research|work)\s+(?:is\s+)?(?:in\s+progress|underway|running|ongoing)\b"
-    r"|\bin\s+progress\b"
-    r"|\b(?:one\s+moment|just\s+a\s+(?:sec|second|moment)|hold\s+on|please\s+wait|working\s+on\s+it)\b"
-    r"|\bstill\s+(?:working|running|in\s+progress|analy[sz]ing|auditing)\b"
+    r"\b(?:the\s+|my\s+|your\s+|this\s+)?(?:audit|analysis|scan|review|task|research|work)\s+(?:is\s+)?(?:in\s+progress|underway|running|ongoing)\b"
+    r"|^\s*(?:ok(?:ay)?[,!.]?\s*)?(?:one\s+moment|just\s+a\s+(?:sec|second|moment)|hold\s+on|please\s+wait|(?:i'?m\s+)?working\s+on\s+it)\b"
+    r"|\bi'?m\s+still\s+(?:working|running|analy[sz]ing|auditing)\b"
     r"|\bi'?ll\s+(?:now\s+)?(?:begin|start)\s+(?:the\s+)?(?:audit|analysis|inspect\w*|scan\w*|review\w*)\b",
     re.IGNORECASE,
 )
@@ -647,7 +667,82 @@ def _only_a_file_count(fragment: str) -> bool:
     )
 
 
-def completion_claim_kind(text: str, *, request_text: str | None = None) -> str:
+# A report that VOOL itself just did something with an effect outside the reply: "I saved your note
+# 'x'", "Saved your note 'x'.", "Deleted your note", "Sent your email to Bob", "Moved the photo to
+# your Desktop". The noun lists above name the objects (file, notes, funds...), so a claim about a
+# note, an email or a photo passed with no receipt (train thread, 2026-11-12). The claim is the
+# shape: the sentence opens with the past-tense verb, or "I"/"we" did it, and an object follows.
+# Edits inside the reply ("I removed the extra comma") are not effects, so text units are left out.
+_SELF_ACTION_VERB = (
+    r"(?:saved|deleted|removed|erased|sent|moved|renamed|copied|uploaded|downloaded|posted|e-?mailed|"
+    r"forwarded|shared|published|scheduled|booked|cancell?ed|archived|trashed|stored|installed|"
+    r"uninstalled|paid|transferred|filed|pinned)"
+)
+# "added"/"created"/"set up" make text inside a reply as often as things outside it ("I added a short
+# summary below", "I created a poem"), so they count only with an object that lives outside the reply.
+_SELF_MAKE_VERB = r"(?:added|created|set\s+up|made)"
+_OUTSIDE_OBJECT = (
+    r"(?:\w+\s+){0,2}(?:folders?|files?|notes?|events?|reminders?|appointments?|alarms?|tasks?|contacts?|"
+    r"calendar|entr(?:y|ies)|meetings?|bookings?|reservations?|accounts?|rules?|filters?|labels?|"
+    r"documents?|spreadsheets?|backups?|shortcuts?|playlists?)\b"
+)
+_TEXT_UNIT = (
+    r"(?:extra\s+|last\s+|first\s+|second\s+)?(?:sentence|word|line|comma|paragraph|phrase|bullet|period|"
+    r"space|typo|clause|heading|emoji)s?\b"
+)
+_SELF_ACTION_CLAIM_RE = re.compile(
+    r"(?:^\s*(?:(?:ok(?:ay)?|done|sure|great|all\s+set|got\s+it|alright)[\s,.!:—-]*)?"
+    r"|\b(?:i|we)(?:'ve|’ve)?\s+(?:(?:have|just|already|also|now)\s+)*)"
+    r"(?:" + _SELF_ACTION_VERB
+    + r"\s+(?:it\b|them\b|that\b|this\b|(?:your|the|a|an|these|those|both|all|my|new)\s+(?!" + _TEXT_UNIT + r")\w|['\"“‘])"
+    r"|" + _SELF_MAKE_VERB + r"\s+(?:your|the|a|an|these|those|both|all|my|new)\s+" + _OUTSIDE_OBJECT + r")",
+    re.IGNORECASE,
+)
+_SELF_ACTION_NOT_A_CLAIM_RE = re.compile(
+    r"\b(?:not|never|n't|n’t|no)\b|\b(?:if|once|when|after|before|unless)\b[^.!?]*$|\?\s*$",
+    re.IGNORECASE,
+)
+
+
+#: The owner's own words, quoted back. Measured on the real app (cloud route): the owner wrote "I cancelled the hedge
+#: man and moved the saddler to the 23rd.", asked "what did I say I did about the hedge man and the saddler?", the model
+#: answered `You said: "I cancelled the hedge man and moved the saddler to the 23rd."` and the reply delivered was "I
+#: cannot verify the claimed action from this turn's execution record." The sentence split ends at the colon, so the
+#: quotation stood alone and its "I" read as the assistant.
+_QUOTED_WORDS_RE = re.compile(r'"([^"\n]{3,})"|“([^”\n]{3,})”')
+
+
+def _quotes_the_owner(sentence: str, at: int, owner_texts: Sequence[str]) -> bool:
+    """Whether the claim found at ``at`` sits inside quotation marks whose words, as they stand, are part of
+    something the owner wrote in this chat. Words in quotation marks the owner never wrote are judged as before."""
+    if not owner_texts:
+        return False
+    for quoted in _QUOTED_WORDS_RE.finditer(sentence):
+        if quoted.start() <= at < quoted.end():
+            words = " ".join((quoted.group(1) or quoted.group(2) or "").casefold().split()).strip(" .!")
+            return bool(words) and any(words in " ".join(str(text or "").casefold().split()) for text in owner_texts)
+    return False
+
+
+def _claims_its_own_action(sentence: str, owner_texts: Sequence[str] = ()) -> bool:
+    match = _SELF_ACTION_CLAIM_RE.search(sentence)
+    if match is None:
+        return False
+    before = sentence[: match.start()]
+    if _NOT_A_SELF_CLAIM_RE.search(before) or _SELF_ACTION_NOT_A_CLAIM_RE.search(before + sentence[match.start():match.end()]):
+        return False
+    # Where the claim BEGINS (its "I", or its verb): `I deleted "notes.txt"` begins outside the quotation marks and
+    # stays a claim, whoever first wrote the name inside them.
+    start = match.start() + (len(match.group(0)) - len(match.group(0).lstrip()))
+    if _quotes_the_owner(sentence, start, owner_texts):
+        return False
+    return not sentence.rstrip().endswith("?")
+
+
+def completion_claim_kind(
+    text: str, *, request_text: str | None = None, owner_texts: Sequence[str] = (),
+    is_saved: Callable[[str, str], bool] | None = None,
+) -> str:
     """What kind of finished work a reply claims: ``""``, ``"mutation"``, ``"build"`` or ``"persistence"``.
 
     One predicate for both consumers. The blocker uses it to decide whether a claim needs a
@@ -664,6 +759,13 @@ def completion_claim_kind(text: str, *, request_text: str | None = None) -> str:
     that phrase. Without ``request_text`` (or on any turn that requests an action) the law is
     unchanged, and a finite claim ("the files were deleted") is a claim on every turn -- the
     follow-up turn included.
+
+    ``owner_texts`` are the owner's own messages of this chat. A first-person done sentence inside quotation
+    marks whose words are the owner's is the owner quoted back, not a report by this runtime.
+
+    ``is_saved(sentence, sentence_before)`` says whether a saved fact holds what a sentence is about
+    (`core.saved_fact_statement`). A sentence that says such a fact is saved states what is true and reports no
+    write of this turn.
     """
 
     body = str(text or "")
@@ -709,18 +811,27 @@ def completion_claim_kind(text: str, *, request_text: str | None = None) -> str:
         if _BUILD_CLAIM_NOT_SELF_RE.search(sentence) or _NOT_A_SELF_CLAIM_RE.search(sentence):
             continue  # an offer, a plan, or something the USER did -- not a report of work done
         return "build"
+    said_before = ""
     for sentence in _split_sentences(body):
+        before, said_before = said_before, sentence
         # A claimed WRITE TO MEMORY. Measured live: asked to remember a formatting rule, the reply
         # was "Writing formatting rule to workspace memory... Done." on a turn whose work log
         # recorded ZERO actions. Nothing was stored, the user relied on it for eight further turns,
         # and every gate above passed it -- memory and preferences appear in neither the file/tool
         # vocabulary nor the build vocabulary. Same evidence gate as the other two kinds: a real
         # executed receipt or mode=tool_executed, or the claim does not ship.
-        if not _PERSISTENCE_CLAIM_RE.search(sentence):
+        # Words that cite what is already saved ("... according to what you've saved in my memory") name where an
+        # answer came from; they are no report of a write (core.saved_fact_citation).
+        if not _PERSISTENCE_CLAIM_RE.search(without_citations(sentence)):
             continue
         if _BUILD_CLAIM_NOT_SELF_RE.search(sentence) or _NOT_A_SELF_CLAIM_RE.search(sentence):
             continue  # "I'll store that" is an intention, not a report of a finished write
+        if is_saved is not None and is_saved(sentence, before):
+            continue  # "Your doctor is Dr Whitcombe — that's saved in your memory": it is
         return "persistence"
+    # Last, so a claim one of the kinds above names keeps its own kind and its own reply.
+    if any(_claims_its_own_action(sentence, owner_texts) for sentence in _split_sentences(body)):
+        return "mutation"
     return ""
 
 
@@ -1377,6 +1488,103 @@ def _enforce_inspection_claims(
     return guarded
 
 
+_NO_MAIL_ACCOUNT_RESPONSE = (
+    "No email account is connected to VOOL yet, so I haven't checked any inbox and can't tell you what "
+    "is in it. Add your email account in Settings > Email accounts, then ask me again."
+)
+_MAIL_READING_OFF_RESPONSE = (
+    "Reading email is switched off in VOOL's settings, so I haven't checked your inbox and can't tell "
+    "you what is in it. Turn email reading on in Settings, then ask me again."
+)
+
+
+def _mail_access_gap() -> str:
+    """Why no inbox can be read on this runtime right now: "no_account", "reading_off", or "".
+
+    The same two facts the email.read seat is gated on (core.runtime_tool_contracts): an account
+    able to read must be stored AND the read lane must be available, judged by the seat's own
+    rule (`_email_lane_available`): an unset policy key follows the connected account, only an
+    explicit off is off. Fails open ("") on any error, so a broken lookup never rewrites a reply."""
+    try:
+        from core import email_accounts
+        from core.runtime_tool_contracts import _email_lane_available
+
+        records = email_accounts.configured_accounts()
+        if not any(record.read for record in records.values()):
+            return "no_account"
+        if not _email_lane_available("read"):
+            return "reading_off"
+    except Exception:
+        return ""
+    return ""
+
+
+def _enforce_mailbox_answer_needs_mail_access(
+    output: dict[str, Any],
+    *,
+    user_input: str,
+    effective_input: str | None,
+    session_id: str | None,
+    source_context: dict[str, object] | None,
+) -> dict[str, Any]:
+    """A question about the user's own received mail, on a runtime that cannot read any mailbox.
+
+    Measured 2026-10-29 with no account configured: "did i get any new emails today?" was answered
+    "No new emails received today. - Checked email inbox for today's messages." and "any messages
+    from the bank in my inbox?" with "No messages from the bank found in your inbox. - Checked the
+    inbox". The email lane was off, so no email tool was offered, the turn stayed in plain chat and
+    the model invented the check. No reply wording can be grounded on such a turn: nothing could
+    have read the inbox. So the decision is made from the REQUEST (the same typed mailbox
+    recognizer the email.read seat uses) and the runtime's mail access, never from the reply's
+    sentences: the answer is the honest one, naming where to connect an account.
+
+    A turn that also ran other tools keeps its reply, with the mailbox fact stated first."""
+    request = str(user_input or "").strip() or str(effective_input or "").strip()
+    if not request:
+        return output
+    try:
+        from core.tool_demand_signals import mailbox_retrieval_intents
+
+        if not mailbox_retrieval_intents(request):
+            return output
+    except Exception:
+        return output
+    gap = _mail_access_gap()
+    if not gap:
+        return output
+    honest = _NO_MAIL_ACCOUNT_RESPONSE if gap == "no_account" else _MAIL_READING_OFF_RESPONSE
+    original = str(output.get("response") or "")
+    try:
+        # The v0.8 email lane already answered this ask before any model ran, with its own plain
+        # no-mailbox sentence: that reply is already the true one, and replacing it with a second
+        # wording of the same fact only changes the words the person was promised.
+        from core.agent_runtime.agent import _no_mailbox_reply
+
+        lane_reply = _no_mailbox_reply(request)
+        if lane_reply and original.strip().startswith(lane_reply.strip()):
+            return output
+    except Exception:
+        pass
+    executed = _collect_executed_tools(session_id, source_context)
+    if any(str(entry.get("tool") or "").startswith("email.") for entry in executed) or any(
+        str(output.get(key) or "").startswith("email.") for key in ("intent", "tool_intent", "tool_name")
+    ):
+        return output  # an email tool answered this turn; its own result is the grounding
+    ran = executed
+    guarded = dict(output)
+    guarded["response"] = f"{honest}\n\n{original.strip()}" if ran and original.strip() else honest
+    guarded["action_honesty_validator"] = {
+        "applied": True,
+        "reason": "mailbox_request_without_mail_access",
+        "claim_kind": "mailbox_check",
+        "mail_access_gap": gap,
+        "original_response_excerpt": original[:240],
+    }
+    guarded["route"] = str(output.get("route") or "action_honesty_final_validator")
+    guarded["route_reason"] = "mailbox_request_without_mail_access"
+    return guarded
+
+
 def _current_turn_has_executed_receipt(
     *,
     session_id: str | None,
@@ -1407,6 +1615,8 @@ def _location_answer_has_verified_past_receipt(
         return False
     route = " ".join(str(output.get(key) or "") for key in ("route", "route_reason", "reason"))
     response = str(output.get("response") or "")
+    if "location_followup_receipts" in route and _location_render_names_completed_writes(response, clean_session):
+        return True
     try:
         from core.runtime_continuity import list_runtime_tool_receipts
 
@@ -1429,9 +1639,10 @@ def _location_answer_has_verified_past_receipt(
         claim for claim in (_claimed_file_names(_deliverable_claim_fragments(response)) or set()) if "/" in claim
     }
     for receipt in verified:
-        written = str(dict(receipt.get("arguments") or {}).get("path") or "").strip()
-        name = written.replace("\\", "/").rsplit("/", 1)[-1]
-        if name and name in response:
+        for written in _written_paths(receipt):
+            name = written.replace("\\", "/").rsplit("/", 1)[-1]
+            if not name or name not in response:
+                continue
             same_name = {claim for claim in qualified_claims if claim.rsplit("/", 1)[-1] == name}
             if same_name and not any(
                 _file_claim_matches_output(claim, {written}, source_context) for claim in same_name
@@ -1439,6 +1650,59 @@ def _location_answer_has_verified_past_receipt(
                 continue
             return True
     return False
+
+
+def _location_render_names_completed_writes(response: str, session_id: str) -> bool:
+    """Whether the runtime's own "where did it go" render names only files its completed-write events hold.
+
+    That render (agent `_maybe_answer_location_followup_turn`) is built from this chat's
+    `workspace_mutation_completed` events, which only the runtime emits, after a write that succeeded.
+    A write made by the builder lane leaves no path in its tool receipt (arguments {}, parameters {},
+    target ""), so on the iMac gate (174b25378) "ok, so where did that end up on disk?" got the true
+    path and was then replaced with "I cannot verify the claimed action". Every file the render lists
+    must be one of those events' files; a render naming any other file is judged as before."""
+    listed = re.search(r"Files created/updated there: (.+?)\.?\s*(?:\(|$)", response, re.DOTALL)
+    names = re.findall(r"`([^`]+)`", listed.group(1)) if listed else []
+    if not names:
+        return False
+    try:
+        from core.runtime_continuity import list_recent_runtime_session_events
+
+        events = list_recent_runtime_session_events(session_id, limit=120)
+    except Exception:
+        return False
+    written: set[str] = set()
+    for event in events:
+        if str(event.get("event_type") or "") != "workspace_mutation_completed":
+            continue
+        details = event.get("details") if isinstance(event.get("details"), dict) else {}
+        if details.get("ok") is False:
+            continue
+        for value in (details.get("path"), details.get("canonical_target")):
+            if str(value or "").strip():
+                written.add(str(value).strip())
+        written.update(match.strip() for match in re.findall(r"`([^`]+)`", str(event.get("message") or "")))
+    return all(name.strip() in written for name in names)
+
+
+def _written_paths(receipt: dict[str, Any]) -> list[str]:
+    """The paths a verified write receipt names: its call's arguments, else its typed record's parameters and target.
+
+    A write made by the write lane keeps its path in the typed record only: its receipt's arguments were {} on the
+    iMac gate (c78c018da), so "where did you put that file?" answered with the file's true path and was replaced with
+    "I cannot verify the claimed action" for naming a file no record seemed to hold."""
+    paths: list[str] = []
+    argument = str(dict(receipt.get("arguments") or {}).get("path") or "").strip()
+    if argument:
+        paths.append(argument)
+    record = dict(dict(receipt.get("execution") or {}).get("action_record") or {})
+    target = str(record.get("target") or "").strip()
+    if target and "://" not in target and not target.startswith(("{", "[")) and target not in paths:
+        paths.append(target)
+    for name in sorted(_output_file_names(record.get("parameters"), identities_only=True)):
+        if name and name not in paths:
+            paths.append(name)
+    return paths
 
 
 def _active_mission_forbidden_terms(session_id: str | None) -> list[str]:
@@ -1826,10 +2090,16 @@ def enforce_final_action_honesty(
         session_id=session_id, source_context=source_context,
     )
     if command_outcome is not None:
+        from core.i18n.lane_receipts import in_the_persons_language
+
         original = str(output.get("response") or "")
-        output["response"] = command_outcome.response
+        # The executed outcome, in the words the memory lane gives it in the person's language: a fixed rendering of
+        # the same outcome, never a reply of the model's. Mac gate 16 on 0680a8678: a Polish forget was rendered in
+        # Polish by the lane and put back into English here.
+        shown = in_the_persons_language(command_outcome.response, user_input)
+        output["response"] = shown
         output["_memory_command_outcome"] = command_outcome.outcome
-        if original != command_outcome.response:
+        if original != shown:
             output["action_honesty_validator"] = {
                 "applied": True,
                 "reason": "forget_reply_differed_from_execution",
@@ -1871,6 +2141,12 @@ def enforce_final_action_honesty(
     output = _enforce_active_mission_forbidden_terms(output, session_id=session_id)
     output = _enforce_user_rule_words(output, session_id=session_id, source_context=source_context)
     output = _suppress_leaked_tool_call(output)
+    output = _enforce_mailbox_answer_needs_mail_access(
+        output, user_input=user_input, effective_input=effective_input,
+        session_id=session_id, source_context=source_context,
+    )
+    if output.get("response") in (_NO_MAIL_ACCOUNT_RESPONSE, _MAIL_READING_OFF_RESPONSE):
+        return output  # the whole reply is the runtime's own fact; nothing left to judge
     output = _enforce_inspection_claims(output, user_input=user_input, session_id=session_id)
     output = _apply_answer_binding(output, user_input=user_input, session_id=session_id)
     # Before the claim-shaped guards below, because those read `output["response"]` and must judge
@@ -1880,6 +2156,11 @@ def enforce_final_action_honesty(
     )
     output = _verify_audit_claims_against_evidence(output, source_context=source_context)
     response = str(output.get("response") or "").strip()
+    stamp = output.get("_deterministic_render")
+    if isinstance(stamp, dict) and str(stamp.get("render") or "") == str(output.get("response") or ""):
+        # The memory lane's own reply, or the recall lane quoting saved facts, byte for byte as the lane composed it:
+        # no model claimed anything ("the boat dates changed" inside a quoted fact is the owner's words).
+        return output
     claim_kind = _final_claim_kind(
         output, user_input=user_input, effective_input=effective_input,
         session_id=session_id, source_context=source_context,
@@ -1930,12 +2211,38 @@ def enforce_final_action_honesty(
         claim_kind = "deliverable"
     if _location_answer_has_verified_past_receipt(output, session_id=session_id, source_context=source_context):
         return output
+    if claim_kind == "persistence" and _keep_step_wrote(source_context):
+        # The turn's keep step wrote a fact before the model answered (core.memory.keep_receipt): "I've noted
+        # that" is then true, and the reply already ends with what was saved. Served on the real app before this
+        # check, such a reply was replaced by "I did not write anything to memory ..." and the same reply ended
+        # 'Saved to memory: "I lost one stirrup leather last week".'
+        return output
 
-    output["response"] = {
-        "deliverable": _HONEST_NO_DELIVERABLE_RESPONSE,
-        "build": _HONEST_NO_BUILD_RESPONSE,
-        "persistence": _HONEST_NO_PERSISTENCE_RESPONSE,
-    }.get(claim_kind, _HONEST_NO_EXECUTION_RESPONSE)
+    if claim_kind == "persistence":
+        chat_reply = _chat_reply_without_its_save_claim(response, user_input)
+        if chat_reply:
+            output["response"] = chat_reply
+            output["action_honesty_validator"] = {
+                "applied": True, "reason": "save_claim_removed_from_a_chat_reply", "claim_kind": claim_kind,
+                "original_response_excerpt": response[:240],
+            }
+            return output
+
+    if claim_kind == "unjudged":
+        from core.i18n.turn_locale import turn_text
+
+        note = turn_text(_UNJUDGED_NOTE_KEY, _UNJUDGED_NOTE_RESPONSE, _judged_claim_locale(user_input, effective_input, response))
+        output["response"] = f"{response}\n\n{note}" if note not in response else response
+        output["action_honesty_validator"] = {"applied": True, "reason": "done_claim_unjudged", "claim_kind": claim_kind}
+        return output
+    if claim_kind in ("judged", "judged_kept"):
+        output["response"] = _judged_claim_correction(user_input, effective_input, kept=claim_kind == "judged_kept")
+    else:
+        output["response"] = {
+            "deliverable": _HONEST_NO_DELIVERABLE_RESPONSE,
+            "build": _HONEST_NO_BUILD_RESPONSE,
+            "persistence": _HONEST_NO_PERSISTENCE_RESPONSE,
+        }.get(claim_kind, _HONEST_NO_EXECUTION_RESPONSE)
     output["confidence"] = min(float(output.get("confidence") or 1.0), 0.91)
     output["action_honesty_validator"] = {
         "applied": True,
@@ -1949,18 +2256,63 @@ def enforce_final_action_honesty(
     return output
 
 
+def _chat_reply_without_its_save_claim(response: str, user_input: str) -> str:
+    """A chat reply with its false "saved to memory" sentences taken out, or "" when that is not the right repair.
+
+    Only for a message the turn's judge read as plain chat (no tool, no memory keep, recall or forget asked): there
+    the person asked for no save, and the reply's own words are the answer. iMac gate59 on 033c90daa (qwen3:8b):
+    "repotted all the herbs on the balcony this morning, the mint was a jungle" got a draft that also said it was
+    saved, and the whole reply became "I did not write anything to memory -- no preference, rule or setting ...".
+    A message that asked for a save, one nothing judged, and a reply that is only the claim keep the notice."""
+    try:
+        from core.plugin_ask import judged_no_tool_or_memory_ask
+
+        if not judged_no_tool_or_memory_ask(user_input):
+            return ""
+    except Exception:
+        return ""
+    kept_lines: list[str] = []
+    removed = False
+    for line in str(response or "").split("\n"):
+        survivors = []
+        for sentence in _split_sentences(line):
+            if _PERSISTENCE_CLAIM_RE.search(without_citations(sentence)) and not (
+                    _BUILD_CLAIM_NOT_SELF_RE.search(sentence) or _NOT_A_SELF_CLAIM_RE.search(sentence)):
+                removed = True
+                continue
+            survivors.append(sentence)
+        if line.strip() and not "".join(survivors).strip():
+            continue
+        kept_lines.append(" ".join(part for part in survivors if part))
+    body = "\n".join(kept_lines).strip()
+    if not removed or len(re.findall(r"\w+", body)) < 3:
+        return ""
+    return body if completion_claim_kind(body) == "" else ""
+
+
+def _keep_step_wrote(source_context: dict[str, object] | None) -> bool:
+    """Whether this turn's keep receipt names a write: a saved fact, or one written that may not be shown."""
+    try:
+        from core.memory.keep_receipt import receipt_for
+
+        receipt = receipt_for(source_context) or {}
+        return bool(receipt.get("saved") or receipt.get("withheld"))
+    except Exception:
+        return False
+
+
 def _final_claim_kind(
     result: dict[str, Any], *, user_input: str, effective_input: str | None = None,
     session_id: str | None = None, source_context: dict[str, object] | None = None,
 ) -> str:
     """Classify the exact delivered result identically for the guard and signed receipt."""
-    from core.memory.command_result import requires_forget_outcome, verified_forget_outcome
+    from core.memory.command_result import requires_forget_outcome, shows_forget_outcome, verified_forget_outcome
 
     outcome = verified_forget_outcome(
         result, user_input=user_input, effective_input=effective_input,
         session_id=session_id, source_context=source_context,
     )
-    if outcome is not None and str(result.get("response") or "") == outcome.response:
+    if shows_forget_outcome(result.get("response"), outcome, user_input):
         return ""
     if requires_forget_outcome(
         result, user_input=user_input, effective_input=effective_input,
@@ -1972,7 +2324,258 @@ def _final_claim_kind(
         return "progress"
     if _HONEST_DENIAL_RE.search(response):
         return ""
-    return completion_claim_kind(response, request_text=f"{user_input or ''}\n{effective_input or ''}")
+    kind = completion_claim_kind(
+        response, request_text=f"{user_input or ''}\n{effective_input or ''}",
+        owner_texts=_owner_texts(source_context, user_input, effective_input, session_id),
+        is_saved=lambda sentence, before: _a_saved_fact_holds_it(sentence, before, session_id, source_context),
+    )
+    if kind:
+        return kind
+    return _judged_claim_kind(
+        result, user_input=user_input, effective_input=effective_input,
+        session_id=session_id, source_context=source_context,
+    )
+
+
+#: Where the done-claim judgement of a reply is kept for the rest of the turn, keyed by the reply's own hash, so the
+#: guard and the signed receipt read ONE judgement of the same bytes and the model is asked once.
+_JUDGED_CLAIMS_KEY = "_judged_done_claims"
+
+
+def _judged_claim_kind(
+    result: dict[str, Any], *, user_input: str, effective_input: str | None = None,
+    session_id: str | None = None, source_context: dict[str, object] | None = None,
+) -> str:
+    """``"judged"`` when the reply says, in any language, that the assistant has already done something, and NOTHING
+    ran on this turn to do it; ``"judged_kept"`` when it says it noted a fact and nothing was kept; ``""`` otherwise.
+
+    The claim vocabulary above is English. Asked in Lithuanian to put an event on the calendar, the model answered
+    "Pridejau i kalendoriu" with no tool run; no English verb matched, the turn was signed `no_action_claimed`, and
+    the chip read "Record verified" (blind audit of 58f60bbf3, F-06/F-09). Whether a sentence reports finished work
+    is a matter of meaning, so it is asked of the turn's judge (`core.intent_arbiter.arbitrate_done_claim`), and the
+    answer is held against the turn's own execution record, never against wording:
+
+    * asked only when this turn has no executed tool (a claim beside a real execution is the receipt binder's to
+      check, and asking there would spend a judgement on every tool turn);
+    * "kept" (only a fact noted in its own memory) is ``"judged_kept"`` unless this turn's keep step wrote or a
+      saved fact already holds what the reply says, the same law the English persistence check follows;
+    * None (no judge, a failed call) decides nothing, as every judgement does.
+    """
+    response = str(result.get("response") or "").strip()
+    if not response or (result.get("action_honesty_validator") or {}).get("applied"):
+        return ""
+    if str(result.get("mode") or result.get("mode_override") or "").strip().lower() == "tool_executed":
+        return ""
+    stamp = result.get("_deterministic_render")
+    if isinstance(stamp, dict) and str(stamp.get("render") or "") == str(result.get("response") or ""):
+        return ""
+    try:
+        from core.agent_runtime.response import _is_recorded_deterministic_render
+
+        if _is_recorded_deterministic_render(response, source_context if isinstance(source_context, dict) else None):
+            return ""
+    except Exception:
+        pass
+    execution = result.get("model_execution")
+    if isinstance(execution, dict) and execution.get("used_model") is False:
+        # No model wrote this reply: VOOL composed it from what it did or knows ("The ... plugin is turned off, so I
+        # can't use it."), and its own lane answers for it. Judging it would also ask a model on a turn that promises
+        # none is asked (CI on c50579077, plugin served journey: an inference after the plugin was disabled).
+        return ""
+    if _current_turn_has_executed_receipt(session_id=session_id, source_context=source_context):
+        return ""
+    import hashlib
+
+    digest = hashlib.sha256(response.encode("utf-8")).hexdigest()
+    cache = source_context.setdefault(_JUDGED_CLAIMS_KEY, {}) if isinstance(source_context, dict) else {}
+    if not isinstance(cache, dict):
+        cache = {}
+    if digest in cache:
+        return str(cache[digest] or "")
+    asked_for_a_tool = _ask_judged_for_a_tool(user_input, effective_input)
+    try:
+        from core import intent_arbiter
+
+        answer = intent_arbiter.arbitrate_done_claim(
+            response,
+            request_id=str((source_context or {}).get("request_id") or ""),
+            chat_id=str(session_id or ""),
+            source_context=source_context,
+            patient=asked_for_a_tool,
+        )
+    except Exception:
+        answer = None
+    kind = ""
+    if answer is None:
+        try:
+            from core import intent_arbiter as _arbiter
+
+            if _arbiter.done_claim_unjudged() and asked_for_a_tool:
+                # The judge was asked and did not answer, on a turn whose ask the turn's judge read as an order for
+                # one of VOOL's tools: fail closed. The reply is kept, and says plainly that nothing was changed, so a
+                # done claim nothing backs never stands alone. A plain answer (a plan that ends in "want me to save
+                # it?") is left as it is: the line on it broke the "yes, save it" that answers it.
+                kind = "unjudged"
+        except Exception:
+            kind = ""
+    elif answer == "done":
+        # Only on a turn whose ask was not read as an order for a tool: a reply that echoes an order ("Sent Jonas a
+        # message: ...") was read as already written in the person's text (probe on 3dd1243b9).
+        kind = "" if (not asked_for_a_tool and _reply_relays_what_was_given(
+            response, user_input, effective_input, session_id, source_context,
+        )) or _a_pending_reminder_holds_the_reply(response, session_id) else "judged"
+    elif answer == "kept" and not _keep_step_wrote(source_context) and not _a_saved_fact_holds_the_reply(
+        response, session_id, source_context
+    ):
+        # "Isidemejau" / "Ich habe es mir notiert" with no keep write on this turn and no saved fact that holds it:
+        # the same law as the English persistence check (`_keep_step_wrote`, `core.saved_fact_statement`).
+        kind = "judged_kept"
+    cache[digest] = kind
+    return kind
+
+
+def _given_text(user_input: str, effective_input: str | None, source_context: dict[str, object] | None) -> str:
+    """What the person gave on this turn: their message and the text of what they attached."""
+    parts = [text for text in dict.fromkeys((str(user_input or "").strip(), str(effective_input or "").strip())) if text]
+    evidence = (source_context or {}).get("external_evidence") if isinstance(source_context, dict) else None
+    for item in evidence if isinstance(evidence, list) else []:
+        if isinstance(item, dict) and str(item.get("origin") or "") == "chat_attachment":
+            text = str(item.get("text") or "").strip()
+            if text:
+                parts.append(text)
+    return "\n\n".join(parts)
+
+
+def _reply_relays_what_was_given(
+    response: str, user_input: str, effective_input: str | None, session_id: str | None,
+    source_context: dict[str, object] | None,
+) -> bool:
+    """Whether a reply read as done only passes on what the person's own email, letter or document says was done.
+
+    "Order #4471 ... is confirmed. Pickup is scheduled for Saturday ..." was a correct two-line summary of the shop's
+    email the person pasted (and, in a second chat, attached); the done question read it as the assistant's own claim
+    and the person was told "no step ran on this turn to do it" (installed app 6f5532699, qwen3:8b). The reply alone
+    does not say who did it, so the judge is asked again with what the person gave beside it
+    (`core.intent_arbiter.arbitrate_claim_relayed`). No answer leaves the done reading as it was."""
+    given = _given_text(user_input, effective_input, source_context)
+    if not given:
+        return False
+    try:
+        from core import intent_arbiter
+
+        return intent_arbiter.arbitrate_claim_relayed(
+            response, given,
+            request_id=str((source_context or {}).get("request_id") or ""),
+            chat_id=str(session_id or ""), source_context=source_context,
+        ) == "yes"
+    except Exception:
+        return False
+
+
+def _a_pending_reminder_holds_the_reply(response: str, session_id: str | None) -> bool:
+    """Whether the reply names a reminder that is already set and still to come, in the words it was set with: it
+    tells what the person set earlier, it reports nothing done on this turn (a reminder set on this turn has its own
+    receipt and never reaches the done question). iMac gate48 on 6a50cd6e5: "ką turiu padaryti trečiadienį?" was
+    answered "You asked me to remind you: return Ruta's ladder, Wednesday 02 Dec 2026 at 10:00." from the reminder set
+    two turns before, read as done, and replaced with "I have not done that: no step ran on this turn"."""
+    said = " ".join(str(response or "").split()).casefold()
+    if not said:
+        return False
+    try:
+        from core.local_operator_actions import _visible_owner_reminders
+
+        rows = _visible_owner_reminders(str(session_id or ""))
+    except Exception:
+        return False
+    for row in rows:
+        note = " ".join(str(row.get("note") or "").split()).casefold().rstrip(".")
+        if len(note) >= 3 and note in said:
+            return True
+    return False
+
+
+def _a_saved_fact_holds_the_reply(response: str, session_id: str | None, source_context: dict[str, object] | None) -> bool:
+    said_before = ""
+    for sentence in _split_sentences(response):
+        before, said_before = said_before, sentence
+        if _a_saved_fact_holds_it(sentence, before, session_id, source_context):
+            return True
+    return False
+
+
+def _judged_claim_correction(user_input: str, effective_input: str | None, *, kept: bool = False) -> str:
+    """The judged-claim correction in the language the person wrote in when a catalog has it, else the app language
+    of the turn, else English."""
+    from core.i18n.turn_locale import turn_text
+
+    locale = _judged_claim_locale(user_input, effective_input)
+    if kept:
+        return turn_text(_JUDGED_KEEP_NOT_DONE_KEY, _JUDGED_KEEP_NOT_DONE_RESPONSE, locale)
+    return turn_text(_JUDGED_CLAIM_NOT_DONE_KEY, _JUDGED_CLAIM_NOT_DONE_RESPONSE, locale)
+
+
+def _ask_judged_for_a_tool(user_input: str, effective_input: str | None) -> bool:
+    """Whether the turn's judge read this turn's ask as an order for one of VOOL's own tools or an added plugin's."""
+    try:
+        from core.plugin_ask import judged_plugins, judged_tool_ask
+
+        return any(
+            judged_tool_ask(text) or bool(judged_plugins(text))
+            for text in dict.fromkeys((str(user_input or ""), str(effective_input or "")))
+            if text.strip()
+        )
+    except Exception:
+        return False
+
+
+def _judged_claim_locale(user_input: str, effective_input: str | None, *also_said: str) -> str:
+    """The catalog the person reads: the language their message evidences, else the one the given texts evidence.
+
+    A short ask ("avísame el sábado a las diez") can carry no exclusive evidence of its language; a line added
+    beside the model's reply then follows the reply's own language before the turn's app language.
+    """
+    locale = ""
+    try:
+        from core.i18n.catalog import resolve_catalog_tag
+        from core.response_language_policy import evidenced_input_language
+
+        for text in (str(user_input or effective_input or ""), *also_said):
+            said = evidenced_input_language(str(text or ""))
+            tag = resolve_catalog_tag(said) if said else ""
+            # A language with no catalog of its own falls to English there; the app language of the turn is nearer.
+            locale = tag if tag and (tag != "en" or said == "en") else ""
+            if locale:
+                break
+    except Exception:
+        locale = ""
+    return locale
+
+
+def _a_saved_fact_holds_it(sentence: str, before: str, session_id: str | None, source_context: dict[str, object] | None) -> bool:
+    try:
+        from core.saved_fact_statement import a_saved_fact_holds_it
+
+        return a_saved_fact_holds_it(sentence, before, session_id=str(session_id or ""), source_context=source_context)
+    except Exception:
+        return False
+
+
+def _owner_texts(
+    source_context: dict[str, object] | None, user_input: str, effective_input: str | None, session_id: str | None
+) -> list[str]:
+    """The owner's own messages of this chat as the request carried them, the forgotten ones left out by the same
+    filter the evidence readers use. [] when they cannot be read: nothing is then taken for the owner's words."""
+    try:
+        from core.evidence_kernel.revocation import without_revoked
+        from core.unsourced_current_claim import own_chat_statement_lines
+
+        context = source_context if isinstance(source_context, dict) else {}
+        lines = own_chat_statement_lines(context, user_input) + own_chat_statement_lines({}, effective_input or "")
+        chat = str(session_id or context.get("runtime_session_id") or context.get("session_id") or context.get("chat_id") or "")
+        kept, _facts = without_revoked("\n".join(dict.fromkeys(lines)), [], chat)
+        return [line for line in kept.splitlines() if line.strip()]
+    except Exception:
+        return []
 
 
 _URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -1995,6 +2598,185 @@ _UNFETCHED_URL_SENTINEL = "did not open it on this turn"
 assert _UNFETCHED_URL_SENTINEL in _UNFETCHED_URL_RESPONSE.lower()
 
 
+# The page was not fetched because the person's browser step never ran, not because nobody
+# tried. Saying "ask me to fetch it" there blamed them for a request they never saw (the
+# approval used to live only in the Browser pane). Each reply keeps the sentinel, so the
+# post-admission verify of this same backstop recognises it and changes nothing.
+_UNANSWERED_BROWSER_RESPONSES = {
+    "refused": "You said no to opening {url} in the browser, so I did not open it on this turn.",
+    "stale_approval": (
+        "I asked to open {url} in the browser, but the request was not approved within two minutes, "
+        "so I did not open it on this turn. Ask again and press Approve once on the card that appears in this chat."
+    ),
+    "paused": (
+        "You took over the browser before {url} opened, so I did not open it on this turn. "
+        "The browser is yours to drive until you hand it back."
+    ),
+    "web_off": (
+        "Web access was switched off before {url} opened, so I did not open it on this turn. "
+        "Turn on Web lookups and Browser in Settings, then ask again."
+    ),
+}
+_UNANSWERED_BROWSER_RESPONSES.update({
+    "destination_refused": (
+        "I can't open {url}: the browser only opens public web addresses, never ones on this computer "
+        "or your local network, so I did not open it on this turn."
+    ),
+    "harmful_site": (
+        "{url} is on a list of sites known to steal sign-ins or spread harmful software, so I did not "
+        "open it on this turn, and I never open such a site. You can still open it yourself in the VOOL "
+        "browser window, where a warning lets you go on."
+    ),
+    "page_failed": (
+        "I tried to open {url} after you allowed it, but the page did not load (the address may be "
+        "wrong, or the site may be down), so I did not open it on this turn."
+    ),
+    "redirect_refused": (
+        "{url} sends visitors on to a different address that you had not allowed, so I did not open it "
+        "on this turn. The Browser pane shows that address if you want to open it yourself."
+    ),
+    "page_too_large": "{url} is too large for the browser to show, so I did not open it on this turn.",
+    "download_refused": "{url} is a file rather than a page, so I did not open it on this turn. Ask me to download it instead.",
+})
+_UNANSWERED_BROWSER_RESPONSES["operation_timeout"] = _UNANSWERED_BROWSER_RESPONSES["stale_approval"]
+_UNANSWERED_BROWSER_FALLBACK = (
+    "The browser stopped before {url} opened, so I did not open it on this turn. Ask again to retry."
+)
+assert all(_UNFETCHED_URL_SENTINEL in text.lower() for text in
+           [*_UNANSWERED_BROWSER_RESPONSES.values(), _UNANSWERED_BROWSER_FALLBACK])
+
+
+def _unanswered_browser_step() -> dict[str, str] | None:
+    try:
+        from core.vool_browser.live_requests import unanswered
+    except ImportError:
+        return None
+    step = unanswered()
+    return step if step and step.get("url") else None
+
+
+def _browser_step_completed() -> bool:
+    try:
+        from core.vool_browser.live_requests import completed
+    except ImportError:
+        return False
+    return bool(completed())
+
+
+def _unanswered_browser_response(step: dict[str, str]) -> str:
+    template = _UNANSWERED_BROWSER_RESPONSES.get(step.get("status", ""), _UNANSWERED_BROWSER_FALLBACK)
+    return template.format(url=step["url"])
+
+
+#: A browser step ran after Allow, then the model never finished writing the answer (a local
+#: model's time limit on a long page). Mac run 4 showed "Incomplete — model synthesis failed
+#: (empty_synthesis) ... 3 of 3 tool steps succeeded. Last result: [Browser](...)" instead.
+_BROWSER_SYNTHESIS_FAILED = (
+    "I opened {url} in the browser, but the model ran out of time before it finished writing the "
+    "answer, so I have no answer from the page yet. The page is still open in the Browser pane: "
+    "ask again to have it read, or read it there."
+)
+
+#: The same, for a follow-up that only read the page already open in the pane.
+_BROWSER_READ_SYNTHESIS_FAILED = (
+    "I read {url} in the browser, but the model ran out of time before it finished writing the "
+    "answer, so I have no answer from the page yet. The page is still open in the Browser pane: "
+    "ask again to have it read, or read it there."
+)
+
+
+def browser_synthesis_failed_reply() -> str:
+    """The reply when this turn's browser steps ran but no answer was written, else ""."""
+    try:
+        from core.vool_browser.live_requests import completed, page_read
+    except ImportError:
+        return ""
+    pages = [step.get("url") for step in completed() if step.get("url")]
+    if pages:
+        return _BROWSER_SYNTHESIS_FAILED.format(url=pages[-1])
+    read = page_read()
+    return _BROWSER_READ_SYNTHESIS_FAILED.format(url=read) if read else ""
+
+
+def _step_reply_pattern() -> re.Pattern[str]:
+    import re as _re
+
+    shapes = [*_UNANSWERED_BROWSER_RESPONSES.values(), _UNANSWERED_BROWSER_FALLBACK, _BROWSER_SYNTHESIS_FAILED,
+              _BROWSER_READ_SYNTHESIS_FAILED]
+    return _re.compile("|".join("(?:" + _re.escape(t).replace(_re.escape("{url}"), r"\S{1,4096}") + ")" for t in shapes))
+
+
+_STEP_REPLY = _step_reply_pattern()
+
+
+def is_browser_step_reply(text: str) -> bool:
+    """Whether `text` is, whole, the runtime's own reply for a browser step that never ran.
+
+    It reports what happened to the step (refused, expired, not loaded); it states nothing
+    about the page, so no later answer gate has anything in it to withhold or replace."""
+    return bool(_STEP_REPLY.fullmatch(str(text or "").strip()))
+
+
+def unanswered_browser_reply() -> str:
+    """This turn's true reply when the browser step the model asked for never ran, else ""."""
+    step = _unanswered_browser_step()
+    return _unanswered_browser_response(step) if step else ""
+
+
+def _every_address_is_pasted_below_the_ask(text: str) -> bool:
+    """Whether every web address in `text` lies in a long text pasted below the ask's first line.
+
+    Those addresses are SHOWN, not named for this turn to read: the URL-read lane's own rule
+    (core.agent_runtime.fast_paths_web.address_pasted_below_the_ask), so this backstop reads a
+    pasted article the way that lane does. Measured served on the v0.8 round 6 candidate
+    (11eef8dc): "Turn this into an X article:" over a pasted article with links, whose own words
+    ("check the label") met the review words above, had the x-article-builder answer replaced by
+    the unfetched-URL decline. An address on the ask's line, or under a short ask, still counts.
+    """
+    try:
+        from core.agent_runtime.fast_paths_web import address_pasted_below_the_ask
+    except ImportError:
+        return False
+    raw = str(text or "").strip()
+    addresses = [match.group(0) for match in _URL_RE.finditer(raw)]
+    return bool(addresses) and all(address_pasted_below_the_ask(raw, address) for address in addresses)
+
+
+def _says_the_web_is_off(response: str) -> bool:
+    """Whether a reply holds one of the runtime's own web-unavailable declines (core.remote_fetch_policy)."""
+    try:
+        from core import remote_fetch_policy as policy
+
+        declines = [
+            getattr(policy, name, "") for name in (
+                "WEB_OFF_LOOKUP_TEXT", "OFFLINE_LOOKUP_TEXT", "MACHINE_OFFLINE_LOOKUP_TEXT", "WEB_FORCED_OFF_LOOKUP_TEXT",
+                "WEB_OFF_TEXT", "OFFLINE_TEXT", "MACHINE_OFFLINE_TEXT", "WEB_FORCED_OFF_TEXT",
+            )
+        ]
+    except Exception:
+        return False
+    folded = " ".join(str(response or "").split()).casefold()
+    return any(text and " ".join(str(text).split()).casefold() in folded for text in declines)
+
+
+def is_web_unavailable_decline(response: str) -> bool:
+    """Whether a reply is exactly one of the runtime's own web-unavailable declines (core.remote_fetch_policy), and
+    nothing else: a model's answer that only quotes one of them still goes through every check."""
+    try:
+        from core import remote_fetch_policy as policy
+
+        declines = {
+            " ".join(str(getattr(policy, name, "") or "").split()).casefold() for name in (
+                "WEB_OFF_LOOKUP_TEXT", "OFFLINE_LOOKUP_TEXT", "MACHINE_OFFLINE_LOOKUP_TEXT", "WEB_FORCED_OFF_LOOKUP_TEXT",
+                "WEB_OFF_TEXT", "OFFLINE_TEXT", "MACHINE_OFFLINE_TEXT", "WEB_FORCED_OFF_TEXT", "LOCAL_ONLY_EGRESS_DENIAL",
+            )
+        }
+    except Exception:
+        return False
+    folded = " ".join(str(response or "").split()).casefold()
+    return bool(folded) and folded in declines
+
+
 def response_describes_unfetched_url(*, user_input: str, response: str, fetch_attempts: int) -> bool:
     """Whether the model answered ABOUT a URL it never fetched. If a URL is named with a
     review/check/score intent and no web fetch happened this turn, any substantive answer is a
@@ -2004,7 +2786,15 @@ def response_describes_unfetched_url(*, user_input: str, response: str, fetch_at
     text = str(user_input or "")
     if not _URL_RE.search(text) or not _URL_REVIEW_INTENT_RE.search(text):
         return False
+    if _every_address_is_pasted_below_the_ask(text):
+        return False
     resp = str(response or "").strip()
+    if _says_the_web_is_off(resp):
+        # Already the runtime's own decline, with the reason the page was not read (Web lookups off, an Offline chat,
+        # a computer kept local). iMac gate24 on a1cf06d6d: "please open https://example.org/menu ..." with Web lookups
+        # off had web.fetch refused with "Web lookups are off ... turn them on in Settings", and this backstop put
+        # "Ask me to fetch it and I'll read the page itself" in its place: a fetch that could not run.
+        return False
     # The sentinel is a substring OF `_UNFETCHED_URL_RESPONSE`, so the guard recognises its own
     # output and does not judge its own decline a fabrication. It broke silently when the message
     # was reworded and the sentinel was not, which is why it is now derived from the message.
@@ -2017,20 +2807,76 @@ def enforce_url_grounding(result: dict[str, Any], *, user_input: str, fetch_atte
     output = dict(result or {})
     if output.get("deterministic") or output.get("response_control"):
         return output
-    if not response_describes_unfetched_url(
-        user_input=user_input, response=str(output.get("response") or ""), fetch_attempts=int(fetch_attempts or 0)
+    browser_step = _unanswered_browser_step()
+    current = str(output.get("response") or "")
+    if browser_step and not _browser_step_completed() and _UNFETCHED_URL_SENTINEL not in current.lower():
+        # The page this turn asked for never opened (refused, expired, failed, not allowed). Any
+        # answer about it now is the model's guess -- "the top headline is ...", "not mentioned in
+        # the records I have" -- whatever the wording of the ask, so the step's own outcome is
+        # the reply. The sentinel keeps the K-08 re-check from changing it again.
+        pass
+    elif not response_describes_unfetched_url(
+        user_input=user_input, response=current, fetch_attempts=int(fetch_attempts or 0)
     ):
         return output
-    original = str(output.get("response") or "")
-    output["response"] = _UNFETCHED_URL_RESPONSE
+    original = current
+    output["response"] = _unanswered_browser_response(browser_step) if browser_step else _UNFETCHED_URL_RESPONSE
     output["url_grounding_validator"] = {
         "applied": True,
-        "reason": "url_named_but_not_fetched",
+        "reason": "browser_request_not_approved" if browser_step else "url_named_but_not_fetched",
         "original_response_excerpt": original[:240],
     }
     output["route"] = "url_grounding_validator"
     output["route_reason"] = "unfetched_url_claim_blocked"
     return output
+
+
+#: The turn key the in-turn honesty seal judged this result with. It rides the admitted payload
+#: under the same payload-stash law as `_closure_verdict`: a boundary that re-checks the seal holds
+#: only its own pre-run context, which never saw the fresh turn id `prepare_runtime_checkpoint`
+#: mints inside `run_once`.
+SEALED_TURN_KEY = "_sealed_turn_key"
+
+
+def sealed_turn_context(
+    result: dict[str, Any] | None,
+    source_context: dict[str, object] | None,
+) -> dict[str, object]:
+    """The context a boundary re-check of the honesty seal judges with.
+
+    The door's own context plus the turn key the in-turn seal resolved. Without it, the served
+    buffered boundary looked this turn's executions up under the request id, found none, and
+    re-judged a true reply as unbacked: measured on 247124ed, a turn whose command ran and whose
+    model then answered empty sealed the "1 of 1 tool steps succeeded. Last result: Command
+    executed ..." reply in-turn, the boundary's verify-only re-check rewrote it, and the K-08 assert
+    turned a correct turn into an HTTP 500. A result with no stashed key (a lane the in-turn seal
+    never ran on) keeps the door's context unchanged. The caller's dict is never modified.
+    """
+    context = dict(source_context or {})
+    key = str((result or {}).get(SEALED_TURN_KEY) or "").strip()
+    if key:
+        context["turn_key"] = key
+    claims = (result or {}).get(SEALED_DONE_CLAIMS_KEY)
+    if isinstance(claims, dict) and claims and not isinstance(context.get(_JUDGED_CLAIMS_KEY), dict):
+        # A fresh copy: the boundary's re-check may add a judgement of bytes the seal never saw, and that stays its own.
+        context[_JUDGED_CLAIMS_KEY] = {str(digest): str(kind or "") for digest, kind in claims.items()}
+    return context
+
+
+#: The done-claim judgements the in-turn seal made (`_judged_claim_kind`), by the reply's hash. They ride the admitted
+#: payload under the same payload-stash law as `SEALED_TURN_KEY`, so a boundary that re-checks the seal reads the one
+#: judgement of the same bytes instead of asking the model again. Measured on a served local turn (b304cabd, a recording
+#: Ollama): every ordinary turn asked the turn's judge the same done-claim question twice, once in the seal and once at
+#: the buffered door, ten seconds each on the owner's iMac. Bytes the seal did not judge are still asked.
+SEALED_DONE_CLAIMS_KEY = "_sealed_done_claims"
+
+
+def sealed_done_claims(source_context: dict[str, object] | None) -> dict[str, str]:
+    """The done-claim judgements this turn's seal holds, for the admitted payload; {} when it made none."""
+    held = (source_context or {}).get(_JUDGED_CLAIMS_KEY) if isinstance(source_context, dict) else None
+    if not isinstance(held, dict):
+        return {}
+    return {str(digest): str(kind or "") for digest, kind in held.items()}
 
 
 def _collect_executed_tools(
@@ -2085,6 +2931,28 @@ def _collect_executed_tools(
     return out
 
 
+#: The turn event that says the reply claimed work this turn did not do. The proof chip reads it from the turn's own
+#: events (`core.proof_projection`), so a turn whose reply claimed an action with no execution behind it is never
+#: stamped "Record verified", whatever language the claim was said in.
+UNBACKED_CLAIM_EVENT = "action_claim_unbacked"
+
+
+def _record_unbacked_claim_event(source_context: dict[str, object] | None, *, verdict: str, detail: str) -> None:
+    if not isinstance(source_context, dict):
+        return
+    try:
+        from core.runtime_task_events import emit_runtime_event
+
+        emit_runtime_event(
+            source_context,
+            event_type=UNBACKED_CLAIM_EVENT,
+            message="The reply claimed an action that no step of this turn performed.",
+            details={"verdict": verdict, "detail": detail},
+        )
+    except Exception:
+        pass
+
+
 def emit_turn_honesty_receipt(
     output: dict[str, Any],
     *,
@@ -2127,7 +2995,9 @@ def emit_turn_honesty_receipt(
         # Same predicate the blocker used. When these two disagree the ledger is worse than
         # useless: the fabricated build of 2026-07-29 was signed `no_action_claimed` because this
         # line asked a narrower question than the claim it was recording.
-        claim_kind = _final_claim_kind(
+        # Not asked once the guard has blocked or the binder has repaired the reply: the verdict is already
+        # decided, and the reply now in hand is the runtime's own correction, not the model's claim.
+        claim_kind = "" if (contradicted or blocked) else _final_claim_kind(
             result, user_input=user_input, effective_input=effective_input,
             session_id=session_id, source_context=source_context,
         )
@@ -2184,6 +3054,8 @@ def emit_turn_honesty_receipt(
             verdict_detail=detail,
             prev_hash=latest_receipt_hash(session),
         )
+        if verdict in (VERDICT_BLOCKED, VERDICT_UNBACKED):
+            _record_unbacked_claim_event(source_context, verdict=verdict, detail=detail)
         prior_pending = bool(result.get("receipt_pending"))
         result.pop("honesty_receipt", None)
         written = record_honesty_receipt(receipt)
@@ -2218,4 +3090,13 @@ def emit_turn_honesty_receipt(
     return result
 
 
-__all__ = ["completion_claim_kind", "emit_turn_honesty_receipt", "enforce_final_action_honesty"]
+__all__ = [
+    "SEALED_DONE_CLAIMS_KEY",
+    "SEALED_TURN_KEY",
+    "UNBACKED_CLAIM_EVENT",
+    "completion_claim_kind",
+    "emit_turn_honesty_receipt",
+    "enforce_final_action_honesty",
+    "sealed_done_claims",
+    "sealed_turn_context",
+]

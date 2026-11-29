@@ -7,10 +7,6 @@ import legacy helpers from ``apps.vool_api_server``.
 
 from __future__ import annotations
 
-from core.env_compat import apply_legacy_nulla_env
-
-apply_legacy_nulla_env()  # NULLA_* shells keep working; VOOL_* wins (see core/env_compat.py)
-
 import argparse
 import contextlib
 import contextvars
@@ -36,6 +32,22 @@ def _prioritize_project_root_on_sys_path(*, project_root: Path = PROJECT_ROOT) -
 
 if __package__ in {None, ""}:
     _prioritize_project_root_on_sys_path()
+
+# Only after this checkout leads sys.path: started by path (python apps/vool_api_server.py), the first
+# `core` import would otherwise resolve through whatever other checkout the interpreter has installed
+# (an editable install of an older line), and the whole daemon would run that checkout's code.
+if __name__ == "__main__":
+    # Before anything else that reads the environment: a key in this process's starting environment
+    # is readable by any same-user program on macOS (KERN_PROCARGS2). Restart without it; see
+    # core/secret_env.py.
+    from core.secret_env import load_provider_env_secrets, shed_starting_secrets
+
+    shed_starting_secrets()
+    load_provider_env_secrets()
+
+from core.env_compat import apply_legacy_nulla_env
+
+apply_legacy_nulla_env()  # NULLA_* shells keep working; VOOL_* wins (see core/env_compat.py)
 
 # Hide child-process console windows on Windows BEFORE any import that might spawn one (e.g. the
 # git-based version stamp at bootstrap). Without this the server -- though windowless itself --
@@ -550,6 +562,17 @@ def _start_background_prewarm(runtime: RuntimeServices) -> None:
     threading.Thread(target=_worker, name="vool-provider-prewarm", daemon=True).start()
 
 
+def _start_registry_recall() -> None:
+    """The owner's daily check for add-ons the Skill Codex removed. Off unless they turned it on; it
+    waits until the app is up, and a failure here never stops the app."""
+    try:
+        from core.registry import recall
+
+        recall.start()
+    except Exception as exc:
+        logger.warning("Removed add-on check did not start: %s", type(exc).__name__)
+
+
 def _start_parent_death_watch(server: Any) -> None:
     """Orphan defense for app-owned runtimes: when the native window host that spawned us dies,
     this daemon must not outlive it as a headless listener on 11435. macOS has no PR_SET_PDEATHSIG,
@@ -614,6 +637,17 @@ def main() -> int:
     # the moment SIGSEGV/SIGBUS/SIGABRT/SIGFPE/SIGILL lands, so a native fault names its
     # frames instead of vanishing. Verified arming -- never assumed.
     _arm_fatal_signal_diagnostics()
+    # Private web: installed before anything here can open a socket, so while the person has
+    # Tor or their VPN on, nothing in this process reaches the internet any other way. Does
+    # nothing while the setting is off.
+    from core.private_web import install_egress_guard
+
+    install_egress_guard()
+    # The chosen route's helper (Tor or the VPN file) comes up in the background; until it is
+    # ready Private web refuses rather than waits. Off does nothing.
+    from core.private_web_service import activate_at_start
+
+    activate_at_start()
     # C15: the ONE bounded unattended preflight, before any bootstrap can reach an OS
     # credential API. A scratch/synthetic home gets non-interactive storage pinned; the
     # operator's established home is recorded, never rewritten.
@@ -658,6 +692,16 @@ def main() -> int:
 
             route_logging_to_file(active_data_dir() / "logs" / "vool_api.log")
         app = create_app(runtime)
+        from core.mobile_companion.listener import listener_for
+
+        listener_for(runtime).restore()
+        from core.mobile_companion.bot_runtime import manager_for
+
+        # Connected chat apps start on their own, whether or not phone access is on.
+        try:
+            manager_for(runtime).restore()
+        except Exception:
+            logger.exception("chat apps did not start; the server continues without them")
         import uvicorn
 
         _write_pidfile()
@@ -695,6 +739,32 @@ def main() -> int:
             start_default_poller()
         except Exception:
             logger.exception("market watch poller failed to start; server continues without watch alerts")
+        # New-mail alerts: checks a connected mailbox's unread count and new headers every few minutes. With no
+        # mailbox, or Settings > Notifications "Check new emails automatically" off, it reads nothing. Fail-soft.
+        try:
+            from core.mail_watch import start_default_poller as start_mail_watch
+
+            start_mail_watch()
+        except Exception:
+            logger.exception("mail watcher failed to start; server continues without new-mail alerts")
+        # Standing coordinator: watches helper-agent teams (and long council runs), nudges stalled
+        # agents and files questions and reports in the notification centre. With nothing watched
+        # a tick reads one empty table. Fail-soft; VOOL_STANDING_COORDINATOR=0 keeps it off.
+        try:
+            from core.standing_coordinator.daemon import start_default_daemon
+
+            start_default_daemon()
+        except Exception:
+            logger.exception("standing coordinator failed to start; server continues without it")
+        # My routines: at a routine's chosen time the poller makes its list and adds one bell item. It never
+        # runs a routine (the person looks at the list and chooses Run) and looks into a folder only when a
+        # scheduled routine comes due. Fail-soft like the dispatcher.
+        try:
+            from core.routines.schedule import start_default_poller as start_routine_schedule
+
+            start_routine_schedule()
+        except Exception:
+            logger.exception("routine schedule poller failed to start; server continues without routine notices")
         # Calendar alerts: the bounded background sync of opted-in calendars (a few accounts per tick, each
         # refreshed every 10 minutes, never on chat turns). Fail-soft like the dispatcher.
         try:
@@ -703,7 +773,20 @@ def main() -> int:
             start_default_sync()
         except Exception:
             logger.exception("calendar alert sync failed to start; server continues without calendar alerts")
+        try:
+            from core.drop.runtime import boot as boot_drop
+
+            boot_drop()
+        except Exception:
+            logger.exception("Drop checking failed to start; server continues without it")
+        try:
+            from core.lend.runtime import boot as boot_lending
+
+            boot_lending()
+        except Exception:
+            logger.exception("lending delivery failed to start; server continues without it")
         _start_background_prewarm(runtime)
+        _start_registry_recall()
         # Crypto Pilot: the transfer observer reads the chain for transfers whose outcome is not settled yet and
         # recovers claims whose request died. One daemon thread; it never transmits. Fail-soft: boot never depends on it.
         try:
@@ -712,15 +795,6 @@ def main() -> int:
             wallet_settlement.start_observer()
         except Exception:
             logger.exception("wallet transfer observer failed to start; server continues without it")
-        # UsePod accountless x402: the Crypto Pilot wallet is the payment authority. Installed once, under its own label;
-        # the networks it can pay on are recomputed on every read (Crypto switch, environment, a ready pilot wallet, the
-        # row's proven genesis). Fail-soft: boot never depends on it, and x402 turns refuse at the pick without it.
-        try:
-            from core.wallet import usepod_x402
-
-            usepod_x402.install_at_boot()
-        except Exception:
-            logger.exception("UsePod x402 payment authority failed to install; x402 turns refuse without it")
         # the browser lane and web.fetch never open this runtime's own service (core.runtime_served_origins)
         from core.runtime_served_origins import register_served_port
 
@@ -755,6 +829,13 @@ def main() -> int:
             if owns_signals:
                 signal.signal(signal.SIGTERM, previous_sigterm)
     finally:
+        if runtime is not None:
+            from core.mobile_companion.listener import listener_for
+
+            listener_for(runtime).close()
+            bots = getattr(runtime, "phone_bot_manager", None)
+            if bots is not None:
+                bots.close()
         _remove_pidfile()
         try:
             from core.operator.reminder_dispatcher import stop_default_dispatcher
@@ -766,6 +847,24 @@ def main() -> int:
             from core.market_watch import stop_default_poller
 
             stop_default_poller()
+        except Exception:
+            pass
+        try:
+            from core.mail_watch import stop_default_poller as stop_mail_watch
+
+            stop_mail_watch()
+        except Exception:
+            pass
+        try:
+            from core.standing_coordinator.daemon import stop_default_daemon
+
+            stop_default_daemon()
+        except Exception:
+            pass
+        try:
+            from core.routines.schedule import stop_default_poller as stop_routine_schedule
+
+            stop_routine_schedule()
         except Exception:
             pass
         try:

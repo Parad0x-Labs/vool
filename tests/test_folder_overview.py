@@ -54,7 +54,8 @@ def test_build_caps_entries(tmp_path) -> None:
 
 def test_build_empty_folder_guides_not_hallucinate(tmp_path) -> None:
     bound = build_folder_overview(str(tmp_path), project_bound=True)
-    assert "empty" in bound.lower() and str(tmp_path) in bound
+    # The folder is named as the person knows it, never by its full storage path (0.7.8 sweep block 3).
+    assert "empty" in bound.lower() and f"`{tmp_path.name}`" in bound and str(tmp_path.parent) not in bound
     unbound = build_folder_overview(str(tmp_path), project_bound=False)
     assert "+ Project" in unbound or "path" in unbound.lower()
 
@@ -153,3 +154,26 @@ def test_dropped_apostrophe_still_reads_the_real_folder(tmp_path) -> None:
     assert _overview(_StubAgent(), "what's in the folder", ctx) is not None
     for text in ("whats the project deadline", "whats the project status", "whatsapp in the folder"):
         assert _overview(_StubAgent(), text, ctx) is None, text
+
+
+def test_creation_location_is_not_a_folder_overview(tmp_path):
+    from tests.test_workspace_location_is_not_search import DEMO_REQUEST
+    ctx = {"workspace": str(tmp_path), "project_id": "demo", "surface": "api"}
+    for prompt in (
+        DEMO_REQUEST,
+        "In this project, create counter.py with a function that counts words.",
+        "In this folder, create a file called welcome.txt containing hello.",
+        # No file named: the overview's own named-file guard cannot see these. Measured on the
+        # v0.8 candidate bb35ff83: both were answered with the empty-folder listing.
+        "In this project, create a small task board page with three columns.",
+        "Build a one-page recipe card in this folder.",
+        # A named file asked for in other words: the named-file build lane takes these, so the
+        # overview must not answer them first. Both were answered with the folder listing on the
+        # v0.8 candidate a3648b5f.
+        "Within this repo, put together a scoreboard.html that tracks two teams with localStorage.",
+        "For this project, I'd like a timer.html page with start and stop buttons.",
+    ):
+        assert _overview(_StubAgent(), prompt, ctx) is None, prompt
+    # Empty folders remain valid subjects of actual overview requests.
+    result = _overview(_StubAgent(), "What's in this project?", ctx)
+    assert result and "empty" in result["response"]
