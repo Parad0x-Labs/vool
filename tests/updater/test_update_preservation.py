@@ -114,3 +114,47 @@ def test_the_person_view_accepts_more_and_refuses_less():
         lost = copy.deepcopy(before)
         change(lost)
         assert any(item.startswith(expected) for item in keep.view_losses(before, lost)), expected
+
+
+def test_a_database_the_reader_cannot_open_in_place_is_still_counted_row_by_row(tmp_path, monkeypatch):
+    """macOS, PR #260 journey: a running app's WAL database answered "unable to open database file"
+    to the read-only reader, and the inventory crashed before it counted anything. The database is
+    then read from a private copy of it and its WAL: rows still only in the WAL are counted, and the
+    person's files are not touched."""
+    data = tmp_path / "data"
+    data.mkdir()
+    db_path = data / "chats.db"
+    writer = sqlite3.connect(db_path)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT)")
+    writer.executemany("INSERT INTO messages VALUES (?, ?)", [(1, "seeds in March"), (2, "train at 9")])
+    writer.commit()
+    assert (data / "chats.db-wal").stat().st_size > 0
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+
+    real_connect = sqlite3.connect
+
+    def refuse_in_place(target, *args, **kwargs):
+        if str(target).startswith("file:"):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(keep.sqlite3, "connect", refuse_in_place)
+    tables = keep.inventory(tmp_path)["data/chats.db"]["tables"]
+    assert sorted(tables["messages"]["rows"]) == ["[1]", "[2]"]
+    assert {p.name: p.read_bytes() for p in data.iterdir() if p.name in before} == before
+    writer.close()
+
+
+def test_a_database_unreadable_both_ways_names_its_file(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "broken.db").write_bytes(b"not a database at all, not even close" * 4)
+
+    def refuse(*_args, **_kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(keep.sqlite3, "connect", refuse)
+    with pytest.raises(sqlite3.OperationalError, match=r"broken\.db: unable to open database file \(read in place\)"):
+        keep.inventory(tmp_path)

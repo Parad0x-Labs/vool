@@ -24,7 +24,9 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -206,25 +208,48 @@ def _volatile(relative: str) -> bool:
 
 
 def _sqlite_rows(path: Path) -> dict:
-    """Per table: its key columns and one digest per row keyed by primary key (rowid when none)."""
+    """Per table: its key columns and one digest per row keyed by primary key (rowid when none).
+
+    Read in place, read-only. A WAL database whose shared-memory file the reader cannot open or
+    create (macOS answers "unable to open database file" there) is read from a private copy of
+    the database and its WAL instead, so every row is still counted. Either way the profile is
+    never written."""
+    try:
+        with sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=ro", uri=True, timeout=10) as connection:
+            return _rows_of(connection)
+    except sqlite3.OperationalError as in_place:
+        with tempfile.TemporaryDirectory(prefix="vool-inventory-") as scratch:
+            copy = Path(scratch) / path.name
+            shutil.copyfile(path, copy)
+            wal = path.with_name(path.name + "-wal")
+            if wal.is_file():
+                shutil.copyfile(wal, copy.with_name(copy.name + "-wal"))
+            try:
+                with sqlite3.connect(copy, timeout=10) as connection:
+                    return _rows_of(connection)
+            except sqlite3.OperationalError as from_copy:
+                raise sqlite3.OperationalError(
+                    f"{path}: {in_place} (read in place); {from_copy} (read from a copy)") from from_copy
+
+
+def _rows_of(connection: sqlite3.Connection) -> dict:
     tables: dict[str, dict] = {}
-    with sqlite3.connect(f"file:{urllib.parse.quote(str(path))}?mode=ro", uri=True, timeout=10) as connection:
-        names = [r[0] for r in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-        for name in names:
-            columns = connection.execute(f'PRAGMA table_info("{name}")').fetchall()
-            keys = [c[1] for c in sorted(columns, key=lambda c: c[5]) if c[5]]
-            without_rowid = connection.execute(
-                "SELECT sql LIKE '%WITHOUT ROWID%' FROM sqlite_master WHERE name=?", (name,)).fetchone()[0]
-            if not keys and without_rowid:
-                keys = [c[1] for c in columns]
-            key_sql = ", ".join(f'"{k}"' for k in keys) if keys else "rowid"
-            rows = {}
-            for row in connection.execute(f'SELECT {key_sql}, * FROM "{name}"'):
-                width = len(keys) or 1
-                rows[json.dumps(row[:width], default=repr)] = hashlib.sha256(
-                    json.dumps(row[width:], default=repr).encode()).hexdigest()
-            tables[name] = {"key": keys or ["rowid"], "rows": rows}
+    names = [r[0] for r in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    for name in names:
+        columns = connection.execute(f'PRAGMA table_info("{name}")').fetchall()
+        keys = [c[1] for c in sorted(columns, key=lambda c: c[5]) if c[5]]
+        without_rowid = connection.execute(
+            "SELECT sql LIKE '%WITHOUT ROWID%' FROM sqlite_master WHERE name=?", (name,)).fetchone()[0]
+        if not keys and without_rowid:
+            keys = [c[1] for c in columns]
+        key_sql = ", ".join(f'"{k}"' for k in keys) if keys else "rowid"
+        rows = {}
+        for row in connection.execute(f'SELECT {key_sql}, * FROM "{name}"'):
+            width = len(keys) or 1
+            rows[json.dumps(row[:width], default=repr)] = hashlib.sha256(
+                json.dumps(row[width:], default=repr).encode()).hexdigest()
+        tables[name] = {"key": keys or ["rowid"], "rows": rows}
     return tables
 
 
