@@ -188,8 +188,9 @@ install it from [ollama.com](https://ollama.com) and start it. VOOL then picks a
 model that fits the machine by itself — a qwen3 model, for example `qwen3:4b` on a
 smaller computer without a graphics card. If that model is not downloaded yet,
 `ollama pull qwen3:4b` (or the model VOOL names) fetches it. Before the model can
-answer, certify it once under **Settings → Models & Providers → Local models**; on a
-computer without a graphics card the first certification can take several minutes.
+answer, VOOL checks it once on your computer: press **Use this model** under **Settings → Models &
+Providers → This Mac** (or **This computer**). On a computer without a graphics card the check can
+take several minutes.
 [Run a local model](guides/local-models.md) has the details.
 
 From 0.7.5 on, the tarball install updates inside VOOL. With "Go online on its own" on
