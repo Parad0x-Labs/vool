@@ -373,6 +373,10 @@ jobs:
         # with CAPABILITY_UNAVAILABLE before the recording test could run.
         run: brew install ffmpeg && /opt/homebrew/bin/ffmpeg -version | head -1 && /opt/homebrew/bin/ffprobe -version | head -1
       - name: Run the macOS-only suites
+        env:
+          # The Lend browser test writes both servers' logs (jobs.run logs a failed job's code there) and its
+          # screenshots here, so the upload below carries the reason when a lent job ends "failed" on this runner.
+          VOOL_LEND_EVIDENCE_DIR: ${{ github.workspace }}/.verification-logs/lend-browser
         run: >-
           python -m pytest -q --tb=short -p no:cacheprovider
           tests/lend/test_invites.py
