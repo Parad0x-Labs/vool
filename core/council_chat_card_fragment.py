@@ -881,6 +881,23 @@ function ensureWatch(rec){
 
 // --------------------------------------------------------------------- polling
 
+// A live council is model work this page started, as a chat turn is: its seats raise
+// previews and approvals while it runs, and the person answers one while the next is already
+// on its way. So while any run this page holds is live, the shared scheduler treats the page
+// as busy and the reads a turn needs (the disclosure queue first) keep their fast cadence,
+// instead of falling back to the idle heartbeat the moment the current preview is answered.
+function councilLive(){
+  return Object.keys(runs).some(function(id){ var rec = runs[id]; return rec.live && !isTerminal(rec.state); });
+}
+var liveProbed = false;
+function noteLive(wasLive){
+  var poll = window.VoolPoll;
+  if (!poll) return;
+  if (!liveProbed) { liveProbed = true; poll.busyWhen(councilLive); }
+  // A run that just became live (or just ended) changes what is busy: re-plan now.
+  if (wasLive !== councilLive()) poll.wake();
+}
+
 function schedule(rec, delay){
   if (rec.timer) clearTimeout(rec.timer);
   rec.timer = setTimeout(function(){ refresh(rec.runId); }, delay == null ? POLL_MS : delay);
@@ -902,17 +919,22 @@ function refresh(runId){
       if (res.status === 404) {
         // The run's record is gone. Everything already known stays on screen; the card
         // says the details are unavailable rather than blanking into an empty box.
+        var wasLive = councilLive();
         rec.missing = true;
         rec.run = null;
+        rec.live = false;
         render(rec);
+        noteLive(wasLive);
         finish(rec);
         return rec;
       }
       if (!res.data || !res.data.ok) { schedule(rec); return rec; }
+      var before = councilLive();
       rec.missing = false;
       rec.run = res.data.run || {};
       rec.live = res.data.live === true;
       rec.state = String(rec.run.state || '');
+      noteLive(before);
       render(rec);
       if (isTerminal(rec.state)) finish(rec); else schedule(rec);
       return rec;

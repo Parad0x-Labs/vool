@@ -590,6 +590,27 @@ def test_every_terminal_path_hands_the_composer_back(terminal):
     assert result["state"] == 0, "a terminal run must stop being polled"
 
 
+@pytest.mark.parametrize("terminal", ["converged", "failed", "no_convergence", "stopped", "crashed"])
+def test_a_live_council_keeps_the_page_on_its_turn_cadence_until_it_ends(terminal):
+    """A council's seats raise previews one after another while the person answers them. The
+    page's reads (the disclosure queue first) must stay on their turn cadence for as long as
+    the run is live, not fall back to the idle heartbeat once the current preview is answered,
+    and must go back to idle when the run ends."""
+    result = drive("""
+      setDisplayedChat('""" + CHAT + """');
+      var before = window.VoolPoll.state().mode;
+      window.VoolCouncilCard.adopt('""" + CHAT + """', '""" + RUN + """');
+      await window.VoolCouncilCard.refresh('""" + RUN + """');
+      var during = window.VoolPoll.state().mode;
+      STATUS.state = '""" + terminal + """';
+      await window.VoolCouncilCard.refresh('""" + RUN + """');
+      out({ before: before, during: during, after: window.VoolPoll.state().mode });
+    """)
+    assert result["before"] == "idle", result
+    assert result["during"] == "turn", "a live council left the page on the idle heartbeat"
+    assert result["after"] == "idle", f"the page stayed on its turn cadence after {terminal}"
+
+
 def test_every_chat_is_locked_because_the_pin_is_one_machine_wide_fact():
     """C3 locked only the originating chat — the browser half of a defect the server has
     since closed. The pin is global, so a council anywhere means no chat on this machine
