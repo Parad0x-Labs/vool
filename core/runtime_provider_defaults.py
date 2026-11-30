@@ -774,6 +774,7 @@ def register_local_server_model(
     model_name: str,
     kind: str = "",
     context_window: int = 0,
+    credential_key: str = "",
 ) -> ModelProviderManifest | None:
     """Register ONE model served by another model app on this computer (LM Studio, llama.cpp, ...).
 
@@ -792,6 +793,11 @@ def register_local_server_model(
 
     Registering is not certifying: the model may not write a final answer until it passes
     `POST /api/model-tool-certification/run`.
+
+    `credential_key` names the credential-store slot holding the key a model app asks for
+    (`core.local_model_servers.key_slot_for`). The generic adapter reads it for every call (the tool
+    check, answers, health) and refuses before the wire when the slot is empty, so a keyed lane is
+    never sent anonymously.
     """
     from core.local_model_policy import is_local_http_base_url
     from core.local_model_servers import provider_name_for
@@ -828,6 +834,7 @@ def register_local_server_model(
             "temperature": 0.4,
             "supports_json_mode": False,
             "context_window": window,
+            **({"credential_key": str(credential_key).strip()} if str(credential_key or "").strip() else {}),
         },
         metadata={
             "runtime_family": "openai-compatible",
