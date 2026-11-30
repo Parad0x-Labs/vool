@@ -3053,7 +3053,19 @@ def _dispatch_get(
             from core.credential_intelligence.discovery import discovery_snapshot, refresh_discovery
 
             _cu_refresh: dict[str, Any] | None = None
-            if str((query.get("refresh") or [""])[0] or "").strip() in {"1", "true", "yes"}:
+            _cu_wants_refresh = str((query.get("refresh") or [""])[0] or "").strip() in {"1", "true", "yes"}
+            if not _cu_wants_refresh:
+                # Never observed under the key and endpoint saved now (a key just saved in Keys, say):
+                # look once, so the picker lists what the endpoint serves instead of "No matching
+                # models" until someone knows to refresh. Once observed, generations match and the
+                # list is read from the snapshot again with no network.
+                try:
+                    from core.credential_intelligence.discovery import never_looked_under_current_settings
+
+                    _cu_wants_refresh = never_looked_under_current_settings("custom")
+                except Exception:
+                    _cu_wants_refresh = False
+            if _cu_wants_refresh:
                 try:
                     _cu_assertion = refresh_discovery("custom")
                     _cu_status = str(getattr(_cu_assertion, "last_refresh_status", "") or "")
