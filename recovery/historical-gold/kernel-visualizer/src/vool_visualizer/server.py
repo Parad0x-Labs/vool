@@ -80,11 +80,11 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         try:
             if path == "/" or path == "/index.html":
-                self._file(_STATIC / "index.html")
+                self._file("index.html")
             elif path == "/lab" or path == "/lab.html":
-                self._file(_STATIC / "lab.html")
+                self._file("lab.html")
             elif path.startswith("/static/"):
-                self._file(_STATIC / path[len("/static/"):])
+                self._file(path[len("/static/"):])
             elif path == "/api/state":
                 self.state.refresh()
                 turns = self.state.turns()
@@ -132,17 +132,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
-    def _file(self, p: Path):
+    def _file(self, name: str):
         # Only files inside static/ are served: "/static/../server.py" or an absolute path would
         # otherwise read any file this user can read.
-        try:
-            p = p.resolve(strict=True)
-        except (OSError, RuntimeError):
+        base = os.path.realpath(_STATIC)
+        full = os.path.realpath(os.path.join(base, name))
+        if not full.startswith(base + os.sep) or not os.path.isfile(full):
             self._json(404, {"error": "not found"})
             return
-        if not p.is_file() or not p.is_relative_to(_STATIC.resolve()):
-            self._json(404, {"error": "not found"})
-            return
+        p = Path(full)
         ctype = "text/html; charset=utf-8" if p.suffix == ".html" else \
                 ("text/css" if p.suffix == ".css" else "text/javascript")
         self._send(200, p.read_bytes(), ctype=ctype)
