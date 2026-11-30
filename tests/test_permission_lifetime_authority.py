@@ -625,6 +625,13 @@ def test_chat_workspace_approval_never_covers_deletes_commands_network_or_secret
         assert decision.effect is not PermissionEffect.ALLOW, (intent, decision.reason)
     # web.fetch is allowed here by MANUAL MODE's own public read-only retrieval policy, never by
     # the chat grant — the reason names the mode matrix, not the internal authority.
+    # The person wrote the address, so it is not model-written text leaving the computer (leak check G1).
+    from core.turn_contract import TurnRequest
+
+    context["turn_request"] = TurnRequest.from_ingress(
+        user_text="read https://example.invalid", source_context=context, request_id="r", turn_id="t",
+        session_id="chat-1",
+    )
     fetch = _decide(context, "web.fetch", {"url": "https://example.invalid"})
     assert fetch.effect is PermissionEffect.ALLOW
     assert "Manual mode allows" in fetch.reason

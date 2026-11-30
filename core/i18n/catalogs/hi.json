@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "आपके लिए Kalshi दांव का अनुरोध करना",
     "approval.action.kalshi.market": "एक Kalshi बाज़ार पढ़ना",
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
-    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
+    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना",
+    "chat.link_check.body": "इस लिंक में उसके टेक्स्ट से ज़्यादा है। खुलते ही पते में जो कुछ है वह उस साइट को जाता है। पूरा पता:",
+    "chat.link_check.cancel": "रद्द करें",
+    "chat.link_check.open": "खोलें",
+    "chat.link_check.title": "खोलने से पहले यह पता जाँचें"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

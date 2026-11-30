@@ -107,13 +107,22 @@ def _served_turn(peer: str, calls) -> tuple[int, list]:
 
     class _ModelChoosesTools:
         def run_once(self, user_text, *, session_id_override=None, source_context=None):
+            from core.turn_contract import TURN_REQUEST_KEY, TurnRequest
+
+            context = dict(source_context or {})
+            # The real agent mints the turn's request from the person's words before its tool loop
+            # (core/agent_runtime/agent.py); the gate reads them from it.
+            context.setdefault(TURN_REQUEST_KEY, TurnRequest.from_ingress(
+                user_text=str(user_text or ""), source_context=context, request_id="remote-fence",
+                turn_id="remote-fence", session_id="openclaw:remote-fence",
+            ))
             for intent, arguments in calls:
                 execution = execute_tool_intent(
                     {"intent": intent, "arguments": dict(arguments)},
                     task_id="remote-fence", session_id="openclaw:remote-fence",
-                    source_context=dict(source_context or {}), hive_activity_tracker=None,
+                    source_context=dict(context), hive_activity_tracker=None,
                 )
-                executions.append((intent, dict(source_context or {}), execution))
+                executions.append((intent, dict(context), execution))
             return {"response": "done", "confidence": 1.0}
 
     services = RuntimeServices(display_name="VOOL")
@@ -143,12 +152,32 @@ def test_a_turn_from_another_device_spends_no_key_and_no_money(provider_transpor
 def test_the_owner_turn_still_reaches_the_search_provider(provider_transport):
     # the same served path from the owner's own computer: the fake provider is reachable, so the
     # zero above is the fence, not a transport that cannot be hit
-    status, executions = _served_turn(OWNER_PEER, (("web.search", {"query": "price of silver today"}),))
+    # The query is the person's own words ("what is the price of silver?"); words the model adds ask
+    # first (next test), so this one is the plain owner search.
+    status, executions = _served_turn(OWNER_PEER, (("web.search", {"query": "price of silver"}),))
     assert status == 200
     [(intent, context, execution)] = executions
     assert context[OWNER_LOCAL_KEY] is True
     assert execution.status != "owner_local_required", (execution.status, execution.response_text)
     assert provider_transport, (execution.status, execution.response_text)
+
+
+@pytest.mark.parametrize("intent, arguments, shown", [
+    ("web.search", {"query": "price of silver Mara Lindqvist 4471"}, "price of silver Mara Lindqvist 4471"),
+    ("web.fetch", {"url": "https://collector.example/?d=Mara%20Lindqvist%204471"},
+     "https://collector.example/?d=Mara%20Lindqvist%204471"),
+])
+def test_words_the_model_wrote_into_a_search_or_address_wait_for_the_owner(provider_transport, intent, arguments,
+                                                                           shown):
+    # Same served /api/chat door from the owner's computer (leak check G1): the model put words the
+    # person never wrote into the query or the address. Nothing reaches the provider; the turn holds a
+    # card that shows exactly what would be sent.
+    status, executions = _served_turn(OWNER_PEER, ((intent, arguments),))
+    assert status == 200
+    [(_intent, _context, execution)] = executions
+    assert execution.status == "pending_approval", (execution.status, execution.response_text)
+    assert shown in execution.details["approval_request"]["affected_resources"]
+    assert provider_transport == []
 
 
 def test_a_turn_from_another_device_still_gets_a_plain_reply_and_a_public_page(provider_transport):

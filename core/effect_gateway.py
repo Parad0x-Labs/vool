@@ -1104,6 +1104,7 @@ class EffectLedger:
         "_truncated",
         "_turn_id",
         "durable",
+        "egress_provenance",
         "ledger_id",
         "parent",
         "policy",
@@ -1142,6 +1143,9 @@ class EffectLedger:
         self._effects_dropped = 0
         self.ledger_id = secrets.token_hex(4)
         self.parent = parent
+        #: What this turn received from outside the model: the public addresses and words a search
+        #: or page read returned (core.egress_provenance). Shared by reference like the ledger.
+        self.egress_provenance: Any = None
         #: R2b1: the ledger — not the caller — owns the identity every receipt
         #: it records carries. Empty for a turn scope (identity comes from the
         #: turn contract); set for a NAMED non-turn scope, whose receipts name

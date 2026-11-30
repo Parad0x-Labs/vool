@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "запросить ставку на Kalshi для вас",
     "approval.action.kalshi.market": "прочитать рынок Kalshi",
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
-    "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
+    "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi",
+    "chat.link_check.body": "Эта ссылка содержит больше, чем видно в её тексте. Всё, что есть в адресе, уйдёт этому сайту при открытии. Полный адрес:",
+    "chat.link_check.cancel": "Отмена",
+    "chat.link_check.open": "Открыть",
+    "chat.link_check.title": "Проверьте адрес перед открытием"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "poprosić o zakład w Kalshi w Twoim imieniu",
     "approval.action.kalshi.market": "odczytać rynek Kalshi",
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
-    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
+    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi",
+    "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
+    "chat.link_check.cancel": "Anuluj",
+    "chat.link_check.open": "Otwórz",
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

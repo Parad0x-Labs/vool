@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "paprašyti Kalshi statymo už jus",
     "approval.action.kalshi.market": "perskaityti Kalshi rinką",
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
-    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
+    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas",
+    "chat.link_check.body": "Ši nuoroda turi daugiau, nei rodo jos tekstas. Viskas, kas yra adrese, atidarius nueina tai svetainei. Visas adresas:",
+    "chat.link_check.cancel": "Atšaukti",
+    "chat.link_check.open": "Atidaryti",
+    "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
