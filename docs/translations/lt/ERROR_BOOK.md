@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # VOOL klaidų knyga
@@ -13,8 +13,8 @@ Visos klaidos, kurias VOOL gali jums parodyti, sugeneruotos iš pačios programo
 
 - **Schema:** `vool.fault.v1`
 - **Katalogo versija:** `1`
-- **Katalogo kontrolinė suma:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Gedžių skaičius:** 59
+- **Katalogo kontrolinė suma:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Gedžių skaičius:** 57
 
 Kiekvienas kodas yra pastovus ir niekada nenaudojamas iš naujo kita reikšme. Kiekvienas kodas turi savo skyrių toliau, kurio antraštė yra pats kodas, todėl ieškodami šiame puslapyje kodo taip, kaip jį gavote, rasite jo skyrių, o nuoroda į skyrių yra šio puslapio adresas, po kurio eina `#` ir kodas, kuriame apatiniai brūkšniai pakeisti brūkšneliais. Kiekviename skyriuje nurodyta, kas nutiko, kas galbūt jau įvyko, ką daryti toliau ir ar gali padėti bandymas dar kartą. Jei jūsų gauto kodo šioje knygoje nėra, jis ne iš šios VOOL versijos: patikrinkite, kuri versija jį parodė, arba praneškite apie jį, nurodydami kodą taip, kaip jis parašytas.
 
@@ -67,7 +67,6 @@ Kiekvienas kodas yra pastovus ir niekada nenaudojamas iš naujo kita reikšme. K
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Viršytas išlaidų limitas | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_not_found`](#wallet-not-found) | Piniginė, pasiūlymas ar gavėjas neatpažintas | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Netinkamas piniginės slaptažodis | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Solana papildinys pay neįdiegtas | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Mokėjimo kanalas išjungtas | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | Netinkamas PIN | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Numatymas baigė galioti arba buvo pakeistas | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
@@ -78,7 +77,6 @@ Kiekvienas kodas yra pastovus ir niekada nenaudojamas iš naujo kita reikšme. K
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Piniginė negali iš čia pasirašyti | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Raktų saugojimas tik atmintyje | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Apmokamas išteklius virš automatinės ribos | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | Papildinys x402 neįdiegtas | vidutinis | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Mokėjimo schema nepalaikoma | mažas | Niekas nebuvo išsiųsta, pasirašyta ar pakeista |
 
 ## Prieinamumas
@@ -579,18 +577,6 @@ Visi kodai abėcėlės tvarka. Skyriaus antraštė yra pastovus kodo inkaras.
 - **Bandymas dar kartą:** Bandykite dar kartą, kai atliksite šiame skyriuje nurodytą pakeitimą.
 - **Rimtumas:** mažas · **Kategorija:** politika
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Solana papildinys pay neįdiegtas**
-
-- **Kas nutiko:** Ši versija negali apmokėti Solana x402 ar MPP pasiūlymų: šiame kompiuteryje neįdiegtas pasirenkamas papildinys pay (Solana pay-kit, Python 3.11 ar naujesnis). Niekas nebuvo pasirašyta ar išsiųsta. Visos kitos piniginės funkcijos veikia ir be jo; jį įdiegę bandykite dar kartą.
-- **Kas galbūt jau įvyko:** Niekas nebuvo išsiųsta, pasirašyta ar pakeista
-- **Ką daryti toliau:** Įdiekite pasirenkamą VOOL papildinį pay su Python 3.11 ar naujesniu, kad įjungtumėte pay-kit mokėjimus; piniginė bet kuriuo atveju išlaiko savo pasirašytoją, išlaidų ribas ir patvirtinimą.
-- **Bandymas dar kartą:** Bandykite dar kartą, kai atliksite šiame skyriuje nurodytą pakeitimą.
-- **Rimtumas:** vidutinis · **Kategorija:** politika
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Visi kodai abėcėlės tvarka. Skyriaus antraštė yra pastovus kodo inkaras.
 - **Ką daryti toliau:** Sąmoningai padidinkite VOOL_WALLET_X402_CAP_MINOR arba mokėkite už išteklių atskiru aiškiu prašymu.
 - **Bandymas dar kartą:** Nesiųskite tos pačios užklausos dar kartą nepakeistos.
 - **Rimtumas:** vidutinis · **Kategorija:** politika · **Svarbu saugumui:** taip
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**Papildinys x402 neįdiegtas**
-
-- **Kas nutiko:** Ši versija negali apmokėti x402 pasiūlymų Base tinkle per x402 Foundation SDK: šiame kompiuteryje neįdiegtas pasirenkamas papildinys x402. Niekas nebuvo pasirašyta ar išsiųsta. Visos kitos piniginės funkcijos veikia ir be jo; jį įdiegę bandykite dar kartą.
-- **Kas galbūt jau įvyko:** Niekas nebuvo išsiųsta, pasirašyta ar pakeista
-- **Ką daryti toliau:** Įdiekite pasirenkamą VOOL papildinį x402, kad galėtumėte apmokėti x402 pasiūlymus Base tinkle iš Crypto Pilot piniginės; piniginė bet kuriuo atveju išlaiko savo pasirašytoją, išlaidų ribas ir patvirtinimą.
-- **Bandymas dar kartą:** Bandykite dar kartą, kai atliksite šiame skyriuje nurodytą pakeitimą.
-- **Rimtumas:** vidutinis · **Kategorija:** politika
 
 <a name="x402-scheme-unavailable"></a>
 

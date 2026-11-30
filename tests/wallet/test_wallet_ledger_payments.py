@@ -1,6 +1,6 @@
-"""Payments to paid sites (x402 and MPP through pay-kit) and USDC sends from a wallet that signs on a Ledger.
+"""Payments to paid sites (x402 on Solana) and USDC sends from a wallet that signs on a Ledger.
 
-The same pay-kit lane, quote, caps, approval, claim and settlement as every VOOL wallet; only the signature comes from the
+The same x402 lane, quote, caps, approval, claim and settlement as every VOOL wallet; only the signature comes from the
 Ledger (tests/wallet/_soft_ledger.py: the Solana app's APDUs over the real HID framing). The site may pay the network fee,
 so the Ledger signs a transaction whose first signer is someone else, as the real Solana app allows."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ import uuid
 import pytest
 
 from core.wallet import ledger
-from tests.wallet._rig_paykit import MAINNET_CAIP2, PAID_BODY, ScriptedMppResource, ScriptedPayKitResource
+from tests.wallet._rig_paykit import MAINNET_CAIP2, PAID_BODY, ScriptedPayKitResource
 from tests.wallet._simulated_solana import USDC_MAINNET_MINT
 from tests.wallet._soft_ledger import SoftLedger
 from tests.wallet.test_crypto_pilot_dispatch import PIN, SOLANA_DEVNET, _hold, _sol_key, node, pilot
@@ -26,7 +26,6 @@ from tests.wallet.test_wallet_paykit_pilot import (
     mainnet,
 )
 
-pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
 pytestmark = [pytest.mark.safety]
 
 
@@ -55,15 +54,13 @@ def _ledger_wallet(network: str) -> dict:
     return made
 
 
-@pytest.mark.parametrize("kind", ["x402-site-pays-fee", "mpp-wallet-pays-fee"])
-def test_a_paid_site_is_paid_from_a_ledger_wallet_once_and_settled(capped, soft, kind):
+def test_a_paid_site_is_paid_from_a_ledger_wallet_once_and_settled(capped, soft):
     from core.wallet import paykit_x402, proposals
 
     chain = capped
     wallet = _ledger_wallet(SOLANA_DEVNET)
     payee = _sol_key()
-    resource = ScriptedPayKitResource(chain, amount_minor=AMOUNT, pay_to=payee) if kind.startswith("x402") else \
-        ScriptedMppResource(chain, amount_minor=AMOUNT, recipient=payee, sponsored=False)
+    resource = ScriptedPayKitResource(chain, amount_minor=AMOUNT, pay_to=payee)
     with resource:
         parked = _park(resource, wallet)
         quote = _quote(parked.proposal_id)
@@ -92,17 +89,13 @@ def test_a_paid_site_rejected_on_the_ledger_pays_nothing_and_frees_the_hold(capp
         assert _hold(parked.proposal_id)[2] == "released"
 
 
-@pytest.mark.parametrize("protocol", ["x402", "mpp"])
-def test_a_mainnet_usdc_payment_from_a_ledger_wallet_moves_exactly_the_approved_amount(mainnet, soft, protocol):
+def test_a_mainnet_usdc_payment_from_a_ledger_wallet_moves_exactly_the_approved_amount(mainnet, soft):
     chain = mainnet
     wallet = _ledger_wallet(SOLANA_MAINNET)
     chain.fund_sol(wallet["address"], 20_000_000)
     chain.fund_token(wallet["address"], USDC_MAINNET_MINT, 1_000_000)
     site = _site_account(chain)
-    if protocol == "x402":
-        resource = ScriptedPayKitResource(chain, amount_minor=USDC_AMOUNT, asset=USDC_MAINNET_MINT, pay_to=site, network=MAINNET_CAIP2)
-    else:
-        resource = ScriptedMppResource(chain, amount_minor=USDC_AMOUNT, currency=USDC_MAINNET_MINT, recipient=site, network="mainnet", decimals=6)
+    resource = ScriptedPayKitResource(chain, amount_minor=USDC_AMOUNT, asset=USDC_MAINNET_MINT, pay_to=site, network=MAINNET_CAIP2)
     chain.fund_sol(str(resource.fee_payer.pubkey()), 5_000_000)
     with resource:
         parked = _park(resource, wallet)

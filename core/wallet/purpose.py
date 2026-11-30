@@ -31,8 +31,9 @@ KIND_UNKNOWN = "unknown"
 MECHANISM_DIRECT = "Direct transfer"
 MECHANISM_X402 = "Service payment · x402"
 MECHANISM_CREDIT = "Provider credit · UsePod top-up"
-#: binding version -> the label of a pay-kit lane (3: x402 through Solana pay-kit, 4: an MPP charge through it)
-_MECHANISM_BY_VERSION = {3: f"{MECHANISM_X402} (Solana pay-kit)", 4: "Service payment · MPP (Solana pay-kit)", 5: f"{MECHANISM_X402} (x402 Foundation SDK)"}
+#: binding version -> the label of a one-shot x402 lane (3: x402 on Solana, 4: an MPP charge parked before 0.8.1, when
+#: Solana pay-kit built them, 5: x402 on Base, an EIP-3009 authorization)
+_MECHANISM_BY_VERSION = {3: f"{MECHANISM_X402} (Solana)", 4: "Service payment · MPP (no longer paid)", 5: f"{MECHANISM_X402} (Base, EIP-3009)"}
 
 CHARGE_ONE_RESPONSE = "one paid response for this resource"
 CHARGE_PREPAID_CREDIT = "prepayment: credit held by the provider, spent by later requests"

@@ -239,7 +239,7 @@ def test_every_package_the_app_declares_is_in_the_lock():
     names = {p["name"] for p in _lock_packages()}
     declared = [locked.norm(n) for n in prov.lean_requirements()]
     assert declared and not [n for n in declared if n not in names]
-    for needed in ("zstandard", "eth-abi", "eth-utils", "eth-account", "x402", "pywebview",
+    for needed in ("zstandard", "eth-abi", "eth-utils", "eth-account", "pywebview",
                    "pyobjc-framework-eventkit", "pyobjc-framework-contacts", "pypdf", "xlrd"):
         assert needed in declared, f"the macOS app no longer declares {needed}"
 

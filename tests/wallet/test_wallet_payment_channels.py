@@ -83,26 +83,26 @@ def test_every_channel_starts_on_and_the_owners_choice_is_kept_in_the_wallet_sto
     from core.wallet.store import connection
 
     rows = _channels_by_id()
-    assert list(rows) == ["x402", "paykit_x402", "paykit_mpp", "x402_sdk"]
+    assert list(rows) == ["x402", "paykit_x402", "x402_sdk"]
     assert all(row["on"] and row["default_on"] for row in rows.values()), rows
     # what each channel can pay on today comes from the registry: VOOL's x402 on the rows that declare the exact scheme,
-    # pay-kit on every Solana row whose transfer lane is ready (Mainnet's through the Crypto Pilot sheet), the x402 SDK
-    # on every EVM row with a registered EIP-3009 token whose Crypto Pilot lane is ready (Base Sepolia and Base)
+    # x402 on Solana on every Solana row whose transfer lane is ready (Mainnet's through the Crypto Pilot sheet), x402 on
+    # Base on every EVM row with a registered EIP-3009 token whose Crypto Pilot lane is ready (Base Sepolia and Base)
     assert rows["x402"]["networks"] == ["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "eip155:84532", "eip155:11155111", "eip155:97"], rows["x402"]
-    assert rows["paykit_x402"]["networks"] == rows["paykit_mpp"]["networks"] == ["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]
-    assert rows["x402_sdk"]["networks"] == ["eip155:84532", "eip155:8453"] and rows["x402_sdk"]["built_by"] == "x402 Foundation SDK", rows["x402_sdk"]
+    assert rows["paykit_x402"]["networks"] == ["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]
+    assert rows["x402_sdk"]["networks"] == ["eip155:84532", "eip155:8453"] and rows["x402_sdk"]["built_by"] == "VOOL", rows["x402_sdk"]
 
-    off = channels.set_on("paykit_mpp", False)
-    assert off["on"] is False and channels.is_on("paykit_mpp") is False and channels.is_on("paykit_x402") is True
-    assert _channels_by_id()["paykit_mpp"]["on"] is False
+    off = channels.set_on("paykit_x402", False)
+    assert off["on"] is False and channels.is_on("paykit_x402") is False and channels.is_on("x402_sdk") is True
+    assert _channels_by_id()["paykit_x402"]["on"] is False
     with connection() as conn:
-        assert conn.execute("SELECT value FROM wallet_controls WHERE key = 'channel.paykit_mpp'").fetchone()[0] == "off"
-    assert channels.set_on("paykit_mpp", True)["on"] is True
+        assert conn.execute("SELECT value FROM wallet_controls WHERE key = 'channel.paykit_x402'").fetchone()[0] == "off"
+    assert channels.set_on("paykit_x402", True)["on"] is True
 
     # only the exact value the writer stores turns a channel on: anything else in the row is off, never a default
     with connection() as conn:
-        conn.execute("UPDATE wallet_controls SET value = 'yes' WHERE key = 'channel.paykit_mpp'")
-    assert channels.is_on("paykit_mpp") is False and _channels_by_id()["paykit_mpp"]["on"] is False
+        conn.execute("UPDATE wallet_controls SET value = 'yes' WHERE key = 'channel.paykit_x402'")
+    assert channels.is_on("paykit_x402") is False and _channels_by_id()["paykit_x402"]["on"] is False
 
     with pytest.raises(WalletFault) as unknown:
         channels.set_on("card_rails", True)
@@ -331,21 +331,29 @@ def test_a_payment_stranded_after_its_claim_is_not_handed_to_a_signer_while_its_
         assert proposals.get_proposal(parked.proposal_id).state == proposals.STATE_APPROVED and wallet_env["rpc"].send_count() == 0
 
 
-@pytest.mark.parametrize(("origin", "channel"), [("x402_paykit", "paykit_x402"), ("mpp_paykit", "paykit_mpp")])
-def test_a_pay_kit_channel_that_is_off_parks_nothing_at_any_door(app, wallet_env, origin, channel):
-    """The owner's local propose door takes an origin as given: a pay-kit payment proposed there while its channel is off
-    is refused before anything is written. The other pay-kit channel is a separate choice and keeps working."""
+def test_a_solana_x402_channel_that_is_off_parks_nothing_at_any_door(app, wallet_env):
+    """The owner's local propose door takes an origin as given: a Solana x402 payment proposed there while its channel
+    is off is refused before anything is written. VOOL's own x402 channel is a separate choice and keeps working."""
     from core.wallet import channels, custody, proposals
 
     _post(app, "/api/wallet/pocket/create", {"pin": PIN, "acknowledged_warning": True, "confirmation_phrase": custody.POCKET_CONFIRMATION_PHRASE})
-    channels.set_on(channel, False)
-    status, refused = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": origin, "idempotency_key": "pk:off"})
-    assert status == 403 and refused["error"] == "wallet_payment_channel_off" and refused["fault"]["context"]["channel"] == channel, refused
+    channels.set_on("paykit_x402", False)
+    status, refused = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": "x402_paykit", "idempotency_key": "pk:off"})
+    assert status == 403 and refused["error"] == "wallet_payment_channel_off" and refused["fault"]["context"]["channel"] == "paykit_x402", refused
     assert refused["message"].startswith("That payment goes through a payment channel that is turned off")
     assert proposals.list_proposals(limit=10) == []
-    other = "mpp_paykit" if origin == "x402_paykit" else "x402_paykit"
-    status, parked = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": other, "idempotency_key": "pk:other"})
-    assert status == 200 and parked["proposal"]["origin"] == other, parked
+    status, parked = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": "x402", "idempotency_key": "pk:other"})
+    assert status == 200 and parked["proposal"]["origin"] == "x402", parked
+
+
+def test_an_mpp_charge_is_a_retired_lane_and_parks_nothing(app, wallet_env):
+    """MPP charges were built by Solana pay-kit before 0.8.1: the origin is retired, so no door parks a new one."""
+    from core.wallet import custody, proposals
+
+    _post(app, "/api/wallet/pocket/create", {"pin": PIN, "acknowledged_warning": True, "confirmation_phrase": custody.POCKET_CONFIRMATION_PHRASE})
+    status, refused = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": "mpp_paykit", "idempotency_key": "pk:mpp"})
+    assert status != 200 and refused["fault"]["context"]["reason"] == "payment_lane_removed", refused
+    assert proposals.list_proposals(limit=10) == []
 
 
 def test_the_settings_door_sets_one_channel_and_is_a_trusted_owner_door(app, wallet_env, monkeypatch):
@@ -353,9 +361,9 @@ def test_the_settings_door_sets_one_channel_and_is_a_trusted_owner_door(app, wal
 
     status, body = _post(app, "/api/wallet/channels", {"channel": "paykit_x402", "on": False})
     assert status == 200 and body["channel"]["channel_id"] == "paykit_x402" and body["channel"]["on"] is False, body
-    assert [(row["channel_id"], row["on"]) for row in body["payment_channels"]] == [("x402", True), ("paykit_x402", False), ("paykit_mpp", True), ("x402_sdk", True)]
+    assert [(row["channel_id"], row["on"]) for row in body["payment_channels"]] == [("x402", True), ("paykit_x402", False), ("x402_sdk", True)]
     status, st = _get(app, "/api/wallet/status")
-    assert [(row["channel_id"], row["on"]) for row in st["status"]["crypto_pilot"]["payment_channels"]] == [("x402", True), ("paykit_x402", False), ("paykit_mpp", True), ("x402_sdk", True)]
+    assert [(row["channel_id"], row["on"]) for row in st["status"]["crypto_pilot"]["payment_channels"]] == [("x402", True), ("paykit_x402", False), ("x402_sdk", True)]
 
     # only a boolean is a choice; an unknown channel is not one
     status, bad = _post(app, "/api/wallet/channels", {"channel": "x402", "on": "false"})
@@ -377,27 +385,20 @@ def test_the_settings_door_sets_one_channel_and_is_a_trusted_owner_door(app, wal
     assert channels.is_on("x402") is True
 
 
-def test_the_library_channels_say_whether_this_install_can_use_them(monkeypatch):
-    """The Settings rows say when the pay or x402 extra is missing, or Python is too old for pay-kit, without importing
-    either library."""
-    import importlib.machinery
-    import types
-
+def test_the_channels_say_whether_this_install_can_use_them(monkeypatch):
+    """The Solana lane needs nothing beyond the base install; the Settings row for x402 on Base says when EVM signing
+    (the evm extra) is missing, without importing it."""
     from core.wallet import channels
 
     def rows() -> list[tuple[str, bool, str, str]]:
         return [(c["channel_id"], c["available"], c["reason"], c["needs"]) for c in (channels.view(channel, on=True) for channel in channels.CHANNELS)]
 
     imported: list[str] = []
-    monkeypatch.setattr(channels.importlib.util, "find_spec", lambda name, *a: imported.append(name) or None)
-    assert rows() == [("x402", True, "available", ""), ("paykit_x402", False, "paykit_not_installed", "pay extra"), ("paykit_mpp", False, "paykit_not_installed", "pay extra"),
-                      ("x402_sdk", False, "x402_sdk_not_installed", "x402 extra")]
-    assert set(imported) == {"solana_pay_kit", "x402"}
-
-    monkeypatch.setattr(channels.importlib.util, "find_spec", lambda name, *a: importlib.machinery.ModuleSpec(name, None))
-    assert [row[1:3] for row in rows()] == [(True, "available")] * 4
-    monkeypatch.setattr(channels, "sys", types.SimpleNamespace(version_info=(3, 10, 14)))
-    assert [row[1:3] for row in rows()] == [(True, "available"), (False, "python_below_3_11"), (False, "python_below_3_11"), (True, "available")]
+    monkeypatch.setattr("importlib.util.find_spec", lambda name, *a: imported.append(name) or None)
+    assert rows() == [("x402", True, "available", ""), ("paykit_x402", True, "available", ""), ("x402_sdk", False, "evm_signing_not_installed", "evm extra")]
+    assert set(imported) == {"eth_abi", "eth_utils", "eth_account"}
+    monkeypatch.undo()
+    assert [row[1:3] for row in rows()] == [(True, "available")] * 3
 
 
 def test_a_choice_that_cannot_be_read_is_said_as_unknown_and_keeps_the_pending_list(wallet_env, monkeypatch):

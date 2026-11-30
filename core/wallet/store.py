@@ -171,8 +171,8 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("wallet_usepod_operations", "digest_version", "INTEGER NOT NULL DEFAULT 1"),
     ("wallet_usepod_operations", "payment_kind", "TEXT NOT NULL DEFAULT 'unknown'"),
     ("wallet_transfers", "fee_fork", "TEXT NOT NULL DEFAULT ''"),
-    # this wallet's own signature over a pay-kit payment's message: the key the observer finds a sponsored payment by,
-    # whose id is the resource's fee payer's signature and unknown until the chain proves it ('' = not a pay-kit row)
+    # this wallet's own signature over a Solana x402 payment's message: the key the observer finds a sponsored payment by,
+    # whose id is the resource's fee payer's signature and unknown until the chain proves it ('' = not a Solana x402 row)
     ("wallet_transfers", "payer_signature", "TEXT NOT NULL DEFAULT ''"),
     ("wallet_x402_bindings", "resource_method", "TEXT NOT NULL DEFAULT 'GET'"),
     ("wallet_x402_bindings", "facilitator_id", "TEXT NOT NULL DEFAULT ''"),
@@ -205,7 +205,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # the sha256 of the exact Solana message this proposal's claim signs ('' = none claimed yet, or not a Solana
     # message): two payments never claim one message, so the chain never runs them as one transaction
     ("wallet_proposals", "message_digest", "TEXT NOT NULL DEFAULT ''"),
-    # an x402 SDK payment's EIP-3009 authorization: {kind, token, from_block} at the claim, plus its nonce and window
+    # an x402 payment on Base's EIP-3009 authorization: {kind, token, from_block} at the claim, plus its nonce and window
     # once signed. Such a row takes no account nonce ('' = not an authorization row)
     ("wallet_transfers", "authorization_json", "TEXT NOT NULL DEFAULT ''"),
     # an agent's own small wallet (core.wallet.agent_wallets): the agent it belongs to and where its balance returns

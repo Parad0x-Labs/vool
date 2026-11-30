@@ -10,8 +10,8 @@ answer). In VOOL 0.7.1:
   remain available as test networks.
 - **Payment channels.** **Settings → Crypto → Payment channels** lists every way the wallet
   can pay a website, each with its own on/off switch. A channel that's off refuses before
-  anything is signed. Paying through Solana pay-kit is not included in the downloads, so
-  that channel shows as not usable.
+  anything is signed. VOOL builds every payment itself, on every channel. Paid requests that
+  ask for an MPP charge instead of x402 are refused, and nothing is paid.
 - **One mainnet exception.** The pay-per-call option in the model marketplace in Settings
   can pay from the Solana Mainnet Crypto Pilot wallet in USDC or SOL. Each call waits for
   your approval within your wallet limits and shows the 0.1% VOOL fee. It has not yet been

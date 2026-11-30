@@ -1,11 +1,10 @@
-"""The pay-kit lane's money guards around pay-kit itself, each pinned on its own.
+"""The Solana x402 lane's money guards around VOOL's own builder, each pinned on its own.
 
-The signature guard's rules, the guarded signer and the settlement check need no pay-kit and live in
-``test_wallet_paykit_signer_guards`` so they run in every install. Here: pay-kit's own USDC payment passes the guard
-only as approved, the panic freeze brakes before the claim and before the request, a wallet that is not a pocket
-wallet never reaches a signer, a payment pay-kit did not sign through the guard never leaves, pay-kit's own amount
-guard stays armed, a request in flight is never parked again, and the request and offer bounds hold. One token
-payment goes end to end.
+The signature guard's rules, the guarded signer and the settlement check live in ``test_wallet_paykit_signer_guards``.
+Here: the built USDC payment passes the guard only as approved, the panic freeze brakes before the claim and before
+the request, a wallet that is not a pocket wallet never reaches a signer, a payment not signed through the guard
+never leaves, a request in flight is never parked again, and the request and offer bounds hold. One token payment
+goes end to end.
 """
 from __future__ import annotations
 
@@ -15,11 +14,9 @@ import json
 import pytest
 
 from tests.wallet._rig import OTHER_DESTINATION
-from tests.wallet._rig_paykit import DEVNET_CAIP2, ScriptedMppResource, ScriptedPayKitResource
+from tests.wallet._rig_paykit import DEVNET_CAIP2, ScriptedPayKitResource
 from tests.wallet.test_wallet_paykit_signer_guards import _key, _usdc
 from tests.wallet.test_wallet_paykit_x402 import PIN, _approve, _park, _pocket, env
-
-pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
 
 pytestmark = [pytest.mark.safety]
 
@@ -30,9 +27,9 @@ pytestmark = [pytest.mark.safety]
     ({"amount": "1501"}, "paykit_transfer_amount_differs"),
     ({"feePayer": False}, "paykit_fee_payer_not_the_offer"),
 ], ids=["as-approved", "offer-decimals-9", "offer-amount-1501", "offer-fee-payer-false"])
-def test_paykits_own_usdc_payment_is_signed_only_as_approved(change, reason):
-    """pay-kit builds the real x402 ``exact`` USDC payment; the guard signs it as the owner approved it and refuses an
-    offer that drifted from that."""
+def test_the_built_usdc_payment_is_signed_only_as_approved(change, reason):
+    """VOOL's builder makes the real x402 ``exact`` USDC payment the stored offer asks for; the guard signs it as the
+    owner approved it and refuses an offer that drifted from that."""
     from solders.keypair import Keypair
 
     from core.wallet import paykit_x402
@@ -128,9 +125,8 @@ def test_a_freeze_between_the_signature_and_the_request_keeps_the_payment_home(e
     assert limits.reservation_state(parked.proposal_id) == "released"
 
 
-@pytest.mark.parametrize("rig", [ScriptedPayKitResource, ScriptedMppResource], ids=["x402", "mpp"])
-def test_a_payment_the_freeze_kept_home_is_receipted_and_its_request_can_be_paid_once_unfrozen(env, monkeypatch, rig):
-    """The freeze lands between the first signature and the request, for an x402 offer and for an MPP charge. That
+def test_a_payment_the_freeze_kept_home_is_receipted_and_its_request_can_be_paid_once_unfrozen(env, monkeypatch):
+    """The freeze lands between the first signature and the request. That
     payment ends with its receipt and its effect resolved, and holds nothing against the limits: once the owner lifts
     the freeze, the same request parks a new payment that fits under a per-payee limit of one payment and pays once."""
     from core.runtime_continuity import find_active_unresolved_effect
@@ -155,7 +151,7 @@ def test_a_payment_the_freeze_kept_home_is_receipted_and_its_request_can_be_paid
     monkeypatch.setattr(signers, "signer_for", lambda *a, **k: _FreezesAfterTheFirstSignature(real(*a, **k)))
     profile = _pocket()
     limits.set_limits(profile.wallet_id, "SOL", limits.SpendLimits(per_tx_minor=2000, daily_minor=2500, per_destination_daily_minor=2500))
-    with rig(env["rpc"]) as resource:
+    with ScriptedPayKitResource(env["rpc"]) as resource:
         kept_home = _park(resource, profile)
         with pytest.raises(WalletFault) as exc:
             _approve(kept_home.proposal_id)
@@ -202,31 +198,6 @@ def test_a_wallet_that_is_not_a_pocket_wallet_never_reaches_a_signer(env, monkey
     assert asked == []
     assert proposals.get_proposal(parked.proposal_id).state == proposals.STATE_PENDING_APPROVAL
     assert limits.reservation_state(parked.proposal_id) == ""
-
-
-def test_paykits_own_amount_guard_stays_armed_for_an_mpp_charge(env):
-    """The stored charge is tampered to ask more than the proposal's amount: pay-kit's own guard (the approved amount
-    as its maximum) refuses to build, before this wallet's guard is even reached."""
-    from core.wallet import limits, paykit_mpp, proposals
-    from core.wallet.errors import WalletFault
-    from core.wallet.store import connection
-
-    profile = _pocket()
-    with ScriptedMppResource(env["rpc"]) as resource:
-        parked = _park(resource, profile)
-        with connection() as conn:
-            row = conn.execute("SELECT offer_json FROM wallet_x402_bindings WHERE proposal_id = ?", (parked.proposal_id,)).fetchone()
-            offer = json.loads(row[0])
-            request = json.loads(base64.urlsafe_b64decode(offer["challenge"]["request"] + "=" * (-len(offer["challenge"]["request"]) % 4)))
-            request["amount"] = "1501"
-            offer["challenge"]["request"] = paykit_mpp._mpp("core.base64url").encode_json(request)
-            conn.execute("UPDATE wallet_x402_bindings SET offer_json = ? WHERE proposal_id = ?", (json.dumps(offer), parked.proposal_id))
-        with pytest.raises(WalletFault) as exc:
-            _approve(parked.proposal_id)
-        assert str(exc.value.context["reason"]).startswith("paykit_build_failed:")
-        assert resource.paid_requests == []
-    assert proposals.get_proposal(parked.proposal_id).state == proposals.STATE_FAILED
-    assert limits.reservation_state(parked.proposal_id) == "released"
 
 
 def test_a_request_whose_payment_is_in_flight_is_never_parked_again(env):

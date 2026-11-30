@@ -121,7 +121,6 @@ FAULT_WALLET_OUTBOUND_REFUSED = "wallet_outbound_refused"
 FAULT_EVM_POCKET_CUSTODY_UNAVAILABLE = "evm_pocket_custody_unavailable"
 FAULT_X402_SCHEME_UNAVAILABLE = "x402_scheme_unavailable"
 FAULT_WALLET_DEPENDENCY_UNAVAILABLE = "wallet_dependency_unavailable"
-FAULT_WALLET_PAYKIT_UNAVAILABLE = "wallet_paykit_unavailable"
 FAULT_WALLET_ENVIRONMENT_INACTIVE = "wallet_environment_inactive"
 FAULT_WALLET_AMOUNT_INVALID = "wallet_amount_invalid"
 FAULT_WALLET_CALLER_REFUSED = "wallet_caller_refused"
@@ -138,7 +137,6 @@ FAULT_WALLET_INSUFFICIENT_FUNDS = "wallet_insufficient_funds"
 FAULT_WALLET_RECIPIENT_REFUSED = "wallet_recipient_refused"
 FAULT_WALLET_REQUEST_AMBIGUOUS = "wallet_request_ambiguous"
 FAULT_WALLET_PAYMENT_CHANNEL_OFF = "wallet_payment_channel_off"
-FAULT_WALLET_X402_SDK_UNAVAILABLE = "wallet_x402_sdk_unavailable"
 FAULT_WALLET_SEND_NEEDS_VOOL_WALLET = "wallet_send_needs_vool_wallet"
 # --- the unlock/export surface (core.wallet.custody, core.wallet.pilot_custody and the wallet API).
 # These were EMITTED before they were declared: the closed catalog refused them, wallet_fault
@@ -492,11 +490,6 @@ _WALLET_SPECS: tuple[FaultSpec, ...] = (
               user_message="This build cannot do EVM signing or ABI encoding: the Ethereum libraries are not installed on this machine. Nothing was signed or sent. Solana, custody and spend ceilings are unaffected; once the libraries are installed, try again.",
               operator_action="Install the EVM extras (eth-abi, eth-utils, eth-account) to enable the EVM lanes; every other wallet lane works without them.",
               authority="core.wallet.evm"),
-    FaultSpec(code=FAULT_WALLET_PAYKIT_UNAVAILABLE, category=CATEGORY_POLICY, severity=SEVERITY_MEDIUM,
-              retry=RETRY_AFTER_CHANGE,
-              user_message="This build cannot pay Solana x402 or MPP offers: the optional pay extra (Solana pay-kit, Python 3.11 or newer) is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.",
-              operator_action="Install VOOL's optional pay extra on Python 3.11 or newer to enable pay-kit payments; the wallet keeps its own signer, spend caps and approval either way.",
-              authority="core.wallet.paykit_x402"),
     FaultSpec(code=FAULT_X402_SCHEME_UNAVAILABLE, category=CATEGORY_POLICY, severity=SEVERITY_LOW, retry=RETRY_AFTER_CHANGE,
               user_message="This payment offer needs a scheme this wallet cannot prove end to end, so nothing was signed. Try an offer whose scheme, token and facilitator are verified for this network.",
               operator_action="Use an offer whose scheme, token and facilitator are verified for the network; partial signing support is never improvised.",
@@ -505,10 +498,6 @@ _WALLET_SPECS: tuple[FaultSpec, ...] = (
               user_message="That payment goes through a payment channel that is turned off, so nothing was signed or sent. Turn the channel on in Settings, Crypto, Payment channels, then try again.",
               operator_action="Turn a payment channel on in Crypto settings only if you want payments made through it; the cap and your approval apply on every channel.",
               authority="core.wallet.channels"),
-    FaultSpec(code=FAULT_WALLET_X402_SDK_UNAVAILABLE, category=CATEGORY_POLICY, severity=SEVERITY_MEDIUM, retry=RETRY_AFTER_CHANGE,
-              user_message="This build cannot pay x402 offers on Base through the x402 Foundation SDK: the optional x402 extra is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.",
-              operator_action="Install VOOL's optional x402 extra to pay x402 offers on Base from a Crypto Pilot wallet; the wallet keeps its own signer, spend caps and approval either way.",
-              authority="core.wallet.x402_sdk"),
     FaultSpec(code=FAULT_WALLET_SEND_NEEDS_VOOL_WALLET, category=CATEGORY_POLICY, severity=SEVERITY_LOW, retry=RETRY_AFTER_CHANGE,
               user_message="This account cannot send from VOOL on this network: only a VOOL Wallet created on this device sends here. A connected or watch-only account can still receive and show its balance. Nothing was signed or sent. To send, choose a VOOL Wallet on this device and try again.",
               operator_action="Send from a VOOL Wallet on this device, or send from the connected wallet's own app; nothing in VOOL signs for a connected or watch-only account on this network.",
@@ -583,7 +572,6 @@ _EFFECT_BY_CODE: dict[str, str] = {
     FAULT_EVM_POCKET_CUSTODY_UNAVAILABLE: EFFECT_NONE,
     FAULT_X402_SCHEME_UNAVAILABLE: EFFECT_NONE,
     FAULT_WALLET_DEPENDENCY_UNAVAILABLE: EFFECT_NONE,
-    FAULT_WALLET_PAYKIT_UNAVAILABLE: EFFECT_NONE,
     FAULT_WALLET_ENVIRONMENT_INACTIVE: EFFECT_NONE,
     FAULT_WALLET_AMOUNT_INVALID: EFFECT_NONE,
     FAULT_WALLET_CALLER_REFUSED: EFFECT_NONE,
@@ -600,7 +588,6 @@ _EFFECT_BY_CODE: dict[str, str] = {
     FAULT_WALLET_REQUEST_AMBIGUOUS: EFFECT_NONE,
     FAULT_WALLET_RECOVERY_REFUSED: EFFECT_NONE,
     FAULT_WALLET_PAYMENT_CHANNEL_OFF: EFFECT_NONE,
-    FAULT_WALLET_X402_SDK_UNAVAILABLE: EFFECT_NONE,
     FAULT_WALLET_SEND_NEEDS_VOOL_WALLET: EFFECT_NONE,
     FAULT_WALLET_PASSWORD_INVALID: EFFECT_NONE,  # a failed unlock seals everything back
     FAULT_WALLET_DEVICE_AUTH_UNAVAILABLE: EFFECT_NONE,
@@ -652,8 +639,6 @@ _TITLE_BY_CODE: dict[str, str] = {
     FAULT_EVM_POCKET_CUSTODY_UNAVAILABLE: "Legacy pocket is Solana only",
     FAULT_X402_SCHEME_UNAVAILABLE: "Payment scheme unsupported",
     FAULT_WALLET_DEPENDENCY_UNAVAILABLE: "EVM libraries not installed",
-    FAULT_WALLET_PAYKIT_UNAVAILABLE: "Solana pay extra not installed",
-    FAULT_WALLET_X402_SDK_UNAVAILABLE: "x402 extra not installed",
     FAULT_WALLET_PAYMENT_CHANNEL_OFF: "Payment channel turned off",
     FAULT_WALLET_SEND_NEEDS_VOOL_WALLET: "Sending needs a VOOL Wallet",
     FAULT_WALLET_ENVIRONMENT_INACTIVE: "Wrong network environment",

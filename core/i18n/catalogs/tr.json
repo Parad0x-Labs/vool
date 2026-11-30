@@ -939,12 +939,8 @@
     "fault.wallet_credential_mismatch.message": "İki giriş birbirini tutmadı, bu yüzden hiçbir şey oluşturulmadı. Aynı PIN'i veya parolayı iki kez girin, sonra tekrar deneyin.",
     "fault.wallet_dependency_unavailable.action": "EVM şeritlerini etkinleştirmek için EVM eklerini (eth-abi, eth-utils, eth-account) kurun; cüzdanın diğer her işlevi onsuz çalışır.",
     "fault.wallet_dependency_unavailable.message": "Bu yapı EVM imzalama veya ABI kodlaması yapamaz: Ethereum kitaplıkları bu makinede kurulu değil. Hiçbir şey imzalanmadı veya gönderilmedi. Solana, saklama ve harcama tavanları etkilenmez; kitaplıklar kurulunca tekrar deneyin.",
-    "fault.wallet_paykit_unavailable.action": "pay-kit ödemelerini etkinleştirmek için VOOL'un isteğe bağlı pay ekini Python 3.11 veya daha yenisine kurun; cüzdan her durumda kendi imzalayıcısını, harcama tavanlarını ve onayını korur.",
-    "fault.wallet_paykit_unavailable.message": "Bu yapı Solana x402 veya MPP tekliflerini ödeyemez: isteğe bağlı pay eki (Solana pay-kit, Python 3.11 veya daha yenisi) bu makinede kurulu değil. Hiçbir şey imzalanmadı veya gönderilmedi. Cüzdanın diğer her işlevi onsuz çalışır; kurulunca tekrar deneyin.",
     "fault.wallet_payment_channel_off.action": "Bir ödeme kanalını Kripto ayarlarında yalnızca ödemelerin onun üzerinden yapılmasını istiyorsanız açın; tavan ve sizin onayınız her kanalda geçerlidir.",
     "fault.wallet_payment_channel_off.message": "Bu ödeme kapalı bir ödeme kanalından geçiyor, bu yüzden hiçbir şey imzalanmadı veya gönderilmedi. Kanalı Ayarlar, Kripto, Ödeme kanalları'ndan açın, sonra tekrar deneyin.",
-    "fault.wallet_x402_sdk_unavailable.action": "Bir Crypto Pilot cüzdanından Base'deki x402 tekliflerini ödemek için VOOL'un isteğe bağlı x402 ekini kurun; cüzdan her durumda kendi imzalayıcısını, harcama tavanlarını ve onayını korur.",
-    "fault.wallet_x402_sdk_unavailable.message": "Bu yapı x402 Foundation SDK üzerinden Base'deki x402 tekliflerini ödeyemez: isteğe bağlı x402 eki bu makinede kurulu değil. Hiçbir şey imzalanmadı veya gönderilmedi. Cüzdanın diğer her işlevi onsuz çalışır; kurulunca tekrar deneyin.",
     "fault.wallet_device_auth_denied.action": "Tekrar deneyin ve VOOL'un gösterdiği Touch ID veya Mac parolası isteğini onaylayın. Touch ID ile onay veren bir cüzdanın bunun yerine kullanılacak kendi PIN'i veya parolası yoktur. İstek başarısız olmaya devam ederse cüzdanı kurtarma ifadesinden geri yükleyin (bir Crypto Pilot'u kurulumda gösterilen yedekten) ve ona bir PIN veya parola verin; özel anahtarın dışa aktarılması yine Touch ID veya Mac parolası gerektirir.",
     "fault.wallet_device_auth_denied.message": "Touch ID veya Mac parolanız reddedildi ya da bu cüzdanı açmadı, bu yüzden hiçbir şey oluşturulmadı, değiştirilmedi, hiçbir şeyin kilidi açılmadı, hiçbir şey açığa çıkarılmadı, imzalanmadı veya gönderilmedi. Tekrar deneyin.",
     "fault.wallet_device_auth_unavailable.action": "Yeni bir cüzdan bunun yerine kendi PIN'i veya parolasıyla onay verebilir. Touch ID ile onay veren bir cüzdanın kendi PIN'i veya parolası yoktur: Touch ID ve Mac parolası kullanılamaz kalırsa onu kurtarma ifadesinden geri yükleyin (bir Crypto Pilot'u kurulumda gösterilen yedekten) ve ona bir PIN veya parola verin. Özel anahtarın dışa aktarılması yalnızca Touch ID veya Mac parolasıyla açılır; bu yüzden cüzdanı bunların çalıştığı bir Mac'te geri yükleyin ve orada dışa aktarın.",
@@ -5719,7 +5715,7 @@
     "phone.bot_mail": "Postamı oku",
     "phone.bot_mail_help": "VOOL, {app} üzerinden bağlı postanızı okuyabilir ve içinde arama yapabilir. Orada size gösterdikleri, örneğin gönderenler, konular ve ileti metni, {app} üzerinden geçer ve orada saklanır. Göndermek veya yanıtlamak her zaman bilgisayarınızda onay ister. Her seferinde 30 gün açık kalır."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "83b491497194426f6160779e28834bfd831bda0cbfbe7cc95fba737f55e9813f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
