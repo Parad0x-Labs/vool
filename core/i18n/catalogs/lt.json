@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Raktų paketas rakto nepriėmė. Niekas neišsaugota.",
     "skillkeys.err.remove_failed": "Raktų paketas rakto nepašalino.",
     "settings.row.skill_keys.effect": "Taikoma iškart.",
-    "keys.remove_confirm": "Pašalinti įrašytą raktą „{name}“?\n\nJis bus ištrintas iš šio kompiuterio. Nieko niekur neišsiunčiama. VOOL toliau dirbs be jo."
+    "keys.remove_confirm": "Pašalinti įrašytą raktą „{name}“?\n\nJis bus ištrintas iš šio kompiuterio. Nieko niekur neišsiunčiama. VOOL toliau dirbs be jo.",
+    "settings.local_models.result.tools_refused": "{server} atsakė, bet atmetė VOOL prašymą naudoti įrankius su {model}. Įjunkite įrankių naudojimą (function calling) programoje {server} ir paspauskite Tikrinti dar kartą."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

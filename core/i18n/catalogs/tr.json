@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Anahtar Zinciri anahtarı kabul etmedi. Hiçbir şey kaydedilmedi.",
     "skillkeys.err.remove_failed": "Anahtar Zinciri anahtarı kaldırmadı.",
     "settings.row.skill_keys.effect": "Hemen geçerli.",
-    "keys.remove_confirm": "“{name}” adlı saklı anahtar kaldırılsın mı?\n\nBu makineden silinir. Hiçbir yere hiçbir şey gönderilmez. VOOL, onsuz çalışmaya geri döner."
+    "keys.remove_confirm": "“{name}” adlı saklı anahtar kaldırılsın mı?\n\nBu makineden silinir. Hiçbir yere hiçbir şey gönderilmez. VOOL, onsuz çalışmaya geri döner.",
+    "settings.local_models.result.tools_refused": "{server} yanıt verdi ama VOOL’un {model} ile araç kullanma isteğini reddetti. {server} içinde araç kullanımını (function calling) aç, sonra Yeniden kontrol et’e bas."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

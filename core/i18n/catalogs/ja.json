@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "キーチェーンがキーを受け付けませんでした。何も保存していません。",
     "skillkeys.err.remove_failed": "キーチェーンがキーを削除しませんでした。",
     "settings.row.skill_keys.effect": "即時に適用されます。",
-    "keys.remove_confirm": "保存済みのキー「{name}」を削除しますか？\n\nこのマシンから削除されます。どこにも何も送信しません。VOOLはそのキーなしで動作を続けます。"
+    "keys.remove_confirm": "保存済みのキー「{name}」を削除しますか？\n\nこのマシンから削除されます。どこにも何も送信しません。VOOLはそのキーなしで動作を続けます。",
+    "settings.local_models.result.tools_refused": "{server} は応答しましたが、{model} でツールを使う VOOL の要求を断りました。{server} でツールの使用（function calling）をオンにしてから、「もう一度確認」を押してください。"
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

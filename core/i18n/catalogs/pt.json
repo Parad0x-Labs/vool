@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "O porta-chaves não aceitou a chave. Nada foi guardado.",
     "skillkeys.err.remove_failed": "O porta-chaves não removeu a chave.",
     "settings.row.skill_keys.effect": "Vale imediatamente.",
-    "keys.remove_confirm": "Remover a chave armazenada “{name}”?\n\nEla é excluída desta máquina. Nada é enviado a lugar nenhum. O VOOL passa a funcionar sem ela."
+    "keys.remove_confirm": "Remover a chave armazenada “{name}”?\n\nEla é excluída desta máquina. Nada é enviado a lugar nenhum. O VOOL passa a funcionar sem ela.",
+    "settings.local_models.result.tools_refused": "{server} respondeu, mas recusou o pedido do VOOL para usar ferramentas com {model}. Ative o uso de ferramentas (function calling) em {server} e toque em Verificar de novo."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

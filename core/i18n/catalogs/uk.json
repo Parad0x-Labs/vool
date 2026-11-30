@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "В'язка ключів не прийняла ключ. Нічого не збережено.",
     "skillkeys.err.remove_failed": "В'язка ключів не вилучила ключ.",
     "settings.row.skill_keys.effect": "Діє негайно.",
-    "keys.remove_confirm": "Вилучити збережений ключ «{name}»?\n\nЙого буде видалено з цього комп’ютера. Нічого нікуди не надсилається. VOOL далі працюватиме без нього."
+    "keys.remove_confirm": "Вилучити збережений ключ «{name}»?\n\nЙого буде видалено з цього комп’ютера. Нічого нікуди не надсилається. VOOL далі працюватиме без нього.",
+    "settings.local_models.result.tools_refused": "{server} відповів, але відхилив запит VOOL на використання інструментів з {model}. Увімкніть використання інструментів (function calling) у {server} і натисніть «Перевірити знову»."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

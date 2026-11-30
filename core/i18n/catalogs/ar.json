@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "لم تقبل سلسلة المفاتيح المفتاح. لم يُحفظ شيء.",
     "skillkeys.err.remove_failed": "لم تُزل سلسلة المفاتيح المفتاح.",
     "settings.row.skill_keys.effect": "يسري فورًا.",
-    "keys.remove_confirm": "إزالة المفتاح المحفوظ «{name}»؟\n\nيُحذف من هذا الجهاز. لا يُرسَل شيء إلى أي مكان. يعود VOOL إلى العمل بدونه."
+    "keys.remove_confirm": "إزالة المفتاح المحفوظ «{name}»؟\n\nيُحذف من هذا الجهاز. لا يُرسَل شيء إلى أي مكان. يعود VOOL إلى العمل بدونه.",
+    "settings.local_models.result.tools_refused": "ردّ {server}، لكنه رفض طلب VOOL استخدام الأدوات مع {model}. فعّل استخدام الأدوات (function calling) في {server}، ثم اضغط تحقّق مرة أخرى."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

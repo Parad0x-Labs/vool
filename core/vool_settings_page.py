@@ -5658,6 +5658,8 @@ function widgetLocalModels(stack) {
   };
   const outcomeText = (o) => o.kind === 'ready'
     ? LM('result.ready', '{model} is ready. VOOL will answer with it on this computer.', { model: plainLocalModelName(o.model) })
+    : o.kind === 'not_suitable' && o.reason === 'tools_refused' && o.server
+      ? LM('result.tools_refused', '{server} answered, but turned down VOOL’s request to use tools with {model}. Turn on tool use (function calling) in {server}, then press Check again.', { model: plainLocalModelName(o.model), server: o.server })
     : o.kind === 'not_suitable'
       ? LM('result.not_suitable', '{model} can’t use VOOL’s tools well enough, so VOOL won’t answer with it.', { model: plainLocalModelName(o.model) })
       : o.server
@@ -5815,7 +5817,7 @@ function widgetLocalModels(stack) {
     /* row: { provider_name?, model_name, base_url? }. Adds it when it is not added yet, then runs the check. */
     if (srvBusy || busy) return;
     srvBusy = (row.provider_name || row.base_url || '') + '|' + row.model_name; outcome = null; render();
-    let kind = 'check_unfinished', provider = row.provider_name || '';
+    let kind = 'check_unfinished', reason = '', provider = row.provider_name || '';
     try {
       if (!provider) {
         const addBody = { base_url: row.base_url, model_name: row.model_name };
@@ -5832,9 +5834,9 @@ function widgetLocalModels(stack) {
         provider = String(j.provider_name || '');
       }
       const c = await post('/api/model-tool-certification/run', { provider_name: provider, model_name: row.model_name, timeout_seconds: 150 });
-      kind = String(c.readiness || 'check_unfinished');
+      kind = String(c.readiness || 'check_unfinished'); reason = String(c.reason || '');
     } catch (e) { kind = 'check_unfinished'; }
-    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider };
+    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider, reason };
     await load(); render();
     announce(outcomeText(outcome));
   };
@@ -5890,6 +5892,8 @@ function widgetLocalModels(stack) {
       if (working) rowEl.appendChild(el('div', 'state loading', LM('checking_note', 'Checking {model}. This can take a minute or two.', { model: plainLocalModelName(m.model_name) })));
       if (outcome && outcome.provider === m.provider_name && outcome.model === m.model_name && !working) {
         rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
+      } else if (!working && readiness === 'not_suitable' && m.reason === 'tools_refused') {
+        rowEl.appendChild(el('div', 'state failed', outcomeText({ model: m.model_name, kind: readiness, reason: m.reason, server: serverName(m) })));
       }
       wrap.appendChild(rowEl);
     }

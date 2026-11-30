@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "키체인이 키를 받아들이지 않았습니다. 아무것도 저장하지 않았습니다.",
     "skillkeys.err.remove_failed": "키체인이 키를 삭제하지 않았습니다.",
     "settings.row.skill_keys.effect": "즉시 적용됩니다.",
-    "keys.remove_confirm": "저장된 키 “{name}”을(를) 제거할까요?\n\n이 컴퓨터에서 삭제됩니다. 어디에도 아무 것도 보내지 않습니다. VOOL은 그 키 없이 실행을 이어갑니다."
+    "keys.remove_confirm": "저장된 키 “{name}”을(를) 제거할까요?\n\n이 컴퓨터에서 삭제됩니다. 어디에도 아무 것도 보내지 않습니다. VOOL은 그 키 없이 실행을 이어갑니다.",
+    "settings.local_models.result.tools_refused": "{server}이(가) 응답했지만 {model}로 도구를 쓰려는 VOOL의 요청을 거절했습니다. {server}에서 도구 사용(function calling)을 켠 다음 다시 확인을 누르세요."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

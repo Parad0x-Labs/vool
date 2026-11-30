@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "钥匙串未接受该密钥。未保存任何内容。",
     "skillkeys.err.remove_failed": "钥匙串未移除该密钥。",
     "settings.row.skill_keys.effect": "立即生效。",
-    "keys.remove_confirm": "移除已存储的密钥“{name}”？\n\n它会从这台机器上删除，不会向任何地方发送任何内容。VOOL 会回退到没有这把密钥的运行方式。"
+    "keys.remove_confirm": "移除已存储的密钥“{name}”？\n\n它会从这台机器上删除，不会向任何地方发送任何内容。VOOL 会回退到没有这把密钥的运行方式。",
+    "settings.local_models.result.tools_refused": "{server} 已响应，但拒绝了 VOOL 用 {model} 调用工具的请求。请在 {server} 中开启工具调用（function calling），然后点“重新检查”。"
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

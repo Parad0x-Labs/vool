@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "מחזיק המפתחות לא קיבל את המפתח. שום דבר לא נשמר.",
     "skillkeys.err.remove_failed": "מחזיק המפתחות לא הסיר את המפתח.",
     "settings.row.skill_keys.effect": "חל מיד.",
-    "keys.remove_confirm": "להסיר את המפתח השמור «{name}»?\n\nהוא נמחק מהמחשב הזה. שום דבר לא נשלח לשום מקום. VOOL חוזר לפעול בלעדיו."
+    "keys.remove_confirm": "להסיר את המפתח השמור «{name}»?\n\nהוא נמחק מהמחשב הזה. שום דבר לא נשלח לשום מקום. VOOL חוזר לפעול בלעדיו.",
+    "settings.local_models.result.tools_refused": "{server} ענה, אבל דחה את הבקשה של VOOL להשתמש בכלים עם {model}. הפעל שימוש בכלים (function calling) ב-{server} ולחץ בדוק שוב."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
