@@ -254,9 +254,9 @@ class Client:
                               "affected": item["affected"] if type(item.get("affected")) is int and 0 <= item["affected"] <= 10**9 else 0}
                              for item in _items(part("notices").get("moderation"), 100) if isinstance(item, dict)]
         try:
-            index = badges.held(self.catalog, now=now, target=self.target)
+            index = badges.held(self.catalog, owner=badges.pinned_owner(), now=now, target=self.target)
         except (RegistryError, sqlite3.Error, ValueError, TypeError, KeyError):
-            index = {}
+            index = {}  # no pinned badge owner key, or nothing that verifies: no badge, the listing still shows
         result["badges"] = [] if result["paused"] else badges.badges_for(
             index, "artifact", entry["artifact_sha256"], kind=info["kind"], package_id=package_id, version=version)
         result["reviews"] = self._reviews(package_id)
@@ -354,7 +354,7 @@ class Client:
 
         try:
             answer = decode(self.request(self.origin + PREFIX + "/badges", limit=2 * badges.MAX_BYTES), 2 * badges.MAX_BYTES)
-            badges.keep(self.catalog, answer, now=now)
+            badges.keep(self.catalog, answer, owner=badges.pinned_owner(), now=now)
         except (RegistryError, OSError, sqlite3.Error, ValueError, TypeError, KeyError):
             return  # no badge document, or one that does not verify, grants nothing
 
@@ -364,9 +364,9 @@ class Client:
 
         self._fetch_badges(now=now)
         try:
-            index = badges.held(self.catalog, now=now, target=self.target)
+            index = badges.held(self.catalog, owner=badges.pinned_owner(), now=now, target=self.target)
         except (RegistryError, sqlite3.Error, ValueError, TypeError, KeyError):
-            index = {}
+            index = {}  # no pinned badge owner key, or nothing that verifies: rows show without badges
         for row in rows:
             row["badges"] = badges.badges_for(index, "artifact", row.get("sha256"), kind=row.get("kind"),
                                               package_id=row.get("id"), version=row.get("version"))
@@ -584,7 +584,7 @@ def local_badges() -> dict:
             target = runtime_target()
         except RegistryError:
             target = None  # no release identity: nothing can show as tested on this build
-        return badges.local(root, home() / "config" / STATE_NAME, _shipped_badges(), now=int(time.time()), target=target)
+        return badges.local(root, badges.pinned_owner(), home() / "config" / STATE_NAME, _shipped_badges(), now=int(time.time()), target=target)
     except (RegistryError, OSError, sqlite3.Error, ValueError, TypeError, KeyError):
         return {}
 

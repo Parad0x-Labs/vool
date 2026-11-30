@@ -53,14 +53,17 @@ def facts(artifact: dict) -> dict:
             "license_sha256": hashlib.sha256(artifact["files"]["LICENSE"]).hexdigest()}
 
 
-def badge_facts(stored: dict, root: dict, package_id: str, version: str, sha256: str, kind: str, *, now: int) -> dict:
+def badge_facts(stored: dict, root: dict, owner: dict | None, package_id: str, version: str, sha256: str, kind: str, *,
+                now: int) -> dict:
     """The two team badges of this exact package, from the stored badge document, verified here again.
 
     Anything that does not verify, has run out or names another checksum, version or kind gives no badge.
     """
     result = {"editors_choice": False, "tested_by_vool": False}
+    if owner is None:
+        return result  # no pinned badge owner key: no badge, never another key's word for one
     try:
-        issuer, signed, _ = badges.verify_all(stored, root, now=now)
+        issuer, signed, _ = badges.verify_all(stored, root, owner, now=now)
     except (RegistryError, ValueError, TypeError, KeyError):
         return result
     targets = []

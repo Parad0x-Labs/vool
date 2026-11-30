@@ -68,14 +68,14 @@ def test_a_bundled_skill_gets_its_badge_from_the_releases_signed_document_only(d
     assert set(map(tuple, shown.values())) == {()}  # no other row
 
 
-@pytest.mark.parametrize("case", ["one signature", "list not signed by the root", "another checksum", "another id",
+@pytest.mark.parametrize("case", ["one signature", "list not signed by the owner", "another checksum", "another id",
                                   "badge ran out", "not tested on this build"])
 def test_anything_less_shows_nothing_on_a_bundled_skill(device, case, monkeypatch):
     w = device
     document, signers, issuers = raw_document([bundled(w)]), None, None
     if case == "one signature":
         signers = w.people[:1]
-    elif case == "list not signed by the root":
+    elif case == "list not signed by the owner":
         issuers = issuer_list(w.people, w.keys, role="admission")
     elif case == "another checksum":
         document = raw_document([entry("editors_choice", "f" * 64, w.people, package_id=ROW["id"], digest_type="skill-file")])

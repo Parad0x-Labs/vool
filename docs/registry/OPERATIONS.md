@@ -108,7 +108,7 @@ Limits, so say nothing stronger:
 
 Who holds what:
 
-- The owner holds the main (root) key offline. With it he signs the list of the people he appoints, `badge-issuers.json`. He signs no badge and need not be one of the people.
+- The owner holds the badge owner key offline. With it he signs the list of the people he appoints, `badge-issuers.json`. He signs no badge and is not one of the people: an issuer list that names the owner key is refused. The key's public half is pinned in every release as `core/registry/badge-owner.json`; the registry's main (root) key signs no issuer list, and a build without the pinned owner key shows no badge (Browse works as before).
 - Each appointed person has a key of their own, in a file protected by a passphrase, on their own computer. A badge document counts once two different people on the list have signed it.
 - The signer (the GitHub job or the signing Mac) holds no badge key. It passes the signed files on to the service and signs a stamp, "this document, still current", good for seven days. Whoever can write to the signer's repository can therefore issue no badge.
 - The service checks the list, the two signatures, the number and the chain before it stores a document, and serves it at `GET /registry/api/badges`. Every app and the website check all of it again.
@@ -128,17 +128,17 @@ Public line (send this to the owner): 30698e6a884550b38f47b5008b740a094f7f499565
 Key id: 9c2605372d33df5161daf511c293e78e186ec6df328f18e9243f32446bfbe8e6
 ```
 
-2. The owner signs the list with the main key, on the computer that holds the offline folder (`root.pem` and `trusted-root.json` from the signer's setup). Name at least two people; a third as a spare is sensible:
+2. The owner signs the list with the badge owner key (`owner.pem`, made with `keygen` and kept offline), naming the pinned `badge-owner.json`. Name at least two people; a third as a spare is sensible. `--trusted-root` (by default the one in this checkout) is read only to refuse a badge key that is also one of the registry's own keys:
 
 ```text
-$ python -m registry_service.badges issuers --root-key usb/root.pem --trusted-root usb/trusted-root.json \
+$ python -m registry_service.badges issuers --owner-key usb/owner.pem --owner core/registry/badge-owner.json \
     --key 30698e6a...6444 --key 1e70ab2c...752c --key 1cb89fd0...9524 --out badges/badge-issuers.json
-Passphrase for root.pem:
+Passphrase for owner.pem:
 Issuer list 1, good until 2028-02-11. Appointed keys:
   9c2605372d33df5161daf511c293e78e186ec6df328f18e9243f32446bfbe8e6
   cbeb1f07aa3834fdc4bff609483efbd75b4e3e0d9f3ba5ed7a7f70c248389b8d
   ebde5f3df59fcfc7a253663d67e7933b2842dcb88cf2b5652b872504e1b538b0
-Signed with the main key and written to badge-issuers.json.
+Signed with the badge owner key and written to badge-issuers.json.
 ```
 
 3. Commit `badges/badge-issuers.json` to the signer's repository (on the signing Mac: put it in `FOLDER/badges/`).
@@ -178,7 +178,7 @@ $ python -m registry_service.badges sign --key ben.pem badges/badges.json
 Passphrase for ben.pem:
 Signed badge document 1: 2 of 2 signatures. It is complete. Run check, then put it in the signer repository as badges/badges.json through a pull request.
 
-$ python -m registry_service.badges check badges/badges.json --issuers badges/badge-issuers.json --trusted-root authority/trusted-root.json
+$ python -m registry_service.badges check badges/badges.json --issuers badges/badge-issuers.json --owner core/registry/badge-owner.json
 Badge document 1 holds: two appointed people signed it. It runs out on 2027-05-12.
   Tested by VOOL  alice/notes 1.0.0 on VOOL 0.7.1  (180 days left)
   Editor's Choice  alice/notes 1.0.0  (365 days left)
@@ -188,7 +188,7 @@ Badge document 1 holds: two appointed people signed it. It runs out on 2027-05-1
 Merge the pull request that carries `badges/badges.json` (and `badges/badges.txt`). The next signer run passes the document on; its report then carries `"badges": {"sequence": 1, "badges": 2}`. A document that does not verify is not sent, and the public run log shows `"badges_waiting": true`; `check` says why:
 
 ```text
-$ python -m registry_service.badges check badges/badges.json --issuers badges/badge-issuers.json --trusted-root authority/trusted-root.json
+$ python -m registry_service.badges check badges/badges.json --issuers badges/badge-issuers.json --owner core/registry/badge-owner.json
 Refused: 1 of 2 appointed people have signed this document. Each one runs: sign --key THEIR-KEY badges.json
 ```
 
