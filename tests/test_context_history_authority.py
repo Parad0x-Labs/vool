@@ -1194,11 +1194,11 @@ def test_provider_failure_notices_close_their_exchange_instead_of_replaying_as_a
     # turn had failed (measured live 2026-09-17: twenty retry turns' 402 notices made the
     # model deny an artifact riding its own prompt). Each must close its exchange.
     notices = [
-        "UsePod answered HTTP 402 no_provider_at_price: no provider was serving "
+        "Acme answered HTTP 402 no_provider_at_price: no provider was serving "
         "`claude-haiku-4-5` at the approved price when the request arrived.",
-        "UsePod answered HTTP 402 insufficient_balance: the provider reports that the "
+        "Acme answered HTTP 402 insufficient_balance: the provider reports that the "
         "prepaid balance did not cover this request.",
-        "UsePod answered HTTP 402 payment or balance required (hint) for `claude-haiku-4-5`.",
+        "Acme answered HTTP 402 payment or balance required (hint) for `claude-haiku-4-5`.",
         "`claude-haiku-4-5` was the only model this turn was allowed to use, and it did "
         "not return a usable reply. I won't answer as a different model than the one selected.",
         "`claude-haiku-4-5` failed, and this turn's fallback time budget ran out before "
@@ -1212,7 +1212,7 @@ def test_a_real_answer_quoting_a_failure_shape_stays_history() -> None:
     # Fail-open control: a genuine answer that merely mentions the notice wording is not a
     # notice, and must never be collapsed out of the transcript.
     assert not assistant_text_is_runtime_failure_notice(
-        "The UsePod lane answered HTTP 402 twice while retrying, but the file is ready: "
+        "The paid lane answered HTTP 402 twice while retrying, but the file is ready: "
         "<html>complete board</html>"
     )
     assert not assistant_text_is_runtime_failure_notice(
@@ -1245,7 +1245,7 @@ def test_the_newest_artifact_wins_when_retries_bury_two_boards() -> None:
     row("assistant", "```html\n" + ("a" * 6_100) + "\n```")
     for index in range(18):
         row("user", f"continue the previous implementation ({index})")
-        row("assistant", "UsePod answered HTTP 402 no_provider_at_price: nothing was answered.")
+        row("assistant", "Acme answered HTTP 402 no_provider_at_price: nothing was answered.")
     row("user", "build the second board")
     row("assistant", "```html\n" + ("b" * 6_200) + "\n```")
     for index in range(18):

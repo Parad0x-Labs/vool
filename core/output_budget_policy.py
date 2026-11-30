@@ -260,7 +260,7 @@ def resolve_output_budget(
 
 #: Models OBSERVED to reason, from the provider's own terminal facts (a length-finish with
 #: reasoning tokens present, or the endpoint's typed "reasoning is mandatory" refusal). A lane
-#: whose feed publishes no per-model capability -- the UsePod marketplace lists pricing only --
+#: whose feed publishes no per-model capability -- a marketplace that lists pricing only --
 #: still hands the runtime this evidence on the first call that exhausts; recording it lets
 #: every later sizing and retry decision for THAT model read a fact the provider itself
 #: reported, instead of a name guess. Process-local and never persisted: it is an observation
@@ -302,7 +302,7 @@ def manifest_declares_reasoning(manifest: Any) -> bool:
     Source (4): the provider's own TERMINAL FACTS --
     a length-finish with reasoning present, or the endpoint's typed reasoning-mandate refusal --
     recorded by the invoke loop the moment it observes one. This is the source for lanes whose
-    feeds publish no capability at all (the UsePod marketplace lists pricing only), and it is
+    feeds publish no capability at all (a marketplace that lists pricing only), and it is
     how the FIRST exhausted call teaches the SECOND sizing without anyone inventing a capability.
     """
     name = str(getattr(manifest, "model_name", "") or "").strip().lower()

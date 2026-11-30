@@ -290,9 +290,6 @@ def _selected_model_block_cause(block_reason: str, *, model_was_attempted: bool)
         return "the request was missing its routing identity"
     if code == "selected_provider_excluded_before_invocation":
         return "its provider lane is not available right now"
-    if code == "payment_lane_removed":
-        # A pick saved for UsePod, whose lane left VOOL in 0.8: refused before anything was sent.
-        return "it ran on UsePod, which is no longer part of VOOL, so nothing was sent and nothing was charged"
     if model_was_attempted:
         if _is_http_rate_limit(code):
             return "the provider refused the request with HTTP 429 (rate limit); wait and retry, or select another model"

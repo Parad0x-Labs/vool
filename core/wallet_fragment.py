@@ -468,8 +468,8 @@ function renderStatus(){
     var lim = st.limits || {};
     if (lim.per_tx_minor) { var limLine = el('div', 'vw-line', 'Limits, in the coin’s smallest units: per payment ' + lim.per_tx_minor + ', per day ' + lim.daily_minor + ', per recipient per day ' + lim.per_destination_daily_minor); limLine.id = 'vwLimitsLine'; dev.appendChild(limLine); }
     var fees = st.dna_fees || null;
-    // The DNA service fee was charged only on UsePod's paid answers, and UsePod has stopped: the line and its threshold
-    // controls are shown only to a person with DNA fees on record, never as a fee anyone new is charged.
+    // No lane in this build makes a payment that carries the DNA service fee: the line and its threshold controls are
+    // shown only to a person with DNA fees on record from an older VOOL, never as a fee anyone new is charged.
     if (fees && fees.policy && (fees.identities || []).length) {
       var feeLine = el('div', 'vw-line'); feeLine.id = 'vwDnaFeesLine';
       var ids = fees.identities || [];
@@ -2815,18 +2815,16 @@ function syncPilotCards(st, asked){
 function pilotCardFor(p){
   var card = el('div', 'msg assistant vw-card'); card.setAttribute('data-proposal', p.proposal_id); card.setAttribute('data-pilot', '1');
   var collection = p.dna_fee_collection || null;
-  var companion = p.companion_collection && p.companion_collection.collection_id ? p.companion_collection : null;
-  card.appendChild(el('div', 'vw-title', collection ? 'DNA service fee collection' : (p.purpose && p.purpose.kind === 'service' ? 'Service payment request' : (p.purpose && p.purpose.kind === 'credit' ? 'Provider credit request' : 'Transfer request'))));
+  card.appendChild(el('div', 'vw-title', collection ? 'DNA service fee collection' : (p.purpose && p.purpose.kind === 'service' ? 'Service payment request' : 'Transfer request')));
   card.appendChild(purposeBlock(p.purpose, 'Transfer request'));
   card.appendChild(el('div', 'vw-row', 'network: ' + chainLabel(p.network)));
   var toRow = el('div', 'vw-row'); toRow.appendChild(document.createTextNode('to: ')); toRow.appendChild(el('span', 'vw-ident', p.destination || (p.purpose && p.purpose.beneficiary) || '')); card.appendChild(toRow);
   card.appendChild(el('div', 'vw-row', 'proposed by ' + (p.origin || 'unknown') + (p.memo ? ' · ' + p.memo : '') + ' · ' + p.proposal_id));
   if (collection) { var cRow = el('div', 'vw-row', 'fee payment: ' + collection.amount_exact + ' of accrued DNA service fees to the treasury · ' + (collection.state_label || collection.state)); cRow.setAttribute('data-dna-fee-collection', collection.collection_id); card.appendChild(cRow); }
-  if (companion) { var kRow = el('div', 'vw-row', 'includes previously accrued DNA fees: ' + companion.amount_exact + ' ' + (companion.asset || '') + ' collected with this payment under its approval · ' + (companion.state_label || companion.state)); kRow.setAttribute('data-companion-collection', companion.collection_id); card.appendChild(kRow); }
   var controls = el('div', 'vw-row');
-  if (p.origin === 'usepod') {
-    // UsePod left VOOL in 0.8: a request an older VOOL left waiting can never be quoted or approved, so it offers no
-    // review, only the plain fact and a way to clear it (a rejection signs and sends nothing)
+  if (p.lane_available === false) {
+    // a request an older VOOL left waiting on a lane this build does not have can never be quoted or approved, so it
+    // offers no review, only the plain fact and a way to clear it (a rejection signs and sends nothing)
     var gone = el('div', 'vw-row', WT('wallet.service_removed', 'This service was removed from VOOL. Nothing was paid.')); gone.setAttribute('data-service-removed', '1');
     card.appendChild(gone);
     var dismiss = el('button', 'vw-btn vw-dismiss', WT('wallet.service_removed_dismiss', 'Dismiss')); dismiss.type = 'button';

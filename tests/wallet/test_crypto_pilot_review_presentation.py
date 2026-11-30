@@ -157,24 +157,11 @@ def test_x402_purpose_without_a_binding_says_the_request_is_not_on_record() -> N
     assert "api.example.test" not in json.dumps(view)  # the memo's URL is not consulted
 
 
-def test_an_older_usepod_top_up_still_reads_as_prepaid_credit_from_its_operation_record(wallet_home) -> None:
-    """The UsePod lane left VOOL in 0.8; a top-up an older VOOL recorded keeps its purpose in the history."""
-    from core.wallet.store import utcnow
-
-    pid = f"pay-{uuid.uuid4().hex[:20]}"
-    with connection() as conn:
-        conn.execute(
-            "INSERT INTO wallet_usepod_operations (operation_key, provider, correlation_id, authority, network, asset, pay_to, amount_minor, expires_at, resource,"
-            " requirement_digest, proposal_id, wallet_id, state, mint_token, mint_lease_until, detail, created_at, updated_at, digest_version, payment_kind)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2, 'prepaid_credit')",
-            ("usepod.example|corr-1", "usepod.example", "corr-1", "core.wallet.usepod", BASE_SEPOLIA, "ETH", "0x8a4af57c4a4c4d978b58db77a8fcf724e3faeb1a", 1_000_000_000_000_000,
-             4_102_444_800.0, "https://usepod.example/models/summarize", "d" * 64, pid, "wallet-test", "proposed", "", 0, "{}", utcnow(), utcnow()),
-        )
-    assert purpose._usepod_record(pid) is not None
-    view = purpose.purpose_for(_proposal(proposals.ORIGIN_USEPOD, "UsePod top-up https://usepod.example/models/summarize", proposal_id=pid))
-    assert view["kind"] == purpose.KIND_CREDIT and view["mechanism_label"] == purpose.MECHANISM_CREDIT
-    assert view["headline"] == "Prepay usepod.example credit for https://usepod.example/models/summarize"
-    assert view["charge_scope"] == purpose.CHARGE_PREPAID_CREDIT and "not service delivered" in view["note"]
+def test_a_request_on_a_lane_this_build_lacks_reads_as_purpose_unknown() -> None:
+    """A proposal an older VOOL wrote on a lane this build has no code for is never dressed up: its memo is not read."""
+    view = purpose.purpose_for(_proposal("gone-lane", "Top-up https://gone.example/models/summarize"))
+    assert view["kind"] == purpose.KIND_UNKNOWN and view["mechanism_label"] == "Purpose unknown"
+    assert "gone-lane" in view["note"] and "gone.example" not in json.dumps(view)
 
 
 # --- the quote carries purpose and shortened forms; every figure round-trips its integer ---------------------------

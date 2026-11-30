@@ -491,10 +491,10 @@ def test_no_usable_answer_names_only_the_model_that_was_actually_attempted() -> 
 def test_a_pin_refused_before_its_adapter_ran_never_footers_another_models_call_as_not_sent(
     ledger: dict, expected: str
 ) -> None:
-    """The router refuses a pin before its adapter (a spend cap, a refused reservation, a pick
-    saved for the removed payment lane) with model_was_attempted False. The turn ledger counts a
+    """The router refuses a pin before its adapter (a spend cap, a refused
+    reservation) with model_was_attempted False. The turn ledger counts a
     call only when an adapter is entered, so it never holds the refused pin: any call it holds
-    belongs to another model that really got a request. "Not sent" was true only while the UsePod
+    belongs to another model that really got a request. "Not sent" was true only while a payment-lane
     adapter counted its own refusals; it must not come back over another model's call."""
     result = {
         "response": "The selected model could not run.",

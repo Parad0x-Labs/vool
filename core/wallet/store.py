@@ -82,14 +82,6 @@ SCHEMA = (
         block_ref INTEGER, block_hash TEXT, finality_seen TEXT, evidence_kind TEXT, offered_exit_json TEXT NOT NULL DEFAULT '{}',
         crossing_block INTEGER, crossing_block_hash TEXT, stopped_waiting_at REAL, observe_until REAL, a6_outcome TEXT,
         effect_instance_id TEXT, a6_resolved_at TEXT, last_receipt_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
-    """CREATE TABLE IF NOT EXISTS wallet_usepod_operations (
-        operation_key TEXT PRIMARY KEY, provider TEXT NOT NULL, correlation_id TEXT NOT NULL, authority TEXT NOT NULL,
-        network TEXT NOT NULL, asset TEXT NOT NULL, pay_to TEXT NOT NULL, amount_minor INTEGER NOT NULL, expires_at REAL NOT NULL,
-        resource TEXT NOT NULL DEFAULT '', requirement_digest TEXT NOT NULL, proposal_id TEXT NOT NULL DEFAULT '', wallet_id TEXT NOT NULL DEFAULT '',
-        state TEXT NOT NULL, mint_token TEXT NOT NULL DEFAULT '', mint_lease_until REAL NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_usepod_operations_proposal ON wallet_usepod_operations(proposal_id) WHERE proposal_id <> ''",
-    "CREATE INDEX IF NOT EXISTS idx_wallet_usepod_operations_correlation ON wallet_usepod_operations(correlation_id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_transfers_tx ON wallet_transfers(network, tx_id) "
     "WHERE tx_id IS NOT NULL AND state NOT IN ('released', 'discarded', 'cancelled')",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_transfers_nonce ON wallet_transfers(network, from_address, nonce) "
@@ -144,7 +136,7 @@ SCHEMA = (
 TABLES: tuple[str, ...] = (
     "wallet_profiles", "wallet_proposals", "wallet_proposal_events", "wallet_spend_ledger", "wallet_limits",
     "wallet_card_tokens", "wallet_receipts", "wallet_signing_requests", "wallet_x402_bindings", "wallet_controls",
-    "wallet_facilitators", "wallet_unlock_attempts", "wallet_quotes", "wallet_transfers", "wallet_usepod_operations",
+    "wallet_facilitators", "wallet_unlock_attempts", "wallet_quotes", "wallet_transfers",
     "wallet_agent_allowances", "wallet_agent_allowance_services", "wallet_agent_spends", "wallet_agent_decisions", "wallet_agent_helper_terms",
     "wallet_roles", "wallet_main", "wallet_keychain_backups", "wallet_usb_backups", "wallet_security_keys",
     "wallet_ledgers",
@@ -168,8 +160,6 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("wallet_transfers", "fee_state", "TEXT NOT NULL DEFAULT ''"),
     ("wallet_transfers", "fee_known_minor", "INTEGER"),
     ("wallet_transfers", "fee_missing_json", "TEXT NOT NULL DEFAULT '[]'"),
-    ("wallet_usepod_operations", "digest_version", "INTEGER NOT NULL DEFAULT 1"),
-    ("wallet_usepod_operations", "payment_kind", "TEXT NOT NULL DEFAULT 'unknown'"),
     ("wallet_transfers", "fee_fork", "TEXT NOT NULL DEFAULT ''"),
     # this wallet's own signature over a Solana x402 payment's message: the key the observer finds a sponsored payment by,
     # whose id is the resource's fee payer's signature and unknown until the chain proves it ('' = not a Solana x402 row)

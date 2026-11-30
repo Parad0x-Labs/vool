@@ -63,7 +63,7 @@ def _settings_inventory() -> tuple[set[str], set[str]]:
 
 def _names_something_real(hop: str, inventory: set[str]) -> bool:
     """A hop lands if it is a real title/row/control, the leading words of a longer real
-    one ("UsePod spending" of "UsePod spending approval"), or a real one followed by the
+    one ("Your keys" of "Your keys and limits"), or a real one followed by the
     sentence continuing ("Your keys first" of "Your keys")."""
     if hop in inventory:
         return True
@@ -114,7 +114,6 @@ def test_every_settings_pointer_names_a_group_row_or_real_control() -> None:
     # Real controls deeper inside groups that directions legitimately name. Each is proven
     # present in the page source so this set cannot quietly rot.
     page_src = (CORE / "vool_settings_page.py").read_text(encoding="utf-8")
-    # UsePod is out of core in 0.8 (owner decision, 2026-11-12): its panel and spending row are gone.
     controls = {"Save key", "X"}
     for control in controls:
         assert control in page_src, f"curated control {control!r} no longer exists on the page"

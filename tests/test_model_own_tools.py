@@ -281,7 +281,6 @@ def test_the_reservation_holds_the_search_and_a_call_over_the_cap_is_refused(mon
     from core import paid_call_reservation as pcr
     from core.model_spend_ledger import reserve_spend
 
-    monkeypatch.setattr("core.model_pricing.reservation_price_refusal", lambda *_: "")
     monkeypatch.setattr("core.model_pricing.estimate_call_usd", lambda **_: SimpleNamespace(usd=0.24))
     limits = SimpleNamespace(per_call_usd=0.25, per_task_usd=1.0, daily_usd=5.0, monthly_usd=25.0)
     plain = pcr._reservation_ceiling_usd(provider_id="openrouter-byok:m", model_id="m", prompt_tokens=10, completion_tokens=10, limits=limits)

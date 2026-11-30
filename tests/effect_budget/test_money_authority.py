@@ -35,9 +35,9 @@ from tests.effect_budget.conftest import *  # noqa: F403 — fixtures
 NETWORK = "solana:synthetic-cluster"
 USDC = AssetIdentity(network=NETWORK, asset="SyntheticUsdcMint11111111111111111111111111", decimals=6, symbol="USDC")
 SOL = AssetIdentity(network=NETWORK, asset="native", decimals=9, symbol="SOL")
-PROVIDER = "usepod-synthetic"
-ACCOUNT = "usepod-synthetic:acct-1"
-X402_ACCOUNT = "usepod-synthetic:x402-payer-1"
+PROVIDER = "prepaid-synthetic"
+ACCOUNT = "prepaid-synthetic:acct-1"
+X402_ACCOUNT = "prepaid-synthetic:x402-payer-1"
 PAYER = "wallet-synthetic-payer-1"
 
 
@@ -341,7 +341,7 @@ def test_the_grant_binds_every_economic_fact_and_nothing_else_passes():
         "model": _prepaid("op-m", grant, 1_000, model="model-z"),
         "route": _prepaid("op-r", grant, 1_000, route="centralized-only"),
         "provider": _prepaid("op-p", grant, 1_000, provider="someone-else"),
-        "account": _prepaid("op-a", grant, 1_000, account="usepod-synthetic:acct-2"),
+        "account": _prepaid("op-a", grant, 1_000, account="prepaid-synthetic:acct-2"),
         "task": _prepaid("op-t", grant, 1_000, task="task-2"),
     }
     for label, request in mismatches.items():
@@ -517,7 +517,7 @@ def test_an_x402_surplus_is_provider_credit_and_never_a_wallet_refund():
         receipt.liability_id,
         SettlementEvidence(
             evidence_kind=ebm.EVIDENCE_PROVIDER_USAGE_RECEIPT,
-            evidence_id="usepod-receipt-1",
+            evidence_id="provider-receipt-1",
             source="provider",
             actuals={ebm.FLOW_INFERENCE_EXPENSE: 30_000},
             credits=(CreditLine(asset=USDC, account=X402_ACCOUNT, amount_atomic=170_000, verified=True),),
@@ -532,7 +532,7 @@ def test_an_x402_surplus_is_provider_credit_and_never_a_wallet_refund():
     assert f"{PAYER}|{USDC.key}" not in projection["provider_credit"], "provider credit never lands in the wallet"
     too_much = SettlementEvidence(
         evidence_kind=ebm.EVIDENCE_PROVIDER_BILLING_STATEMENT,
-        evidence_id="usepod-statement-x",
+        evidence_id="provider-statement-x",
         source="provider",
         credits=(CreditLine(asset=USDC, account=X402_ACCOUNT, amount_atomic=180_000, verified=True),),
     )
@@ -592,7 +592,7 @@ def test_a_topup_is_outflow_plus_credit_and_its_credit_waits_for_provider_verifi
         receipt.liability_id,
         SettlementEvidence(
             evidence_kind=ebm.EVIDENCE_PROVIDER_BILLING_STATEMENT,
-            evidence_id="usepod-deposit-credited",
+            evidence_id="provider-deposit-credited",
             source="provider",
             credits=(CreditLine(asset=USDC, account=ACCOUNT, amount_atomic=5_000_000, verified=True),),
         ),
@@ -617,7 +617,7 @@ def test_unknown_holds_the_maximum_and_only_external_proof_releases_it():
     assert _refusal(ebm.record_unsent, receipt.liability_id, claim_row["claim_token"], evidence=local).code == ebm.MONEY_EVIDENCE_INSUFFICIENT
     by_user = UnsentEvidence(proof_kind=ebm.UNSENT_PROVIDER_NOT_RECEIVED, evidence_id="user-says", source="user")
     assert _refusal(ebm.record_unsent, receipt.liability_id, evidence=by_user).code == ebm.MONEY_EVIDENCE_INSUFFICIENT
-    provider = UnsentEvidence(proof_kind=ebm.UNSENT_PROVIDER_NOT_RECEIVED, evidence_id="usepod-no-such-request", source="provider")
+    provider = UnsentEvidence(proof_kind=ebm.UNSENT_PROVIDER_NOT_RECEIVED, evidence_id="provider-no-such-request", source="provider")
     assert ebm.record_unsent(receipt.liability_id, evidence=provider) == ebm.LIABILITY_UNSENT
     assert ebm.reserve_liability(_prepaid("op-next", grant, 2_000_000)).state == ebm.LIABILITY_RESERVED
 

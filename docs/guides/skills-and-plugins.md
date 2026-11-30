@@ -193,8 +193,6 @@ it yourself or ask VOOL in chat to write it for you, then review and install it 
   listing is not a recommendation.
 * Some plugins that run their own programs stay off on a computer that can't keep them walled off
   from your saved keys; VOOL says so on the plugin. Plugins that only connect a service still work.
-* UsePod and Eyebrow are no longer part of VOOL. A key you saved for either in an older VOOL stays
-  on this computer and is not used.
 
 For the details of each check, see [Add-on checks](addon-security.md). To build your own, see
 [Make your own skill](make-your-own-skill.md) and [Build for VOOL](../creators/README.md).

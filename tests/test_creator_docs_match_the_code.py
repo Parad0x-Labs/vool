@@ -26,7 +26,7 @@ REFERENCE = CREATORS / "reference"
 GENERATED = ("plugin-refusals.md", "skill-rules.md", "names-kept-back.md")
 # Where the sentences a maker can meet are written.
 SOURCES = (
-    "core/plugin_identity.py", "core/plugin_manifest.py", "core/plugin_migration.py", "core/plugin_manager.py",
+    "core/plugin_identity.py", "core/plugin_manifest.py", "core/plugin_manager.py",
     "core/plugin_lifecycle.py", "core/registry/checks.py", "core/registry/artifact.py", "core/skill_tools.py",
     "core/skill_frontmatter.py", "core/skill_package.py", "tools/community_skills.py", "tools/community_skills_try.py", "tools/plugin_check.py",
 )

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal
 from typing import Any
 
 
@@ -39,35 +39,16 @@ def _response_usage_details(response: Any, *, cost_class: str = "") -> dict[str,
         "request_seconds": _number(metadata.get("vool_call_seconds")),
         "cost_state": "unreported",
     }
-    receipt = metadata.get("receipt") or {}
-    if receipt.get("schema") == "vool.usepod.receipt.v1" and receipt.get("operation_id"):
-        result["operation_id"] = receipt["operation_id"]
-        cost = receipt.get("cost") or {}
-        result["currency"] = "USDC"
-        exact = _number(cost.get("exact_atomic"))
-        bound = _number(cost.get("usage_upper_bound_atomic"))
-        if exact is not None and cost.get("unit") == "usdc_microunit":
-            result.update(cost_state="exact", amount=exact / 1_000_000)
-        elif bound is not None and receipt.get("pricing_unit") == "usdc_microunit":
-            result.update(cost_state="upper_bound", amount=bound / 1_000_000)
-        # These axes are estimates at this operation's approved ceilings, never exact charges.
-        rates = receipt.get("price_ceiling_microunits_per_million") or {}
-        tokens = receipt.get("usage") or {}
-        for axis in ("input", "output"):
-            n, rate = _number(tokens.get(axis + "_tokens")), _number(rates.get(axis))
-            if n is not None and rate is not None:
-                result[axis + "_bound"] = str(Decimal(str(n)) * Decimal(str(rate)) / Decimal(10**12))
-    else:
-        exact = _number(usage.get("cost"))
-        details = usage.get("cost_details") or {}
-        if usage.get("is_byok") or details.get("is_byok"):
-            upstream = _number(details.get("upstream_inference_cost"))
-            if exact is not None and upstream is not None:
-                exact += upstream
-        if exact is not None:
-            result.update(cost_state="exact", amount=exact, currency="USD")
-        elif cost_class in {"free_local", "free_cloud"}:
-            result.update(cost_state="free", amount=0, currency="USD")
+    exact = _number(usage.get("cost"))
+    details = usage.get("cost_details") or {}
+    if usage.get("is_byok") or details.get("is_byok"):
+        upstream = _number(details.get("upstream_inference_cost"))
+        if exact is not None and upstream is not None:
+            exact += upstream
+    if exact is not None:
+        result.update(cost_state="exact", amount=exact, currency="USD")
+    elif cost_class in {"free_local", "free_cloud"}:
+        result.update(cost_state="free", amount=0, currency="USD")
     return result
 
 
@@ -95,26 +76,14 @@ def usage_display_parts(details: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[str, list[dict[str, Any]]] = {}
     unknown = any(d.get("cost_state") == "unreported" for d in details)
     for d in details:
-        if d.get("cost_state") in {"exact", "upper_bound"}:
+        if d.get("cost_state") == "exact":
             groups.setdefault(d["currency"], []).append(d)
     for currency, rows in groups.items():
         amount = sum(Decimal(str(d["amount"])) for d in rows)
         text = format(amount, '.8f').rstrip('0').rstrip('.') or '0'
-        bounded = any(d["cost_state"] == "upper_bound" for d in rows)
         prefix = "reported calls " if unknown else ""
-        key = "proof.usage." + ("upper_bound" if bounded else "charged") + ("_partial" if unknown else "")
-        english = f"{prefix}{'≤' if bounded else ''}{text} {currency}" + (" (upper bound)" if bounded else " charged")
-        parts.append(_usage_part(key, english, amount=text, currency=currency))
-        if len(rows) == len(details) and all("input_bound" in d and "output_bound" in d for d in rows):
-            axes = {}
-            for axis in ("input", "output"):
-                value = sum(Decimal(d[axis + "_bound"]) for d in rows)
-                axes[axis] = format(value.quantize(Decimal('0.00000001'), rounding=ROUND_CEILING), 'f').rstrip('0').rstrip('.') or '0'
-            parts.append(_usage_part(
-                "proof.usage.approved_rates",
-                f"input ≤{axes['input']} / output ≤{axes['output']} {currency} (at approved rates)",
-                input=axes["input"], output=axes["output"], currency=currency,
-            ))
+        key = "proof.usage.charged" + ("_partial" if unknown else "")
+        parts.append(_usage_part(key, f"{prefix}{text} {currency} charged", amount=text, currency=currency))
     if unknown:
         parts.append(_usage_part("proof.usage.unreported_some", "some call costs unreported") if groups
                      else _usage_part("proof.usage.unreported", "cost unreported"))

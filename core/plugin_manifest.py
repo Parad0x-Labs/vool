@@ -87,7 +87,7 @@ def credential_env_name(name: str, where: str = "") -> None:
     if not isinstance(name, str):
         _no("A plugin credential environment name must be text.", where, "Write the env name as text, such as ACME_API_KEY.")
     if (name in _RESERVED_ENV or name.startswith(("VOOL_", "NULLA_", "PYTHON", "LD_", "DYLD_", "NODE_", "RUBY"))
-            or re.match(r"^(OPENAI|ANTHROPIC|OPENROUTER|GROQ|GEMINI|GOOGLE|MISTRAL|DEEPSEEK|CLOUDFLARE|USEPOD)_", name)):
+            or re.match(r"^(OPENAI|ANTHROPIC|OPENROUTER|GROQ|GEMINI|GOOGLE|MISTRAL|DEEPSEEK|CLOUDFLARE)_", name)):
         _no("A plugin may not ask for owner model keys, and it can't change settings for other programs. It was not installed.",
             where, f"{_shown(name)} is kept back. Pick a name of your own for the key, such as ACME_API_KEY. Not accepted: "
             "the owner's model keys (OPENAI_, ANTHROPIC_, GOOGLE_ ...), VOOL's own (VOOL_), system names (PATH, HOME, "

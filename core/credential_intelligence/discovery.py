@@ -1,6 +1,6 @@
 """Provider capability discovery — assertions with provenance, freshness and honest invalidation.
 
-What this module owns (Task 01's generic discovery scope; UsePod specifics stay Task 02's):
+What this module owns (generic provider discovery):
 
 * **An assertion is evidence, not a guess.** Every model row carries where it came from
   (``evidence``: a live keyed observation, a documented static fact, or explicitly ``unknown``),

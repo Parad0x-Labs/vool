@@ -213,7 +213,7 @@ _WORKSTATION_STYLES = """
     padding: 16px;
   }
 
-  .wk-panel-eyebrow {
+  .wk-panel-kicker {
     margin-bottom: 8px;
     color: var(--wk-accent);
     font-size: 11px;

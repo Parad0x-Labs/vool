@@ -5,7 +5,7 @@ asynchronous; the operator can decline, or a newer review can replace the open o
 lands. Measured broken in the browser 2026-09-16: a superseded callback approved and closed
 whatever NEWER review was open, and a superseded FAILURE painted its error into the newer dialog.
 
-The UsePod limits save that first showed this left VOOL in 0.8. The reads that remain carry the
+The limits save that first showed this is gone. The reads that remain carry the
 same contract, and these cases drive the REAL gate fragment under node to prove it:
 
 * every async hop re-checks that its review is still the open one (``activeResolve === resolve``)
@@ -237,7 +237,7 @@ def test_the_chat_page_carries_no_price_review_action_or_json_in_an_attribute() 
     """The wedge the browser drive found: the Review price limits button packed its target as
     JSON inside a quoted attribute; the panel's re-serialization unescaped it, the attribute
     truncated at the first inner quote, JSON.parse threw, and the click silently did nothing.
-    That button belonged to the UsePod lane and left with it; nothing may bring the JSON-in-an-
+    That button is gone; nothing may bring the JSON-in-an-
     attribute shape back."""
     from core.vool_chat_page import render_vool_chat_html
 
