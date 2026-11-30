@@ -1652,6 +1652,37 @@ def _location_answer_has_verified_past_receipt(
     return False
 
 
+_LOCATION_RENDER_FILES_LEAD = "Files created/updated there: "
+
+
+def _location_render_file_list(response: str) -> str | None:
+    """The file list after "Files created/updated there: ", up to an optional full stop, spaces, and
+    then "(" or the end of the text.
+
+    Plain code: the pattern this replaces retried the space run from every character of a lazily
+    grown list, so a long space run took seconds (CodeQL py/polynomial-redos). From the right, mark
+    where skipping spaces reaches "(" or the end; the list ends at the first such place."""
+    start = response.find(_LOCATION_RENDER_FILES_LEAD)
+    if start < 0:
+        return None
+    start += len(_LOCATION_RENDER_FILES_LEAD)
+    size = len(response)
+    if start >= size:
+        return None
+    reaches = [False] * (size + 1)
+    reaches[size] = True
+    for index in range(size - 1, start - 1, -1):
+        char = response[index]
+        reaches[index] = reaches[index + 1] if char.isspace() else char == "("
+    for end in range(start + 1, size + 1):
+        if end < size and response[end] == ".":
+            if reaches[end + 1]:
+                return response[start:end]
+        elif reaches[end]:
+            return response[start:end]
+    return None
+
+
 def _location_render_names_completed_writes(response: str, session_id: str) -> bool:
     """Whether the runtime's own "where did it go" render names only files its completed-write events hold.
 
@@ -1661,8 +1692,8 @@ def _location_render_names_completed_writes(response: str, session_id: str) -> b
     target ""), so on the iMac gate (174b25378) "ok, so where did that end up on disk?" got the true
     path and was then replaced with "I cannot verify the claimed action". Every file the render lists
     must be one of those events' files; a render naming any other file is judged as before."""
-    listed = re.search(r"Files created/updated there: (.+?)\.?\s*(?:\(|$)", response, re.DOTALL)
-    names = re.findall(r"`([^`]+)`", listed.group(1)) if listed else []
+    listed = _location_render_file_list(response)
+    names = re.findall(r"`([^`]+)`", listed) if listed else []
     if not names:
         return False
     try:
