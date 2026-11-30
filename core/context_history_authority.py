@@ -262,8 +262,10 @@ RESUME_RE = re.compile(
     r"what\s+(?:did|have)\s+we\s+(?:talk(?:ed)?|chat(?:ted)?)\s+about\b)",
     re.IGNORECASE,
 )
+#: The gap after a lead word is a comma gap or a space gap, never both: with "\s*,?\s+" a run of spaces could be
+#: shared out between the two space groups many ways, which backtracks exponentially on text not collapsed first.
 _CONVERSATION_QUESTION_HEAD_RE = re.compile(
-    r"^\s*(?:(?:and|so|ok|okay|also|then|remind\s+me|tell\s+me|can\s+you\s+remind\s+me)\s*,?\s+)*"
+    r"^\s*(?:(?:and|so|ok|okay|also|then|remind\s+me|tell\s+me|can\s+you\s+remind\s+me)(?:\s*,\s+|\s+))*"
     r"(?:what|which|how|where|when|did|have|had)\b",
     re.IGNORECASE,
 )
