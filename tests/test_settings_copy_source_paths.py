@@ -118,7 +118,7 @@ def test_the_detector_flags_repository_paths_and_spares_ordinary_copy() -> None:
     ordinary = (
         "Add, test or remove your keys. Saving verifies the key with that one service.",
         "GET /api/cloud/models?provider=openrouter",
-        "Open https://eyebrow.cc/dashboard to get a key.",
+        "Open https://scanner.example.org/dashboard to get a key.",
         "Every configured mailbox, what it can do (read/send), and its state.",
         "Version 0.6.0 — tools and plugins stay off until you enable them.",
     )

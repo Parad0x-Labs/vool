@@ -1135,10 +1135,10 @@ rows:
     ui: [vwDnaFees]
     wired: ["/api/wallet/dna-fees", "/api/wallet/dna-fees/policy"]
     default: []
-    tests: [tests/wallet/test_dna_fee_doors_after_usepod.py, tests/wallet/test_dna_fee_settings_ui_served.py]
+    tests: [tests/wallet/test_dna_fee_doors.py, tests/wallet/test_dna_fee_settings_ui_served.py]
     label: TESTED
     target_release: 0.7.0
-    note: Fixed rate. 0.8 charges no new fee (the UsePod lane it rode left VOOL); fees an older VOOL recorded stay readable.
+    note: Fixed rate. 0.8 charges no new fee (no payment lane in it carries one); fees an older VOOL recorded stay readable.
   - id: scam-safety-cards
     title: Scam-safety cards for the wallet
     area: crypto
@@ -1563,7 +1563,7 @@ internal:
     routes: ["/api/onboarding/pact"]
   - reason: Remaining onboarding writes without a page caller; the pact boundary write among them can still turn the web switch on.
     routes: ["/api/onboarding/*"]
-  - reason: Owner-local money budget reads, grant revocation and reconcile door with no page caller (the marketplace card that read the projection left with UsePod in 0.8).
+  - reason: Owner-local money budget reads, grant revocation and reconcile door with no page caller (the card that read the projection was removed in 0.8).
     routes: ["/api/money/contract", "/api/money/funding", "/api/money/grants", "/api/money/liabilities", "/api/money/liabilities/{id}", "/api/money/rules", "/api/money/reconcile", "/api/money/projection", "/api/money/grants/revoke"]
   - reason: Research intake quarantine (security lane for shared research intake).
     routes: ["/api/intake/quarantine/list", "/api/intake/*"]

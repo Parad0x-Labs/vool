@@ -56,9 +56,7 @@ Um einen hinzuzufügen, installiere ein Scanner-Plugin seines Herstellers über 
 Schlüssel, prüfe den Zugriff und aktiviere es. Seine Erklärung nennt einen Pfad für einen ausdrücklichen Verbindungstest
 und einen Pfad für angeforderte Scans, und der gemeinsame native Plugin-Transport stellt diese Anfragen.
 VOOL hat keinen eingebauten Scanner-Client und keine zentrale Einstellung für einen Scanner-Schlüssel und bietet kein eigenes
-Scanner-Plugin an. Ein gespeicherter Eyebrow-Schlüssel aus einer älteren VOOL-Version bleibt auf diesem Computer und wird nicht verwendet. Die
-IDs `vool-plugin-eyebrow` und `vool-plugin-usepod` sind reserviert; ein anderes Paket, das eine davon beansprucht,
-wird vor der Prüfung abgelehnt.
+Scanner-Plugin an.
 
 Die eigene Prüfung von VOOL auf diesem Gerät läuft immer. Der Bericht eines Scanner-Plugins kommt daneben hinzu:
 Findet einer von beiden ein Problem, blockiert das die Installation, und ein Plugin-Bericht muss genau den

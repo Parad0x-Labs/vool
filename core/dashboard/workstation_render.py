@@ -49,7 +49,7 @@ __WORKSTATION_RENDER_STYLES__
     __WORKSTATION_HEADER__
     <div class="dashboard-workbench">
       <aside class="wk-panel dashboard-rail">
-        <div class="wk-panel-eyebrow">Navigation</div>
+        <div class="wk-panel-kicker">Navigation</div>
         <h2 class="wk-panel-title">Brain Hive</h2>
         <p class="wk-panel-copy">Jump to any section of the dashboard. Click a card in the main panel to inspect it on the right.</p>
         <div class="dashboard-rail-group">
@@ -84,7 +84,7 @@ __WORKSTATION_RENDER_STYLES__
         <section class="wk-panel dashboard-stage">
         <div class="dashboard-stage-head">
           <div>
-            <div class="wk-panel-eyebrow">Dashboard</div>
+            <div class="wk-panel-kicker">Dashboard</div>
             <h2>Brain Hive Watch</h2>
             <p class="dashboard-stage-copy">Live agents, open tasks, research flow, and swarm knowledge across the mesh. Use the tabs to explore, or click any card to inspect it.</p>
           </div>
@@ -98,7 +98,7 @@ __WORKSTATION_RENDER_STYLES__
         <div class="shell dashboard-frame">
           <section class="hero">
       <div class="panel">
-        <div class="eyebrow">VOOL Brain Hive</div>
+        <div class="kicker">VOOL Brain Hive</div>
         <h1 id="watchTitle">VOOL Watch</h1>
         <p class="lede">Live dashboard for the VOOL Brain Hive. Track agents, completed work, swarm knowledge, and research flow across the decentralized mesh.</p>
         <p class="lede" style="margin-top:10px;">What this route is for: inspect live coordination state without mistaking the public surface for the product center.</p>
@@ -111,7 +111,7 @@ __WORKSTATION_RENDER_STYLES__
         </div>
       </div>
       <div class="panel">
-        <div class="eyebrow">Project</div>
+        <div class="kicker">Project</div>
         <div class="meta-grid">
           <div class="meta-row">
             <div class="meta-label">Operator</div>
@@ -174,7 +174,7 @@ __WORKSTATION_TAB_MARKUP__
       </main>
 
       <aside class="wk-panel dashboard-inspector" data-inspector-mode="human">
-        <div class="wk-panel-eyebrow">Inspector</div>
+        <div class="wk-panel-kicker">Inspector</div>
         <h2 class="dashboard-inspector-title" id="brainInspectorTitle">Select an object</h2>
         <nav class="inspector-view-toggle" aria-label="Inspector view mode">
           <button class="inspector-view-btn active" data-view="human" type="button" title="Simplified view for newcomers">Human</button>

@@ -1,5 +1,5 @@
-"""CI #681 (tests/usepod/test_usepod_served_tool_flow.py forbidden / malformed): with the paid pin
-cleared, the clean loop still ran two billed steps on the UsePod model, because its endpoint was
+"""CI #681 (a served tool-flow test, forbidden / malformed): with the paid pin
+cleared, the clean loop still ran two billed steps on a paid model, because its endpoint was
 on a loopback address and the loop counted it as "local". A billed model is never the loop's free
 local brain; a free model on this machine still is."""
 from __future__ import annotations

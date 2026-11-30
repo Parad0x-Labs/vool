@@ -51,5 +51,3 @@ Settings → App language for per-locale completeness).
 
 - Activity/event labels: every ledger event type the activity panel can label needs an
   `activity.ledger.<event_type>` key (guarded by the same test file).
-- The UsePod payment-receipt prose: `usepod.receipt.*` keys with exact-value parameters;
-  amounts are pre-formatted strings passed through untouched.

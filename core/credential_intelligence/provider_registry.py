@@ -80,10 +80,10 @@ class ProviderDescriptor:
     user_endpoint: bool = False
     verify_path: str = ""
     #: The credential slot holding the endpoint this key commits WITH, when key and endpoint are ONE
-    #: pair (the custom endpoint's base URL, UsePod's origin). The store journals, writes and reads
+    #: pair (the custom endpoint's base URL). The store journals, writes and reads
     #: back both halves in one transaction; empty for a key whose destination is fixed.
     endpoint_slot: str = ""
-    #: The endpoint a paired key binds to when the operator names none (UsePod's documented origin).
+    #: The endpoint a paired key binds to when the operator names none (the provider's documented origin).
     #: Empty for a user endpoint, whose base URL must always be named.
     default_endpoint: str = ""
     #: The models-list dialect the provider's ordinary API documents (first-party contract,
@@ -181,7 +181,7 @@ def default_registry() -> ProviderRegistry:
             # Test, discovery and refresh send the key exactly where the chat lane does.
             custom_style, custom_name = custom_auth_parts(committed_custom_auth(base))
         elif getattr(cfg, "endpoint_slot", ""):
-            # The endpoint committed beside this provider's key (UsePod's origin), else its documented one.
+            # The endpoint committed beside this provider's key, else its documented one.
             from core.cloud_providers import resolved_base_url
 
             base = resolved_base_url(pid)
@@ -235,7 +235,7 @@ def default_registry() -> ProviderRegistry:
             verify_path=verify_path,
             models_protocol=str(cfg.model_list_protocol or "openai_models_list"),
             endpoint_slot=endpoint_slot,
-            # A paired key with a documented endpoint (UsePod's origin) binds to it when the operator
+            # A paired key with a documented endpoint binds to it when the operator
             # names none; a user endpoint has no default and must always be named.
             default_endpoint="" if cfg.user_base_url or not endpoint_slot else cfg.base_url.rstrip("/"),
         )

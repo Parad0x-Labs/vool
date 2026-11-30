@@ -56,9 +56,7 @@ Norėdami jį pridėti, įdiekite skenerio papildinį iš jo kūrėjo per skilt�
 raktą, peržiūrėkite prieigą ir jį įjunkite. Jo deklaracija nurodo kelią aiškiam ryšio testui
 ir kelią užsakytam nuskaitymui, o šias užklausas atlieka bendras savasis papildinių transportas.
 VOOL neturi įtaisyto skenerio kliento ar centrinio skenerio rakto nustatymo ir nesiūlo savo
-skenerio papildinio. Iš senesnio VOOL išsaugotas Eyebrow raktas lieka šiame kompiuteryje ir nenaudojamas.
-Identifikatoriai `vool-plugin-eyebrow` ir `vool-plugin-usepod` yra rezervuoti; kitas paketas, kuris pretenduoja
-į vieną iš jų, atmetamas dar prieš peržiūrą.
+skenerio papildinio.
 
 Paties VOOL patikra šiame įrenginyje vykdoma visada. Skenerio papildinio ataskaita pridedama šalia jos:
 jei bet kuri iš jų randa problemą, diegimas blokuojamas, o papildinio ataskaita turi nurodyti tikslų

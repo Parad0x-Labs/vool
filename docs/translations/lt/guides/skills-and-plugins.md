@@ -117,11 +117,7 @@ ryšio testai ir modelių sąrašo atnaujinimai yra aiškūs veiksmai.
 Išjungimas pašalina įrankius ir sustabdo vykdomus iškvietimus. Pašalinimas pirmiausia išjungia, pašalina nuosavus failus
 ir laikinąjį aplanką, pagal numatytąją nuostatą ištrina išsaugotus raktus ir išsaugo istoriją. Atnaujinimams ir pakartotiniams diegimams
 reikia naujos peržiūros, ir jie pradedami išjungti. Atnaujinimas iš kitos saugyklos ar nuo kito leidėjo
-neišsaugo išsaugotų raktų. UsePod ir Eyebrow nebėra VOOL dalis, ir VOOL
-nesiūlo papildinio nė vienam iš jų. Išsaugotas UsePod ar Eyebrow raktas lieka šiame kompiuteryje, ir VOOL
-jo nenaudoja; Priedai apie tai praneša, kol uždarysite pranešimą. Pokalbiuose, kuriuose buvo naudojamas UsePod modelis,
-po atnaujinimo nėra pasirinkto modelio, ir Auto tuose pokalbiuose neperjungs į debesijos modelį;
-pranešimas apie tai praneša, kol jį uždarysite.
+neišsaugo išsaugotų raktų.
 
 Žr. [Papildinių kūrimas](../../../guides/plugin-authoring.md) ir [Priedų patikros](addon-security.md).
 

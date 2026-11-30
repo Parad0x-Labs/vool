@@ -32,7 +32,6 @@ function pluginFacts(host,p){
 }
 function renderServicePlugins(host,query){
  hero(host,tr('plugin_title','Plugins'),tr('plugin_intro','Add tools and services you choose. Installing keeps a plugin disabled until you review its access.'));
- (data?.plugin_notices||[]).forEach(n=>{const notice=node('div',undefined,'addon-meta');notice.append(node('p',tr(n.message_key,n.message)));if(n.dismissible)notice.append(button(tr('plugin_notice_dismiss','Got it'),()=>action(async()=>{await pluginPost({action:'plugin_notice_dismiss'});})));host.append(notice);});
  if(pluginNotice){const notice=node('p',pluginNotice);notice.setAttribute('role','status');host.append(notice);}
  {const box=node('section',undefined,'addon-card plugin-tools-setting');const label=node('label');const toggle=node('input');toggle.type='checkbox';toggle.checked=data?.plugin_tools_enabled===true;toggle.disabled=busy;
   toggle.onchange=()=>action(async()=>{await pluginPost({action:'plugin_tools_setting',enabled:toggle.checked});});

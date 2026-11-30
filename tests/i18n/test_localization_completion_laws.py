@@ -265,7 +265,7 @@ def test_every_activity_technical_field_has_its_label_key() -> None:
     assert len(fields) > 40, f"ACTIVITY_DETAIL_FIELDS parse found {len(fields)} entries — parser rot"
     missing = sorted(f"activity.field.{f}" for f in fields if f"activity.field.{f}" not in messages)
     assert not missing, f"technical-view fields without label keys: {missing}"
-    for table_name in ("EMPTY_REPLY_LABELS", "VERIFY_LABELS", "USEPOD_DETAIL_LABELS"):
+    for table_name in ("EMPTY_REPLY_LABELS", "VERIFY_LABELS"):
         block = re.search(rf"const {table_name} = \{{(.*?)\n\}};", CHAT_PAGE, re.DOTALL)
         assert block, f"{table_name} not found"
         ids = re.findall(r"'([a-z0-9_.]+)':", block.group(1))

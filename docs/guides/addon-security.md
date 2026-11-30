@@ -102,4 +102,3 @@ What a plugin sends back is treated as untrusted. For the full limits, see
 * If VOOL cannot read its record of installed plugins, plugins it has no record for stop offering
   skills (apart from those that come with VOOL). If it cannot read your on and off choices, every
   plugin counts as off until you turn one on again.
-* A key saved for Eyebrow in an older VOOL stays on this computer and is not used.

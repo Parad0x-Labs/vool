@@ -169,14 +169,25 @@ def reserved_id(plugin_id: Any) -> bool:
         return True   # the tools or the shipped packs could not be read: nothing is let through unseen
 
 
-def identity_refusal(manifest: Any, *, digest: str = "") -> str:
+RESERVED_NAME = "This name belongs to a plugin made by VOOL. Give your plugin a different name to install it."
+
+
+def reserved_refusal(plugin_id: str) -> str:
+    """The refusal for an id that reads as VOOL's (``reserved_id``); "" when the id is free to use.
+
+    A package writes its own id, so an id proves nothing: the id of a pack VOOL ships, an id that is
+    or starts with VOOL's or its maker's name, and the names VOOL's own tools start with are refused.
+    """
+    return RESERVED_NAME if reserved_id(plugin_id) else ""
+
+
+def identity_refusal(manifest: Any) -> str:
     """The plain reason a package from outside may not be installed under the identity it claims; "" when it may.
 
     The one check every door that takes a package from outside asks before it reviews or installs
-    anything. It reads the id, the name, the maker's name and the key labels. A package whose
-    exact bytes are one of VOOL's own (``core.plugin_migration``) is VOOL's and is not refused.
+    anything. It reads the id, the name, the maker's name and the key labels.
     """
-    return identity_note(manifest, digest=digest)[0]
+    return identity_note(manifest)[0]
 
 
 _ID_FIX = ("Choose another id. Kept back: the ids of the packs VOOL ships, any id that starts with vool or parad0x, "
@@ -185,12 +196,12 @@ _TEXT_FIX = ("Change this field. It is plain text: letters, numbers, spaces and 
              "Codex name, no word or mark that says it was checked or chosen, no hidden or look-alike letters, no link.")
 
 
-def identity_note(manifest: Any, *, digest: str = "") -> tuple[str, dict]:
+def identity_note(manifest: Any) -> tuple[str, dict]:
     """(the refusal sentence, the note for the plugin's maker: which field and what to change); ("", {}) when fine."""
-    return next(iter(identity_notes(manifest, digest=digest)), ("", {}))
+    return next(iter(identity_notes(manifest)), ("", {}))
 
 
-def identity_notes(manifest: Any, *, digest: str = "") -> list[tuple[str, dict]]:
+def identity_notes(manifest: Any) -> list[tuple[str, dict]]:
     """Every identity refusal this setup file has, in the order ``identity_note`` meets them; [] when fine.
 
     The first is the one a door refuses with. The rest are for a maker's check, so one run names
@@ -198,16 +209,12 @@ def identity_notes(manifest: Any, *, digest: str = "") -> list[tuple[str, dict]]
     """
     if not isinstance(manifest, dict):
         return []   # not a manifest at all: the reader that follows says so
-    from core.plugin_migration import own_package, reserved_refusal
-
     block = manifest.get("vool") if isinstance(manifest.get("vool"), dict) else {}
     ids = [(where, value) for where, value in (("name", manifest.get("name")), ("vool.id", block.get("id")))
            if isinstance(value, str)]
-    if any(own_package(plugin_id, digest) for _where, plugin_id in ids):
-        return []
     found: list[tuple[str, dict]] = []
     for where, plugin_id in ids:
-        refusal = reserved_refusal(plugin_id.strip(), digest)
+        refusal = reserved_refusal(plugin_id.strip())
         if refusal:
             found.append((refusal, {"where": where, "fix": _ID_FIX}))
     interface = manifest.get("interface") if isinstance(manifest.get("interface"), dict) else {}

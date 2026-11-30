@@ -1,7 +1,7 @@
 """Served proof: the DNA fee line and its collection threshold in the wallet section of Settings.
 
-The DNA service fee was charged only on UsePod's paid answers, and UsePod has stopped, so the panel says nothing about
-a DNA fee to a person with none on record. A person with fees on record (from earlier UsePod use) sees the line and
+No payment in this build carries the DNA service fee, so the panel says nothing about
+a DNA fee to a person with none on record. A person with fees on record (from an older VOOL) sees the line and
 sets the collection threshold from the page: the door stores what the page sent; the page holds the OWNER's saved
 value and says when an operator override outranks it; there is no "collect now": accrued fees ride the next native
 payment's approval, and the page says so.
@@ -236,8 +236,8 @@ def test_an_operator_override_is_said_beside_the_saved_value_and_never_shown_as_
 
 @pytest.mark.timeout(600)
 def test_a_wallet_with_no_dna_fee_on_record_shows_none_and_one_on_record_shows_the_line(tmp_path):
-    """UsePod's paid answers were the only payments that carried the DNA fee. The wallet panel of a person with no fee on
-    record says nothing about one: no fee line, no threshold control. Once a fee is on record (earlier UsePod use), the
+    """No payment in this build carries the DNA fee. The wallet panel of a person with no fee on
+    record says nothing about one: no fee line, no threshold control. Once a fee is on record (from an older VOOL), the
     same panel shows the line with what is owed, and the threshold control."""
     from tests.served_browser import launch_chromium
 

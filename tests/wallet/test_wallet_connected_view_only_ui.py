@@ -51,7 +51,7 @@ def _facts(*, mainnet: bool, pending=()):
 
 
 def _pending(*, mainnet: bool):
-    return {"proposal_id": "pay-usepod", "amount_minor": 1000, "asset": "USDC", "destination": DESTINATION, "origin": "usepod", "memo": "",
+    return {"proposal_id": "pay-service", "amount_minor": 1000, "asset": "USDC", "destination": DESTINATION, "origin": "x402", "memo": "",
             "created_at": time.time(), "network": SOL, "state": "pending_approval", "meaning": None, "pilot_transfer": False, "purpose": None,
             "open_quote_id": "", "quote_expires_at": 0, "recipient": {}, "payment_channel": None,
             "mainnet": mainnet, "send_unavailable": dict(VIEW_ONLY) if mainnet else None}
@@ -89,7 +89,7 @@ def test_a_payment_card_for_a_connected_account_on_mainnet_offers_no_signer(brow
     facts = _facts(mainnet=mainnet, pending=[_pending(mainnet=mainnet)])
     page, errors = _page(browser, facts)
     try:
-        card = page.locator('.vw-card[data-proposal="pay-usepod"]')
+        card = page.locator('.vw-card[data-proposal="pay-service"]')
         card.wait_for(timeout=15_000)
         text = card.inner_text()
         assert card.locator(".vw-reject").count() == 1, "the owner can always reject"

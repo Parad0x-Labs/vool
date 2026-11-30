@@ -335,7 +335,7 @@ def prepare_turn_task_bundle(
         )
         # An explicitly pinned model outranks the text-shape fast path: the operator chose a
         # brain for this chat -- and for a paid route, approved it -- so a parser match on the
-        # wording must not eat the turn (measured: a pinned, approved UsePod drive asking
+        # wording must not eat the turn (measured: a pinned, approved paid model asking
         # "write a short thank-you note..." was answered by the save-note ask-back instead of
         # the paid model). The pinned lane serves it with the operator tools still in its
         # catalog. Auto's per-chat stickiness is advisory, not a choice, and keeps the fast path.

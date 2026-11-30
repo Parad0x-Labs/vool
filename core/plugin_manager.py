@@ -207,7 +207,7 @@ def prepare_local(folder: str, *, update=False, source="local", local_findings=0
         # Who the package says it is, read before anything else about it: an id, a name or a
         # maker's name that poses as VOOL's own, or as checked by anyone, goes no further. The
         # GitHub door ends here too, so both are held to the one rule.
-        refusal, note = identity_note(captured.manifest, digest=captured.digest)
+        refusal, note = identity_note(captured.manifest)
         if refusal:
             named = lifecycle.LifecycleError(refusal)
             named.maker_note = note
@@ -311,7 +311,7 @@ def install(review_id: str, *, accepted: bool, digest: str, findings_seen=0) -> 
             # The device check flagged files: the owner accepts only a review that showed them.
             raise lifecycle.LifecycleError("The on-device check flagged files in this package. Review them before installing.")
         # Asked again on the reviewed copy: what VOOL keeps for itself may have grown since the review.
-        if refusal := identity_refusal(captured.manifest, digest=captured.digest):
+        if refusal := identity_refusal(captured.manifest):
             raise lifecycle.LifecycleError(refusal)
         plugin = parse_manifest(captured.manifest, path=stage / ".codex-plugin" / "plugin.json")
         target = _destination(plugin.plugin_id)
@@ -572,10 +572,6 @@ def handle(action: str, body: dict) -> dict:
             return {"ok": True, "enabled": plugin_tools_on()}
         if action == "plugin_browser_starter":
             return browser_starter(body.get("name"))
-        if action == "plugin_notice_dismiss":
-            from core.plugin_migration import dismiss_selection_notice
-
-            return {"ok": True, "dismissed": dismiss_selection_notice()}
         plugin_id = body.get("id")
         if not isinstance(plugin_id, str) or not confined_plugin_id(plugin_id):
             raise lifecycle.LifecycleError("Choose a valid plugin.")
