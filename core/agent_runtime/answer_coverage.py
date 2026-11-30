@@ -2551,6 +2551,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
     #: items are the proposed system's features, not instructions to the runtime, whatever verb
     #: they open with. A list under a REQUEST ("Do the following:") keeps its steps.
     colon_owner: str | None = None
+    conditioned = -1  # the index of the last fronted condition, whose next fragment is its branch
     for index, (text, start, end, slice_id) in enumerate(fragments):
         tokens = _unit_tokens(text)
         leaders, body = _leader_split(tokens)
@@ -2581,6 +2582,17 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # A question wholly inside explicitly supplied file contents is still data.
             # Keep the looser overlap rule guarded so the surrounding write remains a request.
             kind = KIND_LITERAL
+        elif last_request is not None and conditioned == index - 1:
+            # The branch a fronted condition hands over to ("if not, NAME ONE SPICE"): one alternative
+            # answer to the request before the condition, carried in that request's execution text --
+            # never a demand of its own, since only one branch can apply.
+            kind = KIND_ENUMERATION
+        elif last_request is not None and _fronts_the_request_after_it(fragments, index):
+            # "Does it need dairy? If it does, give a swap; if not, name one spice": "if not" opens its
+            # sentence, has no request head, and a comma hands it to a branch -- a condition on the
+            # request before it (the same reading core.turn_ir gives the clause), attached to it below.
+            kind = KIND_CONTEXT
+            conditioned = index
         elif clarifies:
             kind = KIND_CONTEXT
         elif described_item:
@@ -2651,12 +2663,6 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # noun phrase -- both are requests of their own (measured 2026-09-08 on the four-slot
             # served string and its paraphrases).
             kind = KIND_ENUMERATION
-        elif _fronts_the_request_after_it(fragments, index):
-            # "Does it need dairy? If it does, give a swap; if not, name one spice": "if not" opens its
-            # sentence, has no request head, and a comma hands it to the request after it -- a fronted
-            # condition of that request, never a demand of its own (the same reading core.turn_ir gives
-            # the clause). It attaches forward below.
-            kind = KIND_CONTEXT
         else:
             # The mint's default, unchanged from the grain before kinds existed: a fragment with
             # content is a thing the user asked for ("brief me on the Sahel", "and rank every
@@ -2693,7 +2699,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             continue
         attach: tuple[str, ...] = (last_request,) if last_request is not None else ()
         slice_initial = index == 0 or fragments[index - 1][3] != slice_id
-        if kind == KIND_CONTEXT and slice_initial and index + 1 < len(fragments) and not clarifies:
+        if kind == KIND_CONTEXT and slice_initial and index + 1 < len(fragments) and not clarifies and conditioned != index:
             # A statement that opens a sentence introduces the request after it ("A traveler says:
             # ... Explain whether the exchange was good") -- it attaches FORWARD, and falls back to
             # the request before it only when no request follows.

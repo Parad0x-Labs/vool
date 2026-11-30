@@ -289,18 +289,23 @@ def test_the_generative_object_is_read_after_the_verb_never_as_the_verb(text, ki
     assert classify_clause_kind(text).name == kind
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Back to the quick dish you chose: does it need any dairy? If it does, give a swap; if not, name one spice "
-     "that would lift it.",
-     ["Back to the quick dish you chose: does it need any dairy?", "If it does, give a swap",
-      "if not, name one spice that would lift it."]),
-    ("Is the museum open on Monday? If yes, when does it close; otherwise, suggest another one nearby.",
-     ["Is the museum open on Monday?", "If yes, when does it close", "otherwise, suggest another one nearby."]),
+@pytest.mark.parametrize("text", [
+    "Back to the quick dish you chose: does it need any dairy? If it does, give a swap; if not, name one spice "
+    "that would lift it.",
+    "Does it need repotting every year? If so, describe the signs that it is time; if not, name one mistake "
+    "people make when they repot it.",
 ])
-def test_a_fronted_condition_stays_with_the_request_it_conditions(text, expected) -> None:
-    """A phrase with no request head that follows a sentence or ";" and hands over with a comma is the condition of
-    the request after it. Cutting at that comma glued "if not" onto the previous request and lost the if/else."""
-    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == expected
+def test_a_question_and_its_conditional_branches_stay_one_clause(text) -> None:
+    """A phrase with no request head that follows a sentence or ";" and hands over with a comma is a condition on
+    the question before it, and only one branch can apply. Cutting at that comma glued "if not" onto the other
+    branch, lost the if/else, and left the untaken branch as a demand that could only be reported unanswered."""
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [text]
+
+
+def test_a_separate_question_before_a_conditional_one_keeps_its_own_clause() -> None:
+    text = "What is the capital of Peru? Also, does it need a visa? If so, tell me how to get one."
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [
+        "What is the capital of Peru?", "does it need a visa? If so, tell me how to get one."]
 
 
 def test_a_turn_that_opens_with_a_headless_phrase_keeps_its_split() -> None:
