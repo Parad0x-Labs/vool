@@ -130,7 +130,6 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
                              "ranking": "Authenticated stars descending; stable id breaks ties. Download requests do not rank packages."})
 
     async def approved_rows(viewer=None):
-        rows = []
         if catalog.current is None:
             require(False, "approved catalog is not configured")
         require(now() < catalog.current["expires"], "catalog freshness expired")
@@ -142,31 +141,7 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
         marks = await run_in_threadpool(store.marks)
         curated = current_curation(marks)
         hidden = ratings.delisted(marks)
-        for envelope in catalog.current["entries"]:
-            value = envelope["signed"]
-            info = value["metadata"]
-            if info["id"] in hidden:
-                continue  # delisted by the team: off every list here, while installed copies keep working
-            try:
-                approved = entry(info["id"], info["version"])
-                boundaries = await run_in_threadpool(store.public_inspection, approved["artifact_sha256"])
-            except RegistryError:
-                continue
-            stats = await run_in_threadpool(store.stats, info["id"])
-            creator = await run_in_threadpool(store.public_profile, info["id"].split("/")[0])
-            requirements = boundaries["requirements"]
-            rows.append({**{key: val for key, val in info.items() if key not in KINDS},
-                         **shown_pictures(info["id"], boundaries["pictures"], owner=info["id"] in owned,
-                                          looked=automatic(approved) and tested(info["id"], approved, marks),
-                                          curated=curated), **stats, "sha256": approved["artifact_sha256"], "reviewed": True,
-                         "creator": creator, "publication": approved["publication"],
-                         "requirements": {**requirements, "dependencies": sorted(
-                             packages.get(item, item) for item in requirements["dependencies"])},
-                         "targets": approved["targets"],
-                         "authority_notice": boundaries["authority_notice"],
-                         "native_control_overlaps": boundaries["native_control_overlaps"],
-                         "discovery_only": False, "import_ready": True,
-                         "policy_sha256": approved["policy_sha256"], "updated_at": approved["issued_at"]})
+        rows = await run_in_threadpool(signed_rows, owned, marks, curated, packages, hidden)
         # Popularity cannot confer approval; only resolved admissions enter this list.
         latest, first = {}, {}
         for row in rows:
@@ -190,6 +165,46 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
             # Hand-made by the signing Mac's owner, never by the creator or a count.
             row["tested"] = row["id"] + "@" + row["sha256"] in marks["tested"]
             row["highlighted"] = row["id"] in marks["highlighted"]
+        return rows
+
+    def signed_rows(owned, marks, curated, packages, hidden):
+        """Every signed version, built in one worker thread.
+
+        Resolving a version checks its signature, which ran on the event loop and held every other
+        request; and a thread hop per lookup made the list slower with each version. Stars and downloads
+        belong to a skill and a profile to its creator, so each is read once, not once per version.
+        """
+        rows, counts, creators = [], {}, {}
+        for envelope in catalog.current["entries"]:
+            value = envelope["signed"]
+            info = value["metadata"]
+            if info["id"] in hidden:
+                continue  # delisted by the team: off every list here, while installed copies keep working
+            try:
+                approved = entry(info["id"], info["version"])
+                boundaries = store.public_inspection(approved["artifact_sha256"])
+            except RegistryError:
+                continue
+            if info["id"] not in counts:
+                counts[info["id"]] = store.stats(info["id"])
+            stats = counts[info["id"]]
+            namespace = info["id"].split("/")[0]
+            if namespace not in creators:
+                creators[namespace] = store.public_profile(namespace)
+            creator = creators[namespace]
+            requirements = boundaries["requirements"]
+            rows.append({**{key: val for key, val in info.items() if key not in KINDS},
+                         **shown_pictures(info["id"], boundaries["pictures"], owner=info["id"] in owned,
+                                          looked=automatic(approved) and tested(info["id"], approved, marks),
+                                          curated=curated), **stats, "sha256": approved["artifact_sha256"], "reviewed": True,
+                         "creator": creator, "publication": approved["publication"],
+                         "requirements": {**requirements, "dependencies": sorted(
+                             packages.get(item, item) for item in requirements["dependencies"])},
+                         "targets": approved["targets"],
+                         "authority_notice": boundaries["authority_notice"],
+                         "native_control_overlaps": boundaries["native_control_overlaps"],
+                         "discovery_only": False, "import_ready": True,
+                         "policy_sha256": approved["policy_sha256"], "updated_at": approved["issued_at"]})
         return rows
 
     def automatic(approved) -> bool:
