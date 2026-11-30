@@ -725,8 +725,10 @@ def unlisted_statements(text: str) -> list[str]:
 
 
 #: What a capture's object is when it only points back at something said before: "keep IT for me", "save THAT".
+#: Each tail word is its own alternative ("somewhere safe" is "somewhere" then "safe"), so a run of them parses one
+#: way only: an alternative that also took the next word let a long run backtrack exponentially and hang the turn.
 _POINTER_ONLY_RE = re.compile(
-    r"^(?:it|that|this|them|those|these)\b(?:\s+(?:all|one|too|for\s+me|for\s+later|safe|somewhere(?:\s+safe)?|in\s+mind|"
+    r"^(?:it|that|this|them|those|these)\b(?:\s+(?:all|one|too|for\s+me|for\s+later|safe|somewhere|in\s+mind|"
     r"please|pls|plz|thanks|then|now|ok|okay))*[\s.!,]*$",
     re.IGNORECASE,
 )
