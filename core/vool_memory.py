@@ -3121,6 +3121,16 @@ _FORGET_SALVAGE_SUBJECT_START_RE = re.compile(
 )
 
 
+def _forget_needle_parts(needle: str) -> list[str]:
+    """The distinctive parts (4+ characters) of forgotten words split on commas and semicolons.
+
+    Split on the bare separators: each part is stripped anyway, and spaces around the separator in
+    the pattern were retried from every space, so a long space run took seconds (CodeQL
+    py/polynomial-redos)."""
+    parts = (part.strip() for part in re.split(r"[,;]", str(needle or "")))
+    return [part for part in parts if len(part) >= 4]
+
+
 def _forget_salvage_content(
     content: str, needle: str, *, clause_join: str = " and "
 ) -> str:
@@ -3151,11 +3161,7 @@ def _forget_salvage_content(
     # drawer 14" still served after forgetting "drawer 14, index B/7"). A
     # clause carrying ANY distinctive PART of such a needle is a
     # token-carrying clause and is dropped.
-    needle_parts = [
-        part.strip()
-        for part in re.split(r"\s*[,;]\s*", str(needle or ""))
-        if len(part.strip()) >= 4
-    ]
+    needle_parts = _forget_needle_parts(needle)
 
     def _carries(chunk: str) -> bool:
         if text_carries_forget_token(chunk, needle):
