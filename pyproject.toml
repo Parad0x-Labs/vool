@@ -125,7 +125,7 @@ desktop = [
     # (core/contacts/importers/apple.py) in the packaged Mac app. Without them both report
     # os_binding_unavailable there. Pinned so the bundle's lean install resolves from the lock.
     "pyobjc-framework-EventKit==13.0; sys_platform == 'darwin'",
-    "pyobjc-framework-Contacts==13.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Contacts==13.1; sys_platform == 'darwin'",
 ]
 # A security key (YubiKey and similar) as a second thing a VOOL wallet needs to open (core/wallet/security_key.py):
 # Yubico's FIDO2 library, pure Python on the cryptography package VOOL already has. A Ledger as a Solana wallet's
