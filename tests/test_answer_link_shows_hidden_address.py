@@ -37,6 +37,7 @@ def _links(answer: str) -> list[dict]:
         _function(html, signature)
         for signature in (
             "function deliverableLink(target) {",
+            "function splitAddressTail(raw) {",
             "function safeUrl(u) {",
             "function linkHidesAddress(href, shown) {",
             "function renderInline(html) {",
@@ -48,7 +49,7 @@ const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 {source}
 const out = [];
 const html = renderInline(esc({json.dumps(answer)}));
-const re = /<a class="chat-ext" href="([^"]*)"[^>]*>(.*?)<\\/a>/g;
+const re = /<a href="([^"]*)" class="chat-ext"[^>]*>(.*?)<\\/a>/g;
 let m;
 while ((m = re.exec(html))) {{
   const href = m[1].replace(/&amp;/g, '&');
