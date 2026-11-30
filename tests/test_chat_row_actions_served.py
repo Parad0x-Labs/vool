@@ -16,6 +16,7 @@ Now:
 from __future__ import annotations
 
 import json
+import time
 from urllib.request import urlopen
 
 from tests import _reader_served_rig as rig
@@ -34,6 +35,20 @@ def _row(base_url, sid):
 VISIBLE_ACTIONS = """sel => [...document.querySelectorAll(sel + ' .s-act')]
     .filter((b) => b.offsetParent !== null && getComputedStyle(b).visibility !== 'hidden')
     .map((b) => b.title)"""
+
+
+def _hovered_actions(page, sel, timeout=10.0):
+    """The row's visible actions once the pointer is on it. The sidebar re-renders its rows after a
+    run completes; a row drawn under a resting pointer is not hovered until the pointer moves, so
+    hover again (on the current row) until its actions show or the time runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        page.locator(sel).first.hover()
+        shown = page.evaluate(VISIBLE_ACTIONS, sel)
+        if shown or time.monotonic() > deadline:
+            return shown
+        page.mouse.move(0, 0)
+        page.wait_for_timeout(100)
 
 
 def test_chat_row_has_one_pin_toggle_and_a_chevron_for_the_rest(tmp_path):
@@ -63,8 +78,7 @@ def test_chat_row_has_one_pin_toggle_and_a_chevron_for_the_rest(tmp_path):
                 # Idle, unpinned: nothing shows. Hovered: chevron, pin, rename, archive, delete.
                 page.locator("#input").hover()
                 assert page.evaluate(VISIBLE_ACTIONS, sel) == []
-                row.hover()
-                shown = page.evaluate(VISIBLE_ACTIONS, sel)
+                shown = _hovered_actions(page, sel)
                 assert shown == ["More: emoji, colour, move to project", "Pin chat to the top", "Rename",
                                  "Archive", "Delete chat (removes it and its memory)"], shown
 
