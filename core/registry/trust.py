@@ -253,9 +253,13 @@ class TrustedCatalog:
         stored_root = self.db.execute("SELECT root FROM trust WHERE id=1").fetchone()[0]
         require(decode(stored_root)["signed"]["version"] == self.root["version"], "trust root changed; reload client")
         require(now < self.current["expires"], "catalog freshness expired; refresh before installing")
+        # accept() verified every entry of this list and refused duplicate versions, and only accept()
+        # sets self.current, so only the version asked for is verified again here. Verifying all of them
+        # on each lookup made every list of N versions cost N*N signature checks.
         for envelope in self.current["entries"]:
-            entry = verify(envelope, self.root, "admission")
-            if (entry["metadata"]["id"], entry["metadata"]["version"]) == (package_id, version):
+            info = envelope["signed"]["metadata"]
+            if (info["id"], info["version"]) == (package_id, version):
+                entry = verify(envelope, self.root, "admission")
                 validate_entry(entry, self.root, now)
                 require(target in entry["targets"], "this exact VOOL build and platform has not passed compatibility")
                 require(not self.db.execute("SELECT 1 FROM revoked WHERE digest=?", (entry["artifact_sha256"],)).fetchone(),
