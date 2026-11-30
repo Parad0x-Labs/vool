@@ -73,6 +73,8 @@ class StandIn:
         self.tool_capable = False
         self.chat_requests: list[dict[str, Any]] = []
         self.paths: list[str] = []
+        self.required_key = ""  # set: every request must carry "Authorization: Bearer <key>"
+        self.auth_seen: list[str] = []
         stand_in = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -97,10 +99,20 @@ class StandIn:
             def version_string(self) -> str:
                 return stand_in.server_header or "stand-in"
 
+            def _refused_key(self) -> bool:
+                sent = str(self.headers.get("Authorization") or "")
+                stand_in.auth_seen.append(sent)
+                if stand_in.required_key and sent != f"Bearer {stand_in.required_key}":
+                    self._send(401, b'{"error": "invalid api key"}')
+                    return True
+                return False
+
             def do_GET(self) -> None:
                 stand_in.paths.append(self.path)
                 if stand_in.delay:
                     time.sleep(stand_in.delay)
+                if self._refused_key():
+                    return
                 if self.path != "/v1/models":
                     self._send(404, b"{}")
                     return
@@ -111,6 +123,8 @@ class StandIn:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(length) or b"{}")
+                if self._refused_key():
+                    return
                 stand_in.chat_requests.append(payload)
                 if self.path != "/v1/chat/completions":
                     self._send(404, b"{}")
@@ -459,3 +473,111 @@ def test_an_added_model_that_uses_tools_well_passes_the_check_and_is_ready(stand
         path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
     )
     assert _json(listing)["servers"][0]["readiness"] == "ready"
+
+
+# --- a model app that asks for a key, and a model that failed its check -----------------------------
+
+
+@pytest.fixture()
+def keyed(stand_in):
+    from core import credential_store
+
+    stand_in.required_key = "sk-local-test-7f3a"
+    slot = servers.key_slot_for(stand_in.base_url)
+    credential_store.delete_credential(slot)
+    yield stand_in
+    credential_store.delete_credential(slot)
+
+
+def test_a_keyed_app_reads_needs_key_without_a_key_key_refused_with_a_wrong_one_and_found_with_its_own(keyed) -> None:
+    assert servers.probe_server(keyed.base_url).status == "needs_key"
+    assert servers.probe_server(keyed.base_url, api_key="wrong").status == "key_refused"
+    probe = servers.probe_server(keyed.base_url, api_key=keyed.required_key)
+    assert probe.status == "found" and probe.models == ["qwen2.5-7b-instruct"]
+
+
+def test_find_lists_a_keyed_app_so_the_person_can_give_it_a_key(monkeypatch, keyed, clean_lanes) -> None:
+    monkeypatch.setattr(servers, "KNOWN_PORTS", ((keyed.port, "lmstudio"),))
+    scanned = _json(_post("/api/models/local/servers/find", {}))["servers"]
+    assert [(s["address"], s["status"]) for s in scanned] == [(f"127.0.0.1:{keyed.port}", "needs_key")]
+    wrong = _json(_post("/api/models/local/servers/find", {"address": f"127.0.0.1:{keyed.port}", "api_key": "nope"}))
+    assert wrong["servers"][0]["status"] == "key_refused"
+    right = _json(_post("/api/models/local/servers/find", {"address": f"127.0.0.1:{keyed.port}", "api_key": keyed.required_key}))
+    assert right["servers"][0]["status"] == "found"
+    # A key goes with one typed address only, and as one header line.
+    assert _post("/api/models/local/servers/find", {"api_key": keyed.required_key}).status == 400
+    assert _post("/api/models/local/servers/find", {"address": f"127.0.0.1:{keyed.port}", "api_key": "a\nb"}).status == 400
+
+
+def test_a_keyed_app_is_added_with_its_key_sealed_and_its_model_checked_and_answering_with_it(keyed, clean_lanes) -> None:
+    from adapters.base_adapter import ModelRequest
+    from core import credential_store
+    from core.model_registry import ModelRegistry
+
+    keyed.tool_capable = True
+    body = {"base_url": keyed.base_url, "model_name": "qwen2.5-7b-instruct"}
+    refused = _post("/api/models/local/servers/add", body)
+    assert refused.status == 401 and _json(refused)["status"] == "needs_key"
+    assert _post("/api/models/local/servers/add", {**body, "api_key": "wrong"}).status == 401
+    assert credential_store.get_credential(servers.key_slot_for(keyed.base_url)) is None  # a refused key is never kept
+
+    added = _post("/api/models/local/servers/add", {**body, "api_key": keyed.required_key})
+    assert added.status == 200, _json(added)
+    payload = _json(added)
+    manifest = ModelRegistry().get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    slot = manifest.runtime_config["credential_key"]
+    assert slot == servers.key_slot_for(keyed.base_url)
+    assert keyed.required_key not in json.dumps(manifest.runtime_config)  # the manifest names the slot only
+    assert credential_store.get_credential(slot) == keyed.required_key
+
+    run = _post(
+        "/api/model-tool-certification/run",
+        {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10},
+    )
+    assert _json(run)["readiness"] == "ready", _json(run)
+    adapter = ModelRegistry().build_adapter(manifest)
+    assert adapter.health_check().get("ok") is True
+    assert "Hello from the stand-in." in adapter.run_text_task(ModelRequest(task_kind="summarize", prompt="Say hi.")).output_text
+
+    # Later finds and adds read the saved key without the page sending it again.
+    assert servers.check_address(f"127.0.0.1:{keyed.port}").status == "found"
+
+
+def test_a_keyed_lane_counts_as_running_and_refuses_before_the_wire_once_its_key_is_gone(keyed, clean_lanes, monkeypatch) -> None:
+    from adapters.base_adapter import ModelRequest
+    from core import credential_store, local_model_presence
+    from core.model_registry import ModelRegistry
+
+    monkeypatch.setenv("OLLAMA_HOST", f"http://127.0.0.1:{_dead_port()}")
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": keyed.base_url, "model_name": "qwen2.5-7b-instruct", "api_key": keyed.required_key}))
+    local_model_presence.reset_cache()
+    assert local_model_presence.local_model_presence(refresh=True).running
+
+    credential_store.delete_credential(servers.key_slot_for(keyed.base_url))
+    manifest = ModelRegistry().get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    before = len(keyed.chat_requests)
+    with pytest.raises(Exception) as refused:
+        ModelRegistry().build_adapter(manifest).run_text_task(ModelRequest(task_kind="summarize", prompt="Say hi."))
+    assert "provider_credential_unavailable" in str(refused.value)
+    assert len(keyed.chat_requests) == before
+
+
+def test_a_model_that_failed_its_check_can_be_checked_again_and_passes_once_it_can(stand_in, clean_lanes) -> None:
+    """The verdict is not final: a person who fixes the model app (another model file, tool use
+    turned on) checks again from the same row, and only a passing check makes it ready."""
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    check = {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10}
+    first = _json(_post("/api/model-tool-certification/run", check))["readiness"]
+    assert first in {"not_suitable", "check_unfinished"}
+    stand_in.tool_capable = True
+    assert _json(_post("/api/model-tool-certification/run", check))["readiness"] == "ready"
+
+
+def test_the_settings_page_offers_a_check_on_every_row_that_is_not_ready() -> None:
+    """The page used to draw no button at all on a model that was not a good fit: a dead end only a reset cleared."""
+    from core.vool_settings_page import render_vool_settings_html
+
+    page = render_vool_settings_html()
+    assert "readiness !== 'not_suitable' && !working" not in page
+    assert "LM('check_again', 'Check again')" in page
+    assert "servers.connect" in page and "type = 'password'" in page
