@@ -662,3 +662,17 @@ def test_an_app_that_refuses_the_tool_request_is_named_as_the_cause_not_told_to_
     stand_in.all_error = 0
     stand_in.tool_capable = True
     assert _json(_post("/api/model-tool-certification/run", check))["readiness"] == "ready"
+
+
+def test_an_added_model_app_is_never_asked_for_an_ollama_inventory_on_a_turn(keyed, clean_lanes) -> None:
+    """Mac gate 2026-11-30: every chat turn sent a keyless GET /api/tags to the keyed llama-server
+    (routing's installed-model check read every loopback lane as Ollama)."""
+    import core.memory_first_router as router
+    from core.model_registry import ModelRegistry
+
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": keyed.base_url, "model_name": "qwen2.5-7b-instruct", "api_key": keyed.required_key}))
+    manifest = ModelRegistry().get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    router._INSTALLED_CACHE.clear()
+    before = list(keyed.paths)
+    assert router._not_installed_local(manifest) is False
+    assert keyed.paths == before
