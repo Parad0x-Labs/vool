@@ -987,7 +987,7 @@ def build_semantic_proof_ask_model(
         source_context,
         kind=PlannerCallKind.SEMANTIC_PROOF,
         json_schema=_semantic_proposal_json_schema(),
-        parse=_strict_json_array,
+        parse=_strict_semantic_proposal,
         max_output_tokens=_SEMANTIC_PROOF_MAX_OUTPUT_TOKENS,
         timeout_seconds=_SEMANTIC_PROOF_TIMEOUT_SECONDS,
     )
