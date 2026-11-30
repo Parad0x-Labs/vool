@@ -115,6 +115,29 @@ def bare_record_ask(text: str) -> str:
     return "what's my " + clean.rstrip("? ") + "?"
 
 
+#: A polite word closing a question ("..., pls?"). Anchored at the end and starting on a literal word, so each
+#: start is one cheap test; the separator before it is checked in plain code below.
+_POLITE_TAIL_RE = re.compile(r"(?:pls|plz|please|thx|thanks|ty)\s*([?.!]?)$", re.IGNORECASE)
+
+
+def _without_polite_tail(clean: str) -> str:
+    """``clean`` without a closing "pls"/"thanks" that follows spaces or commas, keeping its mark.
+
+    One regex used to cover the separator too ("[\\s,]+" before the word). Tried from every position inside
+    a long run of spaces and commas, each try re-read the rest of the run, and a 32k-character ", , , ..."
+    message took 25 s in that line. The separator is now stripped once, from the right."""
+    match = _POLITE_TAIL_RE.search(clean)
+    if match is None:
+        return clean
+    head = clean[: match.start()]
+    kept = len(head)
+    while kept and (head[kept - 1].isspace() or head[kept - 1] == ","):
+        kept -= 1
+    if kept == len(head):
+        return clean  # the word is part of a longer one ("empty", "attys"), not a polite tail
+    return head[:kept] + match.group(1)
+
+
 def as_question(text: str) -> str:
     """The ask as the recall grammar reads it: "whats my gym locker number" -> "what's my gym locker number?".
 
@@ -125,9 +148,7 @@ def as_question(text: str) -> str:
     # bakery" and "parking permit nr for Tallinn?" missed facts that the long forms found).
     for pattern, full in _CHAT_SHORTHAND:
         clean = pattern.sub(full, clean)
-    # The tail starts where a run of spaces and commas starts: tried from inside the run, each start re-read the
-    # rest of it, and a long ", , , ..." message took 25 s here.
-    clean = re.sub(r"(?<![\s,])[\s,]+(?:pls|plz|please|thx|thanks|ty)\s*([?.!]?)$", r"\1", clean, flags=re.IGNORECASE)
+    clean = _without_polite_tail(clean)
     clean = re.sub(r"^(?:whats|wats|whta's|whats')\b", "what's", clean, flags=re.IGNORECASE)
     # "Your test hotel booking code?" -- the person's own thing, asked the way people talk to
     # an assistant about it ("your" from the assistant's side).
