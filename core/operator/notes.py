@@ -350,6 +350,30 @@ def split_action_time(action_line: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 
+_QUOTE_OPEN_RE = re.compile('["\u201c]')
+_QUOTE_CLOSE_RE = re.compile('["\u201d]')
+
+
+def _quoted_values(raw: str, limit: int) -> list[str]:
+    """The first ``limit`` non-empty runs between quotes, as ``re.findall`` of ``["\u201c]([^"\u201d]+)["\u201d]``.
+
+    That pattern, retried from every opening quote, read to the end of the text each time there was no
+    closing quote after it: a message of many "\u201c" and no closer took 4 s. When no closer follows one
+    opening quote none follows any later one either, so the search stops there."""
+    found: list[str] = []
+    start = 0
+    while len(found) < limit and (opening := _QUOTE_OPEN_RE.search(raw, start)) is not None:
+        closing = _QUOTE_CLOSE_RE.search(raw, opening.end())
+        if closing is None:
+            break
+        if closing.start() > opening.end():
+            found.append(raw[opening.end():closing.start()])
+            start = closing.end()
+        else:
+            start = opening.end()  # an empty pair ('""'): its closing quote may open the next one
+    return found
+
+
 def parse_note_request(text: str) -> dict[str, Any]:
     """`save a note titled "X" with: body` / `save a note with agenda: body` / etc.
 
@@ -358,7 +382,7 @@ def parse_note_request(text: str) -> dict[str, Any]:
     packaging..." -> title "Agenda"). Never an invented "Note".
     """
     raw = str(text or "").strip()
-    quoted = re.findall(r'["\u201c]([^"\u201d]+)["\u201d]', raw)
+    quoted = _quoted_values(raw, 2)
     title = quoted[0].strip() if quoted else ""
     body = ""
     labeled = re.search(r"\bwith\s+([A-Za-z][\w \-]{0,30}?)\s*(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
