@@ -5968,7 +5968,7 @@
     "settings.row.skill_keys.effect": "Áp dụng ngay.",
     "keys.remove_confirm": "Xóa khóa đã lưu “{name}”?\n\nNó sẽ bị xóa khỏi máy này. Không gửi gì đi đâu cả. VOOL quay về chạy mà không có nó."
   },
-  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
+  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
