@@ -133,8 +133,15 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def _file(self, p: Path):
-        if not p.exists():
-            self._json(404, {"error": f"missing {p}"})
+        # Only files inside static/ are served: "/static/../server.py" or an absolute path would
+        # otherwise read any file this user can read.
+        try:
+            p = p.resolve(strict=True)
+        except (OSError, RuntimeError):
+            self._json(404, {"error": "not found"})
+            return
+        if not p.is_file() or not p.is_relative_to(_STATIC.resolve()):
+            self._json(404, {"error": "not found"})
             return
         ctype = "text/html; charset=utf-8" if p.suffix == ".html" else \
                 ("text/css" if p.suffix == ".css" else "text/javascript")
