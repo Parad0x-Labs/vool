@@ -244,11 +244,53 @@ def lane_auth_headers(runtime_config: dict[str, Any] | None) -> dict[str, str]:
     return {"Authorization": f"Bearer {value}"} if value else {}
 
 
+def _is_api_refusal(exc: urllib.error.HTTPError) -> bool:
+    """A 401/403 that an HTTP API sent: it names an auth scheme or answers in JSON. Another program
+    on the port (macOS AirPlay answers 403 on 5000 with an empty body) is not a model app asking
+    for a key, and a key is never offered to it."""
+    if exc.code not in {401, 403}:
+        return False
+    headers = exc.headers
+    if headers is None:
+        return False
+    if str(headers.get("WWW-Authenticate") or "").strip():
+        return True
+    return "json" in str(headers.get("Content-Type") or "").lower()
+
+
+def _chat_door_refuses(base_url: str, model: str, *, timeout: float, api_key: str) -> bool:
+    """Whether the chat door answers this request with an API's 401/403.
+
+    Many model apps keep their model list open and guard only the calls that run a model:
+    llama.cpp's ``llama-server --api-key`` answers ``/v1/models`` to anyone. So the list alone
+    cannot say whether a key is needed or whether a typed key is right. One POST with an empty
+    message list asks the chat door itself; no app runs a model for it (there is nothing to
+    answer), and the auth check comes before the request is read. Anything but an API refusal
+    (400, 422, 500, a timeout) says nothing about keys and reads as "no refusal"."""
+    from core import provider_http
+
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = json.dumps({"model": model, "messages": [], "max_tokens": 1, "stream": False}).encode()
+    request = urllib.request.Request(f"{base_url}/chat/completions", data=body, headers=headers, method="POST")
+    try:
+        with provider_http.urlopen(request, timeout=timeout, no_redirects=True, no_proxy=True) as response:
+            response.read(_MAX_BODY_BYTES)
+        return False
+    except urllib.error.HTTPError as exc:
+        return _is_api_refusal(exc)
+    except Exception:
+        return False
+
+
 def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS, api_key: str = "") -> ServerProbe:
     """One ``GET {base_url}/models`` to a loopback server, read into a ``ServerProbe``. Never raises.
 
     ``api_key`` (when given) travels as ``Authorization: Bearer`` -- loopback only, as the probe is.
-    A 401/403 reads as ``needs_key`` without a key and ``key_refused`` with one."""
+    An API's 401/403 reads as ``needs_key`` without a key and ``key_refused`` with one. A server
+    whose list is open is then asked once at its chat door (``_chat_door_refuses``), so a key
+    the model calls need is asked for before the model is added, and a wrong key is never kept."""
     address, port = _address_of(base_url)
     probe = ServerProbe(base_url=base_url, address=address, port=port, status=NOT_ANSWERING)
     if not _is_loopback_name(urllib.parse.urlsplit(base_url).hostname or ""):
@@ -266,7 +308,7 @@ def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS, api_k
             server_header = str(response.headers.get("Server") or "")
             raw = response.read(_MAX_BODY_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        if exc.code in {401, 403}:
+        if _is_api_refusal(exc):
             probe.status = KEY_REFUSED if clean_key else NEEDS_KEY
         else:
             probe.status = NOT_A_MODEL_SERVER
@@ -310,6 +352,10 @@ def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS, api_k
             probe.skipped += 1
     if probe.models:
         probe.status = FOUND
+        if _chat_door_refuses(base_url, probe.models[0], timeout=max(timeout, 3.0), api_key=clean_key):
+            probe.status = KEY_REFUSED if clean_key else NEEDS_KEY
+            probe.models = []
+            probe.context_windows = {}
     elif probe.skipped:
         probe.status = ONLY_NON_CHAT
     else:
