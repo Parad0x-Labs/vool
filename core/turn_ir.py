@@ -842,6 +842,17 @@ def _strong_separator_before(text: str, quoted: tuple[bool, ...], position: int)
     return -1
 
 
+def _last_sentence_end_is_a_question(text: str, quoted: tuple[bool, ...], position: int) -> bool:
+    """Whether the last unquoted sentence end at or before ``position`` is a "?". After a statement
+    ("Search for the prices. Once you have both, calculate the ratio") a fronted phrase opens a new step."""
+    cursor = position
+    while cursor >= 0:
+        if not quoted[cursor] and text[cursor] in ".!?":
+            return text[cursor] == "?"
+        cursor -= 1
+    return False
+
+
 def _has_request_head(text: str, start: int, end: int) -> bool:
     """Whether ``text[start:end]`` opens with a request head, directly or past a framing phrase."""
     connectors = _consume_connector_prefix(text, start, end)
@@ -885,8 +896,9 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
         if next_start >= len(text) or not _starts_request(text, next_start, index):
             continue
         if char == ",":
-            # A comma after a fronted clause with no request head of its own, which follows an earlier
-            # sentence or ";" ("Does it need dairy? If it does, give a swap; if not, name one spice"),
+            # A comma after a fronted clause with no request head of its own, which follows a QUESTION
+            # or a ";" inside the sentence after one ("Does it need dairy? If it does, give a swap; if
+            # not, name one spice"),
             # closes a condition, not a request: the branch after it answers the clause before the
             # condition, and only one branch can apply. So nothing splits here, and the question and its
             # branches stay ONE clause (the separator before the condition never split either, as the
@@ -897,7 +909,8 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
             lead_start = lead + 1
             while lead_start < at and text[lead_start].isspace():
                 lead_start += 1
-            if lead >= 0 and lead_start < at and not _has_request_head(text, lead_start, at):
+            if (lead >= 0 and lead_start < at and _last_sentence_end_is_a_question(text, quoted, lead)
+                    and not _has_request_head(text, lead_start, at)):
                 continue
         previous_end = at + 1 if char in ".!?" else at
         boundaries.append((previous_end, next_start))

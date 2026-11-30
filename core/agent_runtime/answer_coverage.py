@@ -2587,7 +2587,11 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # answer to the request before the condition, carried in that request's execution text --
             # never a demand of its own, since only one branch can apply.
             kind = KIND_ENUMERATION
-        elif last_request is not None and _fronts_the_request_after_it(fragments, index):
+        elif (
+            last_request is not None
+            and units[[u.unit_id for u in units].index(last_request)].text.rstrip().endswith("?")
+            and _fronts_the_request_after_it(fragments, index)
+        ):
             # "Does it need dairy? If it does, give a swap; if not, name one spice": "if not" opens its
             # sentence, has no request head, and a comma hands it to a branch -- a condition on the
             # request before it (the same reading core.turn_ir gives the clause), attached to it below.
@@ -2714,6 +2718,24 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             pending.append(len(units))
         units.append(unit)
     return units
+
+
+def answers_one_question_with_branches(text: str) -> bool:
+    """Whether the turn asks ONE question whose answer picks a branch ("Does it need dairy? If it does, give a
+    swap; if not, name one spice"): one request, a question, with a conditioned branch riding it. Only one
+    branch can apply, so the turn is one model's to answer whole -- never parts to plan apart."""
+    from itertools import pairwise
+
+    units = interpret_request(text).units
+    requests = [unit for unit in units if unit.kind == KIND_REQUEST]
+    if len(requests) != 1 or not requests[0].text.rstrip().endswith("?"):
+        return False
+    question = requests[0].unit_id
+    return any(
+        before.kind == KIND_CONTEXT and unit.kind == KIND_ENUMERATION
+        and before.depends_on == (question,) and unit.depends_on == (question,)
+        for before, unit in pairwise(units)
+    )
 
 
 def _fronts_the_request_after_it(fragments: list[tuple[str, int, int, str]], index: int) -> bool:
