@@ -2651,6 +2651,12 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # noun phrase -- both are requests of their own (measured 2026-09-08 on the four-slot
             # served string and its paraphrases).
             kind = KIND_ENUMERATION
+        elif _fronts_the_request_after_it(fragments, index):
+            # "Does it need dairy? If it does, give a swap; if not, name one spice": "if not" opens its
+            # sentence, has no request head, and a comma hands it to the request after it -- a fronted
+            # condition of that request, never a demand of its own (the same reading core.turn_ir gives
+            # the clause). It attaches forward below.
+            kind = KIND_CONTEXT
         else:
             # The mint's default, unchanged from the grain before kinds existed: a fragment with
             # content is a thing the user asked for ("brief me on the Sahel", "and rank every
@@ -2702,6 +2708,23 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             pending.append(len(units))
         units.append(unit)
     return units
+
+
+def _fronts_the_request_after_it(fragments: list[tuple[str, int, int, str]], index: int) -> bool:
+    """Whether fragment ``index`` is a fronted phrase of the request after it: it opens a sentence that is
+    not the turn's first, it has no request head, and the next fragment of the same sentence follows a
+    comma and has one. Shape only, shared with core.turn_ir: no word of the phrase is consulted."""
+    if index == 0 or index + 1 >= len(fragments):
+        return False
+    text, _start, _end, slice_id = fragments[index]
+    if fragments[index - 1][3] == slice_id or fragments[index + 1][3] != slice_id:
+        return False
+    if text.rstrip().endswith("?") or text.rstrip().endswith(","):
+        return False
+    from core.turn_ir import has_request_head
+
+    following = fragments[index + 1][0]
+    return not has_request_head(text) and has_request_head(following)
 
 
 def _says_how_to_answer(text: str) -> bool:

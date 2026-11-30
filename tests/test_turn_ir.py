@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from core.response_constraints import parse_response_constraint
-from core.turn_ir import ClauseKind, parse_turn_ir
+from core.turn_ir import ClauseKind, classify_clause_kind, parse_turn_ir
 
 ALPHABETIC_INCIDENT = (
     "A) Explain in one sentence why soap helps remove grease. "
@@ -272,3 +272,37 @@ def test_constraint_detection_never_reshapes_clause_boundaries() -> None:
     assert parse_turn_ir(
         "Bake a chocolate cake in my physical oven right now."
     ).clauses[0].kind is ClauseKind.ACT
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("name one spice that would lift it.", "KNOW"),
+    ("Name the largest planet.", "KNOW"),
+    ("please name one river in Africa", "KNOW"),
+    ("Name a heading for my post", "CREATE"),
+    ("suggest a name for my cat", "CREATE"),
+    ("give a title for this essay", "CREATE"),
+])
+def test_the_generative_object_is_read_after_the_verb_never_as_the_verb(text, kind) -> None:
+    """"name" is both a request verb and a generative noun. The clause's own verb was found as its object, so
+    every "name ..." question read as an authoring request and was refused as one (Mac run, 2026-11-30:
+    "name one spice that would lift it" came back "Could not be answered")."""
+    assert classify_clause_kind(text).name == kind
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Back to the quick dish you chose: does it need any dairy? If it does, give a swap; if not, name one spice "
+     "that would lift it.",
+     ["Back to the quick dish you chose: does it need any dairy?", "If it does, give a swap",
+      "if not, name one spice that would lift it."]),
+    ("Is the museum open on Monday? If yes, when does it close; otherwise, suggest another one nearby.",
+     ["Is the museum open on Monday?", "If yes, when does it close", "otherwise, suggest another one nearby."]),
+])
+def test_a_fronted_condition_stays_with_the_request_it_conditions(text, expected) -> None:
+    """A phrase with no request head that follows a sentence or ";" and hands over with a comma is the condition of
+    the request after it. Cutting at that comma glued "if not" onto the previous request and lost the if/else."""
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == expected
+
+
+def test_a_turn_that_opens_with_a_headless_phrase_keeps_its_split() -> None:
+    assert [c.request_text for c in parse_turn_ir("Kaunas and Tallinn, tell me the weather").clauses] == [
+        "Kaunas and Tallinn", "tell me the weather"]
