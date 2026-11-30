@@ -586,13 +586,13 @@ class Store:
         with self.connection() as db:
             return self._badges(db) or {"issuers": None, "badges": None, "stamp": None}
 
-    def set_badges(self, value: dict, root: dict, *, now: int) -> dict:
+    def set_badges(self, value: dict, root: dict, owner: dict, *, now: int) -> dict:
         """Take a badge document from the signer's relay. The relay's own key proves nothing here:
-        the issuer list must carry the root's signature and the document two appointed people's."""
+        the issuer list must carry the pinned badge owner's signature and the document two appointed people's."""
         from core.registry import badges
         from core.registry.codec import digest
 
-        issuer, signed, stamp = badges.verify_all(value, root, now=now)
+        issuer, signed, stamp = badges.verify_all(value, root, owner, now=now)
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             stored = self._badges(db)
