@@ -939,12 +939,8 @@
     "fault.wallet_credential_mismatch.message": "2つの入力が一致しなかったため、何も作成されていません。同じPINまたはパスワードを2回入力してもう一度お試しください。",
     "fault.wallet_dependency_unavailable.action": "EVMレーンを有効にするにはEVM拡張（eth-abi、eth-utils、eth-account）を導入してください。他のウォレット機能はそれなしで動作します。",
     "fault.wallet_dependency_unavailable.message": "このビルドはEVM署名やABIエンコードができません：Ethereumライブラリがこのマシンにインストールされていません。署名も送信もされていません。Solana、カストディ、支出天井には影響しません。ライブラリ導入後にもう一度お試しください。",
-    "fault.wallet_paykit_unavailable.action": "pay-kitでの支払いを有効にするには、Python 3.11以降でVOOLのオプションpay拡張を導入してください。いずれの場合もウォレットは自身の署名者、支出天井、承認を保ちます。",
-    "fault.wallet_paykit_unavailable.message": "このビルドはSolanaのx402やMPPのオファーを支払えません：オプションのpay拡張（Solana pay-kit、Python 3.11以降）がこのマシンにインストールされていません。署名も送信もされていません。他のウォレット機能はそれなしで動作します。導入後にもう一度お試しください。",
     "fault.wallet_payment_channel_off.action": "支払いチャネルは、そのチャネルで支払いたい場合にだけ暗号設定でオンにしてください。上限とあなたの承認はどのチャネルでも適用されます。",
     "fault.wallet_payment_channel_off.message": "その支払いはオフになっている支払いチャネルを通るため、署名も送信もされていません。設定、暗号資産、支払いチャネルでチャネルをオンにしてから再試行してください。",
-    "fault.wallet_x402_sdk_unavailable.action": "Crypto PilotウォレットからBase上のx402オファーを支払うには、VOOLのオプションx402拡張を導入してください。いずれの場合もウォレットは自身の署名者、支出天井、承認を保ちます。",
-    "fault.wallet_x402_sdk_unavailable.message": "このビルドはx402 Foundation SDKを通じてBase上のx402オファーを支払えません：オプションのx402拡張がこのマシンにインストールされていません。署名も送信もされていません。他のウォレット機能はそれなしで動作します。導入後にもう一度お試しください。",
     "fault.wallet_device_auth_denied.action": "もう一度お試しいただき、VOOLが表示するTouch IDまたはMacのパスワードの確認を承認してください。Touch IDで承認するウォレットには、代わりに使える独自のPINもパスワードもありません。確認が失敗し続ける場合は、リカバリフレーズからウォレットを復元し（Crypto Pilotはセットアップ時に表示されたバックアップから）、PINまたはパスワードを設定してください。秘密鍵のエクスポートには引き続きTouch IDまたはMacのパスワードが必要です。",
     "fault.wallet_device_auth_denied.message": "Touch IDまたはMacのパスワードが拒否されたか、このウォレットを開けなかったため、何も作成・変更・ロック解除・開示・署名・送信されていません。もう一度お試しください。",
     "fault.wallet_device_auth_unavailable.action": "新しいウォレットは、代わりに独自のPINまたはパスワードで承認できます。Touch IDで承認するウォレットには独自のPINもパスワードもありません。Touch IDとMacのパスワードが使えないままの場合は、リカバリフレーズから復元し（Crypto Pilotはセットアップ時に表示されたバックアップから）、PINまたはパスワードを設定してください。秘密鍵のエクスポートはTouch IDまたはMacのパスワードでしか開けないため、それらが使えるMacでウォレットを復元し、そこでエクスポートしてください。",
@@ -5719,7 +5715,7 @@
     "phone.bot_mail": "メールを読む",
     "phone.bot_mail_help": "VOOL は {app} から、接続したメールを読んだり検索したりできます。そこで表示される差出人、件名、本文などは {app} を通り、{app} に保存されます。送信や返信は必ずコンピューターで確認します。毎回 30 日間有効です。"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "83b491497194426f6160779e28834bfd831bda0cbfbe7cc95fba737f55e9813f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

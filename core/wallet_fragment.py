@@ -1026,12 +1026,10 @@ function nextStepText(cp){
   return WT('wallet.next.done', 'All set. To add money, press Receive under your wallet and send coins to that address from an exchange or another wallet.');
 }
 var CHANNEL_REASONS = {
-  paykit_not_installed: 'the optional pay extra (Solana pay-kit) is not installed',
-  python_below_3_11: 'Solana pay-kit needs Python 3.11 or newer',
-  x402_sdk_not_installed: 'the optional x402 extra (x402 Foundation SDK) is not installed'
+  evm_signing_not_installed: 'EVM signing (the optional evm extra) is not installed'
 };
 function channelControls(cp){
-  // The owner's choice of how paid requests (x402, MPP) are paid, through the trusted Settings door. The wallet's own
+  // The owner's choice of how paid requests (x402) are paid, through the trusted Settings door. The wallet's own
   // cap, approval and receipt apply on every channel; a channel that is off pays nothing, and a payment already parked
   // on it waits for approval until the channel is on again.
   var box = el('div', 'vw-cx-row vw-cx-channels'); box.id = 'vwCxChannels';

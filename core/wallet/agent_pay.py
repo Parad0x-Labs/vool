@@ -2,8 +2,8 @@
 
 Order, and why:
 
-1. The payment is a proposal the wallet's own doors parked from a 402 a request really met (x402, pay-kit, the x402
-   SDK), on the AGENT'S OWN wallet (``core.wallet.agent_wallets``). A direct send, a top-up, a fee collection or a
+1. The payment is a proposal the wallet's own doors parked from a 402 a request really met (x402, x402 on Solana, x402
+   on Base), on the AGENT'S OWN wallet (``core.wallet.agent_wallets``). A direct send, a top-up, a fee collection or a
    proposal on one of the owner's wallets never rides: those are the owner's to approve.
 2. Every fact the allowance judges is read from the wallet's own records -- the proposal and the request binding the
    parking door wrote -- never from the caller: the service is the origin the request was sent to, the recipient and

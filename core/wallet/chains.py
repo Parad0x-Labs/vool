@@ -155,8 +155,8 @@ def _devnet_assets() -> Mapping[str, AssetSpec]:
 #: shipped before the Crypto Pilot keep their identities, names, schemes and assets; the pilot adds the
 #: five Mainnet rows and Robinhood Chain Testnet. Facts verified against official sources and live
 #: identity reads on 2026-09-14 (delivery/NETWORK-MATRIX.json). Mainnet rows declare no x402 scheme. The Mainnet
-#: tokens are USDC on Solana, for the Solana pay-kit lanes only, and USDC on Base, for
-#: the x402 SDK lane only (proposals refuse them for every other origin); the pilot's own transfers move native coins only.
+#: tokens are USDC on Solana, for the Solana x402 lane only, and USDC on Base, for
+#: the x402 lane on Base only (proposals refuse them for every other origin); the pilot's own transfers move native coins only.
 #: Arbitrum rows added after the pilot were verified on 2026-10-13 against docs.arbitrum.io/chain-info and live RPC
 #: reads; native ETH only. USDT on Solana, Ethereum, BNB Smart Chain and Arbitrum One (2026-10-14) is a token the owner
 #: may send from a Crypto Pilot wallet (USER_TRANSFER_TOKENS); the payment lanes keep to PAYMENT_LANE_TOKENS.
@@ -246,7 +246,7 @@ _REGISTRY: dict[str, ChainIdentity] = {
         explorer_tx_template="https://solscan.io/tx/{id}",
         assets=MappingProxyType({
             "SOL": _native(SOLANA_MAINNET, "SOL", 9),
-            # Circle's USDC mint on Solana (the pay-kit lanes pay with it); the
+            # Circle's USDC mint on Solana (the Solana x402 lane pay with it); the
             # mint's program and decimals are re-read from the chain before any transfer is built.
             "USDC": AssetSpec(chain=SOLANA_MAINNET, symbol="USDC", address="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", decimals=6),
             # Tether's USDT mint on Solana (SPL Token program, 6 decimals; tether.to lists it under supported protocols).
@@ -273,8 +273,8 @@ _REGISTRY: dict[str, ChainIdentity] = {
         explorer_tx_template="https://basescan.org/tx/{id}",
         assets=MappingProxyType({
             "ETH": _native("eip155:8453", "ETH", 18),
-            # Circle's USDC on Base, an EIP-3009 FiatToken (EIP-712 domain "USD Coin", version "2"), for the x402 SDK
-            # lane only (proposals refuse it for every other origin); the x402 Foundation SDK's asset table agrees
+            # Circle's USDC on Base, an EIP-3009 FiatToken (EIP-712 domain "USD Coin", version "2"), for the x402
+            # lane on Base only (proposals refuse it for every other origin); the x402 Foundation's own asset table agrees
             "USDC": AssetSpec(
                 chain="eip155:8453", symbol="USDC",
                 address="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", decimals=6,
@@ -347,7 +347,7 @@ EVM_TX_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
 #: Tokens the owner's own transfers (a chat or Crypto request, approved with the wallet's PIN or password) may move,
 #: per row. Every other registered token moves only for the lane that registered it.
 USER_TRANSFER_TOKENS: frozenset[tuple[str, str]] = frozenset({(SOLANA_MAINNET, "USDT"), ("eip155:1", "USDT"), ("eip155:56", "USDT"), ("eip155:42161", "USDT")})
-#: Token symbols a service payment lane (the pay-kit lanes, the x402 SDK lane, the DNA fee collection) may pay with.
+#: Token symbols a service payment lane (the Solana x402 lane, the x402 lane on Base, the DNA fee collection) may pay with.
 PAYMENT_LANE_TOKENS: frozenset[str] = frozenset({"USDC"})
 
 

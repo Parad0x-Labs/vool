@@ -15,11 +15,10 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 
 #: Module -> the distribution that provides it, where the names differ.
-DISTRIBUTION = {"solana_pay_kit": "solana-pay-kit"}
+DISTRIBUTION: dict[str, str] = {}
 
 #: Probed modules that the packages leave out on purpose.
 NOT_SHIPPED = {
-    "solana_pay_kit": "the pay extra is locked in a branch of its own (pyproject.toml)",
     "nebula": "vendored source, not a package dependency",
 }
 
