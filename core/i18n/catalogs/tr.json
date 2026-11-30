@@ -3897,6 +3897,12 @@
     "settings.local_models.servers.key_label": "{server} için anahtar",
     "settings.local_models.servers.connect": "Bağlan",
     "settings.local_models.check_again": "Yeniden kontrol et",
+    "settings.local_models.anyway.use": "Yine de kullan",
+    "settings.local_models.anyway.use_named": "{model} kontrolü geçmese de yine de kullan",
+    "settings.local_models.anyway.stop": "Kullanmayı bırak",
+    "settings.local_models.anyway.warning": "Yine de kullanılıyor: kontrolü geçemedi, yanıtlar ve araçlar ters gidebilir.",
+    "settings.local_models.anyway.on_note": "VOOL yine de {model} ile yanıt verecek. Kontrolü geçemedi, bu yüzden yanıtlar ve araçlar ters gidebilir.",
+    "settings.local_models.anyway.off_note": "VOOL, {model} bir kontrolü geçene kadar onunla yeniden yanıt vermeyecek.",
     "settings.local_models.result.tools_refused": "{server} yanıt verdi ama VOOL’un {model} ile araç kullanma isteğini reddetti. {server} içinde araç kullanımını (function calling) aç, sonra Yeniden kontrol et’e bas.",
     "settings.local_models.servers.note.no_models": "{server} çalışıyor ama içinde yüklü bir model yok. Orada bir model yükleyip yeniden deneyin.",
     "settings.local_models.servers.note.only_non_chat": "{server} içinde sohbet edebilen bir model yok, yalnızca başka işler için modeller var. Orada bir sohbet modeli yükleyip yeniden deneyin.",
@@ -5724,7 +5730,7 @@
     "phone.bot_mail": "Postamı oku",
     "phone.bot_mail_help": "VOOL, {app} üzerinden bağlı postanızı okuyabilir ve içinde arama yapabilir. Orada size gösterdikleri, örneğin gönderenler, konular ve ileti metni, {app} üzerinden geçer ve orada saklanır. Göndermek veya yanıtlamak her zaman bilgisayarınızda onay ister. Her seferinde 30 gün açık kalır."
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

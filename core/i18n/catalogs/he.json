@@ -3897,6 +3897,12 @@
     "settings.local_models.servers.key_label": "מפתח עבור {server}",
     "settings.local_models.servers.connect": "התחבר",
     "settings.local_models.check_again": "בדוק שוב",
+    "settings.local_models.anyway.use": "השתמש בכל זאת",
+    "settings.local_models.anyway.use_named": "השתמש ב-{model} בכל זאת, אף שלא עבר את הבדיקה",
+    "settings.local_models.anyway.stop": "הפסק להשתמש בו",
+    "settings.local_models.anyway.warning": "בשימוש בכל זאת: לא עבר את הבדיקה, ולכן תשובות וכלים עלולים להשתבש.",
+    "settings.local_models.anyway.on_note": "VOOL יענה עם {model} בכל זאת. הוא לא עבר את הבדיקה, ולכן תשובות וכלים עלולים להשתבש.",
+    "settings.local_models.anyway.off_note": "VOOL לא יענה שוב עם {model} עד שיעבור בדיקה.",
     "settings.local_models.result.tools_refused": "{server} ענה, אבל דחה את הבקשה של VOOL להשתמש בכלים עם {model}. הפעל שימוש בכלים (function calling) ב-{server} ולחץ בדוק שוב.",
     "settings.local_models.servers.note.no_models": "{server} פועל, אבל לא נטען בו אף מודל. טענו בו מודל ונסו שוב.",
     "settings.local_models.servers.note.only_non_chat": "ב-{server} אין מודל שיכול לשוחח, רק מודלים למשימות אחרות. טענו בו מודל שיחה ונסו שוב.",
@@ -5724,7 +5730,7 @@
     "phone.bot_mail": "קריאת הדואר שלי",
     "phone.bot_mail_help": "VOOL יכול לקרוא ולחפש בדואר המחובר שלך מתוך {app}. מה שהוא מציג לך שם, כמו שולחים, נושאים ותוכן ההודעות, עובר דרך {app} ונשמר בו. שליחה או מענה תמיד מבקשים אישור במחשב שלך. פעיל ל-30 יום בכל פעם."
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
