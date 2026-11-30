@@ -194,13 +194,12 @@ def _needle_found(text: str, needle: str) -> bool:
     return False
 
 
-#: Whitespace beside a character that is neither a word character nor whitespace. VOOL's input
-#: normalizer (`core.input_normalizer._join_tokens`) rejoins a request with English spacing: every
-#: such character is its own token and the rejoin puts a space before it, after it, or both. The
-#: normalized request is what the run history records (a checkpoint's ``request_text``, the
+#: A whitespace run. VOOL's input normalizer (`core.input_normalizer._join_tokens`) rejoins a request
+#: with English spacing: every character that is neither a word character nor whitespace is its own
+#: token and the rejoin puts a space before it, after it, or both. The normalized request is what the run history records (a checkpoint's ``request_text``, the
 #: "Received request: ..." session event), so a word typed as "Sea​Lark", "pa$$word" or "R&D"
 #: is kept there as "Sea ​ Lark", "pa $ $ word" or "R & D".
-_SET_APART_SPACING_RE = re.compile(r"\s*([^\w\s])\s*")
+_SPACE_RUN_RE = re.compile(r"(\s+)")
 #: A character the full fold removes, beside whitespace: the one way the re-spacing parts a word whose
 #: needle has no punctuation ("Sea ​ Lark" for "SeaLark").
 _INVISIBLE_BESIDE_SPACE_RE = re.compile(r"\s[­​‍⁠﻿]|[­​‍⁠﻿]\s")
@@ -210,7 +209,22 @@ _PUNCTUATION_RE = re.compile(r"[^\w\s]")
 def _respaced_form(text: str) -> str:
     """``text`` with the input normalizer's spacing taken back, then in the full fold. The spacing goes
     first: the fold removes the soft hyphen and the zero-width characters the spaces stand beside."""
-    return _spelling_forms(_SET_APART_SPACING_RE.sub(r"\1", text))[1]
+    return _spelling_forms(_without_set_apart_spacing(text))[1]
+
+
+def _without_set_apart_spacing(text: str) -> str:
+    """``text`` without any whitespace run that touches a set-apart character. Done in plain code over
+    the space runs: a pattern with a space run on either side of the character was retried from every
+    space, so a long space run took seconds (CodeQL py/polynomial-redos)."""
+    chunks = _SPACE_RUN_RE.split(text)
+    kept: list[str] = []
+    for index, chunk in enumerate(chunks):
+        if index % 2:
+            before, after = chunks[index - 1], chunks[index + 1]
+            if (before and _PUNCTUATION_RE.match(before[-1])) or (after and _PUNCTUATION_RE.match(after[0])):
+                continue
+        kept.append(chunk)
+    return "".join(kept)
 
 
 @functools.lru_cache(maxsize=4096)
