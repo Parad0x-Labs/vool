@@ -94,6 +94,19 @@ die instead of answering. The full feature list is in
 - A skill's name can no longer write text outside its own block in VOOL's instructions, and each skill's text is marked with where it came from.
 - VOOL's developer skills no longer join everyday requests because of words like "test" or "feature", and a built-in skill cannot be installed as a copy.
 
+### Known limitations
+- The Mac apps are not notarized by Apple yet, so macOS asks once on first open.
+- On Intel Macs, local models run on the processor and are slow. A long memory answer can time
+  out, so use a cloud model there for now.
+- **Find local servers** adds model apps on this computer that need no key. An app that asks for
+  a key, or one on another computer, can't be added there yet; a service reached over `https://`
+  can be added as a custom endpoint.
+- The dictation and voice conversation buttons are shown but switched off.
+- Sharing a skill sends only its text, so a skill with extra files can't be shared yet.
+- Paying websites through x402 or MPP on Solana (Solana pay-kit) is not in the downloads.
+- Scanned PDFs are read on Macs only. PDFs with a text layer read everywhere.
+- The phone app is for Android only. Drop and Lend a job are early test versions.
+
 ## [0.7.7-beta] — 2026-11-02
 
 Downloads: Apple Silicon Mac, Intel Mac and Linux x86_64 on the
