@@ -69,3 +69,68 @@ def test_an_ollama_lane_and_a_remote_custom_endpoint_get_no_such_row(pact_rig, m
         runtime_config={"base_url": "http://127.0.0.1:11434"}, metadata={"runtime_family": "ollama"},
     ))
     assert servers.registered_server_models() == []
+
+
+def _llama_server(valid_key: str):
+    """llama-server --api-key: /models stays open, the chat door wants the key, and a chat body
+    whose messages are not a list is rejected (400) before anything runs."""
+    accepted = hashlib.sha256(f"Bearer {valid_key}".encode()).hexdigest()
+
+    def respond(record):
+        if record["path"].endswith("/models"):
+            return (200, {"object": "list", "data": [{"id": "lab/one", "object": "model"}]})
+        if record["path"].endswith("/chat/completions"):
+            if record["auth_sha256"] != accepted:
+                return (401, {"error": {"code": 401, "message": "Invalid API Key", "type": "authentication_error"}})
+            return (400, {"error": {"message": "'messages' must be an array"}})
+        return (404, {"error": "not found"})
+
+    return respond
+
+
+def test_an_endpoint_with_an_open_model_list_and_a_keyed_chat_door_verifies_its_key(monkeypatch):
+    """Mac gate 2026-11-30: llama-server --api-key at 127.0.0.1:8080 saved in Keys read "answers
+    without any key" and nothing could be stored. Its chat door is what the key guards."""
+    from core.credential_intelligence.verification import verify_provider_credential
+    from tests.test_custom_endpoint_auth import _custom_at
+
+    with FakeProviderServer(_llama_server(LATER_KEY)) as app:
+        right = verify_provider_credential(LATER_KEY, _custom_at(app.url, "bearer"))
+        sent = list(app.requests)
+        wrong = verify_provider_credential("not-the-key-0000", _custom_at(app.url, "bearer"))
+    assert right.status == "verified", right
+    assert wrong.status == "invalid", wrong
+    chat = [r for r in sent if r["path"].endswith("/chat/completions")]
+    assert [r["auth_present"] for r in chat] == [False, True]  # keyless first, then the key once
+    assert all(r["method"] == "POST" for r in chat)
+    assert not any(r["auth_present"] for r in sent if r["path"].endswith("/models"))
+
+
+def test_an_endpoint_open_at_the_chat_door_too_still_needs_no_key():
+    from core.credential_intelligence.verification import verify_provider_credential
+    from tests.test_custom_endpoint_auth import _custom_at
+
+    def open_everywhere(record):
+        if record["path"].endswith("/models"):
+            return (200, {"object": "list", "data": [{"id": "lab/one"}]})
+        return (400, {"error": {"message": "'messages' must be an array"}})
+
+    with FakeProviderServer(open_everywhere) as app:
+        outcome = verify_provider_credential(LATER_KEY, _custom_at(app.url, "bearer"))
+    assert outcome.status == "public_endpoint", outcome
+    assert not any(r["auth_present"] for r in app.requests)  # the key was never sent
+
+
+def test_a_keyed_llama_server_saved_in_keys_gets_a_row_and_is_checked_with_its_key(pact_rig, monkeypatch):
+    from core.model_registry import ModelRegistry
+
+    with FakeProviderServer(_llama_server(LATER_KEY)) as app:
+        _point_custom_at(monkeypatch, app.url + "/v1")
+        _served_verified_save(pact_rig, LATER_KEY, app.url + "/v1")
+        status, models = pact_rig.get("/api/cloud/models", query={"provider": ["custom"], "refresh": ["1"]})
+        assert status == 200 and [m["id"] for m in models["models"]] == ["lab/one"], models  # the picker lists it
+        status, _ = pact_rig.post("/api/cloud/model", {"provider": "custom", "model": "lab/one", "confirm_paid": True})
+        assert status == 200
+        assert ModelRegistry().get_manifest("custom-byok", "lab/one") is not None
+        status, listing = pact_rig.get("/api/models/local")
+        assert [r["model_name"] for r in listing["servers"] if r["provider_name"] == "custom-byok"] == ["lab/one"]

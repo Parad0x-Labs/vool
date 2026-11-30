@@ -464,7 +464,7 @@ def _place_credential(key: str | None, descriptor: ProviderDescriptor) -> tuple[
 
 
 def _ask(placed: tuple[str, dict[str, str], bytes | None], descriptor: ProviderDescriptor, timeout_s: float,
-         host: str, *, keyed: bool) -> tuple[int, bytes, object] | VerificationOutcome:
+         host: str, *, keyed: bool, method: str = "") -> tuple[int, bytes, object] | VerificationOutcome:
     """One request through the outbound door: (status, body, response headers), or the outcome of a
     request that produced no provider answer."""
     import urllib.error
@@ -496,7 +496,7 @@ def _ask(placed: tuple[str, dict[str, str], bytes | None], descriptor: ProviderD
                 url,
                 data=data,
                 headers=headers,
-                method=descriptor.verify_method,
+                method=method or descriptor.verify_method,
                 timeout=timeout_s,
                 no_proxy=True,
                 provider_id=descriptor.provider_id,
@@ -524,6 +524,44 @@ def _ask(placed: tuple[str, dict[str, str], bytes | None], descriptor: ProviderD
             return _outcome(STATUS_TIMEOUT if is_timeout_error(exc) else STATUS_NETWORK_UNAVAILABLE, descriptor, None, host)
         body = b""
     return status, body, getattr(response, "headers", None)
+
+
+#: A chat request no OpenAI-compatible server can run (``messages`` is not a list): the server
+#: either refuses it for want of a key (401/403) or rejects the body (400/422), and generates
+#: nothing either way. The same body the Local models door asks with (core/local_model_servers.py).
+_UNRUNNABLE_CHAT = json.dumps({"model": "", "messages": {}, "max_tokens": 1, "stream": False}).encode("utf-8")
+
+
+def _chat_door_verdict(placed: tuple[str, dict[str, str], bytes | None], descriptor: ProviderDescriptor,
+                       timeout_s: float, host: str) -> VerificationOutcome | None:
+    """For an operator endpoint whose model list answers without a key: does its chat door need one?
+
+    llama.cpp's ``llama-server --api-key`` (and Strata, by the same design) keeps ``/models`` open and
+    guards only the chat door, so the open list made every key read ``public_endpoint`` and nothing
+    could be saved (Mac gate 2026-11-30). The chat door is asked first WITHOUT the key, with a body
+    that runs nothing. Only when it refuses for want of a key is it asked once more WITH the key:
+    any answer but 401/403 then means the key was accepted. Returns None when the chat door is open
+    too (the endpoint truly needs no key) or cannot be asked, so the caller's verdict stands."""
+    url = str(placed[0] or "")
+    path = urlsplit(url).path.rstrip("/")
+    if placed[2] is not None or not path.endswith("/models"):
+        return None  # a key carried in the body, or a list that is not the OpenAI one: not asked
+    chat_url = url[: url.index(path) + len(path) - len("/models")] + "/chat/completions"
+    plain = {"Accept": "application/json", "Content-Type": "application/json"}
+    keyless = _ask((chat_url, dict(plain), _UNRUNNABLE_CHAT), descriptor, timeout_s, host, keyed=False, method="POST")
+    if isinstance(keyless, VerificationOutcome) or keyless[0] not in _KEY_DEMANDED_STATUSES:
+        return None
+    keyed_headers = {**dict(placed[1]), "Content-Type": "application/json"}
+    keyed = _ask((chat_url, keyed_headers, _UNRUNNABLE_CHAT), descriptor, timeout_s, host, keyed=True, method="POST")
+    if isinstance(keyed, VerificationOutcome):
+        return keyed
+    status, body, _headers = keyed
+    if status in _KEY_DEMANDED_STATUSES:
+        return _outcome(STATUS_INVALID, descriptor, status, host,
+                        detail="the endpoint's chat door refused this key",
+                        provider_error_code=provider_error_code_from_body(body))
+    return _outcome(STATUS_VERIFIED, descriptor, 200, host,
+                    detail="the model list is open; the chat door accepted this key")
 
 
 def verify_provider_credential(secret: str, descriptor: ProviderDescriptor,
@@ -589,6 +627,9 @@ def verify_provider_credential(secret: str, descriptor: ProviderDescriptor,
             if status not in _KEY_DEMANDED_STATUSES:
                 judged = classify_verification_response(descriptor, status=status, body=body, headers=headers, host=host)
                 if judged.status == STATUS_VERIFIED:
+                    guarded = _chat_door_verdict(placed, descriptor, timeout_s, host)
+                    if guarded is not None:
+                        return guarded
                     return _outcome(STATUS_PUBLIC_ENDPOINT, descriptor, status, host)
                 if judged.status in (STATUS_INVALID, STATUS_UNAUTHORIZED, STATUS_EXHAUSTED):
                     # A verdict about a key that no request carried is not a verdict about this key.
