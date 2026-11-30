@@ -658,7 +658,7 @@ footer { background:linear-gradient(transparent,var(--chat) 24%); padding:10px 2
   #voiceModeBtn { padding: 0 4px; }
   #send { padding: 0 10px; }
 }
-.perm-bar { display:flex; align-items:flex-start; gap:10px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--warn); border-radius:12px; background:color-mix(in srgb, var(--warn) 10%, var(--field)); font-size:13px; color:var(--ink); }
+.perm-bar { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--warn); border-radius:12px; background:color-mix(in srgb, var(--warn) 10%, var(--field)); font-size:13px; color:var(--ink); }
 .perm-bar[hidden] { display:none; }
 /* OPERATOR-ANSWER SURFACES OUTRANK THE COMPANION LAYER. #companionLayer is a fixed overlay at
    z-index 30 whose 112px sprite takes pointer events, and `footer` (container-type) establishes
@@ -670,11 +670,15 @@ footer { background:linear-gradient(transparent,var(--chat) 24%); padding:10px 2
    draggable everywhere else. */
 body.answer-pending footer { position: relative; z-index: 35; }
 .perm-ico { font-size:15px; flex:0 0 auto; }
-.perm-copy { flex:1 1 auto; min-width:0; }
+/* The words and the buttons share the bar while both fit, and the buttons take their own line when
+   they do not. The button group used to be `flex:0 0 auto`: its basis was every button on one row,
+   it could never shrink, so a narrow window squeezed the words to a sliver and pushed Deny off
+   screen (Mac check, 800px wide, 2026-11-30). Now it may shrink and its buttons wrap. */
+.perm-copy { flex:1 1 240px; min-width:0; }
 .perm-msg { font-weight:650; }
 .perm-meta { color:var(--muted); font-size:11px; line-height:1.45; margin-top:2px; overflow-wrap:anywhere; }
 .perm-detail { margin-top:7px; padding:7px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--muted); font-size:11px; white-space:pre-wrap; max-height:160px; overflow:auto; }
-.perm-actions { flex:0 0 auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.perm-actions { flex:1 1 240px; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
 .perm-btn { font:inherit; font-size:12.5px; border:1px solid var(--border); background:var(--field); color:var(--ink); border-radius:8px; padding:5px 11px; cursor:pointer; white-space:nowrap; }
 .perm-btn:hover { border-color:var(--accent); }
 .perm-btn.primary { background:var(--grad); color:var(--accent-ink); border:none; font-weight:600; }
@@ -5185,6 +5189,23 @@ function deliverableLink(target) {
     return { href: url.href, id: id, session: session };
   } catch (e) { return null; }
 }
+// [address, trailing text] for an address as written at the end of a sentence (already-escaped text:
+// an escaped quote "&quot;" or "&#39;" counts as punctuation too).
+function splitAddressTail(raw) {
+  let value = String(raw || ''), tail = '';
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  for (;;) {
+    const entity = /(&quot;|&#39;|&#x27;)$/.exec(value);
+    if (entity) { tail = entity[0] + tail; value = value.slice(0, -entity[0].length); continue; }
+    const last = value.slice(-1);
+    if (!last) break;
+    const count = (ch) => value.split(ch).length - 1;
+    if ('.,;:!?"\''.indexOf(last) !== -1 || (pairs[last] && count(pairs[last]) < count(last))) {
+      tail = last + tail; value = value.slice(0, -1);
+    } else break;
+  }
+  return [value, tail];
+}
 function safeUrl(u) {
   try { const url = new URL(String(u), location.origin); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : ''; }
   catch (e) { return ''; }
@@ -5282,15 +5303,20 @@ function renderInline(html) {
   });
   html = html.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
     const safe = safeUrl(url.replace(/&amp;/g, '&'));
-    return safe ? '<a class="chat-ext" href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
+    return safe ? '<a href="' + esc(safe) + '" class="chat-ext" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
   });
   html = html.replace(/(^|[^"'>=])(https?:\/\/[^\s<]+)/g, (m, pre, url) => {
-    const clean = url.replace(/&amp;/g, '&');
+    // The sentence's own punctuation after an address is not part of it: "see https://x.org/a." links
+    // https://x.org/a and leaves the full stop as text. Same rule the browser uses for an address in the
+    // person's words (core.vool_browser.live_requests._trim): trailing .,;:!?'" and any closing bracket
+    // the address did not open. Without it every bare link ending a sentence pointed at the wrong page.
+    const [kept, tail] = splitAddressTail(url);
+    const clean = kept.replace(/&amp;/g, '&');
     const safe = safeUrl(clean);
-    if (!safe) return m;
+    if (!safe || !kept) return m;
     let disp = clean.replace(/^https?:\/\//, '').replace(/\/$/, '');
     if (disp.length > 48) disp = disp.slice(0, 45) + '…';
-    return pre + '<a class="chat-ext" href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>';
+    return pre + '<a href="' + esc(safe) + '" class="chat-ext" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>' + tail;
   });
   // Inline code is lifted out FIRST, so a `**` or a `_` inside a code span stays literal.
   const codes = [];
@@ -7196,6 +7222,17 @@ function finishRun(run, kind, summaryText, tsIso) {
   }
 }
 
+// A turn that paused on an approval is not over until the person answers. When they deny it, its card
+// ends the way a turn denied before its stream closed ends (failed, "Permission denied"): it kept
+// "Waiting for your approval" beside the denial because the paused card was painted once and never
+// again (Mac check of PR #283, 2026-11-30).
+function settleDeniedRun(run) {
+  if (!run || !run.ended || run.status !== 'awaiting_approval') return;
+  run.status = 'failed';
+  run.endSummary = runSummaryWords(pageT('run.permission_denied', 'Permission denied'));
+  if (run.card) run.card.classList.remove('awaiting_approval');
+  paintFinishedCard(run);
+}
 // The terminal look of a finished run's card. Called by finishRun, and again by attachRunDom when a
 // chat is re-opened after its turn ended off screen -- so a completion the user never watched shows
 // exactly what it would have shown had they been looking.
@@ -8079,8 +8116,18 @@ function activityFieldLabel(field, englishLabel) {
 
 function activityCategoryFor(toolName) {
   const lowered = String(toolName || '').toLowerCase();
-  for (const [needles, key, label] of ACTIVITY_CATEGORY_RULES) {
-    if (needles.some((n) => lowered.indexOf(n) !== -1)) return [key, label];
+  // What a tool DOES is named by its last part ("web.fetch" reads a page, "web.search" searches);
+  // the part before it only names where it works. Matching the whole name first let the "web" of
+  // "web.fetch" file a page read under searches, so a failed fetch said "Search failed" (Mac check
+  // of PR #283, 2026-11-30). The browser rule still reads the whole name: every vool-browser.* step
+  // is a browser step whatever its verb. A verb no rule knows falls back to the whole name.
+  const verb = lowered.slice(lowered.lastIndexOf('.') + 1);
+  const [browserNeedles, browserKey, browserLabel] = ACTIVITY_CATEGORY_RULES[0];
+  if (browserNeedles.some((n) => lowered.indexOf(n) !== -1)) return [browserKey, browserLabel];
+  for (const text of [verb, lowered]) {
+    for (const [needles, key, label] of ACTIVITY_CATEGORY_RULES) {
+      if (needles.some((n) => text.indexOf(n) !== -1)) return [key, label];
+    }
   }
   return ACTIVITY_CATEGORY_FALLBACK;
 }
@@ -15769,7 +15816,7 @@ async function resolvePermission(decision, scope) {
       releaseApprovalTokenFor(chatId);
       // A denial answers its own request; an allowed one from an earlier turn still resumes.
       if (!owner.approvalResume || owner.approvalResume.token === approval.approval_id) { owner.resumeApprovedTurn = false; owner.approvalResume = null; }
-      if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); }
+      if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); settleDeniedRun(owner.run); }
       toast(pageT('permissions.denied_toast', 'Denied. The action did not run.'));
     }
   } catch (e) { toast(pageT('permissions.resolve_failed', 'This approval could not be answered. Please try again.')); }
