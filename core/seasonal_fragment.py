@@ -7,8 +7,10 @@ turns it off keeps it off: the choice is stored on this computer (localStorage, 
 pet's preferences live), and every open VOOL window follows it at once through the storage event.
 
 The owner's call (2026-11-23): the hat sits on the VOOL logo at the top left of the header, not
-on the pets. The hat is one inline SVG placed over the logo's top-left corner; it takes no clicks
-and is hidden from screen readers, so it can never cover or rename a control.
+on the pets. The hat is one inline SVG laid on the logo badge itself (`.brand-mark`, the box that
+holds the logo image), sized and placed in percentages of that box, so it stays seated on the badge
+whatever size, zoom or window width the header is drawn at. It takes no clicks and is hidden from
+screen readers, so it can never cover or rename a control.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ SEASON_END = (1, 6)
 
 # A red hat leaning right, white fur band, white bobble on the tip. 32x28 units.
 _HAT_SVG = (
-    '<svg viewBox="0 0 32 28" width="30" height="26" aria-hidden="true" focusable="false">'
+    '<svg viewBox="0 0 32 28" aria-hidden="true" focusable="false">'
     '<path d="M3.5 21.5C5 12.5 11 4.2 19.6 3.1c4.6-.6 8 2.2 8.1 6.6-2.4-1.7-5.4-1.5-7.1.9'
     '-1.9 2.7-1.6 6.6.3 10.9z" fill="#c9302c"/>'
     '<path d="M19.6 3.1c4.6-.6 8 2.2 8.1 6.6-2.4-1.7-5.4-1.5-7.1.9-.9-3-1.2-5.4-1-7.5z" fill="#a52521"/>'
@@ -32,10 +34,11 @@ _HAT_SVG = (
 )
 
 SEASONAL_CSS = r"""
-header .brand{position:relative}
-header .brand .vs-logo-hat{position:absolute;left:-10px;top:-14px;width:30px;height:26px;
-  transform:rotate(-24deg);transform-origin:60% 80%;pointer-events:none;z-index:2;line-height:0;
+header .brand .brand-mark{position:relative}
+header .brand .vs-logo-hat{position:absolute;left:12%;top:-20%;width:70%;aspect-ratio:32/28;
+  transform:rotate(-8deg);transform-origin:40% 85%;pointer-events:none;z-index:2;line-height:0;
   filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+header .brand .vs-logo-hat svg{display:block;width:100%;height:100%}
 header .brand .vs-logo-hat[hidden]{display:none}
 """
 
@@ -50,13 +53,15 @@ function enabled(){try{return localStorage.getItem(KEY)!=='off';}catch(_){return
 function setEnabled(on){let saved=true;try{if(on)localStorage.removeItem(KEY);else localStorage.setItem(KEY,'off');}catch(_){saved=false;}
  window.dispatchEvent(new Event('vool-seasonal-changed'));return saved;}
 function active(date){return enabled()&&inSeason(date);}
-/* The hat on the header logo. A page with no header logo (Settings) only gets the switch API. */
+/* The hat sits on the header logo's own box (.brand-mark), never on the brand row: placed against
+   the row it was measured from the row's corner and drifted off the badge. A page with no header
+   logo (Settings) only gets the switch API, and no hat is drawn anywhere it has no badge to sit on. */
 function dressLogo(date){
- const brand=document.querySelector('header .brand');
- if(!brand)return false;
- let hat=brand.querySelector('.vs-logo-hat');
+ const mark=document.querySelector('header .brand .brand-mark');
+ if(!mark)return false;
+ let hat=mark.querySelector('.vs-logo-hat');
  const on=active(date);
- if(on&&!hat){hat=document.createElement('span');hat.className='vs-logo-hat';hat.setAttribute('aria-hidden','true');hat.innerHTML=HAT;brand.insertBefore(hat,brand.firstChild);}
+ if(on&&!hat){hat=document.createElement('span');hat.className='vs-logo-hat';hat.setAttribute('aria-hidden','true');hat.innerHTML=HAT;mark.appendChild(hat);}
  if(hat)hat.hidden=!on;
  return on;}
 window.addEventListener('vool-seasonal-changed',function(){dressLogo();});
