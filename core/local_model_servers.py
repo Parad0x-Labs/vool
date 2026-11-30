@@ -263,16 +263,18 @@ def _chat_door_refuses(base_url: str, model: str, *, timeout: float, api_key: st
 
     Many model apps keep their model list open and guard only the calls that run a model:
     llama.cpp's ``llama-server --api-key`` answers ``/v1/models`` to anyone. So the list alone
-    cannot say whether a key is needed or whether a typed key is right. One POST with an empty
-    message list asks the chat door itself; no app runs a model for it (there is nothing to
-    answer), and the auth check comes before the request is read. Anything but an API refusal
-    (400, 422, 500, a timeout) says nothing about keys and reads as "no refusal"."""
+    cannot say whether a key is needed or whether a typed key is right. One POST asks the chat
+    door itself, with a body no app can run: ``messages`` is not a list. The key check comes
+    before the body is read, so a wrong or missing key is refused, and a right one gets the
+    app's own "bad request" without any model loading or running. (An empty message list is not
+    enough: llama-server answered it with one generated token on the Mac gate.) Anything but an
+    API refusal (400, 422, 500, a timeout) says nothing about keys and reads as "no refusal"."""
     from core import provider_http
 
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    body = json.dumps({"model": model, "messages": [], "max_tokens": 1, "stream": False}).encode()
+    body = json.dumps({"model": model, "messages": {}, "max_tokens": 1, "stream": False}).encode()
     request = urllib.request.Request(f"{base_url}/chat/completions", data=body, headers=headers, method="POST")
     try:
         with provider_http.urlopen(request, timeout=timeout, no_redirects=True, no_proxy=True) as response:
