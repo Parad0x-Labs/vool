@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "أجاب نموذج سحابي",
     "chat.provenance.cost_partial": "لم يُبلَّغ عن التكلفة كاملة",
     "chat.provenance.details": "التفاصيل",
+    "chat.link_check.body": "يحمل هذا الرابط أكثر مما يظهره نصه. كل ما في العنوان يذهب إلى ذلك الموقع عند فتحه. العنوان الكامل:",
+    "chat.link_check.cancel": "إلغاء",
+    "chat.link_check.open": "فتح",
+    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه",
     "chat.provenance.files": "{n, plural, zero {تغيّر {n} ملف} one {تغيّر ملف واحد} two {تغيّر ملفان} few {تغيّرت {n} ملفات} many {تغيّر {n} ملفًا} other {تغيّر {n} ملف}}",
     "chat.provenance.hide_details": "إخفاء التفاصيل",
     "chat.provenance.local": "أجاب نموذج محلي",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "قراءة بريدي",
     "phone.bot_mail_help": "يمكن لـ VOOL قراءة بريدك المتصل والبحث فيه من {app}. ما يعرضه لك هناك، مثل المرسلين والعناوين ونص الرسائل، يمر عبر {app} ويحتفظ به. الإرسال أو الرد يطلب الموافقة دائمًا على حاسوبك. يعمل لمدة 30 يومًا في كل مرة."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

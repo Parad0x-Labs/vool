@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Ответила облачная модель",
     "chat.provenance.cost_partial": "стоимость известна не полностью",
     "chat.provenance.details": "подробнее",
+    "chat.link_check.body": "Эта ссылка содержит больше, чем видно в её тексте. Всё, что есть в адресе, уйдёт этому сайту при открытии. Полный адрес:",
+    "chat.link_check.cancel": "Отмена",
+    "chat.link_check.open": "Открыть",
+    "chat.link_check.title": "Проверьте адрес перед открытием",
     "chat.provenance.files": "{n, plural, one {изменён {n} файл} few {изменено {n} файла} many {изменено {n} файлов} other {изменено {n} файла}}",
     "chat.provenance.hide_details": "скрыть подробности",
     "chat.provenance.local": "Ответила локальная модель",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Читать мою почту",
     "phone.bot_mail_help": "VOOL может читать и искать в вашей подключённой почте из {app}. То, что он там показывает, например отправители, темы и текст писем, проходит через {app} и хранится там. Отправка или ответ всегда требуют подтверждения на компьютере. Включается на 30 дней."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

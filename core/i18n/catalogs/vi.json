@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Do một mô hình đám mây trả lời",
     "chat.provenance.cost_partial": "chi phí chưa được báo đủ",
     "chat.provenance.details": "chi tiết",
+    "chat.link_check.body": "Liên kết này chứa nhiều hơn những gì chữ của nó hiển thị. Mọi thứ trong địa chỉ sẽ được gửi tới trang đó khi mở. Địa chỉ đầy đủ:",
+    "chat.link_check.cancel": "Hủy",
+    "chat.link_check.open": "Mở",
+    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở",
     "chat.provenance.files": "{n, plural, one {đã đổi {n} tệp} other {đã đổi {n} tệp}}",
     "chat.provenance.hide_details": "ẩn chi tiết",
     "chat.provenance.local": "Do một mô hình cục bộ trả lời",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Đọc thư của tôi",
     "phone.bot_mail_help": "VOOL có thể đọc và tìm trong hộp thư đã kết nối của bạn từ {app}. Những gì nó hiển thị ở đó, như người gửi, tiêu đề và nội dung thư, đi qua {app} và được {app} lưu giữ. Gửi hoặc trả lời luôn hỏi trên máy tính của bạn. Bật trong 30 ngày mỗi lần."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

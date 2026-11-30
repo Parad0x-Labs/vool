@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "클라우드 모델이 답변함",
     "chat.provenance.cost_partial": "비용이 모두 보고되지 않음",
     "chat.provenance.details": "자세히",
+    "chat.link_check.body": "이 링크에는 표시된 텍스트보다 많은 내용이 담겨 있습니다. 열면 주소에 담긴 모든 것이 해당 사이트로 전송됩니다. 전체 주소:",
+    "chat.link_check.cancel": "취소",
+    "chat.link_check.open": "열기",
+    "chat.link_check.title": "열기 전에 이 주소를 확인하세요",
     "chat.provenance.files": "{n, plural, other {파일 {n}개 변경}}",
     "chat.provenance.hide_details": "자세히 숨기기",
     "chat.provenance.local": "로컬 모델이 답변함",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "내 메일 읽기",
     "phone.bot_mail_help": "VOOL이 {app}에서 연결된 메일을 읽고 검색할 수 있습니다. 그곳에 보여 주는 보낸 사람, 제목, 메시지 내용 등은 {app}를 거쳐 {app}에 보관됩니다. 보내기나 답장은 항상 컴퓨터에서 확인을 요청합니다. 한 번에 30일 동안 켜집니다."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

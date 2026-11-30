@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Atsakė debesies modelis",
     "chat.provenance.cost_partial": "kaina pateikta ne visa",
     "chat.provenance.details": "išsamiau",
+    "chat.link_check.body": "Ši nuoroda turi daugiau, nei rodo jos tekstas. Viskas, kas yra adrese, atidarius nueina tai svetainei. Visas adresas:",
+    "chat.link_check.cancel": "Atšaukti",
+    "chat.link_check.open": "Atidaryti",
+    "chat.link_check.title": "Patikrinkite adresą prieš atidarydami",
     "chat.provenance.files": "{n, plural, one {pakeistas {n} failas} few {pakeisti {n} failai} other {pakeista {n} failų}}",
     "chat.provenance.hide_details": "slėpti išsamią informaciją",
     "chat.provenance.local": "Atsakė vietinis modelis",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Skaityti mano paštą",
     "phone.bot_mail_help": "VOOL gali skaityti ir ieškoti jūsų prijungtame pašte iš {app}. Tai, ką jis ten parodo, pavyzdžiui, siuntėjai, temos ir laiškų tekstas, keliauja per {app} ir yra jo saugoma. Siuntimas ar atsakymas visada klausia jūsų kompiuteryje. Įjungta 30 dienų."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "由云端模型回答",
     "chat.provenance.cost_partial": "费用未完整报告",
     "chat.provenance.details": "详情",
+    "chat.link_check.body": "此链接包含的内容比显示的文字更多。打开时，地址中的所有内容都会发送给该网站。完整地址：",
+    "chat.link_check.cancel": "取消",
+    "chat.link_check.open": "打开",
+    "chat.link_check.title": "打开前请检查此地址",
     "chat.provenance.files": "{n, plural, other {更改了 {n} 个文件}}",
     "chat.provenance.hide_details": "隐藏详情",
     "chat.provenance.local": "由本地模型回答",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "读取我的邮件",
     "phone.bot_mail_help": "VOOL 可以从 {app} 读取和搜索你已连接的邮件。它在那里显示的内容，如发件人、主题和邮件正文，会经过 {app} 并由其保存。发送或回复始终需要在你的电脑上确认。每次开启 30 天。"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

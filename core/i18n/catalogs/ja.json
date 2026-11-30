@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "クラウドモデルが回答",
     "chat.provenance.cost_partial": "費用の報告が不完全",
     "chat.provenance.details": "詳細",
+    "chat.link_check.body": "このリンクには表示されている文字以上の内容が含まれています。開くと、アドレスに含まれるものはすべてそのサイトに送られます。完全なアドレス:",
+    "chat.link_check.cancel": "キャンセル",
+    "chat.link_check.open": "開く",
+    "chat.link_check.title": "開く前にこのアドレスを確認してください",
     "chat.provenance.files": "{n, plural, other {{n} 個のファイルを変更}}",
     "chat.provenance.hide_details": "詳細を隠す",
     "chat.provenance.local": "ローカルモデルが回答",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "メールを読む",
     "phone.bot_mail_help": "VOOL は {app} から、接続したメールを読んだり検索したりできます。そこで表示される差出人、件名、本文などは {app} を通り、{app} に保存されます。送信や返信は必ずコンピューターで確認します。毎回 30 日間有効です。"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

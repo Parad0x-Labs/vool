@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Відповіла хмарна модель",
     "chat.provenance.cost_partial": "вартість відома не повністю",
     "chat.provenance.details": "докладніше",
+    "chat.link_check.body": "Це посилання містить більше, ніж видно в його тексті. Усе, що є в адресі, піде цьому сайту під час відкриття. Повна адреса:",
+    "chat.link_check.cancel": "Скасувати",
+    "chat.link_check.open": "Відкрити",
+    "chat.link_check.title": "Перевірте адресу перед відкриттям",
     "chat.provenance.files": "{n, plural, one {змінено {n} файл} few {змінено {n} файли} many {змінено {n} файлів} other {змінено {n} файлу}}",
     "chat.provenance.hide_details": "сховати подробиці",
     "chat.provenance.local": "Відповіла локальна модель",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Читати мою пошту",
     "phone.bot_mail_help": "VOOL може читати й шукати у вашій підключеній пошті з {app}. Те, що він там показує, як-от відправники, теми й текст листів, проходить через {app} і зберігається там. Надсилання чи відповідь завжди потребують підтвердження на комп’ютері. Вмикається на 30 днів."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

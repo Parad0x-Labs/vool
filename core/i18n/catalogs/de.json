@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Beantwortet von einem Cloud-Modell",
     "chat.provenance.cost_partial": "Kosten nicht vollständig gemeldet",
     "chat.provenance.details": "Details",
+    "chat.link_check.body": "Dieser Link enthält mehr, als sein Text zeigt. Alles in der Adresse geht beim Öffnen an diese Website. Die vollständige Adresse:",
+    "chat.link_check.cancel": "Abbrechen",
+    "chat.link_check.open": "Öffnen",
+    "chat.link_check.title": "Adresse vor dem Öffnen prüfen",
     "chat.provenance.files": "{n, plural, one {{n} Datei geändert} other {{n} Dateien geändert}}",
     "chat.provenance.hide_details": "Details ausblenden",
     "chat.provenance.local": "Beantwortet von einem lokalen Modell",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Meine E-Mails lesen",
     "phone.bot_mail_help": "VOOL kann deine verbundenen E-Mails aus {app} lesen und durchsuchen. Was es dir dort zeigt, etwa Absender, Betreff und Nachrichtentext, läuft über {app} und wird dort gespeichert. Senden oder Antworten fragt immer auf deinem Computer nach. Jeweils 30 Tage lang an."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

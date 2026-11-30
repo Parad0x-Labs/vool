@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Odpowiedział model w chmurze",
     "chat.provenance.cost_partial": "koszt nie w pełni zgłoszony",
     "chat.provenance.details": "szczegóły",
+    "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
+    "chat.link_check.cancel": "Anuluj",
+    "chat.link_check.open": "Otwórz",
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem",
     "chat.provenance.files": "{n, plural, one {zmieniono {n} plik} few {zmieniono {n} pliki} many {zmieniono {n} plików} other {zmieniono {n} pliku}}",
     "chat.provenance.hide_details": "ukryj szczegóły",
     "chat.provenance.local": "Odpowiedział model lokalny",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Czytaj moją pocztę",
     "phone.bot_mail_help": "VOOL może czytać i przeszukiwać Twoją połączoną pocztę z {app}. To, co Ci tam pokazuje, np. nadawcy, tematy i treść wiadomości, przechodzi przez {app} i jest tam przechowywane. Wysyłanie lub odpowiadanie zawsze wymaga zgody na komputerze. Włączone na 30 dni."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

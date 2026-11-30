@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "נענה על ידי מודל ענן",
     "chat.provenance.cost_partial": "העלות לא דווחה במלואה",
     "chat.provenance.details": "פרטים",
+    "chat.link_check.body": "הקישור הזה נושא יותר ממה שהטקסט שלו מראה. כל מה שבכתובת נשלח לאתר הזה כשהוא נפתח. הכתובת המלאה:",
+    "chat.link_check.cancel": "ביטול",
+    "chat.link_check.open": "פתיחה",
+    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה",
     "chat.provenance.files": "{n, plural, one {קובץ אחד שונה} two {שני קבצים שונו} other {{n} קבצים שונו}}",
     "chat.provenance.hide_details": "הסתרת פרטים",
     "chat.provenance.local": "נענה על ידי מודל מקומי",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "קריאת הדואר שלי",
     "phone.bot_mail_help": "VOOL יכול לקרוא ולחפש בדואר המחובר שלך מתוך {app}. מה שהוא מציג לך שם, כמו שולחים, נושאים ותוכן ההודעות, עובר דרך {app} ונשמר בו. שליחה או מענה תמיד מבקשים אישור במחשב שלך. פעיל ל-30 יום בכל פעם."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

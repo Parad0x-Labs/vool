@@ -1448,7 +1448,11 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="web.fetch",
-            description="Fetch a public web page over HTTP(S) and return bounded text plus the fetch status.",
+            description=(
+                "Fetch a public web page over HTTP(S) and return bounded text plus the fetch status. "
+                "An address the person wrote, or one a search returned this turn, opens at once; any "
+                "other address asks the person first."
+            ),
             tool_surface="web",
             capability_id="web.fetch",
             capability_claim="fetch public web pages when web access is enabled and report policy, network, or page barriers honestly",
@@ -2710,7 +2714,10 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="web.search",
-            description="Search the public web for pages matching a query.",
+            description=(
+                "Search the public web for pages matching a query. Write the query in the person's own "
+                "words or words a search returned this turn; any other word asks the person first."
+            ),
             tool_surface="web",
             capability_id="web.read",
             capability_claim="search the web and read public pages",
@@ -2728,7 +2735,10 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
         ),
         RuntimeToolContract(
             intent="web.research",
-            description="Run a bounded multi-source web research pass for a question.",
+            description=(
+                "Run a bounded multi-source web research pass for a question. Write the query in the "
+                "person's own words or words a search returned this turn; any other word asks the person first."
+            ),
             tool_surface="web",
             capability_id="web.read",
             capability_claim="search the web and read public pages",

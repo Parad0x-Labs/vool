@@ -29,6 +29,18 @@ from core.tool_intent_executor import (
 )
 
 
+def _asked_in_own_words(text: str) -> dict:
+    """A turn whose person asked in the words the search sends: what a real chat turn carries
+    (the server-built turn request). Words the person never wrote ask first (core.egress_provenance)."""
+    from core.turn_contract import TurnRequest
+
+    context = {"surface": "openclaw", "platform": "openclaw"}
+    context["turn_request"] = TurnRequest.from_ingress(
+        user_text=text, source_context=context, request_id="req", turn_id="turn", session_id="s"
+    )
+    return context
+
+
 class ToolIntentExecutorTests(unittest.TestCase):
     def test_facade_exports_share_extracted_execution_symbols(self) -> None:
         self.assertIs(plan_tool_workflow, extracted_plan_tool_workflow)
@@ -98,7 +110,7 @@ class ToolIntentExecutorTests(unittest.TestCase):
                 {"intent": "web.search", "arguments": {"query": "latest qwen release notes", "limit": 2}},
                 task_id="task-123",
                 session_id="session-123",
-                source_context={"surface": "openclaw", "platform": "openclaw"},
+                source_context=_asked_in_own_words('latest qwen release notes'),
                 hive_activity_tracker=tracker,
             )
 
@@ -443,7 +455,7 @@ class ToolIntentExecutorTests(unittest.TestCase):
                 {"intent": "web.research", "arguments": {"query": "compare supabase vs firebase for a telegram bot backend"}},
                 task_id="task-123",
                 session_id="session-123",
-                source_context={"surface": "openclaw", "platform": "openclaw"},
+                source_context=_asked_in_own_words('compare supabase vs firebase for a telegram bot backend'),
                 hive_activity_tracker=tracker,
             )
 
@@ -475,7 +487,7 @@ class ToolIntentExecutorTests(unittest.TestCase):
                 {"intent": "web.research", "arguments": {"query": "verify a shaky claim"}},
                 task_id="task-123",
                 session_id="session-123",
-                source_context={"surface": "openclaw", "platform": "openclaw"},
+                source_context=_asked_in_own_words('verify a shaky claim'),
                 hive_activity_tracker=tracker,
             )
 

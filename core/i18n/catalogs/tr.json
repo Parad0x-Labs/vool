@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "Bir bulut modeli yanıtladı",
     "chat.provenance.cost_partial": "maliyet tam bildirilmedi",
     "chat.provenance.details": "ayrıntılar",
+    "chat.link_check.body": "Bu bağlantı, metninin gösterdiğinden fazlasını taşıyor. Adresteki her şey, açıldığında o siteye gider. Tam adres:",
+    "chat.link_check.cancel": "İptal",
+    "chat.link_check.open": "Aç",
+    "chat.link_check.title": "Açmadan önce bu adresi kontrol edin",
     "chat.provenance.files": "{n, plural, one {{n} dosya değişti} other {{n} dosya değişti}}",
     "chat.provenance.hide_details": "ayrıntıları gizle",
     "chat.provenance.local": "Yerel bir model yanıtladı",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "Postamı oku",
     "phone.bot_mail_help": "VOOL, {app} üzerinden bağlı postanızı okuyabilir ve içinde arama yapabilir. Orada size gösterdikleri, örneğin gönderenler, konular ve ileti metni, {app} üzerinden geçer ve orada saklanır. Göndermek veya yanıtlamak her zaman bilgisayarınızda onay ister. Her seferinde 30 gün açık kalır."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

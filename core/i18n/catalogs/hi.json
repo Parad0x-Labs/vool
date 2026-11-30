@@ -2598,6 +2598,10 @@
     "chat.provenance.cloud": "एक क्लाउड मॉडल ने जवाब दिया",
     "chat.provenance.cost_partial": "लागत पूरी तरह नहीं बताई गई",
     "chat.provenance.details": "विवरण",
+    "chat.link_check.body": "इस लिंक में उसके टेक्स्ट से ज़्यादा है। खुलते ही पते में जो कुछ है वह उस साइट को जाता है। पूरा पता:",
+    "chat.link_check.cancel": "रद्द करें",
+    "chat.link_check.open": "खोलें",
+    "chat.link_check.title": "खोलने से पहले यह पता जाँचें",
     "chat.provenance.files": "{n, plural, one {{n} फ़ाइल बदली} other {{n} फ़ाइलें बदलीं}}",
     "chat.provenance.hide_details": "विवरण छिपाएँ",
     "chat.provenance.local": "एक लोकल मॉडल ने जवाब दिया",
@@ -5719,7 +5723,7 @@
     "phone.bot_mail": "मेरा मेल पढ़ें",
     "phone.bot_mail_help": "VOOL {app} से आपके जुड़े हुए मेल को पढ़ और खोज सकता है। वहाँ वह जो दिखाता है, जैसे भेजने वाले, विषय और संदेश का पाठ, वह {app} से होकर जाता है और उसी के पास रहता है। भेजने या जवाब देने के लिए हमेशा आपके कंप्यूटर पर पूछा जाता है। हर बार 30 दिनों के लिए चालू।"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
