@@ -127,8 +127,14 @@ def test_a_keyed_llama_server_saved_in_keys_gets_a_row_and_is_checked_with_its_k
     with FakeProviderServer(_llama_server(LATER_KEY)) as app:
         _point_custom_at(monkeypatch, app.url + "/v1")
         _served_verified_save(pact_rig, LATER_KEY, app.url + "/v1")
-        status, models = pact_rig.get("/api/cloud/models", query={"provider": ["custom"], "refresh": ["1"]})
+        # The picker's own request, with no refresh flag: a key just saved has never been looked
+        # at, so the list is read once from the endpoint (the Mac showed "No matching models").
+        status, models = pact_rig.get("/api/cloud/models", query={"provider": ["custom"]})
         assert status == 200 and [m["id"] for m in models["models"]] == ["lab/one"], models  # the picker lists it
+        asked = len(app.requests)
+        status, again = pact_rig.get("/api/cloud/models", query={"provider": ["custom"]})
+        assert status == 200 and [m["id"] for m in again["models"]] == ["lab/one"]
+        assert len(app.requests) == asked  # looked once: the next page load reads what was seen
         status, _ = pact_rig.post("/api/cloud/model", {"provider": "custom", "model": "lab/one", "confirm_paid": True})
         assert status == 200
         assert ModelRegistry().get_manifest("custom-byok", "lab/one") is not None
