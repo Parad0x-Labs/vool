@@ -140,3 +140,27 @@ def test_path_token_provider_lists_and_streams_through_existing_pin_path(package
     assert records[0]['path_auth'] and not records[0]['authorization_header']
     assert any(r['path'] == '/v1/marketplace/models' and not r['authorized'] for r in records)
     assert https_service['access'] not in json.dumps(manager.inventory()) + https_service['log'].read_text()
+
+
+def test_a_key_saved_for_a_provider_this_build_lacks_is_listed_with_nothing_to_test_and_can_be_removed(package, https_service):
+    """Settings lists every saved key. One an older VOOL saved for a provider this build does not have is marked so
+    the page offers Remove only (there is no provider to ask), and the credentials door takes that removal although
+    the slot is not one this build writes. It still refuses to SAVE a key into such a slot."""
+    from types import SimpleNamespace
+
+    from core.command_registry.groups.convergence import _handle_credentials_list
+    from core.credential_store import has_credential
+    from core.web.api import registry_authorities as ra
+
+    store_credential('llm.cloud.openai', secrets.token_urlsafe(32))
+    store_credential('llm.cloud.gone-lane', secrets.token_urlsafe(32))
+    rows = {row['name']: row for row in _handle_credentials_list(None, None).data['credentials']}
+    assert rows['llm.cloud.gone-lane']['lane_available'] is False
+    assert 'lane_available' not in rows['llm.cloud.openai']
+    runtime = SimpleNamespace(runtime_version_stamp={})
+    refused = ra.set_credentials_authority({'name': 'llm.cloud.gone-lane', 'value': 'x' * 40}, {}, runtime, client_host='127.0.0.1')
+    assert refused.status == 400
+    removed = ra.set_credentials_authority({'name': 'llm.cloud.gone-lane', 'delete': True}, {}, runtime, client_host='127.0.0.1')
+    assert removed.status == 200 and json.loads(removed.body)['removed'] is True
+    assert not has_credential('llm.cloud.gone-lane') and has_credential('llm.cloud.openai')
+    assert not https_service['log'].exists()
