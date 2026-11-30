@@ -2550,8 +2550,8 @@ def _raise_for_status_with_cause(response: Any) -> None:
         raw = ""
     if raw:
         excerpt = " ".join(redact_secrets(raw).split())[:_HTTP_CAUSE_EXCERPT_CHARS]
-    # requests' own message names the full request URL, and a URL can carry a credential (UsePod's
-    # token is a path segment). The message is rebuilt redacted and raised OUTSIDE the except block,
+    # requests' own message names the full request URL, and a URL can carry a credential (a token
+    # in a path segment or a query). The message is rebuilt redacted and raised OUTSIDE the except block,
     # so the original exception -- URL and all -- is neither the error raised nor chained onto it.
     message = redact_secrets(str(failure))
     if excerpt:

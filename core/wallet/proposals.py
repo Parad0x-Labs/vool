@@ -24,9 +24,6 @@ ORIGIN_MODEL = "model"
 ORIGIN_SKILL = "skill"
 ORIGIN_PLUGIN = "plugin"
 ORIGIN_X402 = "x402"
-#: The UsePod payment lane, removed from VOOL in 0.8. Its rows from an older VOOL still load, so their history and
-#: receipts read as before, but nothing new is proposed on it and none of its open requests can be quoted or paid.
-ORIGIN_USEPOD = "usepod"
 #: A collection of accrued DNA service fees to the designated treasury (core.wallet.dna_fees): minted only by the
 #: runtime from the fee ledger's own position, approved on its own sheet, never proposed by a model, skill or plugin.
 ORIGIN_DNA_FEE = "dna_fee"
@@ -44,9 +41,14 @@ PAYKIT_ORIGINS = (ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT)
 #: Pilot wallet: an EIP-3009 authorization signed only after it proves it moves exactly the approved amount of the
 #: registry's token to the approved payee, which the resource's facilitator submits. The wallet broadcasts nothing.
 ORIGIN_X402_SDK = "x402_sdk"
-ORIGINS = (ORIGIN_USER, ORIGIN_MODEL, ORIGIN_SKILL, ORIGIN_PLUGIN, ORIGIN_X402, ORIGIN_USEPOD, ORIGIN_DNA_FEE, ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT, ORIGIN_X402_SDK)
-#: Origins whose lane is gone: stored rows load, new proposals are refused and open ones are never quoted or signed.
-RETIRED_ORIGINS = (ORIGIN_USEPOD,)
+ORIGINS = (ORIGIN_USER, ORIGIN_MODEL, ORIGIN_SKILL, ORIGIN_PLUGIN, ORIGIN_X402, ORIGIN_DNA_FEE, ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT, ORIGIN_X402_SDK)
+#: A stored row whose origin is not one of ``ORIGINS`` was written by an older VOOL for a lane this build does not
+#: have: it loads, so its history reads, but it is never quoted, approved or signed (``known_origin``).
+
+
+def known_origin(origin: Any) -> bool:
+    """Whether this build has the lane a proposal's origin names; a request on any other is never paid."""
+    return str(origin or "") in ORIGINS
 
 STATE_PROPOSED = "proposed"
 STATE_SIMULATED = "simulated"
@@ -190,8 +192,6 @@ def propose_transaction(*, wallet_id: str, destination: str, amount_minor: int, 
         raise wallet_fault("wallet_not_found", authority=AUTHORITY, context={"reason": "account_network_mismatch", "wallet_network": _canonical_network(profile.network), "proposal_network": _canonical_network(resolved_network)}, source_context=source_context)
     if origin not in ORIGINS:
         raise wallet_fault("wallet_not_found", authority=AUTHORITY, context={"reason": "unknown_origin", "origin": str(origin)}, source_context=source_context)
-    if origin in RETIRED_ORIGINS:
-        raise wallet_fault("wallet_not_found", authority=AUTHORITY, context={"reason": "payment_lane_removed", "origin": str(origin)}, source_context=source_context)
     from core.wallet import channels
 
     # a payment channel the owner turned off parks nothing, whichever door proposes on it
@@ -498,7 +498,6 @@ __all__ = [
     "ORIGIN_X402_PAYKIT",
     "ORIGIN_X402_SDK",
     "PAYKIT_ORIGINS",
-    "RETIRED_ORIGINS",
     "STATE_APPROVED",
     "STATE_AWAITING_SIGNATURE",
     "STATE_BROADCAST",
@@ -515,6 +514,7 @@ __all__ = [
     "TransactionProposal",
     "approval_refusals",
     "get_proposal",
+    "known_origin",
     "list_proposals",
     "proposal_events",
     "propose_transaction",

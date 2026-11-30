@@ -41,7 +41,7 @@ WORKSTATION_RENDER_SHELL_PRIMITIVES = """
       box-shadow: var(--shadow);
       padding: 18px;
     }
-    .eyebrow {
+    .kicker {
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.18em;

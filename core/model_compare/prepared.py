@@ -31,7 +31,7 @@ def source_payload(source) -> dict:
         return original
     if source.request_format != "anthropic":
         raise ValueError("This prepared request uses an unsupported input format.")
-    # The existing UsePod translator emits this bounded text subset. Never
+    # The Messages-to-chat translation covers this bounded text subset. Never
     # discard an unknown setting, tool history or content block to make it fit.
     allowed = {"model", "messages", "system", "max_tokens", "temperature", "top_p", "stop_sequences", "stream"}
     if set(original) - allowed:

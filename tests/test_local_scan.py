@@ -165,7 +165,7 @@ def test_summary_projection_and_rejection_of_foreign_reports():
     assert summary["status"] == "findings" and summary["finding_count"] == len(report["findings"])
     assert summary["max_severity"] == "critical"
     with pytest.raises(ValueError):
-        local_scan.summarize({"kind": "scan", "engine": "eyebrow"})
+        local_scan.summarize({"kind": "scan", "engine": "someone-elses-scanner"})
 
 
 def _blob_for(text: str) -> str:

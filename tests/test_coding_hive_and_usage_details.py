@@ -49,29 +49,18 @@ def test_explicit_moderation_remains_available(text):
     assert hive_followups.parse_hive_review_action(text) is not None
 
 
-def response(balance='2999043', operation='op-one'):
-    return SimpleNamespace(usage={'prompt_tokens': 1000, 'completion_tokens': 200}, provider_metadata={
-        'vool_call_seconds': 5,
-        'receipt': {'schema': 'vool.usepod.receipt.v1', 'operation_id': operation,
-                    'pricing_unit': 'usdc_microunit',
-                    'balance_remaining': {'raw': balance, 'decimal': balance, 'unit': 'USDC'},
-                    'cost': {'usage_upper_bound_atomic': 1600, 'exact_atomic': None, 'unit': 'usdc_microunit'},
-                    'usage': {'input_tokens': 1000, 'output_tokens': 200},
-                    'price_ceiling_microunits_per_million': {'input': 800000, 'output': 4000000}}
-    })
+def response(cost=0.0016):
+    """One paid response whose provider reported what it charged (OpenRouter's ``usage.cost`` shape)."""
+    return SimpleNamespace(usage={'prompt_tokens': 1000, 'completion_tokens': 200, 'cost': cost},
+                           provider_metadata={'vool_call_seconds': 5})
 
 
-def test_per_response_bound_and_speed_never_read_balance():
+def test_per_response_charge_and_speed():
     a = response_usage_details(response())
-    b = response_usage_details(response('0.000001'))
-    assert a == b
-    assert a['amount'] == 0.0016
-    assert float(a['input_bound']) == float(a['output_bound']) == 0.0008
+    assert a['cost_state'] == 'exact' and a['amount'] == 0.0016 and a['currency'] == 'USD'
     rendered = ' | '.join(usage_display_segments([a]))
     assert '40.0 output tok/s (request time)' in rendered
-    assert '≤0.0016 USDC (upper bound)' in rendered
-    assert 'charged' not in rendered
-    assert 'input ≤0.0008 / output ≤0.0008 USDC' in rendered
+    assert '0.0016 USD charged' in rendered
 
 
 def test_concurrent_agents_and_duplicate_terminal_events_are_isolated():
@@ -79,8 +68,8 @@ def test_concurrent_agents_and_duplicate_terminal_events_are_isolated():
     def run(item):
         i, ctx = item
         begin_turn(ctx)
-        call = record_provider_call(ctx, provider_id='usepod', model_id='astra', cost_class='paid_cloud')
-        details = response_usage_details(response(operation=f'op-{i}'))
+        call = record_provider_call(ctx, provider_id='openrouter', model_id='astra', cost_class='paid_cloud')
+        details = response_usage_details(response(cost=(i + 1) / 1000))
         assert record_provider_call_outcome(ctx, call, outcome='completed', usage_details=details)
         assert not record_provider_call_outcome(ctx, call, outcome='completed', usage_details=details)
         return turn_call_accounting(ctx)
@@ -88,30 +77,29 @@ def test_concurrent_agents_and_duplicate_terminal_events_are_isolated():
         accounts = list(pool.map(run, enumerate(contexts)))
     for i, accounting in enumerate(accounts):
         assert len(accounting['usage_details']) == 1
-        assert accounting['usage_details'][0]['operation_id'] == f'op-{i}'
+        assert accounting['usage_details'][0]['amount'] == (i + 1) / 1000
         footer = format_provenance_footer({'model_execution': {'used_model': True}}, {
             'prompt_tokens': 1000, 'output_tokens': 200, 'model_id': 'astra', 'cost_class': 'paid_cloud'
         }, accounting)
-        assert '≤0.0016 USDC' in footer
-        assert '0.008 USDC' not in footer
+        assert f'{(i + 1) / 1000} USD charged' in footer
+        assert '0.015 USD' not in footer
 
 
 def test_two_calls_same_answer_sum_and_unknown_retry_is_not_free():
     a = response_usage_details(response())
     rendered = ' | '.join(usage_display_segments([a, deepcopy(a)]))
-    assert '≤0.0032 USDC' in rendered
+    assert '0.0032 USD charged' in rendered
     rendered = ' | '.join(usage_display_segments([a, {'cost_state': 'unreported'}]))
-    assert 'reported calls ≤0.0016 USDC' in rendered
+    assert 'reported calls 0.0016 USD charged' in rendered
     assert 'some call costs unreported' in rendered
     assert 'tok/s' not in rendered
 
 
-def test_exact_charge_is_distinct_from_bound_and_missing_timing():
-    r = response()
-    r.provider_metadata['receipt']['cost']['exact_atomic'] = 1200
+def test_a_charge_without_request_timing_shows_no_rate():
+    r = response(cost=0.0012)
     r.provider_metadata.pop('vool_call_seconds')
     rendered = ' | '.join(usage_display_segments([response_usage_details(r)]))
-    assert '0.0012 USDC charged' in rendered
+    assert '0.0012 USD charged' in rendered
     assert 'tok/s' not in rendered
 
 
@@ -129,12 +117,14 @@ def test_activity_projection_counts_input_and_deduplicates_response_events():
     projection = _projection_of_events([event, deepcopy(event)])
     assert projection["tokens"] == 1200
     assert len(projection["usage_details"]) == 1
-    assert "≤0.0016 USDC" in " | ".join(usage_display_segments(projection["usage_details"]))
+    assert "0.0016 USD charged" in " | ".join(usage_display_segments(projection["usage_details"]))
 
 
 def test_malformed_observability_never_discards_an_answer():
-    r = SimpleNamespace(usage={"cost": float("nan")}, provider_metadata={"receipt": "invalid"})
-    assert response_usage_details(r) == {"cost_state": "unreported"}
+    r = SimpleNamespace(usage={"cost": float("nan"), "prompt_tokens": "many"}, provider_metadata={"vool_call_seconds": "slow"})
+    details = response_usage_details(r)
+    assert details["cost_state"] == "unreported" and "amount" not in details
+    assert details["input_tokens"] is None and details["request_seconds"] is None
 
 
 def test_unfenced_and_normalized_paste_is_its_own_scope():

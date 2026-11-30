@@ -6,7 +6,7 @@ RUNTIME_TASK_RAIL_SHELL_HTML = """
         <div class="trace-rail-stack">
           <section class="trace-rail-section">
             <div class="panel-header">
-              <div class="eyebrow">Session rail</div>
+              <div class="kicker">Session rail</div>
               <div class="title-row">
                 <div class="title">VOOL Task Rail</div>
                 <div class="status-pill" id="pollStatus">polling</div>
@@ -21,7 +21,7 @@ RUNTIME_TASK_RAIL_SHELL_HTML = """
             </div>
           </section>
           <section class="trace-rail-section">
-            <div class="wk-panel-eyebrow">Execution rail</div>
+            <div class="wk-panel-kicker">Execution rail</div>
             <div class="trace-strip" id="traceStrip">
               <div class="empty-state">No process rail yet.</div>
             </div>
@@ -32,7 +32,7 @@ RUNTIME_TASK_RAIL_SHELL_HTML = """
       <main class="panel rail-body trace-center-shell">
         <section class="trace-stage-head">
           <div>
-            <div class="wk-panel-eyebrow">Selected-step center</div>
+            <div class="wk-panel-kicker">Selected-step center</div>
             <h2>Trace workstation v1</h2>
             <p class="trace-stage-copy">What happened, why it happened, what changed, what failed, how often it retried, and why it stopped now live in one central execution view.</p>
           </div>
@@ -48,7 +48,7 @@ RUNTIME_TASK_RAIL_SHELL_HTML = """
           <p>Send a message in a chat. Its steps will appear here.</p>
         </section>
         <section class="detail-block trace-selected-step">
-          <div class="wk-panel-eyebrow">Selected step</div>
+          <div class="wk-panel-kicker">Selected step</div>
           <h3 id="selectedStepTitle">No step selected</h3>
           <p id="selectedStepBody">Pick a runtime event or let the latest step stay in focus.</p>
           <div class="trace-selected-meta" id="selectedStepMeta"></div>
@@ -63,19 +63,19 @@ RUNTIME_TASK_RAIL_SHELL_HTML = """
       <aside class="panel trace-summary-shell">
         <div class="trace-summary-stack">
           <section class="trace-summary-section trace-human">
-            <div class="wk-panel-eyebrow">Session summary</div>
+            <div class="wk-panel-kicker">Session summary</div>
             <div class="summary-grid" id="summaryGrid">
               <div class="empty-state">No session summary yet.</div>
             </div>
           </section>
           <section class="trace-summary-section trace-human" data-human-optional="1">
-            <div class="wk-panel-eyebrow">Why / stop</div>
+            <div class="wk-panel-kicker">Why / stop</div>
             <div class="ops-grid" id="opsGrid">
               <div class="empty-state">No stop, failure, or retry state yet.</div>
             </div>
           </section>
           <section class="trace-summary-section trace-agent" data-agent-optional="1">
-            <div class="wk-panel-eyebrow">Agent pack</div>
+            <div class="wk-panel-kicker">Agent pack</div>
             <div class="meta-row" id="metaRow"></div>
           </section>
           <section class="trace-summary-section">

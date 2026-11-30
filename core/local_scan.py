@@ -24,8 +24,7 @@ themselves; conversely a reference row is reported as documentation instead of
 an accusation. The stance drives the explanation: a documented flag says what
 the option does and explicitly does not claim the publisher ordered its use.
 
-The rule taxonomy is VOOL's own; overlapping concepts are mapped to the
-upstream Eyebrow native rules for evaluation only (see the mission record).
+The rule taxonomy is VOOL's own.
 """
 from __future__ import annotations
 

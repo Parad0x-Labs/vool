@@ -251,7 +251,7 @@ def test_incomplete_recovery_capacity_can_grow_above_legacy_clamp(ceiling):
     assert adapter.run_text_task.call_count == 2
     # REVISED to the complete-replacement contract (2026-09-17): a length-finish is the
     # provider's own fact the ceiling was too small for THIS model's answer, and the +128
-    # legacy clamp repaired nothing twice on live lanes (a capability-less UsePod lane and a
+    # legacy clamp repaired nothing twice on live lanes (a capability-less marketplace lane and a
     # declared OpenRouter lane both truncated their repairs). The repair now takes one
     # thinking reserve of room; the paid lane's money gate refuses a repair whose projection
     # exceeds the held reservation, so the room never spends unheld authority.

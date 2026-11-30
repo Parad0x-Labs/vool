@@ -490,9 +490,9 @@ except ImportError:  # pragma: no cover - base tree
 #: SYNTHETIC identities: exact-compared like real ones, naming no real network,
 #: mint, account or endpoint.
 MONEY_NETWORK = "solana:synthetic-cluster"
-MONEY_PROVIDER = "usepod-synthetic"
-MONEY_ACCOUNT = "usepod-synthetic:acct-1"
-MONEY_X402_ACCOUNT = "usepod-synthetic:x402-payer-1"
+MONEY_PROVIDER = "prepaid-synthetic"
+MONEY_ACCOUNT = "prepaid-synthetic:acct-1"
+MONEY_X402_ACCOUNT = "prepaid-synthetic:x402-payer-1"
 MONEY_PAYER = "wallet-synthetic-payer-1"
 MONEY_USDC = (
     _AssetIdentity(network=MONEY_NETWORK, asset="SyntheticUsdcMint11111111111111111111111111", decimals=6, symbol="USDC")

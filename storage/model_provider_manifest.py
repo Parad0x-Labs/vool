@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, Optional, TypeVar
+from typing import Any, Literal, Optional, TypeVar, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -24,8 +24,10 @@ AdapterType = Literal[
     "peft_lora_adapter",
     "local_qwen_provider",
     "cloud_fallback_provider",
-    "usepod",
 ]
+#: Every adapter type this VOOL can dispatch. A row an older VOOL saved for an adapter type that has since
+#: left (it names a lane this build has no code for) is not a lane here: it is never loaded, listed or picked.
+KNOWN_ADAPTER_TYPES = frozenset(get_args(AdapterType))
 
 _CANONICAL_CAPABILITIES = {
     "summarize",
@@ -272,7 +274,7 @@ def _list(*, enabled_only: bool, limit: int) -> list[ModelProviderManifest]:
             """,
             (limit,),
         ).fetchall()
-        return [_row_to_manifest(dict(row)) for row in rows]
+        return [_row_to_manifest(dict(row)) for row in rows if _known_adapter(row)]
     finally:
         conn.close()
 
@@ -294,7 +296,7 @@ def _get(provider_name: str, model_name: str) -> ModelProviderManifest | None:
             """,
             (provider_name, model_name),
         ).fetchone()
-        return _row_to_manifest(dict(row)) if row else None
+        return _row_to_manifest(dict(row)) if row and _known_adapter(row) else None
     finally:
         conn.close()
 
@@ -335,6 +337,11 @@ def load_provider_manifest_file(path: str | Path) -> list[ModelProviderManifest]
     if not isinstance(raw, list):
         raise ValueError("Provider manifest file must contain an object or a list of objects.")
     return [ModelProviderManifest.model_validate(item) for item in raw]
+
+
+def _known_adapter(row: Any) -> bool:
+    adapter_type = dict(row).get("adapter_type")
+    return adapter_type is None or adapter_type in KNOWN_ADAPTER_TYPES
 
 
 def _row_to_manifest(row: dict[str, Any]) -> ModelProviderManifest:

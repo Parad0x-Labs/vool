@@ -1,6 +1,6 @@
-"""Served browser proof of the optional VOOL local check beside the Eyebrow flow.
+"""Served browser proof of the optional VOOL local check beside the scanner plugin flow.
 
-Bundled hostile bytes drive: local check -> attributed findings/help -> Eyebrow
+Bundled hostile bytes drive: local check -> attributed findings/help -> scanner plugin
 inspected separately -> back/reopen -> source-change invalidation. Network and
 provider calls are fixtures; no owner profile is touched.
 """
@@ -55,7 +55,7 @@ def hostile_bundled(rig, monkeypatch):
     return entry
 
 
-def test_local_check_beside_eyebrow_in_served_browser(rig, hostile_bundled, monkeypatch, tmp_path):
+def test_local_check_beside_a_scanner_plugin_in_served_browser(rig, hostile_bundled, monkeypatch, tmp_path):
     from core import addon_store, credential_store
     from core import plugin_lifecycle as lifecycle
     from core.vool_chat_page import render_vool_chat_html
@@ -106,11 +106,11 @@ def test_local_check_beside_eyebrow_in_served_browser(rig, hostile_bundled, monk
         page.locator('#addonNav').get_by_role('button', name='Browse', exact=True).click()
         page.locator('.addon-card-open').wait_for()
         page.locator('.addon-card-open').click()
-        # The local check is offered beside the Eyebrow scan, attributed as VOOL's own.
+        # The local check is offered beside the scanner plugin scan, attributed as VOOL's own.
         local = page.locator('.addon-localcheck')
         local.get_by_role('button', name='Run local check', exact=True).wait_for()
         assert set(calls) <= {'local_report'}, 'opening details may only read saved state'
-        assert not rig[2], 'opening details must not spend an Eyebrow scan'
+        assert not rig[2], 'opening details must not spend a scanner plugin scan'
         local.get_by_role('button', name='Run local check', exact=True).click()
         page.get_by_text('Local findings (advisory):', exact=False).wait_for()
         finding = local.locator('.addon-findings li').first
@@ -129,10 +129,10 @@ def test_local_check_beside_eyebrow_in_served_browser(rig, hostile_bundled, monk
         assert 'vool-local' in local.locator('pre').inner_text()
         page.screenshot(path=str(tmp_path / 'local-check-findings.png'))
         assert calls.count('local_check') == 1
-        assert not rig[2] and not rig[1], 'local check must not download (bundled) or call Eyebrow'
+        assert not rig[2] and not rig[1], 'local check must not download (bundled) or call a scanner plugin'
         assert not lifecycle.records(), 'scanning must not install or enable anything'
         assert not addon_store.catalog()['entries'][0]['installed']
-        # Eyebrow is inspected separately, with its own attribution and consent.
+        # A scanner plugin is inspected separately, with its own attribution and consent.
         _install_scanner()
         page.get_by_role('button', name='Run installation checks', exact=True).click()
         page.get_by_role('button', name='Run one scan', exact=True).click()
@@ -159,7 +159,7 @@ def test_local_check_beside_eyebrow_in_served_browser(rig, hostile_bundled, monk
         page.locator('.addon-localcheck').get_by_role('button', name='Run local check again', exact=True).wait_for()
         assert calls.count('local_check') == 1, 'reopen shows the saved report, not a new scan'
         # A scanner build change retires the saved advisory report as a recheck ask,
-        # while the Eyebrow review and every installation decision stay untouched.
+        # while the scanner plugin review and every installation decision stay untouched.
         path = addon_store._local_report_path('hostile-fixture')
         record = addon_store._read(path)
         record['report']['scanner_version'] -= 1

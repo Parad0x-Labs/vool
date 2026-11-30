@@ -40,11 +40,9 @@ Plugin tools are offered to the model only while **Let chats use plugin tools** 
 Plugins section, and then only for plugins the owner enabled. Once the owner ticks or unticks
 it, that choice holds. Until then it follows the `VOOL_PLUGIN_RUNTIME_TOOLS` switch, which is
 on unless set to `0`, and older packages without the `vool` block follow only that switch.
-Model provider and scanner plugins work either way. The ids `vool-plugin-usepod` and
-`vool-plugin-eyebrow` are reserved for the retired UsePod and Eyebrow services, and VOOL
-offers no plugin for either; another package that claims one of them is refused.
+Model provider and scanner plugins work either way.
 
-Other ids VOOL keeps for itself are refused the same way: the id of any pack shipped inside VOOL
+Ids VOOL keeps for itself are refused: the id of any pack shipped inside VOOL
 (such as `vool-database`), any id that starts with `vool` or `parad0x`, and any name VOOL's own
 tools start with (`email`, `skill`, `workspace`, `memory` and the rest). The name, the publisher and
 each key label are plain text: letters, numbers, spaces and a few marks. They may not carry VOOL's

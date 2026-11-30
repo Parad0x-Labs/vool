@@ -10,10 +10,10 @@ from tests.chat_page_js_harness import DOM, run_node, script
 
 
 @pytest.mark.parametrize("provider,row_free,server_paid,allow", [
-    ("usepod", False, True, True),
+    ("anthropic", False, True, True),
     ("openrouter", False, True, True),
-    ("usepod", False, True, False),
-    ("usepod", True, True, True),  # stale free label cannot bypass the server
+    ("anthropic", False, True, False),
+    ("anthropic", True, True, True),  # stale free label cannot bypass the server
     ("openrouter", True, False, True),
 ])
 def test_row_selection_has_one_server_owned_confirmation(provider, row_free, server_paid, allow):
@@ -46,7 +46,7 @@ out({decisions,posts,selected:modelValue,acked:paidPinAcked(modelValue)});
         assert len(result["posts"]) == (2 if server_paid else 1)
         if server_paid:
             assert result["posts"][1]["confirm_paid"] is True
-        assert result["selected"] == ("usepod:" if provider == "usepod" else "") + "demo-model"
+        assert result["selected"] == ("anthropic:" if provider == "anthropic" else "") + "demo-model"
 
 
 def test_stale_prices_refresh_before_the_single_confirmation_click():
@@ -86,19 +86,19 @@ if(!automatic){out({automatic,disabledBefore});}else{
 def test_conversation_ack_is_bounded_scoped_and_once_really_is_once():
     result = run_node(DOM + script() + "\nawait new Promise(r=>setImmediate(r));\n" + r"""
 const a='openclaw:aaaaaaaaaaaaaaaaaaaa', b='openclaw:bbbbbbbbbbbbbbbbbbbb';
-setDisplayedChat(a); setModelValue('usepod:astra');
-acknowledgePaidPin(a,'usepod:astra','conversation');
-consumePaidPinAck(a,'usepod:astra');
-const retained=paidPinAcked('usepod:astra',a);
-const otherChat=paidPinAcked('usepod:astra',b), otherProvider=paidPinAcked('openrouter:astra',a);
-setModelValue('usepod:other');setModelValue('usepod:astra');
-const afterSwitch=paidPinAcked('usepod:astra',a);
-acknowledgePaidPin(a,'usepod:astra',true);
-const onceBefore=paidPinAcked('usepod:astra',a);
-consumePaidPinAck(a,'usepod:astra');const onceAfter=paidPinAcked('usepod:astra',a);
-acknowledgePaidPin(a,'usepod:astra','conversation');
+setDisplayedChat(a); setModelValue('anthropic:astra');
+acknowledgePaidPin(a,'anthropic:astra','conversation');
+consumePaidPinAck(a,'anthropic:astra');
+const retained=paidPinAcked('anthropic:astra',a);
+const otherChat=paidPinAcked('anthropic:astra',b), otherProvider=paidPinAcked('openrouter:astra',a);
+setModelValue('anthropic:other');setModelValue('anthropic:astra');
+const afterSwitch=paidPinAcked('anthropic:astra',a);
+acknowledgePaidPin(a,'anthropic:astra',true);
+const onceBefore=paidPinAcked('anthropic:astra',a);
+consumePaidPinAck(a,'anthropic:astra');const onceAfter=paidPinAcked('anthropic:astra',a);
+acknowledgePaidPin(a,'anthropic:astra','conversation');
 const now=Date.now;Date.now=()=>now()+86400001;  // conversation acks now last 24h
-const expired=paidPinAcked('usepod:astra',a);
+const expired=paidPinAcked('anthropic:astra',a);
 out({retained,otherChat,otherProvider,afterSwitch,onceBefore,onceAfter,expired});
 """)
     assert result["retained"] and result["onceBefore"]
@@ -184,9 +184,9 @@ window.VoolPriceGate={review:()=>{decisions++;return new Promise(r=>resolveDecis
 fetch=async (url,opts)=>{
  if(!opts || opts.method!=='POST')return {ok:true,json:async()=>({})};
  const b=JSON.parse(opts.body);posts.push(b);
- return {ok:!!b.confirm_paid,status:b.confirm_paid?200:409,json:async()=>b.confirm_paid?{ok:true,provider:'usepod',model:'demo'}:{code:'paid_model_confirm_required'}};
+ return {ok:!!b.confirm_paid,status:b.confirm_paid?200:409,json:async()=>b.confirm_paid?{ok:true,provider:'anthropic',model:'demo'}:{code:'paid_model_confirm_required'}};
 };
-const row=makeCloudRow({provider:'usepod',id:'demo',name:'Demo',free:false});
+const row=makeCloudRow({provider:'anthropic',id:'demo',name:'Demo',free:false});
 const event={stopPropagation(){}};
 const first=row.__on.click(event), second=row.__on.click(event);
 await new Promise(r=>setImmediate(r));const disabled=row.disabled;
@@ -194,7 +194,7 @@ resolveDecision(true);await Promise.all([first,second]);
 out({decisions,posts:posts.length,disabled,selected:modelValue});
 ''')
     assert result['decisions']==1 and result['posts']==2 and result['disabled']
-    assert result['selected']=='usepod:demo'
+    assert result['selected']=='anthropic:demo'
 
 
 def test_chat_provider_badge_ignores_global_provider_and_stale_response():

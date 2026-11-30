@@ -33,7 +33,7 @@ def test_private_floor_paths_are_rejected():
 def test_public_work_remains_allowed():
     for path in (
         "core/x_tools.py",
-        "core/eyebrow_client.py",
+        "core/local_scan.py",
         "core/i18n/catalogs/lt.json",
         "installer/bundle/pet_native.py",
         "tests/test_obligation_floor_families.py",

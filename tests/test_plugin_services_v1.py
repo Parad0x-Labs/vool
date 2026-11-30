@@ -23,7 +23,7 @@ def https_service(tmp_path, request):
     ca_key, ca = tmp_path / "ca.key", tmp_path / "ca.pem"
     server_key, csr, certificate = tmp_path / "server.key", tmp_path / "server.csr", tmp_path / "server.pem"
     extensions = tmp_path / "extensions.txt"
-    extensions.write_text("subjectAltName=DNS:api.example.org,DNS:api.usepod.ai,DNS:api.eyebrow.cc,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid,issuer\n")
+    extensions.write_text("subjectAltName=DNS:api.example.org,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid,issuer\n")
     commands = [
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-subj", "/CN=Disposable service fixture CA", "-keyout", str(ca_key), "-out", str(ca)],
         ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=api.example.org", "-keyout", str(server_key), "-out", str(csr)],
@@ -45,7 +45,7 @@ def https_service(tmp_path, request):
     context = ssl.create_default_context(cafile=str(ca))
 
     def connector(host, *, timeout, call=None):
-        assert host in {"api.example.org", "api.usepod.ai", "api.eyebrow.cc"}
+        assert host == "api.example.org"
         if call:
             call.check()
         # Fixture routing uses a real socket to the required fake external service.

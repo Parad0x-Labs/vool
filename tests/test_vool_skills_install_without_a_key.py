@@ -12,10 +12,10 @@ and the real plugin lifecycle. Nothing here mocks the store's decisions:
 4. A local check that flags something still needs the person's explicit, version-bound OK, and a
    file that fails the Skill Codex text checks is refused outright, in plain words.
 5. A skill from another maker (Anthropic's bundled frontend-design, or Superpowers) cannot take
-   the one-step local path. Eyebrow left VOOL in 0.8 (ledger S-017), so its scan is VOOL's own
-   check on this computer, with no key and nothing downloaded, and the scan installs nothing.
+   the one-step local path. Its scan is VOOL's own check on this computer, with no key and nothing
+   downloaded, and the scan installs nothing.
 6. The served page: a VOOL skill shows "Add this skill" and the local result; another maker's
-   skill offers its installation checks in place, never an Eyebrow key or button, with no jump
+   skill offers its installation checks in place, never a scanner key or button, with no jump
    to the Security tab.
 """
 from __future__ import annotations
@@ -54,8 +54,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("VOOL_PLUGIN_LIFECYCLE_PATH", str(tmp_path / "lifecycle.json"))
     monkeypatch.setattr(store, "_root", lambda: tmp_path / "reviews")
     monkeypatch.setattr(store, "_key", lambda: b"test-only-review-key" * 2)
-    # No key anywhere: neither the store's check nor the catalogue's flag. Eyebrow's client left
-    # VOOL in 0.8 (ledger S-017); the network guard below still refuses any call out.
+    # No key anywhere: neither the store's check nor the catalogue's flag. VOOL has no built-in
+    # scanner client; the network guard below still refuses any call out.
     monkeypatch.setattr(credential_store, "has_credential", lambda name: False)
     monkeypatch.setattr(credential_store, "credential_is_indexed", lambda name: False)
     monkeypatch.setattr(store, "fetch_bytes", lambda *a, **k: pytest.fail("nothing may be downloaded"))
@@ -283,7 +283,7 @@ def test_another_makers_skill_is_checked_here_and_cannot_take_the_one_step_path(
     row = next(r for r in _read_catalog()["entries"] if r["id"] == entry["id"])
     assert row["local_install"] is False
 
-    # Eyebrow left VOOL in 0.8 (ledger S-017): the scan is VOOL's own check on this computer, with
+    # The scan is VOOL's own check on this computer, with
     # no key, no connection and no download (the fixtures fail the test on any), and the scan
     # alone installs nothing.
     status, checked = _post({"action": "scan", "id": entry["id"], "approved": True})
@@ -364,18 +364,18 @@ def test_the_page_adds_a_vool_skill_without_a_key_and_offers_other_makers_the_ch
         page.goto(f"http://127.0.0.1:{server.server_port}/chat")
         page.evaluate("openSkills()")
         page.locator("#addonNav").get_by_role("button", name="Browse", exact=True).click()
-        # Eyebrow left VOOL in 0.8 (ledger S-017): nothing on Browse asks for its key.
-        assert "Eyebrow" not in page.locator(".addon-hero").first.inner_text()
+        # Nothing on Browse asks for a scanner key.
+        assert "key" not in page.locator(".addon-hero").first.inner_text().lower()
 
-        # Another maker's skill: its installation checks in place, no key asked for, no Eyebrow
-        # button, no one-step add and no jump to the Security tab.
+        # Another maker's skill: its installation checks in place, no key asked for, no remote
+        # scanner button, no one-step add and no jump to the Security tab.
         page.locator("#pluginsSearch").fill(other["name"])
         page.locator(".addon-card").filter(has_text=other["name"]).click()
         detail = page.locator(".addon-detail")
         detail.get_by_role("button", name="Run installation checks", exact=True).wait_for()
         assert detail.get_by_role("button", name="Add this skill", exact=True).count() == 0
-        assert "Eyebrow" not in detail.inner_text()
-        assert page.get_by_role("button", name="Scan with Eyebrow").count() == 0
+        assert detail.locator("input[type=password]").count() == 0, "no key is asked for"
+        assert page.get_by_role("button", name="Scan with").count() == 0
         assert page.locator("#addonNav").get_by_role("button", name="Browse", exact=True).get_attribute("aria-pressed") == "true"
         assert page.locator("#addonNav").get_by_role("button", name="Security", exact=True).get_attribute("aria-pressed") == "false"
         page.get_by_role("button", name="← Back to list", exact=True).click()

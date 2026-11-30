@@ -541,8 +541,8 @@ def test_probe_uses_short_json_request_policy(monkeypatch, _eligible_probe_infra
 def test_paid_pin_is_not_misreported_as_two_failed_probe_replies(monkeypatch, _eligible_probe_infra, question):
     from core.agent_runtime import turn_planner_hook
     assert single_plain_know_question(question)
-    paid = SimpleNamespace(provider_id='usepod-byok:gpt-6-astra', model_name='gpt-6-astra',
-                           provider_name='usepod-byok', metadata={'cost_class': 'paid_cloud'})
+    paid = SimpleNamespace(provider_id='acme-byok:gpt-6-astra', model_name='gpt-6-astra',
+                           provider_name='acme-byok', metadata={'cost_class': 'paid_cloud'})
     monkeypatch.setattr('core.agent_runtime.audit_routing.select_audit_manifests',
                         lambda *a: ([paid], 'exact pin'))
     builds = []
@@ -551,10 +551,10 @@ def test_paid_pin_is_not_misreported_as_two_failed_probe_replies(monkeypatch, _e
         builds.append(True)
         return original(*a, **kw)
     monkeypatch.setattr(turn_planner_hook, 'build_conductor_ask_model', build)
-    context = {'requested_model': 'usepod:gpt-6-astra'}
+    context = {'requested_model': 'acme:gpt-6-astra'}
     result = _probe_agent()._maybe_clarify_ambiguous_entity(
         effective_input=question, session_id='paid-probe-regression', source_context=context)
     assert result is None, 'Unavailable unpaid helper must leave the ordinary answer path reachable'
     assert builds == [], 'Do not manufacture two empty replies without a callable probe candidate'
     assert 'ambiguity_adjudication' not in context
-    assert context['requested_model'] == 'usepod:gpt-6-astra'
+    assert context['requested_model'] == 'acme:gpt-6-astra'

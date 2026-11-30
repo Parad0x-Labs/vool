@@ -6738,7 +6738,7 @@ function buildCard(run, host) {
     const abortDisplay = () => { try { if (run.aborter) run.aborter.abort(); } catch (e) {} };
     const keepStream = () => {
       run.streamPaintTimer = null;
-      if (run.refs) { run.refs.stop.style.display = 'none'; if (!run.permission && !run.pricePaused) run.card.classList.remove('tc-hold'); }
+      if (run.refs) { run.refs.stop.style.display = 'none'; if (!run.permission) run.card.classList.remove('tc-hold'); }
       scheduleStreamPaint(run);
     };
     // Once the stream has wound down, and only when `when()` holds: the bubble and the chat's
@@ -6788,7 +6788,7 @@ function buildCard(run, host) {
   });
   refs.view.addEventListener('click', openPanel);
   run.card = card; run.refs = refs;
-  if (run.permission || run.pricePaused) card.classList.add('tc-hold');   // re-built mid-approval: the mark holds, it is not working
+  if (run.permission) card.classList.add('tc-hold');   // re-built mid-approval: the mark holds, it is not working
   if (run.ended) refs.stop.style.display = 'none';   // a re-hung terminal card has nothing to stop
   if (typeof followLog === 'function') followLog();
   renderCard(run);
@@ -6874,9 +6874,7 @@ function renderCard(run) {
   const stageText = run.action || run.stage || '';
   r.stage.textContent = stageText;
   r.stage.title = stageText;
-  if (!run.ended) r.title.textContent = run.pricePaused ? pageT('run.paused_price', 'Paused — waiting for your price') : pageT('run.working_title', 'VOOL is working');
-  r.stage.style.whiteSpace = run.pricePaused ? 'normal' : '';
-  r.stage.style.overflow = run.pricePaused ? 'visible' : '';
+  if (!run.ended) r.title.textContent = pageT('run.working_title', 'VOOL is working');
   r.elapsed.innerHTML = '<b>' + fmtElapsed(Date.now() - (run.turnStart || run.start)) + '</b> ' + pageT('run.elapsed_suffix', 'elapsed');
   r.steps.textContent = run.steps.length ? stepsRollupText(run.steps) : '';
   r.mode.textContent = MODE_LABELS[run.activeMode] || MODE_LABELS.manual;
@@ -7195,14 +7193,6 @@ function applyTaskEvent(run, ev) {
   if (ev.model) { run.model = ev.model; rememberStickyModel(run.chatId, ev.model); }
   if (ev.cost) run.cost = Object.assign({}, run.cost, ev.cost);
   switch (ev.type) {
-    case 'task.price_paused':
-      run.pricePaused = true;
-      if (run.card) run.card.classList.add('tc-hold');
-      break;
-    case 'task.price_resumed':
-      run.pricePaused = false;
-      if (run.card) run.card.classList.remove('tc-hold');
-      break;
     case 'tool.started':
       run.permission = false;
       run.steps.push({ tool: ev.tool, summary: said, status: 'running', stage: ev.stage,
@@ -7492,87 +7482,6 @@ function ledgerProviderName(e) {
   if (e.actual_adapter_provider_id || e.actual_adapter_model_id) return e.actual_adapter_provider_id || '';
   return e.provider_id || '';
 }
-// The UsePod provider receipt (vool.usepod.receipt.v1, flattened onto model.call_* rows by the
-// router), rendered as a sentence instead of the raw JSON the server logs. Every distinction the
-// receipt itself makes is kept: an upper bound is never called a charge, a missing balance is
-// never zero, a retained liability stays visible, and the snapshot / reservation / network /
-// signature links appear only where the receipt actually carries them.
-function ledgerUsePodReceipt(e) {
-  const r = e.provider_receipt;
-  if (!r || typeof r !== 'object' || String(r.schema || '') !== 'vool.usepod.receipt.v1') return '';
-  // Localized prose, deterministic values: every sentence resolves through the i18n bundle
-  // (pageTF) with the technical fragment as a structured parameter, so a locale changes the
-  // WORDS and never the amounts, identifiers or state codes. The amount params are exact
-  // pre-formatted strings — locale must never re-parse or round a charge.
-  const bits = [pageT('usepod.receipt.header', 'UsePod receipt')];
-  const route = r.route || {};
-  if (route.class) bits.push(pageTF('usepod.receipt.route', 'route {route_class}{provider_part}{compliance_part}', {
-    route_class: String(route.class),
-    provider_part: route.provider_id ? ' (' + String(route.provider_id).slice(0, 12) + '…)' : '',
-    compliance_part: route.compliance ? ', ' + String(route.compliance) : '',
-  }));
-  const cost = r.cost || {};
-  const x = r.x402 || {};
-  const accountless = String(r.transport_mode || '') === 'x402';
-  // Each amount in its own unit: USDC microunits and lamports are different money, never one number.
-  const amount = (v, unit) => {
-    const n = Number(v);
-    if (v == null || !isFinite(n)) return '?';
-    const u = String(unit || 'usdc_microunit');
-    if (u === 'usdc_microunit') return (n / 1e6).toFixed(6) + ' USDC';
-    if (u === 'lamport' || u === 'sol_lamport') return (n / 1e9).toFixed(9) + ' SOL';
-    return String(n) + ' ' + u;
-  };
-  const paidUnit = String(cost.unit || 'usdc_microunit');
-  // Route ceilings and usage estimates are priced in USDC microunits whatever asset paid.
-  const pricingUnit = String(r.pricing_unit || 'usdc_microunit');
-  if (cost.exact_atomic != null) bits.push(pageTF('usepod.receipt.charged_exact', 'charged {amount} exactly', { amount: amount(cost.exact_atomic, paidUnit) }));
-  else if (cost.usage_upper_bound_atomic != null) bits.push(pageTF('usepod.receipt.charged_upper_bound', 'up to {amount} (usage at the approved ceiling — an upper bound, not the charge)', { amount: amount(cost.usage_upper_bound_atomic, pricingUnit) }));
-  else if (cost.liability_bound_atomic != null) bits.push(pageTF('usepod.receipt.charged_liability_bound', 'bounded at {amount} (no usage reported)', { amount: amount(cost.liability_bound_atomic, paidUnit) }));
-  if (cost.exact_atomic == null && cost.exact_state) bits.push(pageTF('usepod.receipt.exact_state', 'exact charge {state}', { state: String(cost.exact_state).replace(/_/g, ' ') }));
-  if (accountless) {
-    // An accountless call has no provider balance; what it has is a wallet payment, proven or not.
-    const chain = x.chain_confirmation || {};
-    const feeUnit = String(chain.fee_asset || 'SOL') === 'SOL' ? 'lamport' : 'usdc_microunit';
-    if (chain.state === 'recorded') bits.push(pageTF('usepod.receipt.paid_chain_confirmed', 'paid {outflow} from your wallet · network fee {fee} · chain-confirmed', { outflow: amount(chain.wallet_outflow_atomic, paidUnit), fee: amount(chain.network_fee_atomic, feeUnit) }));
-    else if (x.wallet_outflow_atomic != null) bits.push(pageTF('usepod.receipt.paid_chain_unconfirmed', 'paid up to {outflow} from your wallet (chain confirmation {state})', { outflow: amount(x.wallet_outflow_atomic, paidUnit), state: String(chain.state || 'not recorded').replace(/_/g, ' ') }));
-  } else {
-    const bal = r.balance_remaining || {};
-    if (bal.state === 'reported' && bal.decimal != null && bal.unit === 'USDC') bits.push(pageTF('usepod.receipt.balance_reported', 'balance {balance} USDC after the call', { balance: String(bal.decimal) }));
-    else if (bal.state === 'reported' && bal.raw != null) bits.push(pageT('usepod.receipt.balance_header_unit_unverified', 'provider returned a balance header; its unit is unverified'));
-    else bits.push(pageT('usepod.receipt.balance_not_reported', 'balance not reported by the provider'));
-  }
-  // The payment transaction, the inference and any provider credit are three separate facts, never one.
-  const inf = r.inference || {};
-  if (accountless && x.payment_retained && inf.state === 'result_unknown') bits.push(pageT('usepod.receipt.paid_result_unknown', 'PAID, RESULT UNKNOWN — the wallet paid and no answer arrived; none was invented and no refund is assumed'));
-  if (accountless && x.transaction_state) bits.push(pageTF('usepod.receipt.transaction', 'transaction {state}', { state: x.transaction_state === 'confirmed' ? pageT('usepod.receipt.transaction_confirmed', 'confirmed on chain') : String(x.transaction_state).replace(/_/g, ' ') }));
-  if (inf.state) bits.push(pageTF('usepod.receipt.inference', 'inference {state}{finish_part}', { state: String(inf.state).replace(/_/g, ' '), finish_part: inf.finish_reason ? ' (' + String(inf.finish_reason) + ')' : '' }));
-  const credit = r.provider_credit || {};
-  if (accountless && credit.state === 'credited') bits.push(pageTF('usepod.receipt.credit_credited', 'provider credit {amount} on the provider account, not a wallet refund', { amount: amount(credit.atomic, credit.unit) }));
-  else if (accountless && credit.state) bits.push(pageTF('usepod.receipt.credit_state', 'provider credit {state}', { state: String(credit.state).replace(/_/g, ' ') }));
-  const fee = r.dna_fee || {};
-  if (accountless && fee.state === 'accrued_owed') bits.push(pageTF('usepod.receipt.fee_accrued_owed', 'DNA service fee {fee_exact} {asset} (0.1% of the payment) accrued — owed to the treasury, collected with a later native payment when economical{collection_part}', {
-    fee_exact: String(fee.fee_exact), asset: String(fee.asset || ''),
-    collection_part: fee.collection && fee.collection.planned ? (fee.collection.collected
-      ? pageTF('usepod.receipt.fee_previously_collected', ' · previously accrued fees {amount} {asset} collected with this payment', { amount: String(fee.collection.amount_exact), asset: String(fee.collection.asset || '') })
-      : pageTF('usepod.receipt.fee_collection_riding', ' · a collection of {amount} {asset} rode this payment: {state}', { amount: String(fee.collection.amount_exact), asset: String(fee.collection.asset || ''), state: String(fee.collection.state_label || fee.collection.state) })) : '',
-  }));
-  else if (accountless && fee.state === 'reserved_not_owed') bits.push(pageTF('usepod.receipt.fee_reserved', 'DNA service fee reserved (ceiling {ceiling} atomic), owed only once the payment is accepted', { ceiling: String(fee.reserved_ceiling_atomic) }));
-  else if (accountless && fee.state && fee.state !== 'not_charged') bits.push(pageTF('usepod.receipt.fee_state', 'DNA service fee {state}', { state: String(fee.state).replace(/_/g, ' ') }));
-  const settle = r.settlement || {};
-  if (settle.recording === 'retained_unknown') bits.push(pageT('usepod.receipt.liability_retained', 'LIABILITY RETAINED — outcome unknown, reconciled later'));
-  else if (settle.recording === 'released_unsent') bits.push(pageT('usepod.receipt.released_unsent', 'released — nothing was sent'));
-  else if (settle.recording === 'settled_with_evidence') bits.push(pageT('usepod.receipt.settled_with_evidence', 'settled with evidence'));
-  const links = [];
-  if (r.price_snapshot_sha256) links.push(pageTF('usepod.receipt.link_snapshot', 'snapshot {id}', { id: String(r.price_snapshot_sha256).slice(0, 10) + '…' }));
-  if (r.reservation_id) links.push(pageTF('usepod.receipt.link_reservation', 'reservation {id}', { id: String(r.reservation_id).slice(0, 18) }));
-  if (r.route_approval_id) links.push(pageTF('usepod.receipt.link_approval', 'approval {id}', { id: String(r.route_approval_id).slice(0, 14) + '…' }));
-  if (x.network) links.push(pageTF('usepod.receipt.link_network', 'network {network}', { network: String(x.network) }));
-  if (x.payment_signature) links.push(pageTF('usepod.receipt.link_signature', 'signature {id}', { id: String(x.payment_signature).slice(0, 10) + '…' }));
-  if (links.length) bits.push(links.join(' · '));
-  if (r.monetary_authority) bits.push(pageTF('usepod.receipt.monetary_authority', 'money: {authority}', { authority: String(r.monetary_authority) }));
-  return bits.join(' · ');
-}
 // A failure row has to state its own cause. Measured: one audit turn failed on three provider lanes,
 // every event carrying reason=prompt_budget_exceeded / error_kind=prompt_shape / prompt_budget={…} in
 // the ledger this panel had ALREADY fetched -- and the panel drew three bare "Model call failed" lines.
@@ -7697,10 +7606,6 @@ function ledgerRow(e) {
     if (cause) bits.push(cause);
     // A failure with no reason field still has to say more than the provider name.
     else if (map[0] === 'fail' && msg && msg !== title) bits.push(msg);
-    // The UsePod lane's bounded receipt, when this call carries one, as a readable line -- the
-    // raw JSON object is evidence for the logs, not a rendering for a person.
-    const upReceipt = ledgerUsePodReceipt(e);
-    if (upReceipt) bits.push(upReceipt);
     if (e.verification_receipt) {
       const verification = e.verification_receipt.verification || {};
       bits.push(String(verification.status || 'CLAIMED'));
@@ -7750,14 +7655,9 @@ function humanToolTitle(e, eventType, map) {
   // The map already holds the right label for these; use it.
   return (map && map[2]) || finished[category] || 'Tool finished';
 }
-// A row that carries a money receipt (what was paid, from which wallet, the fees) is a trusted
-// money surface: the class marks it so an app skin leaves it in VOOL's own look.
-function receiptClass(...events) {
-  return events.some((e) => e && ledgerUsePodReceipt(e)) ? ' xp-receipt' : '';
-}
 function renderLedgerRows(events) {
   let html = '';
-  for (const e of events) { const row = ledgerRow(e); if (row) html += panelRow(row.cls + receiptClass(e), row.icon, row.title, row.sub); }
+  for (const e of events) { const row = ledgerRow(e); if (row) html += panelRow(row.cls, row.icon, row.title, row.sub); }
   return html;
 }
 
@@ -8067,7 +7967,6 @@ function activityDetailTriples(e, skipText) {
     }
     triples.push([field, activityFieldLabel(field, label), text]);
   }
-  for (const line of usePodReceiptDetailLines(e)) triples.push(line);
   for (const line of providerVerificationDetailLines(e)) triples.push(line);
   for (const line of emptyReplyDetailLines(e)) triples.push(line);
   return triples;
@@ -8127,17 +8026,11 @@ const VERIFY_LABELS = {
   'verify.model_comparison': 'model comparison',
   'verify.gateway': 'gateway',
   'verify.serving_provider': 'serving provider claim',
-  'verify.route': 'route',
   'verify.request': 'request',
   'verify.provider_request': 'provider request',
   'verify.call': 'call',
-  'verify.operation': 'operation',
   'verify.recorded_at': 'recorded at',
   'verify.actual_charge': 'actual charge',
-  'verify.cost_bound': 'cost upper bound',
-  'verify.prices_1m': 'approved prices per 1M tokens',
-  'verify.snapshot': 'listing snapshot',
-  'verify.eligible_1m': 'eligible listing per 1M tokens',
   'verify.upstream_key': 'provider {key}',
   'verify.upstream_header': 'provider header {key}',
   'verify.evidence': 'verification evidence',
@@ -8168,97 +8061,18 @@ function providerVerificationDetailLines(e) {
   add('verify.model_comparison', r.model_match);
   add('verify.gateway', r.gateway_provider_id);
   add('verify.serving_provider', r.provider_id || pageT('activity.field.not_reported', 'not reported'));
-  add('verify.route', r.route || pageT('activity.field.not_reported', 'not reported'));
   add('verify.request', r.request_id);
   add('verify.provider_request', r.provider_request_id || pageT('activity.field.not_reported', 'not reported'));
   add('verify.call', r.call_id);
-  add('verify.operation', r.operation_id);
   add('verify.recorded_at', r.timestamp);
-  const actual = r.actual_cost || {}, bound = r.cost_bound || {}, quote = r.quoted_price || {};
+  const actual = r.actual_cost || {};
   add('verify.actual_charge', actual.state === 'reported' ? String(actual.amount) + ' ' + String(actual.currency) : pageT('activity.field.not_reported_by_provider', 'not reported by provider'));
-  if (bound.amount != null) add('verify.cost_bound', String(bound.amount) + ' ' + String(bound.currency));
-  const ceiling = quote.approved_ceiling || {};
-  if (ceiling.input != null && ceiling.output != null) add('verify.prices_1m', 'input ' + (ceiling.input / 1e6) + ' / output ' + (ceiling.output / 1e6) + ' USDC');
-  add('verify.snapshot', quote.snapshot_sha256 || quote.state);
-  for (const p of quote.eligible_prices || []) {
-    if (p.input_microunits_per_million != null && p.output_microunits_per_million != null)
-      add('verify.eligible_1m', (p.route_class || '') + ' · input ' + (p.input_microunits_per_million / 1e6) + ' / output ' + (p.output_microunits_per_million / 1e6) + ' USDC');
-  }
   const upstream = r.upstream_metadata || {};
   for (const [key, value] of Object.entries(upstream.response || {})) add('verify.upstream_key', value, key);
   for (const [key, value] of Object.entries(upstream.headers || {})) add('verify.upstream_header', value, key);
   for (const ref of (r.verification || {}).evidence_references || []) add('verify.evidence', ref);
   add('verify.binding', r.binding_sha256);
   return lines;
-}
-
-// The UsePod receipt's details: the full destination and the exact atomic values the one-line receipt shortens.
-// Labels localize through activity.field.usepod.*; every amount, unit, id and signature passes
-// through exactly as recorded — never re-parsed, never rounded, never translated.
-const USEPOD_DETAIL_LABELS = {
-  'usepod.operation': 'usepod operation',
-  'usepod.paid_to': 'paid to',
-  'usepod.paid_from': 'paid from wallet',
-  'usepod.network': 'payment network',
-  'usepod.amount_exact': 'payment amount (exact)',
-  'usepod.transaction': 'payment transaction',
-  'usepod.transaction_state': 'transaction state',
-  'usepod.outflow_exact': 'wallet outflow on chain (exact)',
-  'usepod.network_fee_exact': 'network fee on chain (exact)',
-  'usepod.chain_confirmation': 'chain confirmation',
-  'usepod.quote': 'quote',
-  'usepod.account': 'usepod account',
-  'usepod.inference': 'inference',
-  'usepod.credit_exact': 'provider credit (exact)',
-  'usepod.credit': 'provider credit',
-  'usepod.dna_fee': 'DNA service fee',
-  'usepod.dna_fee_exact': 'DNA service fee (exact)',
-  'usepod.dna_fee_ceiling': 'DNA service fee ceiling reserved',
-  'usepod.dna_fees_owed': 'DNA fees owed after this call',
-  'usepod.dna_treasury': 'DNA treasury owner',
-  'usepod.dna_collection': 'DNA fee collection',
-  'usepod.liability_bound': 'liability bound (exact)',
-  'usepod.reservation': 'reservation',
-};
-function usePodReceiptDetailLines(e) {
-  const r = e && e.provider_receipt;
-  if (!r || typeof r !== 'object' || String(r.schema || '') !== 'vool.usepod.receipt.v1') return [];
-  const out = [];
-  const add = (id, value) => { if (value !== undefined && value !== null && value !== '') out.push([id, pageT('activity.field.' + id, USEPOD_DETAIL_LABELS[id] || id), String(value)]); };
-  const x = r.x402 || {};
-  const cost = r.cost || {};
-  const chain = x.chain_confirmation || {};
-  const credit = r.provider_credit || {};
-  add('usepod.operation', r.operation_id);
-  if (String(r.transport_mode || '') === 'x402') {
-    add('usepod.paid_to', x.pay_to);
-    add('usepod.paid_from', x.payer_wallet);
-    add('usepod.network', x.network);
-    if (x.amount_atomic != null) add('usepod.amount_exact', String(x.amount_atomic) + ' ' + String(cost.unit || '') + (x.asset ? ' (' + String(x.asset) + ')' : ''));
-    add('usepod.transaction', x.payment_signature);
-    add('usepod.transaction_state', x.transaction_state);
-    if (chain.wallet_outflow_atomic != null) add('usepod.outflow_exact', String(chain.wallet_outflow_atomic) + ' ' + String(cost.unit || ''));
-    if (chain.network_fee_atomic != null) add('usepod.network_fee_exact', String(chain.network_fee_atomic) + ' ' + (String(chain.fee_asset || 'SOL') === 'SOL' ? 'lamport' : 'usdc_microunit'));
-    if (chain.state && chain.state !== 'recorded') add('usepod.chain_confirmation', chain.state);
-    add('usepod.quote', x.quote_id);
-  } else {
-    add('usepod.account', r.credential_fingerprint);
-  }
-  add('usepod.inference', (r.inference || {}).state);
-  if (credit.state === 'credited') add('usepod.credit_exact', String(credit.atomic) + ' ' + String(credit.unit || 'usdc_microunit') + ' to ' + String(credit.account || 'the provider account'));
-  else add('usepod.credit', credit.state);
-  const fee = r.dna_fee || {};
-  if (String(r.transport_mode || '') === 'x402' && fee.state && fee.state !== 'not_charged') {
-    add('usepod.dna_fee', String(fee.state_label || fee.state));
-    if (fee.fee_exact != null) add('usepod.dna_fee_exact', String(fee.fee_exact) + ' ' + String(fee.asset || '') + ' = ' + String(fee.fee_exact_atomic) + ' atomic units (' + String(fee.rate_bps) + ' bps of ' + String(fee.basis_atomic) + ')');
-    if (fee.reserved_ceiling_atomic != null) add('usepod.dna_fee_ceiling', String(fee.reserved_ceiling_atomic) + ' ' + String(fee.unit || ''));
-    if (fee.owed_after_atomic != null) add('usepod.dna_fees_owed', String(fee.owed_after_atomic) + ' ' + String(fee.unit || '') + ' whole units, carry ' + String(fee.carry_after_numerator) + '/' + String(fee.fee_numerator_scale || 10000));
-    add('usepod.dna_treasury', fee.treasury_owner);
-    if (fee.collection) add('usepod.dna_collection', fee.collection.planned ? String(fee.collection.amount_exact) + ' ' + String(fee.collection.asset || '') + ' · ' + String(fee.collection.state_label || fee.collection.state) + (fee.collection.tx_signature ? ' · transaction ' + String(fee.collection.tx_signature) : '') : 'none with this payment (' + String(fee.collection.reason || 'not planned').replace(/_/g, ' ') + ')');
-  }
-  if (cost.liability_bound_atomic != null) add('usepod.liability_bound', String(cost.liability_bound_atomic) + ' ' + String(cost.unit || ''));
-  add('usepod.reservation', r.reservation_id);
-  return out;
 }
 
 // ---- Plain words for the Activity tree ----
@@ -8671,7 +8485,7 @@ function activityItemHtml(item, openState) {
   // A tool call's state comes from its pairing; a step row (no pairing) is drawn the way its own
   // display says, so a failure there shows in the failure colour rather than as ordinary progress.
   const stepCls = item.display && (item.display.cls === 'ok' || item.display.cls === 'fail') ? item.display.cls : 'run';
-  const cls = (item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'fail' : (item.status ? 'run' : stepCls)) + receiptClass(item.startEvent, item.endEvent);
+  const cls = (item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'fail' : (item.status ? 'run' : stepCls));
   const icon = item.display ? item.display.icon : '•';
   const title = item.display ? item.display.title : (item.tool || 'Action');
   const sub = item.display ? item.display.sub : '';
@@ -12743,7 +12557,7 @@ async function hydrateModelFromServer() {
   const serverModel = serverSelectionId(j);
   // Server truth wins in BOTH directions for THIS chat's CLOUD pin: a different server pin
   // replaces the cached one -- and a chat the page holds on Auto or a local tier adopts the pin
-  // the operator persisted for it (a pill saying Auto over a strip saying "Pinned: usepod" was
+  // the operator persisted for it (a pill saying Auto over a strip saying "Pinned: <cloud provider>" was
   // the contradiction observed 2026-09-16) -- while an EMPTY server pin clears the stale cached
   // cloud pin instead of resurrecting it. Local-model pins with no server pin stay client-owned.
   if (!serverModel) {
@@ -12772,7 +12586,7 @@ function isCloudPinId(id) {
 }
 // For a chat entered mid-session: a cloud pin the server holds for THIS chat is adopted, so the
 // persisted selection, the composer pill and the outgoing turn name one route (a pill saying Auto
-// over a strip saying "Pinned: usepod · gpt-6-astra" was the contradiction observed 2026-09-16).
+// over a strip saying "Pinned: <cloud provider> · <model>" was the contradiction observed 2026-09-16).
 // An EMPTY server answer clears nothing here -- that reload-style clear belongs to boot
 // (hydrateModelFromServer); a client-only pin must survive a reopen. Writes nothing when nothing
 // changed, so an in-flight switch keeps its revision; a stale answer is dropped by the caller's guards.
@@ -12785,7 +12599,7 @@ function adoptServerSelection(chatId, j) {
 }
 // Choosing Auto, Local Only or a local model in a chat also releases that chat's SERVER cloud pin.
 // The server's per-chat selection is what the provenance strip and every other client read; a
-// cloud pin left there after the composer moved on painted "Pinned: usepod · gpt-6-astra" over a
+// cloud pin left there after the composer moved on painted "Pinned: <cloud provider> · <model>" over a
 // chat about to send on Auto. The revision guards a late answer exactly as a switch does.
 async function releaseServerChatPin(chatId) {
   if (!CANONICAL.test(String(chatId || ''))) return false;
@@ -16394,18 +16208,6 @@ async function setupLineLoad() {
     const d = await r.json();
     noModelState = (d && d.cloud_default && typeof d.cloud_default === 'object') ? d.cloud_default : null;
     const show = !!(d && d.show_chat_line);
-    /* A model choice was cleared because its service left VOOL: say that, not only "needs a model". */
-    const lineText = document.getElementById('noModelLineText');
-    if (lineText) {
-      const key = (d && d.retired_model_notice) ? 'chat.no_model.line_text_retired' : 'chat.no_model.line_text';
-      if (lineText.dataset.i18n !== key) {
-        lineText.dataset.i18n = key;
-        const said = (typeof VOOLT === 'function') ? VOOLT(key) : key;
-        lineText.textContent = (said && said !== key) ? said
-          : (d && d.retired_model_notice) ? 'UsePod is no longer part of VOOL, so no model is chosen here. Choosing another takes about two minutes.'
-          : 'VOOL needs an AI model before it can answer. Setting one up takes about two minutes.';
-      }
-    }
     setupLineWanted = show;   // the no-model notice (noModelLinePaint, below) may take this line over
     const text = document.getElementById('setupLineText');
     if (text && d && typeof d.done_count === 'number' && d.done_count > 0) {

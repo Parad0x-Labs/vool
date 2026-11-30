@@ -35,8 +35,8 @@ from core.effect_gateway import (
 from tests.effect_budget.conftest import *  # noqa: F403 — fixtures
 
 USDC = AssetIdentity(network="solana:synthetic-cluster", asset="SyntheticUsdcMint11111111111111111111111111", decimals=6, symbol="USDC")
-PROVIDER = "usepod-synthetic"
-ACCOUNT = "usepod-synthetic:acct-1"
+PROVIDER = "prepaid-synthetic"
+ACCOUNT = "prepaid-synthetic:acct-1"
 
 
 def _turn(session="sess-door", turn="turn-door", task="task-door"):

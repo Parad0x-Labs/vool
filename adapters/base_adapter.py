@@ -121,7 +121,7 @@ class ModelResponse:
     # provider-reported usage to this wire value, not to the pre-adapter request value.
     effective_max_output_tokens: int | None = None
     # Provider evidence the adapter read from the RESPONSE and from its own pre-dispatch authorization
-    # (UsePod: the route that served, the price bound the call was held to, usage-bounded cost). Never
+    # (for example the route that served or the price bound the call was held to). Never
     # secrets and never prompt content. Empty for adapters that record none; receipts read it as-is.
     provider_metadata: dict[str, Any] = field(default_factory=dict)
 

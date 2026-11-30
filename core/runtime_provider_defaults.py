@@ -268,9 +268,9 @@ def ensure_default_runtime_providers(
     install_profile: str | None = None,
     runtime_home: str | None = None,
 ) -> tuple[str, ...]:
-    from core.plugin_migration import migrate_selections
+    from core.cloud_escalation_policy import clear_unknown_provider_pins
 
-    migrate_selections()
+    clear_unknown_provider_pins()
     env_map = os.environ if env is None else env
     changed: list[str] = []
     # The canonical LocalModelPolicy owns this decision. Disabled means this function registers

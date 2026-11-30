@@ -31,7 +31,6 @@ def test_guide_projects_supported_catalogues_and_pins_official_links():
             assert not row['url'] or row['url'].startswith('https://')
     from core.coingecko_auth import PLANS
     assert {r['provider'] for r in groups[3]['providers']} == set(PLANS)
-    assert registry.get('eyebrow') is None
     from core.vool_settings_page import render_vool_settings_html
     html = render_vool_settings_html()
     assert 'Getting a web-search key' not in html
@@ -132,5 +131,5 @@ def test_security_category_cannot_make_runtime_keys_removable():
     source=render_vool_settings_html()
     start=source.index('const KEY_FAMILIES')
     helpers=source[start:source.index('function widgetKeys',start)]
-    result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:isOperatorKey('security.eyebrow'),runtime:isOperatorKey('security.internal'),cas:isOperatorKey('blackbox.cas.keys')}));")
-    assert result == {'eyebrow':False, 'runtime':False, 'cas':False}
+    result=run_node(helpers + "\nconsole.log(JSON.stringify({scanner:isOperatorKey('security.scanner'),runtime:isOperatorKey('security.internal'),cas:isOperatorKey('blackbox.cas.keys')}));")
+    assert result == {'scanner':False, 'runtime':False, 'cas':False}

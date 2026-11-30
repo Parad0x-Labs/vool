@@ -1,14 +1,13 @@
 """What a payment is for, from typed facts only.
 
 The preview, the pending card and the receipt say who receives what and why. The answer comes from the records the
-operation's owner wrote -- the proposal's typed origin, the x402 binding, an older VOOL's UsePod operation record -- never from
+operation's owner wrote -- the proposal's typed origin and the x402 binding -- never from
 the memo's wording and never from a guess:
 
 * ``direct``  -- a transfer the owner or the model asked for: "Send 0.001 ETH to <address>" · Direct transfer.
 * ``service`` -- an x402 payment for one resource: "Pay <provider> for <resource>" · Service payment · x402.
-* ``credit``  -- a UsePod top-up an older VOOL made (the lane left VOOL in 0.8; its history still reads): prepayment
-  that became provider credit; an accepted payment is not a delivered service, and the line says so.
-* ``unknown`` -- an origin without a record: shown as unknown, never dressed up.
+* ``unknown`` -- an origin without a record (including one an older VOOL wrote for a lane this build does not have):
+  shown as unknown, never dressed up.
 
 A provider's description is the provider's own text, attributed as such: it is not proof of who the merchant is.
 A contact label, when the Contacts owner lands, supplements the address through ``recipient_label`` /
@@ -25,17 +24,14 @@ AUTHORITY = "core.wallet.purpose"
 
 KIND_DIRECT = "direct"
 KIND_SERVICE = "service"
-KIND_CREDIT = "credit"
 KIND_UNKNOWN = "unknown"
 
 MECHANISM_DIRECT = "Direct transfer"
 MECHANISM_X402 = "Service payment · x402"
-MECHANISM_CREDIT = "Provider credit · UsePod top-up"
 #: binding version -> the label of a pay-kit lane (3: x402 through Solana pay-kit, 4: an MPP charge through it)
 _MECHANISM_BY_VERSION = {3: f"{MECHANISM_X402} (Solana pay-kit)", 4: "Service payment · MPP (Solana pay-kit)", 5: f"{MECHANISM_X402} (x402 Foundation SDK)"}
 
 CHARGE_ONE_RESPONSE = "one paid response for this resource"
-CHARGE_PREPAID_CREDIT = "prepayment: credit held by the provider, spent by later requests"
 CHARGE_DIRECT = "this transfer only"
 
 _DIRECT_ORIGINS = frozenset({proposals.ORIGIN_USER, proposals.ORIGIN_MODEL, proposals.ORIGIN_SKILL, proposals.ORIGIN_PLUGIN})
@@ -110,46 +106,6 @@ def _service(proposal: Any) -> dict[str, Any]:
     return view
 
 
-#: The payment kinds an older VOOL's UsePod operation record carries (``wallet_usepod_operations.payment_kind``).
-_USEPOD_KIND_CREDIT = "prepaid_credit"
-_USEPOD_KIND_RESPONSE = "inference_x402"
-
-
-def _usepod_record(proposal_id: str) -> dict[str, Any] | None:
-    """The UsePod operation record an older VOOL wrote for this proposal, read only for its history."""
-    from core.wallet.store import connection
-
-    try:
-        with connection() as conn:
-            row = conn.execute("SELECT provider, resource, pay_to, payment_kind FROM wallet_usepod_operations WHERE proposal_id = ?", (str(proposal_id),)).fetchone()
-    except Exception:
-        return None
-    return None if row is None else dict(zip(("provider", "resource", "pay_to", "payment_kind"), tuple(row), strict=True))
-
-
-def _usepod_payment(proposal: Any) -> dict[str, Any]:
-    """A payment the UsePod lane made in an older VOOL. The lane is gone; its history reads as it did."""
-    record = _usepod_record(proposal.proposal_id)
-    if record is None or record.get("payment_kind") not in {_USEPOD_KIND_CREDIT, _USEPOD_KIND_RESPONSE}:
-        view = _base(KIND_UNKNOWN, headline=f"Pay {_amount_text(proposal)} to UsePod — payment purpose unknown",
-                     mechanism_label="Purpose unknown", beneficiary=proposal.destination, charge_scope="")
-        view["note"] = "This operation does not record whether it buys provider credit or one response. Its memo cannot establish that purpose."
-        return view
-    provider = str(record.get("provider") or "an unnamed provider")
-    resource = str(record.get("resource") or "")
-    if record["payment_kind"] == _USEPOD_KIND_RESPONSE:
-        view = _base(KIND_SERVICE, headline=f"Pay {provider} for this response", mechanism_label=MECHANISM_X402,
-                     beneficiary=str(record.get("pay_to") or proposal.destination), charge_scope=CHARGE_ONE_RESPONSE)
-        view.update({"provider": provider, "provider_source": "the UsePod requirement's provider (not a verified merchant identity)",
-                     "resource": resource, "note": "This payment covers one response, not prepaid credit for later requests."})
-        return view
-    view = _base(KIND_CREDIT, headline=f"Prepay {provider} credit" + (f" for {resource}" if resource else ""), mechanism_label=MECHANISM_CREDIT,
-                 beneficiary=str(record.get("pay_to") or proposal.destination), charge_scope=CHARGE_PREPAID_CREDIT)
-    view.update({"provider": provider, "provider_source": "the UsePod requirement's provider (not a verified merchant identity)", "resource": resource,
-                 "note": "Payment accepted is not service delivered: this buys credit the provider spends on later requests."})
-    return view
-
-
 def purpose_for(proposal: Any) -> dict[str, Any]:
     """The typed purpose of one proposal. The memo is never consulted."""
     origin = str(getattr(proposal, "origin", "") or "")
@@ -157,8 +113,6 @@ def purpose_for(proposal: Any) -> dict[str, Any]:
         return _direct(proposal)
     if origin in (proposals.ORIGIN_X402, *proposals.PAYKIT_ORIGINS, proposals.ORIGIN_X402_SDK):
         return _service(proposal)
-    if origin == proposals.ORIGIN_USEPOD:
-        return _usepod_payment(proposal)
     view = _base(KIND_UNKNOWN, headline=f"Pay {_amount_text(proposal)} to {proposal.destination} — purpose unknown",
                  mechanism_label="Purpose unknown", beneficiary=proposal.destination, charge_scope="")
     view["note"] = f"No record explains this request (origin {origin or 'none'!r})."
@@ -171,6 +125,6 @@ def purpose_for_id(proposal_id: str) -> dict[str, Any] | None:
 
 
 __all__ = [
-    "CHARGE_DIRECT", "CHARGE_ONE_RESPONSE", "CHARGE_PREPAID_CREDIT", "KIND_CREDIT", "KIND_DIRECT", "KIND_SERVICE", "KIND_UNKNOWN",
-    "MECHANISM_CREDIT", "MECHANISM_DIRECT", "MECHANISM_X402", "purpose_for", "purpose_for_id",
+    "CHARGE_DIRECT", "CHARGE_ONE_RESPONSE", "KIND_DIRECT", "KIND_SERVICE", "KIND_UNKNOWN",
+    "MECHANISM_DIRECT", "MECHANISM_X402", "purpose_for", "purpose_for_id",
 ]

@@ -3,7 +3,7 @@
 No tool, permission, model response or monetary authority is replaced here.
 Production destination validation runs before this real socket/TLS transport.
 Public-address DNS enforcement is tested separately; this fixture deliberately
-routes the three declared service names to a disposable loopback HTTPS server.
+routes the declared service name to a disposable loopback HTTPS server.
 """
 from __future__ import annotations
 
@@ -26,13 +26,13 @@ def main():
         from core import cloud_escalation_policy
         from core.credential_store import store_credential
 
-        for slot in ("llm.cloud.usepod", "security.eyebrow"):
-            store_credential(slot, config["legacy_access"])
-        store_credential("llm.cloud.usepod_origin", "https://api.usepod.ai")
+        # What an older VOOL left: a key it saved for a scanner, an unselected paid key, and model pins
+        # on a provider this build does not have.
+        store_credential("security.scanner", config["legacy_access"])
         store_credential("llm.cloud.openai", config["unselected_access"])
         assert cloud_escalation_policy._write_raw({
-            "policy": {"mode": "auto", "provider": "usepod", "model": "old-model", "daily_cap": 25},
-            "chat_models": {"openclaw:" + "a" * 20: {"provider": "usepod", "model": "old-model", "revision": 2}},
+            "policy": {"mode": "auto", "provider": "gone-lane", "model": "old-model", "daily_cap": 25},
+            "chat_models": {"openclaw:" + "a" * 20: {"provider": "gone-lane", "model": "old-model", "revision": 2}},
             "usage": {"date": "2026-10-23", "count": 3},
         })
     from core import plugin_services
@@ -41,7 +41,7 @@ def main():
     context = ssl.create_default_context(cafile=config["ca"])
 
     def connect(host, *, timeout, call=None):
-        assert host in {"api.example.org", "api.usepod.ai", "api.eyebrow.cc"}
+        assert host == "api.example.org"
         if call:
             call.check()
         with Path(config["routes"]).open("a") as handle:

@@ -1,4 +1,4 @@
-"""The DNA service fee after the UsePod lane left VOOL (0.8): no payment carries a fee collection any more, and the
+"""The DNA service fee doors: no payment carries a fee collection any more, and the
 doors that stay must still refuse what they always refused. A model cannot move Mainnet tokens or mint a fee collection,
 the fee rate is a constant, the collection threshold accepts only whole positive units of a known asset, and a
 collection proposal has no quote or sheet of its own.
@@ -104,10 +104,10 @@ def test_a_model_cannot_propose_a_fee_collection_the_rate_is_a_constant_and_a_co
     with pytest.raises(WalletFault) as closed:
         proposals.propose_transaction(wallet_id=wallet["wallet_id"], destination=lane.treasury, amount_minor=5, asset="USDC", origin=proposals.ORIGIN_MODEL, network=SOLANA_MAINNET)
     assert closed.value.context.get("reason") == "mainnet_tokens_move_only_for_service_payments"
-    # the UsePod lane left VOOL in 0.8: its origin mints nothing at all any more
+    # an origin naming a lane this build does not have mints nothing at all
     with pytest.raises(WalletFault) as removed:
-        proposals.propose_transaction(wallet_id=wallet["wallet_id"], destination=lane.treasury, amount_minor=5, asset="USDC", origin=proposals.ORIGIN_USEPOD, network=SOLANA_MAINNET)
-    assert removed.value.context.get("reason") == "payment_lane_removed"
+        proposals.propose_transaction(wallet_id=wallet["wallet_id"], destination=lane.treasury, amount_minor=5, asset="USDC", origin="a-lane-this-build-lacks", network=SOLANA_MAINNET)
+    assert removed.value.context.get("reason") == "unknown_origin"
     assert dna_fees.RATE_BPS == 10 and dna_fees.POLICY_ID == "dna_native_x402_fee:v1" and dna_fees.COLLECTION_COST_BOUND_BPS == 100
     with pytest.raises(WalletFault):
         dna_fees.set_collect_min_atomic("USDC", 0)

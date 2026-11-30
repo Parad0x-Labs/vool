@@ -3480,12 +3480,11 @@ const PROVIDER_META = {};
    (core/cloud_providers.py: CUSTOM_BASE_URL_SLOT). It is an address, not a key, and the list says so. */
 const CUSTOM_BASE_URL_SLOT = 'llm.cloud.custom_base_url';
 const KEY_GROUP_ORDER = ['models', 'search', 'chain'];
-const PLUGIN_MANAGED_SLOTS = __PLUGIN_MANAGED_SLOTS__;
 function keyFamilyOf(name) {
   /* A key saved for later lives in its own "Saved for later" list below; listing it here as well
      would show the person's own key twice, once as if it were VOOL's. */
   if (String(name || '').startsWith('quarantine.')) return 'quarantine';
-  if (PLUGIN_MANAGED_SLOTS.includes(String(name || '')) || String(name || '').startsWith('security.')) return 'managed';
+  if (String(name || '').startsWith('security.')) return 'managed';
   const hit = KEY_FAMILIES.find(f => String(name || '').startsWith(f.id));
   return hit ? hit.id : 'managed';
 }
@@ -3526,7 +3525,7 @@ function widgetKeys(stack) {
         pill.appendChild(el('span', null, c.label || PROVIDER_LABELS[String(c.name).slice(keyFamilyOf(c.name).length)] || c.name));
         rowEl.appendChild(pill);
         if (!isOperatorKey(c.name)) {
-          const pluginKey = String(c.name).startsWith('plugin.') || PLUGIN_MANAGED_SLOTS.includes(String(c.name));
+          const pluginKey = String(c.name).startsWith('plugin.');
           rowEl.appendChild(el('span', 'pill', pluginKey ? T('keys.plugin_managed_label', 'managed') : 'system'));
           into.appendChild(rowEl);
           return;                       /* no Remove: this one is not the user's to delete */
@@ -7286,7 +7285,6 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
     from core.my_things_fragment import render_my_things_fragment
     from core.notification_settings_fragment import render_notification_settings_fragment
     from core.page_poll_scheduler import POLL_SCHEDULER_JS
-    from core.plugin_migration import retired_slots
     from core.provider_key_guide import provider_key_guide
     from core.routines_fragment import render_routines_fragment
     from core.seasonal_fragment import SEASONAL_JS
@@ -7316,7 +7314,6 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
         page.replace("__SETTINGS_MODEL__", model)
         .replace("__VOOL_LOGO_URI__", logo_uri, 1)
         .replace("__LANGUAGE_CATALOG__", catalog)
-        .replace("__PLUGIN_MANAGED_SLOTS__", json.dumps(retired_slots()))
         .replace("__KEY_PROVIDER_GUIDE__", json.dumps(provider_key_guide(tag), ensure_ascii=False).replace("<", "\\u003c"))
         .replace("__PAGE_BUILD_COMMIT__", str(build_commit or "").strip())
         # The i18n bootstrap must run before the page's own script: it defines VOOLT.

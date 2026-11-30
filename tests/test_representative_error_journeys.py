@@ -98,15 +98,6 @@ def test_a_pre_send_spend_refusal_names_the_cap_and_never_claims_provider_contac
     assert "provider" not in cause.lower(), "a pre-send refusal never implies the provider was contacted"
 
 
-def test_a_pick_saved_for_the_removed_usepod_lane_says_nothing_was_sent_or_charged() -> None:
-    from core.agent_runtime.memory_runtime import _selected_model_block_cause
-
-    cause = _selected_model_block_cause("payment_lane_removed", model_was_attempted=False)
-    assert "no longer part of VOOL" in cause
-    assert "nothing was sent" in cause and "nothing was charged" in cause
-    assert "result is unknown" not in cause and "try again" not in cause.lower()
-
-
 def test_a_missing_workspace_tells_the_user_how_to_bind_one(tmp_path, monkeypatch) -> None:
     """The unbound-workspace 409 carries a stable reason code AND an actionable sentence naming
     the bind step (Projects -> New project / pick one). The sentence lives inline at the serving

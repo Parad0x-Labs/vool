@@ -39,7 +39,7 @@ RUNTIME_TASK_RAIL_PANEL_SHELL_STYLES = """
       border-bottom: 1px solid var(--line);
       background: linear-gradient(180deg, rgba(255,255,255,0.03), transparent);
     }
-    .eyebrow {
+    .kicker {
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.18em;

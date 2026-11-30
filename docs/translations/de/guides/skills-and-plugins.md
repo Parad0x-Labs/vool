@@ -118,11 +118,7 @@ Verbindungstests und das Aktualisieren der Modellliste sind ausdrückliche Aktio
 Deaktivieren entfernt Werkzeuge und stoppt laufende Aufrufe. Deinstallieren deaktiviert zuerst, entfernt eigene Dateien
 und den Scratch-Bereich, löscht standardmäßig gespeicherte Schlüssel und behält den Verlauf. Updates und Neuinstallationen
 erfordern eine neue Prüfung und starten deaktiviert. Ein Update aus einem anderen Repository oder von einem anderen Herausgeber
-behält die gespeicherten Schlüssel nicht. UsePod und Eyebrow gehören nicht mehr zu VOOL, und VOOL
-bietet für keines davon ein Plugin an. Ein gespeicherter UsePod- oder Eyebrow-Schlüssel bleibt auf diesem Computer, und VOOL
-verwendet ihn nicht; Zusatzmodule sagt das, bis du den Hinweis schließt. Chats, die ein UsePod-Modell genutzt haben,
-haben nach dem Upgrade kein Modell ausgewählt, und Auto wechselt in diesen Chats nicht zu einem Cloud-Modell;
-ein Hinweis sagt das, bis du ihn schließt.
+behält die gespeicherten Schlüssel nicht.
 
 Siehe [Plugins verfassen](../../../guides/plugin-authoring.md) und [Add-on-Prüfungen](addon-security.md).
 

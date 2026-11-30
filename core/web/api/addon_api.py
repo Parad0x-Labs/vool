@@ -53,7 +53,6 @@ def handle_addon_post(body: dict, headers: dict, client_host: str) -> tuple[int,
         "plugin_test": {"action", "id"},
         "plugin_models": {"action", "id"},
         "plugin_uninstall": {"action", "id", "remove_key"},
-        "plugin_notice_dismiss": {"action"},
         "plugin_tools_setting": {"action", "enabled"},
         "plugin_browser_starter": {"action", "name"},
     }

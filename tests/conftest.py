@@ -80,7 +80,7 @@ os.environ.setdefault("VOOL_EXTRACTION_QUIET_SECONDS", "0")
 # and `_matchfactories` in 9.1.x matches by node IDENTITY first — so items collected under a
 # later duplicate fail with "fixture 'wallet_env' not found" for the rest of the session.
 # Measured on the CI shard runner (run 35561240691: pytest 9.1.0 AND 9.1.1, relative AND
-# absolute file args — tests/wallet carried 7 distinct Package objects, tests/usepod 4,
+# absolute file args — tests/wallet carried 7 distinct Package objects, another subpackage 4,
 # 283 CI "fixture not found" errors) and locally with interleaved top-level/subpackage file
 # arguments. Keeping ONE collector per directory path per session restores the identity the
 # fixture registry already assumes. Upstream report: https://github.com/pytest-dev/pytest/issues/15071.
@@ -151,7 +151,6 @@ RUNTIME_TABLES = (
     "wallet_unlock_attempts",
     "wallet_quotes",
     "wallet_transfers",
-    "wallet_usepod_operations",
     "wallet_agent_allowances",
     "wallet_agent_allowance_services",
     "wallet_agent_spends",
