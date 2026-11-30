@@ -513,7 +513,7 @@ class Authority:
             issuer_list = decode((folder / badges.SHIPPED[1]).read_bytes(), 65536)
         except OSError:
             raise RegistryError("badges/badge-issuers.json is missing beside badges/badges.json") from None
-        issuer = badges.issuers(issuer_list, self.root, now=self.now())
+        issuer = badges.issuers(issuer_list, badges.pinned_owner(), self.root, now=self.now())
         signed = badges.verify_document(document, issuer, now=self.now())
         stamp = add_signature(badges.new_stamp(signed, now=self.now()), self.admission_key)
         self.call("POST", "/authority/badges", {"issuers": issuer_list, "badges": document, "stamp": stamp})

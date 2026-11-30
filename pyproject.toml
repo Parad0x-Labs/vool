@@ -187,7 +187,7 @@ vool-registry = "registry_service.cli:main"
 # secret redaction cannot see a recovery phrase. The nine other official lists only tell a
 # recovery phrase in another language apart from an ordinary list (project file evidence).
 "core.wallet" = ["bip39_*.txt"]
-"core.registry" = ["trusted-root.json"]
+"core.registry" = ["trusted-root.json", "badge-owner.json"]
 "registry_service" = ["curation.json"]
 # Builtin tool cards (core.tool_cards): when a person needs each tool. Read at runtime to route asks.
 "core" = ["tool_card_data/*.json"]

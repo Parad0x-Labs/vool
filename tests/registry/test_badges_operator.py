@@ -1,4 +1,4 @@
-"""Issuing the two team badges by hand, start to finish: the owner appoints people with the offline main key,
+"""Issuing the two team badges by hand, start to finish: the owner appoints people with the offline badge owner key,
 two of them sign on their own, the GitHub signer only passes the file on, the app shows the badge, and a
 withdrawal takes it away. Real commands, a real git repository, the real service; keys made in the test."""
 import json
@@ -6,7 +6,11 @@ import re
 
 import pytest
 import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, Encoding, PrivateFormat, PublicFormat
 
+from core.registry import badges
+from core.registry.codec import digest
 from registry_service import badges as tool
 from registry_service import github_authority
 from registry_service.api import PREFIX
@@ -16,12 +20,24 @@ from tests.registry.test_skill_codex_authority import creator, draft
 from tests.registry.test_skill_codex_github_signer import PASSPHRASE, app_rows, git, run, world
 
 PHRASES = {"ana.pem": "ana's own long phrase", "ben.pem": "ben's own long phrase", "cy.pem": "cy's own long phrase",
-           "eve.pem": "eve's own long phrase", "root.pem": PASSPHRASE}
+           "eve.pem": "eve's own long phrase", "root.pem": PASSPHRASE, "owner.pem": "the owner's own long phrase"}
 
 
 @pytest.fixture
 def desk(world, monkeypatch, capsys):
-    """Runs one command as a person at a terminal would, and returns (exit code, what it printed)."""
+    """Runs one command as a person at a terminal would, and returns (exit code, what it printed).
+
+    The owner's badge key is made first: usb/owner.pem, and its public half pinned in badge-owner.json, which the
+    service, the signer and the app read as a release would ship it.
+    """
+    owner = Ed25519PrivateKey.generate()
+    (world.tmp / "usb").mkdir(exist_ok=True)
+    (world.tmp / "usb" / "owner.pem").write_bytes(owner.private_bytes(
+        Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(PHRASES["owner.pem"].encode())))
+    public = owner.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+    pinned = world.tmp / "badge-owner.json"
+    pinned.write_text(json.dumps({"schema": badges.OWNER_SCHEMA, "keys": {digest({"ed25519": public}): public}, "threshold": 1}))
+    monkeypatch.setenv(badges.OWNER_FILE_ENV, str(pinned))
     asked = []
 
     def typed(prompt=""):
@@ -70,17 +86,17 @@ def test_the_whole_flow_from_appointing_people_to_a_badge_in_the_app_and_its_wit
         pem = (people / f"{name}.pem").read_bytes()
         assert b"ENCRYPTED PRIVATE KEY" in pem and (people / f"{name}.pem").stat().st_mode & 0o077 == 0
 
-    # The owner signs the list of appointed people with the offline main key. One person is not a list.
+    # The owner signs the list of appointed people with the offline badge owner key. One person is not a list.
     git(world.owner, "pull", "-q", "--ff-only", "origin", "main")
     folder = world.owner / "badges"
     folder.mkdir()
-    code, out = desk("issuers", "--root-key", usb / "root.pem", "--trusted-root", usb / "trusted-root.json",
+    code, out = desk("issuers", "--owner-key", usb / "owner.pem", "--owner", world.tmp / "badge-owner.json",
                      "--key", lines["ana"][0], "--out", folder / "badge-issuers.json")
     assert code == 1 and "at least two people" in out
-    code, out = desk("issuers", "--root-key", usb / "root.pem", "--trusted-root", usb / "trusted-root.json",
+    code, out = desk("issuers", "--owner-key", usb / "owner.pem", "--owner", world.tmp / "badge-owner.json",
                      "--key", lines["ana"][0], "--key", lines["ben"][0], "--key", lines["cy"][0],
                      "--out", folder / "badge-issuers.json")
-    assert code == 0 and "Signed with the main key" in out and all(lines[name][1] in out for name in ("ana", "ben", "cy"))
+    assert code == 0 and "Signed with the badge owner key" in out and all(lines[name][1] in out for name in ("ana", "ben", "cy"))
 
     # Two people propose: the checksum comes from the signer's own list, never typed by hand.
     evidence = world.tmp / "private" / "notes-1.0.0-test-record.json"
@@ -104,7 +120,7 @@ def test_the_whole_flow_from_appointing_people_to_a_badge_in_the_app_and_its_wit
 
     # Writing the unsigned file into the signer repository issues nothing: the signer refuses to pass it on.
     check = ("check", folder / "badges.json", "--issuers", folder / "badge-issuers.json",
-             "--trusted-root", usb / "trusted-root.json")
+             "--owner", world.tmp / "badge-owner.json", "--trusted-root", usb / "trusted-root.json")
     assert desk(*check) == (1, "Refused: 0 of 2 appointed people have signed this document. "
                                "Each one runs: sign --key THEIR-KEY badges.json\n")
     push(world, "Badges, not signed")
@@ -180,10 +196,14 @@ def test_a_line_that_cannot_be_read_names_itself_and_writes_nothing(world, desk)
     for name in ("ana", "ben"):
         _, out = desk("keygen", "--out", people / f"{name}.pem", choosing=PHRASES[name + ".pem"])
         ids.append((re.search(r"owner\): ([0-9a-f]{64})", out).group(1), re.search(r"Key id: ([0-9a-f]{64})", out).group(1)))
-    assert desk("issuers", "--root-key", people / "ana.pem", "--trusted-root", usb / "trusted-root.json",
+    assert desk("issuers", "--owner-key", people / "ana.pem", "--owner", world.tmp / "badge-owner.json",
                 "--key", ids[0][0], "--key", ids[1][0], "--out", folder / "badge-issuers.json") == (
-        1, "Refused: that is not the main (root) key of this trust root\n")
-    assert desk("issuers", "--root-key", usb / "root.pem", "--trusted-root", usb / "trusted-root.json",
+        1, "Refused: that is not the badge owner key badge-owner.json pins\n")
+    # The catalog's main (root) key no longer appoints anyone.
+    assert desk("issuers", "--owner-key", usb / "root.pem", "--owner", world.tmp / "badge-owner.json",
+                "--key", ids[0][0], "--key", ids[1][0], "--out", folder / "badge-issuers.json") == (
+        1, "Refused: that is not the badge owner key badge-owner.json pins\n")
+    assert desk("issuers", "--owner-key", usb / "owner.pem", "--owner", world.tmp / "badge-owner.json",
                 "--key", ids[0][0], "--key", ids[1][0], "--out", folder / "badge-issuers.json")[0] == 0
     cases = {
         "tested alice/notes 2.0.0 0.7.1 macos-arm64 record.json": "line 1: alice/notes 2.0.0 is not in the Skill Codex list",
