@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "Ngừng dùng",
     "settings.local_models.anyway.warning": "Đang vẫn dùng: chưa qua kiểm tra, câu trả lời và công cụ có thể sai.",
     "settings.local_models.anyway.on_note": "VOOL vẫn sẽ trả lời bằng {model}. Nó chưa qua kiểm tra nên câu trả lời và công cụ có thể sai.",
-    "settings.local_models.anyway.off_note": "VOOL sẽ không trả lời bằng {model} nữa cho đến khi nó vượt qua một lần kiểm tra."
+    "settings.local_models.anyway.off_note": "VOOL sẽ không trả lời bằng {model} nữa cho đến khi nó vượt qua một lần kiểm tra.",
+    "chat.link_check.body": "Liên kết này chứa nhiều hơn những gì chữ của nó hiển thị. Mọi thứ trong địa chỉ sẽ được gửi tới trang đó khi mở. Địa chỉ đầy đủ:",
+    "chat.link_check.cancel": "Hủy",
+    "chat.link_check.open": "Mở",
+    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

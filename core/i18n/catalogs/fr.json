@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "Ne plus l’utiliser",
     "settings.local_models.anyway.warning": "Utilisé quand même : vérification non réussie, les réponses et les outils peuvent mal tourner.",
     "settings.local_models.anyway.on_note": "VOOL répondra quand même avec {model}. Il n’a pas réussi la vérification, les réponses et les outils peuvent mal tourner.",
-    "settings.local_models.anyway.off_note": "VOOL ne répondra plus avec {model} tant qu’il n’aura pas réussi une vérification."
+    "settings.local_models.anyway.off_note": "VOOL ne répondra plus avec {model} tant qu’il n’aura pas réussi une vérification.",
+    "chat.link_check.body": "Ce lien contient plus que ce que son texte montre. Tout ce qui figure dans l'adresse est envoyé à ce site à l'ouverture. L'adresse complète :",
+    "chat.link_check.cancel": "Annuler",
+    "chat.link_check.open": "Ouvrir",
+    "chat.link_check.title": "Vérifiez cette adresse avant de l'ouvrir"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

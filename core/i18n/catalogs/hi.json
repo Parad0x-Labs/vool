@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "इस्तेमाल बंद करें",
     "settings.local_models.anyway.warning": "फिर भी इस्तेमाल हो रहा है: जाँच में पास नहीं हुआ, इसलिए जवाब और टूल गड़बड़ा सकते हैं।",
     "settings.local_models.anyway.on_note": "VOOL फिर भी {model} से जवाब देगा। यह जाँच में पास नहीं हुआ, इसलिए जवाब और टूल गड़बड़ा सकते हैं।",
-    "settings.local_models.anyway.off_note": "VOOL {model} से तब तक दोबारा जवाब नहीं देगा जब तक यह जाँच पास न कर ले।"
+    "settings.local_models.anyway.off_note": "VOOL {model} से तब तक दोबारा जवाब नहीं देगा जब तक यह जाँच पास न कर ले।",
+    "chat.link_check.body": "इस लिंक में उसके टेक्स्ट से ज़्यादा है। खुलते ही पते में जो कुछ है वह उस साइट को जाता है। पूरा पता:",
+    "chat.link_check.cancel": "रद्द करें",
+    "chat.link_check.open": "खोलें",
+    "chat.link_check.title": "खोलने से पहले यह पता जाँचें"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

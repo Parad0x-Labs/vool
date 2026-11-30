@@ -69,6 +69,8 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-sy
 
 .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.72); display:flex; align-items:center; justify-content:center; z-index:50; }
 .modal-overlay[hidden] { display:none; }
+.link-check-address { margin:10px 0 4px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; line-height:1.45; word-break:break-all; overflow-wrap:anywhere; max-height:40vh; overflow:auto; user-select:all; }
+.link-check-address b { font-weight:700; }
 .modal { width:min(520px,92vw); max-height:86vh; overflow:auto; background:var(--panel-solid); border:1px solid var(--border); border-radius:14px; box-shadow:0 12px 40px rgba(0,0,0,.5); }
 .modal-head { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--border); font-weight:700; }
 .modal-x { background:transparent; border:none; color:var(--muted); font-size:22px; line-height:1; cursor:pointer; }
@@ -1553,6 +1555,22 @@ body:not(.panel-open) #xpanel { display:none; }
       <button type="button" id="pinClose" class="modal-x" title="Close" aria-label="Close pinned">&times;</button>
     </div>
     <div class="modal-body" id="pinBody"></div>
+  </div>
+</div>
+<div id="linkCheckOverlay" class="modal-overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="linkCheckTitle">
+    <div class="modal-head">
+      <span id="linkCheckTitle" data-i18n="chat.link_check.title">Check this address before opening it</span>
+      <button type="button" id="linkCheckClose" class="modal-x" title="Close" aria-label="Close" data-i18n-title="chat.link_check.cancel" data-i18n-aria-label="chat.link_check.cancel">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div data-i18n="chat.link_check.body">This link carries more than its text shows. Anything in the address goes to that site when it opens. The full address:</div>
+      <div class="link-check-address" id="linkCheckAddress"></div>
+      <div class="export-actions">
+        <button type="button" id="linkCheckCancel" class="set-btn" data-i18n="chat.link_check.cancel">Cancel</button>
+        <button type="button" id="linkCheckOpen" class="set-btn" style="background:var(--accent);color:var(--accent-ink);border-color:var(--accent)" data-i18n="chat.link_check.open">Open</button>
+      </div>
+    </div>
   </div>
 </div>
 <div id="exportOverlay" class="modal-overlay" hidden>
@@ -5171,6 +5189,65 @@ function safeUrl(u) {
   try { const url = new URL(String(u), location.origin); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : ''; }
   catch (e) { return ''; }
 }
+// A link in an answer is model text: a bad model can hide data in an address (a query, a fragment, a
+// long path) behind a short label or a shortened display, and it leaves this computer the moment the
+// link opens (local-model leak check G4). A link whose whole address is what the person reads opens
+// at once; one that hides a part that can carry data, or whose label names another site, first shows
+// the full address. Judged on the address itself, never on its words.
+function linkHidesAddress(href, shown) {
+  let u;
+  try { u = new URL(String(href)); } catch (e) { return true; }
+  const full = u.href.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  const seen = String(shown || '').trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  if (seen && seen === full) return false;
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const named = seen.toLowerCase().match(/(?:[a-z0-9-]+\.)+[a-z]{2,}/g) || [];
+  if (named.some((n) => { const h = n.replace(/^www\./, ''); return h !== host && !host.endsWith('.' + h); })) return true;
+  const rest = (u.pathname === '/' ? '' : u.pathname) + u.search + u.hash;
+  return Boolean(u.username || u.password || u.search.length > 1 || u.hash.length > 1 || rest.length > 40);
+}
+let linkCheckPending = '';
+function showLinkCheck(href) {
+  const o = document.getElementById('linkCheckOverlay');
+  const box = document.getElementById('linkCheckAddress');
+  if (!o || !box) return false;
+  let u;
+  try { u = new URL(String(href)); } catch (e) { return false; }
+  linkCheckPending = u.href;
+  // The site in bold, then everything after it as a person reads it (%20 shown as a space), so data
+  // hidden in it is legible. Text nodes only: nothing in the address can become markup.
+  const head = u.protocol + '//';
+  const at = u.href.indexOf(u.host, head.length);
+  let tail = at < 0 ? u.href : u.href.slice(at + u.host.length);
+  try { tail = decodeURIComponent(tail.replace(/\+/g, ' ')); } catch (e) {}
+  box.textContent = '';
+  if (at < 0) { box.textContent = tail; }
+  else {
+    box.appendChild(document.createTextNode(u.href.slice(0, at)));
+    const b = document.createElement('b'); b.textContent = u.host; box.appendChild(b);
+    box.appendChild(document.createTextNode(tail));
+  }
+  o.hidden = false;
+  const cancel = document.getElementById('linkCheckCancel'); if (cancel) cancel.focus();
+  return true;
+}
+function closeLinkCheck() { const o = document.getElementById('linkCheckOverlay'); if (o) o.hidden = true; linkCheckPending = ''; }
+function openCheckedLink() {
+  const url = linkCheckPending; closeLinkCheck();
+  if (!safeUrl(url)) return;
+  // A plain target=_blank link outside the chat log: the desktop window hands it to the system browser.
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function guardAnswerLink(e) {
+  const link = e.target.closest && e.target.closest('a.chat-ext');
+  if (!link || !linkHidesAddress(link.href, link.textContent)) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  showLinkCheck(link.href);
+  return true;
+}
 // Render assistant text with clickable links: markdown [label](url) becomes a short clickable
 // source, bare URLs are auto-linked (truncated). Everything is HTML-escaped first, and only
 // http/https URLs ever become anchors, so page content can never inject markup.
@@ -5205,7 +5282,7 @@ function renderInline(html) {
   });
   html = html.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
     const safe = safeUrl(url.replace(/&amp;/g, '&'));
-    return safe ? '<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
+    return safe ? '<a class="chat-ext" href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
   });
   html = html.replace(/(^|[^"'>=])(https?:\/\/[^\s<]+)/g, (m, pre, url) => {
     const clean = url.replace(/&amp;/g, '&');
@@ -5213,7 +5290,7 @@ function renderInline(html) {
     if (!safe) return m;
     let disp = clean.replace(/^https?:\/\//, '').replace(/\/$/, '');
     if (disp.length > 48) disp = disp.slice(0, 45) + '…';
-    return pre + '<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>';
+    return pre + '<a class="chat-ext" href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>';
   });
   // Inline code is lifted out FIRST, so a `**` or a `_` inside a code span stays literal.
   const codes = [];
@@ -6264,6 +6341,7 @@ if (logEl) {
       inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
       return;
     }
+    if (guardAnswerLink(e)) return;
     const img = e.target.closest && e.target.closest('img.chat-img');
     if (img && img.dataset.local) { e.preventDefault(); openImageNative(img.dataset.local); }
     // A built file: the desktop app saves it through its native save sheet (its web view does not
@@ -6296,6 +6374,8 @@ if (logEl) {
       }
     }
   });
+  // A middle click opens a link in a new tab without a click event: the same check applies.
+  logEl.addEventListener('auxclick', (e) => { if (e.button === 1) guardAnswerLink(e); });
   logEl.addEventListener('contextmenu', (e) => {
     const img = e.target.closest && e.target.closest('img.chat-img');
     if (img) { e.preventDefault(); openImageMenu(img, e.clientX, e.clientY); }
@@ -15556,6 +15636,14 @@ if (permBarEl) {
 
 panelBtnEl.addEventListener('click', togglePanel);
 (function wirePins() {
+  const lcOpen = document.getElementById('linkCheckOpen'); if (lcOpen) lcOpen.addEventListener('click', openCheckedLink);
+  const lcCancel = document.getElementById('linkCheckCancel'); if (lcCancel) lcCancel.addEventListener('click', closeLinkCheck);
+  const lcClose = document.getElementById('linkCheckClose'); if (lcClose) lcClose.addEventListener('click', closeLinkCheck);
+  const lcOverlay = document.getElementById('linkCheckOverlay');
+  if (lcOverlay) {
+    lcOverlay.addEventListener('click', (e) => { if (e.target === lcOverlay) closeLinkCheck(); });
+    lcOverlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLinkCheck(); });
+  }
   const pb = document.getElementById('pinBtn'); if (pb) pb.addEventListener('click', openPinPanel);
   const pc = document.getElementById('pinClose'); if (pc) pc.addEventListener('click', closePinPanel);
   const po = document.getElementById('pinOverlay'); if (po) po.addEventListener('click', (e) => { if (e.target === po) closePinPanel(); });
