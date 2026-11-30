@@ -1022,6 +1022,50 @@ def _claim_map_with_exemptions(
     return _dc_replace(claim_map, claims=claims, coverage=coverage)
 
 
+def _answer_atoms_split(body: str) -> list[str]:
+    """``body`` split at a comma that is not inside parentheses, or at a spaced "and".
+
+    Plain code: the pattern this replaces looked ahead from every comma to the next parenthesis and
+    retried its space runs from every space, so a long answer line took about a second (CodeQL
+    py/polynomial-redos). A comma splits unless the next parenthesis after it closes one."""
+    size = len(body)
+    next_paren: list[str] = [""] * (size + 1)
+    for index in range(size - 1, -1, -1):
+        char = body[index]
+        next_paren[index] = char if char in "()" else next_paren[index + 1]
+    parts: list[str] = []
+    start = index = 0
+    while index < size:
+        char = body[index]
+        if char == ",":
+            end = index + 1
+            while end < size and body[end].isspace():
+                end += 1
+            if next_paren[end] != ")":
+                parts.append(body[start:index])
+                start = index = end
+                continue
+            index += 1
+            continue
+        if char.isspace():
+            end = index
+            while end < size and body[end].isspace():
+                end += 1
+            if body.startswith("and", end):
+                after = end + 3
+                stop = after
+                while stop < size and body[stop].isspace():
+                    stop += 1
+                if stop > after:
+                    parts.append(body[start:index])
+                    start = index = stop
+                    continue
+            index = end
+            continue
+        index += 1
+    parts.append(body[start:])
+    return parts
+
 def _aggregate_claim_support(content: str, rows: list[dict[str, Any]], claim_map: Any, request: str) -> Any:
     """Credit a count/list only after every listed atom is bound to source content."""
     from collections import defaultdict, deque
@@ -1048,7 +1092,7 @@ def _aggregate_claim_support(content: str, rows: list[dict[str, Any]], claim_map
         else:
             continue
         atoms = [re.sub(r"^(?:(?:and|a|an|the)\s+)+", "", atom.strip(), flags=re.I).rstrip(" .")
-                 for atom in re.split(r",\s*(?![^()]*\))|\s+and\s+", body)]
+                 for atom in _answer_atoms_split(body)]
         atoms = [atom for atom in atoms if atom]
         if len(atoms) < 2:
             continue
