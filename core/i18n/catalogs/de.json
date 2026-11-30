@@ -5968,7 +5968,7 @@
     "settings.row.skill_keys.effect": "Wirkt sofort.",
     "keys.remove_confirm": "Den gespeicherten Schlüssel „{name}“ entfernen?\n\nEr wird von diesem Rechner gelöscht. Es wird nirgends etwas gesendet. VOOL läuft dann ohne ihn weiter."
   },
-  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
+  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
