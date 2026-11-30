@@ -3897,6 +3897,12 @@
     "settings.local_models.servers.key_label": "Raktas programai {server}",
     "settings.local_models.servers.connect": "Prisijungti",
     "settings.local_models.check_again": "Tikrinti dar kartą",
+    "settings.local_models.anyway.use": "Vis tiek naudoti",
+    "settings.local_models.anyway.use_named": "Vis tiek naudoti {model}, nors jis neišlaikė patikros",
+    "settings.local_models.anyway.stop": "Nebenaudoti",
+    "settings.local_models.anyway.warning": "Naudojamas vis tiek: neišlaikė patikros, todėl atsakymai ir įrankiai gali suklysti.",
+    "settings.local_models.anyway.on_note": "VOOL vis tiek atsakys su {model}. Jis neišlaikė patikros, todėl atsakymai ir įrankiai gali suklysti.",
+    "settings.local_models.anyway.off_note": "VOOL nebeatsakys su {model}, kol jis neišlaikys patikros.",
     "settings.local_models.result.tools_refused": "{server} atsakė, bet atmetė VOOL prašymą naudoti įrankius su {model}. Įjunkite įrankių naudojimą (function calling) programoje {server} ir paspauskite Tikrinti dar kartą.",
     "settings.local_models.servers.note.no_models": "{server} įjungta, bet joje neįkeltas joks modelis. Įkelkite ten modelį ir bandykite dar kartą.",
     "settings.local_models.servers.note.only_non_chat": "{server} neturi modelio, kuris galėtų kalbėtis, tik modelius kitiems darbams. Įkelkite ten pokalbių modelį ir bandykite dar kartą.",
@@ -5724,7 +5730,7 @@
     "phone.bot_mail": "Skaityti mano paštą",
     "phone.bot_mail_help": "VOOL gali skaityti ir ieškoti jūsų prijungtame pašte iš {app}. Tai, ką jis ten parodo, pavyzdžiui, siuntėjai, temos ir laiškų tekstas, keliauja per {app} ir yra jo saugoma. Siuntimas ar atsakymas visada klausia jūsų kompiuteryje. Įjungta 30 dienų."
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

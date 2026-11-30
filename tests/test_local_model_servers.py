@@ -8,6 +8,7 @@ travel over a real socket on 127.0.0.1.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import threading
@@ -676,3 +677,130 @@ def test_an_added_model_app_is_never_asked_for_an_ollama_inventory_on_a_turn(key
     before = list(keyed.paths)
     assert router._not_installed_local(manifest) is False
     assert keyed.paths == before
+
+
+# --- Use anyway: the owner's override on a model whose check did not pass ---------------------------
+
+
+@pytest.fixture()
+def no_overrides():
+    run_migrations()
+
+    def _wipe() -> None:
+        from storage.model_tool_certification_store import _ensure_table
+
+        conn = get_connection()
+        try:
+            _ensure_table(conn)
+            conn.execute("DELETE FROM local_model_owner_use_anyway")
+            conn.commit()
+        finally:
+            conn.close()
+
+    _wipe()
+    yield
+    _wipe()
+
+
+def _failed_lane(stand_in) -> tuple[Any, dict]:
+    from core import final_answer_authorship as authorship
+    from core.model_registry import ModelRegistry
+
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    check = {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10}
+    stand_in.tools_error = 500
+    assert _json(_post("/api/model-tool-certification/run", check))["readiness"] == "not_suitable"
+    stand_in.tools_error = 0
+    manifest = ModelRegistry().get_manifest(payload["provider_name"], "qwen2.5-7b-instruct")
+    authorship.invalidate_author_certification()
+    return manifest, check
+
+
+def _anyway(check: dict, enabled: bool):
+    return _post(
+        "/api/models/local/use-anyway",
+        {"provider_name": check["provider_name"], "model_name": check["model_name"], "enabled": enabled},
+    )
+
+
+def _listing_row() -> dict:
+    listing = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    return _json(listing)["servers"][0]
+
+
+def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(stand_in, clean_lanes, no_overrides) -> None:
+    """sls 2026-11-30: a power user may use a model that failed its check anyway. It writes plain
+    answers; the check verdict itself is untouched, and Stop using it puts the refusal back."""
+    from core import final_answer_authorship as authorship
+
+    manifest, check = _failed_lane(stand_in)
+    assert authorship.author_certification(manifest).certified is False
+    assert authorship.local_manifest_authorship_certified(manifest) is False
+    assert _listing_row()["use_anyway"] is False
+
+    assert _anyway(check, True).status == 200
+    cert = authorship.author_certification(manifest)
+    assert (cert.certified, cert.source) == (True, authorship.CERTIFICATION_SOURCE_OWNER_USE_ANYWAY)
+    assert cert.state != "verified"  # the model is not made "checked"
+    assert authorship.local_manifest_authorship_certified(manifest) is True
+    row = _listing_row()
+    assert (row["use_anyway"], row["readiness"]) == (True, "not_suitable")
+
+    assert _anyway(check, False).status == 200
+    assert authorship.author_certification(manifest).certified is False
+    assert _listing_row()["use_anyway"] is False
+
+
+def test_a_use_anyway_model_answers_with_tools_like_any_model(stand_in, clean_lanes, no_overrides) -> None:
+    """sls 2026-11-30: Use anyway means chat AND tools; only the warning line marks it. The call
+    fence (the refusal before a final answer is written) lets it through, and a tool call goes on
+    the wire with its tools."""
+    from adapters.base_adapter import ModelRequest
+    from core import final_answer_authorship as authorship
+    from core.cloud_provider_contract import CloudToolDefinition
+    from core.model_registry import ModelRegistry
+
+    manifest, check = _failed_lane(stand_in)
+    fence = dict(manifest=manifest, source_context={}, output_mode="plain_text", request_text="hi")
+    refused = authorship.precall_author_verdict(**fence)
+    assert refused is not None and refused.eligible is False
+    assert _anyway(check, True).status == 200
+    admitted = authorship.precall_author_verdict(**fence)
+    assert admitted is not None and admitted.eligible is True
+    adapter = ModelRegistry().build_adapter(manifest)
+    tool = CloudToolDefinition(intent="web.search", name="web__search", description="Search.", parameters={"type": "object", "properties": {}})
+    with contextlib.suppress(RuntimeError):  # the stand-in answers prose; what matters is what was sent
+        adapter.run_structured_task(ModelRequest(task_kind="tool_intent", prompt="Find the weather.", output_mode="tool_intent", tools=(tool,)))
+    assert stand_in.chat_requests[-1].get("tools")
+
+
+def test_a_passed_check_reads_as_measured_even_with_use_anyway_on(stand_in, clean_lanes, no_overrides) -> None:
+    from core import final_answer_authorship as authorship
+
+    manifest, check = _failed_lane(stand_in)
+    assert _anyway(check, True).status == 200
+    stand_in.tool_capable = True
+    assert _json(_post("/api/model-tool-certification/run", check))["readiness"] == "ready"
+    cert = authorship.author_certification(manifest, use_cache=False)
+    assert (cert.certified, cert.source) == (True, authorship.CERTIFICATION_SOURCE_MEASURED)
+
+
+def test_use_anyway_is_refused_off_this_computer_and_for_unknown_or_malformed_requests(stand_in, clean_lanes, no_overrides) -> None:
+    _manifest, check = _failed_lane(stand_in)
+    body = {"provider_name": check["provider_name"], "model_name": check["model_name"], "enabled": True}
+    assert _post("/api/models/local/use-anyway", body, client_host="192.168.1.20").status == 403
+    assert _post("/api/models/local/use-anyway", {**body, "enabled": "yes"}).status == 400
+    assert _post("/api/models/local/use-anyway", {**body, "tools": True}).status == 400
+    assert _post("/api/models/local/use-anyway", {**body, "model_name": "not-added"}).status == 404
+    assert _listing_row()["use_anyway"] is False
+
+
+def test_the_settings_page_offers_use_anyway_with_its_warning_and_a_way_back() -> None:
+    from core.vool_settings_page import render_vool_settings_html
+
+    page = render_vool_settings_html()
+    assert "/api/models/local/use-anyway" in page
+    for key in ("anyway.use", "anyway.warning", "anyway.stop"):
+        assert f"LM('{key}'" in page

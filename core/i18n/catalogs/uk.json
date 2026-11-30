@@ -3897,6 +3897,12 @@
     "settings.local_models.servers.key_label": "Ключ для {server}",
     "settings.local_models.servers.connect": "Підключити",
     "settings.local_models.check_again": "Перевірити знову",
+    "settings.local_models.anyway.use": "Однаково використовувати",
+    "settings.local_models.anyway.use_named": "Однаково використовувати {model}, хоч він не пройшов перевірку",
+    "settings.local_models.anyway.stop": "Більше не використовувати",
+    "settings.local_models.anyway.warning": "Використовується однаково: перевірку не пройдено, відповіді й інструменти можуть збоїти.",
+    "settings.local_models.anyway.on_note": "VOOL однаково відповідатиме з {model}. Він не пройшов перевірку, тож відповіді й інструменти можуть збоїти.",
+    "settings.local_models.anyway.off_note": "VOOL більше не відповідатиме з {model}, доки він не пройде перевірку.",
     "settings.local_models.result.tools_refused": "{server} відповів, але відхилив запит VOOL на використання інструментів з {model}. Увімкніть використання інструментів (function calling) у {server} і натисніть «Перевірити знову».",
     "settings.local_models.servers.note.no_models": "{server} увімкнено, але в ньому не завантажено жодної моделі. Завантажте там модель і спробуйте ще раз.",
     "settings.local_models.servers.note.only_non_chat": "У {server} немає моделі, яка вміє спілкуватися, лише моделі для інших завдань. Завантажте там модель для чату і спробуйте ще раз.",
@@ -5724,7 +5730,7 @@
     "phone.bot_mail": "Читати мою пошту",
     "phone.bot_mail_help": "VOOL може читати й шукати у вашій підключеній пошті з {app}. Те, що він там показує, як-от відправники, теми й текст листів, проходить через {app} і зберігається там. Надсилання чи відповідь завжди потребують підтвердження на комп’ютері. Вмикається на 30 днів."
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
