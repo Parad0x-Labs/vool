@@ -125,7 +125,9 @@ def as_question(text: str) -> str:
     # bakery" and "parking permit nr for Tallinn?" missed facts that the long forms found).
     for pattern, full in _CHAT_SHORTHAND:
         clean = pattern.sub(full, clean)
-    clean = re.sub(r"[\s,]+(?:pls|plz|please|thx|thanks|ty)\s*([?.!]?)$", r"\1", clean, flags=re.IGNORECASE)
+    # The tail starts where a run of spaces and commas starts: tried from inside the run, each start re-read the
+    # rest of it, and a long ", , , ..." message took 25 s here.
+    clean = re.sub(r"(?<![\s,])[\s,]+(?:pls|plz|please|thx|thanks|ty)\s*([?.!]?)$", r"\1", clean, flags=re.IGNORECASE)
     clean = re.sub(r"^(?:whats|wats|whta's|whats')\b", "what's", clean, flags=re.IGNORECASE)
     # "Your test hotel booking code?" -- the person's own thing, asked the way people talk to
     # an assistant about it ("your" from the assistant's side).
