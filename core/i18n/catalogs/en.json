@@ -3897,6 +3897,7 @@
     "settings.local_models.servers.key_label": "Key for {server}",
     "settings.local_models.servers.connect": "Connect",
     "settings.local_models.check_again": "Check again",
+    "settings.local_models.result.tools_refused": "{server} answered, but turned down VOOL’s request to use tools with {model}. Turn on tool use (function calling) in {server}, then press Check again.",
     "settings.local_models.servers.note.no_models": "{server} is on, but no model is loaded in it. Load a model there, then try again.",
     "settings.local_models.servers.note.only_non_chat": "{server} has no model that can chat, only models for other jobs. Load a chat model there, then try again.",
     "settings.local_models.servers.note.is_ollama": "That’s Ollama. Its models are listed above.",

@@ -3897,6 +3897,7 @@
     "settings.local_models.servers.key_label": "Khóa cho {server}",
     "settings.local_models.servers.connect": "Kết nối",
     "settings.local_models.check_again": "Kiểm tra lại",
+    "settings.local_models.result.tools_refused": "{server} đã trả lời nhưng từ chối yêu cầu dùng công cụ với {model} của VOOL. Bật dùng công cụ (function calling) trong {server}, rồi nhấn Kiểm tra lại.",
     "settings.local_models.servers.note.no_models": "{server} đang bật nhưng chưa tải mô hình nào. Hãy tải một mô hình ở đó rồi thử lại.",
     "settings.local_models.servers.note.only_non_chat": "{server} không có mô hình nào trò chuyện được, chỉ có mô hình cho việc khác. Hãy tải một mô hình trò chuyện ở đó rồi thử lại.",
     "settings.local_models.servers.note.is_ollama": "Đó là Ollama. Các mô hình của nó được liệt kê ở trên.",
@@ -5723,7 +5724,7 @@
     "phone.bot_mail": "Đọc thư của tôi",
     "phone.bot_mail_help": "VOOL có thể đọc và tìm trong hộp thư đã kết nối của bạn từ {app}. Những gì nó hiển thị ở đó, như người gửi, tiêu đề và nội dung thư, đi qua {app} và được {app} lưu giữ. Gửi hoặc trả lời luôn hỏi trên máy tính của bạn. Bật trong 30 ngày mỗi lần."
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

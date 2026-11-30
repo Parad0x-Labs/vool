@@ -58,6 +58,22 @@ def plain_readiness(status: Mapping[str, Any] | None) -> str:
     return NOT_SUITABLE
 
 
+def plain_reason(status: Mapping[str, Any] | None) -> str:
+    """Why a model is not ready, when the check knows more than the state says; "" otherwise.
+
+    ``tools_refused``: the model app answered, but refused the request that carries tools (a 400/422
+    on the tools payload, or a server error on it while a plain request succeeded). The person can
+    often fix that in the app (a tool-use setting, a chat template), so the page says so instead of
+    "the model can't use tools well enough"."""
+    if not isinstance(status, Mapping):
+        return ""
+    stages = status.get("stages")
+    stage = stages.get("transport_acceptance") if isinstance(stages, Mapping) else None
+    if isinstance(stage, Mapping) and stage.get("state") == "failed" and stage.get("failure_code") == "tools_payload_rejected":
+        return "tools_refused"
+    return ""
+
+
 def _local_ollama_version(timeout_seconds: float = 2.0) -> str:
     """The local Ollama's own version string, or "" when it cannot be read (never blocks long).
 

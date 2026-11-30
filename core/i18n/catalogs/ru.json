@@ -3897,6 +3897,7 @@
     "settings.local_models.servers.key_label": "Ключ для {server}",
     "settings.local_models.servers.connect": "Подключить",
     "settings.local_models.check_again": "Проверить снова",
+    "settings.local_models.result.tools_refused": "{server} ответил, но отклонил запрос VOOL на использование инструментов с {model}. Включите использование инструментов (function calling) в {server} и нажмите «Проверить снова».",
     "settings.local_models.servers.note.no_models": "{server} включён, но в нём не загружена ни одна модель. Загрузите там модель и попробуйте снова.",
     "settings.local_models.servers.note.only_non_chat": "В {server} нет модели, которая умеет общаться, только модели для других задач. Загрузите там модель для чата и попробуйте снова.",
     "settings.local_models.servers.note.is_ollama": "Это Ollama. Её модели перечислены выше.",
@@ -5723,7 +5724,7 @@
     "phone.bot_mail": "Читать мою почту",
     "phone.bot_mail_help": "VOOL может читать и искать в вашей подключённой почте из {app}. То, что он там показывает, например отправители, темы и текст писем, проходит через {app} и хранится там. Отправка или ответ всегда требуют подтверждения на компьютере. Включается на 30 дней."
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
