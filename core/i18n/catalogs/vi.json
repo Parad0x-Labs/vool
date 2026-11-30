@@ -5863,7 +5863,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

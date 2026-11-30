@@ -5863,7 +5863,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
