@@ -5109,23 +5109,36 @@ def _dispatch_post_inner(
             if _host_value and not _host_value.endswith("]") and ":" in _host_value:
                 own_port = int(_host_value.rsplit(":", 1)[1])
         if normalized_path == "/api/models/local/servers/find":
-            unknown = set(body.keys()) - {"address"}
+            unknown = set(body.keys()) - {"address", "api_key"}
             if unknown:
                 return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
             address = str(body.get("address") or "").strip()
+            typed_key = body.get("api_key")
+            if typed_key is not None and not isinstance(typed_key, str):
+                return apply_runtime_headers(json_response(400, {"error": "api_key must be text"}), runtime)
+            typed_key = str(typed_key or "").strip()
+            if typed_key and (not address or len(typed_key) > 4096 or any(ord(ch) < 33 or ord(ch) == 127 for ch in typed_key)):
+                # A key belongs to one typed address, and travels as one header value.
+                return apply_runtime_headers(json_response(400, {"error": "api_key needs one address and must be one line"}), runtime)
             if not address:
                 found = _servers.find_local_servers(own_port=own_port)
                 return apply_runtime_headers(
                     json_response(200, {"ok": True, "servers": [probe.to_dict() for probe in found]}), runtime
                 )
             try:
-                probe = _servers.check_address(address, own_port=own_port)
+                probe = _servers.check_address(address, own_port=own_port, api_key=typed_key)
             except _servers.AddressRefused as refused:
                 return apply_runtime_headers(json_response(200, {"ok": True, "refused": refused.code, "servers": []}), runtime)
             return apply_runtime_headers(json_response(200, {"ok": True, "servers": [probe.to_dict()]}), runtime)
-        unknown = set(body.keys()) - {"base_url", "model_name"}
+        unknown = set(body.keys()) - {"base_url", "model_name", "api_key"}
         if unknown:
             return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        typed_key = body.get("api_key")
+        if typed_key is not None and not isinstance(typed_key, str):
+            return apply_runtime_headers(json_response(400, {"error": "api_key must be text"}), runtime)
+        typed_key = str(typed_key or "").strip()
+        if len(typed_key) > 4096 or any(ord(ch) < 33 or ord(ch) == 127 for ch in typed_key):
+            return apply_runtime_headers(json_response(400, {"error": "api_key must be one line"}), runtime)
         model_name = str(body.get("model_name") or "").strip()
         try:
             base_url = _servers.normalize_address(str(body.get("base_url") or ""))
@@ -5134,7 +5147,14 @@ def _dispatch_post_inner(
         if not model_name:
             return apply_runtime_headers(json_response(400, {"error": "model_name is required"}), runtime)
         # The server's own list right now, not the page's memory of it: a model must be served to be added.
-        probe = _servers.probe_server(base_url)
+        # A model app that asks for a key is read with the key the person typed, else the one saved for it.
+        api_key = typed_key or _servers.saved_key_for(base_url)
+        probe = _servers.probe_server(base_url, api_key=api_key)
+        if probe.status in {"needs_key", "key_refused"}:
+            return apply_runtime_headers(
+                json_response(401, {"error": "the model app asks for a key", "status": probe.status, "model_name": model_name}),
+                runtime,
+            )
         if probe.status != "found" or model_name not in probe.models:
             return apply_runtime_headers(
                 json_response(404, {"error": "model is not served there", "status": probe.status, "model_name": model_name}),
@@ -5143,12 +5163,24 @@ def _dispatch_post_inner(
         from core.model_registry import ModelRegistry
         from core.runtime_provider_defaults import register_local_server_model
 
+        credential_key = ""
+        if api_key:
+            # Only a key the server just accepted is sealed; the lane names its slot.
+            try:
+                credential_key = _servers.save_key_for(base_url, api_key)
+            except Exception as exc:
+                logging.getLogger("vool.api").warning("local model app key not saved: %s", type(exc).__name__)
+                return apply_runtime_headers(
+                    json_response(500, {"error": "the key could not be saved on this computer", "model_name": model_name}),
+                    runtime,
+                )
         manifest = register_local_server_model(
             ModelRegistry(),
             base_url=base_url,
             model_name=model_name,
             kind=probe.kind,
             context_window=probe.context_windows.get(model_name, 0),
+            credential_key=credential_key,
         )
         if manifest is None:
             return apply_runtime_headers(
