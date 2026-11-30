@@ -503,6 +503,13 @@ def set_credentials_authority(body: dict, headers: dict, runtime, client_host: s
         if name and raw_name.strip() != name:
             return apply_runtime_headers(json_response(400, {"error": "name and provider disagree"}), runtime)
         name = raw_name.strip()
+    from core.cloud_providers import left_over_slot
+
+    if body.get("delete") is True and left_over_slot(name):
+        # A key an older VOOL saved for a provider this build does not have: the person may remove it, and
+        # nothing else is done with it (no lane to deactivate).
+        removed = delete_credential(name)
+        return apply_runtime_headers(json_response(200, {"name": name, "provider": "", "connected": False, "removed": removed}), runtime)
     if name not in _ALLOWED_CREDENTIAL_NAMES:
         return apply_runtime_headers(json_response(400, {"error": "unsupported credential name"}), runtime)
     provider_id = provider_for_slot(name)
