@@ -731,7 +731,7 @@ def _listing_row() -> dict:
 
 
 def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(stand_in, clean_lanes, no_overrides) -> None:
-    """sls 2026-11-30: a power user may use a model that failed its check anyway. It writes plain
+    """The owner's rule (2026-11-30): a power user may use a model that failed its check anyway. It writes plain
     answers; the check verdict itself is untouched, and Stop using it puts the refusal back."""
     from core import final_answer_authorship as authorship
 
@@ -754,7 +754,7 @@ def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(s
 
 
 def test_a_use_anyway_model_answers_with_tools_like_any_model(stand_in, clean_lanes, no_overrides) -> None:
-    """sls 2026-11-30: Use anyway means chat AND tools; only the warning line marks it. The call
+    """The owner's rule (2026-11-30): Use anyway means chat AND tools; only the warning line marks it. The call
     fence (the refusal before a final answer is written) lets it through, and a tool call goes on
     the wire with its tools."""
     from adapters.base_adapter import ModelRequest
