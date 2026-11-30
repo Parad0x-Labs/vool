@@ -1,5 +1,5 @@
 """Use anyway, served: a model whose check did not pass, used anyway by the owner, gets tools on
-a real tool turn like a checked model (sls 2026-11-30: chat AND tools, only a warning)."""
+a real tool turn like a checked model (the owner's rule, 2026-11-30: chat AND tools, only a warning)."""
 from __future__ import annotations
 
 from tests._authorship_served_rig import seed_in_home
