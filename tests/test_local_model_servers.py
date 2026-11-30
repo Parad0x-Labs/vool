@@ -74,6 +74,8 @@ class StandIn:
         self.chat_requests: list[dict[str, Any]] = []
         self.paths: list[str] = []
         self.required_key = ""  # set: every request must carry "Authorization: Bearer <key>"
+        self.open_list = False  # with a key set: the model list stays open, as llama-server keeps it
+        self.bare_refusal = 0  # a non-API program: this status, empty body, no auth scheme (AirPlay)
         self.auth_seen: list[str] = []
         stand_in = self
 
@@ -102,6 +104,13 @@ class StandIn:
             def _refused_key(self) -> bool:
                 sent = str(self.headers.get("Authorization") or "")
                 stand_in.auth_seen.append(sent)
+                if stand_in.bare_refusal:
+                    self.send_response(stand_in.bare_refusal)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return True
+                if stand_in.open_list and self.command == "GET":
+                    return False
                 if stand_in.required_key and sent != f"Bearer {stand_in.required_key}":
                     self._send(401, b'{"error": "invalid api key"}')
                     return True
@@ -124,6 +133,9 @@ class StandIn:
                 length = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 if self._refused_key():
+                    return
+                if not payload.get("messages"):
+                    self._send(400, b'{"error": "messages is required"}')
                     return
                 stand_in.chat_requests.append(payload)
                 if self.path != "/v1/chat/completions":
@@ -579,5 +591,38 @@ def test_the_settings_page_offers_a_check_on_every_row_that_is_not_ready() -> No
 
     page = render_vool_settings_html()
     assert "readiness !== 'not_suitable' && !working" not in page
+    assert "readiness !== 'ready' && !working" not in page  # a ready row can be checked again too
     assert "LM('check_again', 'Check again')" in page
     assert "servers.connect" in page and "type = 'password'" in page
+
+
+def test_an_app_that_lists_models_openly_but_guards_its_chat_door_still_asks_for_the_key(keyed, clean_lanes) -> None:
+    """llama.cpp's llama-server --api-key answers /v1/models to anyone (Mac gate on 6ae2cec): the key
+    need and a wrong key must be read from the chat door, before anything is added or sealed."""
+    from core import credential_store
+
+    keyed.open_list = True
+    assert servers.probe_server(keyed.base_url).status == "needs_key"
+    assert servers.probe_server(keyed.base_url, api_key="wrong").status == "key_refused"
+    assert servers.probe_server(keyed.base_url, api_key=keyed.required_key).status == "found"
+    body = {"base_url": keyed.base_url, "model_name": "qwen2.5-7b-instruct"}
+    assert _post("/api/models/local/servers/add", body).status == 401
+    assert _post("/api/models/local/servers/add", {**body, "api_key": "wrong"}).status == 401
+    assert credential_store.get_credential(servers.key_slot_for(keyed.base_url)) is None
+    keyed.tool_capable = True
+    payload = _json(_post("/api/models/local/servers/add", {**body, "api_key": keyed.required_key}))
+    run = _post(
+        "/api/model-tool-certification/run",
+        {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10},
+    )
+    assert _json(run)["readiness"] == "ready", _json(run)
+    assert keyed.chat_requests == [r for r in keyed.chat_requests if r.get("messages")]  # the door probe ran no model
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_program_that_refuses_without_speaking_an_api_is_not_a_model_app_and_gets_no_key(monkeypatch, stand_in, status) -> None:
+    """macOS AirPlay answers 403 with an empty body on port 5000: it is not a model app asking for a key."""
+    stand_in.bare_refusal = status
+    assert servers.probe_server(stand_in.base_url).status == "not_a_model_server"
+    monkeypatch.setattr(servers, "KNOWN_PORTS", ((stand_in.port, "text-generation-webui"),))
+    assert servers.find_local_servers() == []

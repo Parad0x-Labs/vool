@@ -5062,15 +5062,16 @@ function widgetLocalModels(stack) {
     await load(); render();
     announce(outcomeText(outcome));
   };
-  /* The one check button a model row carries, whatever its state. A model that is not a good fit
-     keeps a quiet Check again: the verdict stands until a new check passes (the server still
-     refuses an unchecked or failed model), but a person who changed something (a different model
-     file, the app's tool setting, an update) is never left with a row only a reset clears. */
+  /* The one check button a model row carries, whatever its state. A ready model and one that is
+     not a good fit keep a quiet Check again: a verdict stands until a new check replaces it (the
+     server still refuses an unchecked or failed model), but a person who changed something (a
+     different model file, the app's tool setting, an update) can always re-check from the row. */
   const checkButton = (readiness) => {
     const again = readiness === 'check_unfinished' || readiness === 'checking';
-    const label = readiness === 'not_suitable' ? LM('check_again', 'Check again')
+    const settled = readiness === 'not_suitable' || readiness === 'ready';
+    const label = settled ? LM('check_again', 'Check again')
       : again ? LM('try_again', 'Try again') : LM('use', 'Use this model');
-    const b = el('button', (again || readiness === 'not_suitable') ? 'btn' : 'btn primary', label); b.type = 'button';
+    const b = el('button', (again || settled) ? 'btn' : 'btn primary', label); b.type = 'button';
     return b;
   };
   /* A model app that asks for a key: one password field, sent only to that app on this computer. */
@@ -5101,7 +5102,7 @@ function widgetLocalModels(stack) {
       head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
       head.appendChild(el('span', 'subtle', serverName(m)));
       head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
-      if (readiness !== 'ready' && !working) {
+      if (!working) {
         const b = checkButton(readiness);
         b.disabled = !!(busy || srvBusy);
         b.addEventListener('click', () => checkServerModel(m, serverName(m)));
@@ -5190,10 +5191,10 @@ function widgetLocalModels(stack) {
       head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
       if (m.size_gb) head.appendChild(el('span', 'subtle', String(m.size_gb) + ' GB'));
       head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
-      /* Every row that is not ready keeps one check button, a model that is not a good fit
-         included (Check again, next to the ways forward listed below): no row is a dead end that
-         only a reset clears. None while THIS page is checking it. */
-      if (readiness !== 'ready' && !working) {
+      /* Every row keeps one check button, a ready model and one that is not a good fit included
+         (Check again): no row is a dead end that only a reset clears. None while THIS page is
+         checking it. */
+      if (!working) {
         const b = checkButton(readiness);
         b.disabled = !!busy;
         b.addEventListener('click', () => useModel(m));
