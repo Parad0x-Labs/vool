@@ -325,6 +325,14 @@ def _not_installed_local(manifest: Any) -> bool:
 
         if not manifest_is_local(manifest):
             return False
+        # Only an Ollama lane has an Ollama inventory. A lane registered as another runtime (LM
+        # Studio, llama.cpp, vLLM, Strata ... added from Local models -> Other model apps, family
+        # "openai-compatible") was asked for /api/tags on every turn: without the app's key (a
+        # keyed llama-server answered 401 each turn on the Mac gate 2026-11-30), and for a list
+        # that app does not serve. A lane with no family recorded is read as before.
+        family = str(dict(getattr(manifest, "metadata", None) or {}).get("runtime_family") or "").strip().lower()
+        if family and family != "ollama":
+            return False
         base_url = str(dict(getattr(manifest, "runtime_config", None) or {}).get("base_url") or "").strip()
         if base_url.endswith("/v1"):
             base_url = base_url[: -len("/v1")]
