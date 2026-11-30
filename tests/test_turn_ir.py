@@ -302,9 +302,16 @@ def test_a_question_and_its_conditional_branches_stay_one_clause(text) -> None:
     assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [text]
 
 
-def test_a_step_after_a_statement_still_splits() -> None:
-    text = "Search the live web for the BTC and gold prices. Once you have both, calculate the ratio."
-    assert len(parse_turn_ir(text).clauses) == 2
+@pytest.mark.parametrize("text, expected", [
+    ("Search the live web for the BTC and gold prices. Once you have both, calculate the ratio.",
+     ["Search the live web for the BTC and gold prices.", "Once you have both, calculate the ratio."]),
+    ("Give me the weight of 500 ml of water in grams. Once you have it, convert that weight to ounces.",
+     ["Give me the weight of 500 ml of water in grams.", "Once you have it, convert that weight to ounces."]),
+])
+def test_a_phrase_that_opens_the_next_step_after_a_statement_belongs_to_that_step(text, expected) -> None:
+    """"Once you have it" was glued to the step BEFORE it (Mac run, 2026-11-30: both steps came back "Could not
+    be answered"). A fronted phrase with no request head opens the step after it."""
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == expected
 
 
 def test_a_separate_question_before_a_conditional_one_keeps_its_own_clause() -> None:
