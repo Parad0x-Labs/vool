@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Le trousseau n’a pas accepté la clé. Rien n’a été enregistré.",
     "skillkeys.err.remove_failed": "Le trousseau n’a pas retiré la clé.",
     "settings.row.skill_keys.effect": "S'applique immédiatement.",
-    "keys.remove_confirm": "Retirer la clé enregistrée « {name} » ?\n\nElle est supprimée de cette machine. Rien n’est envoyé nulle part. VOOL continue de fonctionner sans elle."
+    "keys.remove_confirm": "Retirer la clé enregistrée « {name} » ?\n\nElle est supprimée de cette machine. Rien n’est envoyé nulle part. VOOL continue de fonctionner sans elle.",
+    "settings.local_models.result.tools_refused": "{server} a répondu, mais a refusé la demande de VOOL d’utiliser des outils avec {model}. Active l’utilisation des outils (function calling) dans {server}, puis appuie sur Vérifier à nouveau."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

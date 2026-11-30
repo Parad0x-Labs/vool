@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Der Schlüsselbund hat den Schlüssel nicht angenommen. Es wurde nichts gespeichert.",
     "skillkeys.err.remove_failed": "Der Schlüsselbund hat den Schlüssel nicht entfernt.",
     "settings.row.skill_keys.effect": "Wirkt sofort.",
-    "keys.remove_confirm": "Den gespeicherten Schlüssel „{name}“ entfernen?\n\nEr wird von diesem Rechner gelöscht. Es wird nirgends etwas gesendet. VOOL läuft dann ohne ihn weiter."
+    "keys.remove_confirm": "Den gespeicherten Schlüssel „{name}“ entfernen?\n\nEr wird von diesem Rechner gelöscht. Es wird nirgends etwas gesendet. VOOL läuft dann ohne ihn weiter.",
+    "settings.local_models.result.tools_refused": "{server} hat geantwortet, aber VOOLs Anfrage, mit {model} Werkzeuge zu nutzen, abgelehnt. Schalte in {server} die Werkzeugnutzung (Function Calling) ein und drücke dann Erneut prüfen."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

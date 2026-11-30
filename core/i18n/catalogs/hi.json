@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "कीचेन ने कुंजी नहीं ली। कुछ भी सहेजा नहीं गया।",
     "skillkeys.err.remove_failed": "कीचेन ने कुंजी नहीं हटाई।",
     "settings.row.skill_keys.effect": "तुरंत लागू।",
-    "keys.remove_confirm": "सहेजी कुंजी “{name}” हटाएँ?\n\nयह इस मशीन से मिटा दी जाती है। कुछ भी कहीं नहीं भेजा जाता। VOOL उसके बिना चलने लौट जाता है।"
+    "keys.remove_confirm": "सहेजी कुंजी “{name}” हटाएँ?\n\nयह इस मशीन से मिटा दी जाती है। कुछ भी कहीं नहीं भेजा जाता। VOOL उसके बिना चलने लौट जाता है।",
+    "settings.local_models.result.tools_refused": "{server} ने जवाब दिया, लेकिन {model} के साथ टूल इस्तेमाल करने का VOOL का अनुरोध ठुकरा दिया। {server} में टूल का इस्तेमाल (function calling) चालू करें, फिर फिर से जाँचें दबाएँ।"
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

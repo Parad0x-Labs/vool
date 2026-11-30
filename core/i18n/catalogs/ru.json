@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Связка ключей не приняла ключ. Ничего не сохранено.",
     "skillkeys.err.remove_failed": "Связка ключей не удалила ключ.",
     "settings.row.skill_keys.effect": "Применяется сразу.",
-    "keys.remove_confirm": "Удалить сохранённый ключ «{name}»?\n\nОн будет удалён с этой машины. Ничего никуда не отправляется. VOOL продолжит работать без него."
+    "keys.remove_confirm": "Удалить сохранённый ключ «{name}»?\n\nОн будет удалён с этой машины. Ничего никуда не отправляется. VOOL продолжит работать без него.",
+    "settings.local_models.result.tools_refused": "{server} ответил, но отклонил запрос VOOL на использование инструментов с {model}. Включите использование инструментов (function calling) в {server} и нажмите «Проверить снова»."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

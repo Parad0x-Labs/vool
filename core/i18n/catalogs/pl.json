@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Pęk kluczy nie przyjął klucza. Nic nie zapisano.",
     "skillkeys.err.remove_failed": "Pęk kluczy nie usunął klucza.",
     "settings.row.skill_keys.effect": "Działa natychmiast.",
-    "keys.remove_confirm": "Usunąć zapisany klucz „{name}”?\n\nZostanie usunięty z tego komputera. Nic nigdzie nie jest wysyłane. VOOL wróci do działania bez niego."
+    "keys.remove_confirm": "Usunąć zapisany klucz „{name}”?\n\nZostanie usunięty z tego komputera. Nic nigdzie nie jest wysyłane. VOOL wróci do działania bez niego.",
+    "settings.local_models.result.tools_refused": "{server} odpowiedział, ale odrzucił prośbę VOOL o użycie narzędzi z {model}. Włącz używanie narzędzi (function calling) w {server}, a potem naciśnij Sprawdź ponownie."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

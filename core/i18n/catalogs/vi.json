@@ -5966,9 +5966,10 @@
     "skillkeys.err.write_failed": "Chuỗi khóa không nhận khóa. Chưa lưu gì.",
     "skillkeys.err.remove_failed": "Chuỗi khóa không xóa khóa.",
     "settings.row.skill_keys.effect": "Áp dụng ngay.",
-    "keys.remove_confirm": "Xóa khóa đã lưu “{name}”?\n\nNó sẽ bị xóa khỏi máy này. Không gửi gì đi đâu cả. VOOL quay về chạy mà không có nó."
+    "keys.remove_confirm": "Xóa khóa đã lưu “{name}”?\n\nNó sẽ bị xóa khỏi máy này. Không gửi gì đi đâu cả. VOOL quay về chạy mà không có nó.",
+    "settings.local_models.result.tools_refused": "{server} đã trả lời nhưng từ chối yêu cầu dùng công cụ với {model} của VOOL. Bật dùng công cụ (function calling) trong {server}, rồi nhấn Kiểm tra lại."
   },
-  "source_catalog_sha256": "b3a4b09042651261120e4bbeff522abc5bdabaebb4cb38ee48e74ba4b2b18a34",
+  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
