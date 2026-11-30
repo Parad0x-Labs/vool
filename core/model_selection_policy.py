@@ -134,7 +134,7 @@ def reported_cost_class(manifest: ModelProviderManifest) -> str:
 # and JSON mode is sent only to endpoints that declare it. A task kind that merely lists
 # structured_json under a plain_text output asks for prose, and on a tool-selection turn the
 # runtime builds the intent itself, from the provider's native tool call (`canonical_intent_text`)
-# or by parsing the prompted tool dialect (measured on the served usepod lane: tool_dialect
+# or by parsing the prompted tool dialect (measured on a served cloud lane: tool_dialect
 # native, JSON mode off, a real tool executed). There `tool_intent` is the contract.
 HARD_REQUIRED_CAPABILITIES = frozenset({"structured_json", "tool_intent", "multimodal"})
 STRUCTURED_OUTPUT_MODES = frozenset({"json_object", "action_plan", "summary_block"})

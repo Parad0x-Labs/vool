@@ -56,9 +56,7 @@ Para adicionar um, instale um plugin verificador do criador dele pela seção Ex
 chave, revise o acesso e ative-o. A declaração dele indica um caminho para um teste de conexão explícito
 e um caminho para verificações solicitadas, e o transporte nativo compartilhado de plugins faz esses pedidos.
 O VOOL não tem cliente verificador embutido nem configuração central de chave de verificador, e não oferece nenhum plugin verificador
-próprio. Uma chave do Eyebrow salva por uma versão antiga do VOOL continua neste computador e não é usada. Os
-ids `vool-plugin-eyebrow` e `vool-plugin-usepod` são reservados; outro pacote que reivindique
-um deles é recusado antes da revisão.
+próprio.
 
 A verificação do próprio VOOL neste dispositivo sempre roda. O relatório de um plugin verificador é adicionado ao lado dela:
 se qualquer uma das duas encontrar um problema, a instalação é bloqueada, e o relatório de um plugin precisa indicar o conteúdo exato

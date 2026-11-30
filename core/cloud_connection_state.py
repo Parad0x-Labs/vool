@@ -10,11 +10,11 @@ Four states, derived from real evidence and never guessed:
 The auth probe is the ONE verification policy the credential-intelligence verifier runs
 (``verify_provider_credential`` against the provider registry descriptor): the key rides the
 placement the provider documents (Bearer, a named header such as Anthropic's ``X-Api-Key``, or a
-segment of the URL path for a provider whose credential is part of the path, UsePod), an
+segment of the URL path for a provider whose credential is part of the path), an
 operator-entered endpoint is asked keylessly first, and each refusal keeps its own name.
 OpenRouter's ``/models`` is public (200 with no key), so its probe is ``/key``; direct
 providers use ``/models`` (auth-gated on those). A provider whose key and endpoint commit as ONE
-pair (the custom endpoint's base URL, UsePod's origin) is probed on the pair the one pair reader
+pair (the custom endpoint's base URL) is probed on the pair the one pair reader
 admits. Everything provider-specific comes from ``core.cloud_providers`` and the descriptor
 registry built on it.
 
@@ -91,8 +91,8 @@ def _base_url(provider: str) -> str:
     base-URL overrides were removed from the probe path on 2026-09-02 (credential
     intelligence P0): this request carries the Bearer key, and an env var silently pointing
     it at an arbitrary host is an exfiltration route, not a configuration. The sanctioned
-    user-supplied endpoints stay the ``custom`` provider's own resolution and the origin an owner
-    saved explicitly beside a UsePod token (never a URL containing the token)."""
+    user-supplied endpoints stay the ``custom`` provider's own resolution and an endpoint an owner
+    saved explicitly beside a paired key (never a URL containing the key)."""
     from core.cloud_providers import config_for
 
     cfg = config_for(provider)
@@ -269,7 +269,7 @@ def _probe_once_owned(provider: str, key: str) -> tuple[str, str, int | None]:
 
     That buys the probe every law the verifier enforces: the key rides the placement the
     provider documents (Anthropic's Models API takes ``X-Api-Key``, not Bearer — a Bearer probe
-    401'd every real Anthropic key; UsePod's token is a URL path segment), the header travels
+    401'd every real Anthropic key), the header travels
     unredirected and a cross-origin redirect is refused, the body must be the provider's documented
     JSON shape, and an operator-entered
     endpoint (the custom OpenAI-compatible provider) is asked once WITHOUT the key first, so a
@@ -285,7 +285,7 @@ def _probe_once_owned(provider: str, key: str) -> tuple[str, str, int | None]:
         return STATE_FAILED, "unknown provider", None
     if cfg.endpoint_slot:
         # A key and its endpoint are ONE fact under the writers' transaction lock (the custom
-        # endpoint's base URL, UsePod's origin): reading the two slots separately can observe a
+        # endpoint's base URL): reading the two slots separately can observe a
         # mid-commit mixed pair, so the probe acts on the pair the one pair reader admits.
         from core.cloud_providers import resolved_provider_pair
 

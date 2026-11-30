@@ -221,8 +221,8 @@ def test_every_accept_button_resolves_the_promised_scope(kind: str) -> None:
         "an accept path still resolves the one-turn ack"
     )
     # Each accept button's own click handler resolves the chat scope, and nothing else. (This
-    # counted ">= 4" while the UsePod limits save gave each button a second, post-save path; that
-    # lane left in 0.8, so the fact is now pinned per button instead of by a total.)
+    # counted ">= 4" while a limits save gave each button a second, post-save path; that
+    # save is gone, so the fact is now pinned per button instead of by a total.)
     accept_buttons = ("confirmBtn", "conversationBtn")
     for button in accept_buttons:
         handler = re.search(

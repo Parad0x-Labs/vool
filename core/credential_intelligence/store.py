@@ -78,7 +78,7 @@ QUARANTINE_PREFIX = "quarantine."
 
 def _endpoint_slot_for(descriptor: ProviderDescriptor) -> str:
     """The slot a provider's endpoint half commits into when its key and endpoint are ONE pair. A
-    descriptor names its own (``endpoint_slot``: the custom base URL, UsePod's origin); a user endpoint
+    descriptor names its own (``endpoint_slot``, such as the custom base URL); a user endpoint
     that names none pairs with the custom base-URL slot; any other key has a fixed destination ("")."""
     named = str(getattr(descriptor, "endpoint_slot", "") or "")
     if named:
@@ -448,7 +448,7 @@ class CredentialStore:
         digest = self._digest(str(secret))
         # The slot the endpoint half commits into. A user endpoint pairs with the custom base-URL
         # slot unless its descriptor names its own; a provider whose key and documented endpoint
-        # are one pair (UsePod's origin) names its slot and the endpoint used when none is given.
+        # are one pair names its slot and the endpoint used when none is given.
         endpoint_slot = _endpoint_slot_for(descriptor)
         requested = str(endpoint or "").strip().rstrip("/")
         destination = requested or (str(descriptor.default_endpoint or "").strip().rstrip("/") if endpoint_slot else "")

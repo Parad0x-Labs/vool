@@ -3869,7 +3869,7 @@ def register_external_approval(request: dict[str, Any]) -> str:
     only through the SAME operator door (``resolve_approval`` -- the chat/native approval UI,
     or ``vool approvals resolve``). The caller supplies the full fact sheet the operator will
     see; this adds the token, pending status and expiry discipline. Used by surfaces whose
-    consent is an approval (for example a UsePod spend grant), so spend consent inherits the
+    consent is an approval (for example a spend grant), so spend consent inherits the
     same resolution authority, expiry and persistence as every other approval -- never a
     second approval mechanism."""
     import secrets as _secrets

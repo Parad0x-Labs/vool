@@ -364,9 +364,11 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="not_a_pilot_transfer", source_context=source_context)
     if proposal.state not in transfers.OPEN_PROPOSAL_STATES:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason=f"proposal_state_{proposal.state}", source_context=source_context)
-    if str(proposal.origin) in proposals.RETIRED_ORIGINS:
-        # a request an older VOOL parked on a lane that is gone (UsePod): never quoted, so it can never be approved
-        raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="payment_lane_removed", source_context=source_context)
+    refusal = proposals.lane_refusal(proposal.origin)
+    if refusal:
+        # a request an older VOOL parked on a lane that is gone or this build does not have: never quoted, so it can
+        # never be approved
+        raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason=refusal, source_context=source_context)
     spec = environment.require_active(proposal.network, source_context=source_context)
     profile = custody.require_wallet(proposal.wallet_id, source_context=source_context)
     recipient = dict(getattr(proposal, "recipient", {}) or {})
@@ -830,7 +832,7 @@ def _attach_fee_and_review(
     the digest. ``companion`` is always None: no payment carries a DNA fee collection (see below)."""
     from core.wallet import payment_review
 
-    # the collection of accrued DNA fees rode only the UsePod lane's provider payments, and that lane left VOOL in 0.8:
+    # the collection of accrued DNA fees rode only a native x402 provider payment, and no lane in this build makes one:
     # no payment carries a fee or a companion collection now
     fields["companion"] = None
     review = payment_review.compose(fields, proposal)

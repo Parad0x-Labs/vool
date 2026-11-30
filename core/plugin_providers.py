@@ -54,8 +54,6 @@ def refresh_models(plugin_id: str) -> dict:
     from storage.model_provider_manifest import ModelProviderManifest
 
     record, plugin = declaration(plugin_id, "model_provider")
-    if retired_package(plugin_id):
-        raise ServiceRefused(RETIRED_PACKAGE)
     spec = plugin.vool["model_provider"]
     response = native_request(plugin_id, "model_provider", "GET", spec["base_url"].rstrip("/") + spec["model_list_path"],
                               expected_approval=record.approval_digest)
@@ -110,20 +108,6 @@ def refresh_models(plugin_id: str) -> dict:
             "message": "Prices come from the service. Your spending limits still apply."}
 
 
-#: The adapter type of the UsePod lanes an older VOOL saved (removed in 0.8).
-RETIRED_ADAPTER = "usepod"
-RETIRED_PACKAGE = "UsePod is no longer part of VOOL. VOOL does not use this plugin."
-
-
-def retired_package(plugin_id: str) -> bool:
-    """VOOL's own old package for a retired paid service (UsePod). It paid from a balance funded through
-    VOOL's wallet, and that lane left VOOL in 0.8, so the package is never a provider lane: nothing is
-    listed, picked or sent through it. A service's own plugin under its own name is an ordinary plugin."""
-    from core.plugin_migration import SERVICES
-
-    return any(service["id"] == plugin_id and service.get("retired") and service["kind"] == "model_provider" for service in SERVICES)
-
-
 def filter_manifests(manifests):
     # One package check per plugin per listing: a provider can list up to 2048 models.
     checked: dict = {}
@@ -138,10 +122,6 @@ def filter_manifests(manifests):
 
     result = []
     for manifest in manifests:
-        if manifest.adapter_type == RETIRED_ADAPTER:
-            # An older VOOL saved UsePod's lanes in the manifest table. That lane is gone in 0.8: its
-            # rows are never listed, picked or dispatched.
-            continue
         plugin_id = manifest.runtime_config.get("plugin_id")
         if plugin_id:
             approval = manifest.runtime_config.get("plugin_approval", "")
@@ -161,8 +141,6 @@ def _plain_lane_models(plugin_id: str, approval: str) -> frozenset[str]:
 def cached_models(plugin_id: str) -> list[dict]:
     from core.runtime_paths import data_path
 
-    if retired_package(plugin_id):
-        return []
     try:
         record, _plugin = declaration(plugin_id, "model_provider")
         cache = json.loads(child_of(data_path("plugin-models"), plugin_id + ".json").read_text())

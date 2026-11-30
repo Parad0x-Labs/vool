@@ -19,8 +19,9 @@ Who owns what:
   ``VOOL_DNA_FEE_TREASURY_OWNER`` is the operator's process-level override for disposable fixture recipients in
   proofs; it is validated as a 32-byte key and labelled as an override everywhere it is shown. A missing, malformed or
   mismatched treasury refuses collection, typed.
-* COLLECTION moves whole atomic units of PRIOR accepted payments' debt, never a projected fee, and rides the NEXT
-  native x402 payment's approval: the quote plans it (:func:`plan_companion_collection`) when the accrued amount
+* COLLECTION moves whole atomic units of PRIOR accepted payments' debt, never a projected fee, and rode the NEXT
+  native x402 provider payment's approval. No lane in this build makes such a payment, so no collection is planned
+  now; the rules below are kept for the debt an older VOOL accrued. A collection was planned when the accrued amount
   reaches the Settings threshold (``/api/wallet/dna-fees/policy``; ``VOOL_DNA_FEE_COLLECT_MIN_ATOMIC`` is the
   operator's process-level override) AND the collection's maximum network cost, valued under the operator's
   conservative conversion bound, is within ``COLLECTION_COST_BOUND_BPS`` of the amount, AND the treasury's account
@@ -49,7 +50,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from core import service_fee_ledger as ledger
-from core.wallet import chains, custody, proposals
+from core.wallet import chains, proposals
 from core.wallet.errors import WalletFault
 from core.wallet.security import wallet_fault
 from core.wallet.store import connection, utcnow
@@ -339,74 +340,6 @@ COLLECTION_MODE = "collected_with_the_next_native_payment_when_economical"
 COLLECTION_DEFERRED_UNTIL = "the next native x402 payment whose collection passes the threshold and the cost bound"
 
 
-def payment_preview(proposal: Any, *, plan: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """What the approval sheet says about the DNA service fee of ONE native x402 provider payment: the exact fee on
-    this payment (never a fake zero), the whole-unit ceiling the money law holds for it, the identity's accrued fees
-    before and after, what is collectible now, the threshold, and whether previously accrued fees are collected WITH
-    this payment (``plan``, from :func:`plan_companion_collection`) or stay accrued and why. None for anything that
-    is not a UsePod x402 payment."""
-    if str(getattr(proposal, "origin", "") or "") != proposals.ORIGIN_USEPOD:
-        return None
-    profile = custody.get_wallet(str(proposal.wallet_id))
-    if profile is None:
-        return None
-    found = identity_for(payer=profile.public_key, network=str(proposal.network), asset=str(proposal.asset))
-    if found is None:
-        return None
-    key, terms = found
-    amount = int(proposal.amount_minor)
-    decimals = int(terms["decimals"])
-    numerator = ledger.fee_numerator(amount, RATE_BPS)
-    ceiling = ledger.fee_ceiling_atomic(amount, RATE_BPS)
-    with _ledger_read() as conn:
-        position = _position(conn, key)
-        open_row = ledger.open_collection(conn, key)
-    after = position["net_numerator"] + numerator
-    threshold = collect_min_atomic(terms["asset"])
-    plan = dict(plan or {})
-    companion = plan.get("companion") if isinstance(plan.get("companion"), dict) else None
-    return {
-        "policy_id": POLICY_ID,
-        "rate_bps": RATE_BPS,
-        "rate_label": RATE_LABEL,
-        "basis": "the provider payment (the quoted cap, paid exactly); network fees are not part of the basis",
-        "basis_atomic": amount,
-        "basis_exact": _atomic_exact(amount, decimals),
-        "asset": terms["asset"],
-        "decimals": decimals,
-        "fee_numerator": numerator,
-        "fee_exact": _exact(numerator, decimals),
-        "fee_exact_atomic": ledger.numerator_atomic_text(numerator),
-        "fee_reserved_ceiling_atomic": ceiling,
-        "fee_reserved_ceiling_exact": _atomic_exact(ceiling, decimals),
-        "state": FEE_STATE_RESERVED,
-        "treasury_owner": terms["treasury_owner"],
-        "treasury_source": terms["treasury_source"],
-        "accrued_before_numerator": position["net_numerator"],
-        "accrued_before_exact": _exact(position["net_numerator"], decimals),
-        "accrued_after_exact": _exact(after, decimals),
-        "owed_before_atomic": position["owed_atomic"],
-        "carry_before_numerator": position["carry_numerator"],
-        "collectible_now_atomic": position["collectible_atomic"],
-        "collectible_now_exact": _atomic_exact(position["collectible_atomic"], decimals),
-        "collect_min_atomic": threshold,
-        "collect_min_exact": _atomic_exact(threshold, decimals),
-        "collect_min_source": collect_min_source(terms["asset"]),
-        "open_collection": _public_collection(open_row),
-        "collection": {
-            "mode": COLLECTION_MODE,
-            "with_this_payment": bool(plan.get("due")),
-            "reason": str(plan.get("reason") or "not_planned"),
-            "amount_atomic": int(companion["amount_minor"]) if companion else 0,
-            "amount_exact": str(companion["amount_human"]) if companion else _atomic_exact(0, decimals),
-            "cost_bound_bps": COLLECTION_COST_BOUND_BPS,
-            "economics": plan.get("economics"),
-            "deferred_until": COLLECTION_DEFERRED_UNTIL,
-        },
-        "explanation": USER_FACING_EXPLANATION,
-    }
-
-
 # --- economics ------------------------------------------------------------------------------------------------
 
 
@@ -447,27 +380,6 @@ def collection_economics(*, amount_atomic: int, asset_key: str, network_fee_max_
 # --- the companion collection: planned at the quote, bound by the ONE approval ----------------------------------
 
 
-def _treasury_can_receive(spec: Any, terms: dict[str, Any]) -> tuple[bool, str]:
-    """A bounded chain read before an offer exists: the treasury's associated token account must already exist for
-    a token fee (this lane never creates accounts or spends rent); a native fee needs only the owner key."""
-    if not terms.get("mint"):
-        return True, ""
-    from core.wallet import lifecycle, svm_tokens
-
-    try:
-        rpc = lifecycle.RpcClient(chains.network_rpc_url(spec.network), network=spec.network)
-        facts = svm_tokens.read_token_account(rpc, owner=terms["treasury_owner"], mint=terms["mint"], refusal_code="wallet_recipient_refused")
-    except WalletFault as exc:
-        return False, str(exc.context.get("reason") or exc.code)
-    except Exception as exc:
-        return False, f"treasury_unreadable:{type(exc).__name__}"
-    if facts is None:
-        return False, "treasury_token_account_missing"
-    if facts.frozen:
-        return False, "treasury_token_account_frozen"
-    return True, ""
-
-
 def collection_message(*, spec: Any, terms: dict[str, Any], payer: str, amount_atomic: int, blockhash: str) -> Any:
     """The one-instruction message that moves the collected amount from the payer to the treasury: a TransferChecked
     between the two associated token accounts for a token fee, a system transfer for a native (SOL) fee."""
@@ -485,197 +397,6 @@ def collection_message(*, spec: Any, terms: dict[str, Any], payer: str, amount_a
     owner = Pubkey.from_string(str(payer))
     instruction = transfer(TransferParams(from_pubkey=owner, to_pubkey=Pubkey.from_string(terms["treasury_owner"]), lamports=int(amount_atomic)))
     return Message.new_with_blockhash([instruction], owner, Hash.from_string(str(blockhash)))
-
-
-def _collection_fee_max(rpc: Any, spec: Any, terms: dict[str, Any], *, payer: str, amount_atomic: int, blockhash: str) -> int | None:
-    """The network fee the chain quotes for the collection message; None when the node cannot say (never zero)."""
-    import base64
-
-    try:
-        message = collection_message(spec=spec, terms=terms, payer=payer, amount_atomic=amount_atomic, blockhash=blockhash)
-        answer = rpc._call("getFeeForMessage", [base64.b64encode(bytes(message)).decode("ascii"), {"commitment": "confirmed"}])
-    except Exception:
-        return None
-    value = (answer or {}).get("value") if isinstance(answer, dict) else None
-    return None if value is None else int(value)
-
-
-def _companion_facts(row: dict[str, Any], companion: Any, spec: Any, terms: dict[str, Any], *, fee_max_atomic: int, economics: dict[str, Any]) -> dict[str, Any]:
-    from core.wallet import svm_tokens
-
-    native = chains.native_asset(spec.network)
-    decimals = int(terms["decimals"])
-    amount = int(row["amount_atomic"])
-    return {
-        "kind": "dna_service_fee_collection",
-        "proposal_id": str(companion.proposal_id),
-        "collection_id": str(row["collection_id"]),
-        "state_version": int(row["state_version"]),
-        "fingerprint": ledger.fingerprint(row),
-        "amount_minor": amount,
-        "amount_human": _atomic_exact(amount, decimals),
-        "asset": terms["asset"],
-        "decimals": decimals,
-        "treasury_owner": terms["treasury_owner"],
-        "treasury_source": terms["treasury_source"],
-        "treasury_token_account": svm_tokens.associated_account(terms["treasury_owner"], terms["mint"]) if terms.get("mint") else "",
-        "fee_estimate_minor": int(fee_max_atomic),
-        "fee_max_minor": int(fee_max_atomic),
-        "fee_decimals": int(native.decimals),
-        "gas_asset": spec.native_display_symbol or native.symbol,
-        "expires_at": float(row.get("expires_epoch") or 0),
-        "through_entry_id": int(row["through_entry_id"]),
-        "policy_id": str(row["policy_id"]),
-        "rate_label": RATE_LABEL,
-        "cost_bound_bps": COLLECTION_COST_BOUND_BPS,
-        "economics": dict(economics),
-        "purpose": "collection of DNA service fees already accrued on earlier provider payments; it buys no inference and delivers no service",
-        "authorization": "collected with this payment under its one approval; the collection is its own transaction with its own network fee",
-    }
-
-
-def _companion_proposal_open(proposal_id: str) -> Any | None:
-    companion = proposals.get_proposal(str(proposal_id or ""))
-    if companion is None or companion.state != proposals.STATE_PENDING_APPROVAL:
-        return None
-    return companion
-
-
-def plan_companion_collection(
-    proposal: Any,
-    *,
-    rpc: Any,
-    blockhash: str,
-    payment_fee_max_atomic: int,
-    principal_balance_atomic: int,
-    held_principal_atomic: int,
-    fee_balance_atomic: int,
-    held_native_atomic: int,
-    rent_minimum_atomic: int,
-    source_context: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """The economical collection of PRIOR accepted payments' debt that rides THIS native x402 payment's ONE approval.
-    Called by the quote (so the sheet shows it and the digest binds it), never by a sweeper:
-
-    * only what is already accrued and collectible (never this payment's projected fee),
-    * only at or above the Settings threshold AND under the cost bound (:func:`collection_economics`),
-    * only when the treasury is the configured owner with its token account already open,
-    * only when the wallet's balances carry BOTH transactions and the wallet's own caps admit the collection,
-    * exactly one open collection per identity; a plan is a ledger offer bound to a companion proposal of origin
-      ``dna_fee`` that names this payment. Anything else DEFERS with a typed reason and the payment proceeds alone.
-
-    Never signs, never sends. A deferred collection keeps every atomic unit of the debt."""
-    outcome: dict[str, Any] = {"due": False, "reason": "", "companion": None, "position": None, "threshold": None, "economics": None}
-    if str(getattr(proposal, "origin", "") or "") != proposals.ORIGIN_USEPOD:
-        return {**outcome, "reason": "not_a_native_x402_payment"}
-    profile = custody.get_wallet(str(proposal.wallet_id))
-    if profile is None:
-        return {**outcome, "reason": "wallet_unknown"}
-    found = identity_for(payer=profile.public_key, network=str(proposal.network), asset=str(proposal.asset), source_context=source_context)
-    if found is None:
-        return {**outcome, "reason": "no_fee_policy_on_this_row"}
-    key, terms = found
-    if not stores_aligned():
-        return {**outcome, "reason": "ledger_store_divergent"}
-    spec = chains.resolve_network(str(proposal.network))
-    native = chains.native_asset(spec.network)
-    reconcile_offers()
-    with _ledger_read() as conn:
-        position = _position(conn, key)
-        open_row = ledger.open_collection(conn, key)
-    threshold = collect_min_atomic(terms["asset"])
-    outcome.update(position=position, threshold=threshold)
-    now = time.time()
-    if open_row is not None:
-        mine = str(open_row.get("payment_proposal_id") or "") == str(proposal.proposal_id) and str(open_row["state"]) == ledger.COLLECTION_OFFERED
-        companion = _companion_proposal_open(str(open_row.get("proposal_id") or "")) if mine else None
-        if mine and companion is not None and float(open_row.get("expires_epoch") or 0) > now:
-            # this payment's own plan, still standing: re-price its network fee and re-check the economics
-            fee_max = _collection_fee_max(rpc, spec, terms, payer=profile.public_key, amount_atomic=int(open_row["amount_atomic"]), blockhash=blockhash)
-            economics = collection_economics(amount_atomic=int(open_row["amount_atomic"]), asset_key=terms["asset_key"], network_fee_max_atomic=-1 if fee_max is None else fee_max, fee_asset_key=_native_asset_key(spec))
-            if fee_max is None or not economics["ok"] or fee_max > int(open_row.get("network_fee_max_atomic") or 0):
-                _release_plan(open_row, reason=economics["reason"] or "collection_fee_rose_above_the_offer")
-                return {**outcome, "reason": economics["reason"] or "collection_fee_rose_above_the_offer", "economics": economics}
-            return {**outcome, "due": True, "reason": "planned", "economics": economics, "companion": _companion_facts(open_row, companion, spec, terms, fee_max_atomic=fee_max, economics=economics)}
-        if mine:
-            # our own plan lapsed or lost its proposal: retire it under the fence and plan afresh below
-            _release_plan(open_row, reason="plan_stale")
-            with _ledger_read() as conn:
-                position = _position(conn, key)
-                open_row = ledger.open_collection(conn, key)
-            outcome["position"] = position
-        if open_row is not None:
-            return {**outcome, "reason": "collection_open_elsewhere"}
-    amount = int(position["collectible_atomic"])
-    if amount < 1:
-        return {**outcome, "reason": "nothing_collectible"}
-    if amount < threshold:
-        return {**outcome, "reason": "below_threshold"}
-    binding = treasury_binding(spec.network)
-    if binding["state"] != "configured" or binding["owner"] != terms["treasury_owner"]:
-        return {**outcome, "reason": "treasury_not_configured"}
-    ok, why = _treasury_can_receive(spec, terms)
-    if not ok:
-        return {**outcome, "reason": why}
-    fee_max = _collection_fee_max(rpc, spec, terms, payer=profile.public_key, amount_atomic=amount, blockhash=blockhash)
-    if fee_max is None:
-        return {**outcome, "reason": "collection_fee_unknown"}
-    economics = collection_economics(amount_atomic=amount, asset_key=terms["asset_key"], network_fee_max_atomic=fee_max, fee_asset_key=_native_asset_key(spec))
-    outcome["economics"] = economics
-    if not economics["ok"]:
-        return {**outcome, "reason": economics["reason"]}
-    # the wallet must carry BOTH transactions, per asset, with the rent-exempt remainder kept
-    payment_amount = int(proposal.amount_minor)
-    if terms.get("mint"):
-        if int(principal_balance_atomic) - int(held_principal_atomic) - payment_amount - amount < 0:
-            return {**outcome, "reason": "insufficient_token_balance_for_collection"}
-        native_need = int(payment_fee_max_atomic) + int(fee_max)
-    else:
-        native_need = payment_amount + int(payment_fee_max_atomic) + amount + int(fee_max)
-    if int(fee_balance_atomic) - int(held_native_atomic) - native_need < int(rent_minimum_atomic):
-        return {**outcome, "reason": "insufficient_native_balance_for_collection"}
-    # the wallet's own caps admit the collection like any other transfer: the threshold never bypasses them
-    from core.wallet import limits
-
-    verdict = limits.check_limits(profile.wallet_id, terms["asset"], amount, terms["treasury_owner"], now=now, fee_minor=int(fee_max), chain=spec.network)
-    if not verdict.ok:
-        return {**outcome, "reason": f"limit_refused:{verdict.limit}"}
-    try:
-        with _ledger_txn() as conn:
-            record = ledger.offer_collection(conn, key=key, amount_atomic=amount, expires_epoch=now + COMPANION_OFFER_TTL_SECONDS, network_fee_max_atomic=int(fee_max), network_fee_asset=native.symbol, now=now)
-    except ledger.ServiceFeeLedgerError as exc:
-        return {**outcome, "reason": exc.code}
-    collection_id = str(record["collection_id"])
-    companion = None
-    try:
-        from core.wallet import lifecycle
-
-        companion = proposals.propose_transaction(
-            wallet_id=profile.wallet_id, destination=terms["treasury_owner"], amount_minor=amount, asset=terms["asset"], origin=proposals.ORIGIN_DNA_FEE,
-            memo=f"{MEMO_PREFIX} {collection_id} with {proposal.proposal_id}", idempotency_key=f"dna_fee:{collection_id}", source_context=source_context, network=spec.network,
-        )
-        if companion.state == proposals.STATE_PROPOSED:
-            companion = lifecycle.default_lifecycle(source_context=source_context).prepare(companion.proposal_id)
-        if companion.state != proposals.STATE_PENDING_APPROVAL:
-            raise _fault("wallet_quote_unavailable", source_context=source_context, proposal_id=companion.proposal_id, reason=f"companion_{companion.state}")
-        with _ledger_txn() as conn:
-            bound = ledger.bind_collection(conn, collection_id, proposal_id=companion.proposal_id, wallet_id=profile.wallet_id, payment_proposal_id=str(proposal.proposal_id))
-    except Exception as exc:
-        code = str(getattr(exc, "code", "") or type(exc).__name__)
-        with contextlib.suppress(Exception):
-            with _ledger_txn() as conn:
-                ledger.release_collection(conn, collection_id=collection_id, reason=f"plan_failed:{code}"[:120], expected_state=ledger.COLLECTION_OFFERED)
-        if companion is not None:
-            _expire_proposal(companion.proposal_id, reason=f"dna_fee_plan_failed:{code}"[:120])
-        return {**outcome, "reason": f"companion_failed:{code}"[:160]}
-    return {**outcome, "due": True, "reason": "planned", "companion": _companion_facts(bound, companion, spec, terms, fee_max_atomic=int(fee_max), economics=economics)}
-
-
-def _native_asset_key(spec: Any) -> str:
-    from core.effect_budget_money import AssetIdentity
-
-    native = chains.native_asset(spec.network)
-    return AssetIdentity(network=spec.network, asset=native.symbol, decimals=int(native.decimals)).key
 
 
 def _release_plan(row: dict[str, Any], *, reason: str) -> dict[str, Any] | None:
@@ -977,6 +698,6 @@ __all__ = [
     "DESIGNATED_TREASURY_NETWORK", "DESIGNATED_TREASURY_OWNER", "FEE_STATE_RESERVED", "MEMO_PREFIX", "OFFER_TTL_SECONDS", "POLICY_ID", "RATE_BPS", "RATE_LABEL",
     "TREASURY_OVERRIDE_ENV", "TREASURY_SOURCE_DESIGNATED", "TREASURY_SOURCE_OVERRIDE", "USER_FACING_EXPLANATION",
     "check_companion_claim", "collect_min_atomic", "collect_min_settings_atomic", "collect_min_source", "collect_min_view", "collection_economics", "collection_message",
-    "companion_outcome", "fee_terms", "identity_for", "on_transfer_state", "payment_preview", "plan_companion_collection", "position_for", "receipt_view",
+    "companion_outcome", "fee_terms", "identity_for", "on_transfer_state", "position_for", "receipt_view",
     "reconcile_offers", "release_companion_for_payment", "require_companion_binding", "set_collect_min_atomic", "status", "stores_aligned", "treasury_binding",
 ]

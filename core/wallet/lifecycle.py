@@ -787,9 +787,10 @@ class PaymentLifecycle:
         return attempts
 
     def _require_live_lane(self, proposal: proposals.TransactionProposal) -> None:
-        """A request an older VOOL parked on a lane that is gone (UsePod) is never approved: nothing is asked, signed or sent."""
-        if str(proposal.origin) in proposals.RETIRED_ORIGINS:
-            raise self._fault("wallet_quote_unavailable", proposal, reason="payment_lane_removed")
+        """A request an older VOOL parked on a lane this build does not have is never approved: nothing is asked, signed or sent."""
+        refusal = proposals.lane_refusal(proposal.origin)
+        if refusal:
+            raise self._fault("wallet_quote_unavailable", proposal, reason=refusal)
 
     def _require_owns_request(self, proposal: proposals.TransactionProposal) -> None:
         """A proposal a request was bound to is paid only as a request's payment, at every door that prepares, approves
@@ -896,7 +897,7 @@ class PaymentLifecycle:
             check = verify_snapshot(recipient)
             if not check.ok:
                 raise self._fault("wallet_recipient_refused", proposal, reason=f"contact_{check.status}")
-        # no payment carries a DNA fee collection since the UsePod lane it rode left VOOL (core.wallet.quotes)
+        # no payment carries a DNA fee collection: no lane in this build makes the provider payment it rode (core.wallet.quotes)
         companion: dict[str, Any] | None = None
         if proposal.origin == proposals.ORIGIN_DNA_FEE:
             # a fee collection is approved WITH its provider payment, never on a sheet of its own
@@ -979,12 +980,7 @@ class PaymentLifecycle:
 
         record = quotes.get_quote(quote_id)
         if record is not None and record["proposal_id"] == proposal.proposal_id and record["quote_id"] == existing["quote_id"] and hmac.compare_digest(str(quote_digest or ""), str(record["digest"])):
-            answer: dict[str, Any] = {"transfer": transfers.latest_receipt(proposal.proposal_id), "duplicate": True}
-            if proposal.origin == proposals.ORIGIN_USEPOD:
-                from core.wallet import dna_fees
-
-                answer["companion"] = dna_fees.companion_outcome(proposal.proposal_id)
-            return answer
+            return {"transfer": transfers.latest_receipt(proposal.proposal_id), "duplicate": True}
         raise self._fault("wallet_duplicate_payment", proposal, reason="transfer_already_claimed", status=str(existing["state"]))
 
     def _prove_pilot_credential(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, decision: Any) -> None:

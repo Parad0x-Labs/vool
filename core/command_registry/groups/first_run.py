@@ -466,7 +466,7 @@ def _intake_descriptor(provider_id: str, base_url: str, auth: str = ""):
     """(descriptor, fault) for the ONE selected provider. A user endpoint (the custom
     OpenAI-compatible provider) is verified at the operator's base URL, which must be safe to carry a
     key -- https to any host, plain http only to this machine -- before anything is sent. A key that
-    commits together with a documented endpoint (UsePod's origin) is verified at the origin the
+    commits together with a documented endpoint is verified at the origin the
     operator explicitly chose, or at that documented origin when none was named."""
     from core.credential_intelligence.provider_registry import default_registry
 

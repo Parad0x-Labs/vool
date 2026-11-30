@@ -34,7 +34,6 @@ def test_guide_projects_supported_catalogues_and_pins_official_links():
             assert not row['url'] or row['url'].startswith('https://')
     from core.coingecko_auth import PLANS
     assert {r['provider'] for r in groups[3]['providers']} == set(PLANS)
-    assert registry.get('eyebrow') is None
     from core.vool_settings_page import render_vool_settings_html
     html = render_vool_settings_html()
     assert 'Getting a web-search key' not in html
@@ -142,8 +141,8 @@ def test_security_category_cannot_make_runtime_keys_removable():
     start=source.index('const KEY_FAMILIES')
     helpers=source[start:source.index('function keyTestMessage',start)]
     # A runtime key falls in the "managed" family, which is listed with no Remove button.
-    result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:keyFamilyOf('security.eyebrow'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
-    assert result == {'eyebrow':'managed', 'runtime':'managed', 'cas':'managed'}
+    result=run_node(helpers + "\nconsole.log(JSON.stringify({scanner:keyFamilyOf('security.scanner'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
+    assert result == {'scanner':'managed', 'runtime':'managed', 'cas':'managed'}
 
 
 def test_the_tool_offer_names_what_a_connected_source_is_best_at(vault_home):

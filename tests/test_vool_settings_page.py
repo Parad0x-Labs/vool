@@ -272,13 +272,13 @@ def test_a_section_deep_link_selects_that_group() -> None:
     from tests.chat_page_js_harness import DOM, run_node
     start = html.index('function sectionFromHash()')
     end = html.index('async function boot()', start)
-    result = run_node(DOM + "const MODEL=[{id:'models',rows:[{id:'usepod'}]},{id:'memory',rows:[]}]; const state={};" + html[start:end] + """
-location.hash='#models/usepod/spend';const nested=sectionFromHash(), row=state.onlyRow, part=state.focusPart;
+    result = run_node(DOM + "const MODEL=[{id:'models',rows:[{id:'openai'}]},{id:'memory',rows:[]}]; const state={};" + html[start:end] + """
+location.hash='#models/openai/spend';const nested=sectionFromHash(), row=state.onlyRow, part=state.focusPart;
 location.hash='#memory';const simple=sectionFromHash();
-location.hash='#unknown/usepod/spend';const unknown=sectionFromHash();
+location.hash='#unknown/openai/spend';const unknown=sectionFromHash();
 out({nested,row,part,simple,unknown,onlyRow:state.onlyRow});
 """)
-    assert result == {'nested':'models','row':'usepod','part':'spend','simple':'memory','unknown':'','onlyRow':'', 'errors': [], 'drove': []}
+    assert result == {'nested':'models','row':'openai','part':'spend','simple':'memory','unknown':'','onlyRow':'', 'errors': [], 'drove': []}
     assert "window.addEventListener('hashchange'" in html
     from pathlib import Path
 

@@ -15,7 +15,7 @@ def test_runtime_status_is_not_an_entity_ambiguity_probe(text):
     assert runtime_lane_question(text)
     assert not single_plain_know_question(text)
 
-@pytest.mark.parametrize('literal', ['usepod.ai', 'docs.vendor.co.uk', 'example.education', 'https://example.ai/a?b=c'])
+@pytest.mark.parametrize('literal', ['acmepod.ai', 'docs.vendor.co.uk', 'example.education', 'https://example.ai/a?b=c'])
 def test_addresses_survive_before_routing(literal):
     assert literal in normalize_user_text('please fetch ' + literal + ' and summarize it').normalized_text
 
@@ -56,7 +56,7 @@ def test_unresolved_target_never_guesses_silver():
 
 def test_explicit_website_summary_acquires_retrieval():
     from core.task_router import looks_like_explicit_lookup_request
-    assert looks_like_explicit_lookup_request(normalize_user_text('fetch me summary from usepod.ai website - what is it built for?').normalized_text)
+    assert looks_like_explicit_lookup_request(normalize_user_text('fetch me summary from acmepod.ai website - what is it built for?').normalized_text)
     assert looks_like_explicit_lookup_request('read example.education and summarize it')
     assert not looks_like_explicit_lookup_request('Do not browse. Explain how to summarize a website in Python.')
 

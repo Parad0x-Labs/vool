@@ -31,7 +31,3 @@ owner's key. VOOL cannot refund or cancel a charge already incurred. Configure a
 the provider and verify its terms if an enforceable billing ceiling is required. A budget
 alert only notifies. Prepaid credit with auto-reload disabled can give a harder limit when
 the provider enforces it.
-
-The UsePod payment lane left VOOL in 0.8. A model pick saved for it is refused before
-anything is sent, and its wallet payments from an older VOOL stay readable in the wallet
-history.

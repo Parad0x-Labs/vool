@@ -117,11 +117,7 @@ testy połączenia i odświeżanie listy modeli to wyraźne działania.
 Wyłączenie usuwa narzędzia i zatrzymuje trwające wywołania. Odinstalowanie najpierw wyłącza, usuwa własne pliki
 i folder roboczy, domyślnie usuwa zapisane klucze i zachowuje historię. Aktualizacje i ponowne instalacje
 wymagają nowego przeglądu i startują wyłączone. Aktualizacja z innego repozytorium lub od innego wydawcy
-nie zachowuje zapisanych kluczy. UsePod i Eyebrow nie są już częścią VOOL, a VOOL
-nie oferuje wtyczki dla żadnego z nich. Zapisany klucz UsePod lub Eyebrow pozostaje na tym komputerze, a VOOL
-go nie używa; Dodatki informują o tym, dopóki nie zamkniesz powiadomienia. Czaty, które używały modelu UsePod,
-po aktualizacji nie mają wybranego modelu, a Auto nie przełączy się w nich na model w chmurze;
-powiadomienie informuje o tym, dopóki go nie zamkniesz.
+nie zachowuje zapisanych kluczy.
 
 Zobacz [Tworzenie wtyczek](../../../guides/plugin-authoring.md) i [Kontrole dodatków](addon-security.md).
 

@@ -15,8 +15,6 @@ def _usd_report_complete(usage: Any, metadata: Any) -> bool | None:
     receipt = (metadata or {}).get('receipt') or {}
     if not isinstance(receipt, dict):
         return False
-    if receipt.get('schema') == 'vool.usepod.receipt.v1':
-        return None
     from core.model_compare.measurements import reported_bill
     return reported_bill(usage) is not None
 

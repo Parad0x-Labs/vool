@@ -10,7 +10,6 @@ Guards in this file answer one concrete question each:
   so a new runtime event cannot render through an English-only fallback;
 - every settings group/row/option string has its stable ``settings.group.*`` /
   ``settings.row.*`` key, so a new settings row cannot bypass the catalog;
-- every ``usepod.receipt.*`` reference in the page source resolves to a catalog key;
 - every shipped locale catalog is COMPLETE against the English source (a locale that
   lost keys serves English silently — the exact regression this stops) and records the
   current source hash;
@@ -72,14 +71,6 @@ def test_every_ledger_event_type_has_a_catalog_key() -> None:
         f"ledger event types without activity.ledger.* keys (they would render "
         f"English-only in every locale): {missing}"
     )
-
-
-def test_every_referenced_usepod_receipt_key_exists() -> None:
-    referenced = set(re.findall(r"pageTF?\('(usepod\.receipt\.[a-z_]+)'", CHAT_PAGE))
-    assert referenced, "no usepod.receipt references found — parser rot"
-    messages = _en_messages()
-    missing = sorted(referenced - set(messages))
-    assert not missing, f"usepod receipt prose keys referenced but not cataloged: {missing}"
 
 
 # ---- settings model strings are keyed at their stable ids --------------------------------------
@@ -156,7 +147,6 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
         "activity.field.error_kind",
         "activity.field.permission_decision",
         "activity.field.phase",
-        "activity.field.verify.route",
         "attach.audio_family",
         "bypass.expiry_15",
         "bypass.expiry_30",
@@ -248,9 +238,6 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
         "sidebar.plugins",
         "sidebar.skills",
         "update.version_line",
-        "usepod.receipt.link_signature",
-        "usepod.receipt.route",
-        "usepod.receipt.transaction",
         "vcs.add.name",
         "vcs.add.source",
         "vx.toolbelt.cloud",
@@ -275,18 +262,14 @@ TECHNICALLY_IDENTICAL_KEYS = frozenset(
 
 
 def test_receipt_prose_localizes_but_the_exact_values_never_change() -> None:
-    """The same UsePod receipt fixture, resolved in every shipped locale: the prose is
-    the locale's, while every amount, unit, identifier and signature is byte-identical
-    everywhere — localization may never re-parse or round a charge."""
+    """The same charge fixture, resolved in every shipped locale: the prose is the locale's,
+    while every amount and unit is byte-identical everywhere — localization may never
+    re-parse or round a charge."""
     from core.i18n.catalog import CATALOGS_DIR, catalog_for, clear_catalog_cache
 
     fixture = {
-        "usepod.receipt.paid_chain_confirmed": {
-            "outflow": "0.000420 USDC",
-            "fee": "0.000001205 SOL",
-        },
-        "usepod.receipt.charged_upper_bound": {"amount": "1.250000 USDC"},
-        "usepod.receipt.link_signature": {"id": "5Kd8Nh…"},
+        "proof.usage.charged": {"amount": "0.00042", "currency": "USD"},
+        "proof.usage.charged_partial": {"amount": "1.25", "currency": "USD"},
     }
     clear_catalog_cache()
     for path in sorted(CATALOGS_DIR.glob("*.json")):
@@ -299,8 +282,8 @@ def test_receipt_prose_localizes_but_the_exact_values_never_change() -> None:
                     f"{tag}: {key} lost the exact value {value!r} in {rendered!r}"
                 )
     # And the prose really is localized, not copied English.
-    de = catalog_for("de").format("usepod.receipt.charged_upper_bound", amount="1.250000 USDC")
-    assert "1.250000 USDC" in de and de != "up to 1.250000 USDC (usage at the approved ceiling — an upper bound, not the charge)"
+    de = catalog_for("de").format("proof.usage.charged", amount="1.25", currency="USD")
+    assert "1.25 USD" in de and de != "1.25 USD charged"
 
 
 # ---- copied English is not a translation -------------------------------------------------------

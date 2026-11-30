@@ -85,7 +85,7 @@ phải giấy chứng nhận an toàn hay sự cấp quyền.
 
 Mở **Tiện ích → Tiện ích của tôi → Plugin**. Xem xét một thư mục cục bộ hoặc một thư mục GitHub công khai tại đúng một commit. Việc cài đặt thu nhận toàn bộ gói và giữ nó ở trạng thái tắt. Các plugin đã ký từ cửa hàng dùng chuỗi registry hiện có và cũng được cài ở trạng thái tắt. Hãy xem xét bảng quyền truy cập riêng trước khi bật công cụ hoặc dịch vụ. Lưu khóa dịch vụ không tạo ra yêu cầu nào; kiểm tra kết nối và làm mới danh sách mô hình là những thao tác tường minh.
 
-Tắt sẽ gỡ các công cụ và dừng các lệnh gọi đang chạy. Gỡ cài đặt sẽ tắt trước, xóa các tệp và vùng scratch thuộc về plugin, mặc định xóa các khóa đã lưu và giữ lại lịch sử. Bản cập nhật và cài lại cần một lần xem xét mới và bắt đầu ở trạng thái tắt. Một bản cập nhật từ kho hoặc nhà phát hành khác không giữ các khóa đã lưu. UsePod và Eyebrow không còn là một phần của VOOL, và VOOL không cung cấp plugin cho cả hai. Một khóa UsePod hoặc Eyebrow đã lưu vẫn nằm trên máy tính này và VOOL không dùng nó; Tiện ích sẽ thông báo điều này cho đến khi bạn đóng thông báo. Các cuộc trò chuyện từng dùng một mô hình UsePod sẽ không có mô hình nào được chọn sau khi nâng cấp, và Tự động sẽ không chuyển sang mô hình đám mây trong các cuộc trò chuyện đó; một thông báo sẽ cho biết điều này cho đến khi bạn đóng nó.
+Tắt sẽ gỡ các công cụ và dừng các lệnh gọi đang chạy. Gỡ cài đặt sẽ tắt trước, xóa các tệp và vùng scratch thuộc về plugin, mặc định xóa các khóa đã lưu và giữ lại lịch sử. Bản cập nhật và cài lại cần một lần xem xét mới và bắt đầu ở trạng thái tắt. Một bản cập nhật từ kho hoặc nhà phát hành khác không giữ các khóa đã lưu.
 
 Xem [Viết plugin](../../../guides/plugin-authoring.md) và [Kiểm tra tiện ích](addon-security.md).
 

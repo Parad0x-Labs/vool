@@ -17,7 +17,7 @@ def render_addon_store_fragment() -> str:
 #addonNav button{background:none;border:0;border-radius:4px;color:var(--muted);text-align:left;padding:11px 12px;cursor:pointer;font-weight:600;font-size:13px}
 #addonNav button[aria-pressed=true]{background:rgba(127,127,127,.14);color:var(--fg,#eee)}
 .addon-nav-note{margin:auto 10px 0;font-size:11px;line-height:1.65;color:var(--muted)}
-.addon-hero{display:block;position:static;background:none;border:0;padding:6px 0 22px}.addon-eyebrow{text-transform:uppercase;letter-spacing:1.5px;font-size:10px;font-weight:700;color:var(--muted)}
+.addon-hero{display:block;position:static;background:none;border:0;padding:6px 0 22px}.addon-kicker{text-transform:uppercase;letter-spacing:1.5px;font-size:10px;font-weight:700;color:var(--muted)}
 .addon-hero h2{font-size:29px;line-height:1.2;font-weight:650;letter-spacing:-.8px;margin:10px 0}.addon-hero p{font-size:14px;line-height:1.6;color:var(--muted);max-width:530px;margin:0}
 .addon-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 20px}
 .addon-controls button,.addon-controls select,.addon-actions button,.addon-linkbtn,.addon-card button,.addon-review button,#pluginsBody>button.addon-primary{background:var(--panel,#171b22);color:inherit;border:1px solid var(--border,#38414b);padding:9px 13px;border-radius:4px;cursor:pointer;font:inherit;font-size:12px}
@@ -220,7 +220,7 @@ function listingDetail(host){
  detail.append(reportBlock(e));
 }
 function openListing(e){listingView={entry:e,data:null,failed:false};return action(async()=>{try{const got=await post({action:'registry_listing',id:e.id,version:e.version,approved:true});if(listingView&&listingView.entry.id===e.id)listingView.data=got;}catch(err){if(listingView&&listingView.entry.id===e.id)listingView.failed=true;}});}
-function hero(host,title,subtitle,kicker){const h=node('header',undefined,'addon-hero');if(kicker)h.append(node('span',kicker,'addon-eyebrow'));h.append(node('h2',title),node('p',subtitle));host.append(h);}
+function hero(host,title,subtitle,kicker){const h=node('header',undefined,'addon-hero');if(kicker)h.append(node('span',kicker,'addon-kicker'));h.append(node('h2',title),node('p',subtitle));host.append(h);}
 function nav(){
  const search=document.getElementById('pluginsSearch');if(!search)return;
  let n=document.getElementById('addonNav');if(!n){n=node('nav',undefined,'addon-nav');n.id='addonNav';n.setAttribute('aria-label',tr('navigation','Add-on navigation'));search.before(n);}

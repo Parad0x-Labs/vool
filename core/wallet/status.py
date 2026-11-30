@@ -95,6 +95,9 @@ def _pending_row(p: Any) -> dict[str, Any]:
     row = {
         "proposal_id": p.proposal_id, "amount_minor": p.amount_minor, "asset": p.asset, "destination": p.destination, "origin": p.origin,
         "memo": p.memo, "created_at": p.created_at, "network": p.network, "state": p.state, "meaning": proposal_meaning(p),
+        # False for a request an older VOOL parked on a lane this build does not have: it is never quoted or approved,
+        # so its card offers no review, only the plain fact and a way to clear it
+        "lane_available": proposals.known_origin(p.origin),
     }
     # the exact amount in the asset's own units, from the registry: a page never shows raw minor units
     row.update(_amount_view(p))
@@ -123,14 +126,6 @@ def _pending_row(p: Any) -> dict[str, Any]:
         from core.wallet import dna_fees
 
         row["dna_fee_collection"] = dna_fees.receipt_view(p.proposal_id)
-    elif p.origin == proposals.ORIGIN_USEPOD:
-        # the collection of previously accrued fees planned to ride THIS payment's approval, when there is one
-        from core.wallet import dna_fees
-
-        try:
-            row["companion_collection"] = dna_fees.companion_outcome(p.proposal_id)
-        except Exception as exc:
-            row["companion_collection"] = {"error": f"unreadable:{type(exc).__name__}"}
     open_quote = quotes.open_quote_for(p.proposal_id) if row["pilot_transfer"] else None
     row["open_quote_id"] = open_quote["quote_id"] if open_quote else ""
     row["quote_expires_at"] = open_quote["expires_at"] if open_quote else 0

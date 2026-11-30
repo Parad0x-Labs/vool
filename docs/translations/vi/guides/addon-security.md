@@ -30,7 +30,7 @@ Một plugin quét đã bật cũng nhận nội dung kỹ năng công khai khi 
 
 Trình quét từ xa là tùy chọn. Khi không có plugin quét nào được bật, bước kiểm tra của chính VOOL trên thiết bị này quyết định một kỹ năng có thể được cài hay không; các phiên bản trước thì đòi hỏi một lần quét từ xa.
 
-Để thêm một trình quét, hãy cài plugin quét từ người làm ra nó qua mục Plugin, lưu khóa của riêng bạn, xem xét quyền truy cập rồi bật nó. Phần khai báo của nó nêu một đường dẫn cho việc kiểm tra kết nối tường minh và một đường dẫn cho việc quét được yêu cầu, và lớp truyền tải plugin gốc dùng chung sẽ gửi các yêu cầu đó. VOOL không có ứng dụng khách trình quét tích hợp sẵn hay thiết lập khóa trình quét tập trung, và không cung cấp plugin quét nào của riêng mình. Một khóa Eyebrow đã lưu từ VOOL phiên bản cũ vẫn nằm trên máy tính này và không được dùng. Các id `vool-plugin-eyebrow` và `vool-plugin-usepod` đã được giữ chỗ; một gói khác nhận một trong hai id này sẽ bị từ chối trước khi xem xét.
+Để thêm một trình quét, hãy cài plugin quét từ người làm ra nó qua mục Plugin, lưu khóa của riêng bạn, xem xét quyền truy cập rồi bật nó. Phần khai báo của nó nêu một đường dẫn cho việc kiểm tra kết nối tường minh và một đường dẫn cho việc quét được yêu cầu, và lớp truyền tải plugin gốc dùng chung sẽ gửi các yêu cầu đó. VOOL không có ứng dụng khách trình quét tích hợp sẵn hay thiết lập khóa trình quét tập trung, và không cung cấp plugin quét nào của riêng mình.
 
 Bước kiểm tra của chính VOOL trên thiết bị này luôn chạy. Báo cáo của plugin quét được thêm bên cạnh nó: chỉ cần một trong hai phát hiện vấn đề là việc cài đặt bị chặn, và báo cáo của plugin phải nêu đúng nội dung đã được kiểm tra. Một plugin quét không bao giờ có thể tự mình phê duyệt một lần cài đặt.
 
