@@ -302,6 +302,11 @@ def test_a_question_and_its_conditional_branches_stay_one_clause(text) -> None:
     assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [text]
 
 
+def test_a_step_after_a_statement_still_splits() -> None:
+    text = "Search the live web for the BTC and gold prices. Once you have both, calculate the ratio."
+    assert len(parse_turn_ir(text).clauses) == 2
+
+
 def test_a_separate_question_before_a_conditional_one_keeps_its_own_clause() -> None:
     text = "What is the capital of Peru? Also, does it need a visa? If so, tell me how to get one."
     assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [
