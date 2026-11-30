@@ -658,6 +658,29 @@ def _live_generations(provider_id: str, descriptor) -> tuple[str, str]:
     return _generations(provider_id, descriptor, _resolve_key(descriptor))
 
 
+def never_looked_under_current_settings(provider_id: str, *, registry=None) -> bool:
+    """True when no refresh has run under the key and endpoint saved RIGHT NOW (offline).
+
+    A key just saved in Keys has no observation yet, so a picker reading only the snapshot shows
+    no models until someone knows to refresh. A caller may look once on this; after any outcome
+    -- listed, refused, unreachable -- the stored generations equal the live ones and this is
+    False again, so an endpoint that is down is not asked on every page load."""
+    from core.credential_intelligence.provider_registry import default_registry
+
+    table = registry if registry is not None else default_registry()
+    descriptor = table.get(provider_id)
+    if descriptor is None or descriptor.kind != "llm_cloud":
+        return False
+    key = _resolve_key(descriptor)
+    if not key:
+        return False
+    live = _generations(provider_id, descriptor, key)
+    previous = load_assertions().get(provider_id)
+    if previous is None:
+        return True
+    return (previous.key_generation, previous.endpoint_generation) != live
+
+
 def discovery_snapshot(provider_ids: list[str] | None = None, *, registry=None) -> dict[str, dict[str, object]]:
     """The Settings- and selection-facing truth: one entry per provider with provenance,
     freshness, refresh status and the model rows -- missing ones labelled, unobserved ones
@@ -749,6 +772,7 @@ __all__ = [
     "invalidate_stale_capabilities",
     "listing_truncated",
     "load_assertions",
+    "never_looked_under_current_settings",
     "observed_capability",
     "parse_models_list",
     "refresh_discovery",
