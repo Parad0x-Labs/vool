@@ -38,9 +38,10 @@ class LocalModelPresence:
         return {"running": self.running, "reason": self.reason, "endpoint": self.endpoint}
 
 
-def _get_json(url: str) -> dict | None:
+def _get_json(url: str, headers: dict[str, str] | None = None) -> dict | None:
     try:
-        with urllib.request.urlopen(url, timeout=_PROBE_TIMEOUT_SECONDS) as response:
+        request = urllib.request.Request(url, headers=dict(headers or {}), method="GET")
+        with urllib.request.urlopen(request, timeout=_PROBE_TIMEOUT_SECONDS) as response:
             data = json.loads(response.read().decode("utf-8") or "{}")
         return data if isinstance(data, dict) else None
     except Exception:
@@ -140,6 +141,22 @@ def _local_lane_endpoints() -> list[str]:
     return endpoints
 
 
+def _lane_auth(endpoint: str) -> dict[str, str]:
+    """The key header the lane at ``endpoint`` carries on its own calls: a model app that asks for a
+    key lists its models only with it. Empty for a keyless lane."""
+    try:
+        from core.local_model_servers import lane_auth_headers
+        from storage.model_provider_manifest import list_provider_manifests
+
+        for manifest in list_provider_manifests(enabled_only=True):
+            config = manifest.runtime_config or {}
+            if str(config.get("base_url") or "").strip().rstrip("/") == endpoint and config.get("credential_key"):
+                return lane_auth_headers(config)
+    except Exception:
+        return {}
+    return {}
+
+
 def _probe() -> LocalModelPresence:
     from core.local_model_policy import local_models_enabled
     from core.ollama_endpoint import ollama_base_url
@@ -153,7 +170,9 @@ def _probe() -> LocalModelPresence:
         if endpoint != base_url and _ollama_has_chat_model(endpoint):
             return LocalModelPresence(running=True, reason="running", endpoint=endpoint)
     for endpoint in _local_lane_endpoints():
-        if _lane_lists_models(_get_json(f"{endpoint}/models")):
+        auth = _lane_auth(endpoint)
+        listing = _get_json(f"{endpoint}/models", auth) if auth else _get_json(f"{endpoint}/models")
+        if _lane_lists_models(listing):
             return LocalModelPresence(running=True, reason="running", endpoint=endpoint)
     return LocalModelPresence(running=False, reason="no_local_endpoint_answered")
 
