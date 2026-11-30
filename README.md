@@ -106,6 +106,14 @@ For a manual Windows API launch, activate the installed virtual environment and 
 
 </details>
 
+### Known limitations in 0.8.0
+
+- **Intel Macs:** local models run on the processor and are slow, so use a cloud model there for now ([Intel Macs](docs/getting-started/install.md#intel-macs)).
+- **Scanned PDFs:** reading a scanned page works on Macs only. PDFs with a text layer read everywhere.
+- **Sharing skills:** only the skill's text goes along, so a skill with extra files cannot be shared yet.
+- **Solana pay-kit:** paying websites through x402 or MPP on Solana is not in the downloads ([paid resources](docs/guides/paid-resources.md)).
+- **Mac first open:** the app is not notarized by Apple yet; the steps are above.
+
 ## Why VOOL
 
 <table>

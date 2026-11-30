@@ -94,6 +94,14 @@ die instead of answering. The full feature list is in
 - A skill's name can no longer write text outside its own block in VOOL's instructions, and each skill's text is marked with where it came from.
 - VOOL's developer skills no longer join everyday requests because of words like "test" or "feature", and a built-in skill cannot be installed as a copy.
 
+### Known limitations
+- Sharing a skill sends only its text, so a skill with extra files cannot be shared yet.
+- On Intel Macs, local models run on the processor and are slow. A long memory answer can time
+  out, so use a cloud model there for now.
+- Paying websites through Solana pay-kit (x402 and MPP on Solana) is not included in the downloads.
+- Scanned-PDF reading works on Macs only. PDFs with a text layer read on every platform.
+- The macOS apps are not notarized by Apple yet, so the first open asks once.
+
 ## [0.7.7-beta] — 2026-11-02
 
 Downloads: Apple Silicon Mac, Intel Mac and Linux x86_64 on the
