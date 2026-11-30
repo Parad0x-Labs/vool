@@ -74,6 +74,7 @@ class StandIn:
         self.chat_requests: list[dict[str, Any]] = []
         self.paths: list[str] = []
         self.required_key = ""  # set: every request must carry "Authorization: Bearer <key>"
+        self.unrunnable = 0  # door probes the stand-in refused as not a chat (nothing ran)
         self.open_list = False  # with a key set: the model list stays open, as llama-server keeps it
         self.bare_refusal = 0  # a non-API program: this status, empty body, no auth scheme (AirPlay)
         self.auth_seen: list[str] = []
@@ -134,10 +135,12 @@ class StandIn:
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 if self._refused_key():
                     return
-                if not payload.get("messages"):
-                    self._send(400, b'{"error": "messages is required"}')
-                    return
                 stand_in.chat_requests.append(payload)
+                if not isinstance(payload.get("messages"), list):
+                    # As llama-server, LM Studio and vLLM do: a body that is not a chat runs nothing.
+                    stand_in.unrunnable += 1
+                    self._send(400, b'{"error": "messages must be an array"}')
+                    return
                 if self.path != "/v1/chat/completions":
                     self._send(404, b"{}")
                     return
@@ -616,7 +619,11 @@ def test_an_app_that_lists_models_openly_but_guards_its_chat_door_still_asks_for
         {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10},
     )
     assert _json(run)["readiness"] == "ready", _json(run)
-    assert keyed.chat_requests == [r for r in keyed.chat_requests if r.get("messages")]  # the door probe ran no model
+    # The door probe carries a body no app can run, so a right key never makes the model work.
+    door = [r for r in keyed.chat_requests if not isinstance(r.get("messages"), list)]
+    assert door and keyed.unrunnable == len(door)
+    wrong = _post("/api/models/local/servers/add", {**body, "api_key": "wrong-again"})
+    assert wrong.status == 401 and _json(wrong)["status"] == "key_refused"
 
 
 @pytest.mark.parametrize("status", [401, 403])

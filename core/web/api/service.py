@@ -5186,7 +5186,14 @@ def _dispatch_post_inner(
         probe = _servers.probe_server(base_url, api_key=api_key)
         if probe.status in {"needs_key", "key_refused"}:
             return apply_runtime_headers(
-                json_response(401, {"error": "the model app asks for a key", "status": probe.status, "model_name": model_name}),
+                json_response(
+                    401,
+                    {
+                        "error": "the model app refused that key" if probe.status == "key_refused" else "the model app asks for a key",
+                        "status": probe.status,
+                        "model_name": model_name,
+                    },
+                ),
                 runtime,
             )
         if probe.status != "found" or model_name not in probe.models:
