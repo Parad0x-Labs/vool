@@ -59,10 +59,13 @@ nothing uses it until you press **Retry** and the provider accepts it. **Delete*
 
 Choose **Custom (OpenAI-compatible)** to use your own server or another compatible service:
 
-* Enter its base URL, ending in `/v1`. It must be `https://`, or plain `http://` to a server on
-  this computer (`127.0.0.1`), so a key never travels in clear.
+* Enter its base URL, ending in `/v1`. It must be `https://`, so a key never travels in clear.
+* For a model app on this computer, use **Other model apps on this computer** under
+  **Settings → Models & Providers** instead ([how](local-models.md)). VOOL checks a model there
+  before it answers. A custom endpoint at `127.0.0.1` is saved, but in this beta it is not
+  checked, so it can't answer yet.
 * Choose where the key goes: as a Bearer token (most APIs), in a header you name, or no key for
-  an open server on your own computer.
+  an open server.
 * If the endpoint answers but cannot confirm the key, VOOL offers **Use this endpoint anyway**.
   Use it only for a server you trust; your first message shows whether the key works.
 
