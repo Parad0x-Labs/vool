@@ -276,7 +276,9 @@ def shard_privacy_risks(
 
 
 def parse_restricted_terms(text: str) -> list[str]:
-    cleaned = str(text or "").strip()
+    # Collapse whitespace first: the split pattern's leading space run retried from every space,
+    # so a long space run with no separator took seconds (CodeQL py/polynomial-redos).
+    cleaned = " ".join(str(text or "").split())
     if not cleaned:
         return []
     parts = re.split(r"\s*(?:,|;|\band\b)\s*", cleaned, flags=re.IGNORECASE)
