@@ -884,16 +884,17 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
         if char == ",":
             # A comma after a fronted clause with no request head of its own, which follows an earlier
             # sentence or ";" ("Does it need dairy? If it does, give a swap; if not, name one spice"),
-            # closes a condition, not a request: the condition belongs to the request after it. The
-            # boundary moves back to where that condition began. Decided by the same request-head
-            # reading every clause gets, never by the condition's words. A turn that OPENS with such a
-            # phrase ("Kaunas and Tallinn, tell me the weather") keeps its split, as before.
+            # closes a condition, not a request: the branch after it answers the clause before the
+            # condition, and only one branch can apply. So nothing splits here, and the question and its
+            # branches stay ONE clause (the separator before the condition never split either, as the
+            # condition has no head). Decided by the same request-head reading every clause gets, never
+            # by the condition's words. A turn that OPENS with such a phrase ("Kaunas and Tallinn, tell
+            # me the weather") keeps its split, as before.
             lead = _strong_separator_before(text, quoted, at)
             lead_start = lead + 1
             while lead_start < at and text[lead_start].isspace():
                 lead_start += 1
             if lead >= 0 and lead_start < at and not _has_request_head(text, lead_start, at):
-                boundaries.append((lead + 1 if text[lead] in ".!?" else lead, lead_start))
                 continue
         previous_end = at + 1 if char in ".!?" else at
         boundaries.append((previous_end, next_start))
