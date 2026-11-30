@@ -3,7 +3,8 @@
 Mac real-app check of the model-written-egress card (2026-11-30, qwen3:8b, Web lookups on): a message of several
 sentences that asked to search online went to the conductor. The conductor has no general web operation, so the web
 part was planned as a knowledge answer or left unresolved and no search ran. Now, when the turn judge (any language)
-picked the web, the web is reachable and the plan holds no web lookup, the conductor stands down and the ordinary
+picked the web (or the person's own words seat a web lookup, which is then never put to the judge), the web is
+reachable and the plan holds no web lookup, the conductor stands down and the ordinary
 path seats the web tools. A plan that does look something up keeps the turn, and with the web off the conductor
 keeps it too, so its other clauses are still answered.
 
@@ -71,9 +72,11 @@ def test_the_judgement_is_read_for_the_persons_own_text_when_the_plan_text_diffe
     assert _web_ask_the_plan_never_looks_up(_no_lookup_plan(), ("re-asked text", ASK), {}) is True
 
 
-def test_no_web_judgement_keeps_the_plan(web_on, judged) -> None:
-    judged(ASK, ())
-    assert _web_ask_the_plan_never_looks_up(_no_lookup_plan(), (ASK,), {}) is False
+def test_no_web_judgement_and_no_web_words_keep_the_plan(web_on, judged) -> None:
+    text = "My gym is Ironvale Fitness. Explain what a deadlift works and what a squat works."
+    judged(text, ())
+    plan = _plan(("Explain what a deadlift works", "factual_explanation"), ("what a squat works", "factual_explanation"))
+    assert _web_ask_the_plan_never_looks_up(plan, (text,), {}) is False
 
 
 def test_a_plan_that_looks_something_up_keeps_the_turn(web_on, judged) -> None:
@@ -86,3 +89,29 @@ def test_with_web_lookups_off_the_conductor_keeps_the_turn(monkeypatch, judged) 
     monkeypatch.setattr("core.policy_engine.allow_web_fallback", lambda: False)
     judged(ASK, ("web",))
     assert _web_ask_the_plan_never_looks_up(_no_lookup_plan(), (ASK,), {}) is False
+
+
+WORDED = (
+    "Look up on the web what water temperature suits a sourdough starter. "
+    "Separately, what is the difference between yeast and baking powder?"
+)
+
+
+def test_the_persons_own_web_words_hand_the_turn_on_when_no_judge_was_asked(web_on, judged) -> None:
+    # Mac recheck on d15ea3d: words that seat web.search by themselves are never put to the judge.
+    plan = _plan(("Look up on the web what water temperature suits a sourdough starter", "factual_explanation"),
+                 ("what is the difference between yeast and baking powder?", "factual_explanation"))
+    assert plugin_ask.judged_builtins(WORDED) == ()
+    assert _web_ask_the_plan_never_looks_up(plan, (WORDED,), {}) is True
+
+
+def test_a_turn_that_forbids_the_web_keeps_the_plan(web_on, judged) -> None:
+    text = "Do not search the web for this. Explain what a deadlift works and what a squat works."
+    plan = _plan(("Explain what a deadlift works", "factual_explanation"), ("what a squat works", "factual_explanation"))
+    assert _web_ask_the_plan_never_looks_up(plan, (text,), {}) is False
+
+
+def test_an_ask_read_only_as_an_online_fact_is_not_the_persons_web_ask(web_on, judged) -> None:
+    text = "Explain what a deadlift works. Also, what is the price of silver today?"
+    plan = _plan(("Explain what a deadlift works", "factual_explanation"), ("what is the price of silver today?", "factual_explanation"))
+    assert _web_ask_the_plan_never_looks_up(plan, (text,), {}) is False
