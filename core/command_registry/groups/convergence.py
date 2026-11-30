@@ -286,9 +286,13 @@ def _handle_web0_set(inp, ctx):
 
 
 def _handle_credentials_list(inp, ctx):
+    from core.cloud_providers import left_over_slot
     from core.credential_store import list_credentials
 
-    return HandlerOk(data={"credentials": list_credentials()}, summary="Credential slots")
+    # A key an older VOOL saved for a provider this build does not have is listed so the person can remove it;
+    # `lane_available: False` tells the page it has nothing to test.
+    rows = [dict(row, lane_available=False) if left_over_slot(row.get("name")) else row for row in list_credentials()]
+    return HandlerOk(data={"credentials": rows}, summary="Credential slots")
 
 
 def _handle_credentials_set(inp, ctx):

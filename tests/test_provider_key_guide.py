@@ -110,6 +110,17 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             page.locator('button.key-test[data-provider=brave]').wait_for(state='detached')
             assert not credential_store.has_credential('search.web.brave')
             assert provider.request_count == 2
+            # A key an older VOOL saved for a model provider this build does not have: listed, nothing to test,
+            # and Remove really removes it.
+            credential_store.store_credential('llm.cloud.gone-lane', 'fixture-gone-lane-not-real-0123456789')
+            page.reload()
+            gone_row=page.locator('.inline').filter(has=page.get_by_text('llm.cloud.gone-lane',exact=True))
+            gone_row.get_by_role('button',name='Remove',exact=True).wait_for()
+            assert gone_row.locator('button.key-test').count() == 0
+            gone_row.get_by_role('button',name='Remove',exact=True).click()
+            page.get_by_text('llm.cloud.gone-lane',exact=True).wait_for(state='detached')
+            assert not credential_store.has_credential('llm.cloud.gone-lane')
+            assert provider.request_count == 2
             search=page.get_by_role('searchbox',name='Find a provider',exact=True)
             search.fill('no-such-provider')
             assert page.get_by_text('No matching provider.',exact=True).is_visible()

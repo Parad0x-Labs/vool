@@ -3581,7 +3581,8 @@ function widgetKeys(stack) {
         });
         /* A market-data key was verified when it was saved; its use is the check after that (a refusal
            drops back to keyless prices), so the row offers Remove only. */
-        if (fam !== 'market.data.') rowEl.appendChild(testBtn);
+        /* A key an older VOOL saved for a provider this build does not have: nothing to test, Remove only. */
+        if (fam !== 'market.data.' && c.lane_available !== false) rowEl.appendChild(testBtn);
         rowEl.appendChild(rm); rowEl.appendChild(st);
         list.appendChild(rowEl);
       });
