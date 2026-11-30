@@ -128,6 +128,9 @@ STATE_NOT_APPLICABLE = "not_applicable"
 CERTIFICATION_SOURCE_MEASURED = "measured_tool_certification"
 CERTIFICATION_SOURCE_OPERATOR = "operator_configured_lane"
 CERTIFICATION_SOURCE_NONE = "none"
+#: The owner pressed Use anyway on a model whose check did not pass: VOOL answers with it, tools
+#: included, as it would with a checked model. Money, approval and caps rules are unchanged.
+CERTIFICATION_SOURCE_OWNER_USE_ANYWAY = "owner_use_anyway"
 
 REASON_CERTIFIED = "certified_author"
 REASON_SUPPORTING_ROLE = "supporting_role_not_authorship"
@@ -582,11 +585,16 @@ def author_certification(
         except Exception:
             status = {"state": "unknown"}
         state = str(status.get("state") or "unknown")
+        use_anyway = state != "verified" and owner_chose_use_anyway(manifest, db_path=db_path)
         certification = AuthorCertification(
-            certified=state == "verified",
+            certified=state == "verified" or use_anyway,
             state=state,
             source=(
-                CERTIFICATION_SOURCE_MEASURED if state == "verified" else CERTIFICATION_SOURCE_NONE
+                CERTIFICATION_SOURCE_MEASURED
+                if state == "verified"
+                else CERTIFICATION_SOURCE_OWNER_USE_ANYWAY
+                if use_anyway
+                else CERTIFICATION_SOURCE_NONE
             ),
             provider_id=provider_id,
             detail=str(status.get("run_id") or ""),
@@ -836,6 +844,21 @@ def resolve_author_role(
     return FINAL_ANSWER_ROLE
 
 
+def owner_chose_use_anyway(manifest: Any, *, db_path: str | Path | None = None) -> bool:
+    """Whether the owner pressed Use anyway on this model in Settings. Read from the profile's
+    store, never guessed; any read failure is no."""
+    try:
+        from storage.model_tool_certification_store import owner_use_anyway
+
+        return owner_use_anyway(
+            provider_name=str(getattr(manifest, "provider_name", "") or ""),
+            model_name=str(getattr(manifest, "model_name", "") or ""),
+            db_path=db_path,
+        )
+    except Exception:
+        return False
+
+
 def local_manifest_authorship_certified(manifest: Any) -> bool:
     """Whether THIS local manifest carries a completed final-answer authorship certification.
 
@@ -855,7 +878,7 @@ def local_manifest_authorship_certified(manifest: Any) -> bool:
         # with the dict as its own default made EVERY certified local manifest read as
         # uncertified here, demoting in ranking the very authors the fence accepts.
         state = str(status.get("state") or "") if isinstance(status, dict) else str(getattr(status, "state", "") or "")
-        return state.strip().lower() == "verified"
+        return state.strip().lower() == "verified" or owner_chose_use_anyway(manifest)
     except Exception:
         # The fence owns the decision; ranking must never break on this read.
         return True
@@ -2025,6 +2048,7 @@ __all__ = [
     "CERTIFICATION_SOURCE_MEASURED",
     "CERTIFICATION_SOURCE_NONE",
     "CERTIFICATION_SOURCE_OPERATOR",
+    "CERTIFICATION_SOURCE_OWNER_USE_ANYWAY",
     "EXECUTION_CLAIM_NOTICE_LEAD",
     "FINAL_ANSWER_ROLE",
     "NO_MODEL_NOTICE_LEAD",
@@ -2058,6 +2082,7 @@ __all__ = [
     "model_authored_turn",
     "no_model_notice_leads",
     "no_model_notice_text",
+    "owner_chose_use_anyway",
     "record_authorship_decision",
     "record_runtime_support",
     "reset_for_tests",

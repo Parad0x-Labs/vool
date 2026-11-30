@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "Ключ для {server}",
     "settings.local_models.servers.connect": "Подключить",
     "settings.local_models.check_again": "Проверить снова",
+    "settings.local_models.anyway.use": "Всё равно использовать",
+    "settings.local_models.anyway.use_named": "Всё равно использовать {model}, хотя он не прошёл проверку",
+    "settings.local_models.anyway.stop": "Больше не использовать",
+    "settings.local_models.anyway.warning": "Используется всё равно: проверка не пройдена, ответы и инструменты могут сбоить.",
+    "settings.local_models.anyway.on_note": "VOOL всё равно будет отвечать с {model}. Он не прошёл проверку, поэтому ответы и инструменты могут сбоить.",
+    "settings.local_models.anyway.off_note": "VOOL больше не будет отвечать с {model}, пока он не пройдёт проверку.",
     "settings.local_models.result.tools_refused": "{server} ответил, но отклонил запрос VOOL на использование инструментов с {model}. Включите использование инструментов (function calling) в {server} и нажмите «Проверить снова».",
     "settings.local_models.servers.note.no_models": "{server} включён, но в нём не загружена ни одна модель. Загрузите там модель и попробуйте снова.",
     "settings.local_models.servers.note.only_non_chat": "В {server} нет модели, которая умеет общаться, только модели для других задач. Загрузите там модель для чата и попробуйте снова.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
     "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

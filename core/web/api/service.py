@@ -2436,6 +2436,11 @@ def _dispatch_get(
                 }
                 entry["readiness"] = plain_readiness(None)
                 if manifest is not None:
+                    entry["provider_name"] = manifest.provider_name
+                    with contextlib.suppress(Exception):
+                        from core.final_answer_authorship import owner_chose_use_anyway
+
+                        entry["use_anyway"] = owner_chose_use_anyway(manifest)
                     with contextlib.suppress(Exception):
                         _status = certification_status(manifest)
                         entry["certification_state"] = str(_status.get("state") or "unknown")
@@ -5210,6 +5215,60 @@ def _dispatch_post_inner(
                     "certification_url": "/api/model-tool-certification/run",
                 },
             ),
+            runtime,
+        )
+
+    if normalized_path == "/api/models/local/use-anyway":
+        # The owner's override for a model whose check did not pass: VOOL answers with it anyway,
+        # tools included, with a warning on its row. The check verdict is not rewritten, and money,
+        # approval, caps and receipt rules apply to it as to any model. Off again with
+        # enabled=false. Local session only.
+        from core.web.api.runtime import host_header_allowed
+
+        def _anyway_header(name: str) -> str:
+            for key, value in (headers or {}).items():
+                if str(key).lower() == name:
+                    return str(value or "")
+            return ""
+
+        ctype = _anyway_header("content-type").lower()
+        if ctype and "json" not in ctype:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        origin = _anyway_header("origin").strip()
+        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(
+                json_response(403, {"error": "this can only be changed from your own local session"}), runtime
+            )
+        unknown = set(body.keys()) - {"provider_name", "model_name", "enabled"}
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        provider_name = str(body.get("provider_name") or "").strip()
+        model_name = str(body.get("model_name") or "").strip()
+        enabled = body.get("enabled")
+        if not provider_name or not model_name or not isinstance(enabled, bool):
+            return apply_runtime_headers(
+                json_response(400, {"error": "provider_name, model_name and enabled (true or false) are required"}),
+                runtime,
+            )
+        from core.final_answer_authorship import invalidate_author_certification
+        from core.local_model_tool_certification import certification_applies
+        from core.model_registry import ModelRegistry
+        from storage.model_tool_certification_store import set_owner_use_anyway
+
+        manifest = ModelRegistry().get_manifest(provider_name, model_name)
+        if manifest is None:
+            return apply_runtime_headers(json_response(404, {"error": "model provider not found"}), runtime)
+        if not certification_applies(manifest):
+            return apply_runtime_headers(
+                json_response(409, {"error": "this model is not checked on this computer, so there is nothing to override"}),
+                runtime,
+            )
+        set_owner_use_anyway(provider_name=provider_name, model_name=model_name, enabled=enabled)
+        invalidate_author_certification(manifest)
+        return apply_runtime_headers(
+            json_response(200, {"ok": True, "provider_name": provider_name, "model_name": model_name, "use_anyway": enabled}),
             runtime,
         )
 

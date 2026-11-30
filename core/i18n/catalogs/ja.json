@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "{server} のキー",
     "settings.local_models.servers.connect": "接続",
     "settings.local_models.check_again": "もう一度確認",
+    "settings.local_models.anyway.use": "それでも使う",
+    "settings.local_models.anyway.use_named": "チェックに合格していなくても {model} を使う",
+    "settings.local_models.anyway.stop": "使うのをやめる",
+    "settings.local_models.anyway.warning": "それでも使用中：チェック不合格のため、回答やツールがうまくいかないことがあります。",
+    "settings.local_models.anyway.on_note": "VOOL はそれでも {model} で回答します。チェックに合格していないため、回答やツールがうまくいかないことがあります。",
+    "settings.local_models.anyway.off_note": "{model} がチェックに合格するまで、VOOL はこのモデルで回答しません。",
     "settings.local_models.result.tools_refused": "{server} は応答しましたが、{model} でツールを使う VOOL の要求を断りました。{server} でツールの使用（function calling）をオンにしてから、「もう一度確認」を押してください。",
     "settings.local_models.servers.note.no_models": "{server} はオンですが、モデルが読み込まれていません。そこでモデルを読み込んでから、もう一度お試しください。",
     "settings.local_models.servers.note.only_non_chat": "{server} には会話できるモデルがなく、ほかの用途のモデルだけです。そこで会話用のモデルを読み込んでから、もう一度お試しください。",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

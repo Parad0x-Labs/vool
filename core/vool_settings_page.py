@@ -5076,6 +5076,39 @@ function widgetLocalModels(stack) {
     const b = el('button', (again || settled) ? 'btn' : 'btn primary', label); b.type = 'button';
     return b;
   };
+  /* Use anyway: the owner's override on a model whose check did not pass. VOOL answers with it,
+     tools included, with the warning on its row; approvals, caps and receipts apply as to any
+     model, and Stop using it turns it back off. */
+  const anywayFits = (readiness) => readiness === 'not_suitable' || readiness === 'check_unfinished' || readiness === 'needs_recheck';
+  const setAnyway = async (provider, model, enabled) => {
+    if (busy || srvBusy) return;
+    busy = 'anyway:' + model; render();
+    let ok = true;
+    try { await post('/api/models/local/use-anyway', { provider_name: provider, model_name: model, enabled }); }
+    catch (e) { ok = false; }
+    busy = ''; await load(); render();
+    announce(ok ? (enabled ? LM('anyway.on_note', 'VOOL will answer with {model} anyway. It didn’t pass the check, so answers and tool use may go wrong.', { model: plainLocalModelName(model) })
+      : LM('anyway.off_note', 'VOOL won’t answer with {model} again until it passes a check.', { model: plainLocalModelName(model) }))
+      : T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."));
+  };
+  const anywayLine = (m, provider, readiness) => {
+    if (!provider || !(m.use_anyway || anywayFits(readiness))) return null;
+    const line = el('div', 'inline');
+    if (m.use_anyway) {
+      line.appendChild(el('span', 'state failed', LM('anyway.warning', 'Used anyway: it didn’t pass the check, so answers and tool use may go wrong.')));
+      const off = el('button', 'btn', LM('anyway.stop', 'Stop using it')); off.type = 'button';
+      off.disabled = !!(busy || srvBusy);
+      off.addEventListener('click', () => setAnyway(provider, m.model_name, false));
+      line.appendChild(off);
+    } else {
+      const on = el('button', 'btn', LM('anyway.use', 'Use anyway')); on.type = 'button';
+      on.disabled = !!(busy || srvBusy);
+      on.setAttribute('aria-label', LM('anyway.use_named', 'Use {model} anyway, although it didn’t pass the check', { model: plainLocalModelName(m.model_name) }));
+      on.addEventListener('click', () => setAnyway(provider, m.model_name, true));
+      line.appendChild(on);
+    }
+    return line;
+  };
   /* A model app that asks for a key: one password field, sent only to that app on this computer. */
   const keyLine = (s) => {
     const line = el('div', 'inline');
@@ -5119,6 +5152,7 @@ function widgetLocalModels(stack) {
       } else if (!working && readiness === 'not_suitable' && m.reason === 'tools_refused') {
         rowEl.appendChild(el('div', 'state failed', outcomeText({ model: m.model_name, kind: readiness, reason: m.reason, server: serverName(m) })));
       }
+      if (!working) { const a = anywayLine(m, m.provider_name, readiness); if (a) rowEl.appendChild(a); }
       wrap.appendChild(rowEl);
     }
     const line = el('div', 'inline');
@@ -5211,6 +5245,7 @@ function widgetLocalModels(stack) {
       if (outcome && outcome.model === m.model_name && !working) {
         rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
       }
+      if (!working && m.registered) { const a = anywayLine(m, m.provider_name || 'ollama-local', readiness); if (a) rowEl.appendChild(a); }
       body.appendChild(rowEl);
     }
     const anyReady = models.some(m => m.readiness === 'ready');

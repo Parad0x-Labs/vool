@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "Chave de {server}",
     "settings.local_models.servers.connect": "Conectar",
     "settings.local_models.check_again": "Verificar de novo",
+    "settings.local_models.anyway.use": "Usar mesmo assim",
+    "settings.local_models.anyway.use_named": "Usar {model} mesmo assim, embora não tenha passado na verificação",
+    "settings.local_models.anyway.stop": "Parar de usar",
+    "settings.local_models.anyway.warning": "Usado mesmo assim: não passou na verificação, então respostas e ferramentas podem falhar.",
+    "settings.local_models.anyway.on_note": "O VOOL vai responder com {model} mesmo assim. Ele não passou na verificação, então respostas e ferramentas podem falhar.",
+    "settings.local_models.anyway.off_note": "O VOOL não vai responder com {model} de novo até ele passar numa verificação.",
     "settings.local_models.result.tools_refused": "{server} respondeu, mas recusou o pedido do VOOL para usar ferramentas com {model}. Ative o uso de ferramentas (function calling) em {server} e toque em Verificar de novo.",
     "settings.local_models.servers.note.no_models": "{server} está ligado, mas não tem nenhum modelo carregado. Carregue um modelo nele e tente de novo.",
     "settings.local_models.servers.note.only_non_chat": "{server} não tem nenhum modelo que converse, só modelos para outras tarefas. Carregue nele um modelo de conversa e tente de novo.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "listar os mercados abertos da Kalshi",
     "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "Khóa cho {server}",
     "settings.local_models.servers.connect": "Kết nối",
     "settings.local_models.check_again": "Kiểm tra lại",
+    "settings.local_models.anyway.use": "Vẫn dùng",
+    "settings.local_models.anyway.use_named": "Vẫn dùng {model} dù nó chưa qua kiểm tra",
+    "settings.local_models.anyway.stop": "Ngừng dùng",
+    "settings.local_models.anyway.warning": "Đang vẫn dùng: chưa qua kiểm tra, câu trả lời và công cụ có thể sai.",
+    "settings.local_models.anyway.on_note": "VOOL vẫn sẽ trả lời bằng {model}. Nó chưa qua kiểm tra nên câu trả lời và công cụ có thể sai.",
+    "settings.local_models.anyway.off_note": "VOOL sẽ không trả lời bằng {model} nữa cho đến khi nó vượt qua một lần kiểm tra.",
     "settings.local_models.result.tools_refused": "{server} đã trả lời nhưng từ chối yêu cầu dùng công cụ với {model} của VOOL. Bật dùng công cụ (function calling) trong {server}, rồi nhấn Kiểm tra lại.",
     "settings.local_models.servers.note.no_models": "{server} đang bật nhưng chưa tải mô hình nào. Hãy tải một mô hình ở đó rồi thử lại.",
     "settings.local_models.servers.note.only_non_chat": "{server} không có mô hình nào trò chuyện được, chỉ có mô hình cho việc khác. Hãy tải một mô hình trò chuyện ở đó rồi thử lại.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

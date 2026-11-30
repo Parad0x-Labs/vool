@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "{server} 的密钥",
     "settings.local_models.servers.connect": "连接",
     "settings.local_models.check_again": "重新检查",
+    "settings.local_models.anyway.use": "仍然使用",
+    "settings.local_models.anyway.use_named": "仍然使用 {model}，尽管它未通过检查",
+    "settings.local_models.anyway.stop": "停止使用",
+    "settings.local_models.anyway.warning": "仍在使用：未通过检查，回答和工具可能出错。",
+    "settings.local_models.anyway.on_note": "VOOL 仍将用 {model} 回答。它未通过检查，所以回答和工具可能出错。",
+    "settings.local_models.anyway.off_note": "在 {model} 通过检查之前，VOOL 不会再用它回答。",
     "settings.local_models.result.tools_refused": "{server} 已响应，但拒绝了 VOOL 用 {model} 调用工具的请求。请在 {server} 中开启工具调用（function calling），然后点“重新检查”。",
     "settings.local_models.servers.note.no_models": "{server} 已开启，但没有加载任何模型。请在其中加载一个模型，然后重试。",
     "settings.local_models.servers.note.only_non_chat": "{server} 中没有能聊天的模型，只有用于其他用途的模型。请在其中加载一个聊天模型，然后重试。",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

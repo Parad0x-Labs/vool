@@ -39,6 +39,12 @@ CREATE INDEX IF NOT EXISTS idx_local_model_tool_certification_fingerprint
 ON local_model_tool_certification_runs(fingerprint, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_local_model_tool_certification_model
 ON local_model_tool_certification_runs(provider_name, model_name, started_at DESC);
+CREATE TABLE IF NOT EXISTS local_model_owner_use_anyway (
+    provider_name TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    PRIMARY KEY (provider_name, model_name)
+);
 """
 
 
@@ -235,10 +241,48 @@ def _row_payload(row: Any) -> dict[str, Any]:
     return payload
 
 
+def owner_use_anyway(*, provider_name: str, model_name: str, db_path: str | Path | None = None) -> bool:
+    """Whether the owner pressed Use anyway on this model: VOOL answers with it although its check
+    did not pass. The check verdict itself is untouched, so a later passed check still reads as such."""
+    conn = _connection(db_path)
+    try:
+        _ensure_table(conn)
+        row = conn.execute(
+            "SELECT 1 FROM local_model_owner_use_anyway WHERE provider_name = ? AND model_name = ?",
+            (provider_name, model_name),
+        ).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def set_owner_use_anyway(
+    *, provider_name: str, model_name: str, enabled: bool, db_path: str | Path | None = None
+) -> None:
+    conn = _connection(db_path)
+    try:
+        _ensure_table(conn)
+        if enabled:
+            conn.execute(
+                "INSERT OR REPLACE INTO local_model_owner_use_anyway (provider_name, model_name, set_at) VALUES (?, ?, ?)",
+                (provider_name, model_name, _utcnow()),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM local_model_owner_use_anyway WHERE provider_name = ? AND model_name = ?",
+                (provider_name, model_name),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 __all__ = [
     "CERTIFICATION_ROUTING_EFFECT",
     "begin_certification_run",
     "complete_certification_run",
     "latest_certification_run",
     "list_certification_runs",
+    "owner_use_anyway",
+    "set_owner_use_anyway",
 ]

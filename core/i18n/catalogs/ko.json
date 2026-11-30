@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "{server} 키",
     "settings.local_models.servers.connect": "연결",
     "settings.local_models.check_again": "다시 확인",
+    "settings.local_models.anyway.use": "그래도 사용",
+    "settings.local_models.anyway.use_named": "확인을 통과하지 못했지만 {model} 그래도 사용",
+    "settings.local_models.anyway.stop": "사용 중지",
+    "settings.local_models.anyway.warning": "그래도 사용 중: 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
+    "settings.local_models.anyway.on_note": "VOOL이 그래도 {model}(으)로 답합니다. 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
+    "settings.local_models.anyway.off_note": "{model}이(가) 확인을 통과할 때까지 VOOL은 이 모델로 다시 답하지 않습니다.",
     "settings.local_models.result.tools_refused": "{server}이(가) 응답했지만 {model}로 도구를 쓰려는 VOOL의 요청을 거절했습니다. {server}에서 도구 사용(function calling)을 켠 다음 다시 확인을 누르세요.",
     "settings.local_models.servers.note.no_models": "{server}은(는) 켜져 있지만 불러온 모델이 없어요. 그곳에서 모델을 불러온 뒤 다시 시도하세요.",
     "settings.local_models.servers.note.only_non_chat": "{server}에는 대화할 수 있는 모델이 없고 다른 용도의 모델만 있어요. 그곳에서 대화용 모델을 불러온 뒤 다시 시도하세요.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
     "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

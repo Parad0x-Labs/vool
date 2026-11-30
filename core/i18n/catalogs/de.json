@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "Schlüssel für {server}",
     "settings.local_models.servers.connect": "Verbinden",
     "settings.local_models.check_again": "Erneut prüfen",
+    "settings.local_models.anyway.use": "Trotzdem verwenden",
+    "settings.local_models.anyway.use_named": "{model} trotzdem verwenden, obwohl es die Prüfung nicht bestanden hat",
+    "settings.local_models.anyway.stop": "Nicht mehr verwenden",
+    "settings.local_models.anyway.warning": "Trotzdem verwendet: Prüfung nicht bestanden, Antworten und Werkzeuge können danebengehen.",
+    "settings.local_models.anyway.on_note": "VOOL antwortet trotzdem mit {model}. Es hat die Prüfung nicht bestanden, Antworten und Werkzeuge können danebengehen.",
+    "settings.local_models.anyway.off_note": "VOOL antwortet erst wieder mit {model}, wenn es eine Prüfung besteht.",
     "settings.local_models.result.tools_refused": "{server} hat geantwortet, aber VOOLs Anfrage, mit {model} Werkzeuge zu nutzen, abgelehnt. Schalte in {server} die Werkzeugnutzung (Function Calling) ein und drücke dann Erneut prüfen.",
     "settings.local_models.servers.note.no_models": "{server} ist eingeschaltet, aber darin ist kein Modell geladen. Lade dort ein Modell und versuche es erneut.",
     "settings.local_models.servers.note.only_non_chat": "{server} hat kein Modell, das chatten kann, nur Modelle für andere Aufgaben. Lade dort ein Chat-Modell und versuche es erneut.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
     "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

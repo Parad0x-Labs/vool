@@ -3895,6 +3895,12 @@
     "settings.local_models.servers.key_label": "مفتاح {server}",
     "settings.local_models.servers.connect": "اتصال",
     "settings.local_models.check_again": "تحقّق مرة أخرى",
+    "settings.local_models.anyway.use": "استخدمه على أي حال",
+    "settings.local_models.anyway.use_named": "استخدم {model} على أي حال رغم أنه لم يجتز الفحص",
+    "settings.local_models.anyway.stop": "توقف عن استخدامه",
+    "settings.local_models.anyway.warning": "مستخدم على أي حال: لم يجتز الفحص، لذا قد تخطئ الإجابات والأدوات.",
+    "settings.local_models.anyway.on_note": "سيجيب VOOL باستخدام {model} على أي حال. لم يجتز الفحص، لذا قد تخطئ الإجابات والأدوات.",
+    "settings.local_models.anyway.off_note": "لن يجيب VOOL باستخدام {model} مرة أخرى حتى ينجح في فحص.",
     "settings.local_models.result.tools_refused": "ردّ {server}، لكنه رفض طلب VOOL استخدام الأدوات مع {model}. فعّل استخدام الأدوات (function calling) في {server}، ثم اضغط تحقّق مرة أخرى.",
     "settings.local_models.servers.note.no_models": "{server} قيد التشغيل، لكن لا يوجد نموذج محمّل فيه. حمّل نموذجًا هناك ثم حاول مرة أخرى.",
     "settings.local_models.servers.note.only_non_chat": "لا يحتوي {server} على نموذج يستطيع المحادثة، بل على نماذج لمهام أخرى فقط. حمّل نموذج محادثة هناك ثم حاول مرة أخرى.",
@@ -5864,7 +5870,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
+  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
