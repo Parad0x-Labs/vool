@@ -5018,9 +5018,9 @@ def _dispatch_post_inner(
                 ),
                 runtime,
             )
-        from core.local_model_readiness import plain_readiness
+        from core.local_model_readiness import plain_readiness, plain_reason
 
-        result = {**result, "readiness": plain_readiness(result)}
+        result = {**result, "readiness": plain_readiness(result), "reason": plain_reason(result)}
         return apply_runtime_headers(json_response(200, result), runtime)
 
     if normalized_path == "/api/models/local/pull":

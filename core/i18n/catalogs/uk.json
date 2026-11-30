@@ -3895,6 +3895,7 @@
     "settings.local_models.servers.key_label": "Ключ для {server}",
     "settings.local_models.servers.connect": "Підключити",
     "settings.local_models.check_again": "Перевірити знову",
+    "settings.local_models.result.tools_refused": "{server} відповів, але відхилив запит VOOL на використання інструментів з {model}. Увімкніть використання інструментів (function calling) у {server} і натисніть «Перевірити знову».",
     "settings.local_models.servers.note.no_models": "{server} увімкнено, але в ньому не завантажено жодної моделі. Завантажте там модель і спробуйте ще раз.",
     "settings.local_models.servers.note.only_non_chat": "У {server} немає моделі, яка вміє спілкуватися, лише моделі для інших завдань. Завантажте там модель для чату і спробуйте ще раз.",
     "settings.local_models.servers.note.is_ollama": "Це Ollama. Її моделі перелічено вище.",
@@ -5863,7 +5864,7 @@
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
     "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3895,6 +3895,7 @@
     "settings.local_models.servers.key_label": "مفتاح {server}",
     "settings.local_models.servers.connect": "اتصال",
     "settings.local_models.check_again": "تحقّق مرة أخرى",
+    "settings.local_models.result.tools_refused": "ردّ {server}، لكنه رفض طلب VOOL استخدام الأدوات مع {model}. فعّل استخدام الأدوات (function calling) في {server}، ثم اضغط تحقّق مرة أخرى.",
     "settings.local_models.servers.note.no_models": "{server} قيد التشغيل، لكن لا يوجد نموذج محمّل فيه. حمّل نموذجًا هناك ثم حاول مرة أخرى.",
     "settings.local_models.servers.note.only_non_chat": "لا يحتوي {server} على نموذج يستطيع المحادثة، بل على نماذج لمهام أخرى فقط. حمّل نموذج محادثة هناك ثم حاول مرة أخرى.",
     "settings.local_models.servers.note.is_ollama": "هذا Ollama. نماذجه مدرجة في الأعلى.",
@@ -5863,7 +5864,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

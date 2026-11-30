@@ -3895,6 +3895,7 @@
     "settings.local_models.servers.key_label": "מפתח עבור {server}",
     "settings.local_models.servers.connect": "התחבר",
     "settings.local_models.check_again": "בדוק שוב",
+    "settings.local_models.result.tools_refused": "{server} ענה, אבל דחה את הבקשה של VOOL להשתמש בכלים עם {model}. הפעל שימוש בכלים (function calling) ב-{server} ולחץ בדוק שוב.",
     "settings.local_models.servers.note.no_models": "{server} פועל, אבל לא נטען בו אף מודל. טענו בו מודל ונסו שוב.",
     "settings.local_models.servers.note.only_non_chat": "ב-{server} אין מודל שיכול לשוחח, רק מודלים למשימות אחרות. טענו בו מודל שיחה ונסו שוב.",
     "settings.local_models.servers.note.is_ollama": "זה Ollama. המודלים שלו מופיעים למעלה.",
@@ -5863,7 +5864,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

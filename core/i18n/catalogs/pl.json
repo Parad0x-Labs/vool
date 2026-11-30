@@ -3895,6 +3895,7 @@
     "settings.local_models.servers.key_label": "Klucz dla {server}",
     "settings.local_models.servers.connect": "Połącz",
     "settings.local_models.check_again": "Sprawdź ponownie",
+    "settings.local_models.result.tools_refused": "{server} odpowiedział, ale odrzucił prośbę VOOL o użycie narzędzi z {model}. Włącz używanie narzędzi (function calling) w {server}, a potem naciśnij Sprawdź ponownie.",
     "settings.local_models.servers.note.no_models": "{server} jest włączony, ale nie ma w nim załadowanego żadnego modelu. Załaduj tam model i spróbuj ponownie.",
     "settings.local_models.servers.note.only_non_chat": "{server} nie ma modelu, który potrafi rozmawiać, tylko modele do innych zadań. Załaduj tam model do czatu i spróbuj ponownie.",
     "settings.local_models.servers.note.is_ollama": "To jest Ollama. Jej modele są wymienione powyżej.",
@@ -5863,7 +5864,7 @@
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
     "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

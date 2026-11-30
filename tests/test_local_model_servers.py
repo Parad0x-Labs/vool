@@ -74,6 +74,8 @@ class StandIn:
         self.chat_requests: list[dict[str, Any]] = []
         self.paths: list[str] = []
         self.required_key = ""  # set: every request must carry "Authorization: Bearer <key>"
+        self.tools_error = 0  # set: a request carrying tools gets this server error (llama-server without --jinja)
+        self.all_error = 0  # set: every chat request gets this server error (the app is broken, not its tools)
         self.unrunnable = 0  # door probes the stand-in refused as not a chat (nothing ran)
         self.open_list = False  # with a key set: the model list stays open, as llama-server keeps it
         self.bare_refusal = 0  # a non-API program: this status, empty body, no auth scheme (AirPlay)
@@ -140,6 +142,9 @@ class StandIn:
                     # As llama-server, LM Studio and vLLM do: a body that is not a chat runs nothing.
                     stand_in.unrunnable += 1
                     self._send(400, b'{"error": "messages must be an array"}')
+                    return
+                if stand_in.all_error or (stand_in.tools_error and payload.get("tools")):
+                    self._send(stand_in.all_error or stand_in.tools_error, b'{"error": {"code": 500, "type": "server_error"}}')
                     return
                 if self.path != "/v1/chat/completions":
                     self._send(404, b"{}")
@@ -633,3 +638,27 @@ def test_a_program_that_refuses_without_speaking_an_api_is_not_a_model_app_and_g
     assert servers.probe_server(stand_in.base_url).status == "not_a_model_server"
     monkeypatch.setattr(servers, "KNOWN_PORTS", ((stand_in.port, "text-generation-webui"),))
     assert servers.find_local_servers() == []
+
+
+def test_an_app_that_refuses_the_tool_request_is_named_as_the_cause_not_told_to_open(stand_in, clean_lanes) -> None:
+    """llama-server without --jinja answers 500 to any request with tools and chats fine without
+    them (Mac gate 2026-11-30): the check must say the app turned the tools down, not that it
+    did not finish. A server that fails every request still reads as an unfinished check."""
+    payload = _json(_post("/api/models/local/servers/add", {"base_url": stand_in.base_url, "model_name": "qwen2.5-7b-instruct"}))
+    check = {"provider_name": payload["provider_name"], "model_name": "qwen2.5-7b-instruct", "timeout_seconds": 10}
+    stand_in.tools_error = 500
+    refused = _json(_post("/api/model-tool-certification/run", check))
+    assert (refused["readiness"], refused["reason"]) == ("not_suitable", "tools_refused"), refused
+    listing = dispatch_get(
+        path="/api/models/local", query={}, runtime=RuntimeServices(), model_name="vool", client_host="127.0.0.1", headers={}
+    )
+    assert _json(listing)["servers"][0]["reason"] == "tools_refused"
+
+    stand_in.tools_error = 0
+    stand_in.all_error = 500
+    broken = _json(_post("/api/model-tool-certification/run", check))
+    assert (broken["readiness"], broken["reason"]) == ("check_unfinished", ""), broken
+
+    stand_in.all_error = 0
+    stand_in.tool_capable = True
+    assert _json(_post("/api/model-tool-certification/run", check))["readiness"] == "ready"

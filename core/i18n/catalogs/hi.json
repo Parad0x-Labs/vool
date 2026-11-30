@@ -3895,6 +3895,7 @@
     "settings.local_models.servers.key_label": "{server} की कुंजी",
     "settings.local_models.servers.connect": "कनेक्ट",
     "settings.local_models.check_again": "फिर से जाँचें",
+    "settings.local_models.result.tools_refused": "{server} ने जवाब दिया, लेकिन {model} के साथ टूल इस्तेमाल करने का VOOL का अनुरोध ठुकरा दिया। {server} में टूल का इस्तेमाल (function calling) चालू करें, फिर फिर से जाँचें दबाएँ।",
     "settings.local_models.servers.note.no_models": "{server} चालू है, पर उसमें कोई मॉडल लोड नहीं है। वहाँ कोई मॉडल लोड करें, फिर दोबारा कोशिश करें।",
     "settings.local_models.servers.note.only_non_chat": "{server} में बातचीत करने वाला कोई मॉडल नहीं है, सिर्फ़ दूसरे कामों के मॉडल हैं। वहाँ कोई चैट मॉडल लोड करें, फिर दोबारा कोशिश करें।",
     "settings.local_models.servers.note.is_ollama": "यह Ollama है। इसके मॉडल ऊपर दिए गए हैं।",
@@ -5863,7 +5864,7 @@
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
     "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
   },
-  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
+  "source_catalog_sha256": "dcea2af393408e75dad7f3c1f46fcb1140cade4b1a2ec8e67826a56911dac876",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -428,7 +428,7 @@ def is_local_server_provider(provider_name: str) -> bool:
 
 def registered_server_models() -> list[dict[str, Any]]:
     """The models added from local servers, read from the stored manifests only (no network)."""
-    from core.local_model_readiness import plain_readiness
+    from core.local_model_readiness import plain_readiness, plain_reason
     from core.local_model_tool_certification import certification_status
     from core.model_registry import ModelRegistry
 
@@ -450,6 +450,7 @@ def registered_server_models() -> list[dict[str, Any]]:
             status = certification_status(manifest)
             entry["certification_state"] = str(status.get("state") or "unknown")
             entry["readiness"] = plain_readiness(status)
+            entry["reason"] = plain_reason(status)
         except Exception:
             pass
         rows.append(entry)
