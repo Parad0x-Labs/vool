@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "कीचेन ने कुंजी नहीं हटाई।",
     "settings.row.skill_keys.effect": "तुरंत लागू।",
     "keys.remove_confirm": "सहेजी कुंजी “{name}” हटाएँ?\n\nयह इस मशीन से मिटा दी जाती है। कुछ भी कहीं नहीं भेजा जाता। VOOL उसके बिना चलने लौट जाता है।",
-    "settings.local_models.result.tools_refused": "{server} ने जवाब दिया, लेकिन {model} के साथ टूल इस्तेमाल करने का VOOL का अनुरोध ठुकरा दिया। {server} में टूल का इस्तेमाल (function calling) चालू करें, फिर फिर से जाँचें दबाएँ।"
+    "settings.local_models.result.tools_refused": "{server} ने जवाब दिया, लेकिन {model} के साथ टूल इस्तेमाल करने का VOOL का अनुरोध ठुकरा दिया। {server} में टूल का इस्तेमाल (function calling) चालू करें, फिर फिर से जाँचें दबाएँ।",
+    "settings.local_models.anyway.use": "फिर भी इस्तेमाल करें",
+    "settings.local_models.anyway.use_named": "{model} को फिर भी इस्तेमाल करें, भले ही यह जाँच में पास नहीं हुआ",
+    "settings.local_models.anyway.stop": "इस्तेमाल बंद करें",
+    "settings.local_models.anyway.warning": "फिर भी इस्तेमाल हो रहा है: जाँच में पास नहीं हुआ, इसलिए जवाब और टूल गड़बड़ा सकते हैं।",
+    "settings.local_models.anyway.on_note": "VOOL फिर भी {model} से जवाब देगा। यह जाँच में पास नहीं हुआ, इसलिए जवाब और टूल गड़बड़ा सकते हैं।",
+    "settings.local_models.anyway.off_note": "VOOL {model} से तब तक दोबारा जवाब नहीं देगा जब तक यह जाँच पास न कर ले।"
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

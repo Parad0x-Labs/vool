@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "O porta-chaves não removeu a chave.",
     "settings.row.skill_keys.effect": "Vale imediatamente.",
     "keys.remove_confirm": "Remover a chave armazenada “{name}”?\n\nEla é excluída desta máquina. Nada é enviado a lugar nenhum. O VOOL passa a funcionar sem ela.",
-    "settings.local_models.result.tools_refused": "{server} respondeu, mas recusou o pedido do VOOL para usar ferramentas com {model}. Ative o uso de ferramentas (function calling) em {server} e toque em Verificar de novo."
+    "settings.local_models.result.tools_refused": "{server} respondeu, mas recusou o pedido do VOOL para usar ferramentas com {model}. Ative o uso de ferramentas (function calling) em {server} e toque em Verificar de novo.",
+    "settings.local_models.anyway.use": "Usar mesmo assim",
+    "settings.local_models.anyway.use_named": "Usar {model} mesmo assim, embora não tenha passado na verificação",
+    "settings.local_models.anyway.stop": "Parar de usar",
+    "settings.local_models.anyway.warning": "Usado mesmo assim: não passou na verificação, então respostas e ferramentas podem falhar.",
+    "settings.local_models.anyway.on_note": "O VOOL vai responder com {model} mesmo assim. Ele não passou na verificação, então respostas e ferramentas podem falhar.",
+    "settings.local_models.anyway.off_note": "O VOOL não vai responder com {model} de novo até ele passar numa verificação."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

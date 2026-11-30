@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "키체인이 키를 삭제하지 않았습니다.",
     "settings.row.skill_keys.effect": "즉시 적용됩니다.",
     "keys.remove_confirm": "저장된 키 “{name}”을(를) 제거할까요?\n\n이 컴퓨터에서 삭제됩니다. 어디에도 아무 것도 보내지 않습니다. VOOL은 그 키 없이 실행을 이어갑니다.",
-    "settings.local_models.result.tools_refused": "{server}이(가) 응답했지만 {model}로 도구를 쓰려는 VOOL의 요청을 거절했습니다. {server}에서 도구 사용(function calling)을 켠 다음 다시 확인을 누르세요."
+    "settings.local_models.result.tools_refused": "{server}이(가) 응답했지만 {model}로 도구를 쓰려는 VOOL의 요청을 거절했습니다. {server}에서 도구 사용(function calling)을 켠 다음 다시 확인을 누르세요.",
+    "settings.local_models.anyway.use": "그래도 사용",
+    "settings.local_models.anyway.use_named": "확인을 통과하지 못했지만 {model} 그래도 사용",
+    "settings.local_models.anyway.stop": "사용 중지",
+    "settings.local_models.anyway.warning": "그래도 사용 중: 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
+    "settings.local_models.anyway.on_note": "VOOL이 그래도 {model}(으)로 답합니다. 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
+    "settings.local_models.anyway.off_note": "{model}이(가) 확인을 통과할 때까지 VOOL은 이 모델로 다시 답하지 않습니다."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

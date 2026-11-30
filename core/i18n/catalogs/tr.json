@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "Anahtar Zinciri anahtarı kaldırmadı.",
     "settings.row.skill_keys.effect": "Hemen geçerli.",
     "keys.remove_confirm": "“{name}” adlı saklı anahtar kaldırılsın mı?\n\nBu makineden silinir. Hiçbir yere hiçbir şey gönderilmez. VOOL, onsuz çalışmaya geri döner.",
-    "settings.local_models.result.tools_refused": "{server} yanıt verdi ama VOOL’un {model} ile araç kullanma isteğini reddetti. {server} içinde araç kullanımını (function calling) aç, sonra Yeniden kontrol et’e bas."
+    "settings.local_models.result.tools_refused": "{server} yanıt verdi ama VOOL’un {model} ile araç kullanma isteğini reddetti. {server} içinde araç kullanımını (function calling) aç, sonra Yeniden kontrol et’e bas.",
+    "settings.local_models.anyway.use": "Yine de kullan",
+    "settings.local_models.anyway.use_named": "{model} kontrolü geçmese de yine de kullan",
+    "settings.local_models.anyway.stop": "Kullanmayı bırak",
+    "settings.local_models.anyway.warning": "Yine de kullanılıyor: kontrolü geçemedi, yanıtlar ve araçlar ters gidebilir.",
+    "settings.local_models.anyway.on_note": "VOOL yine de {model} ile yanıt verecek. Kontrolü geçemedi, bu yüzden yanıtlar ve araçlar ters gidebilir.",
+    "settings.local_models.anyway.off_note": "VOOL, {model} bir kontrolü geçene kadar onunla yeniden yanıt vermeyecek."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

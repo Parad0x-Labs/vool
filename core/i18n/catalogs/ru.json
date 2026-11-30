@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "Связка ключей не удалила ключ.",
     "settings.row.skill_keys.effect": "Применяется сразу.",
     "keys.remove_confirm": "Удалить сохранённый ключ «{name}»?\n\nОн будет удалён с этой машины. Ничего никуда не отправляется. VOOL продолжит работать без него.",
-    "settings.local_models.result.tools_refused": "{server} ответил, но отклонил запрос VOOL на использование инструментов с {model}. Включите использование инструментов (function calling) в {server} и нажмите «Проверить снова»."
+    "settings.local_models.result.tools_refused": "{server} ответил, но отклонил запрос VOOL на использование инструментов с {model}. Включите использование инструментов (function calling) в {server} и нажмите «Проверить снова».",
+    "settings.local_models.anyway.use": "Всё равно использовать",
+    "settings.local_models.anyway.use_named": "Всё равно использовать {model}, хотя он не прошёл проверку",
+    "settings.local_models.anyway.stop": "Больше не использовать",
+    "settings.local_models.anyway.warning": "Используется всё равно: проверка не пройдена, ответы и инструменты могут сбоить.",
+    "settings.local_models.anyway.on_note": "VOOL всё равно будет отвечать с {model}. Он не прошёл проверку, поэтому ответы и инструменты могут сбоить.",
+    "settings.local_models.anyway.off_note": "VOOL больше не будет отвечать с {model}, пока он не пройдёт проверку."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

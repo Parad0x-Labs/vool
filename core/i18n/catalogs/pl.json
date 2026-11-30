@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "Pęk kluczy nie usunął klucza.",
     "settings.row.skill_keys.effect": "Działa natychmiast.",
     "keys.remove_confirm": "Usunąć zapisany klucz „{name}”?\n\nZostanie usunięty z tego komputera. Nic nigdzie nie jest wysyłane. VOOL wróci do działania bez niego.",
-    "settings.local_models.result.tools_refused": "{server} odpowiedział, ale odrzucił prośbę VOOL o użycie narzędzi z {model}. Włącz używanie narzędzi (function calling) w {server}, a potem naciśnij Sprawdź ponownie."
+    "settings.local_models.result.tools_refused": "{server} odpowiedział, ale odrzucił prośbę VOOL o użycie narzędzi z {model}. Włącz używanie narzędzi (function calling) w {server}, a potem naciśnij Sprawdź ponownie.",
+    "settings.local_models.anyway.use": "Użyj mimo to",
+    "settings.local_models.anyway.use_named": "Użyj {model} mimo to, choć nie przeszedł sprawdzenia",
+    "settings.local_models.anyway.stop": "Przestań używać",
+    "settings.local_models.anyway.warning": "Użyty mimo to: nie przeszedł sprawdzenia, więc odpowiedzi i narzędzia mogą zawodzić.",
+    "settings.local_models.anyway.on_note": "VOOL odpowie mimo to przez {model}. Nie przeszedł sprawdzenia, więc odpowiedzi i narzędzia mogą zawodzić.",
+    "settings.local_models.anyway.off_note": "VOOL nie odpowie ponownie przez {model}, dopóki nie przejdzie sprawdzenia."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
