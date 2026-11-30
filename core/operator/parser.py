@@ -1371,8 +1371,11 @@ def _clean_event_label(ref: str) -> str | None:
     Time fillers a search term must not carry ("any time soon", "tomorrow"), leading determiners
     and a generic tail noun ("the dentist appointment" searches "dentist") are stripped; the row's
     own words ("school play", "swimming lesson") are kept whole.
+
+    Runs of spaces read as one: each tail pattern below opens on a run of spaces, and inside a long run every
+    start re-read the rest of it ("when is the school" + 32k spaces + "play?" held the parser 140 s).
     """
-    words = str(ref or "").strip()
+    words = " ".join(str(ref or "").split())
     if not words:
         return None
     words = re.sub(
