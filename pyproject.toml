@@ -69,7 +69,7 @@ evm = [
 # nothing else changes. Pinned to the release the lane was tested against. pay-kit 0.10.0 requires anchorpy, whose
 # construct-typing pin keeps `solana` at 0.36, which caps solders below 0.27 (the base install resolves a newer one).
 pay = [
-    "solana-pay-kit==0.10.0; python_version >= '3.11'",
+    "solana-pay-kit==0.11.1; python_version >= '3.11'",
 ]
 # x402 on Base through the x402 Foundation SDK (core/wallet/x402_sdk.py), paid from a Crypto Pilot wallet: the SDK reads
 # the 402 and builds the EIP-3009 authorization; the wallet keeps the cap, the approval, the signature and the receipt.
