@@ -385,6 +385,9 @@ code { background:var(--bg); border:1px solid var(--border); border-radius:5px; 
    buried the Activity toggle. The header may wrap, never compress; #log (flex:1) absorbs instead. */
 header { display:flex; flex-wrap:wrap; align-items:center; gap:10px; row-gap:6px; min-height:48px; flex-shrink:0; padding:7px 16px; border-bottom:1px solid var(--border); background:var(--panel); }
 header .brand { display:inline-flex; align-items:center; gap:9px; flex:0 0 auto; font-weight:800; letter-spacing:.14em; color:var(--ink); }
+/* .brand-mark is the logo's own box: anything drawn on the logo (the seasonal hat) is placed
+   against it, not against the whole brand row, so it stays on the badge at any size or zoom. */
+header .brand .brand-mark { position:relative; display:block; flex:0 0 auto; line-height:0; }
 header .brand img { display:block; width:34px; height:34px; flex:0 0 auto; object-fit:contain; background:#000; border-radius:8px; }
 header .ver { color:var(--muted); font-size:12px; }
 header .spacer { flex:1; }
@@ -1326,7 +1329,7 @@ body:not(.panel-open) #xpanel { display:none; }
 <div id="main">
 <header>
   <button id="menu" title="Toggle chats" data-i18n-title="header.menu_title">&#9776;</button>
-  <span class="brand"><img src="__VOOL_LOGO_URI__" width="34" height="34" alt="" aria-hidden="true"/>VOOL</span>
+  <span class="brand"><span class="brand-mark"><img src="__VOOL_LOGO_URI__" width="34" height="34" alt="" aria-hidden="true"/></span>VOOL</span>
   <span class="ver" id="ver"></span>
   <div class="ctrl" id="modelCtrl">
     <button type="button" class="ctrl-btn" id="modelBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="modelPop"><span class="model-lane auto" id="modelLane" data-i18n="header.lane_auto">AUTO</span><span class="cb-lbl" id="modelLbl" data-i18n="header.model_auto_option">VOOL Auto</span><span class="model-where" id="modelWhere" data-i18n="header.run_local_first">Local first</span><span id="modelStatus" aria-hidden="true"><span class="dot"></span></span><span class="caret">&#9662;</span></button>

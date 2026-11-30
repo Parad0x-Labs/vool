@@ -18,11 +18,10 @@ _STUB = r"""
 class Node {
   constructor(cls) { this.className = cls || ''; this.children = []; this.hidden = false; this.attrs = {}; this.innerHTML = ''; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
-  insertBefore(n) { this.children.unshift(n); return n; }
-  get firstChild() { return this.children[0] || null; }
+  appendChild(n) { this.children.push(n); return n; }
   querySelector(sel) { return sel === '.vs-logo-hat' ? (this.children.find((c) => c.className === 'vs-logo-hat') || null) : null; }
 }
-const brand = new Node('brand');
+const brand = new Node('brand-mark');
 const store = {};
 const handlers = {};
 globalThis.window = globalThis;
@@ -32,7 +31,7 @@ globalThis.Event = class { constructor(t) { this.type = t; } };
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
 globalThis.setInterval = () => 0;
 globalThis.document = { readyState: 'complete', hidden: false, addEventListener() {},
-  querySelector: (sel) => (sel === 'header .brand' && globalThis.__hasHeader ? brand : null),
+  querySelector: (sel) => (sel === 'header .brand .brand-mark' && globalThis.__hasHeader ? brand : null),
   createElement: () => new Node('') };
 globalThis.__hasHeader = true;
 """
@@ -80,6 +79,8 @@ def test_the_hat_is_on_the_header_logo_and_never_on_a_pet() -> None:
     page = render_vool_chat_html(build_commit="test-commit")
     assert render_seasonal_fragment() in page, "the chat page carries the logo hat"
     assert "header .brand .vs-logo-hat" in page and "pointer-events:none" in render_seasonal_fragment()
+    # The hat is placed against the logo's own box, so the header must hold the logo in one.
+    assert '<span class="brand"><span class="brand-mark"><img ' in page, "the logo sits in its own box"
     pet = render_companion_fragment()
     assert "VoolSeasonal" not in pet, "the pet never wears the hat"
 
@@ -88,3 +89,48 @@ def test_settings_offers_the_christmas_hat_switch() -> None:
     page = render_vool_settings_html(build_commit="test-commit")
     assert "window.VoolSeasonal" in page and "widgetSeasonal" in page
     assert json.dumps("Christmas hat")[1:-1] in page
+
+
+
+_MEASURE = """([theme, zoom, logo]) => {
+  if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  document.body.style.zoom = zoom;
+  const img = document.querySelector('header .brand img');
+  img.style.width = img.style.height = logo + 'px';
+  const hat = document.querySelector('.vs-logo-hat');
+  // The hat's own box before the tilt: offsetLeft/Top are measured from the logo's box.
+  return { l: hat.offsetLeft, t: hat.offsetTop, hw: hat.offsetWidth,
+           lw: hat.offsetParent.offsetWidth, lh: hat.offsetParent.offsetHeight,
+           parentIsMark: hat.parentElement.classList.contains('brand-mark') };
+}"""
+
+
+def test_the_hat_stays_seated_on_the_logo_at_any_size_zoom_and_width() -> None:
+    """Placed against the brand row the hat drifted to the row's corner, half off the badge. It is
+    measured from the logo's own box now, so it keeps the same seat on the badge whatever size,
+    zoom, theme or window width the header is drawn at."""
+    from playwright.sync_api import sync_playwright
+
+    page_html = render_vool_chat_html(build_commit="test-commit")
+    cases = [("dark", 1, 1100, 34), ("light", 1.5, 1100, 34), ("dark", 0.8, 480, 34), ("light", 1, 1100, 52)]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            for theme, zoom, width, logo in cases:
+                page = browser.new_page(viewport={"width": width, "height": 400})
+                page.clock.set_fixed_time("2026-12-05T12:00:00")
+                page.set_content(page_html, wait_until="domcontentloaded")
+                page.wait_for_selector(".vs-logo-hat", state="attached")
+                row = page.evaluate(_MEASURE, [theme, zoom, logo])
+                page.close()
+                case = (theme, zoom, width, logo, row)
+                assert row["parentIsMark"], case
+                lw, lh = row["lw"], row["lh"]
+                assert lw == lh and abs(lw - logo) <= 1, case
+                # Starts inside the badge, overlaps its top edge, stays within its width, scales with it.
+                assert 0 <= row["l"] <= 0.25 * lw, case
+                assert -0.3 * lh <= row["t"] < 0, case
+                assert row["l"] + row["hw"] <= lw, case
+                assert 0.6 * lw <= row["hw"] <= 0.8 * lw, case
+        finally:
+            browser.close()
