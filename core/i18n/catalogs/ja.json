@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "メールを読む",
     "phone.bot_mail_help": "VOOL は {app} から、接続したメールを読んだり検索したりできます。そこで表示される差出人、件名、本文などは {app} を通り、{app} に保存されます。送信や返信は必ずコンピューターで確認します。毎回 30 日間有効です。"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

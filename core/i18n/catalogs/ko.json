@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "내 메일 읽기",
     "phone.bot_mail_help": "VOOL이 {app}에서 연결된 메일을 읽고 검색할 수 있습니다. 그곳에 보여 주는 보낸 사람, 제목, 메시지 내용 등은 {app}를 거쳐 {app}에 보관됩니다. 보내기나 답장은 항상 컴퓨터에서 확인을 요청합니다. 한 번에 30일 동안 켜집니다."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

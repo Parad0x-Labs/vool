@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "मेरा मेल पढ़ें",
     "phone.bot_mail_help": "VOOL {app} से आपके जुड़े हुए मेल को पढ़ और खोज सकता है। वहाँ वह जो दिखाता है, जैसे भेजने वाले, विषय और संदेश का पाठ, वह {app} से होकर जाता है और उसी के पास रहता है। भेजने या जवाब देने के लिए हमेशा आपके कंप्यूटर पर पूछा जाता है। हर बार 30 दिनों के लिए चालू।"
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

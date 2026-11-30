@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "Читати мою пошту",
     "phone.bot_mail_help": "VOOL може читати й шукати у вашій підключеній пошті з {app}. Те, що він там показує, як-от відправники, теми й текст листів, проходить через {app} і зберігається там. Надсилання чи відповідь завжди потребують підтвердження на комп’ютері. Вмикається на 30 днів."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

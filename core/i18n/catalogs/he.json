@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "קריאת הדואר שלי",
     "phone.bot_mail_help": "VOOL יכול לקרוא ולחפש בדואר המחובר שלך מתוך {app}. מה שהוא מציג לך שם, כמו שולחים, נושאים ותוכן ההודעות, עובר דרך {app} ונשמר בו. שליחה או מענה תמיד מבקשים אישור במחשב שלך. פעיל ל-30 יום בכל פעם."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

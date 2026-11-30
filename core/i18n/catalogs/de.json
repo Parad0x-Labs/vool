@@ -5723,7 +5723,7 @@
     "phone.bot_mail": "Meine E-Mails lesen",
     "phone.bot_mail_help": "VOOL kann deine verbundenen E-Mails aus {app} lesen und durchsuchen. Was es dir dort zeigt, etwa Absender, Betreff und Nachrichtentext, läuft über {app} und wird dort gespeichert. Senden oder Antworten fragt immer auf deinem Computer nach. Jeweils 30 Tage lang an."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "5b7a6d015ac44acf47d9c7104978d5da55ffc006806a5974e5e72dfcee31811c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
