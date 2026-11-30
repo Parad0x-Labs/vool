@@ -1633,7 +1633,8 @@ def cross_chat_recall(
             # it resembles got a clarifier about a 2013 film (acceptance runner, 2026-11-11).
             if not _short_question_the_owner_answered(text, session_id, source_context):
                 return None
-        _LOG.info("cross-chat recall considered: %s", text[:80])
+        # The runtime log is a plain file that "forget" does not reach: name the step, never the words asked.
+        _LOG.info("cross-chat recall considered (%d chars)", len(text))
     except Exception:
         return None
     if not _owner_local(source_context) or _private(session_id, source_context) or _agent_turn(session_id):
