@@ -429,14 +429,22 @@ def is_local_server_provider(provider_name: str) -> bool:
 def registered_server_models() -> list[dict[str, Any]]:
     """The models added from local servers, read from the stored manifests only (no network)."""
     from core.local_model_readiness import plain_readiness, plain_reason
-    from core.local_model_tool_certification import certification_status
+    from core.local_model_tool_certification import certification_applies, certification_status
     from core.model_registry import ModelRegistry
 
     rows: list[dict[str, Any]] = []
     for manifest in ModelRegistry().list_manifests(enabled_only=True):
-        if not is_local_server_provider(manifest.provider_name):
-            continue
         meta = dict((manifest.metadata or {}).get("local_server") or {})
+        if not is_local_server_provider(manifest.provider_name):
+            # Any other lane that answers on this computer and is not Ollama -- a custom endpoint
+            # typed in Keys as 127.0.0.1:8080, say -- takes the same check before it may answer,
+            # so it gets the same row: Check, Check again, Use anyway. Without the row it was
+            # refused with no way to check it.
+            family = str((manifest.metadata or {}).get("runtime_family") or "").strip().lower()
+            if family == "ollama" or str(manifest.provider_name).startswith("ollama") or not certification_applies(manifest):
+                continue
+            address = str((manifest.runtime_config or {}).get("base_url") or "")
+            meta = {"address": address.split("://", 1)[-1].split("/", 1)[0]}
         entry: dict[str, Any] = {
             "provider_name": manifest.provider_name,
             "provider_id": manifest.provider_id,
@@ -453,6 +461,12 @@ def registered_server_models() -> list[dict[str, Any]]:
             entry["reason"] = plain_reason(status)
         except Exception:
             pass
+        try:
+            from core.final_answer_authorship import owner_chose_use_anyway
+
+            entry["use_anyway"] = owner_chose_use_anyway(manifest)
+        except Exception:
+            entry["use_anyway"] = False
         rows.append(entry)
     rows.sort(key=lambda row: (row["address"], row["model_name"].lower()))
     return rows

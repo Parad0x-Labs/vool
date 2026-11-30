@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "מחזיק המפתחות לא הסיר את המפתח.",
     "settings.row.skill_keys.effect": "חל מיד.",
     "keys.remove_confirm": "להסיר את המפתח השמור «{name}»?\n\nהוא נמחק מהמחשב הזה. שום דבר לא נשלח לשום מקום. VOOL חוזר לפעול בלעדיו.",
-    "settings.local_models.result.tools_refused": "{server} ענה, אבל דחה את הבקשה של VOOL להשתמש בכלים עם {model}. הפעל שימוש בכלים (function calling) ב-{server} ולחץ בדוק שוב."
+    "settings.local_models.result.tools_refused": "{server} ענה, אבל דחה את הבקשה של VOOL להשתמש בכלים עם {model}. הפעל שימוש בכלים (function calling) ב-{server} ולחץ בדוק שוב.",
+    "settings.local_models.anyway.use": "השתמש בכל זאת",
+    "settings.local_models.anyway.use_named": "השתמש ב-{model} בכל זאת, אף שלא עבר את הבדיקה",
+    "settings.local_models.anyway.stop": "הפסק להשתמש בו",
+    "settings.local_models.anyway.warning": "בשימוש בכל זאת: לא עבר את הבדיקה, ולכן תשובות וכלים עלולים להשתבש.",
+    "settings.local_models.anyway.on_note": "VOOL יענה עם {model} בכל זאת. הוא לא עבר את הבדיקה, ולכן תשובות וכלים עלולים להשתבש.",
+    "settings.local_models.anyway.off_note": "VOOL לא יענה שוב עם {model} עד שיעבור בדיקה."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

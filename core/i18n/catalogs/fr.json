@@ -5967,9 +5967,15 @@
     "skillkeys.err.remove_failed": "Le trousseau n’a pas retiré la clé.",
     "settings.row.skill_keys.effect": "S'applique immédiatement.",
     "keys.remove_confirm": "Retirer la clé enregistrée « {name} » ?\n\nElle est supprimée de cette machine. Rien n’est envoyé nulle part. VOOL continue de fonctionner sans elle.",
-    "settings.local_models.result.tools_refused": "{server} a répondu, mais a refusé la demande de VOOL d’utiliser des outils avec {model}. Active l’utilisation des outils (function calling) dans {server}, puis appuie sur Vérifier à nouveau."
+    "settings.local_models.result.tools_refused": "{server} a répondu, mais a refusé la demande de VOOL d’utiliser des outils avec {model}. Active l’utilisation des outils (function calling) dans {server}, puis appuie sur Vérifier à nouveau.",
+    "settings.local_models.anyway.use": "Utiliser quand même",
+    "settings.local_models.anyway.use_named": "Utiliser {model} quand même, bien qu’il n’ait pas réussi la vérification",
+    "settings.local_models.anyway.stop": "Ne plus l’utiliser",
+    "settings.local_models.anyway.warning": "Utilisé quand même : vérification non réussie, les réponses et les outils peuvent mal tourner.",
+    "settings.local_models.anyway.on_note": "VOOL répondra quand même avec {model}. Il n’a pas réussi la vérification, les réponses et les outils peuvent mal tourner.",
+    "settings.local_models.anyway.off_note": "VOOL ne répondra plus avec {model} tant qu’il n’aura pas réussi une vérification."
   },
-  "source_catalog_sha256": "a5a0fadc9626d81ff92815cb46dc843db9a5f36d867fb2fc63f77e8125c585de",
+  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
