@@ -1948,7 +1948,10 @@ def _web_ask_prompt(message: str, previous: str = "") -> str:
         "that names no place gets no zone.",
         *([
             "A message that points back with 'it', 'he', 'she' or 'there' asks about what the earlier message asked; "
-            "answer for that.",
+            "answer for that. A message that asks to search or look something up online is yes whatever came before.",
+            'Earlier: "my sister moved to Leeds" Message: "search online for train times to Leeds on Friday" -> '
+            '{"answer": "yes"}',
+            'Earlier: "who discovered penicillin?" Message: "where was he from?" -> {"answer": "no"}',
             'Earlier: "what is the largest desert in Asia?" Message: "how big is it?" -> {"answer": "no"}',
             f'Earlier: "{before}"',
         ] if before else []),
