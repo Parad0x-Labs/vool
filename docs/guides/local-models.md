@@ -80,8 +80,10 @@ on its own: you choose it.
 
 Good to know:
 
-* An app on another computer can't be added yet, and VOOL won't contact it.
-* An app that asks for a key can't be used yet.
+* Only apps on this computer are looked for, and VOOL won't contact an app on another computer
+  from here. A service you reach over `https://` can be added as a
+  [custom endpoint](provider-keys.md#a-custom-endpoint) instead.
+* An app that asks for a key can't be added here yet.
 * If VOOL says no model is loaded, load one in the app, then try again.
 
 ## Which model is answering
