@@ -377,11 +377,11 @@ def _one_tool_ask_keeps_turn_whole(text: str, source_context: Any) -> bool:
 
 
 def _web_ask_the_plan_never_looks_up(plan: Any, texts: tuple[str, ...], source_context: Any) -> bool:
-    """Whether the turn was judged to ask for the web, the web is reachable, and `plan` looks nothing up there.
+    """Whether the person asked this turn for the web, the web is reachable, and `plan` looks nothing up there.
 
     Mac real-app check (2026-11-30, qwen3:8b, Web lookups on): a message of several sentences that asked to search
     online went to the conductor, which has no general web operation, so the web part was answered from memory or
-    dropped and no search ran. The judgement is the turn judge's (any language), not a word list. With the web
+    dropped and no search ran. The ask is the turn judge's (any language) or the person's own web words. With the web
     unreachable the conductor keeps the turn, so its other clauses are still answered beside a truthful row.
     Fails toward the conductor: any error is no."""
     try:
@@ -391,13 +391,32 @@ def _web_ask_the_plan_never_looks_up(plan: Any, texts: tuple[str, ...], source_c
 
         if plan_reaches_the_web(plan):
             return False
-        if not any("web" in plugin_ask.judged_builtins(text) for text in texts if str(text or "").strip()):
+        if not any(_turn_asks_the_web(text, plugin_ask) for text in texts if str(text or "").strip()):
             return False
         context = source_context if isinstance(source_context, dict) else None
         return effective_web_available(context)
     except Exception:
         _log.debug("web-ask plan reading failed", exc_info=True)
         return False
+
+
+def _turn_asks_the_web(text: str, plugin_ask: Any) -> bool:
+    """Whether the person asked this turn for the web: the turn judge picked it, or the person's own words seat a web
+    lookup (the judge is not asked then; "look up on the web ..." seats web.search by itself). A web seat that comes
+    only from reading the ask as an online fact is not the person's ask, and a turn that forbids the web is not one.
+
+    Mac recheck on d15ea3d (2026-11-30): "Look up on the web what oven temperature ... Separately, what is the
+    difference between baking soda and baking powder?" was never judged, so reading the judge alone kept the
+    conductor's plan and no search ran."""
+    if "web" in plugin_ask.judged_builtins(text):
+        return True
+    from core.retrieval_constraints import analyze_retrieval_constraints
+    from core.tool_demand_signals import resolve_demand_signals
+
+    if analyze_retrieval_constraints(text).forbids_external_retrieval:
+        return False
+    demand = resolve_demand_signals(text)
+    return "web" in demand.required_families and not getattr(demand, "web_by_online_reading_only", False)
 
 
 def _plugin_keeps_turn_whole(text: str, source_context: Any) -> bool:
