@@ -286,6 +286,13 @@ def all_slots() -> frozenset[str]:
     return frozenset(cfg.credential_slot for cfg in PROVIDERS.values())
 
 
+def left_over_slot(name: str) -> bool:
+    """Whether a saved credential name is a model-provider slot an older VOOL wrote for a provider this build does
+    not have. Such a key stays on disk until the person removes it; it is never tested, used, or given to a plugin."""
+    clean = str(name or "").strip()
+    return clean.startswith("llm.cloud.") and clean not in all_slots() and clean != CUSTOM_BASE_URL_SLOT
+
+
 def uses_url_path_token(provider_id: str) -> bool:
     """Whether this provider's credential travels in the URL path (and never in a header)."""
     cfg = config_for(provider_id)

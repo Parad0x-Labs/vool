@@ -52,13 +52,11 @@ def credential_values(plugin_id: str, declaration: dict, names, *, for_plugin_co
 def _left_over_values() -> frozenset[str]:
     """The values of keys an older VOOL saved for its own lanes that this build reads for nothing: a cloud slot
     outside this build's provider table, or a built-in scanner slot (this build has no built-in scanner)."""
-    from core.cloud_providers import all_slots
+    from core.cloud_providers import left_over_slot
     from core.credential_store import get_credential, list_credentials
 
-    known = all_slots()
     names = [str(row.get("name") or "") for row in list_credentials()]
-    left_over = [name for name in names
-                 if (name.startswith("llm.cloud.") and name not in known) or name.startswith("security.")]
+    left_over = [name for name in names if left_over_slot(name) or name.startswith("security.")]
     return frozenset(value for value in (get_credential(name) for name in left_over) if value)
 
 

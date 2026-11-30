@@ -4042,6 +4042,30 @@ function widgetKeys(stack) {
        with nothing to do: they are not the person's keys and are not removable here. */
     const creds = (src.credentials || src.items || []).filter(c => c.name !== 'x.oauth2.default');
     const rows = creds.filter(c => keyFamilyOf(c.name) === 'managed');
+    /* A key an older VOOL saved for a model provider this build does not have: no card in Connections, so it
+       is listed here with Remove only (nothing to test, never used). */
+    creds.filter(c => c.lane_available === false).forEach(c => {
+      const rowEl = el('div', 'inline');
+      const pill = el('span', 'pill');
+      pill.appendChild(el('span', 'dot'));
+      pill.appendChild(el('span', null, c.label || c.name));
+      rowEl.appendChild(pill);
+      const st = el('span', 'subtle key-test-state', '');
+      const rm = el('button', 'btn key-remove', T('keys.remove', 'Remove')); rm.type = 'button';
+      rm.addEventListener('click', async () => {
+        if (!confirm(tfmt('keys.remove_confirm', 'Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.', { name: (c.label || c.name) }))) return;
+        rm.disabled = true; st.textContent = T('keys.removing', 'Removing…');
+        try {
+          const r = await fetch('/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: c.name, delete: true }) });
+          const j = await r.json().catch(() => null);
+          if (!r.ok || (j && j.error)) { console.warn('key removal refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+          await readSource('/api/settings/credentials');
+          renderPane();
+        } catch (e) { rm.disabled = false; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
+      });
+      rowEl.appendChild(rm); rowEl.appendChild(st);
+      list.appendChild(rowEl);
+    });
     if (rows.length) {
       const fold = el('details', 'key-system-keys');
       fold.appendChild(el('summary', 'subtle', T('keys.plugin_managed_title', 'Managed keys') + ' (' + rows.length + ')'));
