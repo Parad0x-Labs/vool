@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "使うのをやめる",
     "settings.local_models.anyway.warning": "それでも使用中：チェック不合格のため、回答やツールがうまくいかないことがあります。",
     "settings.local_models.anyway.on_note": "VOOL はそれでも {model} で回答します。チェックに合格していないため、回答やツールがうまくいかないことがあります。",
-    "settings.local_models.anyway.off_note": "{model} がチェックに合格するまで、VOOL はこのモデルで回答しません。"
+    "settings.local_models.anyway.off_note": "{model} がチェックに合格するまで、VOOL はこのモデルで回答しません。",
+    "chat.link_check.body": "このリンクには表示されている文字以上の内容が含まれています。開くと、アドレスに含まれるものはすべてそのサイトに送られます。完全なアドレス:",
+    "chat.link_check.cancel": "キャンセル",
+    "chat.link_check.open": "開く",
+    "chat.link_check.title": "開く前にこのアドレスを確認してください"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

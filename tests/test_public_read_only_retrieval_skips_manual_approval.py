@@ -40,9 +40,18 @@ def _clean_mode_state() -> None:
     reset_mode_permission_state()
 
 
-def _manual_context(session: str = "chat-a") -> dict[str, object]:
+def _manual_context(session: str = "chat-a", asked: str = "") -> dict[str, object]:
+    """A Manual turn. `asked` is the person's own message: a search sends their words without a card,
+    and words the model added ask first (core.egress_provenance, leak check G1)."""
+    from core.turn_contract import TurnRequest
+
     set_active_mode(session, "manual", project_id="", client_turn_id="turn-a")
-    return {"runtime_session_id": session, "operating_mode": "manual", "workspace_root": "/tmp"}
+    context: dict[str, object] = {"runtime_session_id": session, "operating_mode": "manual", "workspace_root": "/tmp"}
+    if asked:
+        context["turn_request"] = TurnRequest.from_ingress(
+            user_text=asked, source_context=context, request_id="req-a", turn_id="turn-a", session_id=session
+        )
+    return context
 
 
 @pytest.mark.parametrize("intent", ["web.search", "web.research", "web.fetch", "browser.render"])
@@ -53,7 +62,8 @@ def test_public_web_read_tools_are_classified_as_public_read_only_retrieval(inte
 @pytest.mark.parametrize("intent", ["web.search", "web.research", "web.fetch", "browser.render"])
 def test_public_web_read_tools_are_allowed_without_approval_in_manual_mode(intent: str) -> None:
     decision = decide_tool_call(
-        intent=intent, arguments={"query": "weather in Kaunas"}, task_id="t1", source_context=_manual_context()
+        intent=intent, arguments={"query": "weather in Tampere"}, task_id="t1",
+        source_context=_manual_context(asked="what's the weather in Tampere?")
     )
     assert decision.effect is PermissionEffect.ALLOW
     assert decision.allowed is True
@@ -61,9 +71,9 @@ def test_public_web_read_tools_are_allowed_without_approval_in_manual_mode(inten
 
 def test_a_weather_and_a_market_lookup_both_run_without_approval() -> None:
     """The literal benchmark shape: two independent public read-only lookups, same turn."""
-    ctx = _manual_context()
+    ctx = _manual_context(asked="weather in Tampere, Tallinn, and Warsaw? and the gold, silver, bitcoin and bnb price")
     weather = decide_tool_call(
-        intent="web.search", arguments={"query": "weather in Kaunas, Tallinn, and Warsaw"}, task_id="t1", source_context=ctx
+        intent="web.search", arguments={"query": "weather in Tampere, Tallinn, and Warsaw"}, task_id="t1", source_context=ctx
     )
     market = decide_tool_call(
         intent="web.research", arguments={"query": "gold silver bitcoin bnb price"}, task_id="t2", source_context=ctx

@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "사용 중지",
     "settings.local_models.anyway.warning": "그래도 사용 중: 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
     "settings.local_models.anyway.on_note": "VOOL이 그래도 {model}(으)로 답합니다. 확인을 통과하지 못해 답변과 도구가 잘못될 수 있습니다.",
-    "settings.local_models.anyway.off_note": "{model}이(가) 확인을 통과할 때까지 VOOL은 이 모델로 다시 답하지 않습니다."
+    "settings.local_models.anyway.off_note": "{model}이(가) 확인을 통과할 때까지 VOOL은 이 모델로 다시 답하지 않습니다.",
+    "chat.link_check.body": "이 링크에는 표시된 텍스트보다 많은 내용이 담겨 있습니다. 열면 주소에 담긴 모든 것이 해당 사이트로 전송됩니다. 전체 주소:",
+    "chat.link_check.cancel": "취소",
+    "chat.link_check.open": "열기",
+    "chat.link_check.title": "열기 전에 이 주소를 확인하세요"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5973,9 +5973,13 @@
     "settings.local_models.anyway.stop": "Przestań używać",
     "settings.local_models.anyway.warning": "Użyty mimo to: nie przeszedł sprawdzenia, więc odpowiedzi i narzędzia mogą zawodzić.",
     "settings.local_models.anyway.on_note": "VOOL odpowie mimo to przez {model}. Nie przeszedł sprawdzenia, więc odpowiedzi i narzędzia mogą zawodzić.",
-    "settings.local_models.anyway.off_note": "VOOL nie odpowie ponownie przez {model}, dopóki nie przejdzie sprawdzenia."
+    "settings.local_models.anyway.off_note": "VOOL nie odpowie ponownie przez {model}, dopóki nie przejdzie sprawdzenia.",
+    "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
+    "chat.link_check.cancel": "Anuluj",
+    "chat.link_check.open": "Otwórz",
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
   },
-  "source_catalog_sha256": "5b62614f9dd7e840b169f9e8c2ff003339794c08c4d5153eab2921df9890e984",
+  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
