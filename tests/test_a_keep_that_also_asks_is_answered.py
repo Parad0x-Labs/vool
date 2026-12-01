@@ -83,3 +83,39 @@ def test_an_everyday_keep_that_only_tells_is_still_kept(home):
 ])
 def test_a_question_is_read_by_its_mark_in_any_script(text, asks):
     assert _asks_something_too(text) is asks
+
+
+# ------------------------------------------------------------ the keep step, in passing
+# Mac check of 7ac3951 (qwen3:8b): the two questions above were answered, and each reply ended with an unasked
+# "Saved to memory:" line holding its opening sentence. Decided Dec 1: nothing is kept in passing beside a question.
+
+
+@pytest.fixture
+def judges_say_yes(monkeypatch):
+    import core.intent_arbiter as intent_arbiter
+
+    for name in ("arbitrate_lasting_fact", "arbitrate_standing_state", "arbitrate_told_as_fact",
+                 "arbitrate_worth_recalling"):
+        monkeypatch.setattr(intent_arbiter, name, lambda *_a, **_k: "yes")
+
+
+def _kept_in_passing(text: str) -> int:
+    from core.persistent_memory import keep_stated_facts
+
+    return keep_stated_facts(text, session_id=CHAT, access_policy=_policy(CHAT), source_context=dict(OWNER))
+
+
+@pytest.mark.parametrize("text", [
+    "My sister keeps bees on her roof in Ghent. How much honey does one hive make in a summer?",
+    "Ma tante a un potager de vingt mètres carrés derrière sa maison. Quels légumes pousser en premier ?",
+    "Mi padre tiene un velero pequeño en el puerto. ¿Cada cuánto hay que revisar las velas",
+    "私の祖父は毎朝五キロ歩きます。九十歳の人にはどんな靴がいいですか？",
+])
+def test_the_keep_step_keeps_nothing_said_beside_a_question(home, judges_say_yes, text):
+    assert _kept_in_passing(text) == 0
+    assert _entries() == ""
+
+
+def test_the_keep_step_still_keeps_a_fact_said_alone(home, judges_say_yes):
+    assert _kept_in_passing("My sister keeps bees on her roof in Ghent.") == 1
+    assert "bees" in _entries()
