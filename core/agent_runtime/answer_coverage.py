@@ -2574,6 +2574,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
     #: items are the proposed system's features, not instructions to the runtime, whatever verb
     #: they open with. A list under a REQUEST ("Do the following:") keeps its steps.
     colon_owner: str | None = None
+    minted_by_default: set[int] = set()
     for index, (text, start, end, slice_id) in enumerate(fragments):
         tokens = _unit_tokens(text)
         leaders, body = _leader_split(tokens)
@@ -2679,6 +2680,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # content is a thing the user asked for ("brief me on the Sahel", "and rank every
             # option"). Whole-message binders demote what is theirs (a story's narration).
             kind = KIND_REQUEST
+            minted_by_default.add(index)
         unit_id = f"t{index}"
         if lowered.rstrip().endswith(":"):
             colon_owner = kind
@@ -2724,7 +2726,61 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
         if not attach:
             pending.append(len(units))
         units.append(unit)
-    return units
+    return _told_beside_the_one_question(units, minted_by_default, fragments)
+
+
+#: A sentence closed by a full stop, in any script, and one opened or closed by an asking mark.
+_TOLD_STOP_RE = re.compile(r"[.\u3002\u0964](?:[\s\"'\u201d\u2019)\]]*)$")
+_ASKING_RE = re.compile(r"(?:[?\uff1f\u061f][\s\"'\u201d\u2019)\]]*$)|^\s*\u00bf")
+
+
+def _told_beside_the_one_question(
+    units: list[DemandUnit], minted_by_default: set[int], fragments: list[tuple[str, int, int, str]]
+) -> list[DemandUnit]:
+    """A sentence told with a full stop beside the message's one question is what the question is
+    about, not a second thing asked -- in any language.
+
+    The fragment mint reads demands from English heads, so "pip install schlägt ständig fehl ...
+    Was soll ich zuerst probieren?", "npm install se queda colgado ... ¿Qué reviso primero?" and
+    "brew upgrade stalls halfway through every night. What is the usual cause?" all fell to the
+    default and were planned as two parts; the told sentence then came back as "Could not be
+    answered" (Mac run of 72c2386, Dec 1). Read by shape only: exactly one request asks with an
+    asking mark, and every other request is a whole sentence that no reader found a demand in,
+    closed by a full stop, and not a topic phrase fronted by a preposition. The whole message still reaches the model as one turn, so nothing the
+    person wrote is lost; it only stops being dispatched as a part of its own.
+    """
+    requests = [unit for unit in units if unit.kind == KIND_REQUEST]
+    asking = [unit for unit in requests if _ASKING_RE.search(unit.text)]
+    if len(asking) != 1 or len(requests) < 2:
+        return units
+    question = asking[0]
+    told = [unit for unit in requests if unit is not question]
+    for unit in told:
+        whole_sentence = unit.index == 0 or fragments[unit.index - 1][3] != unit.slice_id
+        leaders, body = _leader_split(_unit_tokens(unit.text))
+        # "About the Iran deal. What is the gold price?": a phrase fronted by a preposition names a
+        # topic to be briefed on -- a request of its own, not something told.
+        names_a_topic = bool(body) and body[0] in _CONTINUATION_PREPOSITIONS_MINT
+        if not (
+            unit.index in minted_by_default
+            and whole_sentence
+            and not leaders
+            and not names_a_topic
+            and _TOLD_STOP_RE.search(unit.text)
+            and not unit.depends_on
+            and not unit.unresolved_refs
+        ):
+            return units
+    told_ids = {unit.unit_id for unit in told}
+
+    def _rebound(unit: DemandUnit) -> DemandUnit:
+        if unit.unit_id in told_ids:
+            return dataclasses.replace(unit, kind=KIND_CONTEXT, depends_on=(question.unit_id,))
+        moved = tuple(question.unit_id if d in told_ids else d for d in unit.depends_on)
+        kept = tuple(d for d in dict.fromkeys(moved) if d != unit.unit_id)
+        return unit if kept == unit.depends_on else dataclasses.replace(unit, depends_on=kept)
+
+    return [_rebound(unit) for unit in units]
 
 
 def _says_how_to_answer(text: str) -> bool:
