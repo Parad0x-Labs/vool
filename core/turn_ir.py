@@ -827,12 +827,15 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
     # per-separator classification then never slices or rescans the remaining text.
     index = _ClauseScanIndex(text)
     boundaries: list[tuple[int, int]] = []
+    # The first non-space position after each character, filled in one backward pass, so a long run
+    # of separators and spaces ("\n \n \n ...") is walked once rather than once per separator.
+    next_word = [len(text)] * (len(text) + 1)
+    for at in range(len(text) - 1, -1, -1):
+        next_word[at] = next_word[at + 1] if text[at].isspace() else at
     for at, char in enumerate(text):
         if quoted[at] or char not in ",;\n.!?":
             continue
-        next_start = at + 1
-        while next_start < len(text) and text[next_start].isspace():
-            next_start += 1
+        next_start = next_word[at + 1]
         if char == "," and _REQUEST_CONNECTOR_RE.match(text, next_start):
             # The connector already owns this boundary; retain its preceding
             # punctuation in the source span as before.

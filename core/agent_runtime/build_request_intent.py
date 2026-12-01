@@ -586,16 +586,28 @@ def _supplies_payload_for_analysis(text: str) -> bool:
 #: to leave current state alone. It constrains the operation it accompanies; it is not a fact to
 #: store ("keep in mind ..." is) and not an operation of its own ("keep the layout intact and delete
 #: old.txt" carries one, so it is not this).
-_PRESERVATION_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:keep|retain|preserve|leave)\s+(?!in\s+mind\b)[^!?]*"
-    r"\b(?:intact|unchanged|as[- ]is|the\s+same)\s*[.!]?\s*$",
-    re.IGNORECASE,
+# "keep ... intact", read in two steps. As one pattern, the space run after the verb could be split
+# between its own \s+ and the [^!?]* after it in every way, each re-reading the rest of the text
+# ("keep" + 32k spaces + "!" held it for minutes).
+_PRESERVATION_HEAD_RE = re.compile(r"\s*(?:please\s+)?(?:keep|retain|preserve|leave)(\s+)", re.IGNORECASE)
+_IN_MIND_RE = re.compile(r"in\s+mind\b", re.IGNORECASE)
+_PRESERVATION_TAIL_RE = re.compile(
+    r"[^!?]*\b(?:intact|unchanged|as[- ]is|the\s+same)\s*+[.!]?\s*+$", re.IGNORECASE
 )
 
 
 def is_preservation_constraint(text: str) -> bool:
     """An instruction to leave current state alone, rather than a new fact or a new operation."""
-    return bool(_PRESERVATION_RE.match(str(text or "")))
+    text = str(text or "")
+    head = _PRESERVATION_HEAD_RE.match(text)
+    if head is None:
+        return False
+    rest = text[head.end():]
+    # "keep in mind" is not a constraint. A longer space run before "in" read as one more space of the
+    # object before, as it always has.
+    if len(head.group(1)) == 1 and _IN_MIND_RE.match(rest):
+        return False
+    return _PRESERVATION_TAIL_RE.match(rest) is not None
 
 
 def is_build_instruction(text: str, *, scope: str = "artifact") -> bool:
