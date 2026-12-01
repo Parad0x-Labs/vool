@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+from core.conductor.operations import _weather_expand
 from core.conductor.planner import UNRESOLVED_OPERATION, plan_conductor_turn
 
 
@@ -63,11 +66,6 @@ def test_a_projection_over_part_of_a_refused_clause_keeps_the_refusal():
 # The place a weather clause names, read by shape in any language. Real app, 2026-12-01: "Was ist
 # eigentlich ein Fjord? Und wie ist das Wetter gerade in München?" minted no weather node, because
 # the place grammar read English only.
-
-import pytest  # noqa: E402
-
-from core.conductor.operations import _weather_expand  # noqa: E402
-
 
 @pytest.mark.parametrize("clause,place", [
     ("und wie ist das Wetter gerade in Würzburg?", "würzburg"),
