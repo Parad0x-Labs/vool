@@ -31,7 +31,8 @@ globalThis.dispatchEvent = (e) => { (handlers[e.type] || []).forEach((f) => f(e)
 globalThis.Event = class { constructor(t) { this.type = t; } };
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
 globalThis.setInterval = () => 0;
-globalThis.document = { readyState: 'complete', hidden: false, addEventListener() {},
+// 'loading' holds back the fragment's own dressLogo() for today's date, so only the dates below decide.
+globalThis.document = { readyState: 'loading', hidden: false, addEventListener() {},
   querySelector: (sel) => (sel === 'header .brand' && globalThis.__hasHeader ? brand : null),
   createElement: () => new Node('') };
 globalThis.__hasHeader = true;
