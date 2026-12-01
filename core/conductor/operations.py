@@ -4701,7 +4701,13 @@ SLICE_1_OPERATIONS: tuple[OperationSpec, ...] = (
     ),
     OperationSpec(
         name="weather_lookup",
-        description="current weather for one or more named places",
+        # The air temperature is named here because the catalog otherwise said "temperature" only
+        # beside sea water. Real app, 2026-12-01 (qwen3:8b): "Wie warm ist es heute in Lissabon?"
+        # and "wie kalt ist es gerade in Bremen?" were both named water_temperature and refused.
+        description=(
+            "current weather for one or more named places -- conditions and the air temperature, "
+            "how warm or cold it is there"
+        ),
         expand_arguments=_weather_expand,
         run=_weather_run,
         render=_weather_render,
