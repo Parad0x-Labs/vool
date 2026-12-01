@@ -41,3 +41,24 @@ def test_a_sentence_that_only_holds_the_word_is_not_a_command_ask(text):
 ])
 def test_command_asks_still_read_as_such(text):
     assert _asks_for_a_command(text)
+
+
+@pytest.mark.parametrize("text", [
+    "My sister just signed up for a half marathon in spring. Is it smarter for her to run three short days or two "
+    "longer ones each week?",
+    "I want to start jogging before work. Should I eat something first or run on an empty stomach?",
+])
+def test_a_running_question_opens_no_tool_round(text):
+    """Mac run on 6ad18da: these opened a tool-selection round through the execution gate's "run " substring, and
+    the round's reply was a preamble ("I'll help you analyze ...") or a second model call to answer."""
+    from core.execution.planner import should_attempt_tool_intent
+
+    assert not should_attempt_tool_intent(text, task_class="unknown", source_context={"surface": "openclaw"})
+
+
+@pytest.mark.parametrize("text", ["run ls in my Downloads folder", "please execute the cleanup script",
+                                  "what command shows how much disk space is free?"])
+def test_a_command_ask_still_opens_the_tool_round(text):
+    from core.execution.planner import should_attempt_tool_intent
+
+    assert should_attempt_tool_intent(text, task_class="unknown", source_context={"surface": "openclaw"})
