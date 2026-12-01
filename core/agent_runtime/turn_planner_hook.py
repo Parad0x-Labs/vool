@@ -1297,6 +1297,31 @@ def _merge_evidence_lists(parent_value: list, child_value: list) -> list:
     return merged
 
 
+#: The context keys that carry the chat so far into a model call.
+_SUBTURN_HISTORY_KEYS = ("conversation_history", "client_conversation_history")
+
+
+def _without_the_current_message(history: Any, turn_request: Any) -> Any:
+    """`history` with this turn's own message closed, when it is the last entry: the message stays, so a request
+    that points back into it ("... and when did it open?") still reads, but it is no longer an open ask the model
+    serves beside the sub-turn's one request (core.context_history_authority.closed_exchange_marker, the same
+    closing a suppressed exchange gets)."""
+    if not isinstance(history, list) or not history:
+        return history
+    current = " ".join(str(getattr(turn_request, "user_text", "") or "").split())
+    last = history[-1]
+    if (
+        current
+        and isinstance(last, dict)
+        and str(last.get("role") or "").strip().lower() == "user"
+        and " ".join(str(last.get("content") or "").split()) == current
+    ):
+        from core.context_history_authority import closed_exchange_marker
+
+        return [*history, closed_exchange_marker()]
+    return history
+
+
 def build_planner_run_one(
     agent: Any,
     *,
@@ -1327,6 +1352,20 @@ def build_planner_run_one(
         # sub-turn writes carries it, so the wave's tasks are distinguishable to the
         # database: distinct tasks execute concurrently, the same task cannot execute twice.
         sub_context["planned_task_slot"] = planned_task_slot(task)
+        # The sub-turn answers its own request, not the whole message. The parent's history ends with
+        # the person's whole message as this turn's current entry; carried into the sub-turn, whose
+        # current text is one request of it, that entry read as an earlier ask still waiting for its
+        # answer, and the model answered every part of it there. It stays, closed. Mac check (2026-12-01, qwen3:8b):
+        # "Look up who founded ... Mt. Gox ..., and also tell me what 9 times 13 is." -- the lookup
+        # unit answered the arithmetic too, the arithmetic unit answered it again, and the reply
+        # printed "9 * 13 = 117" twice.
+        from core.turn_contract import TURN_REQUEST_KEY as _TURN_REQUEST_KEY
+
+        for history_key in _SUBTURN_HISTORY_KEYS:
+            if history_key in sub_context:
+                sub_context[history_key] = _without_the_current_message(
+                    sub_context.get(history_key), sub_context.get(_TURN_REQUEST_KEY)
+                )
         # The sub-turn must not write its own conversation entry or drive the live status card:
         # the user asked one question and gets one answer, and history full of fragments makes the
         # next turn's follow-up resolution read them as the user's own thread.
