@@ -924,6 +924,30 @@ def _is_lookup(text: str) -> bool:
     return looks_like_public_entity_lookup_request(text) or looks_like_explicit_lookup_request(text)
 
 
+#: A unit the request splitter cut before its joiner keeps that joiner at its end (", and"): a comma or
+#: semicolon followed by one last word.
+_DANGLING_JOINER_RE = re.compile(r"[,;]\s*[^\W\d_]+\s*$")
+
+
+def _lookup_unit(sentence: str) -> str:
+    """The request of `sentence` that asks the lookup, cut by the one request splitter the turn's lanes share
+    (core.agent_runtime.demand_ownership.execution_units), so a second request in the same sentence ("..., and
+    also tell me what 9 times 13 is") is not searched. The sentence itself when it holds one request."""
+    try:
+        from core.agent_runtime.demand_ownership import execution_units
+
+        units = [str(unit_text or "").strip() for _unit_id, unit_text in execution_units(sentence)]
+    except Exception:
+        return sentence
+    units = [unit for unit in units if unit]
+    if len(units) <= 1:
+        return sentence
+    lookups = [unit for unit in units if _is_lookup(unit)]
+    if len(lookups) != 1:
+        return sentence
+    return _DANGLING_JOINER_RE.sub("", lookups[0]).strip() or sentence
+
+
 def _lookup_sentence(text: str) -> str:
     """The sentence of `text` that asks the lookup, or `text` itself when none can be told apart.
 
@@ -934,10 +958,10 @@ def _lookup_sentence(text: str) -> str:
     value = str(text or "")
     sentences = _sentences(value)
     if len(sentences) <= 1:
-        return value
+        return _lookup_unit(value)
     for sentence in sentences:
         if _is_lookup(sentence):
-            return sentence
+            return _lookup_unit(sentence)
     if _is_lookup(value):
         carriers = [
             sentence
@@ -945,7 +969,7 @@ def _lookup_sentence(text: str) -> str:
             if not _is_lookup(" ".join(sentences[:index] + sentences[index + 1:]))
         ]
         if len(carriers) == 1:
-            return carriers[0]
+            return _lookup_unit(carriers[0])
     return value
 
 

@@ -62,3 +62,17 @@ def test_a_shortened_name_is_not_the_end_of_a_sentence(message, kept) -> None:
     primary, _retry = _entity_lookup_query_variants(message)
     assert kept <= set(primary.split()), primary
     assert "joke" not in primary.split() and "12" not in primary.split()
+
+
+def test_a_second_request_in_the_same_sentence_is_not_searched() -> None:
+    # Mac check on main + #283 + #293: "..., and also tell me what 9 times 13 is" added "and" (offline: "and also
+    # times 13") to the query. The request splitter the lanes share cuts the sentence; only the lookup is searched.
+    message = "Look up who founded the company behind the Harrowgate ferry line, and also tell me what 6 times 14 is."
+    primary, _retry = _entity_lookup_query_variants(message)
+    assert {"founded", "harrowgate", "ferry"} <= set(primary.split()), primary
+    assert not {"and", "also", "14"} & set(primary.split()), primary
+
+
+def test_one_request_with_its_own_and_keeps_it() -> None:
+    primary, _retry = _entity_lookup_query_variants("Google the founder of the Larkspur Tea Company and the year it opened.")
+    assert {"larkspur", "year", "opened"} <= set(primary.split()), primary
