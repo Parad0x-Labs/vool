@@ -894,26 +894,59 @@ def _looks_like_followup_resume_request(text: str) -> bool:
     }
 
 
-#: Sentences of a message: a stop, question or exclamation mark (or a semicolon) followed by space.
-_LOOKUP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+")
+#: Where a sentence may end: a stop, question or exclamation mark (or a semicolon) followed by space.
+_LOOKUP_SENTENCE_END_RE = re.compile(r"[.!?;]\s+")
+#: A short capitalised word before a stop is a shortened name ("St. Paul's", "Dr. Okafor", "Mt. Cook"), not the
+#: end of a sentence: read by its shape, in any language.
+_SHORTENED_NAME_BEFORE_STOP_RE = re.compile(r"(?:^|[\s(\"'])[^\W\d_][^\W\d_]{0,2}\.$")
 #: A bound on the words one search sends. Search engines read about 32 words; this keeps a long sentence's
 #: words in their order instead of cutting it to its first few.
 _ENTITY_QUERY_MAX_TOKENS = 16
 
 
+def _sentences(text: str) -> list[str]:
+    value = str(text or "")
+    parts: list[str] = []
+    start = 0
+    for match in _LOOKUP_SENTENCE_END_RE.finditer(value):
+        stop = match.start() + 1
+        if value[match.start()] == "." and _SHORTENED_NAME_BEFORE_STOP_RE.search(value[start:stop]):
+            head = value[start:stop].split()[-1]
+            if head[:1].isupper():
+                continue
+        parts.append(value[start:stop].strip())
+        start = match.end()
+    parts.append(value[start:].strip())
+    return [part for part in parts if part]
+
+
+def _is_lookup(text: str) -> bool:
+    return looks_like_public_entity_lookup_request(text) or looks_like_explicit_lookup_request(text)
+
+
 def _lookup_sentence(text: str) -> str:
-    """The sentence of `text` that asks the lookup, or `text` itself when no one sentence does alone.
+    """The sentence of `text` that asks the lookup, or `text` itself when none can be told apart.
 
     A message often carries other requests beside its lookup ("Search online for the opening hours of the
     Natural History Museum in London. Also, why is the sky blue?"). The search is for the lookup sentence; the
-    rest is answered by the model. Decided by the same recognizers that called the turn a lookup."""
-    sentences = [part.strip() for part in _LOOKUP_SENTENCE_SPLIT_RE.split(str(text or "")) if part.strip()]
+    rest is answered by the model. Decided by the same recognizers that called the turn a lookup: the sentence
+    that is a lookup on its own, or else the one sentence without which the message is no longer one."""
+    value = str(text or "")
+    sentences = _sentences(value)
     if len(sentences) <= 1:
-        return str(text or "")
+        return value
     for sentence in sentences:
-        if looks_like_public_entity_lookup_request(sentence) or looks_like_explicit_lookup_request(sentence):
+        if _is_lookup(sentence):
             return sentence
-    return str(text or "")
+    if _is_lookup(value):
+        carriers = [
+            sentence
+            for index, sentence in enumerate(sentences)
+            if not _is_lookup(" ".join(sentences[:index] + sentences[index + 1:]))
+        ]
+        if len(carriers) == 1:
+            return carriers[0]
+    return value
 
 
 def _entity_lookup_query_variants(text: str) -> tuple[str, str]:
