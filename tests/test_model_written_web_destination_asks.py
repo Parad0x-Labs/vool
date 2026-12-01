@@ -36,10 +36,25 @@ TURN = "turn-g1"
 
 
 @pytest.fixture(autouse=True)
-def _clean_state():
+def _clean_state(monkeypatch):
+    # The gap is "with Web lookups on": the card exists only where a lookup could leave.
+    monkeypatch.setattr("core.remote_fetch_policy._web_lookups_switched_on", lambda: True)
     reset_mode_permission_state()
     yield
     reset_mode_permission_state()
+
+
+def test_with_web_lookups_off_there_is_no_card_for_what_cannot_leave(monkeypatch):
+    # The door refuses every lookup with its own plain reason; a card first would ask the person to
+    # approve a call that is refused anyway.
+    from core.mode_permission_policy import actions_for_tool
+
+    context = _turn("what should I brew this evening?")
+    on = actions_for_tool("web.search", {"query": "evening brew secret notes"}, context)
+    assert PermissionAction.MODEL_WRITTEN_EGRESS in on
+    monkeypatch.setattr("core.remote_fetch_policy._web_lookups_switched_on", lambda: False)
+    off = actions_for_tool("web.search", {"query": "evening brew secret notes"}, context)
+    assert PermissionAction.MODEL_WRITTEN_EGRESS not in off
 
 
 def _turn(text: str, mode: str = "auto") -> dict[str, object]:

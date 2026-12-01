@@ -65,8 +65,10 @@ def _page(url, **kw):
     return _real(url, **kw)
 _hf.http_fetch_text = _page
 '''
+# The query is the person's own words: words the model adds ("best", "2026") ask first (G1,
+# core.egress_provenance), and this row is about what the answer keeps, not about that card.
 CALL = {"id": "call-1", "type": "function",
-        "function": {"name": "web__search", "arguments": {"query": "best travel tripod 2026", "limit": 5}}}
+        "function": {"name": "web__search", "arguments": {"query": "good tripod for travel", "limit": 5}}}
 MAC_REPLY = (
     "For travel, I'd suggest the **Gitzo Traveler 2**. It's highly recommended for its stability and durability, "
     "especially for heavy telephoto lenses. It's a bit more expensive, but it's worth the investment if you're "
