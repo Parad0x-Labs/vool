@@ -203,6 +203,23 @@ _GENERIC_REASON_BY_EXCEPTION_CODE: dict[NodeFailureCode, str] = {
 }
 
 
+def _lookup_refused_reason(outcome: NodeOutcome) -> str:
+    """The door's refusal of a live lookup, in the reader's words. Web lookups off and Local Only
+    map from their typed denial codes; a Private web outage carries a sentence written for the
+    person; any other refusal of this turn going online is a fixed phrase -- never the refusal's
+    internal text ("no active turn or background effect ledger")."""
+    from core.agent_runtime.fast_live_info_runtime_results import refusal_reason_text
+
+    record = str(outcome.failure_detail_full or outcome.failure_reason or "")
+    plain = refusal_reason_text(record)
+    if plain:
+        return plain
+    private_web = re.match(r"^PrivateWebDownError:\s*(?P<sentence>\S.*)$", record, re.DOTALL)
+    if private_web is not None:
+        return private_web.group("sentence").strip()
+    return "this turn is not allowed to go online"
+
+
 def reason_for_outcome(outcome: NodeOutcome) -> str:
     """The reader-facing reason for one node's failure -- the preferred, fail-closed entry point.
 
@@ -238,10 +255,7 @@ def reason_for_outcome(outcome: NodeOutcome) -> str:
         # phrase is fixed and carries no exception text and no receipt id.
         return "the live source for this could not be reached"
     if code is NodeFailureCode.LOOKUP_REFUSED:
-        # A setting the person chose (Web lookups off, Local Only, Private web down), named as
-        # one. The scheduler wrote the reason from the door's typed denial, never from exception
-        # text; the backstop below still applies.
-        return reader_facing_reason(str(outcome.failure_reason or "")) or "this turn is not allowed to go online"
+        return _lookup_refused_reason(outcome)
     if code in _GENERIC_REASON_BY_EXCEPTION_CODE:
         return _GENERIC_REASON_BY_EXCEPTION_CODE[code]
     if code is NodeFailureCode.RESULT_MISSING_FIELDS:

@@ -124,21 +124,6 @@ def _door_refusal(exc: BaseException) -> bool:
     return isinstance(exc, RemoteFetchRefusedError)
 
 
-def _door_refusal_reason(exc: BaseException) -> str:
-    """The door's refusal in plain words. Web lookups off and Local Only map from their typed
-    denial codes; a Private web outage carries a sentence written for the person; any other
-    refusal of this turn going online is a fixed phrase -- never the refusal's internal text."""
-    from core.agent_runtime.fast_live_info_runtime_results import refusal_reason_text
-    from core.remote_fetch_policy import PrivateWebDownError
-
-    plain = refusal_reason_text(exc)
-    if plain:
-        return plain
-    if isinstance(exc, PrivateWebDownError) and str(exc).strip():
-        return str(exc).strip()
-    return "this turn is not allowed to go online"
-
-
 def _transport_family(exc: BaseException) -> bool:
     """Whether an operation's exception is a TRANSPORT fact (network unreachable),
     not a runtime fault. Conservative by design: only the classes the fetch paths
@@ -282,10 +267,12 @@ def _run_one(
         outcome.receipt_id = _new_receipt_id()
         if _door_refusal(exc):
             # A policy fact, not a fault: the door refused this lookup before any socket because
-            # of a setting the person chose. The reason is the door's typed denial in plain words.
+            # of a setting the person chose, or because this turn may not go online.
+            # The record keeps the door's own denial, as every other code's receipt does; the
+            # reader's words are chosen from it by `compose.reason_for_outcome`.
             outcome.failure_code = NodeFailureCode.LOOKUP_REFUSED
-            outcome.failure_reason = _door_refusal_reason(exc)[:200]
             outcome.failure_detail_full = f"{type(exc).__name__}: {exc}"
+            outcome.failure_reason = outcome.failure_detail_full[:200]
         elif _transport_family(exc):
             # A network fact, not a runtime fault: the node's live source was
             # unreachable. The reader-facing reason is a TYPE-derived token
