@@ -941,12 +941,8 @@
     "fault.wallet_credential_mismatch.message": "שתי ההזנות לא התאימו, ולכן לא נוצר דבר. הזינו את אותו PIN או סיסמה פעמיים ונסו שוב.",
     "fault.wallet_dependency_unavailable.action": "התקינו את תוספות ה-EVM (eth-abi, eth-utils, eth-account) כדי לאפשר נתיבי EVM; כל שאר פונקציות הארנק עובדות בלעדיהן.",
     "fault.wallet_dependency_unavailable.message": "גרסה זו אינה יכולה לחתום EVM או לקודד ABI: ספריות ה-Ethereum אינן מותקנות במכונה זו. לא נחתם ולא נשלח דבר. Solana, משמורת ותקרות הוצאה אינן מושפעות; לאחר התקנת הספריות נסו שוב.",
-    "fault.wallet_paykit_unavailable.action": "התקינו את התוספת האופציונלית pay של VOOL על Python 3.11 ומעלה כדי לאפשר תשלומי pay-kit; הארנק שומר בכל מקרה על החותם שלו, תקרות ההוצאה והאישור.",
-    "fault.wallet_paykit_unavailable.message": "גרסה זו אינה יכולה לשלם הצעות x402 או MPP של Solana: התוספת האופציונלית pay (Solana pay-kit, Python 3.11 ומעלה) אינה מותקנת במכונה זו. לא נחתם ולא נשלח דבר. כל שאר פונקציות הארנק עובדות בלעדיה; לאחר התקנתה נסו שוב.",
     "fault.wallet_payment_channel_off.action": "הפעילו ערוץ תשלום בהגדרות הקריפטו רק אם אתם רוצים שתשלומים יעברו דרכו; התקרה והאישור שלכם חלים על כל ערוץ.",
     "fault.wallet_payment_channel_off.message": "התשלום הזה עובר דרך ערוץ תשלום כבוי, ולכן לא נחתם ולא נשלח דבר. הפעילו את הערוץ בהגדרות, קריפטו, ערוצי תשלום, ואז נסו שוב.",
-    "fault.wallet_x402_sdk_unavailable.action": "התקינו את התוספת האופציונלית x402 של VOOL כדי לשלם הצעות x402 ב-Base מארנק Crypto Pilot; הארנק שומר בכל מקרה על החותם שלו, תקרות ההוצאה והאישור.",
-    "fault.wallet_x402_sdk_unavailable.message": "גרסה זו אינה יכולה לשלם הצעות x402 ב-Base דרך x402 Foundation SDK: התוספת האופציונלית x402 אינה מותקנת במכונה זו. לא נחתם ולא נשלח דבר. כל שאר פונקציות הארנק עובדות בלעדיה; לאחר התקנתה נסו שוב.",
     "fault.wallet_device_auth_denied.action": "נסו שוב ואשרו את בקשת ה-Touch ID או סיסמת ה-Mac ש-VOOL מציג. לארנק שמאשר עם Touch ID אין PIN או סיסמה משלו לשימוש במקום זאת. אם הבקשה ממשיכה להיכשל, שחזרו את הארנק מביטוי השחזור שלו (Crypto Pilot — מהגיבוי שהוצג בהגדרה) ותנו לו PIN או סיסמה; ייצוא של המפתח הפרטי עדיין דורש Touch ID או את סיסמת ה-Mac.",
     "fault.wallet_device_auth_denied.message": "Touch ID או סיסמת ה-Mac שלכם נדחו או לא פתחו את הארנק הזה, ולכן לא נוצר, שונה, נפתח, נחשף, נחתם או נשלח דבר. נסו שוב.",
     "fault.wallet_device_auth_unavailable.action": "ארנק חדש יכול לאשר במקום זאת עם PIN או סיסמה משלו. לארנק שמאשר עם Touch ID אין PIN או סיסמה משלו: אם Touch ID וסיסמת ה-Mac נשארים לא זמינים, שחזרו אותו מביטוי השחזור שלו (Crypto Pilot — מהגיבוי שהוצג בהגדרה) ותנו לו PIN או סיסמה. ייצוא של המפתח הפרטי נפתח רק עם Touch ID או סיסמת ה-Mac, ולכן שחזרו את הארנק ב-Mac שבו הם עובדים וייצאו שם.",
@@ -5724,7 +5720,7 @@
     "phone.bot_mail": "קריאת הדואר שלי",
     "phone.bot_mail_help": "VOOL יכול לקרוא ולחפש בדואר המחובר שלך מתוך {app}. מה שהוא מציג לך שם, כמו שולחים, נושאים ותוכן ההודעות, עובר דרך {app} ונשמר בו. שליחה או מענה תמיד מבקשים אישור במחשב שלך. פעיל ל-30 יום בכל פעם."
   },
-  "source_catalog_sha256": "a3ab670f1485338f22dfe15edea25a4439ba236021b68ab59a472d5920bafaa6",
+  "source_catalog_sha256": "cd52f15d70ccf233ef2917bb58568ea185ac1684149a6d3ecb56620807c56a05",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

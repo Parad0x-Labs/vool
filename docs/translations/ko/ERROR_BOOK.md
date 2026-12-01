@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # VOOL 오류 사전
@@ -13,8 +13,8 @@ VOOL이 표시할 수 있는 모든 오류를 앱 자체의 오류 카탈로그�
 
 - **스키마:** `vool.fault.v1`
 - **카탈로그 버전:** `1`
-- **카탈로그 다이제스트:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **결함 수:** 59
+- **카탈로그 다이제스트:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **결함 수:** 57
 
 각 코드는 고정되어 있으며 절대 다른 의미로 다시 쓰이지 않습니다. 모든 코드는 아래에 코드 자체를 제목으로 하는 자기만의 섹션이 있으므로, 받은 그대로의 코드로 이 페이지를 검색하면 그 섹션을 찾을 수 있고, 섹션 링크는 이 페이지 주소 뒤에 `#` 기호와, 밑줄을 하이픈으로 바꾼 코드를 붙인 것입니다. 각 섹션은 무슨 일이 있었는지, 이미 무슨 일이 일어났을 수 있는지, 다음에 무엇을 해야 하는지, 다시 시도하면 도움이 되는지를 알려 줍니다. 받은 코드가 이 사전에 없다면 이 버전의 VOOL에서 나온 코드가 아닙니다. 어느 버전에서 표시되었는지 확인하거나, 코드를 적힌 그대로 담아 보고하세요.
 
@@ -67,7 +67,6 @@ VOOL이 표시할 수 있는 모든 오류를 앱 자체의 오류 카탈로그�
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | 지출 한도 초과 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_not_found`](#wallet-not-found) | 지갑, 제안 또는 수신자가 인식되지 않음 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_password_invalid`](#wallet-password-invalid) | 지갑 암호가 유효하지 않음 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Solana pay 추가 요소가 설치되지 않음 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | 결제 채널이 꺼져 있음 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN이 유효하지 않음 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_quote_expired`](#wallet-quote-expired) | 미리보기가 만료되었거나 대체됨 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
@@ -78,7 +77,6 @@ VOOL이 표시할 수 있는 모든 오류를 앱 자체의 오류 카탈로그�
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | 지갑이 여기서 서명할 수 없음 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | 키 보관이 메모리 전용임 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | 유료 리소스가 자동 결제 상한을 넘음 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | x402 추가 요소가 설치되지 않음 | 중간 | 아무것도 전송·서명·변경되지 않았습니다 |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | 지원되지 않는 결제 방식 | 낮음 | 아무것도 전송·서명·변경되지 않았습니다 |
 
 ## 가용성
@@ -579,18 +577,6 @@ VOOL이 표시할 수 있는 모든 오류를 앱 자체의 오류 카탈로그�
 - **다시 시도:** 이 항목이 알려 주는 변경을 한 뒤 다시 시도하세요.
 - **심각도:** 낮음 · **카테고리:** 정책
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Solana pay 추가 요소가 설치되지 않음**
-
-- **발생한 일:** 이 빌드는 Solana x402 또는 MPP 제안을 결제할 수 없습니다: 선택적 pay 추가 요소(Solana pay-kit, Python 3.11 이상)가 이 기기에 설치되지 않았습니다. 서명되거나 보내진 것은 없습니다. 지갑의 다른 모든 기능은 없이도 작동합니다; 설치한 뒤 다시 시도하세요.
-- **이미 일어났을 수 있는 일:** 아무것도 전송·서명·변경되지 않았습니다
-- **다음에 할 일:** pay-kit 결제를 켜려면 Python 3.11 이상에서 VOOL의 선택적 pay 추가 요소를 설치하세요; 어느 경우든 지갑은 자체 서명자, 지출 상한, 승인을 유지합니다.
-- **다시 시도:** 이 항목이 알려 주는 변경을 한 뒤 다시 시도하세요.
-- **심각도:** 중간 · **카테고리:** 정책
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ VOOL이 표시할 수 있는 모든 오류를 앱 자체의 오류 카탈로그�
 - **다음에 할 일:** VOOL_WALLET_X402_CAP_MINOR를 의도적으로 올리거나, 자원을 명시적 제안으로 지불하세요.
 - **다시 시도:** 같은 요청을 바꾸지 않은 채 다시 보내지 마세요.
 - **심각도:** 중간 · **카테고리:** 정책 · **보안 관련:** 예
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**x402 추가 요소가 설치되지 않음**
-
-- **발생한 일:** 이 빌드는 x402 Foundation SDK를 통해 Base의 x402 제안을 결제할 수 없습니다: 선택적 x402 추가 요소가 이 기기에 설치되지 않았습니다. 서명되거나 보내진 것은 없습니다. 지갑의 다른 모든 기능은 없이도 작동합니다; 설치한 뒤 다시 시도하세요.
-- **이미 일어났을 수 있는 일:** 아무것도 전송·서명·변경되지 않았습니다
-- **다음에 할 일:** Crypto Pilot 지갑에서 Base의 x402 제안을 결제하려면 VOOL의 선택적 x402 추가 요소를 설치하세요; 어느 경우든 지갑은 자체 서명자, 지출 상한, 승인을 유지합니다.
-- **다시 시도:** 이 항목이 알려 주는 변경을 한 뒤 다시 시도하세요.
-- **심각도:** 중간 · **카테고리:** 정책
 
 <a name="x402-scheme-unavailable"></a>
 

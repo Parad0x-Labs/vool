@@ -1061,9 +1061,11 @@ def test_installer_without_a_working_probe_says_so_and_uses_cores_last_resort_mo
     Runs the installer's real probe functions with a venv Python that cannot start, then the
     same lines step 6 uses to pick the model.
     """
+    import os
     import subprocess
 
     from core.install_recommendations import LAST_RESORT_LOCAL_MODEL
+    from tests.platform_helpers import bash_executable, bash_path
 
     script = (REPO_ROOT / "installer" / "install_vool.sh").read_text(encoding="utf-8")
     head = re.search(r'^LAST_RESORT_LOCAL_MODEL=.*$', script, re.M)
@@ -1079,8 +1081,8 @@ def test_installer_without_a_working_probe_says_so_and_uses_cores_last_resort_mo
     broken.chmod(0o755)
     probe = f"""
 set -euo pipefail
-PROJECT_ROOT={str(REPO_ROOT)!r}
-VENV_DIR={str(venv)!r}
+PROJECT_ROOT={bash_path(REPO_ROOT)!r}
+VENV_DIR={bash_path(venv)!r}
 {head.group(0)}
 {functions}
 summary="$(detect_hardware_summary)"
@@ -1089,8 +1091,13 @@ eval "$(detect_install_recommendation_exports /nonexistent "${{model_tag}}")"
 primary_local_model="${{PRIMARY_LOCAL_MODEL:-${{model_tag}}}}"
 printf '%s\\n%s\\n%s\\n%s\\n' "$summary" "$primary_local_model" "${{CAPACITY_BUCKET:-unknown}}" "${{RECOMMENDED_BUNDLE_MODELS:-${{primary_local_model}}}}"
 """
-    done = subprocess.run(["bash", "-c", probe], capture_output=True, text=True,
-                          env={"PATH": "/usr/bin:/bin", "PRIMARY_LOCAL_MODEL": "stale-from-env"})
+    # The POSIX bash the installer runs under: on Windows a bare "bash" is the WSL launcher,
+    # which is not the shell this script is written for, so ask for Git Bash as the other
+    # installer tests do. Windows also needs SYSTEMROOT for any process to start.
+    env = {"PATH": "/usr/bin:/bin", "PRIMARY_LOCAL_MODEL": "stale-from-env"}
+    if os.name == "nt":
+        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    done = subprocess.run([bash_executable(), "-c", probe], capture_output=True, text=True, env=env)
     assert done.returncode == 0, done.stderr
     out = done.stdout.splitlines()
     summary, primary, bucket, bundle = out

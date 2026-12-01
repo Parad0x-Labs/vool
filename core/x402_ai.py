@@ -9,12 +9,12 @@ One question, one payment:
 
 1. ``ai.paid_ask`` sends the question (only the question: no chat history, no memory) once, as a chat completion for
    the named model. A free answer is used as it is. A 402 is read before anything is parked: only a USDC offer on Base
-   that the wallet's x402 SDK lane pays (the ``exact`` EIP-3009 instrument), at or under the endpoint's own price limit
+   that the wallet's x402 lane on Base pays (the ``exact`` EIP-3009 instrument), at or under the endpoint's own price limit
    and the wallet's x402 cap, becomes ONE proposal bound to exactly this request body
    (:func:`core.wallet.x402_sdk.park_challenge`). Nothing is signed here.
 2. The owner approves it on the Crypto Pilot sheet with the wallet's own credential, under the wallet's limits; the
    receipt is the wallet's. This module holds no approval, signing or retry authority.
-3. The approval delivers the answer once (the SDK lane's one-shot delivery). :func:`after_approval` takes it, reads the
+3. The approval delivers the answer once (the Base lane's one-shot delivery). :func:`after_approval` takes it, reads the
    ``model`` the endpoint says answered, and posts the answer into the chat that asked, labelled with the verdict:
 
    * ``match``    -- the endpoint named the model that was paid for;
@@ -48,7 +48,7 @@ MAX_QUESTION_CHARS = 8000
 MAX_ANSWER_TOKENS = 2048
 MAX_TRACKED_REQUESTS = 200
 REQUEST_TIMEOUT_S = 60.0
-#: Base mainnet and Base Sepolia: the rows the x402 SDK lane pays on
+#: Base mainnet and Base Sepolia: the rows the x402 lane on Base pays on
 _LANE_NETWORKS = ("eip155:8453", "eip155:84532")
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
 _LABEL_RE = re.compile(r"^[^\x00-\x1f<>]{1,40}$")
@@ -259,7 +259,7 @@ def model_verdict(asked: str, answered: Any) -> str:
 # --------------------------------------------------------------------------- asking
 
 def _pilot_wallet_for(headers: dict[str, Any]) -> str:
-    """A ready Crypto Pilot wallet on Base whose x402 SDK lane reads this 402, or ''."""
+    """A ready Crypto Pilot wallet on Base whose x402 lane reads this 402, or ''."""
     from core.wallet import custody, x402_sdk
 
     for row in custody.list_wallets():
@@ -273,13 +273,13 @@ def _offer_amount(headers: dict[str, Any], wallet_id: str) -> tuple[int, str]:
     from core.wallet import x402_sdk
 
     spec = x402_sdk.pilot_wallet_row(wallet_id)
-    payment_required = x402_sdk._decode_challenge(headers)
+    payment_required = x402_sdk._raw_challenge(headers)
     entry = x402_sdk._entry_for(payment_required, spec.network) if (spec is not None and payment_required is not None) else None
     if entry is None:
         return 0, ""
-    asset = x402_sdk.eip3009_asset(spec.network, str(getattr(entry, "asset", "") or ""))
+    asset = x402_sdk.eip3009_asset(spec.network, str(entry.get("asset") or ""))
     try:
-        amount = int(str(getattr(entry, "amount", "") or "0"))
+        amount = int(str(entry.get("amount") or "0"))
     except ValueError:
         amount = 0
     return amount, (asset.symbol if asset is not None else "")
@@ -446,7 +446,7 @@ def approval_gate() -> Any:
 
 def _ours(proposal_id: str) -> bool:
     """Whether this payment was parked by :func:`ask`, read from the wallet's own binding (not from this module's
-    store, so a lost or unreadable store cannot hide it): an x402 SDK POST to a ``/chat/completions`` address whose
+    store, so a lost or unreadable store cannot hide it): an x402 POST on Base to a ``/chat/completions`` address whose
     body carries the ``vool-`` end-user id only :func:`ask` writes. A blanked body (already delivered) is not needed:
     such a payment is past its approval."""
     from core.wallet import x402

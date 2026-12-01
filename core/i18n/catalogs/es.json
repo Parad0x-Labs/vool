@@ -941,12 +941,8 @@
     "fault.wallet_credential_mismatch.message": "Las dos entradas no coincidían, así que no se creó nada. Introduce dos veces el mismo PIN o contraseña y reintenta.",
     "fault.wallet_dependency_unavailable.action": "Instala los extras EVM (eth-abi, eth-utils, eth-account) para habilitar los carriles EVM; todo lo demás de la cartera funciona sin ellos.",
     "fault.wallet_dependency_unavailable.message": "Esta compilación no puede firmar EVM ni codificar ABI: las bibliotecas de Ethereum no están instaladas en esta máquina. No se firmó ni envió nada. Solana, la custodia y los techos de gasto no se ven afectados; instala las bibliotecas y reintenta.",
-    "fault.wallet_paykit_unavailable.action": "Instala el extra opcional pay de VOOL en Python 3.11 o posterior para habilitar los pagos con pay-kit; la cartera conserva su propio firmante, sus techos de gasto y su aprobación en cualquier caso.",
-    "fault.wallet_paykit_unavailable.message": "Esta compilación no puede pagar ofertas x402 o MPP de Solana: el extra opcional pay (Solana pay-kit, Python 3.11 o posterior) no está instalado en esta máquina. No se firmó ni envió nada. Todo lo demás de la cartera funciona sin él; instálalo y reintenta.",
     "fault.wallet_payment_channel_off.action": "Activa un canal de pago en los ajustes de Cripto solo si quieres que los pagos pasen por él; el tope y tu aprobación se aplican en todos los canales.",
     "fault.wallet_payment_channel_off.message": "Ese pago pasa por un canal de pago que está desactivado, así que no se firmó ni se envió nada. Activa el canal en Ajustes, Cripto, Canales de pago, y reintenta.",
-    "fault.wallet_x402_sdk_unavailable.action": "Instala el extra opcional x402 de VOOL para pagar ofertas x402 en Base desde una cartera Crypto Pilot; la cartera conserva su propio firmante, sus techos de gasto y su aprobación en cualquier caso.",
-    "fault.wallet_x402_sdk_unavailable.message": "Esta compilación no puede pagar ofertas x402 en Base mediante el x402 Foundation SDK: el extra opcional x402 no está instalado en esta máquina. No se firmó ni envió nada. Todo lo demás de la cartera funciona sin él; instálalo y reintenta.",
     "fault.wallet_device_auth_denied.action": "Reintenta y confirma la solicitud de Touch ID o de la contraseña del Mac que muestra VOOL. Un monedero que aprueba con Touch ID no tiene PIN ni contraseña propios que usar en su lugar. Si la solicitud sigue fallando, restaura el monedero desde su frase de recuperación (un Crypto Pilot, desde la copia de respaldo mostrada en la configuración) y dale un PIN o una contraseña; una exportación de la clave privada sigue necesitando Touch ID o la contraseña del Mac.",
     "fault.wallet_device_auth_denied.message": "Touch ID o la contraseña de tu Mac se rechazó o no abrió este monedero, así que no se creó, cambió, desbloqueó, reveló, firmó ni envió nada. Reintenta.",
     "fault.wallet_device_auth_unavailable.action": "Un monedero nuevo puede aprobar con su propio PIN o contraseña en su lugar. Un monedero que aprueba con Touch ID no tiene PIN ni contraseña propios: si Touch ID y la contraseña del Mac siguen sin estar disponibles, restáuralo desde su frase de recuperación (un Crypto Pilot, desde la copia de respaldo mostrada en la configuración) y dale un PIN o una contraseña. Una exportación de la clave privada solo se abre con Touch ID o la contraseña del Mac, así que restaura el monedero en un Mac donde funcionen y exporta allí.",
@@ -5724,7 +5720,7 @@
     "phone.bot_mail": "Leer mi correo",
     "phone.bot_mail_help": "VOOL puede leer y buscar en tu correo conectado desde {app}. Lo que te muestra allí, como remitentes, asuntos y texto de los mensajes, pasa por {app} y queda guardado en él. Enviar o responder siempre pide permiso en tu ordenador. Activado durante 30 días cada vez."
   },
-  "source_catalog_sha256": "a3ab670f1485338f22dfe15edea25a4439ba236021b68ab59a472d5920bafaa6",
+  "source_catalog_sha256": "cd52f15d70ccf233ef2917bb58568ea185ac1684149a6d3ecb56620807c56a05",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

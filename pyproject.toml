@@ -63,21 +63,6 @@ evm = [
     "eth-utils>=6.0",
     "eth-account>=0.13",
 ]
-# x402 and MPP payments on Solana through Solana pay-kit (core/wallet/paykit_x402.py, paykit_mpp.py): pay-kit
-# parses the 402 and builds the payment; the wallet keeps the cap, the approval, the signature and the receipt.
-# OPTIONAL: without it (or below Python 3.11, pay-kit's floor) that lane reports wallet_paykit_unavailable and
-# nothing else changes. Pinned to the release the lane was tested against. pay-kit 0.10.0 requires anchorpy, whose
-# construct-typing pin keeps `solana` at 0.36, which caps solders below 0.27 (the base install resolves a newer one).
-pay = [
-    "solana-pay-kit==0.10.0; python_version >= '3.11'",
-]
-# x402 on Base through the x402 Foundation SDK (core/wallet/x402_sdk.py), paid from a Crypto Pilot wallet: the SDK reads
-# the 402 and builds the EIP-3009 authorization; the wallet keeps the cap, the approval, the signature and the receipt.
-# OPTIONAL: without it that lane reports wallet_x402_sdk_unavailable and nothing else changes. Its `evm` extra is
-# needed because the SDK's EVM package imports web3 at import time. Pinned to the release the lane was tested against.
-x402 = [
-    "x402[evm]==2.28.0",
-]
 models = [
     # PyTorch publishes no Intel-macOS wheel since 2.3: torch and the packages that require it
     # are skipped there, and local LoRA training reports itself unavailable.
@@ -219,15 +204,6 @@ constraint-dependencies = [
     "ckzg<2.1.6; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "cryptography==50.0.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
-# The `pay` extra is locked in a branch of its own. solana-pay-kit 0.10.0 needs anchorpy, which holds solana at
-# 0.36 and so solders below 0.27, and uv locks all extras together: without this, every install from the lock would
-# drop to solders 0.26. Declaring `pay` to conflict with `models` (installed by neither the installer nor CI) forks
-# the lock, so every other install keeps its packages and only an install with `pay` gets solders 0.26, as pip gives
-# it. The cost: uv refuses `pay` with `models` in one environment (and so `uv sync --all-extras`). Remove once
-# pay-kit makes anchorpy optional.
-conflicts = [
-    [{ extra = "pay" }, { extra = "models" }],
-]
 
 [tool.ruff]
 target-version = "py310"
@@ -323,8 +299,8 @@ testpaths = ["tests", "."]
 # `-o addopts=`, which clears addopts, so --ignore alone does NOT reach the gate's collection.
 # norecursedirs prunes the dir during recursion regardless. The list restates pytest's defaults so
 # adding "recovery" does not drop them.
-# `-p no:pytest_anchorpy`: the optional `pay` extra installs anchorpy (through Solana pay-kit), whose
-# pytest plugin needs pytest-asyncio and pytest-xprocess and stops every pytest run at startup
+# `-p no:pytest_anchorpy`: anchorpy (which the retired `pay` extra installed, through Solana pay-kit; a developer
+# environment from before 0.8.1 may still hold it) registers a pytest plugin that needs pytest-asyncio and pytest-xprocess and stops every pytest run at startup
 # without them. VOOL uses no part of it. The gate's children (ops/pytest_manifest.py,
 # ops/pytest_execution.py) clear addopts, so they block it themselves.
 addopts = ["--ignore=recovery", "-p", "no:pytest_anchorpy"]

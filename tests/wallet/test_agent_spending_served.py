@@ -25,7 +25,7 @@ from tests import served_browser
 from tests.wallet._rig_provider import MODEL, PromptRoutedProvider, seed_daemon
 from tests.wallet._rig_x402_sdk import BASE_SEPOLIA, ScriptedUsdcChain, ScriptedX402SdkResource
 
-pytest.importorskip("x402", reason="the x402 SDK lane is the optional `x402` extra")
+pytest.importorskip("eth_account", reason="x402 on Base signs with the `evm` extra")
 
 pytestmark = [pytest.mark.safety, pytest.mark.served]
 
@@ -41,10 +41,8 @@ class Site(ScriptedX402SdkResource):
     asked_at = ""
 
     def challenge(self):
-        from x402.schemas import PaymentRequired
-
-        return PaymentRequired.model_validate({"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
-                                               "resource": {"url": self.asked_at or self.url, "description": "Base numbers", "mimeType": "application/json"}})
+        return {"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
+                                               "resource": {"url": self.asked_at or self.url, "description": "Base numbers", "mimeType": "application/json"}}
 
 
 def _door(daemon, path: str, body: dict) -> tuple[int, dict]:
