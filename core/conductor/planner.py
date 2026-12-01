@@ -2325,11 +2325,34 @@ def build_plan_from_clauses(
         # adapter (an fx pair, a market symbol), and re-gating that on the raw surface would
         # decline work that is correctly bound; a deterministic operation costs no call and keeps
         # its existing behaviour.
-        if spec.needs_generation and not realization.arguments:
+        # The same question is asked of an operation whose expander IS its recognizer (the
+        # calculation evaluator), whatever arguments the frame adapter assembled: for it, "the
+        # adapter produced arguments" says nothing about whether the run can answer them.
+        if (spec.needs_generation and not realization.arguments) or getattr(
+            spec, "expand_is_recognizer", False
+        ):
             admitted, _admission_error = _try_expand(
                 spec, realization.source_surface, shared, dependency_values=()
             )
             if not admitted:
+                # Words another node already serves are that node's: a refused second reading of
+                # them is not a second request, so it binds there instead of adding a refusal row.
+                start, end = realization.frame_span
+                covering = next(
+                    (
+                        node.node_id
+                        for node in nodes
+                        if node.operation != UNRESOLVED_OPERATION
+                        and start >= 0
+                        and node.clause_span[0] >= 0
+                        and node.clause_span[0] < end
+                        and start < node.clause_span[1]
+                    ),
+                    "",
+                )
+                if covering:
+                    bound[realization.realization_id] = (covering,)
+                    continue
                 non_execution[realization.realization_id] = NonExecutionEvidence(
                     NonExecutionReason.CAPABILITY_UNAVAILABLE,
                     f"{realization.family} does not serve this request",
