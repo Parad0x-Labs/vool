@@ -192,3 +192,45 @@ def test_a_bare_keep_beside_a_request_keeps_nothing(home, judges_say_yes, text):
 def test_keep_in_mind_beside_a_question_is_still_a_remember(home, judges_say_yes):
     assert _kept_in_passing("Keep in mind that my dentist is Dr Okafor. Which toothpaste is best?") == 1
     assert "Okafor" in _entries()
+
+
+# ------------------------------------------------------------ an ask no shape reads
+# Q8tb's Mac proof of #308 (qwen3:8b, German): a turn that told how many crates the person has and asked something
+# beside it, with no question mark, was answered and ended with an unasked "Saved to memory:" line holding the crates
+# sentence. No shape reads that ask (the clause reader knows English heads, the mark was not typed); the keep
+# judgement's own told-as-fact question does, asked of the sentence that was not kept.
+
+_ASKS_NO_SHAPE_READS = (
+    "Wie lange halten die im Keller",
+    "Sag mir, wie ich sie am besten lagere.",
+    "Combien de temps elles se gardent dans la cave",
+)
+
+
+@pytest.fixture()
+def judges_read_the_ask(monkeypatch):
+    """A lasting fact reads yes to every question; a sentence said to the assistant reads no."""
+    import core.intent_arbiter as intent_arbiter
+
+    def told(sentence, *_a, **_k):
+        return "no" if sentence in _ASKS_NO_SHAPE_READS else "yes"
+
+    for name in ("arbitrate_standing_state", "arbitrate_worth_recalling"):
+        monkeypatch.setattr(intent_arbiter, name, lambda *_a, **_k: "yes")
+    monkeypatch.setattr(intent_arbiter, "arbitrate_lasting_fact", told)
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact", told)
+
+
+@pytest.mark.parametrize("text", [
+    "Ich habe drei Kisten Äpfel im Keller. Wie lange halten die im Keller",
+    "Ich habe drei Kisten Äpfel im Keller. Sag mir, wie ich sie am besten lagere.",
+    "J'ai trois caisses de pommes dans la cave. Combien de temps elles se gardent dans la cave",
+])
+def test_an_ask_no_shape_reads_keeps_nothing_beside_it(home, judges_read_the_ask, text):
+    assert not _asks_something_too(text)  # no shape reads it: the judge does
+    assert _kept_in_passing(text) == 0
+    assert _entries() == ""
+
+
+def test_two_told_sentences_are_both_still_kept(home, judges_read_the_ask):
+    assert _kept_in_passing("Ich habe drei Kisten Äpfel im Keller. Meine Schwester wohnt in Gent.") == 2

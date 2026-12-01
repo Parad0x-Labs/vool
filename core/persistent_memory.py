@@ -4259,6 +4259,28 @@ def _judged_lasting_facts(
     return kept
 
 
+def _said_beside_something_else(
+    others: list[str], *, session_id: str | None, source_context: Mapping[str, Any] | None = None
+) -> bool:
+    """Whether a sentence the keep step did not keep is said TO the assistant -- a question or a request -- rather than
+    telling something: the keep judgement's own third question (`arbitrate_told_as_fact`, "telling how something is,
+    or a request to the assistant"), asked of each such sentence until one reads no. Any language: the judge reads
+    meaning, not words. No judge, a failed call or an unreadable answer is not a no: it takes nothing away."""
+    from core.intent_arbiter import arbitrate_told_as_fact
+
+    for said in others:
+        if not str(said or "").strip():
+            continue
+        try:
+            verdict = arbitrate_told_as_fact(said, chat_id=str(session_id or ""),
+                                             source_context=dict(source_context or {}))
+        except Exception:
+            verdict = None
+        if verdict == "no":
+            return True
+    return False
+
+
 def keep_stated_facts(
     text: str,
     *,
@@ -4331,9 +4353,17 @@ def keep_stated_facts(
                 unlisted = []
         except Exception:
             unlisted = []
+    judged = _judged_lasting_facts(unlisted, session_id=policy.chat_id, source_context=source_context)
+    if (facts or judged) and _said_beside_something_else(
+            [said for said in unlisted if said not in judged], session_id=policy.chat_id,
+            source_context=source_context):
+        # The same rule as a question read by its shape above (_asks_something_too), for the asks no shape reads: a
+        # question without its mark or a request in a language the clause reader does not know. Q8tb's Mac proof of
+        # #308 (qwen3:8b, German): a turn that told how many crates the person has and asked something beside it was
+        # answered, and ended with an unasked "Saved to memory:" line holding the crates sentence.
+        facts, judged = _facts_asked_to_be_kept(clean), []
     facts = [*facts, *(_kept_fact_words(fact, session_id=policy.chat_id, source_context=source_context)
-                       for fact in _judged_lasting_facts(unlisted, session_id=policy.chat_id,
-                                                         source_context=source_context))]
+                       for fact in judged)]
     if facts and _keep_not_wanted(clean, session_id=policy.chat_id, source_context=source_context):
         # The person said it and asked VOOL not to keep it: nothing of it is written. Mac run17 (1bf694c5): "mein Hamster
         # heißt Wirbelwind, aber speicher das nicht" was read none by both readings, so the memory lane's own
