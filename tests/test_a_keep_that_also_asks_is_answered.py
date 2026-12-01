@@ -119,3 +119,30 @@ def test_the_keep_step_keeps_nothing_said_beside_a_question(home, judges_say_yes
 def test_the_keep_step_still_keeps_a_fact_said_alone(home, judges_say_yes):
     assert _kept_in_passing("My sister keeps bees on her roof in Ghent.") == 1
     assert "bees" in _entries()
+
+
+# ------------------------------------------------------------ an ask with no question mark
+# Coordinator review, Dec 1: "Tell me a good gift for her" asks too. The turn's clause reader decides; the mark is an
+# extra signal.
+
+
+@pytest.mark.parametrize("text", [
+    "My grandmother just turned 90 and walks every morning. Tell me a good gift for her.",
+    "Our boiler is fourteen years old. Suggest what to check before winter.",
+])
+def test_a_request_without_a_question_mark_asks_too(home, judges_say_yes, text):
+    assert _asks_something_too(text)
+    _judged(text, "keep")
+    handled, _reply = _turn(text)
+    assert not handled
+    assert _kept_in_passing(text) == 0
+    assert _entries() == ""
+
+
+@pytest.mark.parametrize("text", [
+    "Remember that my gym locker is number 27.",
+    "Note that the bin men come on Wednesdays.",
+    "Our neighbour's cat is called Pepper and she sleeps in our shed.",
+])
+def test_a_keep_ask_or_a_statement_alone_asks_nothing(text):
+    assert not _asks_something_too(text)
