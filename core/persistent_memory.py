@@ -3380,9 +3380,15 @@ def _judged_memory_turn(
         # One lead at most is left off a kept fact: a fact whose lead went above is kept as it now stands. Mac run19
         # (f7e6cf69): "Prasau isiminti — mano valtis oranzine, laikau ja sandeliuke." lost its lead at the dash, then
         # the picker read "mano valtis oranzine," as a second lead and only "laikau ja sandeliuke" was saved.
+        told = [_told_as_fact(fact, session_id=session_id, source_context=source_context) for fact in facts]
+        # A sentence of the keep that is not told as a fact is said to the assistant: an ask beside the keep that no
+        # shape read (no question mark, a language the clause reader does not know). Mac check of db5d120
+        # (qwen3:8b): "Merke dir, dass mein Fahrradschloss 4471 ist. Wie lange hält so ein Schloss" kept the code and
+        # answered "Gemerkt. Das behalte ich." alone: the question was dropped. The fact is still kept here, and the
+        # turn goes on so the ask is answered; the reply names the save from the turn's receipt.
+        asks_beside = len(facts) > 1 and not all(told)
         facts = [fact if lead_gone else _kept_fact_words(fact, session_id=session_id, source_context=source_context)
-                 for fact, lead_gone in zip(facts, led, strict=True)
-                 if _told_as_fact(fact, session_id=session_id, source_context=source_context)]
+                 for fact, lead_gone, is_told in zip(facts, led, told, strict=True) if is_told]
         if not facts:
             reply = _judged_recall_reply(text, session_id=session_id, policy=policy, source_context=source_context)
             if reply is None and not _chat_earlier_user_turns(session_id):
@@ -3401,12 +3407,12 @@ def _judged_memory_turn(
             return True, ("You asked me to forget that in this chat, so I won't keep it here. "
                           "In a new chat I can remember it again.")
         if added:
-            return True, KEPT_REPLY
+            return None if asks_beside else (True, KEPT_REPLY)
         from core.secret_redaction import contains_secret
 
         if any(contains_secret(fact) for fact in facts):
             return True, EVERYDAY_SECRET_REFUSED
-        return True, ALREADY_KEPT_REPLY
+        return None if asks_beside else (True, ALREADY_KEPT_REPLY)
     reply = _judged_recall_reply(text, session_id=session_id, policy=policy, source_context=source_context)
     return None if reply is None else (True, reply)
 
