@@ -35,6 +35,7 @@ _MODEL_REVIEW_EVENT_STATES = {
     "model_lane_verifier_failed": "runtime_failed",
     "model_lane_verifier_blocked": "blocked",
     "model_lane_verifier_degraded": "degraded",
+    "model_lane_verifier_single_model": "single_model",
 }
 _FAILED_EVIDENCE_EVENT_TYPES = {
     "task_envelope_failed",

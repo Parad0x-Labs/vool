@@ -5039,18 +5039,22 @@ class MemoryFirstRouter:
             return "not_required"
         verifier_provider_id = str(autopilot_plan.get("verifier_provider_id") or "").strip()
         if not verifier_provider_id:
+            # The plan found no second model that could review this answer (one model on the computer, or none
+            # other that fits or is ready). That is a fact about the computer, not a failed review: said as a calm
+            # note, never as an error, and never as a review that ran. Mac run of 149fa35 (qwen3:8b alone): every
+            # turn routed to a deep task kind ended "Model review unavailable" with a red cross.
             _emit_model_routing_event(
                 source_context,
-                "model_lane_verifier_blocked",
-                "Verifier was required, but no verifier lane was available.",
+                "model_lane_verifier_single_model",
+                "Not cross-checked: no second model was available to review this answer.",
                 lane="verifier",
                 lane_type="verifier",
-                phase="blocked",
-                verifier_status="blocked",
+                phase="not_run",
+                verifier_status="single_model",
                 primary_provider_id=getattr(primary_manifest, "provider_id", ""),
                 primary_model_id=getattr(primary_manifest, "model_name", ""),
             )
-            return "blocked"
+            return "single_model"
         primary_provider_id = str(getattr(primary_manifest, "provider_id", "") or "").strip()
         if verifier_provider_id == primary_provider_id:
             # The plan chose its verifier against the PRIMARY IT PLANNED; the lane then fell back
@@ -8504,6 +8508,7 @@ _VERIFIER_FAILED = {
     "flagged",
 }
 _VERIFIER_UNAVAILABLE = {
+    "single_model",
     "blocked",
     "blocked_failed_lane",
     "degraded_same_model",
@@ -8608,7 +8613,7 @@ def _verifier_status(autopilot_plan: dict[str, Any]) -> str:
     if not selected_provider:
         return "blocked"
     if not verifier_provider:
-        return "blocked"
+        return "single_model"
     if verifier_provider == selected_provider:
         return "degraded_same_model"
     return "independent"
