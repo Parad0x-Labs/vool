@@ -150,7 +150,9 @@ def test_a_plain_name_is_shown_as_it_is():
 def test_every_package_in_the_repository_still_reads():
     manifests = sorted(path for folder in ("plugins", "examples", "tests/fixtures")
                        for path in (REPO / folder).rglob(".codex-plugin/plugin.json"))
-    assert len(manifests) >= 5
+    # The bundled UsePod and Eyebrow packages left core in v0.8.1; the database plugin, the template and the
+    # scanner fixture remain, and each must still read.
+    assert len(manifests) >= 3
     for path in manifests:
         loaded = load_manifest(path)
         for contract in loaded.contracts:
