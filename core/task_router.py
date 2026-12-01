@@ -828,8 +828,14 @@ _SQUARE_ROOT_RE = re.compile(
     re.IGNORECASE,
 )
 _POWER_RE = re.compile(rf"\b(?P<n>{_MATH_NUMBER})\s+(?P<word>squared|cubed)\b", re.IGNORECASE)
+#: "18% of 350" in any language, by shape: the percent SIGN (or its full-width or Arabic form),
+#: then ONE short word -- whatever the person's language uses for "of" ("von", "de", "di", "van",
+#: "av", "z", "из") -- then the base. The English words "percent"/"per cent" keep their "of". Real
+#: app, 2026-12-01: "wie viel sind 18% von 350?" was answered "nothing in it was something this
+#: step could work on", because only the English "of" was read.
 _PERCENT_OF_RE = re.compile(
-    rf"\b(?P<pct>{_MATH_NUMBER})\s*(?:%|percent|per\s*cent)\s+of\s+(?P<n>{_MATH_NUMBER})\b",
+    rf"\b(?P<pct>{_MATH_NUMBER})\s*(?:[%\uff05\u066a]\s*[^\W\d_]{{1,4}}|(?:percent|per\s*cent)\s+of)\s+"
+    rf"(?P<n>{_MATH_NUMBER})\b",
     re.IGNORECASE,
 )
 #: Exactly-grouped thousands separators inside an arithmetic expression ("2,340 * 3").
