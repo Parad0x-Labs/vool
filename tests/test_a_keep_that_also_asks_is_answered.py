@@ -146,3 +146,28 @@ def test_a_request_without_a_question_mark_asks_too(home, judges_say_yes, text):
 ])
 def test_a_keep_ask_or_a_statement_alone_asks_nothing(text):
     assert not _asks_something_too(text)
+
+
+# ------------------------------------------------------------ an explicit remember beside a question
+# Mac check of fa79d38 (qwen3:8b): "Remember that my dentist is Dr Okafor. Which toothpaste is best for sensitive
+# gums?" was answered and the remember was dropped without a word (the same on main). Only an explicit remember saves
+# beside a question, so it does.
+
+
+def test_an_explicit_remember_beside_a_question_is_kept_and_the_question_answered(home, judges_say_yes):
+    from core.memory import keep_receipt
+
+    text = "Remember that my dentist is Dr Okafor. Which toothpaste is best for sensitive gums?"
+    handled, _reply = _turn(text)
+    assert not handled  # the question is the model's to answer
+    with keep_receipt.collecting() as receipt:
+        assert _kept_in_passing(text) == 1
+    assert receipt.saved == ["my dentist is Dr Okafor"], receipt.saved
+    assert "Okafor" in _entries() and "toothpaste" not in _entries()
+
+
+def test_only_the_remembered_clause_is_kept_beside_a_question(home, judges_say_yes):
+    text = "My sister lives in Ghent. Note that her birthday is on 3 May. What should I send her?"
+    assert _kept_in_passing(text) == 1
+    saved = _entries()
+    assert "3 May" in saved and "Ghent" not in saved
