@@ -1133,6 +1133,9 @@ def looks_like_advice_only_execution_prompt(user_text: str) -> bool:
         " what should ",
         " should i ",
         " should we ",
+        # The same ask with the person first: "any quick fix i should try first?".
+        " i should ",
+        " we should ",
     )
     execution_markers = (
         " run ",
