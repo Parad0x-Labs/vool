@@ -19,7 +19,7 @@ import uuid
 
 import pytest
 
-from tests.wallet._rig_paykit import MAINNET_CAIP2, PAID_BODY, ScriptedMppResource, ScriptedPayKitResource
+from tests.wallet._rig_paykit import MAINNET_CAIP2, PAID_BODY, ScriptedPayKitResource
 from tests.wallet._simulated_solana import MAINNET_GENESIS, USDC_MAINNET_MINT, SimulatedSolanaNode
 from tests.wallet.test_crypto_pilot_dispatch import (
     PIN,
@@ -31,8 +31,6 @@ from tests.wallet.test_crypto_pilot_dispatch import (
     node,  # the scripted node the pilot fixture runs on
     pilot,  # Crypto on, Test networks, Solana Devnet's lane ready
 )
-
-pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
 
 pytestmark = [pytest.mark.safety]
 AMOUNT = 700_000  # lamports, under the cap the capped fixture sets
@@ -173,53 +171,44 @@ def test_an_x402_request_is_quoted_approved_once_paid_once_and_settled_from_the_
         assert len(resource.paid_requests) == 1
 
 
-@pytest.mark.parametrize("sponsored", [True, False], ids=["site-pays-fee", "wallet-pays-fee"])
-def test_an_mpp_charge_is_paid_from_the_pilot_sheet_and_the_fee_settles_at_what_the_chain_charged(capped, sponsored):
-    from core.wallet import paykit_x402, proposals, x402
+def test_an_mpp_charge_parked_before_0_8_1_is_never_quoted_approved_or_signed(capped):
+    """MPP charges were built by Solana pay-kit before 0.8.1. One still parked in an older wallet store (made here by
+    giving a parked Solana x402 proposal the retired origin) is never quoted, and no approval door asks for the PIN."""
+    from core.wallet import proposals
+    from core.wallet.errors import WalletFault
+    from core.wallet.store import connection
 
-    node = capped
     wallet = _ready_pilot_wallet()
-    with ScriptedMppResource(node, amount_minor=AMOUNT, recipient=_sol_key(), sponsored=sponsored) as resource:
-        parked = _park(resource, wallet, method="POST", body=b'{"q": 1}')
-        assert proposals.get_proposal(parked.proposal_id).origin == proposals.ORIGIN_MPP_PAYKIT
+    with ScriptedPayKitResource(capped, amount_minor=AMOUNT, pay_to=_sol_key()) as resource:
+        parked = _park(resource, wallet)
         quote = _quote(parked.proposal_id)
-        block = quote["fields"]["paykit"]
-        binding = x402.binding_for_proposal(parked.proposal_id)
-        fee_max = 0 if sponsored else int(binding["max_network_fee_minor"])
-        assert (block["protocol"], block["sponsored"], block["payer_fee_max_minor"]) == ("mpp", sponsored, fee_max)
-        assert quote["fields"]["fee_max_minor"] == fee_max and (sponsored or fee_max > 0)
-        if not sponsored:
-            assert not quote["fields"]["review"]["network_line"].startswith("Network fee: paid by the site")
-
-        result = _approve(parked.proposal_id, quote)
-        assert result["paykit"]["delivered"] is True and result["paykit"]["protocol"] == "mpp"
-        assert len(resource.paid_requests) == 1 and resource.paid_requests[0]["body"] == b'{"q": 1}'
-        tx_id = resource.landed[0]
-        row = _row(parked.proposal_id)
-        assert (row["state"], row["tx_id"]) == ("confirmed", tx_id)
-        assert (row["payer_signature"] == tx_id) is not sponsored, "unsponsored: the id is this wallet's own signature"
-        assert _message_blockhash(node.transactions, tx_id) == row["blockhash"]
-        assert _hold(parked.proposal_id) == (AMOUNT, 0 if sponsored else node.transaction_fee, "settled")
-        assert paykit_x402.delivered_body(parked.proposal_id) == PAID_BODY and node.send_count() == 0
+        with connection() as conn:
+            conn.execute("UPDATE wallet_proposals SET origin = ? WHERE proposal_id = ?", (proposals.ORIGIN_MPP_PAYKIT, parked.proposal_id))
+        assert proposals.get_proposal(parked.proposal_id).origin == proposals.ORIGIN_MPP_PAYKIT
+        with pytest.raises(WalletFault) as requoted:
+            _quote(parked.proposal_id)
+        assert (requoted.value.code, requoted.value.context["reason"]) == ("wallet_quote_unavailable", "payment_lane_removed")
+        approver = _CountingApprover()
+        with pytest.raises(WalletFault) as refused:
+            _approve_counting(parked.proposal_id, quote, approver)
+        assert refused.value.context["reason"] == "payment_lane_removed" and approver.asked == 0
+        assert (_hold(parked.proposal_id), resource.paid_requests) == (None, [])
+    assert capped.send_count() == 0
 
 
-@pytest.mark.parametrize("protocol", ["x402", "mpp"])
-def test_a_mainnet_usdc_payment_moves_exactly_the_approved_amount_and_the_site_pays_the_fee(mainnet, protocol):
+def test_a_mainnet_usdc_payment_moves_exactly_the_approved_amount_and_the_site_pays_the_fee(mainnet):
     from core.wallet.store import connection
 
     chain = mainnet
     wallet = _mainnet_wallet(chain)
     site = _site_account(chain)
-    if protocol == "x402":
-        resource = ScriptedPayKitResource(chain, amount_minor=USDC_AMOUNT, asset=USDC_MAINNET_MINT, pay_to=site, network=MAINNET_CAIP2)
-    else:
-        resource = ScriptedMppResource(chain, amount_minor=USDC_AMOUNT, currency=USDC_MAINNET_MINT, recipient=site, network="mainnet", decimals=6)
+    resource = ScriptedPayKitResource(chain, amount_minor=USDC_AMOUNT, asset=USDC_MAINNET_MINT, pay_to=site, network=MAINNET_CAIP2)
     chain.fund_sol(str(resource.fee_payer.pubkey()), 5_000_000)
     with resource:
         parked = _park(resource, wallet)
         quote = _quote(parked.proposal_id)
         fields = quote["fields"]
-        assert (fields["asset"], fields["amount_minor"], fields["fee_max_minor"], fields["paykit"]["protocol"]) == ("USDC", USDC_AMOUNT, 0, protocol)
+        assert (fields["asset"], fields["amount_minor"], fields["fee_max_minor"], fields["paykit"]["protocol"]) == ("USDC", USDC_AMOUNT, 0, "x402")
         result = _approve(parked.proposal_id, quote)
         assert result["transfer"]["state"] == "confirmed" and result["paykit"]["delivered"] is True, result
         tx_id = resource.landed[0]
@@ -253,9 +242,8 @@ def _approve_counting(proposal_id: str, quote: dict, approver: _CountingApprover
     return lifecycle.default_lifecycle().approve_pilot_transfer(proposal_id, quote_id=quote["quote_id"], quote_digest=quote["digest"], approver=approver)
 
 
-@pytest.mark.parametrize("protocol", ["x402", "mpp"])
 @pytest.mark.parametrize("why", ["setup_unfinished", "row_not_ready"])
-def test_a_pilot_wallet_the_sheet_cannot_pay_from_is_refused_before_any_proposal(capped, monkeypatch, protocol, why):
+def test_a_pilot_wallet_the_sheet_cannot_pay_from_is_refused_before_any_proposal(capped, monkeypatch, why):
     from core.wallet import capabilities, paykit_x402, pilot_custody, proposals
     from core.wallet.errors import WalletFault
 
@@ -265,7 +253,7 @@ def test_a_pilot_wallet_the_sheet_cannot_pay_from_is_refused_before_any_proposal
         wallet = _ready_pilot_wallet()
         monkeypatch.setattr(capabilities, "PILOT_TRANSFER_READY_ROWS", frozenset())
     payee = _sol_key()
-    resource = ScriptedPayKitResource(capped, amount_minor=AMOUNT, pay_to=payee) if protocol == "x402" else ScriptedMppResource(capped, amount_minor=AMOUNT, recipient=payee)
+    resource = ScriptedPayKitResource(capped, amount_minor=AMOUNT, pay_to=payee)
     with resource:
         with pytest.raises(WalletFault) as exc:
             paykit_x402.fetch_paid(resource.url, wallet_id=wallet["wallet_id"], method="GET", body=b"")
@@ -338,28 +326,6 @@ def test_a_binding_changed_after_the_quote_is_refused_before_the_pin(capped, cha
         assert (_hold(parked.proposal_id), _row(parked.proposal_id), resource.paid_requests) == (None, {}, [])
 
 
-def test_without_paykit_the_quote_and_the_approval_refuse_typed(capped, monkeypatch):
-    from core.wallet import paykit_x402
-    from core.wallet.errors import WalletFault
-
-    wallet = _ready_pilot_wallet()
-    with ScriptedPayKitResource(capped, amount_minor=AMOUNT, pay_to=_sol_key()) as resource:
-        parked = _park(resource, wallet)
-        quote = _quote(parked.proposal_id)
-        # the extra goes missing (an install without it): its import fails as a missing package does; nothing in the
-        # wallet is patched
-        monkeypatch.setitem(sys.modules, "solana_pay_kit.protocols.x402.client.exact.payment", None)
-        assert paykit_x402.availability() == (False, "paykit_not_installed")
-        with pytest.raises(WalletFault) as quoted:
-            _quote(parked.proposal_id)
-        assert quoted.value.code == "wallet_paykit_unavailable"
-        approver = _CountingApprover()
-        with pytest.raises(WalletFault) as refused:
-            _approve_counting(parked.proposal_id, quote, approver)
-        assert refused.value.code == "wallet_paykit_unavailable" and approver.asked == 0
-        assert (_hold(parked.proposal_id), resource.paid_requests) == (None, [])
-
-
 def test_with_its_channel_off_the_payment_is_refused_before_the_pin(capped):
     from core.wallet import channels
     from core.wallet.errors import WalletFault
@@ -373,28 +339,6 @@ def test_with_its_channel_off_the_payment_is_refused_before_the_pin(capped):
         with pytest.raises(WalletFault) as refused:
             _approve_counting(parked.proposal_id, quote, approver)
         assert refused.value.code == "wallet_payment_channel_off" and approver.asked == 0
-        assert (_hold(parked.proposal_id), resource.paid_requests) == (None, [])
-
-
-def test_an_mpp_challenge_that_expired_after_the_quote_is_refused_before_the_pin(capped):
-    from core.wallet import paykit_x402, x402
-    from core.wallet.errors import WalletFault
-
-    wallet = _ready_pilot_wallet()
-    with ScriptedMppResource(capped, amount_minor=AMOUNT, recipient=_sol_key()) as resource:
-        parked = _park(resource, wallet)
-        quote = _quote(parked.proposal_id)
-        binding = paykit_x402.binding_for(parked.proposal_id)
-        offer = json.loads(binding["offer_json"])
-        offer["challenge"]["expires"] = "2020-01-01T00:00:00Z"
-        x402._update_binding(binding["request_digest"], offer_json=json.dumps(offer))
-        approver = _CountingApprover()
-        with pytest.raises(WalletFault) as refused:
-            _approve_counting(parked.proposal_id, quote, approver)
-        assert (refused.value.code, refused.value.context["reason"], approver.asked) == ("wallet_quote_expired", "mpp_challenge_expired", 0)
-        with pytest.raises(WalletFault) as requoted:
-            _quote(parked.proposal_id)
-        assert requoted.value.context["reason"] == "mpp_challenge_expired", "a fresh sheet says why it cannot be paid"
         assert (_hold(parked.proposal_id), resource.paid_requests) == (None, [])
 
 
@@ -536,10 +480,9 @@ def test_a_payment_whose_answer_was_lost_is_settled_from_the_chain_and_not_deliv
         assert len(resource.paid_requests) == 1
 
 
-@pytest.mark.parametrize("sponsored", [True, False], ids=["site-pays-fee", "wallet-pays-fee"])
-def test_a_charge_that_repeats_a_paid_charges_transaction_is_never_delivered_or_left_held(capped, sponsored):
-    """The site repeats its offer (the same order id, payee and amount) for another request before the chain moved on:
-    pay-kit builds, over the blockhash the lane read, byte for byte the transaction this wallet already paid. It never
+def test_an_offer_that_repeats_a_paid_offers_transaction_is_never_delivered_or_left_held(capped):
+    """The site repeats its offer (the same memo, payee and amount) for another request before the chain moved on: the
+    wallet builds, over the blockhash the lane read, byte for byte the transaction it already paid. It never
     leaves: the request is not delivered, the claim is released and nothing is counted twice. Once the chain moved on,
     the request is paid with a transaction of its own."""
     from core.wallet import proposals
@@ -547,7 +490,7 @@ def test_a_charge_that_repeats_a_paid_charges_transaction_is_never_delivered_or_
 
     node = capped
     wallet = _ready_pilot_wallet()
-    with ScriptedMppResource(node, amount_minor=AMOUNT, recipient=_sol_key(), sponsored=sponsored) as resource:
+    with ScriptedPayKitResource(node, amount_minor=AMOUNT, pay_to=_sol_key(), memo="order-7") as resource:
         first = _park(resource, wallet, method="POST", body=b'{"q": 1}')
         paid = _approve(first.proposal_id, _quote(first.proposal_id))
         assert paid["paykit"]["delivered"] is True and len(resource.landed) == 1
@@ -558,7 +501,7 @@ def test_a_charge_that_repeats_a_paid_charges_transaction_is_never_delivered_or_
         assert len(resource.paid_requests) == 1 and len(resource.landed) == 1, "the repeated transaction never left"
         assert _row(second.proposal_id)["state"] == "released" and _hold(second.proposal_id)[2] == "released"
         assert proposals.get_proposal(second.proposal_id).state != proposals.STATE_CONFIRMED
-        assert _hold(first.proposal_id) == (AMOUNT, 0 if sponsored else node.transaction_fee, "settled")
+        assert _hold(first.proposal_id) == (AMOUNT, 0, "settled")
 
         node.advance_blockhash()
         again = _park(resource, wallet, method="POST", body=b'{"q": 2}')

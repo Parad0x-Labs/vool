@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # VOOL-Fehlerbuch
@@ -13,8 +13,8 @@ Alle Fehler, die VOOL dir zeigen kann, erzeugt aus dem eigenen Fehlerkatalog der
 
 - **Schema:** `vool.fault.v1`
 - **Katalogversion:** `1`
-- **Katalog-Prüfsumme:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Anzahl der Fehler:** 59
+- **Katalog-Prüfsumme:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Anzahl der Fehler:** 57
 
 Jeder Code ist fest und wird nie für eine andere Bedeutung wiederverwendet. Jeder Code hat weiter unten einen eigenen Abschnitt, dessen Überschrift der Code selbst ist. Wenn du diese Seite also nach dem Code durchsuchst, so wie du ihn bekommen hast, findest du seinen Abschnitt, und ein Link auf den Abschnitt ist die Adresse dieser Seite, gefolgt von `#` und dem Code mit Bindestrichen statt Unterstrichen. Jeder Abschnitt sagt, was passiert ist, was womöglich schon passiert ist, was als Nächstes zu tun ist und ob ein erneuter Versuch helfen kann. Steht ein Code, den du bekommen hast, nicht in diesem Buch, stammt er nicht aus dieser Version von VOOL: Prüfe, welche Version ihn angezeigt hat, oder melde ihn mit dem Code, so wie er geschrieben ist.
 
@@ -67,7 +67,6 @@ Jeder Code ist fest und wird nie für eine andere Bedeutung wiederverwendet. Jed
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Ausgabengrenze überschritten | mittel | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_not_found`](#wallet-not-found) | Wallet, Vorschlag oder Empfänger nicht erkannt | niedrig | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Wallet-Passwort ungültig | niedrig | Nichts wurde gesendet, signiert oder geändert |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Erweiterung pay für Solana nicht installiert | mittel | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Zahlungskanal ausgeschaltet | niedrig | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN ungültig | niedrig | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Vorschau abgelaufen oder ersetzt | niedrig | Nichts wurde gesendet, signiert oder geändert |
@@ -78,7 +77,6 @@ Jeder Code ist fest und wird nie für eine andere Bedeutung wiederverwendet. Jed
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Wallet kann von hier nicht signieren | mittel | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Schlüsselspeicher nur im Arbeitsspeicher | mittel | Nichts wurde gesendet, signiert oder geändert |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Bezahlte Ressource über der automatischen Obergrenze | mittel | Nichts wurde gesendet, signiert oder geändert |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | Erweiterung x402 nicht installiert | mittel | Nichts wurde gesendet, signiert oder geändert |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Zahlungsschema nicht unterstützt | niedrig | Nichts wurde gesendet, signiert oder geändert |
 
 ## Verfügbarkeit
@@ -579,18 +577,6 @@ Alle Codes in alphabetischer Reihenfolge. Die Überschrift des Abschnitts ist de
 - **Erneuter Versuch:** Versuche es erneut, nachdem du die Änderung vorgenommen hast, die dieser Eintrag nennt.
 - **Schweregrad:** niedrig · **Kategorie:** Richtlinie
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Erweiterung pay für Solana nicht installiert**
-
-- **Was passiert ist:** Dieser Build kann keine Solana-Angebote über x402 oder MPP bezahlen: Die optionale Erweiterung pay (Solana pay-kit, Python 3.11 oder neuer) ist auf diesem Rechner nicht installiert. Es wurde nichts signiert oder gesendet. Jede andere Wallet-Funktion läuft ohne sie; nach der Installation versuche es erneut.
-- **Was womöglich schon passiert ist:** Nichts wurde gesendet, signiert oder geändert
-- **Was als Nächstes zu tun ist:** Installiere die optionale Erweiterung pay von VOOL unter Python 3.11 oder neuer, um pay-kit-Zahlungen zu aktivieren; die Wallet behält in jedem Fall ihren eigenen Signierer, ihre Ausgabengrenzen und ihre Freigabe.
-- **Erneuter Versuch:** Versuche es erneut, nachdem du die Änderung vorgenommen hast, die dieser Eintrag nennt.
-- **Schweregrad:** mittel · **Kategorie:** Richtlinie
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Alle Codes in alphabetischer Reihenfolge. Die Überschrift des Abschnitts ist de
 - **Was als Nächstes zu tun ist:** Erhöhe VOOL_WALLET_X402_CAP_MINOR bewusst oder zahle für die Ressource über einen ausdrücklichen Antrag.
 - **Erneuter Versuch:** Sende dieselbe Anfrage nicht unverändert erneut.
 - **Schweregrad:** mittel · **Kategorie:** Richtlinie · **Sicherheitsrelevant:** ja
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**Erweiterung x402 nicht installiert**
-
-- **Was passiert ist:** Dieser Build kann keine x402-Angebote auf Base über das x402 Foundation SDK bezahlen: Die optionale Erweiterung x402 ist auf diesem Rechner nicht installiert. Es wurde nichts signiert oder gesendet. Jede andere Wallet-Funktion läuft ohne sie; nach der Installation versuche es erneut.
-- **Was womöglich schon passiert ist:** Nichts wurde gesendet, signiert oder geändert
-- **Was als Nächstes zu tun ist:** Installiere die optionale Erweiterung x402 von VOOL, um x402-Angebote auf Base aus einer Crypto-Pilot-Wallet zu bezahlen; die Wallet behält in jedem Fall ihren eigenen Signierer, ihre Ausgabengrenzen und ihre Freigabe.
-- **Erneuter Versuch:** Versuche es erneut, nachdem du die Änderung vorgenommen hast, die dieser Eintrag nennt.
-- **Schweregrad:** mittel · **Kategorie:** Richtlinie
 
 <a name="x402-scheme-unavailable"></a>
 

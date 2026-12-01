@@ -3,6 +3,23 @@
 All notable changes to VOOL. Dates are YYYY-MM-DD. Earlier internal development
 history is not republished here.
 
+## [Unreleased]
+
+### Changed
+- **x402 payments are built by VOOL's own client.** Paying a site in USDC or SOL on Solana, and in
+  USDC on Base, no longer goes through Solana pay-kit or the x402 Foundation SDK. The payment is the
+  same canonical x402 `exact` payment, still signed only after the wallet checks it moves exactly
+  the amount you approved to the payee you approved.
+- **x402 on Solana now ships in the app** instead of needing an optional extra. Crypto stays off
+  until you turn it on.
+- The optional `pay` and `x402` extras are gone, and with them anchorpy, web3 and the older Solana
+  library they pulled in.
+
+### Removed
+- **MPP charges** (the Machine Payments Protocol `Payment` challenge) are no longer paid. A site
+  that asks only for MPP gets a plain refusal that names it, and an MPP charge parked by an earlier
+  version is never quoted or paid.
+
 ## [0.8.0-beta] — 2026-11-29
 
 The first part of 0.8, about the two things a chat app must never do: forget what you just said, and
@@ -93,6 +110,19 @@ die instead of answering. The full feature list is in
 - Plainer refusals for a skill that copies another one, names tools VOOL does not have, or comes in a zip with extra files. The import preview shows the skill's text as plain text, and pack names VOOL uses itself (such as `registry-...`) are refused.
 - A skill's name can no longer write text outside its own block in VOOL's instructions, and each skill's text is marked with where it came from.
 - VOOL's developer skills no longer join everyday requests because of words like "test" or "feature", and a built-in skill cannot be installed as a copy.
+
+### Known limitations
+- The Mac apps are not notarized by Apple yet, so macOS asks once on first open.
+- On Intel Macs, local models run on the processor and are slow. A long memory answer can time
+  out, so use a cloud model there for now.
+- **Find local servers** adds model apps on this computer that need no key. An app that asks for
+  a key, or one on another computer, can't be added there yet; a service reached over `https://`
+  can be added as a custom endpoint.
+- The dictation and voice conversation buttons are shown but switched off.
+- Sharing a skill sends only its text, so a skill with extra files can't be shared yet.
+- Paying websites through x402 or MPP on Solana (Solana pay-kit) is not in the downloads.
+- Scanned PDFs are read on Macs only. PDFs with a text layer read everywhere.
+- The phone app is for Android only. Drop and Lend a job are early test versions.
 
 ## [0.7.7-beta] — 2026-11-02
 

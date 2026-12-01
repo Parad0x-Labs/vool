@@ -1,19 +1,19 @@
-"""x402 on Base through the x402 Foundation SDK, paid from a Crypto Pilot wallet: the protocol is theirs, the money
-authority stays this wallet's.
+"""x402 on Base, paid from a Crypto Pilot wallet: VOOL's own EIP-3009 client, the money authority this wallet's.
 
-The `x402 Foundation SDK <https://github.com/x402-foundation/x402>`_ (Apache-2.0) reads a v2 ``PAYMENT-REQUIRED``
-challenge and builds the ``exact`` EVM payment: an EIP-3009 ``transferWithAuthorization`` the resource's facilitator
-submits and pays the gas for. This lane uses only its schemas, its client and its header codecs, and keeps every
-decision about money here:
+A v2 ``PAYMENT-REQUIRED`` challenge's ``exact`` EVM entry is paid with an EIP-3009 ``transferWithAuthorization``
+the resource's facilitator submits and pays the gas for. This lane reads the challenge, builds the authorization from
+the approved terms (:func:`build_payment_header`, on ``core.wallet.evm``'s typed data) and keeps every decision about
+money here:
 
 1. A 402 the ordinary x402 door meets for a Crypto Pilot wallet on Base or Base Sepolia (:func:`claims_challenge`)
    becomes ONE capped proposal bound to that exact request, under the origin ``x402_sdk`` (:func:`park_challenge`),
    when its ``exact`` entry for the wallet's own row names the registry's EIP-3009 token. Nothing is signed. The
-   request binding, its one key per request and its replay rules are the pay-kit lane's (``core.wallet.paykit_x402``).
+   request binding, its one key per request and its replay rules are the Solana x402 lane's
+   (``core.wallet.paykit_x402``).
 2. The owner approves it on the Crypto Pilot sheet: one quote, one credential. The lifecycle claims it (the amount
-   held; no network fee, the facilitator pays it), then the SDK builds the payment inside the signing session through
-   :class:`GuardedTypedDataSigner`, which signs ONCE and only typed data that is exactly the approved transfer
-   (:func:`verify_authorization_request`), then the SAME stored request goes once, with the payment, to the
+   held; no network fee, the facilitator pays it), then the authorization is built inside the signing session and
+   signed through :class:`GuardedTypedDataSigner`, which signs ONCE and only typed data that is exactly the approved
+   transfer (:func:`verify_authorization_request`), then the SAME stored request goes once, with the payment, to the
    challenged origin only.
 3. Settlement is believed only from the chain: a successful receipt carrying, from the token contract, this wallet's
    ``AuthorizationUsed`` for this nonce and its ``Transfer`` of exactly the approved amount to the approved payee
@@ -22,9 +22,10 @@ decision about money here:
    block is past its ``validBefore``: only then does the payment fail, with nothing moved and no fee, and the amount
    stop counting against the limits (one that never left is released then).
 
-The SDK is an optional dependency (the ``x402`` extra: ``x402[evm]``, whose EVM package imports web3). Without it,
-:func:`availability` says why and the door refuses typed (``wallet_x402_sdk_unavailable``, naming the extra) before
-anything is parked. VOOL's own x402 client keeps every other wallet's offers, unchanged.
+Signing needs the ``evm`` extra (eth-account), which the app ships; without it the wallet's EVM lanes refuse typed
+(``wallet_dependency_unavailable``). (Before 0.8.1 this lane delegated reading and building to the x402 Foundation
+SDK, an optional extra; the module, origin, channel and binding names kept from then are stored values, unchanged so
+payments recorded then still read.)
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ import base64
 import contextlib
 import hashlib
 import json
-import sys
+import secrets
 import time
 from typing import Any
 
@@ -40,11 +41,6 @@ from core.wallet import chains, config, custody, proposals
 from core.wallet.security import wallet_fault
 
 AUTHORITY = "core.wallet.x402_sdk"
-SDK_DISTRIBUTION = "x402"
-#: The SDK release this lane was built and tested against (pyproject ``x402`` extra pins it).
-SDK_TESTED_VERSION = "2.28.0"
-MIN_PYTHON = (3, 10)
-
 PAYMENT_REQUIRED_HEADER = "payment-required"
 PAYMENT_SIGNATURE_HEADER = "PAYMENT-SIGNATURE"
 PAYMENT_RESPONSE_HEADER = "payment-response"
@@ -52,7 +48,7 @@ SCHEME_EXACT = "exact"
 PRIMARY_TYPE = "TransferWithAuthorization"
 #: keccak("AuthorizationUsed(address,bytes32)"): the event an EIP-3009 token emits when an authorization is used
 AUTHORIZATION_USED_TOPIC0 = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5"
-#: a validBefore the SDK computed from its own clock may sit this far past ours (the two clocks are read apart)
+#: a validBefore computed from the builder's clock may sit this far past the guard's (the two clocks are read apart)
 CLOCK_SKEW_SECONDS = 30
 #: the authorization's window must have at least this long left, on the chain's clock and ours, when the request leaves
 SEND_MARGIN_SECONDS = 5
@@ -69,36 +65,6 @@ _HELD_BODIES: dict[str, bytes] = {}
 #: payment's early answer is not held, so nothing collects bodies no one will ever read
 _HOLD_FOR: set[str] = set()
 
-
-# --- availability ----------------------------------------------------------------------------------------------
-
-def _sdk(module: str) -> Any:
-    import importlib
-
-    return importlib.import_module(module)
-
-
-def availability() -> tuple[bool, str]:
-    """(available, reason). Pure: imports the SDK's client modules, sends nothing."""
-    if sys.version_info < MIN_PYTHON:
-        return False, "python_below_3_10"
-    try:
-        _sdk("x402.mechanisms.evm.exact.client")
-        _sdk("x402.http.utils")
-    except ImportError:
-        return False, "x402_sdk_not_installed"
-    except Exception as exc:  # a broken install is unavailable, never a crash at the door
-        return False, f"x402_sdk_import_failed:{type(exc).__name__}"
-    return True, "available"
-
-
-def require_available(*, source_context: dict[str, Any] | None = None) -> None:
-    ok, reason = availability()
-    if not ok:
-        raise wallet_fault("wallet_x402_sdk_unavailable", authority=AUTHORITY, context={"reason": reason, "dependency": SDK_DISTRIBUTION}, source_context=source_context)
-
-
-# --- which wallets and rows this lane pays on --------------------------------------------------------------------
 
 def eip3009_asset(network: Any, address: str = "") -> chains.AssetSpec | None:
     """The registry's EIP-3009 token on this row (an asset with a pinned EIP-712 name and version), or None. With
@@ -148,7 +114,7 @@ def _header(headers: dict[str, Any] | None, name: str) -> str:
 
 
 def _raw_challenge(headers: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The v2 ``PAYMENT-REQUIRED`` header as JSON, read without the SDK (so a missing install can still be named)."""
+    """The v2 ``PAYMENT-REQUIRED`` header as JSON (``{x402Version: 2, accepts: [...], resource?}``), or None."""
     raw = _header(headers, PAYMENT_REQUIRED_HEADER)
     if not raw:
         return None
@@ -162,7 +128,7 @@ def _raw_challenge(headers: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def names_challenge(headers: dict[str, Any] | None, *, network: str) -> bool:
-    """Whether a 402 carries a v2 ``exact`` entry on this EVM row. Reads only, needs no SDK."""
+    """Whether a 402 carries a v2 ``exact`` entry on this EVM row. Reads only."""
     decoded = _raw_challenge(headers)
     if decoded is None:
         return False
@@ -183,44 +149,31 @@ def names_challenge(headers: dict[str, Any] | None, *, network: str) -> bool:
 
 def claims_challenge(headers: dict[str, Any] | None, body: bytes | None, *, wallet_id: str) -> bool:
     """Whether a 402 the ordinary x402 door met belongs to this lane: the wallet is a Crypto Pilot wallet, ready, on a
-    row this lane pays on, and the 402 carries a v2 ``exact`` entry on that row. Whether the SDK is installed is not
-    asked here: the door then refuses typed, naming the extra, instead of parking a payment the Pilot sheet cannot
-    pay. VOOL's own x402 client keeps every other wallet's offers. Reads only."""
+    row this lane pays on, and the 402 carries a v2 ``exact`` entry on that row. VOOL's own x402 client keeps every
+    other wallet's offers. Reads only."""
     spec = pilot_wallet_row(wallet_id)
     return spec is not None and names_challenge(headers, network=spec.network)
 
 
-def _decode_challenge(headers: dict[str, Any] | None) -> Any:
-    """The SDK's reading of the 402's ``PAYMENT-REQUIRED`` header: a v2 ``PaymentRequired``, or None."""
-    raw = _header(headers, PAYMENT_REQUIRED_HEADER)
-    if not raw:
-        return None
-    try:
-        payment_required = _sdk("x402.http.utils").decode_payment_required_header(raw)
-    except Exception:  # a malformed challenge is no offer, never a crash at the door
-        return None
-    return payment_required if int(getattr(payment_required, "x402_version", 0) or 0) == 2 else None
-
-
-def _terms_from_entry(entry: Any, *, wallet_network: str, payer: str, source_context: dict[str, Any] | None) -> dict[str, Any]:
-    """The cost-bearing facts of the SDK-read ``exact`` entry on this wallet's row, judged by THIS wallet's registry.
+def _terms_from_entry(entry: dict[str, Any], *, wallet_network: str, payer: str, source_context: dict[str, Any] | None) -> dict[str, Any]:
+    """The cost-bearing facts of the challenge's ``exact`` entry on this wallet's row, judged by THIS wallet's registry.
     Refused typed before any proposal: another network, a token the registry does not pin, another EIP-712 domain,
     a transfer method other than EIP-3009, a malformed or self payee, a window longer than this wallet's own."""
     def refuse(reason: str, **context: Any) -> Exception:
         return wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": reason, **context}, source_context=source_context)
 
-    if str(getattr(entry, "scheme", "") or "") != SCHEME_EXACT:
+    if str(entry.get("scheme") or "") != SCHEME_EXACT:
         raise refuse("offer_scheme_not_exact")
     try:
-        spec = chains.resolve_network(str(getattr(entry, "network", "") or ""))
+        spec = chains.resolve_network(str(entry.get("network") or ""))
     except Exception:
-        raise refuse("offer_network_not_declared", network=str(getattr(entry, "network", ""))[:64]) from None
+        raise refuse("offer_network_not_declared", network=str(entry.get("network") or "")[:64]) from None
     if spec.network != chains.resolve_network(wallet_network).network or not spec.is_evm:
         raise refuse("offer_network_differs_from_wallet", network=spec.network[:64])
-    asset = eip3009_asset(spec.network, str(getattr(entry, "asset", "") or ""))
+    asset = eip3009_asset(spec.network, str(entry.get("asset") or ""))
     if asset is None:
-        raise refuse("offer_asset_not_registered", asset=str(getattr(entry, "asset", ""))[:48])
-    extra = dict(getattr(entry, "extra", None) or {})
+        raise refuse("offer_asset_not_registered", asset=str(entry.get("asset") or "")[:48])
+    extra = dict(entry.get("extra") or {}) if isinstance(entry.get("extra"), dict) else {}
     method = str(extra.get("assetTransferMethod") or "eip3009").strip().lower()
     if method != "eip3009":
         # Permit2 pulls through an allowance this wallet would first have to grant: another instrument, not this lane's
@@ -228,40 +181,44 @@ def _terms_from_entry(entry: Any, *, wallet_network: str, payer: str, source_con
     name, version = extra.get("name"), extra.get("version")
     if (name is not None and str(name) != asset.eip712_name) or (version is not None and str(version) != asset.eip712_version):
         raise refuse("offer_token_domain_differs", name=str(name or "")[:48], version=str(version or "")[:16])
+    raw_amount = entry.get("amount")
     try:
-        amount = int(str(getattr(entry, "amount", "") or "0"))
+        amount = int(str(raw_amount if raw_amount is not None and not isinstance(raw_amount, bool) else "0"))
     except ValueError:
         raise refuse("offer_amount_invalid") from None
     if amount <= 0:
         raise refuse("offer_amount_invalid")
-    pay_to = str(getattr(entry, "pay_to", "") or "").strip()
+    pay_to = str(entry.get("payTo") or "").strip()
     if not chains.destination_matches_family(spec.network, pay_to):
         raise refuse("offer_payee_invalid")
     if pay_to.lower() == str(payer).lower():
         raise refuse("offer_payee_is_this_wallet")
-    window = int(getattr(entry, "max_timeout_seconds", 0) or 0)
+    raw_window = entry.get("maxTimeoutSeconds")
+    window = int(raw_window) if isinstance(raw_window, int) and not isinstance(raw_window, bool) else 0
     if window <= 0 or window > config.x402_max_window_seconds():
-        # the SDK signs validBefore = now + this window; the signed authorization is a bearer instrument, so its live
+        # the builder signs validBefore = now + this window; the signed authorization is a bearer instrument, so its live
         # window (and how long an unsettled payment keeps its hold) is this wallet's policy, never the site's
         raise refuse("offer_window_outside_policy", window=window, limit=config.x402_max_window_seconds())
     return {"network": spec.network, "asset": asset.symbol, "asset_address": asset.address, "decimals": int(asset.decimals), "amount_minor": amount,
             "pay_to": pay_to, "eip712_name": asset.eip712_name, "eip712_version": asset.eip712_version, "max_timeout_seconds": window}
 
 
-def _entry_for(payment_required: Any, network: str) -> Any:
-    """The challenge's ``exact`` entry on this row (the first, as the SDK's own client selects it), or None."""
-    for entry in list(getattr(payment_required, "accepts", None) or []):
+def _entry_for(challenge: dict[str, Any], network: str) -> dict[str, Any] | None:
+    """The challenge's first ``exact`` entry on this row, exactly as received, or None."""
+    for entry in list(challenge.get("accepts") or []):
+        if not isinstance(entry, dict):
+            continue
         try:
-            same = chains.resolve_network(str(getattr(entry, "network", "") or "")).network == network
+            same = chains.resolve_network(str(entry.get("network") or "")).network == network
         except Exception:
             continue
-        if same and str(getattr(entry, "scheme", "") or "") == SCHEME_EXACT:
-            return entry
+        if same and str(entry.get("scheme") or "") == SCHEME_EXACT:
+            return dict(entry)
     return None
 
 
 def offer_key(resource: str, method: str, body: bytes, terms: dict[str, Any]) -> str:
-    """The idempotency key of an SDK x402 proposal: the offer (the resource it names, its payee, amount, token and
+    """The idempotency key of a proposal of this lane: the offer (the resource it names, its payee, amount, token and
     network) and the request's method and body, never the URL it was fetched at, as the other x402 lanes key theirs."""
     material = json.dumps([resource, method, hashlib.sha256(bytes(body or b"")).hexdigest(), terms["pay_to"].lower(), int(terms["amount_minor"]),
                            terms["asset_address"].lower(), terms["network"]])
@@ -272,10 +229,11 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
                    source_context: dict[str, Any] | None = None) -> Any:
     """The 402 the owner's request met (``answer``, already received: nothing is sent here) -> the offer's ONE capped
     proposal with that exact request bound to it, or a typed refusal. Never signs."""
-    from core.wallet import paykit_x402, x402
+    from core.wallet import evm, paykit_x402, x402
     from core.wallet.store import dumps
 
-    require_available(source_context=source_context)
+    # Nothing is parked that this install could never sign: an install without EVM signing refuses at the door.
+    evm.require_evm_dependencies("x402_eip3009_payment", source_context=source_context)
     profile = custody.require_wallet(wallet_id, source_context=source_context)
     clean_url, clean_method, raw_body = paykit_x402._clean_request(url, method, body, source_context=source_context)
     replay_headers = paykit_x402._clean_headers(headers)
@@ -289,18 +247,18 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
     if spec is None:
         raise wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": "x402_sdk_pilot_lane_not_supported", "network": str(profile.network)[:64]},
                            source_context=source_context)
-    payment_required = _decode_challenge(answer.get("headers"))
-    entry = _entry_for(payment_required, spec.network) if payment_required is not None else None
+    challenge = _raw_challenge(answer.get("headers"))
+    entry = _entry_for(challenge, spec.network) if challenge is not None else None
     if entry is None:
         return x402.X402Outcome(status=x402.OUTCOME_REFUSED, http_status=status, body=answer["body"])
     terms = _terms_from_entry(entry, wallet_network=spec.network, payer=profile.public_key, source_context=source_context)
     cap = config.x402_cap_minor()
     if terms["amount_minor"] > cap:
         raise wallet_fault("wallet_x402_cap_exceeded", authority=AUTHORITY, context={"amount_minor": terms["amount_minor"], "limit": str(cap), "asset": terms["asset"], "reason": "above_automatic_cap"}, source_context=source_context)
-    resource_info = getattr(payment_required, "resource", None)
-    resource = str(getattr(resource_info, "url", "") or "")
-    requirement = entry.model_dump(by_alias=True, exclude_none=True)
-    offer = {"x402Version": 2, "requirement": requirement, "resource": resource_info.model_dump(by_alias=True, exclude_none=True) if resource_info is not None else None}
+    resource_info = challenge.get("resource") if isinstance(challenge.get("resource"), dict) else None
+    resource = str((resource_info or {}).get("url") or "")
+    # the entry is kept exactly as received: the payment echoes it as ``accepted``, which the resource compares whole
+    offer = {"x402Version": 2, "requirement": entry, "resource": resource_info}
     binding = {
         "pay_to": terms["pay_to"], "amount_minor": int(terms["amount_minor"]), "asset": terms["asset"], "network": terms["network"], "version": x402.BINDING_VERSION_X402_SDK,
         "offer_json": dumps(offer), "resource_origin": paykit_x402._origin_of(clean_url), "resource_method": clean_method, "eip712_name": terms["eip712_name"],
@@ -319,7 +277,7 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
 
 
 def binding_for(proposal_id: str) -> dict[str, Any] | None:
-    """The SDK lane's binding of this proposal, or None. Another lane's binding is never this lane's."""
+    """This lane's binding of this proposal, or None. Another lane's binding is never this lane's."""
     from core.wallet import x402
 
     binding = x402.binding_for_proposal(str(proposal_id))
@@ -371,7 +329,7 @@ def release_hold(proposal_id: str) -> None:
 
 
 def forget_request(proposal_id: str) -> None:
-    """Blank the stored request (body and headers) of this payment's binding once it can no longer be sent: the SDK lane
+    """Blank the stored request (body and headers) of this payment's binding once it can no longer be sent: this lane
     delivers once and never re-sends, and a pay-per-answer question must not outlive its payment. Freed bytes are
     zeroed (secure_delete) so the question does not linger in the database file."""
     from core.wallet import x402
@@ -387,12 +345,12 @@ def forget_request(proposal_id: str) -> None:
 
 
 def pilot_quote_block(binding: dict[str, Any], proposal: proposals.TransactionProposal) -> dict[str, Any]:
-    """The SDK lane's facts a Crypto Pilot quote shows and its digest binds: the one request the payment is for, the
+    """This lane's facts a Crypto Pilot quote shows and its digest binds: the one request the payment is for, the
     token contract and its EIP-712 domain, the authorization's window, and that the site's facilitator pays the
     network fee (this wallet pays none). The approval reads the binding again and compares, so a binding that changed
     after the preview is refused before the credential."""
     return {
-        "protocol": "x402", "built_by": "x402 Foundation SDK", "origin": str(proposal.origin), "binding_id": str(binding.get("binding_id") or ""),
+        "protocol": "x402", "built_by": "VOOL", "origin": str(proposal.origin), "binding_id": str(binding.get("binding_id") or ""),
         "request_digest": str(binding.get("request_digest") or ""), "url": str(binding.get("url") or ""), "method": str(binding.get("method") or "GET"),
         "resource_origin": str(binding.get("resource_origin") or ""), "token": str(binding.get("asset_address") or ""),
         "eip712_name": str(binding.get("eip712_name") or ""), "eip712_version": str(binding.get("eip712_version") or ""),
@@ -431,7 +389,7 @@ def _nonce_hex(value: Any) -> str:
 
 
 def verify_authorization_request(domain: Any, types: Any, primary_type: str, message: dict[str, Any], *, terms: dict[str, Any], now: float) -> dict[str, Any]:
-    """The typed data the SDK asks this wallet to sign, held to the approved terms field by field. Returns VOOL's own
+    """The typed data this wallet is asked to sign, held to the approved terms field by field. Returns VOOL's own
     typed-data form of it (``evm.transfer_with_authorization_typed_data``), whose digest the key signs. Refuses typed
     (``wallet_signature_invalid``) anything else: another primary type or field list, another token, chain or domain,
     another payer, payee or amount, an authorization valid before now or for longer than the approved window, a nonce
@@ -474,9 +432,9 @@ def verify_authorization_request(domain: Any, types: Any, primary_type: str, mes
 
 
 class GuardedTypedDataSigner:
-    """The signer handed to the SDK (its ``ClientEvmSigner``: ``address`` and ``sign_typed_data``): this wallet's own
-    Crypto Pilot session behind :func:`verify_authorization_request`, good for ONE signature. The key never leaves the
-    session; the SDK only ever sees the address and the signature."""
+    """This wallet's own Crypto Pilot session behind :func:`verify_authorization_request` (``address`` and
+    ``sign_typed_data``), good for ONE signature. The key never leaves the session; the builder only ever sees the
+    address and the signature."""
 
     def __init__(self, session: Any, *, terms: dict[str, Any], clock: Any = time.time) -> None:
         from eth_utils import to_checksum_address
@@ -507,32 +465,53 @@ class GuardedTypedDataSigner:
                 "valid_before": int(message.get("validBefore") or 0)}
 
 
-def build_payment_header(binding: dict[str, Any], signer: GuardedTypedDataSigner) -> tuple[str, str]:
-    """(header name, value) for the stored offer, built by the SDK's own client, signed through the guard. The SDK
-    sees ONE accepts entry, the bound one, so it can select nothing else."""
-    schemas = _sdk("x402.schemas")
+def build_payment_header(binding: dict[str, Any], signer: GuardedTypedDataSigner, *, clock: Any = time.time) -> tuple[str, str]:
+    """(header name, value) for the stored offer: the EIP-3009 authorization the offer asks for (its payee, amount,
+    token, EIP-712 domain and window on its chain), valid from 0 until now plus that window, under a fresh random
+    32-byte nonce, signed once through the guard, which refuses typed data that is not the approved transfer. Building
+    from the offer, not the approval, keeps what is signed and the entry echoed back (``accepted``, exactly as
+    received) the same thing; the v2 ``PAYMENT-SIGNATURE`` also carries the challenge's resource."""
+    from core.wallet import evm
+
     offer = json.loads(str(binding.get("offer_json") or "{}"))
     requirement = dict(offer.get("requirement") or {})
-    payment_required = schemas.PaymentRequired.model_validate({"x402Version": 2, "accepts": [requirement], "resource": offer.get("resource"), "error": ""})
-    client = _sdk("x402.client").x402ClientSync().register(str(requirement.get("network") or ""), _sdk("x402.mechanisms.evm.exact.client").ExactEvmScheme(signer))
-    payload = client.create_payment_payload(payment_required)
-    return PAYMENT_SIGNATURE_HEADER, _sdk("x402.http.utils").encode_payment_signature_header(payload)
+    extra = requirement.get("extra") if isinstance(requirement.get("extra"), dict) else {}
+    try:
+        value, window = int(str(requirement.get("amount") or "")), int(requirement.get("maxTimeoutSeconds") or 0)
+    except (TypeError, ValueError):
+        raise wallet_fault("wallet_signature_invalid", authority=AUTHORITY, context={"reason": "x402_sdk_amount_not_approved"}) from None
+    typed = evm.transfer_with_authorization_typed_data(
+        chain_id=int(chains.resolve_network(str(requirement.get("network") or "")).chain_id), token=str(requirement.get("asset") or ""),
+        token_name=str(extra.get("name") or ""), token_version=str(extra.get("version") or ""), from_address=signer.address,
+        to=str(requirement.get("payTo") or ""), value=value, valid_after=0, valid_before=int(clock()) + window,
+        nonce="0x" + secrets.token_bytes(32).hex(),
+    )
+    signature = signer.sign_typed_data(typed["domain"], typed["types"], typed["primaryType"], typed["message"])
+    message = signer.typed_data["message"]
+    authorization = {"from": str(message["from"]), "to": str(message["to"]), "value": str(message["value"]), "validAfter": str(message["validAfter"]),
+                     "validBefore": str(message["validBefore"]), "nonce": str(message["nonce"])}
+    envelope: dict[str, Any] = {"x402Version": 2, "payload": {"authorization": authorization, "signature": "0x" + bytes(signature).hex()}, "accepted": requirement}
+    if isinstance(offer.get("resource"), dict):
+        envelope["resource"] = offer["resource"]
+    return PAYMENT_SIGNATURE_HEADER, base64.b64encode(json.dumps(envelope, separators=(",", ":")).encode("utf-8")).decode("ascii")
 
 
 # --- what the resource answers, and what the chain proves -------------------------------------------------------
 
 def settlement_claim(headers: dict[str, Any] | None) -> dict[str, Any]:
-    """The resource's ``PAYMENT-RESPONSE`` read by the SDK: {transaction, success, network, payer}. A claim, never proof."""
+    """The resource's ``PAYMENT-RESPONSE`` (base64 JSON): {transaction, success, network, payer}. A claim, never proof."""
     raw = _header(headers, PAYMENT_RESPONSE_HEADER)
     if not raw:
         return {}
     try:
-        settled = _sdk("x402.http.utils").decode_payment_response_header(raw)
+        settled = json.loads(base64.b64decode(raw.strip().encode("ascii"), validate=False).decode("utf-8"))
     except Exception:
         return {}
-    tx = str(getattr(settled, "transaction", "") or "")
-    return {"transaction": tx if chains.EVM_TX_RE.match(tx) else "", "success": bool(getattr(settled, "success", False)), "network": str(getattr(settled, "network", "") or ""),
-            "payer": str(getattr(settled, "payer", "") or "")}
+    if not isinstance(settled, dict):
+        return {}
+    tx = str(settled.get("transaction") or "")
+    return {"transaction": tx if chains.EVM_TX_RE.match(tx) else "", "success": settled.get("success") is True, "network": str(settled.get("network") or ""),
+            "payer": str(settled.get("payer") or "")}
 
 
 def _topic_address(address: str) -> str:
@@ -627,8 +606,8 @@ def token_balance(client: Any, *, token: str, owner: str, block: str = "latest")
 
 
 __all__ = [
-    "AUTHORITY", "AUTHORIZATION_USED_TOPIC0", "LOG_SPAN_BLOCKS", "SDK_TESTED_VERSION", "SEND_MARGIN_SECONDS", "GuardedTypedDataSigner", "authorization_logs",
-    "authorization_settlement", "authorization_used", "availability", "binding_for", "build_payment_header", "claims_challenge", "delivered_body",
+    "AUTHORITY", "AUTHORIZATION_USED_TOPIC0", "LOG_SPAN_BLOCKS", "SEND_MARGIN_SECONDS", "GuardedTypedDataSigner", "authorization_logs",
+    "authorization_settlement", "authorization_used", "binding_for", "build_payment_header", "claims_challenge", "delivered_body",
     "eip3009_asset", "lane_rows", "names_challenge", "park_challenge", "pilot_quote_block", "pilot_wallet_row", "proves_authorization",
-    "require_available", "settlement_claim", "terms_for", "token_balance", "verify_authorization_request",
+    "settlement_claim", "terms_for", "token_balance", "verify_authorization_request",
 ]

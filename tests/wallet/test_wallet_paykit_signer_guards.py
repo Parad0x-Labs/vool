@@ -1,10 +1,9 @@
-"""The pay-kit lane's signer and settlement guards, which need no pay-kit: they run in every install and in CI.
+"""The Solana x402 lane's signer and settlement guards.
 
-The signature guard (``verify_payment_message``) stands between pay-kit and this wallet's key: every rule it holds has
-a case here that breaks exactly that rule, for SOL and for a registered token (USDC). The guarded signer signs once
-and never before the guard passed. Settlement counts only the transaction it was asked about, and only on that
-transaction's complete execution result. The lanes that drive these guards through pay-kit itself stay in the
-optional modules beside this one.
+The signature guard (``verify_payment_message``) stands between the payment builder and this wallet's key: every rule
+it holds has a case here that breaks exactly that rule, for SOL and for a registered token (USDC). The guarded signer
+signs once and never before the guard passed. Settlement counts only the transaction it was asked about, and only on
+that transaction's complete execution result.
 """
 from __future__ import annotations
 
@@ -340,4 +339,4 @@ def test_the_guarded_signer_signs_once():
     with pytest.raises(WalletFault) as exc:
         guarded.sign(message)
     assert exc.value.context["reason"] == "paykit_second_signature_refused"
-    assert not hasattr(guarded.keypair, "secret") and not hasattr(guarded.keypair, "sign_message"), "pay-kit only ever sees a public key"
+    assert not any(hasattr(guarded, name) for name in ("keypair", "secret", "sign_message")), "the builder only ever sees a public key and one signature"

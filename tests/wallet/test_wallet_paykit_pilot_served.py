@@ -24,8 +24,6 @@ from tests.wallet._rig import DEVNET_GENESIS, ScriptedRpc
 from tests.wallet._rig_paykit import ScriptedPayKitResource
 from tests.wallet._rig_provider import MODEL, PromptRoutedProvider, seed_daemon
 
-pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
-
 pytestmark = [pytest.mark.safety, pytest.mark.served]
 
 SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"

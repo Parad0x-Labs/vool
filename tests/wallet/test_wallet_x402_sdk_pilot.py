@@ -1,8 +1,8 @@
-"""An x402 payment on Base through the x402 Foundation SDK, paid from a Crypto Pilot wallet.
+"""An x402 payment on Base through VOOL's own x402 client, paid from a Crypto Pilot wallet.
 
 The owner's request meets a v2 402 offering USDC on Base -> ONE capped proposal bound to that exact request -> the
 Pilot quote shows the request, the token and that the site's facilitator pays the network fee -> one PIN -> the Pilot
-claim holds the amount (no fee) and takes no account nonce -> the SDK builds the payment inside the signing session
+claim holds the amount (no fee) and takes no account nonce -> the client builds the payment inside the signing session
 and the key signs ONE EIP-3009 authorization, only through the guard -> the stored request goes once with it -> the
 chain, never the resource, decides: only a successful transaction carrying ``AuthorizationUsed(this wallet, this
 nonce)`` and the exact Transfer becomes the id; an authorization never used ends, failed with nothing moved and no
@@ -29,7 +29,7 @@ from tests.wallet._rig_x402_sdk import (
     ScriptedX402SdkResource,
 )
 
-pytest.importorskip("x402", reason="the x402 SDK lane is the optional `x402` extra")
+pytest.importorskip("eth_account", reason="x402 on Base signs with the `evm` extra")
 
 pytestmark = [pytest.mark.safety]
 
@@ -129,7 +129,7 @@ def test_a_base_usdc_request_is_quoted_approved_once_paid_once_and_proven_from_t
         quote = _quote(parked.proposal_id)
         fields = quote["fields"]
         block = fields["x402sdk"]
-        assert (block["protocol"], block["built_by"], block["sponsored"], block["payer_fee_max_minor"], block["token"]) == ("x402", "x402 Foundation SDK", True, 0, token)
+        assert (block["protocol"], block["built_by"], block["sponsored"], block["payer_fee_max_minor"], block["token"]) == ("x402", "VOOL", True, 0, token)
         assert (block["url"], block["method"], block["window_seconds"]) == (resource.url, "GET", 60)
         assert (fields["fee_estimate_minor"], fields["fee_max_minor"], fields["amount_minor"], fields["token_contract"]) == (0, 0, AMOUNT, token)
         review = fields["review"]
