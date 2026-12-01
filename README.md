@@ -186,6 +186,19 @@ A signature proves the signed record was not changed; it does not prove every mo
 
 </details>
 
+## Known limits in this beta
+
+- **First open on a Mac.** The app is signed with VOOL's own publisher certificate but is not notarized by Apple yet, so macOS asks once ([steps](#install)).
+- **Intel Macs.** Local models run on the processor and are slow, and a long memory answer can time out. Use a cloud model there for now.
+- **Other model apps.** **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service you reach over `https://` can be added as a [custom endpoint](docs/guides/provider-keys.md#a-custom-endpoint).
+- **Voice.** The dictation and voice conversation buttons are shown but switched off in this beta. Type your message instead.
+- **Phone.** The VOOL Companion app is for Android. There is no iPhone app yet.
+- **Sharing skills.** Only a skill's text is shared, so a skill with extra files can't be shared yet.
+- **Paying websites on Solana.** Paying through x402 or MPP on Solana (Solana pay-kit) is not in the downloads ([paid resources](docs/guides/paid-resources.md)).
+- **Early test versions.** [Drop](docs/guides/drop.md) and [Lend a job](docs/guides/lend-a-job.md) are early test versions, and Lend a job runs on Macs only. Scanned PDFs are read with the Mac's own text recognition, so on Macs only.
+
+Every limit, feature by feature: [release status](docs/trust/release-status.md#beta-and-pilot-limitations-stated-explicitly).
+
 ## Explore
 
 | Topic | Start here |

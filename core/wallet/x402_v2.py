@@ -40,7 +40,7 @@ HEADER_PAYMENT_RESPONSE = "PAYMENT-RESPONSE"
 _L_PAYMENT_REQUIRED = HEADER_PAYMENT_REQUIRED.lower()
 
 SCHEME_EXACT = "exact"
-#: why nothing was selected from an offer whose Solana entries only the pay-kit lane can pay
+#: why nothing was selected from an offer whose Solana entries only the Solana x402 lane can pay
 REFUSED_SOLANA_NEEDS_PAYKIT = "refused:solana_entry_needs_paykit"
 
 OUTCOME_PAYMENT_REQUIRED = "payment_required"
@@ -187,7 +187,7 @@ def select_offer(offer: V2Offer, *, wallet_id: str, source_context: dict[str, An
     names why nothing was chosen without quoting opaque authorization material.
 
     This lane builds EVM payloads only. A Solana entry is a transaction the resource's fee
-    payer settles, which only the pay-kit lane builds: it is never selected here (it would
+    payer settles, which only the Solana x402 lane builds: it is never selected here (it would
     otherwise become a plain transfer of this wallet's own)."""
     cap = config.x402_cap_minor()
     domain_conflicts = False

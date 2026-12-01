@@ -408,7 +408,7 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
 
     specific = _solana_quote(spec, proposal, profile.public_key, source_context=source_context) if spec.is_svm else _evm_quote(spec, proposal, profile.public_key, source_context=source_context)
     if paykit is not None:
-        # the network fee of a pay-kit payment is the binding's: the resource's fee payer pays it (0 here), or this
+        # the network fee of a Solana x402 payment is the binding's: the resource's fee payer pays it (0 here), or this
         # wallet pays at most the fee bound while the proposal was prepared
         fee = int(paykit["payer_fee_max_minor"])
         specific = {**specific, "fee_estimate_minor": fee, "fee_max_minor": fee, "fee_parts": {} if paykit["sponsored"] else {"base_minor": fee}}
@@ -491,20 +491,16 @@ def mint_quote(proposal_id: str, *, source_context: dict[str, Any] | None = None
 
 
 def _paykit_block(proposal: Any, spec: chains.ChainIdentity, *, source_context: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A pay-kit payment's facts for its Crypto Pilot quote (``paykit_x402.pilot_quote_block``), or None for any other
-    origin. Refused typed before any chain read: pay-kit not installed, a payment parked on no request, a fee this
-    wallet pays that was never bound, and an MPP challenge the Pilot lane cannot pay."""
+    """A Solana x402 payment's facts for its Crypto Pilot quote (``paykit_x402.pilot_quote_block``), or None for any
+    other origin. Refused typed before any chain read: a payment parked on no request and a fee this wallet would
+    pay (an MPP charge parked before 0.8.1 is a retired origin, refused before this)."""
     if str(proposal.origin) not in proposals.PAYKIT_ORIGINS:
         return None
-    from core.wallet import paykit_mpp, paykit_x402
-    from core.wallet import x402 as wallet_x402
+    from core.wallet import paykit_x402
 
-    paykit_x402.require_available(source_context=source_context)
     binding = paykit_x402.binding_for(proposal.proposal_id)
     if binding is None or not spec.is_svm:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="paykit_binding_missing", source_context=source_context)
-    if int(binding.get("version") or 0) == wallet_x402.BINDING_VERSION_PAYKIT_MPP:
-        paykit_mpp.refuse_unpayable_on_pilot(binding, source_context=source_context)
     block = paykit_x402.pilot_quote_block(binding, proposal)
     if not block["sponsored"] and int(block["payer_fee_max_minor"]) <= 0:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="paykit_payer_fee_unbound", source_context=source_context)
@@ -512,13 +508,13 @@ def _paykit_block(proposal: Any, spec: chains.ChainIdentity, *, source_context: 
 
 
 def _x402_sdk_block(proposal: Any, spec: chains.ChainIdentity, *, source_context: dict[str, Any] | None) -> dict[str, Any] | None:
-    """An x402 SDK payment's facts for its Crypto Pilot quote (``x402_sdk.pilot_quote_block``), or None for any other
-    origin. Refused typed before any chain read: the SDK not installed, a payment parked on no request."""
+    """An EIP-3009 x402 payment's facts for its Crypto Pilot quote (``x402_sdk.pilot_quote_block``), or None for any
+    other origin. Refused typed before any chain read: EVM signing not installed, a payment parked on no request."""
     if str(proposal.origin) != proposals.ORIGIN_X402_SDK:
         return None
-    from core.wallet import x402_sdk
+    from core.wallet import evm, x402_sdk
 
-    x402_sdk.require_available(source_context=source_context)
+    evm.require_evm_dependencies("x402_eip3009_payment", source_context=source_context)
     binding = x402_sdk.binding_for(proposal.proposal_id)
     if binding is None or not spec.is_evm:
         raise _fault("wallet_quote_unavailable", proposal_id=proposal.proposal_id, reason="x402_sdk_binding_missing", source_context=source_context)
@@ -536,7 +532,7 @@ class _EvmReads:
 
 
 def _mint_authorization_quote(spec: chains.ChainIdentity, proposal: Any, profile: Any, *, sdk: dict[str, Any], source_context: dict[str, Any] | None) -> dict[str, Any]:
-    """An x402 SDK payment on an EVM row: the principal is quoted, held and shown in the registry's EIP-3009 token, read
+    """An EIP-3009 x402 payment on an EVM row: the principal is quoted, held and shown in the registry's EIP-3009 token, read
     from the token's own ``balanceOf`` with what other in-flight transfers already hold of it subtracted. The site's
     facilitator submits the authorization and pays the gas, so this wallet's network fee is 0 and its native balance
     is not needed."""
@@ -665,7 +661,7 @@ def _mint_token_quote(spec: chains.ChainIdentity, proposal: Any, profile: Any, *
         raise _fault("wallet_quote_unavailable", network=spec.network, reason="fee_unknown_for_message", source_context=source_context)
     fee_minor = int(fee_value)
     if paykit is not None:
-        # a pay-kit payment's fee is the binding's (0 when the resource's fee payer pays it), never this stand-in message's
+        # a Solana x402 payment's fee is the binding's (0 when the resource's fee payer pays it), never this stand-in message's
         fee_minor = int(paykit["payer_fee_max_minor"])
     facts = svm_tokens.require_payable(
         rpc, network=spec.network, asset=token.symbol, payer=profile.public_key, recipient_owner=proposal.destination, amount_minor=amount,

@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # Libro de errores de VOOL
@@ -13,8 +13,8 @@ Todos los errores que VOOL puede mostrarte, generados a partir del propio catál
 
 - **Esquema:** `vool.fault.v1`
 - **Versión del catálogo:** `1`
-- **Resumen del catálogo:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Número de fallos:** 59
+- **Resumen del catálogo:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Número de fallos:** 57
 
 Cada código es fijo y nunca se reutiliza con otro significado. Cada código tiene su propia sección más abajo, cuyo encabezado es el propio código, así que, si buscas en esta página el código tal como te lo dieron, encuentras su sección, y un enlace a la sección es la dirección de esta página seguida de `#` y del código con guiones en lugar de guiones bajos. Cada sección dice qué pasó, qué puede haber pasado ya, qué hacer a continuación y si volver a intentarlo puede ayudar. Si un código que te dieron no está en este libro, no es de esta versión de VOOL: comprueba qué versión lo mostró o notifícalo con el código tal como está escrito.
 
@@ -67,7 +67,6 @@ Cada código es fijo y nunca se reutiliza con otro significado. Cada código tie
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Límite de gasto superado | media | No se envió, firmó ni cambió nada |
 | [`wallet_not_found`](#wallet-not-found) | Monedero, propuesta o destino no reconocido | baja | No se envió, firmó ni cambió nada |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Contraseña del monedero no válida | baja | No se envió, firmó ni cambió nada |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Extra pay de Solana no instalado | media | No se envió, firmó ni cambió nada |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Canal de pago desactivado | baja | No se envió, firmó ni cambió nada |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN no válido | baja | No se envió, firmó ni cambió nada |
 | [`wallet_quote_expired`](#wallet-quote-expired) | La vista previa caducó o fue sustituida | baja | No se envió, firmó ni cambió nada |
@@ -78,7 +77,6 @@ Cada código es fijo y nunca se reutiliza con otro significado. Cada código tie
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | El monedero no puede firmar desde aquí | media | No se envió, firmó ni cambió nada |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Almacenamiento de claves solo en memoria | media | No se envió, firmó ni cambió nada |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Recurso de pago por encima del tope automático | media | No se envió, firmó ni cambió nada |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | Extra x402 no instalado | media | No se envió, firmó ni cambió nada |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Esquema de pago no admitido | baja | No se envió, firmó ni cambió nada |
 
 ## Disponibilidad
@@ -579,18 +577,6 @@ Todos los códigos, en orden alfabético. El encabezado de la sección es el anc
 - **Volver a intentarlo:** Reinténtalo después de hacer el cambio que indica esta entrada.
 - **Gravedad:** baja · **Categoría:** política
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Extra pay de Solana no instalado**
-
-- **Qué pasó:** Esta compilación no puede pagar ofertas x402 o MPP de Solana: el extra opcional pay (Solana pay-kit, Python 3.11 o posterior) no está instalado en esta máquina. No se firmó ni envió nada. Todo lo demás de la cartera funciona sin él; instálalo y reintenta.
-- **Qué puede haber pasado ya:** No se envió, firmó ni cambió nada
-- **Qué hacer a continuación:** Instala el extra opcional pay de VOOL en Python 3.11 o posterior para habilitar los pagos con pay-kit; la cartera conserva su propio firmante, sus techos de gasto y su aprobación en cualquier caso.
-- **Volver a intentarlo:** Reinténtalo después de hacer el cambio que indica esta entrada.
-- **Gravedad:** media · **Categoría:** política
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Todos los códigos, en orden alfabético. El encabezado de la sección es el anc
 - **Qué hacer a continuación:** Sube VOOL_WALLET_X402_CAP_MINOR deliberadamente o paga el recurso con una propuesta explícita.
 - **Volver a intentarlo:** No vuelvas a enviar la misma solicitud sin cambios.
 - **Gravedad:** media · **Categoría:** política · **Relevante para la seguridad:** sí
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**Extra x402 no instalado**
-
-- **Qué pasó:** Esta compilación no puede pagar ofertas x402 en Base mediante el x402 Foundation SDK: el extra opcional x402 no está instalado en esta máquina. No se firmó ni envió nada. Todo lo demás de la cartera funciona sin él; instálalo y reintenta.
-- **Qué puede haber pasado ya:** No se envió, firmó ni cambió nada
-- **Qué hacer a continuación:** Instala el extra opcional x402 de VOOL para pagar ofertas x402 en Base desde una cartera Crypto Pilot; la cartera conserva su propio firmante, sus techos de gasto y su aprobación en cualquier caso.
-- **Volver a intentarlo:** Reinténtalo después de hacer el cambio que indica esta entrada.
-- **Gravedad:** media · **Categoría:** política
 
 <a name="x402-scheme-unavailable"></a>
 

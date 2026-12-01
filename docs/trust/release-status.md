@@ -53,11 +53,14 @@ release.
 | Dictation and voice conversation | The buttons are shown but unavailable in this beta build. |
 | Local models | Before a local model can answer, VOOL checks it once: **Settings → Models & Providers → This Mac** (or **This computer**), then **Use this model**. |
 | Intel Macs | Local models run on the processor and are slow. A long memory answer can time out, so use a cloud model there for now. |
+| Other model apps | **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service reached over `https://` can be added as a [custom endpoint](../guides/provider-keys.md#a-custom-endpoint). |
 | Private chat | Say "private chat", "don't record this" or "off the record", and nothing from that chat is saved. |
 | Forget | Forget clears VOOL's memory and the matching run history, so the item isn't recalled or listed again, and erases the forgotten words from VOOL's local memory file and its search index. See [Memory](../concepts/memory.md). |
 | PDFs | Read in a locked-down sandbox on macOS and Linux. On Linux this needs bubblewrap or a kernel with Landlock. Scanned PDFs are read with the Mac's own text recognition, so Macs only. |
 | Desktop pet | In the Mac app the pet can leave the window for the desktop. In a browser window it stays inside the page. |
 | Lend a job | An early test version; jobs run on Macs only. See [Lend a job](../guides/lend-a-job.md). |
+| Drop | An early test version. See [Drop](../guides/drop.md). |
+| Phone | The VOOL Companion app is for Android. There is no iPhone app yet. See [Phone](../guides/phone.md). |
 | Media | Media Studio edits video and audio when FFmpeg is installed. Pictures are made only with your own image-service key. VOOL makes no videos. See [Media Studio](../guides/media-studio.md). |
 
 Developer ID signing and notarization for macOS, and signed checksums for Linux, are the
