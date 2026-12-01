@@ -12,9 +12,8 @@ from __future__ import annotations
 import pytest
 
 from core import intent_arbiter, plugin_ask
-from core.advice_ask import advice_asked_beside_its_setting
 from core.clean_loop import route
-from core.runtime_execution_tools import looks_like_advice_only_execution_prompt
+from core.clean_loop.route import advice_asked_beside_its_setting
 
 ADVICE_BESIDE_A_SETTING = (
     "poetry lock hangs forever on my work laptop since this morning. Where should I start looking?",
@@ -50,6 +49,12 @@ def test_a_find_pick_on_advice_is_dropped_before_its_yes_no(monkeypatch):
 
 
 def test_the_person_first_should_is_advice_too():
-    assert looks_like_advice_only_execution_prompt("any quick fix i should try first?")
-    assert looks_like_advice_only_execution_prompt("where should i start looking?")
-    assert not looks_like_advice_only_execution_prompt("delete the files i should not keep")
+    assert advice_asked_beside_its_setting("Docker builds crawl on my laptop. Any setting I should change first?")
+    assert not advice_asked_beside_its_setting("Old logs fill my laptop. Delete the ones I should not keep.")
+
+
+@pytest.mark.parametrize("text", ADVICE_BESIDE_A_SETTING)
+def test_the_tool_round_is_not_opened_for_advice(text):
+    from core.execution.planner import has_explicit_tool_intent_request
+
+    assert not has_explicit_tool_intent_request(text, task_class="general_advisory")

@@ -892,6 +892,42 @@ def points_at_files(text: str) -> bool:
     return bool(asks_explicitly_about_own_things(value) or _NAMES_FILES_RE.search(value) or _FILE_ACT_RE.search(value))
 
 
+def advice_asked_beside_its_setting(text: str) -> bool:
+    """A question that asks the person's own next step, beside a sentence that only sets the scene, is advice.
+
+    Mac run of 079e667 (qwen3:8b, Dec 1): "poetry lock hangs forever on my work laptop since this morning. Where should I
+    start looking?" was picked a Find by the turn's judge, and the model called `machine.find_largest` on the workspace;
+    "Gradle sync takes ages on my desktop since yesterday's update. Any quick fix I should try first?" was admitted to the
+    files-and-computer loop on "my desktop", which listed processes and machine specs and answered with generic advice.
+    In both, the computer is only where something else misbehaves: it sits in the told sentence, and the question asks
+    what the person should do. Read by shape, from the asking units of the message (`execution_requirements.asked_text`,
+    which leaves told sentences out) and the advice reader the tool-intent gate already uses: the asked part reads as
+    advice only and points at no file or folder of the owner's. A question that itself names the computer or a file
+    ("where should I look for poetry logs on my laptop?") is read as before.
+    """
+    value = " ".join(str(text or "").split())
+    if not value:
+        return False
+    try:
+        from core.execution_requirements import asked_text
+
+        asked = " ".join(str(asked_text(value) or "").split())
+    except Exception:
+        return False
+    if not asked or asked == value:
+        return False
+    from core.runtime_execution_tools import looks_like_advice_only_execution_prompt
+
+    # The advice reader knows "should I"; the same ask with the person first ("any quick fix I should try?") is
+    # turned round for it, so its own execution words still decide.
+    if not looks_like_advice_only_execution_prompt(_PERSON_FIRST_SHOULD_RE.sub(r"should \1", asked)):
+        return False
+    return not points_at_files(asked)
+
+
+_PERSON_FIRST_SHOULD_RE = re.compile(r"\b(i|we)\s+should\b", re.I)
+
+
 #: What "my ..." names when it is a matter of the owner's life and not a file kind or the machine: "our chalet
 #: booking", "my lease", "my flight". Every word here is already in `_OWN_NOUN`; this is the part of that list a
 #: saved fact can be about.
@@ -1364,8 +1400,6 @@ def decide(
         return RouteDecision(False, "operator_turn")
     if skill_owns_turn(text):
         return RouteDecision(False, "skill_owns_turn")
-    from core.advice_ask import advice_asked_beside_its_setting
-
     if advice_asked_beside_its_setting(text):
         # "Gradle sync takes ages on my desktop ... Any quick fix I should try first?": the computer is where
         # something else misbehaves, and the question asks the person's next step. Nothing on the disk answers it.
