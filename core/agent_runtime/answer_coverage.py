@@ -2749,10 +2749,12 @@ def _fronts_the_request_after_it(fragments: list[tuple[str, int, int, str]], ind
         return False
     if text.rstrip().endswith("?") or text.rstrip().endswith(","):
         return False
-    from core.turn_ir import has_request_head
+    from core.turn_ir import has_request_head, opens_with_connector
 
     following = fragments[index + 1][0]
-    return not has_request_head(text) and has_request_head(following)
+    # A request coordinated onto the phrase ("In celsius please, and what is the gold price?") is a step of
+    # its own, never a branch.
+    return not has_request_head(text) and has_request_head(following) and not opens_with_connector(following)
 
 
 def _says_how_to_answer(text: str) -> bool:
