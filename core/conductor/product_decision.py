@@ -404,7 +404,12 @@ def emergency_decision_payload(decision: Any) -> dict[str, Any]:
     guarantees for a post-claim fault -- INTEGRITY_FAILURE and FAILED -- so this is a transcription
     of an existing verdict and not a sixth authority forming its own.
     """
-    return decision.to_dict()
+    try:
+        payload = decision.to_dict()
+        if isinstance(payload, dict):
+            return payload
+    except BaseException:  # a broken serializer must not lose the claim
+        pass
 
     def _value(attribute: str, fallback: str) -> str:
         try:
