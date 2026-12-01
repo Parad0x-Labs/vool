@@ -34,6 +34,10 @@ globalThis.document = { readyState: 'complete', hidden: false, addEventListener(
   querySelector: (sel) => (sel === 'header .brand .brand-mark' && globalThis.__hasHeader ? brand : null),
   createElement: () => new Node('') };
 globalThis.__hasHeader = true;
+// The script dresses the logo once on load with today's date. Pin "today" outside the season so
+// that first pass is the same on every calendar day; the driver passes its own dates after that.
+const RealDate = Date;
+globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [2026, 10, 23, 12])); } };
 """
 
 _DRIVER = r"""
