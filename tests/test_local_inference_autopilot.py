@@ -990,7 +990,7 @@ def test_memory_router_prioritizes_autopilot_lane_and_emits_runtime_plan() -> No
     assert proof["actual_adapter_provider_id"] == verifier.provider_id
     assert proof["actual_adapter_model_id"] == "qwen3:14b"
     assert proof["measurement_source"] == "manifest"
-    assert proof["verifier_status"] == "blocked"
+    assert proof["verifier_status"] == "single_model"
     assert proof["verifier_provider_id"] == ""
     assert proof["verifier_model_id"] == ""
     assert proof["kv_cache_status"] == "ollama=not_supported_keep_alive_only"
