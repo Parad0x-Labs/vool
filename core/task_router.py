@@ -366,6 +366,19 @@ _AI_FIRST_CHAT_DOMAIN_TASK_CLASSES = {
 }
 
 
+def _names_a_word(text: str, words: tuple[str, ...]) -> bool:
+    """Whether ``text`` holds one of ``words`` as a word of its own (a plain plural too), never inside another word.
+
+    The engineering branches of `classify` matched their words as bare substrings, so a word that only CONTAINS one
+    claimed the turn: "...for an hour after brewing?" held "brew" and was routed dependency_resolution, which is an
+    action_plan on the deep lane with a required verifier. On a computer with one model no verifier exists, so the
+    Mac run of 149fa35 (qwen3:8b) showed both conditional coffee questions as "Model review unavailable". "leaking"
+    (leak), "recipe" (pip) and "terror" (error) did the same."""
+    return any(
+        re.search(rf"(?<![\w.-]){re.escape(word)}(?:s|es)?(?![\w-])", text) for word in words
+    )
+
+
 def looks_like_semantic_hive_request(text: str) -> bool:
     lowered = " ".join(str(text or "").strip().lower().split())
     if not lowered:
@@ -2426,19 +2439,19 @@ def classify(user_input: str, context: dict[str, Any] | None = None) -> dict[str
         # fallback budget -- because the three-letter word "json" appears in it.
         task_class = "chat_conversation"
         confidence_hint = 0.82
-    elif any(k in text for k in ["harden", "protect", "password", "passwords", "secret", "secrets", "leak", "leaks", "credential"]) or {"security", "security hardening", "password leak", "protect"} & topic_hints:
+    elif _names_a_word(text, ("harden", "hardened", "hardening", "protect", "protection", "password", "secret", "leak", "leaked", "credential")) or {"security", "security hardening", "password leak", "protect"} & topic_hints:
         task_class = "security_hardening"
         confidence_hint = 0.80
-    elif any(k in text for k in ["swarm", "mesh", "replica", "replication", "shard", "presence", "knowledge"]) or {"knowledge shard", "swarm memory", "replica", "replication", "presence", "knowledge"} & topic_hints:
+    elif _names_a_word(text, ("swarm", "mesh", "replica", "replication", "shard", "presence", "knowledge")) or {"knowledge shard", "swarm memory", "replica", "replication", "presence", "knowledge"} & topic_hints:
         task_class = "system_design"
         confidence_hint = 0.74
-    elif any(k in text for k in ["traceback", "stack trace", "exception", "error", "bug", "fails", "broken"]):
+    elif _names_a_word(text, ("traceback", "stack trace", "exception", "error", "bug", "fails", "failing", "broken")):
         task_class = "debugging"
         confidence_hint = 0.75
-    elif any(k in text for k in ["npm", "pip", "cargo", "brew", "dependency", "install", "module not found"]):
+    elif _names_a_word(text, ("npm", "pip", "pip3", "cargo", "brew", "dependency", "dependencies", "install", "installed", "installing", "installation", "module not found")):
         task_class = "dependency_resolution"
         confidence_hint = 0.78
-    elif any(k in text for k in ["config", "yaml", "json", ".env", "setting", "configure"]):
+    elif _names_a_word(text, ("config", "yaml", "json", ".env", "setting", "configure", "configured", "configuration")):
         task_class = "config"
         confidence_hint = 0.70
     elif looks_like_semantic_hive_request(text):
