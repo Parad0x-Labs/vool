@@ -1,0 +1,104 @@
+"""Plain arithmetic converts length and time from the runtime's own table, never a model constant.
+
+Real app, 2026-12-01: "how many metres are in 4.6 kilometres?" reached the arithmetic step,
+the model named `unit_kilometre_to_metre`, and the step was refused as "not a fact this message
+established" because the runtime's conversion table only held trade units (mass and volume).
+"""
+import json
+
+import pytest
+
+from core.conductor.node import ConductorNode
+from core.conductor.operations import (
+    _AMOUNT_TOKEN_RE,
+    _ARITHMETIC_UNITS,
+    _quantitative_run,
+    quantity_conversion_bindings,
+)
+from core.conductor.quantity_units import source_quantities
+from core.conductor.registry import NodeContext
+from core.conductor.shared_context import extract_shared_context
+
+
+def _run(text, *expressions):
+    prompts = []
+
+    def propose(system, prompt):
+        prompts.append(prompt)
+        return json.dumps({"steps": [
+            {"label": f"result_{index}", "expression": expression}
+            for index, expression in enumerate(expressions, start=1)
+        ]})
+
+    result = _quantitative_run(
+        ConductorNode(node_id="convert", operation="quantitative_reasoning",
+                      request_text=text, arguments={"clause": text}),
+        NodeContext(shared_context=extract_shared_context(text), run_generation=propose),
+    )
+    return result, prompts
+
+
+@pytest.mark.parametrize("text,expression,expected,unit", [
+    ("Separately, how many metres are in 7.3 kilometres?", "fact_1 * unit_kilometre_to_metre", 7300, "metre"),
+    ("How many centimetres make 2.4 metres?", "fact_1 * unit_metre_to_centimetre", 240, "centimetre"),
+    ("Convert 12 miles to km.", "fact_1 * unit_mile_to_kilometre", 19.312128, "kilometre"),
+    ("What is 6 feet in inches?", "fact_1 * unit_foot_to_inch", 72, "inch"),
+    ("How many minutes are in 3.25 hours?", "fact_1 * unit_hour_to_minute", 195, "minute"),
+    ("How many hours is 2 weeks?", "fact_1 * unit_week_to_hour", 336, "hour"),
+])
+def test_a_length_or_time_conversion_is_offered_and_executed(text, expression, expected, unit):
+    result, prompts = _run(text, expression)
+    assert result["cannot_determine"] == []
+    assert result["values"]["result_1"] == pytest.approx(expected)
+    assert result["steps"][0]["unit"] == unit
+    symbol = expression.split("* ")[1]
+    assert symbol in prompts[0]
+    assert result["conversion_provenance"][symbol]["authority"] == "runtime_quantity_units"
+
+
+def test_one_distance_converted_twice_keeps_both_answers():
+    result, _ = _run("Turn 8 km into metres, then into miles.",
+                     "fact_1 * unit_kilometre_to_metre", "fact_1 * unit_kilometre_to_mile")
+    assert result["cannot_determine"] == []
+    assert result["values"]["result_1"] == pytest.approx(8000)
+    assert result["values"]["result_2"] == pytest.approx(8000 / 1609.344)
+
+
+def test_a_remembered_constant_still_cannot_stand_in_for_the_table():
+    result, _ = _run("How many metres are in 7.3 kilometres?", "fact_1 * 1000")
+    assert not result["values"]
+    assert "1000" in result["cannot_determine"][0]
+
+
+def test_length_never_converts_into_time_or_mass():
+    bindings = quantity_conversion_bindings("Walk 3 km in 40 minutes carrying 2 kg.")
+    assert not any(
+        {item["source_unit"], item["target_unit"]} & {"kilometre"}
+        and {item["source_unit"], item["target_unit"]} & {"minute", "kg"}
+        for item in bindings.values()
+    )
+    result, _ = _run("Walk 3 km in 40 minutes.", "fact_1 + fact_2")
+    assert not result["values"]
+
+
+def test_ordinary_words_are_not_read_as_units():
+    for text in ("I'm 5 m away, the second try", "Put 2 in a row", "Give me 3 h of rest"):
+        units = {quantity.unit for quantity in
+                 source_quantities(extract_shared_context(text), _ARITHMETIC_UNITS).values()}
+        assert units <= {""}, (text, units)
+        assert quantity_conversion_bindings(text) == {}
+
+
+def test_a_rate_keeps_its_denominator():
+    units = {label: quantity.unit for label, quantity in source_quantities(
+        extract_shared_context("A ferry sails at 30 km per hour for 1.5 hours."), _ARITHMETIC_UNITS
+    ).items()}
+    assert units == {"fact_1": "kilometre/hour", "fact_2": "hour"}
+    result, _ = _run("A ferry sails at 30 km per hour for 1.5 hours.", "fact_1 * fact_2")
+    assert result["values"]["result_1"] == pytest.approx(45)
+    assert result["steps"][0]["unit"] == "kilometre"
+
+
+def test_the_purchase_amount_grammar_does_not_learn_length_or_time():
+    assert _AMOUNT_TOKEN_RE.search("sell 5 km bitcoin")[2] is None
+    assert _AMOUNT_TOKEN_RE.search("sell 2 kg silver")[2] == "kg"

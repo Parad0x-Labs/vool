@@ -35,15 +35,29 @@ def source_quantities(context: SharedTurnContext, unit_table: Mapping) -> dict[s
     resolutions = {a.token: a.resolved for a in context.ambiguities if a.resolved}
     currency_codes = {code for code in _CANONICAL_UNIT.values() if len(code) == 3 and code.isupper()}
     aliases = sorted(unit_table, key=len, reverse=True)
-    def physical_prefix(text):
+    def physical_match(text):
         for alias in aliases:
             unit_pattern = explicit_physical_unit_pattern(alias, unit_table[alias][0])
             if unit_pattern is None:
                 continue
             pattern = r"\s*" + unit_pattern + r"(?!\w)"
-            if re.match(pattern, text, re.IGNORECASE):
-                return unit_table[alias][0]
-        return ""
+            match = re.match(pattern, text, re.IGNORECASE)
+            if match:
+                return unit_table[alias][0], text[match.end():]
+        return "", text
+
+    def physical_prefix(text):
+        return physical_match(text)[0]
+
+    def physical_rate(text):
+        # "60 km per hour" is a length over a time, not a length. Reading only the numerator
+        # would label 60 * 2.5 as "hour * kilometre"; reading neither leaves it unresolved.
+        numerator, rest = physical_match(text)
+        if not numerator:
+            return ""
+        per = re.match(r"\s*(?:per\b|/|an?\b|each\b)\s*(.*)", rest, re.IGNORECASE | re.DOTALL)
+        denominator = physical_prefix(per[1]) if per else ""
+        return numerator + "/" + denominator if denominator and denominator != numerator else numerator
 
     for fact in context.facts:
         start = context.original_request.find(fact.raw, fact.position)
@@ -70,7 +84,7 @@ def source_quantities(context: SharedTurnContext, unit_table: Mapping) -> dict[s
             if denominator:
                 unit = currency + "/" + denominator
         else:
-            unit = unit or physical_prefix(after)
+            unit = unit or physical_rate(after)
         result[fact.label] = Quantity(raw=fact.raw, exact=str(fact.value), unit=unit)
         if fact.unit_kind == "percent":
             result[fact.label + "_share"] = Quantity(
