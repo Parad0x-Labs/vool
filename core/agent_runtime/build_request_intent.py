@@ -589,7 +589,7 @@ def _supplies_payload_for_analysis(text: str) -> bool:
 # "keep ... intact", read in two steps. As one pattern, the space run after the verb could be split
 # between its own \s+ and the [^!?]* after it in every way, each re-reading the rest of the text
 # ("keep" + 32k spaces + "!" held it for minutes).
-_PRESERVATION_HEAD_RE = re.compile(r"\s*(?:please\s+)?(?:keep|retain|preserve|leave)(\s+)", re.IGNORECASE)
+_PRESERVATION_HEAD_RE = re.compile(r"\s*+(?:please\s++)?(?:keep|retain|preserve|leave)(\s++)", re.IGNORECASE)
 _IN_MIND_RE = re.compile(r"in\s+mind\b", re.IGNORECASE)
 _PRESERVATION_TAIL_RE = re.compile(
     r"[^!?]*\b(?:intact|unchanged|as[- ]is|the\s+same)\s*+[.!]?\s*+$", re.IGNORECASE
