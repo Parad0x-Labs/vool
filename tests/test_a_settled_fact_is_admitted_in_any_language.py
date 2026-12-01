@@ -43,6 +43,10 @@ def _over(plan, ask):
     ("¿Y cuántos lados tiene un octógono?", "cuántos lados tiene un octógono?",
      "factual_explanation"),
     ("A ile nóg ma pająk?", "ile nóg ma pająk?", "factual_explanation"),
+    # Mac, 2026-12-01: French sets a space before "?", and a scope without the mark still covers
+    # the whole question.
+    ("Et combien de pattes a une araignée ?", "combien de pattes a une araignée",
+     "reviewed_safe_knowledge"),
 ])
 def test_a_question_the_proof_calls_settled_is_answered(ask, scope, named):
     text = f"What is 46 x 12? {ask}"
