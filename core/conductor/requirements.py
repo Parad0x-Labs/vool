@@ -182,7 +182,11 @@ class UserRequirement:
 
     @property
     def executable(self) -> bool:
-        return self.polarity is Polarity.AFFIRMED
+        if self.polarity is not Polarity.AFFIRMED:
+            return False
+        # A verdict about a clause, not work: recorded, consulted, never realized.
+        contract = frame_contract(self.family)
+        return contract is None or not contract.admission_only
 
     @property
     def unresolved_required_slots(self) -> tuple[RequirementSlot, ...]:
