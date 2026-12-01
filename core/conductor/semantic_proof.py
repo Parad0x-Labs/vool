@@ -144,6 +144,10 @@ class FrameContract:
     #: arithmetic evaluation nobody asked for. That distinction is the family's to declare, not the
     #: grammar's to infer.
     formal_proof_may_affirm: bool = False
+    #: A VERDICT the proof reads about a clause, never work. Its requirement is recorded on the
+    #: ledger but is never executable, so it mints no realization and no node; the planner consults
+    #: it to admit a named operation the English clause-kind reader could not type.
+    admission_only: bool = False
 
     def formal_polarity(self, proposed: Polarity) -> Polarity:
         """The polarity a FORMAL frame of this family may actually claim.
@@ -882,6 +886,11 @@ def _catalog_line(contract: FrameContract) -> str:
     Generated from the contract, not written out beside it, so a newly registered family is offered
     without anyone remembering to edit a prompt.
     """
+    if contract.admission_only:
+        return (
+            f"- {contract.family}: NO roles -- {contract.output_contract}. Give it the question as "
+            f"its scope and an empty role list."
+        )
     if not contract.roles:
         return (
             f"- {contract.family}: NO roles -- use this for a request that computes over the "

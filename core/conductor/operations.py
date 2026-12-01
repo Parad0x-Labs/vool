@@ -3735,6 +3735,23 @@ def _plain_know_question(request_text: str) -> bool:
     return knowledge_clause_admits_named(clauses[0])
 
 
+def _unread_by_the_clause_reader(request_text: str) -> bool:
+    """A clause the runtime's head-word reader could not type at all.
+
+    Reached only on the named path, after admission: every other admission to this family needs a
+    KNOW reading, so an UNKNOWN clause got here because the turn's proof labelled it a settled fact
+    (`core.conductor.planner`). "Wie viele Kontinente gibt es?" is such a clause; the reader types
+    questions from English head words only.
+    """
+    try:
+        from core.turn_ir import parse_turn_ir
+
+        clauses = parse_turn_ir(str(request_text or "")).clauses
+    except Exception:
+        return False
+    return bool(clauses) and all(clause.kind is ClauseKind.UNKNOWN for clause in clauses)
+
+
 def _named_explanation_expand(request_text: str, shared: Any = None) -> list[dict[str, Any]]:
     """Expand an explicitly named, semantically admitted knowledge explanation.
 
@@ -3745,7 +3762,11 @@ def _named_explanation_expand(request_text: str, shared: Any = None) -> list[dic
     unresolved in every mixed turn because no family recognised the shape.
     """
 
-    if not (_asks_for_explanation(request_text) or _plain_know_question(request_text)):
+    if not (
+        _asks_for_explanation(request_text)
+        or _plain_know_question(request_text)
+        or _unread_by_the_clause_reader(request_text)
+    ):
         return []
     return [
         {

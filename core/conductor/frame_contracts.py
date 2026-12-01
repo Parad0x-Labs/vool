@@ -83,6 +83,22 @@ BUILTIN_FRAME_CONTRACTS: tuple[FrameContract, ...] = (
         roles=(),
         output_contract="a figure computed from earlier results",
     ),
+    FrameContract(
+        # A verdict, never work: the proof's own reading that a question asks for a settled fact.
+        # The runtime's clause-kind reader types questions from English head words, so "Wie viele
+        # Kontinente gibt es?" is UNKNOWN to it and the knowledge family refused the clause (Mac,
+        # 2026-12-01). The proof reads any language. When it does not run, or does not label the
+        # clause, nothing is admitted -- the freshness question fails closed.
+        family="settled_fact",
+        roles=(),
+        output_contract=(
+            "a question whose answer was the same last year and will be the same next year: who "
+            "made, wrote or discovered something, what something is or means, how many of a fixed "
+            "thing there are. NEVER a price, rate, reading, score, schedule, status, today's news, "
+            "or who holds a post now -- leave those out"
+        ),
+        admission_only=True,
+    ),
 )
 
 #: Families whose SATISFIED result a derived frame may reason over.
