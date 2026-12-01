@@ -2891,14 +2891,19 @@ def _asks_something_too(text: Any) -> bool:
     clean = str(text or "")
     if _ASKING_MARK_RE.search(clean):
         return True
+    # "ALSO": one sentence alone is what it is, a keep or an update or an ask, and never asks besides itself. The
+    # clause reader reads some statements as asks ("I went back to the previous coat peg." is a recall to it), and a
+    # message of one sentence has nothing else in it to keep or to answer.
+    sentences = [sentence for sentence in _SENTENCE_SPLIT_RE.split(clean) if sentence.strip()]
+    if len(sentences) < 2:
+        return False
     try:
-        from core.turn_ir import ClauseKind, parse_turn_ir
+        from core.turn_ir import ClauseKind, classify_clause_kind
 
-        clauses = parse_turn_ir(clean, response_shape_parser=None).clauses
+        return any(classify_clause_kind(sentence) not in (ClauseKind.UNKNOWN, ClauseKind.CONSTRAINT)
+                   and not _is_a_keep_ask(sentence) for sentence in sentences)
     except Exception:
         return False
-    return any(clause.kind not in (ClauseKind.UNKNOWN, ClauseKind.CONSTRAINT)
-               and not _is_a_keep_ask(clause.request_text) for clause in clauses)
 
 
 def _facts_asked_to_be_kept(text: str) -> list[str]:
