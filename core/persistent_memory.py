@@ -4221,6 +4221,15 @@ def keep_stated_facts(
     # A restore said beside a question ("... my old rating is live again - what's my rating?") is put back here,
     # before the model answers from the saved value.
     may_restore = bool(_statement_part(clean)) and everyday.may_restore(_statement_part(clean))
+    if _asks_something_too(clean):
+        # A message that also asks something tells its statements as the question's background, not as facts to
+        # keep: only an explicit remember saves then (the memory lane's), never this step in passing. Mac check of
+        # 7ac3951 (qwen3:8b): "My grandmother just turned 90 and she still walks every morning. What's a good gift
+        # ...?" and the same shape in French were answered, and each reply ended with an unasked "Saved to memory:"
+        # line holding the opening sentence. Decided Dec 1: nothing is kept in passing beside a question. Read by
+        # shape (_asks_something_too), so it holds in every language. A restore said beside a question is still put
+        # back below: it changes no row, it brings back one the person had.
+        facts, unlisted = [], []
     if not facts and not may_restore and not unlisted:
         return 0
     try:
