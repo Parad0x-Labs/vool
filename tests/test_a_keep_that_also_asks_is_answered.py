@@ -171,3 +171,24 @@ def test_only_the_remembered_clause_is_kept_beside_a_question(home, judges_say_y
     assert _kept_in_passing(text) == 1
     saved = _entries()
     assert "3 May" in saved and "Ghent" not in saved
+
+
+# ------------------------------------------------------------ "keep it short" is how to answer, not what to keep
+# CI on ab5d438: the community-bot design brief ends "Keep it practical - something one developer could actually build
+# and maintain." and its design came back with an unasked "Saved to memory:" line holding that clause. A bare
+# keep/save/store beside a request names how to answer, or a file; only a remember or a note names a fact.
+
+
+@pytest.mark.parametrize("text", [
+    "Write a plan for a budgeting app for a family of four. Keep it practical, something one person could maintain.",
+    "Write a cover letter for a barista job. Keep it short and warm.",
+    "Sketch a plan for a garden shed. Save the draft as I go?",
+])
+def test_a_bare_keep_beside_a_request_keeps_nothing(home, judges_say_yes, text):
+    assert _kept_in_passing(text) == 0
+    assert _entries() == ""
+
+
+def test_keep_in_mind_beside_a_question_is_still_a_remember(home, judges_say_yes):
+    assert _kept_in_passing("Keep in mind that my dentist is Dr Okafor. Which toothpaste is best?") == 1
+    assert "Okafor" in _entries()

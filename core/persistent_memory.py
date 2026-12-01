@@ -2951,6 +2951,10 @@ def _asks_something_too(text: Any) -> bool:
         return False
 
 
+#: The capture verbs that also mean "hold to" or "write to disk"; beside a question they name no fact to remember.
+_BARE_HOLD_VERBS = frozenset({"keep", "retain", "save", "store"})
+
+
 def _facts_asked_to_be_kept(text: str) -> list[str]:
     """The facts the message's own keep-ask clauses name, read by the memory lane's own readers: the object of
     "Remember that ...", or the fact after an everyday lead. A clause that only points back ("keep it for me") names
@@ -2968,6 +2972,12 @@ def _facts_asked_to_be_kept(text: str) -> list[str]:
     for clause in clauses:
         clean = " ".join(str(clause or "").split())
         capture = _memory_capture_match(clean)
+        if capture is not None and str(capture.group("verb") or "").lower() in _BARE_HOLD_VERBS:
+            # "Keep it practical", "save the draft", "keep answers short": a bare keep/save/store/retain beside a
+            # question says how to answer or what to do with a file, not what to remember (the community-bot brief
+            # ended "Keep it practical - something one developer could actually build and maintain." and a
+            # "Saved to memory:" line was added under the design). Only a remember or a note names a fact here.
+            capture = None
         if capture is not None:
             fact = _MEMORY_CAPTURE_TRAILER_RE.sub("", str(capture.group("fact") or "").strip()).strip()
             if everyday.points_back_only(fact):
