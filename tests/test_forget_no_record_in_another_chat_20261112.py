@@ -45,7 +45,9 @@ def served(tmp_path):
         def ask(text: str, chat: str) -> tuple[str, bool]:
             provider.reset()
             answer = _reply(daemon.chat(text, session_id=canonical_session(chat)))
-            return answer, bool(provider.payloads())
+            # What reached the model, kept so a failed "no model call" check names the call.
+            ask.sent = [str(payload)[:400] for payload in provider.payloads()]
+            return answer, bool(ask.sent)
 
         assert "Locked in" in ask(f"Remember that the Pine lamp model is {CODE}", "forgetting-chat")[0]
         assert ask(f"Forget {CODE}", "forgetting-chat")[0].startswith("Forget applied")
@@ -104,4 +106,4 @@ def test_words_saved_again_are_recalled_from_memory(served):
 def test_a_plain_question_in_another_chat_stays_with_the_other_chat_search(served):
     """Not a question put to memory: the other-chat search keeps it, answers no record, and sends nothing to the model."""
     answer, called = served("What is the saved model of my Pine lamp?", "another-chat")
-    assert not called and CODE not in answer and answer.startswith("I don't have that saved"), answer
+    assert not called and CODE not in answer and answer.startswith("I don't have that saved"), (answer, served.sent)
