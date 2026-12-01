@@ -255,8 +255,48 @@ _BARE_WEATHER_CLAUSE_RE = re.compile(
 )
 
 
-def _clause_weather_locations(request_text: str) -> list[str]:
-    """Every place THIS clause names: the shared extractor first, then the bare-clause form."""
+#: A word as the place reader sees it: letters, with inner hyphens or apostrophes ("Saint-Malo").
+_SHAPED_WORD_RE = re.compile(r"[^\W\d_]+(?:[-'\u2019][^\W\d_]+)*")
+
+
+def _place_by_shape(text: str) -> list[str]:
+    """The one place a weather clause names, read by shape when the English grammar found none.
+
+    The clause was already routed here as weather, so what is left is WHICH place. Real app,
+    2026-12-01: "wie ist das Wetter gerade in München?" minted no weather node -- the place
+    grammar reads English only. A capitalised run right after a one- or two-letter lowercase word
+    ("in", "à", "en", "a", "w", "em", "в") is a place in every script that capitalises names.
+    German capitalises every noun, so "das Wetter" (a three-letter article) never qualifies, and
+    a clause where two runs qualify ("in München am Wochenende") is left unread, not guessed.
+    The clause's first word is never a place: it is capitalised because it starts the sentence.
+    """
+    from tools.web.web_research import _is_plausible_weather_location
+
+    words = list(_SHAPED_WORD_RE.finditer(str(text or "")))
+    candidates: list[str] = []
+    index = 1
+    while index < len(words):
+        lead, word = words[index - 1].group(0), words[index].group(0)
+        if not (lead.islower() and len(lead) <= 2 and word[0].isupper()):
+            index += 1
+            continue
+        run = [word]
+        index += 1
+        # A run continues only across plain whitespace: "Bad Tölz", never "Graz, Linz".
+        while (index < len(words) and words[index].group(0)[0].isupper()
+               and not text[words[index - 1].end():words[index].start()].strip()):
+            run.append(words[index].group(0))
+            index += 1
+        candidates.append(" ".join(run))
+    if len(candidates) != 1:
+        return []
+    place = candidates[0].lower()
+    return [place] if _is_plausible_weather_location(place) else []
+
+
+def _clause_weather_locations(request_text: str, *, by_shape: bool = False) -> list[str]:
+    """Every place THIS clause names: the shared extractor first, then the bare-clause form, then
+    (for a clause already routed here, `by_shape`) the one place it names in any language."""
     from tools.web.web_research import _extract_weather_locations, _is_plausible_weather_location
 
     text = str(request_text or "")
@@ -266,7 +306,7 @@ def _clause_weather_locations(request_text: str) -> list[str]:
         return found
     match = _BARE_WEATHER_CLAUSE_RE.match(text)
     if not match:
-        return []
+        return _place_by_shape(text) if by_shape else []
     out: list[str] = []
     for part in re.split(r",|\band\b", match.group("rest"), flags=re.IGNORECASE):
         key = " ".join(part.split()).strip().lower()
@@ -279,7 +319,7 @@ def _weather_expand(request_text: str) -> list[dict[str, Any]]:
     """One node per location named in THIS clause."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for location in _clause_weather_locations(request_text):
+    for location in _clause_weather_locations(request_text, by_shape=True):
         key = str(location or "").strip().lower()
         if not key or key in seen:
             continue
