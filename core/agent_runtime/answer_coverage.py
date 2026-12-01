@@ -2180,7 +2180,30 @@ def _reads_as_a_statement(body: tuple[str, ...] | list[str]) -> bool:
     # A third-person declarative: a subject standing before its finite verb ("users can earn
     # points ...", "normal discord users must never ..."). Measured 2026-09-16: statements about a
     # proposed system minted as requests, and their described capabilities were dispatched as work.
-    return _subject_precedes_its_verb(body)
+    if _subject_precedes_its_verb(body):
+        return True
+    # A subject that holds a verb-shaped word, then the verb that tells how it is: "pip install keeps
+    # failing ...", "npm run build doesnt finish ...". The finite-verb reader stops at "install"
+    # (an imperative verb, but not the first word, so no imperative opens here) and the statement
+    # was minted a request. Mac run of 72c2386 (qwen3:8b): "pip install keeps failing with a
+    # dependency conflict between two packages. What should I try first?" was planned as two
+    # parts, one failed, and the reply carried "Could not be answered" over the person's own
+    # statement. Read by shape: no demand opens the body, and a stating verb follows its first word.
+    return (
+        body[0] not in _WH_WORDS
+        and body[0] not in _FINITE_VERB_HEADS
+        and not _is_demand_head(body[0])
+        and body[0] not in _IMPERATIVE_STEP_VERBS
+        and body[0] not in _EFFECT_STEP_VERBS
+        and any(token in _STATING_VERBS for token in body[1:4])
+    )
+
+
+#: The verbs of `_STATEMENT_TOKENS` that tell how something is: what a stating sentence turns on.
+_STATING_VERBS = frozenset(
+    {"is", "are", "was", "were", "has", "have", "had", "says", "seems", "looks", "keeps", "wont", "cant",
+     "doesnt", "dont", "got"}
+)
 
 
 _STATEMENT_TOKENS = frozenset(
