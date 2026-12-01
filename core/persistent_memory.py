@@ -2921,15 +2921,38 @@ _ASKING_MARK_RE = re.compile(r"[?\uff1f\u061f](?=[\s\"'\u201d\u2019)\]]|$)|\u00b
 
 
 def _asks_something_too(text: Any) -> bool:
-    """Whether the message holds a sentence that asks something: one that ends in a question mark, in any language.
+    """Whether the message asks something besides telling: a clause the turn's own clause reader reads as a request
+    or a question (`core.turn_ir`, any kind but unknown and constraint) that is not itself a keep ask, or a sentence
+    that ends in a question mark in any script (the clause reader knows English heads only; the mark is the same in
+    every language).
 
-    Read by the memory lane before it answers a keep with its own receipt. Mac check of ad5b60e (qwen3:8b, a fresh
-    profile): "We just moved into a flat with a tiny balcony, and it only gets sun in the morning. Which herbs would
-    actually grow well out there?" was read as a keep by the turn's judge, its two statements were saved, and the turn
-    was answered "Locked in. I'll remember that." with no model call: the question was never answered. A receipt
-    answers a keep and nothing else, so a message that also asks goes on to be answered. By shape, not by words: a
-    question in German or Japanese is held the same way."""
-    return bool(_ASKING_MARK_RE.search(str(text or "")))
+    Read by the memory lane before it answers a keep with its own receipt, and by the keep step before it saves
+    anything in passing. Mac check of ad5b60e (qwen3:8b, a fresh profile): "We just moved into a flat with a tiny
+    balcony, and it only gets sun in the morning. Which herbs would actually grow well out there?" was read as a keep
+    by the turn's judge, its two statements were saved, and the turn was answered "Locked in. I'll remember that."
+    with no model call: the question was never answered. On 7ac3951 the same shape was answered and then ended with
+    an unasked "Saved to memory:" holding its opening sentence. A receipt answers a keep and nothing else, and beside
+    an ask a statement is that ask's background: only an explicit remember keeps it (decided Dec 1)."""
+    clean = str(text or "")
+    if _ASKING_MARK_RE.search(clean):
+        return True
+    try:
+        from core.turn_ir import ClauseKind, parse_turn_ir
+
+        clauses = parse_turn_ir(clean, response_shape_parser=None).clauses
+    except Exception:
+        return False
+    return any(clause.kind not in (ClauseKind.UNKNOWN, ClauseKind.CONSTRAINT)
+               and not _is_a_keep_ask(clause.request_text) for clause in clauses)
+
+
+def _is_a_keep_ask(clause: str) -> bool:
+    """Whether a clause is itself a keep ask by the memory lane's own readers ("Remember that ...", "note this down:
+    ...", an everyday lead): asking to keep is not asking something besides the keep."""
+    from core.memory import everyday_remember as everyday
+
+    clean = " ".join(str(clause or "").split())
+    return bool(_memory_capture_match(clean)) or everyday.everyday_lead(clean) is not None
 
 
 def _everyday_decision(
