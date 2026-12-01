@@ -30,23 +30,23 @@ ORIGIN_USEPOD = "usepod"
 #: A collection of accrued DNA service fees to the designated treasury (core.wallet.dna_fees): minted only by the
 #: runtime from the fee ledger's own position, approved on its own sheet, never proposed by a model, skill or plugin.
 ORIGIN_DNA_FEE = "dna_fee"
-#: A canonical x402 `exact` payment on Solana built by Solana pay-kit (core.wallet.paykit_x402): parked from a 402 the
+#: A canonical x402 `exact` payment on Solana built by VOOL's own client (core.wallet.paykit_x402): parked from a 402 the
 #: owner's own request met, approved on the ordinary sheet, signed by this wallet only after the built transaction
 #: proves it moves exactly the approved amount to the approved payee.
 ORIGIN_X402_PAYKIT = "x402_paykit"
-#: An MPP (Machine Payments Protocol) ``charge`` on Solana built by Solana pay-kit (core.wallet.paykit_mpp), under the
-#: same authority as the x402 pay-kit lane: parked from a 402 the owner's own request met, approved on the ordinary
-#: sheet, signed only after the built transaction proves it moves exactly the approved amount to the approved payee.
+#: An MPP (Machine Payments Protocol) ``charge`` on Solana, built by Solana pay-kit before 0.8.1. Retired: stored rows
+#: load, nothing new is parked on it and an open one is never quoted, approved or signed.
 ORIGIN_MPP_PAYKIT = "mpp_paykit"
-#: The origins whose payment pay-kit builds and the resource settles: the wallet never broadcasts a transfer for them.
+#: The Solana x402 origins (and the retired MPP one) whose payment the resource settles: the wallet never broadcasts a
+#: transfer for them.
 PAYKIT_ORIGINS = (ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT)
-#: An x402 `exact` payment on an EVM row built by the x402 Foundation SDK (core.wallet.x402_sdk) and paid from a Crypto
+#: An x402 `exact` payment on an EVM row built by VOOL's own x402 client (core.wallet.x402_sdk) and paid from a Crypto
 #: Pilot wallet: an EIP-3009 authorization signed only after it proves it moves exactly the approved amount of the
 #: registry's token to the approved payee, which the resource's facilitator submits. The wallet broadcasts nothing.
 ORIGIN_X402_SDK = "x402_sdk"
 ORIGINS = (ORIGIN_USER, ORIGIN_MODEL, ORIGIN_SKILL, ORIGIN_PLUGIN, ORIGIN_X402, ORIGIN_USEPOD, ORIGIN_DNA_FEE, ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT, ORIGIN_X402_SDK)
 #: Origins whose lane is gone: stored rows load, new proposals are refused and open ones are never quoted or signed.
-RETIRED_ORIGINS = (ORIGIN_USEPOD,)
+RETIRED_ORIGINS = (ORIGIN_USEPOD, ORIGIN_MPP_PAYKIT)
 
 STATE_PROPOSED = "proposed"
 STATE_SIMULATED = "simulated"
@@ -329,7 +329,7 @@ def _validated_asset(network: str, asset: str, *, source_context: dict[str, Any]
 
 
 def _require_token_lane(network: str, asset: str, *, origin: str, pilot: bool = False, source_context: dict[str, Any] | None) -> None:
-    """A token on a Mainnet row moves only for a service payment lane (a pay-kit x402 or MPP payment, or an x402
+    """A token on a Mainnet row moves only for a service payment lane (a Solana x402 payment, or an x402
     SDK payment, to any site) and the DNA fee collection, and then only a lane token (``chains.PAYMENT_LANE_TOKENS``); the
     owner's own transfers (a chat or Crypto request) from a Crypto Pilot wallet may also move the tokens the registry names
     for them (``chains.USER_TRANSFER_TOKENS``, USDT on Solana), approved like any other transfer. Every other origin keeps to

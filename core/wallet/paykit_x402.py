@@ -1,46 +1,42 @@
-"""x402 on Solana through Solana pay-kit: the protocol is theirs, the money authority stays this wallet's.
+"""x402 on Solana, built by VOOL's own client (:mod:`core.wallet.x402_svm`): the money authority stays this wallet's.
 
-`Solana pay-kit <https://github.com/solana-foundation/pay-kit>`_ (MIT, Solana Foundation) reads an x402 ``exact``
-challenge and builds the canonical payment: a v0 transaction the resource's fee payer cosigns and settles. Its
-ready-made clients pay every 402 on their own; this lane uses only its parser and its builder, and keeps every
-decision about money here:
+The canonical Solana x402 ``exact`` offer names the resource's fee payer, which cosigns and settles a v0 transaction
+the client builds. This lane reads that offer and builds that payment itself, and keeps every decision about money
+here:
 
-1. :func:`fetch_paid` sends the owner's request (method, body and the few replayable headers) once. A 402 that
-   pay-kit parses for this wallet's own network becomes ONE capped proposal bound to that exact request, under the
-   origin ``x402_paykit``: the offer's one proposal (:func:`offer_key`), which every spelling of the resource's URL
-   that meets it is bound to as well. Nothing is signed; the request bytes are kept on the binding. The ordinary x402 door
-   (``core.wallet.x402.fetch_paid_resource``, behind the agent tool and the wallet API) hands this lane the
-   canonical Solana offers it meets (:func:`claims_challenge`, :func:`park_challenge`).
+1. :func:`fetch_paid` sends the owner's request (method, body and the few replayable headers) once. A 402 carrying
+   a canonical Solana offer on this wallet's own network becomes ONE capped proposal bound to that exact request,
+   under the origin ``x402_paykit`` (the stored name of this lane): the offer's one proposal (:func:`offer_key`),
+   which every spelling of the resource's URL that meets it is bound to as well. Nothing is signed; the request bytes
+   are kept on the binding. The ordinary x402 door (``core.wallet.x402.fetch_paid_resource``, behind the agent tool
+   and the wallet API) hands this lane the canonical Solana offers it meets (:func:`claims_challenge`,
+   :func:`park_challenge`).
 2. The owner approves it on the ordinary approval path (``PaymentLifecycle.approve_and_execute``), which hands an
-   accepted decision to the lifecycle's pay-kit step: claim (hold + effect), then pay-kit builds the payment with a
-   signer that refuses any message other than exactly the approved transfer (:func:`verify_payment_message`), then
-   the SAME stored request is sent once with the payment header, to the challenged origin only.
+   accepted decision to the lifecycle's step for this lane: claim (hold + effect), then the payment is built from the
+   APPROVED terms and signed through a signer that refuses any message other than exactly the approved transfer
+   (:func:`verify_payment_message`), then the SAME stored request is sent once with the payment header, to the
+   challenged origin only.
 3. Settlement is believed only from the chain: the transaction the resource names must carry this wallet's own
    signature over the approved message and have succeeded. Anything less leaves the hold in place as unknown.
 
-pay-kit is an optional dependency (the ``pay`` extra, Python 3.11+). Without it, :func:`availability` says why and
-every door refuses typed (``wallet_paykit_unavailable``, naming the extra) before any request is sent.
+The lane ships with every install: it needs only ``solders``, which the wallet already requires.
+
+(Before 0.8.1 this lane delegated the reading and the building to Solana pay-kit, an optional extra; the module,
+origin, channel and binding names kept from then are stored values, unchanged so payments recorded then still read.)
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import hashlib
 import json
-import sys
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.wallet import chains, config, custody, proposals
+from core.wallet import chains, config, custody, proposals, x402_svm
 from core.wallet.redaction import publish_identifier
 from core.wallet.security import wallet_fault
 
 AUTHORITY = "core.wallet.paykit_x402"
-PAYKIT_DISTRIBUTION = "solana-pay-kit"
-#: The pay-kit release this lane was built and tested against (pyproject ``pay`` extra pins it).
-PAYKIT_TESTED_VERSION = "0.10.0"
-MIN_PYTHON = (3, 11)
-
 #: The request this lane may replay with a payment: bounded, and only methods with ordinary request semantics.
 MAX_REQUEST_BODY_BYTES = 64 * 1024
 ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
@@ -64,59 +60,12 @@ _SET_COMPUTE_UNIT_LIMIT = 2
 _SET_COMPUTE_UNIT_PRICE = 3
 _COMPUTE_BUDGET_KINDS = frozenset({_SET_COMPUTE_UNIT_LIMIT, _SET_COMPUTE_UNIT_PRICE})
 _COMPUTE_BUDGET_SIZES = {_SET_COMPUTE_UNIT_LIMIT: 5, _SET_COMPUTE_UNIT_PRICE: 9}
-#: When this wallet pays the fee (an unsponsored MPP charge), the most priority fee the signed message may carry on
-#: top of the base signature fee. pay-kit's own default is 200,000 units at 1 micro-lamport: 0.2 lamports.
-MAX_PAYER_PRIORITY_LAMPORTS = 10
 _SYSTEM_TRANSFER = 2
 _TOKEN_TRANSFER_CHECKED = 12
 
 #: proposal_id -> the delivered resource body, for the caller of the approval that delivered it. Process memory
 #: only: a paid response is the caller's data, never written to the wallet store (its digest and size are).
 _DELIVERED_BODIES: dict[str, bytes] = {}
-
-
-# --- availability ----------------------------------------------------------------------------------------------
-
-def _import_paykit(module: str) -> Any:
-    """Import one pay-kit module. Its package import materialises pay-kit's shipped DEMO signer (a server-side
-    default, never used by this lane) and warns about it once per process; that warning names a key this wallet does
-    not use, so it is kept out of the owner's logs here."""
-    import importlib
-    import logging
-    import warnings
-
-    paykit_logger = logging.getLogger("solana_pay_kit")
-    level = paykit_logger.level
-    paykit_logger.setLevel(logging.ERROR)
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", message=r"solana_pay_kit: using the shipped demo signer")
-            return importlib.import_module(module)
-    finally:
-        paykit_logger.setLevel(level)
-
-
-def availability() -> tuple[bool, str]:
-    """(available, reason). Pure: imports pay-kit's client modules, sends nothing."""
-    if sys.version_info < MIN_PYTHON:
-        return False, "python_below_3_11"
-    try:
-        _import_paykit("solana_pay_kit.protocols.x402.client.exact.payment")
-    except ImportError:
-        return False, "paykit_not_installed"
-    except Exception as exc:  # a broken install is unavailable, never a crash at the door
-        return False, f"paykit_import_failed:{type(exc).__name__}"
-    return True, "available"
-
-
-def require_available(*, source_context: dict[str, Any] | None = None) -> None:
-    ok, reason = availability()
-    if not ok:
-        raise wallet_fault("wallet_paykit_unavailable", authority=AUTHORITY, context={"reason": reason, "dependency": PAYKIT_DISTRIBUTION}, source_context=source_context)
-
-
-def _payment_module() -> Any:
-    return _import_paykit("solana_pay_kit.protocols.x402.client.exact.payment")
 
 
 # --- the request this lane binds ---------------------------------------------------------------------------------
@@ -169,50 +118,56 @@ def _origin_of(url: str) -> str:
 # --- the offer -> the terms this wallet would approve ------------------------------------------------------------
 
 def _terms_from_requirement(requirement: dict[str, Any], *, wallet_network: str, source_context: dict[str, Any] | None) -> dict[str, Any]:
-    """The cost-bearing facts of one pay-kit-selected offer, judged by THIS wallet's registry. Refuses typed
-    before any proposal: another network, an unregistered asset, a missing fee payer, a malformed payee. (A fee payer
-    that is this wallet itself is refused at signing, by :func:`verify_payment_message`.)"""
+    """The cost-bearing facts of one canonical Solana offer, judged by THIS wallet's registry. Refuses typed before
+    any proposal: another network, an unregistered asset, a token program or decimals other than the registry's, a
+    missing fee payer, a malformed payee, a memo too long to sign. (A fee payer that is this wallet itself is refused
+    at signing, by :func:`verify_payment_message`.)"""
     def refuse(reason: str, **context: Any) -> Exception:
         return wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": reason, **context}, source_context=source_context)
 
-    payment = _payment_module()
     if str(requirement.get("scheme") or "exact") != "exact":
         raise refuse("offer_scheme_not_exact")
-    offer_network = payment._offer_network_caip2(requirement) or ""
+    offer_network = x402_svm.offer_network(requirement)
     try:
         spec = chains.resolve_network(offer_network)
     except Exception:
-        raise refuse("offer_network_not_declared", network=str(offer_network)[:64]) from None
+        raise refuse("offer_network_not_declared", network=str(requirement.get("network") or "")[:64]) from None
     if spec.network != chains.resolve_network(wallet_network).network or not spec.is_svm:
         raise refuse("offer_network_differs_from_wallet", network=spec.network[:64])
-    amount = int(payment._amount_of(requirement) or 0)
+    amount = x402_svm.amount_of(requirement)
     if amount <= 0:
         raise refuse("offer_amount_invalid")
-    extra = requirement.get("extra") if isinstance(requirement.get("extra"), dict) else {}
     raw_asset = str(requirement.get("currency") or requirement.get("asset") or "").strip()
     if not raw_asset:
         raise refuse("offer_asset_missing")
     if raw_asset.upper() == "SOL":
         asset = chains.native_asset(spec.network)
     else:
-        label = "devnet" if spec.testnet else "mainnet"
-        mint = _import_paykit("solana_pay_kit._paycore.mints").resolve_stablecoin_mint(raw_asset, label) or raw_asset
         try:
-            asset = chains.asset_for(spec.network, mint)
+            asset = chains.asset_for(spec.network, raw_asset)
         except Exception:
             raise refuse("offer_asset_not_registered", asset=raw_asset[:48]) from None
-        if asset.native or asset.address != mint or asset.symbol not in chains.PAYMENT_LANE_TOKENS:
-            # a symbol the registry knows under ANOTHER mint is not this asset: the mint is the identity; and a lane pays
-            # only with a lane token (the owner's own transfer tokens never pay a site)
+        named_by_symbol = raw_asset.upper() == asset.symbol.upper()
+        if asset.native or not (named_by_symbol or asset.address == raw_asset) or asset.symbol not in chains.PAYMENT_LANE_TOKENS:
+            # the mint is the identity (a symbol resolves through this wallet's registry, never the site's); and a lane
+            # pays only with a lane token (the owner's own transfer tokens never pay a site)
             raise refuse("offer_asset_not_registered", asset=raw_asset[:48])
+        program = x402_svm.field_of(requirement, "tokenProgram")
+        if program is not None and str(program) != x402_svm.TOKEN_PROGRAM:
+            raise refuse("offer_token_program_not_the_registry_one", token_program=str(program)[:48])
+        decimals = x402_svm.field_of(requirement, "decimals")
+        if decimals is not None and (isinstance(decimals, bool) or not isinstance(decimals, int) or int(decimals) != int(asset.decimals)):
+            raise refuse("offer_decimals_differ_from_registry")
     pay_to = str(requirement.get("payTo") or requirement.get("recipient") or "").strip()
     if not chains.destination_matches_family(spec.network, pay_to):
         raise refuse("offer_payee_invalid")
-    fee_payer = str(requirement.get("feePayerKey") or extra.get("feePayer") or "").strip()
+    fee_payer = x402_svm.fee_payer_of(requirement)
     if not fee_payer or not chains.destination_matches_family(spec.network, fee_payer):
         # the canonical Solana exact scheme is fee-sponsored: the resource's fee payer cosigns and pays the fee. An
         # offer without one would have THIS wallet pay a fee the offer sets, which this lane does not take.
         raise refuse("offer_fee_payer_missing")
+    if len(x402_svm.memo_of(requirement).encode("utf-8")) > x402_svm.MAX_MEMO_BYTES:
+        raise refuse("offer_memo_too_long")
     return {"network": spec.network, "asset": asset.symbol, "mint": "" if asset.native else asset.address, "decimals": int(asset.decimals),
             "amount_minor": amount, "pay_to": pay_to, "fee_payer": fee_payer}
 
@@ -222,7 +177,7 @@ def _terms_from_requirement(requirement: dict[str, Any], *, wallet_network: str,
 def existing_outcome(digest: str, *, source_context: dict[str, Any] | None = None, timeout: float = 20.0) -> Any:
     """What a request already bound gets, before anything is sent: its parked proposal while one waits, a typed
     refusal once it was paid (its payment is delivered once and never sent again), else None. The same for a request
-    the x402 SDK lane holds (its binding keeps the request too). A request VOOL's own x402 lanes hold (one key per
+    the x402 lane on Base holds (its binding keeps the request too). A request VOOL's own x402 lanes hold (one key per
     request) answers as those lanes answer it."""
     from core.wallet import x402
 
@@ -246,22 +201,14 @@ def existing_outcome(digest: str, *, source_context: dict[str, Any] | None = Non
 
 
 def _parse_challenge(headers: dict[str, Any] | None, body: bytes | None, *, network: str) -> tuple[dict[str, Any] | None, int]:
-    """pay-kit's reading of a 402 (v1 or v2), preferring this wallet's network. (None, 0) when it reads no offer."""
-    payment = _payment_module()
-    text = body.decode("utf-8", "replace") if body else None
-    try:
-        requirement, wire_version = payment.parse_x402_challenge_with_version(dict(headers or {}), text, payment.ChallengeSelection(network=network))
-    except Exception:  # a malformed challenge is no offer, never a crash at the door
-        return None, 0
-    return (dict(requirement), int(wire_version or 2)) if requirement is not None else (None, 0)
+    """This lane's reading of a 402 (v1 or v2), preferring this wallet's network. (None, 0) when it reads no offer."""
+    return x402_svm.parse_challenge(headers, body, network=network)
 
 
 def claims_challenge(headers: dict[str, Any] | None, body: bytes | None, *, wallet_id: str) -> bool:
-    """Whether a 402 the ordinary x402 door met belongs to this lane: pay-kit is installed, the wallet is a Solana
-    wallet, and pay-kit reads a canonical Solana offer, one whose fee payer (the resource's) settles it. VOOL's own
-    v1 Solana offers name no fee payer and stay on that lane, unchanged. Reads only."""
-    if not availability()[0]:
-        return False
+    """Whether a 402 the ordinary x402 door met belongs to this lane: the wallet is a Solana wallet, and the 402
+    carries a canonical Solana offer, one whose fee payer (the resource's) settles it. VOOL's own v1 Solana offers
+    name no fee payer and stay on that lane, unchanged. Reads only."""
     profile = custody.get_wallet(str(wallet_id or ""))
     if profile is None:
         return False
@@ -274,11 +221,10 @@ def claims_challenge(headers: dict[str, Any] | None, body: bytes | None, *, wall
     requirement, _version = _parse_challenge(headers, body, network=spec.network)
     if requirement is None:
         return False
-    extra = requirement.get("extra") if isinstance(requirement.get("extra"), dict) else {}
-    if not str(requirement.get("feePayerKey") or extra.get("feePayer") or "").strip():
+    if not x402_svm.fee_payer_of(requirement):
         return False
     try:
-        return chains.resolve_network(_payment_module()._offer_network_caip2(requirement) or "").is_svm
+        return chains.resolve_network(x402_svm.offer_network(requirement)).is_svm
     except Exception:
         return False
 
@@ -288,7 +234,6 @@ def fetch_paid(url: str, *, wallet_id: str, method: str = "GET", headers: dict[s
     """Send the owner's request once; on a 402 park ONE capped proposal bound to exactly this request. Never pays."""
     from core.wallet import outbound, x402
 
-    require_available(source_context=source_context)
     custody.require_enabled(source_context=source_context)
     custody.require_wallet(wallet_id, source_context=source_context)
     clean_url, clean_method, raw_body = _clean_request(url, method, body, source_context=source_context)
@@ -304,7 +249,7 @@ def fetch_paid(url: str, *, wallet_id: str, method: str = "GET", headers: dict[s
 
 
 def pilot_lane_ready(wallet_id: str, network: str) -> bool:
-    """Whether a pay-kit payment from this wallet on this row is paid from the Crypto Pilot sheet: a Crypto Pilot wallet
+    """Whether a Solana x402 payment from this wallet on this row is paid from the Crypto Pilot sheet: a Crypto Pilot wallet
     whose setup is finished, on a Solana row whose Pilot lane is ready. Reads only."""
     from core.wallet import capabilities
 
@@ -333,7 +278,6 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
     proposal (:func:`offer_key`) with that exact request bound to it, or a typed refusal. Never signs."""
     from core.wallet import x402
 
-    require_available(source_context=source_context)
     profile = custody.require_wallet(wallet_id, source_context=source_context)
     clean_url, clean_method, raw_body = _clean_request(url, method, body, source_context=source_context)
     replay_headers = _clean_headers(headers)
@@ -345,11 +289,7 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
     status = int(answer["status"])
     requirement, wire_version = _parse_challenge(answer.get("headers"), answer.get("body"), network=chains.resolve_network(profile.network).network)
     if requirement is None:
-        from core.wallet import paykit_mpp
-
-        if paykit_mpp.solana_challenges(answer.get("headers")):
-            # no x402 offer, but an MPP one: the same request binding, the MPP lane's terms
-            return paykit_mpp.park_challenge(answer, url=clean_url, method=clean_method, headers=headers, body=raw_body, wallet_id=wallet_id, source_context=source_context)
+        x402.refuse_mpp_challenge(answer.get("headers"), source_context=source_context)
         return x402.X402Outcome(status=x402.OUTCOME_REFUSED, http_status=status, body=answer["body"])
     terms = _terms_from_requirement(requirement, wallet_network=profile.network, source_context=source_context)
     refuse_pilot_lane(wallet_id, terms, source_context=source_context)
@@ -371,16 +311,12 @@ def park_challenge(answer: dict[str, Any], *, url: str, method: str, headers: di
 
 def offer_resource(requirement: dict[str, Any]) -> str:
     """The resource an x402 offer names itself: its entry's ``resource`` (v1), or the challenge's ``resource.url`` (v2),
-    which pay-kit carries on the entry it selected. "" when the offer names none."""
-    info = requirement.get(_payment_module()._RESOURCE_INFO_KEY)
-    if isinstance(info, dict) and isinstance(info.get("url"), str):
-        return info["url"]
-    named = requirement.get("resource")
-    return named if isinstance(named, str) else ""
+    carried on the entry this lane selected. "" when the offer names none."""
+    return x402_svm.resource_of(requirement)
 
 
 def offer_key(resource: str, method: str, body: bytes, terms: dict[str, Any]) -> str:
-    """The idempotency key of a pay-kit x402 proposal: the offer (the resource it names, its payee, amount, asset and
+    """The idempotency key of a Solana x402 proposal: the offer (the resource it names, its payee, amount, asset and
     network, whatever the wire) and the request's method and body, never the URL it was fetched at. Every spelling of
     one resource's URL that meets one offer is one payment, approved and paid at most once (as ``x402.offer_key`` keys
     the other x402 lanes), while another method or body is another request, which needs its own approval."""
@@ -390,7 +326,7 @@ def offer_key(resource: str, method: str, body: bytes, terms: dict[str, Any]) ->
 
 
 def parked(proposal: proposals.TransactionProposal, claim: Any, *, http_status: int, body: bytes, source_context: dict[str, Any] | None) -> Any:
-    """What a pay-kit door (x402 or MPP) answers once its proposal and the request's claim on it are settled
+    """What this lane's door (or the x402 lane on Base's) answers once its proposal and the request's claim on it are settled
     (``x402._RequestClaim``). A proposal this door minted is prepared here; one the request already had is never
     prepared here: the request gets what its payment gives a re-fetch, and a typed refusal while that payment is still
     being prepared. A request another payment holds gets what that payment gives it (:func:`lost_request`)."""
@@ -419,22 +355,21 @@ def lost_request(digest: str, *, source_context: dict[str, Any] | None = None) -
 
 
 def binding_terms(*, url: str, method: str, body: bytes, headers: dict[str, str], terms: dict[str, Any], offer: dict[str, Any], version: int) -> dict[str, Any]:
-    """A pay-kit binding's terms (x402 or MPP, named by ``version``): the request (method, URL, body, replayable
-    headers), the offer it met and its fee facts. The claim writes them whole (``x402._claim_request``), so a request
-    parked again after a dead proposal keeps nothing of the payment before it; the MPP lane then sets the fee this
-    wallet pays, if any, while preparing."""
+    """A binding's terms for this lane (named by ``version``): the request (method, URL, body, replayable headers),
+    the offer it met and its fee facts. The claim writes them whole (``x402._claim_request``), so a request parked
+    again after a dead proposal keeps nothing of the payment before it."""
     from core.wallet.store import dumps
 
     return {
         "pay_to": terms["pay_to"], "amount_minor": int(terms["amount_minor"]), "asset": terms["asset"], "network": terms["network"], "version": int(version),
-        "offer_json": dumps(offer), "resource_origin": _origin_of(url), "resource_method": method, "sponsored_gas": 0 if terms.get("payer_pays_fee") else 1,
+        "offer_json": dumps(offer), "resource_origin": _origin_of(url), "resource_method": method, "sponsored_gas": 1,
         "fee_asset": terms["asset"], "asset_address": terms["mint"], "request_body_b64": base64.b64encode(body).decode("ascii"), "request_headers_json": dumps(headers),
         "fee_payer": terms["fee_payer"],
     }
 
 
 def binding_for(proposal_id: str) -> dict[str, Any] | None:
-    """The pay-kit binding (x402 or MPP) of this proposal, or None. Another lane's binding is never this lane's."""
+    """This lane's binding of this proposal (one an MPP charge parked before 0.8.1 included), or None. Another lane's binding is never this lane's."""
     from core.wallet import x402
 
     binding = x402.binding_for_proposal(str(proposal_id))
@@ -461,14 +396,12 @@ def _ata(owner: str, mint: str, token_program: str) -> str:
 
 
 def verify_payment_message(message: bytes, *, payer: str, pay_to: str, amount_minor: int, mint: str, decimals: int, fee_payer: str,
-                           payer_pays_fee: bool = False, recent_blockhash: str = "") -> dict[str, Any]:
-    """Prove the bytes pay-kit asks this wallet to sign move EXACTLY the approved amount of the approved asset from
+                           recent_blockhash: str = "") -> dict[str, Any]:
+    """Prove the bytes this wallet is asked to sign move EXACTLY the approved amount of the approved asset from
     this wallet to the approved payee, and nothing else: a v0 message with no lookup tables, the resource's fee
     payer first, this wallet signing only as the transfer authority, and no instruction beyond compute-budget
     settings, one transfer and one memo. Returns the facts it proved; raises ``wallet_signature_invalid`` otherwise.
 
-    ``payer_pays_fee`` (an unsponsored MPP charge): this wallet is the fee payer and the only signer, and the
-    priority fee the compute-budget settings would charge it is bounded by :data:`MAX_PAYER_PRIORITY_LAMPORTS`.
     ``recent_blockhash`` (the Crypto Pilot lane): the message must carry exactly that blockhash, the one the lane read
     and recorded with the claim, so the signed bytes' validity window is the one the lane observes."""
     from solders.message import MessageV0
@@ -491,21 +424,13 @@ def verify_payment_message(message: bytes, *, payer: str, pay_to: str, amount_mi
         raise refuse("paykit_blockhash_not_the_one_read")
     keys = [str(key) for key in parsed.account_keys]
     required = int(parsed.header.num_required_signatures)
-    if payer_pays_fee:
-        if not keys or keys[0] != payer:
-            raise refuse("paykit_fee_payer_not_the_offer")
-        if set(keys[:required]) != {payer}:
-            raise refuse("paykit_unexpected_signers")
-    else:
-        if not keys or keys[0] != fee_payer or fee_payer == payer:
-            raise refuse("paykit_fee_payer_not_the_offer")
-        if set(keys[:required]) != {fee_payer, payer}:
-            raise refuse("paykit_unexpected_signers")
+    if not keys or keys[0] != fee_payer or fee_payer == payer:
+        raise refuse("paykit_fee_payer_not_the_offer")
+    if set(keys[:required]) != {fee_payer, payer}:
+        raise refuse("paykit_unexpected_signers")
     transfers = 0
     memos = 0
     budget = 0
-    unit_limit = 200_000  # the runtime default when no SetComputeUnitLimit is present
-    unit_price = 0
     for instruction in parsed.instructions:
         program = keys[int(instruction.program_id_index)]
         accounts = [keys[int(i)] for i in bytes(instruction.accounts)]
@@ -513,10 +438,6 @@ def verify_payment_message(message: bytes, *, payer: str, pay_to: str, amount_mi
         if program == COMPUTE_BUDGET_PROGRAM:
             if not body or body[0] not in _COMPUTE_BUDGET_KINDS or accounts or len(body) != _COMPUTE_BUDGET_SIZES[body[0]]:
                 raise refuse("paykit_unexpected_compute_budget_instruction")
-            if body[0] == _SET_COMPUTE_UNIT_LIMIT:
-                unit_limit = int.from_bytes(body[1:5], "little")
-            else:
-                unit_price = int.from_bytes(body[1:9], "little")
             budget += 1
             continue
         if program == MEMO_PROGRAM:
@@ -547,23 +468,8 @@ def verify_payment_message(message: bytes, *, payer: str, pay_to: str, amount_mi
         raise refuse("paykit_unexpected_program")
     if transfers != 1 or memos > 1 or budget > 2:
         raise refuse("paykit_instruction_count_differs")
-    if payer_pays_fee and unit_limit * unit_price > MAX_PAYER_PRIORITY_LAMPORTS * 1_000_000:
-        # the priority fee is micro-lamports per compute unit, paid by the fee payer: here, this wallet
-        raise refuse("paykit_priority_fee_above_bound")
-    return {"fee_payer": payer if payer_pays_fee else fee_payer, "payer": payer, "pay_to": pay_to, "amount_minor": int(amount_minor), "mint": mint,
-            "payer_pays_fee": bool(payer_pays_fee), "recent_blockhash": str(parsed.recent_blockhash), "message_digest": hashlib.sha256(data).hexdigest()}
-
-
-class _PublicKeyOnly:
-    """What pay-kit reads from ``signer.keypair``: the public key, and nothing that could sign."""
-
-    def __init__(self, public_key: str) -> None:
-        from solders.pubkey import Pubkey
-
-        self._pubkey = Pubkey.from_string(public_key)
-
-    def pubkey(self) -> Any:
-        return self._pubkey
+    return {"fee_payer": fee_payer, "payer": payer, "pay_to": pay_to, "amount_minor": int(amount_minor), "mint": mint,
+            "recent_blockhash": str(parsed.recent_blockhash), "message_digest": hashlib.sha256(data).hexdigest()}
 
 
 class PilotKeySigner:
@@ -579,13 +485,14 @@ class PilotKeySigner:
 
 
 class GuardedSigner:
-    """The signer handed to pay-kit: this wallet's own signer behind :func:`verify_payment_message`, good for ONE
-    signature. The key never leaves the wallet's signer; pay-kit only ever sees the public key and the signature."""
+    """This wallet's own signer behind :func:`verify_payment_message`, good for ONE signature: the builder hands it
+    the message bytes, and it signs only bytes that move exactly the approved transfer. The key never leaves the
+    wallet's signer."""
 
     def __init__(self, signer: Any, *, terms: dict[str, Any]) -> None:
         self._signer = signer
         self._terms = dict(terms)
-        self.keypair = _PublicKeyOnly(signer.public_key)
+        self.public_key = str(signer.public_key)
         self.signed_message: bytes = b""
         self.signature: bytes = b""
         self.proof: dict[str, Any] = {}
@@ -599,42 +506,46 @@ class GuardedSigner:
         self.signature = signature
         return signature
 
-    # the shape pay-kit's MPP builders call (a solders ``Keypair``'s): the same one guarded signature
-    def pubkey(self) -> Any:
-        return self.keypair.pubkey()
-
-    def sign_message(self, message: bytes) -> Any:
-        from solders.signature import Signature
-
-        return Signature.from_bytes(self.sign(bytes(message)))
-
 
 def _requirement_from_binding(binding: dict[str, Any]) -> tuple[dict[str, Any], int]:
     offer = json.loads(str(binding.get("offer_json") or "{}"))
     return dict(offer.get("requirement") or {}), int(offer.get("x402Version") or 2)
 
 
-def build_payment_header(binding: dict[str, Any], signer: GuardedSigner, *, blockhash: str) -> tuple[str, str]:
-    """(header name, value) for the stored offer, built by pay-kit, signed through the guard."""
-    payment = _payment_module()
-    requirement, wire_version = _requirement_from_binding(binding)
-    legacy = wire_version == 1
-    builder = payment.build_payment_header_legacy if legacy else payment.build_payment_header
-    value = _run(builder(signer, None, requirement, recent_blockhash_provider=lambda: blockhash))
-    return (LEGACY_PAYMENT_HEADER if legacy else PAYMENT_SIGNATURE_HEADER), value
-
-
-def _run(coroutine: Any) -> Any:
-    """Run pay-kit's coroutine to completion from synchronous wallet code, also when this thread already runs a loop
-    (the served API): then it runs on a short-lived thread of its own, and its exception surfaces here unchanged."""
+def _offer_mint(requirement: dict[str, Any], network: str) -> str:
+    """The mint the stored offer names ('' for SOL): a registry symbol resolves through this wallet's registry, any
+    other value is taken as the mint it names. The guard, not this, decides whether it is the approved one."""
+    raw = str(requirement.get("currency") or requirement.get("asset") or "").strip()
+    if raw.upper() == "SOL":
+        return ""
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coroutine)
-    import concurrent.futures
+        asset = chains.asset_for(network, raw)
+    except Exception:
+        return raw
+    return "" if asset.native else (asset.address if raw.upper() == asset.symbol.upper() else raw)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coroutine).result()
+
+def build_payment_header(binding: dict[str, Any], signer: GuardedSigner, *, blockhash: str) -> tuple[str, str]:
+    """(header name, value) for the stored offer: VOOL's own client builds the canonical ``exact`` transaction the
+    offer asks for (its payee, amount, asset, decimals, fee payer and memo, over ``blockhash``, the one the lane read)
+    and signs it once through the guard, which refuses bytes that move anything but the approved transfer. Building
+    from the offer, not the approval, keeps what is signed and the offer echoed back the same thing."""
+    requirement, wire_version = _requirement_from_binding(binding)
+    terms = signer._terms
+    network = chains.resolve_network(x402_svm.offer_network(requirement)).network
+    decimals = x402_svm.field_of(requirement, "decimals")
+    fee_payer = x402_svm.fee_payer_of(requirement)
+    if not fee_payer:
+        # the canonical scheme is fee-sponsored: an offer that names no fee payer is not the one that was approved
+        raise wallet_fault("wallet_signature_invalid", authority=AUTHORITY, context={"reason": "paykit_fee_payer_not_the_offer"})
+    message = x402_svm.build_message(
+        payer=signer.public_key, pay_to=str(requirement.get("payTo") or requirement.get("recipient") or "").strip(),
+        amount_minor=x402_svm.amount_of(requirement), mint=_offer_mint(requirement, network),
+        decimals=int(terms["decimals"]) if decimals is None or isinstance(decimals, bool) or not isinstance(decimals, int) else int(decimals),
+        fee_payer=fee_payer, blockhash=str(blockhash),
+        memo=x402_svm.memo_of(requirement) or x402_svm.new_memo_nonce())
+    transaction = x402_svm.build_transaction(message, payer=signer.public_key, sign=signer.sign)
+    return x402_svm.payment_header(requirement, wire_version, transaction)
 
 
 def terms_for(binding: dict[str, Any], proposal: proposals.TransactionProposal) -> dict[str, Any]:
@@ -647,16 +558,13 @@ def terms_for(binding: dict[str, Any], proposal: proposals.TransactionProposal) 
 
 
 def pilot_quote_block(binding: dict[str, Any], proposal: proposals.TransactionProposal) -> dict[str, Any]:
-    """The pay-kit facts a Crypto Pilot quote shows and its digest binds: the protocol and the one request the payment is
+    """The Solana x402 facts a Crypto Pilot quote shows and its digest binds: the protocol and the one request the payment is
     for, who pays the network fee, and the most this wallet's own fee can be (0 when the resource's fee payer pays it).
     The approval reads the binding again and compares, so a binding that changed after the preview is refused before
     the credential."""
-    from core.wallet import x402
-
-    mpp = int(binding.get("version") or 0) == x402.BINDING_VERSION_PAYKIT_MPP
     fee_payer = str(binding.get("fee_payer") or "")
     return {
-        "protocol": "mpp" if mpp else "x402", "origin": str(proposal.origin), "binding_id": str(binding.get("binding_id") or ""),
+        "protocol": "x402", "origin": str(proposal.origin), "binding_id": str(binding.get("binding_id") or ""),
         "request_digest": str(binding.get("request_digest") or ""), "url": str(binding.get("url") or ""), "method": str(binding.get("method") or "GET"),
         "resource_origin": str(binding.get("resource_origin") or ""), "fee_payer": fee_payer, "sponsored": bool(fee_payer),
         "payer_fee_max_minor": 0 if fee_payer else int(binding.get("max_network_fee_minor") or 0),

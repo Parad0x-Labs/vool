@@ -10,6 +10,7 @@ import contextvars
 import json
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -82,6 +83,18 @@ def _model_asks(chat, url):
         )
 
 
+def _until_asked(item, future, seconds=90):
+    """Wait for the model's call to reach the owner: the session holds its request. On a loaded runner the
+    first call can take longer than the card's own time budget just to start (CI on #294, #296, #297: the
+    card was never drawn because nothing had asked yet). The card is then held to its own timeout."""
+    deadline = time.monotonic() + seconds
+    while item.pending is None:
+        if future.done():
+            raise AssertionError(f'the model call ended before it asked: {future.result()!r}')
+        assert time.monotonic() < deadline, 'the model call never reached the owner'
+        time.sleep(0.05)
+
+
 def test_served_chat_page_wires_the_card_into_its_run_clock_and_log():
     from core.vool_chat_page import render_vool_chat_html
 
@@ -125,6 +138,7 @@ def test_card_in_chat_answers_the_waiting_model_call(world, tmp_path):
 
             # 1. The model asks; the card appears in the chat; Refuse answers the waiting call.
             future = pool.submit(contextvars.copy_context().run, _model_asks, chat_id, origin + '/')
+            _until_asked(item, future)
             card = page.locator('#log .vbc-msg .vbc').last
             expect(card).to_be_visible(timeout=10000)
             expect(card.locator('.vbc-head')).to_contain_text('VOOL wants to use the browser')
@@ -145,6 +159,7 @@ def test_card_in_chat_answers_the_waiting_model_call(world, tmp_path):
 
             # 2. The model asks again; Approve on the card runs exactly that request.
             future = pool.submit(contextvars.copy_context().run, _model_asks, chat_id, origin + '/')
+            _until_asked(item, future)
             expect(page.locator('#log .vbc[data-state=waiting]')).to_have_count(1, timeout=10000)
             card = page.locator('#log .vbc[data-state=waiting]')
             assert requests == []
@@ -161,6 +176,7 @@ def test_card_in_chat_answers_the_waiting_model_call(world, tmp_path):
             # 3. The model asks again and the owner takes over the browser instead of answering:
             # the card says so (Mac run 3 showed "Done" here, as the earlier page was still open).
             future = pool.submit(contextvars.copy_context().run, _model_asks, chat_id, origin + '/other')
+            _until_asked(item, future)
             expect(page.locator('#log .vbc[data-state=waiting]')).to_have_count(1, timeout=10000)
             card = page.locator('#log .vbc').last
             expect(card).to_have_attribute('data-state', 'waiting')

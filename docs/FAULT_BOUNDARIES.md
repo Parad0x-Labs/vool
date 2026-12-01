@@ -8,8 +8,8 @@ it. Readers want [the Error Book](ERROR_BOOK.md); this file stays off the docs s
 
 - **Schema:** `vool.fault.v1`
 - **Catalog version:** `1`
-- **Catalog digest:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Fault count:** 59
+- **Catalog digest:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Fault count:** 57
 
 ## Code owners
 
@@ -50,7 +50,6 @@ it. Readers want [the Error Book](ERROR_BOOK.md); this file stays off the docs s
 | `wallet_limit_exceeded` | policy | never | yes | `core.wallet.limits` |
 | `wallet_not_found` | policy | retry_after_change | no | `core.wallet.custody` |
 | `wallet_password_invalid` | policy | retry_after_change | no | `core.wallet.custody` |
-| `wallet_paykit_unavailable` | policy | retry_after_change | no | `core.wallet.paykit_x402` |
 | `wallet_payment_channel_off` | policy | retry_after_change | no | `core.wallet.channels` |
 | `wallet_pin_invalid` | policy | retry_after_change | no | `core.wallet.custody` |
 | `wallet_quote_expired` | policy | retry_after_change | no | `core.wallet.quotes` |
@@ -61,7 +60,6 @@ it. Readers want [the Error Book](ERROR_BOOK.md); this file stays off the docs s
 | `wallet_signing_unavailable` | policy | retry_after_change | no | `core.wallet.signers` |
 | `wallet_storage_class_refused` | policy | retry_after_change | no | `core.wallet.pilot_custody` |
 | `wallet_x402_cap_exceeded` | policy | never | yes | `core.wallet.x402` |
-| `wallet_x402_sdk_unavailable` | policy | retry_after_change | no | `core.wallet.x402_sdk` |
 | `x402_scheme_unavailable` | policy | retry_after_change | no | `core.wallet.x402` |
 | `provider_exhausted` | availability | retry_later | no | `core.turn_model_call_ledger` |
 | `provider_unavailable` | availability | retry_later | no | `core.turn_model_call_ledger` |

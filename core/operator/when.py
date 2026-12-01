@@ -267,7 +267,7 @@ def when_text_from_iso(value: str) -> str:
     return f"{wall} UTC{sign}{hours:02d}:{rest:02d}"
 
 
-_ISO_ZONE_WORD_RE = re.compile(r"\s*\b(?:UTC|GMT)\s*([+-]\d{1,2}(?::?\d{2})?)?\s*$", re.IGNORECASE)
+_ISO_ZONE_WORD_RE = re.compile(r"\b(?:UTC|GMT)\s*+([+-]\d{1,2}(?::?\d{2})?)?\s*+$", re.IGNORECASE)
 
 
 def _iso_zone_words_as_offset(raw: str) -> str:

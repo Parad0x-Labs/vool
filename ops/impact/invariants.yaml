@@ -84,6 +84,13 @@ exemptions:
       The page's read cadence (one shared idle beat, fast reads while a turn runs, paused while
       hidden), shipped as browser script. It holds no answer, policy or money path; its timing is
       held by tests/test_page_poll_scheduler.py, which drives the real script on a fake clock.
+  - unit: core/wallet/x402_svm.py
+    reason: >
+      The x402 wire format on Solana: reads a 402 challenge and builds the canonical exact
+      transaction's bytes. It holds no key, no limit and no freeze, and signs nothing on its own:
+      every signature goes through the wallet's guard (paykit_x402.verify_payment_message) after
+      the spend gates in core/wallet/limits.py. Its bytes are held by
+      tests/wallet/test_wallet_paykit_signer_guards.py and tests/wallet/test_wallet_paykit_guards.py.
 
 invariants:
   - id: INV-RAW-OUTPUT-ONLY

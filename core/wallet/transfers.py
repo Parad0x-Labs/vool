@@ -279,7 +279,7 @@ PROJECTION: dict[tuple[str, str], _Projection] = {
     (STATE_PENDING, STATE_STOPPED_WAITING): _Projection(None, _HOLD_SETTLE, "owner_stopped_waiting", amount_moved=True),
     (STATE_STOPPED_WAITING, STATE_CONFIRMED): _Projection(_SETTLED, _HOLD_RESETTLE, "confirmed_after_owner_stopped_waiting", amount_moved=True),
     (STATE_STOPPED_WAITING, STATE_FAILED_ON_CHAIN): _Projection(_FAILED_ON_CHAIN, _HOLD_RESETTLE, "wallet_transfer_failed_on_chain", amount_moved=False),
-    # an x402 SDK authorization that left but the chain never used, read at a finalized block past its window: it can
+    # an x402 authorization on Base that left but the chain never used, read at a finalized block past its window: it can
     # never be used, so it failed with nothing moved and no fee. It was sent, so it is never ``released``; no other row
     # may leave ``unknown`` for a failure without a receipt
     (STATE_UNKNOWN, STATE_FAILED_ON_CHAIN): _Projection(_FAILED_ON_CHAIN, _HOLD_SETTLE, "authorization_expired_unused", amount_moved=False, authorization_only=True),
@@ -660,7 +660,7 @@ def claim_resend(conn: Any, proposal_id: str, *, owner_token: str, attempts_sent
 
 
 def live_for_account(conn: Any, network: str, from_address: str) -> dict[str, Any] | None:
-    """The live transfer holding this account's next slot, if any (an EVM account sends one at a time). An x402 SDK
+    """The live transfer holding this account's next slot, if any (an EVM account sends one at a time). An x402 payment on Base
     authorization takes no account nonce, so it never holds the slot."""
     placeholders = ", ".join("?" for _ in LIVE_STATES)
     cursor = conn.execute(f"SELECT * FROM wallet_transfers WHERE network = ? AND from_address = ? AND state IN ({placeholders}) AND authorization_json = '' LIMIT 1",
@@ -761,7 +761,7 @@ def transition(conn: Any, proposal_id: str, new_state: str, *, expected_state: s
     if projection.proposal_edge is not None:
         extra_columns: dict[str, Any] = {"tx_signature": row.get("tx_id") or ""} if projection.tx_signature_from_row else {}
         if not extra_columns and row.get("tx_id") and ((row.get("payer_signature") and row["payer_signature"] != row["tx_id"]) or row.get("authorization_json")):
-            # a sponsored pay-kit payment's id is the fee payer's signature, and an x402 SDK payment's the facilitator's
+            # a sponsored Solana x402 payment's id is the fee payer's signature, and an x402 payment on Base's the facilitator's
             # transaction, each known only once the chain proved it: the proposal carries it from the edge after the proof
             extra_columns = {"tx_signature": str(row["tx_id"])}
         proposals._transition(conn, str(proposal_id), projection.proposal_edge[1], expected_state=projection.proposal_edge[0],

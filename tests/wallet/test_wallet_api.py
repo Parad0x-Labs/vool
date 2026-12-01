@@ -122,14 +122,14 @@ def test_propose_then_approve_over_the_wire_reaches_the_testnet_rpc_once(app, wa
     assert status == 200 and [e["state"] for e in ev["events"]][-1] == "confirmed"
 
 
-@pytest.mark.parametrize("origin", ["x402_paykit", "mpp_paykit"])
-def test_a_pay_kit_payment_proposed_without_its_fetch_is_refused_before_the_pin_is_asked(app, wallet_env, origin):
-    """The owner's propose door takes a proposal's origin as given. A pay-kit payment proposed there has no fetched
+def test_a_solana_x402_payment_proposed_without_its_fetch_is_refused_before_the_pin_is_asked(app, wallet_env):
+    """The owner's propose door takes a proposal's origin as given. A Solana x402 payment proposed there has no fetched
     request behind it, so no door can make it: approving it is refused before the PIN is asked (a wrong PIN is never
     weighed), nothing is held or sent, and it waits in pending approval, as an x402 offer proposed on its own does."""
     from core.wallet import custody, limits
 
     _post(app, "/api/wallet/pocket/create", {"pin": "246810", "acknowledged_warning": True, "confirmation_phrase": custody.POCKET_CONFIRMATION_PHRASE})
+    origin = "x402_paykit"
     status, body = _post(app, "/api/wallet/propose", {"destination": DESTINATION, "amount_minor": 1500, "asset": "SOL", "origin": origin, "idempotency_key": "x402pk:planted"})
     assert status == 200 and body["proposal"]["origin"] == origin and body["proposal"]["state"] == "pending_approval", body
     proposal_id = body["proposal"]["proposal_id"]
