@@ -900,13 +900,41 @@ def _looks_like_followup_resume_request(text: str) -> bool:
     }
 
 
+#: Sentences of a message: a stop, question or exclamation mark (or a semicolon) followed by space.
+_LOOKUP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+")
+#: A bound on the words one search sends. Search engines read about 32 words; this keeps a long sentence's
+#: words in their order instead of cutting it to its first few.
+_ENTITY_QUERY_MAX_TOKENS = 16
+
+
+def _lookup_sentence(text: str) -> str:
+    """The sentence of `text` that asks the lookup, or `text` itself when no one sentence does alone.
+
+    A message often carries other requests beside its lookup ("Search online for the opening hours of the
+    Natural History Museum in London. Also, why is the sky blue?"). The search is for the lookup sentence; the
+    rest is answered by the model. Decided by the same recognizers that called the turn a lookup."""
+    sentences = [part.strip() for part in _LOOKUP_SENTENCE_SPLIT_RE.split(str(text or "")) if part.strip()]
+    if len(sentences) <= 1:
+        return str(text or "")
+    for sentence in sentences:
+        if looks_like_public_entity_lookup_request(sentence) or looks_like_explicit_lookup_request(sentence):
+            return sentence
+    return str(text or "")
+
+
 def _entity_lookup_query_variants(text: str) -> tuple[str, str]:
-    normalized = " ".join(str(text or "").strip().lower().split())
+    """The search query for a public lookup, and a retry spelling of it.
+
+    The lookup's own sentence, with the words that only frame the ask dropped, in the person's order. Mac
+    real-app check (2026-11-30): the query kept only the first six words of the whole message, so the subject,
+    which comes late in a sentence, was cut ("Search online for the current opening hours of the Natural History
+    Museum in London" searched "online for current opening hours of"). Letters of any language are words."""
+    normalized = " ".join(_lookup_sentence(text).strip().lower().split())
     if not normalized:
         return "", ""
 
     tokens: list[str] = []
-    for token in re.findall(r"[a-z0-9\.]+", normalized):
+    for token in re.findall(r"[^\W_][\w.]*", normalized):
         clean = token.strip(".")
         if not clean or clean in _ENTITY_LOOKUP_DROP_TOKENS:
             continue
@@ -919,7 +947,7 @@ def _entity_lookup_query_variants(text: str) -> tuple[str, str]:
     if not tokens:
         return normalized, normalized
 
-    primary_tokens = list(dict.fromkeys(tokens))[:6]
+    primary_tokens = list(dict.fromkeys(tokens))[:_ENTITY_QUERY_MAX_TOKENS]
     retry_tokens = [
         re.sub(r"(.)\1+", r"\1", token) if len(token) >= 3 and token not in {"solana", "twitter"} else token
         for token in primary_tokens
