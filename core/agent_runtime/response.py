@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from core.incomplete_answer import (
+    AnswerCompleteness,
     incomplete_answer_notice,
     inspect_answer_completeness,
     partial_answer_notice,
@@ -698,9 +699,14 @@ def _validate_final_chat_output(
     from core.finalization import without_closure_section
 
     answer_body = without_closure_section(final_text)
-    completeness = inspect_answer_completeness(
-        answer_body if answer_body.strip() else final_text, question=_last_user_text(source_context)
-    )
+    if not answer_body.strip() and final_text.strip():
+        # The reply is only the runtime's own record of what could not be answered: there is no
+        # answer in it to be cut off, and replacing it as empty would lose that record.
+        completeness = AnswerCompleteness()
+    else:
+        completeness = inspect_answer_completeness(
+            answer_body if answer_body.strip() else final_text, question=_last_user_text(source_context)
+        )
     if raw_contract is not None:
         # A runtime-authored apology or partial-answer notice is still extra text.  Under this
         # explicit contract, reject an unusable draft and otherwise preserve only its deliverable.
