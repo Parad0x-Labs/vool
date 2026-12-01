@@ -153,12 +153,23 @@ def test_a_new_value_said_in_passing_replaces_the_saved_one(isolated_home):
     assert _say("Remember that my fencing practice is on Tuesdays.")[0]
     with keep_receipt.collecting() as receipt:
         kept = keep_stated_facts(
-            "My fencing practice is on Fridays, by the way. What stretches help with lunges?",
+            "My fencing practice is on Fridays, by the way.",
             session_id=CHAT, access_policy=_policy(CHAT),
         )
     assert kept == 1 and receipt.saved == ["My fencing practice is on Fridays"]
     assert _facts() == ["My fencing practice is on Fridays"]
     assert sorted(row["status"] for row in _raw()) == ["active", "superseded"]
+
+
+def test_a_new_value_said_beside_a_question_replaces_nothing_in_passing(isolated_home):
+    # Decided Dec 1: beside a question nothing is kept in passing, an update included; the saved value stands.
+    assert _say("Remember that my fencing practice is on Tuesdays.")[0]
+    kept = keep_stated_facts(
+        "My fencing practice is on Fridays, by the way. What stretches help with lunges?",
+        session_id=CHAT, access_policy=_policy(CHAT),
+    )
+    assert kept == 0
+    assert "Tuesdays" in " ".join(_facts()) and "Fridays" not in " ".join(_facts())
 
 
 # --- the facts of one row --------------------------------------------------------------------------------------

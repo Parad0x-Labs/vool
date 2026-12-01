@@ -123,10 +123,18 @@ def test_a_receipt_a_caller_wrote_is_stripped_at_the_door() -> None:
 
 
 def test_a_fact_said_in_passing_is_written_before_any_model_answers(isolated_home) -> None:
+    _handled, _reply, receipt = _turn("I'm allergic to quince, by the way.")
+    assert receipt["saved"] == ["I'm allergic to quince"] and receipt["in_passing"], receipt
+    assert _facts() == ["I'm allergic to quince"]
+
+
+def test_a_fact_said_beside_a_question_is_not_written_in_passing(isolated_home) -> None:
+    # Decided Dec 1 (Mac check of 7ac3951: "Saved to memory: <the question's opening sentence>" nobody asked for):
+    # beside a question a statement is the question's background; only an explicit remember keeps it.
     handled, _reply, receipt = _turn("I'm allergic to quince, by the way. What goes well with roast parsnips?")
     assert not handled  # the question is still the model's to answer
-    assert receipt == {"saved": ["I'm allergic to quince"], "refused": [], "in_passing": True}
-    assert _facts() == ["I'm allergic to quince"]
+    assert not receipt.get("saved"), receipt
+    assert _facts() == []
 
 
 @pytest.mark.parametrize(
@@ -411,7 +419,7 @@ def test_a_receipt_whose_words_are_withheld_neither_backs_nor_denies_a_save(isol
     from core.memory import revocation
 
     # A real write: it is what sets up the forget authority the serving gate reads.
-    _handled, _reply, receipt = _turn("My tram stop is Calder Row, by the way. What goes well with rye bread?")
+    _handled, _reply, receipt = _turn("My tram stop is Calder Row, by the way.")
     assert receipt["in_passing"] and receipt["saved"] == ["My tram stop is Calder Row"]
     reply = "Good to know. Anything else?"
     published, _record = _gate(reply, dict(receipt))
