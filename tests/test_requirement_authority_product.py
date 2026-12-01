@@ -888,11 +888,17 @@ def test_a_role_span_swallowing_another_member_buys_nothing():
 
 
 @pytest.mark.usefixtures("fetchers")
-def test_one_sum_written_two_ways_runs_once():
+@pytest.mark.parametrize("first", [
+    "What is 137 x 29?",
+    # Brackets the evaluator states back as written: only the parse-tree identity makes this
+    # the same piece of work as "137*29".
+    "What is (137 x 29)?",
+])
+def test_one_sum_written_two_ways_runs_once(first):
     """P11 AT THE PRODUCT. Four notations were four keys, so one sum ran up to four times."""
     _plan, outcomes, _composed = _drive(
-        "What is 137 x 29? Also 137*29 please, and get the price of Gold.",
-        _clause("What is 137 x 29?", "calculation"),
+        f"{first} Also 137*29 please, and get the price of Gold.",
+        _clause(first, "calculation"),
         _clause("the price of Gold", "market_quote"),
         propose_semantics=proposer(_market("Gold", scope="the price of Gold")),
     )

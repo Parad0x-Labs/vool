@@ -634,13 +634,17 @@ def _computing_sibling_claims(
     named quantitative_reasoning, which found no stated facts to reason over, and the clause died
     as "nothing in it was something this step could work on" while the exact evaluator states 63.
     Same effect, same compatibility gate, the sibling's own recognizer decides: nothing is offered
-    to an operation of a different effect, and the general fallback chain is unchanged.
+    to an operation of a different effect, and the general fallback chain is unchanged. The sibling
+    claims the clause only from what THIS clause states, never from the turn's other facts alone:
+    "How many continents are there?" beside "250 kg of clay" has nothing of its own to compute and
+    keeps the knowledge rescue below. Once claimed, it reads the turn's facts as usual.
     """
     from core.conductor.registry import known_operations
 
     if named is None or named.capability is None:
         return None, []
     effect = named.capability.effect
+    own = extract_shared_context(request)
     for spec in known_operations():
         if spec is named or spec.is_derived or spec.capability is None:
             continue
@@ -649,6 +653,8 @@ def _computing_sibling_claims(
         if not decide_operation_compatibility(
             spec.capability, semantic_clause, dependency_effects=dependency_effects
         ).allowed:
+            continue
+        if not _try_expand(spec, request, own, explicitly_named=True)[0]:
             continue
         argument_sets, _error = _try_expand(spec, request, shared, explicitly_named=True)
         if argument_sets:
