@@ -194,7 +194,8 @@ A signature proves the signed record was not changed; it does not prove every mo
 - **Voice.** The dictation and voice conversation buttons are shown but switched off in this beta. Type your message instead.
 - **Phone.** The VOOL Companion app is for Android. There is no iPhone app yet.
 - **Sharing skills.** Only a skill's text is shared, so a skill with extra files can't be shared yet.
-- **Paying websites on Solana.** Paying through x402 or MPP on Solana (Solana pay-kit) is not in the downloads ([paid resources](docs/guides/paid-resources.md)).
+- **Paying websites on Solana.** The 0.8.0 downloads can't pay a website through x402 on Solana. VOOL now builds these payments with its own x402 client, and that ships in the next release. MPP charges are no longer paid ([paid resources](docs/guides/paid-resources.md)).
+- **Other languages.** Screens come in 17 languages and VOOL answers in the language you write in, but some questions about facts, your memory or which tool to use still work best in English. In German, French or Spanish a few of them get a general answer or are refused.
 - **Early test versions.** [Drop](docs/guides/drop.md) and [Lend a job](docs/guides/lend-a-job.md) are early test versions, and Lend a job runs on Macs only. Scanned PDFs are read with the Mac's own text recognition, so on Macs only.
 
 Every limit, feature by feature: [release status](docs/trust/release-status.md#beta-and-pilot-limitations-stated-explicitly).
