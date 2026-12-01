@@ -477,6 +477,9 @@ def test_live_pane_in_chat_approves_the_original_tool_call(world, tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+        from core.runtime_served_origins import unregister_served_port
+
+        unregister_served_port(server.server_port)
 
 
 def test_native_wire_names_preserve_execution_identity_and_separate_collisions():
