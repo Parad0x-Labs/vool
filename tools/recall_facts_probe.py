@@ -14,7 +14,7 @@ CASES = [  # (held, question, expected numbers)
     (["my locker at the gym is number 58"], "what is the tallest mountain in Africa?", []),
     (["Docker builds crawl on my laptop since Monday"], "what should I try for my slow wifi at home?", []),
     (["my dentist is Dr Okafor"], "who is my dentist?", [1]),
-    (["mano dviratis yra mėlynas", "my bike lock code is 3390"], "what colour is my bike?", [1]),
+    (["mon vélo est bleu foncé", "my bike lock code is 3390"], "what colour is my bike?", [1]),
     (["meine Schwester wohnt in Graz", "my cat is called Pixel"], "wie heißt meine Katze?", [2]),
     (["the plumber said to replace the washer first"], "what did the plumber tell me to do first?", [1]),
     (["my flight to Oslo leaves on 14 March at 7:05"], "when does my flight leave?", [1]),
