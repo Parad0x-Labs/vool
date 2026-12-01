@@ -609,6 +609,30 @@ def _derived_family_recognizes(
     return False
 
 
+def _superseded_refusals(nodes: Sequence[ConductorNode], projected_ids: Sequence[str]) -> dict[str, str]:
+    """Clause refusals a node projected from the turn's proof over the SAME clause now serves.
+
+    `{refused node id: projected node id}`. Equality of the whole clause, never overlap: a
+    projection that covers part of a refused clause leaves the rest unanswered, and its row stays.
+    """
+    by_id = {node.node_id: node for node in nodes}
+    projected = [
+        (_alignment_key(by_id[node_id].request_text), node_id)
+        for node_id in projected_ids
+        if node_id in by_id
+    ]
+    superseded: dict[str, str] = {}
+    for node in nodes:
+        if (node.operation != UNRESOLVED_OPERATION or node.obligation_id
+                or dict(node.arguments or {}).get("stated_refusal")):
+            continue
+        key = _alignment_key(node.request_text)
+        match = next((node_id for projected_key, node_id in projected if key and projected_key == key), "")
+        if match:
+            superseded[node.node_id] = match
+    return superseded
+
+
 def _unresolved_node(
     plan_id: str, clause: ProposedClause, reason: str, dependency_ids: tuple[str, ...]
 ) -> ConductorNode:
@@ -2175,6 +2199,7 @@ def build_plan_from_clauses(
     # conversions the same work.
     bound: dict[str, tuple[str, ...]] = dict(bind_existing_nodes(realization_ledger, nodes))
     non_execution: dict[str, NonExecutionEvidence] = {}
+    projected_ids: list[str] = []
 
     for realization in realization_ledger.realizations:
         if realization.realization_id in bound:
@@ -2307,6 +2332,24 @@ def build_plan_from_clauses(
         )
         node_entities[node_id] = realization.display_subject
         bound[realization.realization_id] = (node_id,)
+        projected_ids.append(node_id)
+
+    # SUPERSESSION. A clause the named operation refused, whose whole text a proven frame then
+    # projected into an executable node, was served -- the refusal answered a question the turn's
+    # own proof had already settled differently. Real app, 2026-12-01 (qwen3:8b): "Wie warm ist es
+    # heute in Lissabon?" was named water_temperature, refused as outside its domain, while the
+    # weather frame over the same words projected `weather_lookup:lissabon`; the person read
+    # "I couldn't do this part" beside the weather answer for one question. Only the clause's own
+    # refusal is retired, only for a node projected over the SAME whole clause: a stated refusal,
+    # an obligation's own refusal, or a clause a projection covers only in part keeps its row.
+    superseded = _superseded_refusals(nodes, projected_ids)
+    if superseded:
+        nodes = [node for node in nodes if node.node_id not in superseded]
+        unresolved = [node for node in unresolved if node.node_id not in superseded]
+        for index, node_ids in list(clause_nodes.items()):
+            clause_nodes[index] = tuple(superseded.get(node_id, node_id) for node_id in node_ids)
+        for realization_id, node_ids in list(bound.items()):
+            bound[realization_id] = tuple(superseded.get(node_id, node_id) for node_id in node_ids)
 
     # Exactly one binding per realization, in the ledger's own order. `BoundExecutionPlan` refuses
     # to exist otherwise, which is where I2, I3 and I4 are actually enforced -- not in a check
