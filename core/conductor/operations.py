@@ -1570,13 +1570,24 @@ def _quantitative_model_free(arguments: Mapping[str, Any]) -> bool:
 #: Measured on the owner's turn (2026-09-10): "how much i can buy of oil if i sell 1kg of silver"
 #: read "kg" as the payment ASSET, so the derivation refused with "the payment leg 'kg' is not an
 #: asset", and the whole purchase fell to a model planner that labelled it an explanation.
-_COMMODITY_UNITS = {
-    "gold": "troy ounces",
-    "silver": "troy ounces",
-    "platinum": "troy ounces",
-    "palladium": "troy ounces",
-    "brent_crude": "barrels",
-}
+#:
+#: Derived from the quote targets themselves (`unit_label`), so the assets this table can measure
+#: and the assets the runtime can quote are one list: it used to name platinum and palladium while
+#: nothing could quote them, and to miss WTI crude, which can be quoted.
+_PRICE_UNIT_BY_LABEL = {"per troy ounce": "troy ounces", "per barrel": "barrels"}
+
+
+def _commodity_units() -> dict[str, str]:
+    from tools.web.web_research import _MARKET_QUOTE_TARGETS
+
+    return {
+        target.asset_key: _PRICE_UNIT_BY_LABEL[target.unit_label]
+        for target in _MARKET_QUOTE_TARGETS
+        if target.unit_label in _PRICE_UNIT_BY_LABEL
+    }
+
+
+_COMMODITY_UNITS = _commodity_units()
 
 #: The physical dimension each price unit measures. A payment quantity may only be converted
 #: within its own dimension: kilograms into troy ounces, litres into barrels, never across.

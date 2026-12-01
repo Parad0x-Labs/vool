@@ -672,6 +672,20 @@ def _unresolved_node(
     )
 
 
+def no_price_source_reason(clause_text: str) -> str:
+    """The plain refusal for a price ask nothing here can quote: "no price source for X"."""
+    text = str(clause_text or "")
+    subject = re.sub(
+        r"\b(?:what'?s|what|is|the|a|an|and|also|plus|current|latest|today'?s?|today|now|right|"
+        r"price|prices|quote|cost|rate|of)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    subject = " ".join(subject.split()).strip(" ?.,!") or text.strip(" ?.,!")
+    return f"no price source for {subject}: it is not an asset this runtime can quote"
+
+
 def _try_expand(
     spec: Any,
     clause_text: str,
@@ -799,7 +813,13 @@ def _resolve_clause(
             )
             if argument_sets:
                 return named, argument_sets, ""
-            first_error = error or f"{clause.operation} found nothing to act on in this request"
+            if named.name == "market_quote" and not error:
+                # The planner read a price ask and no quote source knows the asset. That is a
+                # stated capability answer, not "a step with nothing to work on" -- measured on the
+                # real app (2026-12-01) for "What's the platinum price today".
+                first_error = no_price_source_reason(clause.request)
+            else:
+                first_error = error or f"{clause.operation} found nothing to act on in this request"
         else:
             first_error = f"{clause.operation} is unavailable for this request: {decision.reason}"
     else:
@@ -1276,10 +1296,8 @@ def _deterministic_purchasable_amount_plan(
     extra: list[ProposedClause] = []
     for offset, unit_text in enumerate(foreign_units):
         asks_price = bool(re.search(r"\b(?:price|prices|quote|cost|rate)\b", unit_text, re.IGNORECASE))
-        subject = re.sub(r"\b(?:the|a|an|and|also|plus|current|latest|today'?s?|price|prices|quote|cost|rate)\b", " ", unit_text, flags=re.IGNORECASE)
-        subject = " ".join(subject.split()).strip(" ?.,") or unit_text.strip(" ?.,")
         reason = (
-            f"no price source for {subject}: it is not an asset this runtime can quote"
+            no_price_source_reason(unit_text)
             if asks_price
             else f"nothing in this runtime can look up {unit_text.strip(' ?.,')}"
         )

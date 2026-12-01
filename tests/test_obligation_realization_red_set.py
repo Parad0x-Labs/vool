@@ -236,29 +236,31 @@ def test_a5_boundary_an_entity_outside_every_vocabulary_cannot_become_an_obligat
     """KNOWN LIMITATION, asserted so it cannot quietly change or be quietly claimed as fixed.
 
     An obligation is discovered by asking each registered operation what subjects of ITS domain a
-    request names. `platinum` is in no such vocabulary -- the commodity targets are brent crude, WTI
-    crude, gold and silver, and the coin index does not resolve it either -- so nothing in the
-    runtime can tell that the word is an asset rather than an adjective. No obligation is created
-    for it, and the review requirement that an unsupported prerequisite "must not disappear" is NOT
-    met for entities of this kind.
+    request names. `osmium` is in no such vocabulary -- no quote target lists it and the coin index
+    does not resolve it -- so nothing in the runtime can tell that the word is an asset rather than
+    an adjective. No obligation is created for it, and the review requirement that an unsupported
+    prerequisite "must not disappear" is NOT met for entities of this kind.
 
     What IS guaranteed is the other half, and it is guaranteed without any asset knowledge: the
     dependent cannot answer around the missing operand. See the test above.
 
-    The alternative was to add platinum to the tables. That fixes this sentence and nothing else --
-    the next unnamed entity behaves identically -- and inferring assets from leftover tokens is the
-    mechanism this repository records regressing three times.
+    This boundary moved once, for a reason that is not "add the word to the tables": platinum was
+    listed in the trade-unit table while no quote source served it (2026-12-01). Platinum and
+    palladium are now quoted from the same source as gold and silver, and the unit table is derived
+    from the quote targets, so the two lists cannot disagree again. An entity no source serves
+    still behaves as below.
     """
     from core.conductor.operations import _market_subjects_named
 
     named = _market_subjects_named(
-        "Get the live prices of Silver and Platinum in USD"
+        "Get the live prices of Silver and Osmium in USD"
     )
-    assert "Platinum" not in named, (
-        "platinum is now in the market vocabulary -- this boundary has moved and the limitation "
+    assert "Osmium" not in named, (
+        "osmium is now in the market vocabulary -- this boundary has moved and the limitation "
         "recorded in the capability matrix needs updating"
     )
     assert "Silver" in named
+    assert "Platinum" in _market_subjects_named("Get the live prices of Silver and Platinum in USD")
 
 
 @pytest.mark.usefixtures("fetchers")
