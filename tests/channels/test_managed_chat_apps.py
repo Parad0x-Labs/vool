@@ -129,6 +129,15 @@ def wait_for(predicate,timeout=25):
     raise AssertionError('Expected managed bridge state did not arrive.')
 
 
+def refresh_permissions(page):
+    """Refresh permissions reads the settings again and redraws the whole panel when the answer lands. A step taken
+    before that lands on the old panel and is then drawn over (CI on #304: "Files in chosen folders" was ticked on
+    the old row, the redraw put it back unticked, and "All my folders" stayed hidden for 30 s). Wait for the redraw."""
+    panel=page.locator('.phone-settings-panel').element_handle()
+    page.get_by_role('button',name='Refresh permissions',exact=True).click()
+    page.wait_for_function('panel => !panel.isConnected',arg=panel,timeout=15000)
+
+
 def record(base,platform):
     status,value=http(base,'/api/mobile/settings');assert status==200,value
     return next(x for x in value['devices'] if x['device_id']=='bot:'+platform)
@@ -210,7 +219,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             match=re.search(r'/pair ([A-Z0-9]{12})',text);assert match,text
             assert token not in page.locator('.phone-settings-panel').inner_text()
             hosts['telegram'].add('telegram','/pair '+match[1]);wait_for(lambda:record(base,'telegram')['binding_state']=='bound')
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page)
             row=page.locator('[data-device="bot:telegram"]')
             # The connected card names its state; its permissions sit under the open Telegram tab.
             card=page.locator('.chat-app-card[data-app="telegram"]')
@@ -245,7 +254,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             row.get_by_role('button',name='Save permissions',exact=True).click()
             expect(row.locator('.chat-app-saved.failed')).to_contain_text('wallet')
             assert not record(base,'telegram')['rules'].get('payment_propose')
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page)
             # "All my folders": its warning shows only once ticked, the folder list steps aside, and Save keeps "all".
             row=page.locator('[data-device="bot:telegram"]');row.locator('[data-right="computer_tools"]').check()
             warning=row.locator('.chat-app-all-warning');assert not warning.is_visible()
@@ -255,7 +264,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             assert not row.get_by_label('Folders, one per line',exact=True).is_visible()
             row.get_by_role('button',name='Save permissions',exact=True).click()
             wait_for(lambda:record(base,'telegram')['file_scope']=={'mode':'all'} and record(base,'telegram')['rules']['computer_tools'])
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page)
             row=page.locator('[data-device="bot:telegram"]');expect(row.locator('.chat-app-all-folders')).to_be_checked()
             shots=Path(os.environ.get('VOOL_PHONE_SHOTS_DIR') or tmp_path);shots.mkdir(exist_ok=True)
             page.screenshot(path=str(shots/'phone-chat-app-rules.png'),full_page=True)
