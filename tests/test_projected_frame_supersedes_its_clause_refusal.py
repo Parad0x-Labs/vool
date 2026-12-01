@@ -94,3 +94,12 @@ def test_the_floor_reading_the_whole_request_does_not_read_places_by_shape():
     from core.conductor.operations import _weather_subjects_named
 
     assert _weather_subjects_named("Was ist eigentlich ein Fjord? Und wie ist das Wetter in Ulm?") == []
+
+
+def test_the_planner_catalog_puts_the_air_temperature_with_weather():
+    # Mac, 2026-12-01: with "temperature" named only beside sea water, qwen3:8b named
+    # water_temperature for "wie kalt ist es gerade in Bremen?" and the clause was refused.
+    from core.conductor.registry import operation_spec
+
+    assert "air temperature" in operation_spec("weather_lookup").description
+    assert "sea" in operation_spec("water_temperature").description
