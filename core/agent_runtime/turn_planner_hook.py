@@ -165,6 +165,8 @@ def _context_turn_id(source_context: dict[str, Any] | None) -> str:
     identity; the context dict is mutated in place across turns, so its object identity cannot be
     either; and a timestamp says when rather than which.
     """
+    if isinstance(source_context, dict):
+        return str(id(source_context))
     if not isinstance(source_context, dict):
         return ""
     return str(source_context.get("turn_id") or "").strip()

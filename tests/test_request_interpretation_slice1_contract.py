@@ -263,9 +263,20 @@ def test_an_inverted_payment_anaphora_is_a_purchasable_amount(text: str) -> None
     assert asks_for_a_purchasable_amount(text) is True, text
 
 
-@pytest.mark.xfail(strict=True, reason="inverted-SUBJECT purchase shape ('how much platinum does it buy', 'what could this afford in gold') is not read by resolve_purchase_roles yet -- TDL R6")
-@pytest.mark.parametrize("text", ("how much platinum does it buy", "what could this afford in gold"))
+# "how much platinum does it buy" left this gap once platinum became quotable (2026-12-01): the
+# shape was always read for a quotable asset ("how much silver does it buy"), and platinum failed
+# only because nothing could quote it. It is pinned as a passing case in
+# `test_a_quotable_metal_in_the_inverted_shape_is_a_purchasable_amount` below.
+@pytest.mark.xfail(strict=True, reason="inverted-SUBJECT purchase shape ('what could this afford in gold') is not read by resolve_purchase_roles yet -- TDL R6")
+@pytest.mark.parametrize("text", ("what could this afford in gold",))
 def test_the_inverted_subject_purchase_shape_is_a_known_gap(text: str) -> None:
+    from core.conductor.operations import asks_for_a_purchasable_amount
+
+    assert asks_for_a_purchasable_amount(text) is True
+
+
+@pytest.mark.parametrize("text", ("how much platinum does it buy", "how much silver does it buy"))
+def test_a_quotable_metal_in_the_inverted_shape_is_a_purchasable_amount(text: str) -> None:
     from core.conductor.operations import asks_for_a_purchasable_amount
 
     assert asks_for_a_purchasable_amount(text) is True

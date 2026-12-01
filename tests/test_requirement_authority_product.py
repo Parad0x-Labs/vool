@@ -190,42 +190,42 @@ def test_the_mirrored_polarity_pair_is_independent_at_the_provider_too():
 
 @pytest.mark.usefixtures("fetchers")
 def test_a_subject_that_resolves_to_nothing_is_reported_and_never_fetched():
-    """Palladium. One provider call for Gold, a named line for Palladium, and no guess."""
+    """Osmium. One provider call for Gold, a named line for Osmium, and no guess."""
     # Two clauses, one of which the single-domain lanes do not serve -- otherwise the conductor
     # correctly leaves the turn to `_maybe_answer_live_data_turn` and there is nothing to assert.
     plan, outcomes, composed = _drive(
-        "Get the price of Gold and Palladium, and what is 137 x 29?",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium, and what is 137 x 29?",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("what is 137 x 29", "calculation"),
-        propose_semantics=proposer(_market("Gold", "Palladium")),
+        propose_semantics=proposer(_market("Gold", "Osmium")),
     )
     quoted = {
         str(o.node.arguments.get("entity") or "").casefold()
         for o in outcomes
         if o.node.operation == "market_quote"
     }
-    assert "palladium" not in quoted
-    assert "Palladium" in composed.text
+    assert "osmium" not in quoted
+    assert "Osmium" in composed.text
     assert "could not be identified" in composed.text
     decision = decide(plan, outcomes)
-    palladium = next(
+    osmium = next(
         o
         for o in decision.outcome_set.outcomes
-        if o.realization.display_subject == "Palladium"
+        if o.realization.display_subject == "Osmium"
     )
-    assert palladium.state is RealizationState.UNRESOLVED_SUBJECT
+    assert osmium.state is RealizationState.UNRESOLVED_SUBJECT
 
 
 @pytest.mark.usefixtures("fetchers")
 def test_a_ratio_over_an_unservable_operand_is_blocked_not_guessed():
-    """Gold + Palladium + ratio. The Palladium realization exists, is typed, and blocks the ratio."""
+    """Gold + Osmium + ratio. The Osmium realization exists, is typed, and blocks the ratio."""
     plan, outcomes, composed = _drive(
-        "Get the price of Gold and Palladium and work out the ratio between them.",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium and work out the ratio between them.",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("work out the ratio between them", "quantitative_reasoning", (0,)),
-        generation=_Generation(("ratio", "gold_price / palladium_price", "x")),
+        generation=_Generation(("ratio", "gold_price / osmium_price", "x")),
         propose_semantics=proposer(
-            _market("Gold", "Palladium", scope="the price of Gold and Palladium"),
+            _market("Gold", "Osmium", scope="the price of Gold and Osmium"),
             frame(
                 "quantitative_reasoning",
                 scope="work out the ratio between them",
@@ -237,7 +237,7 @@ def test_a_ratio_over_an_unservable_operand_is_blocked_not_guessed():
     states = {
         o.realization.display_subject: o.state for o in decision.outcome_set.outcomes
     }
-    assert states["Palladium"] is RealizationState.UNRESOLVED_SUBJECT
+    assert states["Osmium"] is RealizationState.UNRESOLVED_SUBJECT
     ratio = next(
         o
         for o in decision.outcome_set.outcomes
@@ -330,17 +330,17 @@ def test_a_fulfilled_turn_ships_with_its_exact_runtime_outcome():
 def test_a_partial_turn_ships_the_answer_and_the_named_gap_together():
     agent = _Agent()
     result, _context = agent.dispatch(
-        "Get the price of Gold and Palladium, and what is 137 x 29?",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium, and what is 137 x 29?",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("what is 137 x 29", "calculation"),
-        propose_semantics=proposer(_market("Gold", "Palladium")),
+        propose_semantics=proposer(_market("Gold", "Osmium")),
     )
     assert result is not None
     decision = result["conductor_product_decision"]
     assert decision["disposition"] == ProductDisposition.PARTIALLY_FULFILLED.value
     assert decision["claim"] == ConductorClaim.CLAIMED_PARTIAL.value
     assert decision["runtime_task_outcome"]["fulfillment_status"] == "partially_fulfilled"
-    assert "Palladium" in result["response"], "the gap was not named"
+    assert "Osmium" in result["response"], "the gap was not named"
 
 
 @pytest.mark.usefixtures("fetchers")
@@ -581,26 +581,26 @@ def test_a_polarity_the_proposer_did_not_state_buys_no_provider_argument():
 def test_an_unresolved_subject_is_named_by_itself_and_not_by_its_clause():
     """S11 AT THE PRODUCT. The line is the SUBJECT, exactly -- never the whole request."""
     _plan, _outcomes, composed = _drive(
-        "Get the price of Gold and Palladium, and what is 137 x 29?",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium, and what is 137 x 29?",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("what is 137 x 29", "calculation"),
-        propose_semantics=proposer(_market("Gold", "Palladium")),
+        propose_semantics=proposer(_market("Gold", "Osmium")),
     )
     lines = [line for line in composed.text.splitlines() if line.startswith("- ")]
-    palladium = [line for line in lines if "Palladium" in line]
-    assert palladium == [
-        "- Palladium — could not be identified, so nothing was looked up for it"
-    ], f"the failure line did not name the role-owned subject: {palladium!r}"
+    osmium = [line for line in lines if "Osmium" in line]
+    assert osmium == [
+        "- Osmium — could not be identified, so nothing was looked up for it"
+    ], f"the failure line did not name the role-owned subject: {osmium!r}"
 
 
 @pytest.mark.usefixtures("fetchers")
 def test_an_unresolved_subject_is_never_reported_as_a_missing_capability():
     """S10 AT THE PRODUCT. "nobody could tell me what that is" is not "we cannot do that"."""
     _plan, _outcomes, composed = _drive(
-        "Get the price of Gold and Palladium, and what is 137 x 29?",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium, and what is 137 x 29?",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("what is 137 x 29", "calculation"),
-        propose_semantics=proposer(_market("Gold", "Palladium")),
+        propose_semantics=proposer(_market("Gold", "Osmium")),
     )
     assert "could not be identified" in composed.text
     assert "is not something this runtime can look up" not in composed.text
@@ -610,19 +610,19 @@ def test_an_unresolved_subject_is_never_reported_as_a_missing_capability():
 def test_a_dependent_that_answered_over_an_unresolved_prerequisite_refuses_to_ship():
     """S9 AT THE PRODUCT. The fabrication shape, with a REAL unresolved prerequisite.
 
-    Palladium never resolves, so the ratio's prerequisite realization is UNRESOLVED_SUBJECT. The
+    Osmium never resolves, so the ratio's prerequisite realization is UNRESOLVED_SUBJECT. The
     dependent node is then forced to succeed, which is exactly "a figure produced from a closure
     that was not there" -- and the turn must be claimed and refused, not shipped.
     """
     from core.conductor.node import NodeLifecycle
 
     plan, outcomes, _composed = _drive(
-        "Get the price of Gold and Palladium and work out the ratio between them.",
-        _clause("the price of Gold and Palladium", "market_quote"),
+        "Get the price of Gold and Osmium and work out the ratio between them.",
+        _clause("the price of Gold and Osmium", "market_quote"),
         _clause("work out the ratio between them", "quantitative_reasoning", (0,)),
-        generation=_Generation(("ratio", "gold_price / palladium_price", "x")),
+        generation=_Generation(("ratio", "gold_price / osmium_price", "x")),
         propose_semantics=proposer(
-            _market("Gold", "Palladium", scope="the price of Gold and Palladium"),
+            _market("Gold", "Osmium", scope="the price of Gold and Osmium"),
             frame(
                 "quantitative_reasoning",
                 scope="work out the ratio between them",
