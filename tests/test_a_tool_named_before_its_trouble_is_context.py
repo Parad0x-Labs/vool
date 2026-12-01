@@ -35,6 +35,8 @@ TROUBLE_THEN_QUESTION = (
      "Was soll ich zuerst probieren?", "pip install schlägt ständig fehl wegen eines Versionskonflikts."),
     ("npm install se queda colgado en mi portátil. ¿Qué reviso primero?",
      "¿Qué reviso primero?", "npm install se queda colgado en mi portátil."),
+    ("poetry lock hangs forever on my work laptop since this morning. Where should I start looking?",
+     "Where should I start looking?", "poetry lock hangs forever on my work laptop since this morning."),
     ("Mein Bruder wohnt in Rom. Wie ist das Wetter dort?",
      "Wie ist das Wetter dort?", "Mein Bruder wohnt in Rom."),
 )
