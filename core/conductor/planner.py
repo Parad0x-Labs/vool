@@ -647,6 +647,39 @@ def _superseded_refusals(nodes: Sequence[ConductorNode], projected_ids: Sequence
     return superseded
 
 
+def _computing_sibling_claims(
+    request: str, shared: SharedTurnContext, named: Any, semantic_clause: Any,
+    dependency_effects: tuple[OperationEffect, ...],
+) -> tuple[Any, list[dict[str, Any]]]:
+    """Another operation of the NAMED operation's own effect that serves this clause, or None.
+
+    The planner chose the effect -- a computed value -- and picked the wrong one of the two
+    operations that compute. Real app, 2026-12-01 (qwen3:8b): "wie viel sind 18% von 350?" was
+    named quantitative_reasoning, which found no stated facts to reason over, and the clause died
+    as "nothing in it was something this step could work on" while the exact evaluator states 63.
+    Same effect, same compatibility gate, the sibling's own recognizer decides: nothing is offered
+    to an operation of a different effect, and the general fallback chain is unchanged.
+    """
+    from core.conductor.registry import known_operations
+
+    if named is None or named.capability is None:
+        return None, []
+    effect = named.capability.effect
+    for spec in known_operations():
+        if spec is named or spec.is_derived or spec.capability is None:
+            continue
+        if spec.capability.effect is not effect:
+            continue
+        if not decide_operation_compatibility(
+            spec.capability, semantic_clause, dependency_effects=dependency_effects
+        ).allowed:
+            continue
+        argument_sets, _error = _try_expand(spec, request, shared, explicitly_named=True)
+        if argument_sets:
+            return spec, argument_sets
+    return None, []
+
+
 def _unresolved_node(
     plan_id: str, clause: ProposedClause, reason: str, dependency_ids: tuple[str, ...]
 ) -> ConductorNode:
@@ -820,6 +853,12 @@ def _resolve_clause(
                 first_error = no_price_source_reason(clause.request)
             else:
                 first_error = error or f"{clause.operation} found nothing to act on in this request"
+            if named.capability is not None and named.capability.effect is OperationEffect.COMPUTED_VALUE:
+                sibling, sibling_sets = _computing_sibling_claims(
+                    clause.request, shared, named, semantic_clause, dependency_effects
+                )
+                if sibling is not None:
+                    return sibling, sibling_sets, ""
         else:
             first_error = f"{clause.operation} is unavailable for this request: {decision.reason}"
     else:
