@@ -256,6 +256,17 @@ class ConductorPlan:
             "operations": sorted(self.operations),
             "parallel_preferred": self.parallel_preferred,
             "nodes": [node.to_dict() for node in self.graph.nodes],
+            # What the turn's proof established, verdicts included, so a receipt shows WHY a clause
+            # was admitted or refused -- not only that it was.
+            "requirements": [
+                {
+                    "family": requirement.family,
+                    "surface": requirement.surface,
+                    "polarity": requirement.polarity.value,
+                    "executable": requirement.executable,
+                }
+                for requirement in self.ledger.requirements
+            ],
         }
 
 
@@ -852,6 +863,9 @@ def _proven_families_for_clause(ledger: RequirementLedger, clause_text: str) -> 
     )
 
 
+_VERDICT_TAIL_RE = re.compile(r"[\s.!?;:\u2026\uff1f\u061f]+$")
+
+
 def _verdict_covers(requirement: Any, clause_key: str) -> bool:
     """A settled-fact verdict speaks for a clause only when the proof affirmed it over ALL of it.
 
@@ -862,8 +876,11 @@ def _verdict_covers(requirement: Any, clause_key: str) -> bool:
     """
     if requirement.polarity is not Polarity.AFFIRMED:
         return False
-    scope = _alignment_key(requirement.surface)
-    if not clause_key.endswith(scope):
+    # Closing punctuation and the space French sets before it are not part of the question: a
+    # scope of "combien de pattes a une araignée" covers "Et combien de pattes a une araignée ?".
+    scope = _VERDICT_TAIL_RE.sub("", _alignment_key(requirement.surface))
+    clause_key = _VERDICT_TAIL_RE.sub("", clause_key)
+    if not scope or not clause_key.endswith(scope):
         return False
     return len(clause_key[: len(clause_key) - len(scope)].split()) <= 1
 
