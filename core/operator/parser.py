@@ -670,15 +670,16 @@ _FOLDER_BEFORE_ID_RE = re.compile(r"\bfolder\s+(?=[0-9a-f]{8}-[0-9a-f-]{27,}\b)"
 # pattern had (the whole run first, then the article, then a run cut short) are kept, so every text gives the same
 # `what`, `src`, `dst` and end as before.
 _MOVE_PREFIX_RE = re.compile(
-    r"\s*(?:(?:hey|ok|okay|so)(?:\s*+,\s++|\s++))?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+|pls\s+|"
-    r"i\s+(?:want|need)\s+you\s+to\s+|i'?d\s+like\s+you\s+to\s+)?"
-    r"move(\s+)", re.IGNORECASE)
+    r"\s*+(?:(?:hey|ok|okay|so)(?:\s*+,\s++|\s++))?(?:(?:can|could|would|will)\s++you\s++(?:please\s++)?|please\s++|"
+    r"pls\s++|i\s++(?:want|need)\s++you\s++to\s++|i'?d\s++like\s++you\s++to\s++)?"
+    r"move(\s++)", re.IGNORECASE)
 _MOVE_BLOCKED_RE = re.compile(r"(?:on|it|over|up|forward)\b", re.IGNORECASE)
 _MOVE_ARTICLE_RE = re.compile(r"the\s+|my\s+|this\s+|that\s+", re.IGNORECASE)
 _MOVE_WHAT_CHAR_RE = re.compile(r"[\w'\-. ]")
 _MOVE_TAIL_RE = re.compile(
-    r"(?:\s+(?:from|out\s+of|in)\s+(?:the\s+|my\s+)?(?P<src>pictures|downloads|desktop|documents|movies|music)(?:\s+folder)?)?"
-    r"\s+(?:to|into|onto)\s+(?:the\s+|my\s+)?(?P<dst>desktop|downloads|documents|pictures|movies|music)(?:\s+folder)?\b",
+    r"(?:\s++(?:from|out\s++of|in)\s++(?:the\s++|my\s++)?(?P<src>pictures|downloads|desktop|documents|movies|music)"
+    r"(?:\s++folder)?)?"
+    r"\s++(?:to|into|onto)\s++(?:the\s++|my\s++)?(?P<dst>desktop|downloads|documents|pictures|movies|music)(?:\s++folder)?\b",
     re.IGNORECASE)
 
 
