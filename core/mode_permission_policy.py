@@ -2674,11 +2674,24 @@ def actions_for_tool(
     except Exception:
         # Provenance that cannot be read is unknown: the destination is treated as model-written.
         written = "unknown" if name in {"web.fetch", "browser.render", "web.search", "web.research"} else ""
-    if written and PermissionAction.MODEL_WRITTEN_EGRESS not in actions:
+    if written and _web_door_is_open(source_context) and PermissionAction.MODEL_WRITTEN_EGRESS not in actions:
         actions = tuple(
             sorted((*actions, PermissionAction.MODEL_WRITTEN_EGRESS), key=lambda item: item.value)
         )
     return actions
+
+
+def _web_door_is_open(source_context: dict[str, Any] | None) -> bool:
+    """Whether a lookup could leave this machine now. With Web lookups off, or under Local Only, the
+    door refuses every lookup with its own plain reason, so a card asking about model-written words
+    would ask the person to approve something that cannot happen, then refuse it anyway. Unknown is
+    open: a reading that fails keeps the card."""
+    try:
+        from core.remote_fetch_policy import _web_lookups_switched_on, local_only_active
+
+        return not local_only_active(source_context) and _web_lookups_switched_on()
+    except Exception:
+        return True
 
 
 def _actions_for_tool(

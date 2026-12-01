@@ -32,8 +32,17 @@ def preview(thing_id, url, *, confirmed=False):
     # This does not grant network authority. The existing policy and permission
     # boundary decide, with their ordinary approval/refusal semantics intact.
     session = "my-things-manual:" + thing_id
+    context = {"surface": "web_ui", "_owner_local": True, "session_id": session, "runtime_session_id": session}
+    # The address is the one the person typed and confirmed on this page, so it is carried as the
+    # person's own words: the model-written-address card (core.egress_provenance) is for addresses a
+    # model wrote, and with no turn request every address reads as model-written.
+    from core.turn_contract import TurnRequest
+
+    context["turn_request"] = TurnRequest.from_ingress(
+        user_text=url, source_context=context, request_id=session, turn_id=session, session_id=session
+    )
     result = execute_authorized_runtime_tool("web.fetch", {"url": url, "timeout_s": 12}, task_id=session,
-        source_context={"surface": "web_ui", "_owner_local": True, "session_id": session, "runtime_session_id": session})
+        source_context=context)
     if result is not None and result.status == "pending_approval":
         return {"requires_approval": True, "approval_request": result.details.get("approval_request", {}), "url": url, "saved": False, "session_id": session}
     if result is None or not result.ok:
