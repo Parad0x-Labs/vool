@@ -120,7 +120,10 @@ die instead of answering. The full feature list is in
   can be added as a custom endpoint.
 - The dictation and voice conversation buttons are shown but switched off.
 - Sharing a skill sends only its text, so a skill with extra files can't be shared yet.
-- Paying websites through x402 or MPP on Solana (Solana pay-kit) is not in the downloads.
+- Paying websites through x402 on Solana is not in the downloads. (Fixed after 0.8.0: VOOL's own
+  x402 client, see Unreleased.)
+- Some questions about facts, memory or which tool to use work best in English. In German, French
+  or Spanish a few of them get a general answer or are refused.
 - Scanned PDFs are read on Macs only. PDFs with a text layer read everywhere.
 - The phone app is for Android only. Drop and Lend a job are early test versions.
 
