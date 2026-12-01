@@ -969,6 +969,13 @@ def _actions_confirmed(
             kept.append(key)
             continue
         if key == "find":
+            from core.advice_ask import advice_asked_beside_its_setting
+
+            if advice_asked_beside_its_setting(text):
+                # "poetry lock hangs ... on my work laptop ... Where should I start looking?" asks what to do, not for a
+                # file of theirs: dropped before its yes/no is asked (Mac run of 079e667, the model then scanned disk).
+                _log.info("tool ask: find pick dropped, the question asks for advice")
+                continue
             # A Find pick is asked a yes/no of its own. Unasked, "per kokias šalis ji teka?" after a question about the
             # Volga was picked Find and answered "Local directory ~/Desktop does not exist" (iMac gate32 on 71cadd43f).
             # The shared yes/no reads a question about the person's own things as no, and dropped real Lithuanian finds;
