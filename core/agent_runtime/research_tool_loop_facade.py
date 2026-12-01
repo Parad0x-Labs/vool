@@ -1244,6 +1244,17 @@ def _code_task_report_completed_the_turn(executed_steps: list[dict[str, Any]]) -
     return not dict(verdict.get("details") or {}).get("unfinished_code_tasks")
 
 
+def _plain_chat_turn(classification: dict[str, Any] | None) -> bool:
+    """Whether the turn is conversation or advice: a class the chat surface answers as plain text and that
+    needs no retrieval of its own (``core.task_router``'s plain-text chat classes, ``unknown`` read as chat,
+    and never research)."""
+    from core.task_router import _PLAIN_TEXT_CHAT_TASK_CLASSES, chat_surface_execution_task_class
+
+    task_class = str((classification or {}).get("task_class") or "unknown").strip().lower() or "unknown"
+    execution_class = chat_surface_execution_task_class(task_class)
+    return execution_class in _PLAIN_TEXT_CHAT_TASK_CLASSES and execution_class != "chat_research"
+
+
 def _first_executable_batch_member(tool_decision: Any) -> dict[str, Any] | None:
     """The first member of a native batch that actually does something, as a `structured_output`.
 
@@ -3289,6 +3300,28 @@ class ResearchToolLoopFacadeMixin:
                                 step_count=0,
                             )
                             continue
+                    if (
+                        direct_message is not None
+                        and not executed_steps
+                        and not tool_use_retry_spent
+                        and _plain_chat_turn(classification)
+                    ):
+                        # A chat turn the tool round closed without calling anything: the round's
+                        # respond.direct field is a tool-selection reply, and a small model writes a
+                        # preamble there as readily as an answer. Mac run on 6ad18da (qwen3:8b), two
+                        # advice questions down the same route: one got a real answer, the other
+                        # "I'll help you analyze the best running schedule ... Let me know if you'd
+                        # like ...", shipped as the reply. Which one came back was the model's luck,
+                        # and no reader of the words can tell them apart in every language. The turn
+                        # goes to the plain answer lane, whose whole call is the answer.
+                        self._emit_runtime_event(
+                            loop_source_context,
+                            event_type="tool_round_no_tool_chat_answer",
+                            message="No tool was needed; answering on the plain chat lane.",
+                            status="no_tool_chat_turn",
+                            step_count=0,
+                        )
+                        return None
                     if direct_message is not None:
                         if (
                             len(executed_steps) == 1
