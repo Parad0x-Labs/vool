@@ -5,6 +5,8 @@ packages. What should I try first?" was planned as two parts. The first sentence
 because "install" is an imperative verb, the finite-verb reader stopped there, and the reply carried
 "Could not be answered" over the person's own statement. The subject holds a verb-shaped word; the verb
 that tells how it is ("keeps", "doesnt", "is") follows it. Read by that shape, not by tool names.
+In any language, a whole sentence closed by a full stop beside the message's one question, that no
+reader found a demand in, is what the question is about; the whole message still reaches the model.
 
 The first wording is the measured one; the rest are new wordings. The planner model is a stub that
 returns the measured split, so a planner call shows up as a recorded prompt.
@@ -27,6 +29,14 @@ TROUBLE_THEN_QUESTION = (
      "Any idea where to look?", "npm run build doesnt finish on my laptop anymore."),
     ("cargo test is stuck at compiling for ten minutes. how do I see what it waits on?",
      "how do I see what it waits on?", "cargo test is stuck at compiling for ten minutes."),
+    ("brew upgrade stalls halfway through every night. What is the usual cause?",
+     "What is the usual cause?", "brew upgrade stalls halfway through every night."),
+    ("pip install schlägt ständig fehl wegen eines Versionskonflikts. Was soll ich zuerst probieren?",
+     "Was soll ich zuerst probieren?", "pip install schlägt ständig fehl wegen eines Versionskonflikts."),
+    ("npm install se queda colgado en mi portátil. ¿Qué reviso primero?",
+     "¿Qué reviso primero?", "npm install se queda colgado en mi portátil."),
+    ("Mein Bruder wohnt in Rom. Wie ist das Wetter dort?",
+     "Wie ist das Wetter dort?", "Mein Bruder wohnt in Rom."),
 )
 
 
@@ -58,3 +68,13 @@ def test_a_tool_in_trouble_beside_one_question_is_context(text, asked, context):
 def test_a_demand_is_still_a_request(text):
     kinds = [unit.kind for unit in interpret_request(text).units]
     assert "context" not in kinds, kinds
+
+
+@pytest.mark.parametrize("text", [
+    "How warm is Rome today? And what is 15% of 240?",
+    "Wie warm ist es heute in Rom? Und was sind 15% von 240?",
+    "Rome weather today. What is 15% of 240?",
+])
+def test_two_things_asked_still_plan_as_two(text):
+    kinds = [unit.kind for unit in interpret_request(text).units]
+    assert kinds.count("request") == 2, kinds
