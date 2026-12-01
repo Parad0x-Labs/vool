@@ -2870,6 +2870,23 @@ def _put_back(restore: tuple[dict[str, Any], dict[str, Any]], policy: ContextAcc
     return written, body, []
 
 
+#: A question mark that ends a sentence, in the scripts VOOL is written in (Latin, CJK full width, Arabic), or the
+#: Spanish opening one anywhere.
+_ASKING_MARK_RE = re.compile(r"[?\uff1f\u061f](?=[\s\"'\u201d\u2019)\]]|$)|\u00bf")
+
+
+def _asks_something_too(text: Any) -> bool:
+    """Whether the message holds a sentence that asks something: one that ends in a question mark, in any language.
+
+    Read by the memory lane before it answers a keep with its own receipt. Mac check of ad5b60e (qwen3:8b, a fresh
+    profile): "We just moved into a flat with a tiny balcony, and it only gets sun in the morning. Which herbs would
+    actually grow well out there?" was read as a keep by the turn's judge, its two statements were saved, and the turn
+    was answered "Locked in. I'll remember that." with no model call: the question was never answered. A receipt
+    answers a keep and nothing else, so a message that also asks goes on to be answered. By shape, not by words: a
+    question in German or Japanese is held the same way."""
+    return bool(_ASKING_MARK_RE.search(str(text or "")))
+
+
 def _everyday_decision(
     text: str,
     *,
@@ -2892,7 +2909,10 @@ def _everyday_decision(
     # keeps its own path below.
     if lead is None and _memory_capture_match(text):
         return None
-    if lead is not None and lead.fact and _ANSWER_REQUEST_RE.search(lead.fact):
+    if lead is not None and lead.fact and (_ANSWER_REQUEST_RE.search(lead.fact) or _asks_something_too(lead.fact)):
+        return None
+    if lead is None and _asks_something_too(text):
+        # A list item or an update that also asks something is not answered by a receipt (see _asks_something_too).
         return None
 
     if lead is None and not _turn_may_read_memory(source_context, session_id):
@@ -3272,6 +3292,9 @@ def _judged_memory_turn(
     except (TypeError, ValueError):
         return None
     if kind == "keep":
+        if _asks_something_too(text):
+            # A keep receipt answers a keep and nothing else (_asks_something_too says what it swallowed).
+            return None
         if turn_is_private(source_context, policy.chat_id):
             keep_receipt.note_refused(keep_receipt.REFUSED_PRIVATE_CHAT)
             return True, remember_refused_reply(source_context, policy.chat_id)
@@ -3982,7 +4005,8 @@ def everyday_memory_turn(text: str, *, session_id: str | None, source_context: M
         return False
     # A forget or a keep the turn's judge read in any language is the memory lane's too: left to the keep step, the
     # Lithuanian forget order was saved as a fact (blind audit of 58f60bbf3).
-    if judged_memory_ask(text) in {"forget", "keep"}:
+    judged = judged_memory_ask(text)
+    if judged == "forget" or (judged == "keep" and not _asks_something_too(text)):
         return True
     # A forget order with other words in front is the memory lane's too: left to another lane it was answered by a
     # model, and left to the keep step it was saved as a fact.
