@@ -207,6 +207,12 @@ def has_explicit_tool_intent_request(user_text: str, *, task_class: str) -> bool
         return False
     if looks_like_advice_only_execution_prompt(lowered):
         return False
+    from core.clean_loop.route import advice_asked_beside_its_setting
+
+    if advice_asked_beside_its_setting(user_text):
+        # "Gradle sync takes ages on my desktop ... Any quick fix I should try first?": "desktop" is where something
+        # else misbehaves, and the question asks the person's next step (Mac run of 079e667).
+        return False
     if (
         task_class in {"integration_orchestration", "system_design", "research"}
         and any(marker in lowered for marker in _BUILDER_RESEARCH_MARKERS)

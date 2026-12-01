@@ -969,7 +969,7 @@ def _actions_confirmed(
             kept.append(key)
             continue
         if key == "find":
-            from core.advice_ask import advice_asked_beside_its_setting
+            from core.clean_loop.route import advice_asked_beside_its_setting
 
             if advice_asked_beside_its_setting(text):
                 # "poetry lock hangs ... on my work laptop ... Where should I start looking?" asks what to do, not for a
