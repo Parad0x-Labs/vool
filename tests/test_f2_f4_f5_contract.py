@@ -825,7 +825,10 @@ def test_no_post_claim_path_returns_none_however_the_composer_breaks():
 
 @pytest.mark.parametrize(
     "written",
-    ["137 x 29", "137×29", "137 * 29", "137*29", "137  x  29", "What is 137 x 29?"],
+    ["137 x 29", "137×29", "137 * 29", "137*29", "137  x  29", "What is 137 x 29?",
+     # Redundant brackets: the evaluator states them back as written, so only the parse-tree
+     # identity makes them one key.
+     "(137) x (29)", "(137 x 29)"],
 )
 def test_equivalent_arithmetic_shares_one_execution_key(written):
     """Notation is not work. Four spellings were four keys, so one sum ran up to four times."""

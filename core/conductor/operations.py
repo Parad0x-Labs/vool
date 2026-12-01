@@ -206,10 +206,12 @@ def _calculation_execution_key(arguments: Mapping[str, Any]) -> str:
     # The work is what the evaluator will state, in its own normal form: "Wie viel sind 12% von
     # 450?" and the proof's "12% von 450" both evaluate to "12% of 450 = 54." and are one piece of
     # work. Keyed on their raw text they were two, and the answer printed twice (Mac, 2026-12-01).
+    # Both readings pass through the one identity below, so there is a single place that decides.
     stated = _evaluate_arithmetic(evaluable) if evaluable else None
     if stated and "=" in stated:
-        return _canonical_expression_identity(stated.rsplit("=", 1)[0])
-    fragment = arithmetic_core(evaluable or raw)
+        fragment = stated.rsplit("=", 1)[0]
+    else:
+        fragment = arithmetic_core(evaluable or raw)
     return _canonical_expression_identity(fragment)
 
 
