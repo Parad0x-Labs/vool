@@ -365,6 +365,8 @@ _DIRECT_MAP: dict[str, tuple[str, str | None, str | None]] = {
     "model_lane_verifier_failed": ("verification.completed", STAGE_VERIFYING, "failed"),
     "model_lane_verifier_blocked": ("verification.completed", STAGE_VERIFYING, "blocked"),
     "model_lane_verifier_degraded": ("verification.completed", STAGE_VERIFYING, "degraded"),
+    # No second model could review: a note about the computer, not a failure of the turn.
+    "model_lane_verifier_single_model": ("verification.completed", STAGE_VERIFYING, "completed"),
     # Emitted by the chat-stream tail only, in the real commit-assembly window between the last
     # answer byte and the terminal response-commit frame. Stage stays None so it can never read as
     # a new execution stage; the card keeps its current stage while the answer ships.
@@ -414,6 +416,7 @@ _REVIEW_EXECUTION_STATE_BY_EVENT: dict[str, str] = {
     "model_lane_verifier_blocked": "blocked",
     "model_lane_verifier_degraded": "degraded",
     "model_lane_verifier_failed": "runtime_failed",
+    "model_lane_verifier_single_model": "single_model",
 }
 
 _DEFAULT_SUMMARY: dict[str, str] = {

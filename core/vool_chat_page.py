@@ -6907,8 +6907,9 @@ const REVIEW_STATE_BY_RAW_TYPE = Object.freeze({
   model_lane_verifier_blocked: 'blocked',
   model_lane_verifier_degraded: 'degraded',
   model_lane_verifier_failed: 'runtime_failed',
+  model_lane_verifier_single_model: 'single_model',
 });
-const REVIEW_STATES = new Set(['not_run', 'running', 'passed', 'flagged', 'blocked', 'degraded', 'runtime_failed', 'unavailable']);
+const REVIEW_STATES = new Set(['not_run', 'running', 'passed', 'flagged', 'blocked', 'degraded', 'runtime_failed', 'unavailable', 'single_model']);
 function normalizeRunReviewState(value) {
   const state = String(value || 'not_run').toLowerCase();
   // "failed" is the old collapsed state. Without its raw typed event we cannot know whether a
@@ -6960,6 +6961,8 @@ function reviewStatePresentation(value) {
     blocked: { cls: 'fail', icon: '✕', label: unavailable, evidence: unavailable, detail: T('run.review.detail.blocked', 'review was blocked before a reviewer verdict was produced'), meta: T('run.review.meta.blocked', 'model review blocked') },
     degraded: { cls: 'fail', icon: '✕', label: degraded, evidence: degraded, detail: T('run.review.detail.degraded', 'review path was degraded or unavailable; no reviewer verdict was produced'), meta: T('run.review.meta.degraded', 'model review degraded') },
     runtime_failed: { cls: 'fail', icon: '✕', label: failedToRun, evidence: failedToRun, detail: T('run.review.detail.runtime_failed', 'review execution failed before producing a valid verdict'), meta: T('run.review.meta.runtime_failed', 'model review failed to run') },
+    // No second model could review (one model on this computer): a calm note, not an error and not a pass.
+    single_model: { cls: 'meta', icon: '·', label: T('run.review.label.single_model', 'Not cross-checked by a second model'), evidence: T('run.review.label.single_model', 'Not cross-checked by a second model'), detail: T('run.review.detail.single_model', 'no second model was available to cross-check this answer'), meta: T('run.review.meta.single_model', 'not cross-checked') },
     unavailable: { cls: 'fail', icon: '✕', label: unavailable, evidence: unavailable, detail: T('run.review.detail.unavailable', 'legacy review evidence is ambiguous; no reviewer verdict can be inferred'), meta: T('run.review.meta.unavailable', 'model review unavailable') },
   };
   return presentations[state] || presentations.unavailable;
@@ -7433,6 +7436,7 @@ const LEDGER_MAP = {
   model_lane_verifier_flagged:  ['fail','✕', 'Review flagged'],
   model_lane_verifier_blocked:  ['fail','✕', 'Model review unavailable'],
   model_lane_verifier_failed:   ['fail','✕', 'Model review failed to run'],
+  model_lane_verifier_single_model: ['meta','·', 'Not cross-checked by a second model'],
   // Attachment receipts (core/chat_attachments.py via the API door and the router): what was
   // attached, refused, sent with a message, read or withheld by a model, and released after.
   attachment_staged:            ['ok',  '\u{1F4CE}', 'Attached'],
@@ -8297,6 +8301,7 @@ const ACTIVITY_PLAIN_TITLES = {
   model_lane_verifier_degraded:  ['main', 'review_incomplete', 'Couldn’t fully double-check the answer'],
   model_lane_verifier_blocked:   ['main', 'review_incomplete', 'Couldn’t fully double-check the answer'],
   model_lane_verifier_failed:    ['main', 'review_incomplete', 'Couldn’t fully double-check the answer'],
+  model_lane_verifier_single_model: ['main', 'review_single_model', 'Not cross-checked by a second model'],
   model_lane_verifier_flagged:   ['main', 'review_flagged', 'The double-check found a problem'],
   cloud_route_declined:          ['main', 'cloud_declined', 'Didn’t use an online model'],
   grounding_required:            ['main', 'grounding_required', 'This needs up-to-date information'],

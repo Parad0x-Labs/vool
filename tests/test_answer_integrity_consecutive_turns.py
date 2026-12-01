@@ -694,4 +694,4 @@ def test_the_logged_consecutive_turn_sequence_through_the_served_door(tmp_path) 
             with urlopen(url, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             messages = [str(e.get("message") or "") for e in payload.get("events") or []]
-            assert any("no verifier lane was available" in m for m in messages)
+            assert any("no second model was available" in m for m in messages)

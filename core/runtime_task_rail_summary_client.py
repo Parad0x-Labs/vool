@@ -6,8 +6,9 @@ const MODEL_REVIEW_EVENT_STATES = Object.freeze({
   model_lane_verifier_failed: 'runtime_failed',
   model_lane_verifier_blocked: 'blocked',
   model_lane_verifier_degraded: 'degraded',
+  model_lane_verifier_single_model: 'single_model',
 });
-const MODEL_REVIEW_STATES = new Set(['not_run', 'running', 'passed', 'flagged', 'blocked', 'degraded', 'runtime_failed', 'unavailable']);
+const MODEL_REVIEW_STATES = new Set(['not_run', 'running', 'passed', 'flagged', 'blocked', 'degraded', 'runtime_failed', 'unavailable', 'single_model']);
 const FAILED_EVIDENCE_EVENT_TYPES = new Set(['task_envelope_failed', 'task_envelope_step_failed', 'tool_failed']);
 const PASSED_EVIDENCE_EVENT_TYPES = new Set(['task_envelope_completed', 'task_envelope_step_completed', 'tool_executed']);
 function typedEvidenceObservation(event) {
