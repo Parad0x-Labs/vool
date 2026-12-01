@@ -1364,6 +1364,12 @@ def decide(
         return RouteDecision(False, "operator_turn")
     if skill_owns_turn(text):
         return RouteDecision(False, "skill_owns_turn")
+    from core.advice_ask import advice_asked_beside_its_setting
+
+    if advice_asked_beside_its_setting(text):
+        # "Gradle sync takes ages on my desktop ... Any quick fix I should try first?": the computer is where
+        # something else misbehaves, and the question asks the person's next step. Nothing on the disk answers it.
+        return RouteDecision(False, "advice_ask")
     by_documents = by_judgement = False
     if unrunnable_lookup:
         # Only the owner's own files admit a lookup that cannot run: a word of a file's name or text, or the judges'
