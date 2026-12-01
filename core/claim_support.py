@@ -396,6 +396,39 @@ def _unit_quantities(text: str) -> set[tuple[str, str]]:
     return pairs
 
 
+#: A clock time: "3:15", "15:15", "3:15 PM", "3.15pm", "3pm". A dot between hour and minutes is a clock only beside
+#: am/pm ("3.15" alone is a decimal).
+_CLOCK_RE = re.compile(
+    r"(?<![\w.:])(\d{1,2})(?:(:)(\d{2})|\.(\d{2})(?=\s?[ap]\.?\s?m\b))?(?:\s?([ap])\.?\s?m\b\.?)?(?![\w:])",
+    re.IGNORECASE,
+)
+
+
+def _clock_times(text: str) -> tuple[str, list[str]]:
+    """`text` with its clock times taken out, and each one as "hh:mm" (24-hour when am/pm says which half).
+
+    The same moment is written many ways: a page's "3.15pm closing" and an answer's "3:15 PM" are one time.
+    Read as numbers they were "3.15" against "3" and "15", and a true closing time was withheld (Mac check,
+    2026-12-01). A bare hour counts only beside am/pm ("3pm"); "3" alone is a number."""
+    found: list[str] = []
+
+    def _take(match: re.Match[str]) -> str:
+        hour = int(match.group(1))
+        colon_minutes, dot_minutes, half = match.group(3), match.group(4), match.group(5)
+        minutes = colon_minutes or dot_minutes
+        if minutes is None and not half:
+            return match.group(0)
+        minute = int(minutes or 0)
+        if minute > 59 or hour > 24 or (half and not 1 <= hour <= 12):
+            return match.group(0)
+        if half:
+            hour = hour % 12 + (12 if half.lower() == "p" else 0)
+        found.append(f"{hour:02d}:{minute:02d}")
+        return " "
+
+    return _CLOCK_RE.sub(_take, str(text or "")), found
+
+
 def _extract_numerics(text: str) -> set[str]:
     """Digit anchors, normalized ('$35,200' -> '35200'; '28.0' -> '28'), ISO dates excluded.
 
@@ -407,7 +440,8 @@ def _extract_numerics(text: str) -> set[str]:
     """
 
     stripped = _ISO_DATE_RE.sub(" ", text)
-    numerics: set[str] = set()
+    stripped, clocks = _clock_times(stripped)
+    numerics: set[str] = set(clocks)
     for raw_token in _iter_number_tokens(stripped):
         token = raw_token.strip("$%").replace(",", "").replace("$", "")
         if not token:
@@ -678,8 +712,9 @@ def extract_claim_anchors(
     )
     numerics = tuple(sorted(_extract_numerics(segment) - request_numerics))
     dates = tuple(str(d) for d in _extract_dates(segment))
+    # A clock time's "PM" is part of the time, not a name (it is read as a number above).
     entities = _entity_candidates(
-        segment,
+        _clock_times(segment)[0],
         cross_caps=cross_caps,
         lowercase_seen=lowercase_seen,
         stopwords=stopwords,
@@ -909,6 +944,109 @@ def _reference_date(as_of: Any, sources: Sequence[_Source]) -> date | None:
     return max(all_dates) if all_dates else None
 
 
+#: Units a computation may convert between, by dimension, as factors of one base unit. Exact ratios only.
+_CONVERSION_FACTORS: dict[str, tuple[str, float]] = {
+    **{name: ("time", 1.0) for name in ("second", "seconds", "sec", "secs", "s")},
+    **{name: ("time", 60.0) for name in ("minute", "minutes", "min", "mins")},
+    **{name: ("time", 3600.0) for name in ("hour", "hours", "hr", "hrs", "h")},
+    **{name: ("time", 86400.0) for name in ("day", "days")},
+    **{name: ("time", 604800.0) for name in ("week", "weeks")},
+    **{name: ("length", 1000.0) for name in ("km", "kms", "kilometer", "kilometers", "kilometre", "kilometres")},
+    **{name: ("length", 1.0) for name in ("m", "meter", "meters", "metre", "metres")},
+    **{name: ("length", 0.01) for name in ("cm", "centimeter", "centimeters", "centimetre", "centimetres")},
+    **{name: ("length", 0.001) for name in ("mm", "millimeter", "millimeters", "millimetre", "millimetres")},
+    **{name: ("mass", 1000.0) for name in ("kg", "kgs", "kilogram", "kilograms")},
+    **{name: ("mass", 1.0) for name in ("g", "gram", "grams")},
+    **{name: ("mass", 1_000_000.0) for name in ("tonne", "tonnes")},
+}
+_CONVERTIBLE_QUANTITY_RE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?([a-z]+)\b", re.IGNORECASE)
+#: How many of the request's numbers a computation is checked against: pairs grow as the square.
+_MAX_REQUEST_OPERANDS = 12
+
+
+def _convertible_quantities(text: str) -> list[tuple[float, str, float]]:
+    """(value, dimension, value in the base unit) for each quantity in `text` with a convertible unit."""
+    found: list[tuple[float, str, float]] = []
+    for match in _CONVERTIBLE_QUANTITY_RE.finditer(str(text or "")):
+        unit = _CONVERSION_FACTORS.get(match.group(2).lower())
+        if not unit:
+            continue
+        try:
+            value = float(match.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        found.append((value, unit[0], value * unit[1]))
+    return found
+
+
+def _agrees(stated: str, computed: float) -> bool:
+    """`computed` written to the precision `stated` shows ("33.33" for 100/3) is `stated`."""
+    try:
+        value = float(stated)
+    except ValueError:
+        return False
+    if not math.isfinite(computed):
+        return False
+    places = len(stated.split(".", 1)[1]) if "." in stated else 0
+    return abs(value - computed) <= max(0.5 * 10 ** (-places), 1e-9 * abs(computed))
+
+
+def computed_from_request(anchors: ClaimAnchors, segment: str, request_text: Any) -> bool:
+    """Whether a claim states only arithmetic on the numbers the person gave, checked here, not read from a page.
+
+    "3.5 hours is equal to 210 minutes" or "17 times 6 is 102" is true or false by computation; no web page
+    states it, and holding it to the turn's web sources withheld it beside a looked-up fact (Mac check,
+    2026-12-01: "... Then work out how many minutes there are in 3.5 hours." lost "210 minutes"). Such a claim
+    names nothing of the world: no name (not even one the request named), date, quote, address or price. Every number it adds must equal one
+    operation on two of the request's numbers (+, -, x, /, a percent of), or one of the request's quantities in
+    another unit of the same kind, at the precision the claim writes it."""
+    if (
+        not anchors.numerics
+        or anchors.entities
+        or anchors.dates
+        or anchors.quotes
+        or anchors.endpoints
+        or anchors.currency_markers
+        or anchors.subjects
+    ):
+        return False
+    request = str(request_text or "")
+    operands: list[float] = []
+    for token in sorted(_extract_numerics(request)):
+        try:
+            operands.append(float(token.strip("%")))
+        except ValueError:
+            continue
+    operands = operands[:_MAX_REQUEST_OPERANDS]
+    results: list[float] = []
+    for i, first in enumerate(operands):
+        for j, second in enumerate(operands):
+            if i == j:
+                continue
+            results.extend((first + second, first - second, first * second, first * second / 100.0))
+            if second:
+                results.append(first / second)
+    conversions: dict[str, list[float]] = {}
+    for _value, dimension, base in _convertible_quantities(request):
+        for name, (other_dimension, factor) in _CONVERSION_FACTORS.items():
+            if other_dimension == dimension:
+                conversions.setdefault(name.lower(), []).append(base / factor)
+    for number in anchors.numerics:
+        if ":" in number:
+            return False
+        if any(_agrees(number, result) for result in results):
+            continue
+        units = [
+            match.group(2).lower()
+            for match in _CONVERTIBLE_QUANTITY_RE.finditer(segment)
+            if _extract_numerics(match.group(1)) == {number}
+        ]
+        if units and any(_agrees(number, value) for unit in units for value in conversions.get(unit, ())):
+            continue
+        return False
+    return True
+
+
 def match_claims(
     *,
     answer: Any,
@@ -998,6 +1136,16 @@ def match_claims(
                     anchors=anchors,
                 )
             )
+        elif has_anchor and computed_from_request(anchors, segment, request_text):
+            claims.append(
+                ClaimSupport(
+                    claim_id=claim_id,
+                    text=segment,
+                    status="supported",
+                    reasons=("computed_from_request",),
+                    anchors=anchors,
+                )
+            )
         elif has_anchor:
             claims.append(
                 ClaimSupport(
@@ -1050,6 +1198,7 @@ __all__ = [
     "ClaimSupport",
     "ClaimSupportMap",
     "code_fence_line_mask",
+    "computed_from_request",
     "endpoint_claims_from_code",
     "extract_claim_anchors",
     "match_claims",
