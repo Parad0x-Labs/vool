@@ -659,6 +659,8 @@ def _classify_clause_span(
         # own protected implementation is a requested side effect and must enter effect admission.
         return ClauseKind.ACT
     if head in _TRANSFORM_HEADS:
+        if head == "convert" and _converts_a_stated_quantity(text[clean_start:end]):
+            return ClauseKind.COMPUTE
         return ClauseKind.TRANSFORM
     if head in _CREATE_HEADS:
         return ClauseKind.CREATE
@@ -723,6 +725,23 @@ def _head_after_inverted_preposition_span(
     if head is None or head.casefold() not in _ALL_REQUEST_HEADS:
         return None
     return head, remainder_start
+
+
+def _converts_a_stated_quantity(clause: str) -> bool:
+    """Whether "convert ..." converts a number the clause states between two units of one dimension.
+
+    "Convert 3.5 hours into minutes" is arithmetic on a stated quantity, not a rewrite of content:
+    read as TRANSFORM, the arithmetic step refused it ("does not serve transform requests") and the
+    calculation fallback found no literal sum, so the conversion was reported as not answered (real
+    Mac app, 2026-12-01). The units come from the one table plain arithmetic converts with; a
+    currency pair, a file format or a language is not in it and stays a transform. Any failure to
+    read the table keeps the transform reading."""
+    try:
+        from core.conductor.operations import converts_a_stated_quantity
+
+        return converts_a_stated_quantity(clause)
+    except Exception:
+        return False
 
 
 def classify_clause_kind(request_text: str) -> ClauseKind:

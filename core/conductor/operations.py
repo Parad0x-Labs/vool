@@ -1124,7 +1124,11 @@ def _quantitative_expand(
             purchasable_amount_operands(request_text) is not None
             and bool(_PURCHASE_VERB_RE.search(request_text))
         )
-        if not purchase_shape and not fx_chain_shape(request_text):
+        if (
+            not purchase_shape
+            and not fx_chain_shape(request_text)
+            and not converts_a_stated_quantity(request_text)
+        ):
             return []
     return [
         {
@@ -1616,6 +1620,16 @@ def quantity_conversion_bindings(request_text: str) -> dict[str, dict[str, Any]]
             result[name] = {"source_unit": source, "target_unit": target,
                             "factor": factor / target_factor, "authority": "runtime_quantity_units"}
     return result
+
+def converts_a_stated_quantity(text: str) -> bool:
+    """Whether `text` states a number and names two units of one dimension the runtime converts.
+
+    "convert 3.5 hours into minutes" is a figure ask with no "how many" cue: the stated quantity and
+    the unit pair are what make it arithmetic. A currency pair, a file format or a language is not
+    in the table, so those never qualify."""
+    clause = str(text or "")
+    return bool(re.search(r"\d", clause)) and bool(quantity_conversion_bindings(clause))
+
 
 #: An OPTIONAL unit between an amount and the asset it measures: "1kg of silver", "2 ounces of
 #: gold", "10 barrels of oil", "1.5oz gold". The unit must end at a word boundary and be followed
