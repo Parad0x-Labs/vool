@@ -243,11 +243,13 @@ _NOT_A_BOOKING_RE = re.compile(r"\b(?:nearest|closest|nearby|near\s+me|best|chea
 def _is_personal_event_subject(subject: str) -> bool:
     """True when a bare when/where frame's subject names a thing on the person's own calendar."""
     return bool(_PERSONAL_EVENT_NOUN_RE.search(subject)) and _NOT_A_BOOKING_RE.search(subject) is None
+# Space runs read whole where a word follows (`\s++`, `\s*+`), and the article with its spaces as one optional step:
+# shared out between neighbouring space patterns, "schedule" + 32k spaces + a word took seconds. Same matches.
 _PROPOSE_EVENT_RE = re.compile(
-    r'\bpropose\s+(?:a|an|the)?\s*(?:[\w-]+\s+){0,2}?(?:meeting|event|call|review|sync|appointment|slot)\b'
+    r'\bpropose\s++(?:(?:a|an|the)\s*+)?(?:[\w-]+\s++){0,2}?(?:meeting|event|call|review|sync|appointment|slot)\b'
     r'|\bpropose\s+["\u201c]'
     r'|\boption\s+\d+\b[^\n!?.]*\b(?:propose|schedule|book|create)\b'
-    r'|\bschedule\s+(?:the\s+)?[^\n!?.]*\baction\b[^\n!?.]*\bnote', re.IGNORECASE
+    r'|\bschedule\s++(?:the\s+)?[^\n!?.]*\baction\b[^\n!?.]*\bnote', re.IGNORECASE
 )
 _RENAME_EVENT_RE = re.compile(
     r"\b(?:rename|retitle)\b[^\n!?.]*\b(?:event|meeting|calendar|it)\b|\bchange\s+the\s+title\s+of\b", re.IGNORECASE
@@ -655,14 +657,104 @@ _FOLDER_NOUN_RE = re.compile(r"\bfolder\b", re.IGNORECASE)
 _FOLDER_BEFORE_ID_RE = re.compile(r"\bfolder\s+(?=[0-9a-f]{8}-[0-9a-f-]{27,}\b)", re.IGNORECASE)
 # "move the cat photo from Pictures to my Desktop": a file the owner names or describes, between two of their own
 # folders. The handler finds the one file (core.local_operator_actions.resolve_everyday_move) and previews the move.
-EVERYDAY_MOVE_RE = re.compile(
-    r"^\s*(?:(?:hey|ok|okay|so)\s*,?\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+|pls\s+|"
+# "move the cat photo from Pictures to my Desktop": what is moved (`what`), from where (`src`) and to where (`dst`),
+# read as the one pattern
+#   ^\s*(?:(?:hey|ok|okay|so)\s*,?\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+|pls\s+|
+#   i\s+(?:want|need)\s+you\s+to\s+|i'?d\s+like\s+you\s+to\s+)?
+#   move\s+(?!on\b|it\b|over\b|up\b|forward\b)(?:the\s+|my\s+|this\s+|that\s+)?(?P<what>[\w'\-. ]+?)
+#   (?:\s+(?:from|out\s+of|in)\s+(?:the\s+|my\s+)?(?P<src>pictures|...|music)(?:\s+folder)?)?
+#   \s+(?:to|into|onto)\s+(?:the\s+|my\s+)?(?P<dst>desktop|...|music)(?:\s+folder)?\b
+# reads it, now in one pass. As that pattern, a run of spaces could be shared out between `\s+`, `what` and the
+# tail's own `\s+` in every way, each re-reading the rest: "move" + 32k spaces + one word never finished. Here a
+# tail is tried once per run of spaces (from anywhere in a run it reads the same), and the backtracking orders the
+# pattern had (the whole run first, then the article, then a run cut short) are kept, so every text gives the same
+# `what`, `src`, `dst` and end as before.
+_MOVE_PREFIX_RE = re.compile(
+    r"\s*(?:(?:hey|ok|okay|so)(?:\s*+,\s++|\s++))?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+|pls\s+|"
     r"i\s+(?:want|need)\s+you\s+to\s+|i'?d\s+like\s+you\s+to\s+)?"
-    r"move\s+(?!on\b|it\b|over\b|up\b|forward\b)(?:the\s+|my\s+|this\s+|that\s+)?(?P<what>[\w'\-. ]+?)"
+    r"move(\s+)", re.IGNORECASE)
+_MOVE_BLOCKED_RE = re.compile(r"(?:on|it|over|up|forward)\b", re.IGNORECASE)
+_MOVE_ARTICLE_RE = re.compile(r"the\s+|my\s+|this\s+|that\s+", re.IGNORECASE)
+_MOVE_WHAT_CHAR_RE = re.compile(r"[\w'\-. ]")
+_MOVE_TAIL_RE = re.compile(
     r"(?:\s+(?:from|out\s+of|in)\s+(?:the\s+|my\s+)?(?P<src>pictures|downloads|desktop|documents|movies|music)(?:\s+folder)?)?"
     r"\s+(?:to|into|onto)\s+(?:the\s+|my\s+)?(?P<dst>desktop|downloads|documents|pictures|movies|music)(?:\s+folder)?\b",
-    re.IGNORECASE,
-)
+    re.IGNORECASE)
+
+
+class _MoveMatch:
+    __slots__ = ("_end", "_groups")
+
+    def __init__(self, what, tail):
+        self._groups = {"what": what, "src": tail.group("src"), "dst": tail.group("dst")}
+        self._end = tail.end()
+
+    def group(self, name):
+        return self._groups[name]
+
+    def groupdict(self):
+        return dict(self._groups)
+
+    def end(self):
+        return self._end
+
+
+def _move_tail(text, start):
+    """The shortest `what` from `start` and the tail after it. A tail starting inside a run of spaces reads the
+    same from anywhere in that run, so each run is tried once."""
+    index = start + 1
+    while index <= len(text) and _MOVE_WHAT_CHAR_RE.match(text, index - 1):
+        if index < len(text) and text[index].isspace() and not (index - 1 > start and text[index - 1].isspace()):
+            tail = _MOVE_TAIL_RE.match(text, index)
+            if tail is not None:
+                return _MoveMatch(text[start:index], tail)
+        index += 1
+    return None
+
+
+def _move_inside_run(text, first, end):
+    """`what` starting inside the run of spaces text[first:end], as backtracking that run's `\\s+` reads it."""
+    if end - 1 > first:
+        found = _move_tail(text, end - 1)
+        if found is not None:
+            return found
+    for position in range(end - 2, first, -1):
+        if text[position] == " ":
+            tail = _MOVE_TAIL_RE.match(text, position + 1)
+            return _MoveMatch(" ", tail) if tail is not None else None
+    return None
+
+
+def _everyday_move_match(text):
+    head = _MOVE_PREFIX_RE.match(text)
+    if head is None:
+        return None
+    first, end = head.span(1)
+    if _MOVE_BLOCKED_RE.match(text, end) is None:
+        article = _MOVE_ARTICLE_RE.match(text, end)
+        if article is not None:
+            found = _move_tail(text, article.end())
+            if found is None:
+                found = _move_inside_run(text, end + len(article.group(0).rstrip()), article.end())
+            if found is not None:
+                return found
+        found = _move_tail(text, end)
+        if found is not None:
+            return found
+    return _move_inside_run(text, first, end)
+
+
+class _EverydayMove:
+    """`EVERYDAY_MOVE_RE.search(text)`, as callers have always used it."""
+
+    @staticmethod
+    def search(text):
+        return _everyday_move_match(str(text))
+
+
+EVERYDAY_MOVE_RE = _EverydayMove
+
+
 # A quoted value closes on the SAME mark it opened with, so an apostrophe inside double quotes belongs to the value:
 # 'schedule a meeting "Parents' evening"' was read as "Parents" (gate 49 case 3, seen on the approval card, CUT 42).
 _QUOTED_PATH_RE = re.compile(r""""([^"]+)"|'([^']+)'""")
@@ -720,11 +812,15 @@ _PROPOSE_ACTION_RE = _head_words_re("propose", "book", "schedule", "create")
 # Only "of my ..." was read that way, so with "of the ..." the same recall was parsed as a reminder to schedule and
 # answered "I could not read a date or time in that" (served on d2dacb04, 2026-11-22). A reminder still needs its
 # time or its "to ...", both checked before and inside this pattern; "remind me about the bins" is left as it was.
+# Each space run is read once: runs read whole where a word follows (`\s*+`, `\s++`), and the run before the fact
+# left to the fact itself (one `\s`, then `[^.!?]++`). Split between two space patterns in every way, "remind me"
+# + 32k spaces + one more word held the parser for over a minute. The same texts match.
 _REMIND_ME_OWN_FACT_RE = re.compile(
-    r"^\s*(?:(?:can|could|would)\s+(?:you|u)\s+)?(?:please\s+)?remind\s+me\s*[,:\u2013\u2014-]?\s*(?:again\s*,?\s+)?"
-    r"(?:(?:of\s+|about\s+|what(?:\s+|['\u2019]s\s+))?(?:is\s+)?my\s+"
-    r"|(?:which|what|who|where|when|how)(?:\s+|['\u2019]s\s+)|the\s+|of\s+)"
-    r"(?![^.!?]*\bto\s+\w)[^.!?]+?[.!?]?\s*$",
+    r"^\s*(?:(?:can|could|would)\s+(?:you|u)\s+)?(?:please\s+)?remind\s+me\s*+[,:\u2013\u2014-]?\s*+"
+    r"(?:again(?:\s*+,\s++|\s++))?"
+    r"(?:(?:of\s+|about\s+|what(?:\s+|['\u2019]s\s+))?(?:is\s+)?my\s"
+    r"|(?:which|what|who|where|when|how)(?:\s|['\u2019]s\s)|the\s|of\s)"
+    r"(?![^.!?]*\bto\s+\w)[^.!?]++[.!?]?\s*+$",
     re.IGNORECASE,
 )
 
@@ -796,12 +892,14 @@ def _asks_what_it_will_remind(words: str) -> bool:
 
 _ASKS_ABOUT_EXISTING_REMINDER_RE = re.compile(
     r"^\s*(?:(?:did|have|had)\s+i\s+(?:already\s+)?(?:set|make|made|create|created|schedule|scheduled|add|added|get|got)"
-    r"\s+(?:up\s+)?(?:a|an|any|the|my)?\s*reminders?\b"
+    r"\s+(?:up\s+)?(?:(?:a|an|any|the|my)\s*)?reminders?\b"
     r"|(?:do|did)\s+i\s+(?:still\s+)?have\s+(?:a|an|any)\s+reminders?\b"
     r"|(?:is|was|are)\s+there\s+(?:a|an|any)\s+reminders?\b"
-    r"|(?:any\s+|a\s+|the\s+|my\s+)?reminders?\s+(?:for|about|to|on)\b[^.!]*\?\s*$)",
+    r"|(?:any\s+|a\s+|the\s+|my\s+)?reminders?\s+(?:for|about|to|on)\b[^.!]*\?\s*+$)",
     re.IGNORECASE,
 )
+# (The article and its space are one optional step, and the closing space run is read whole: as two optional
+# space runs in a row, "did i add" + 32k spaces split them every way and held the parser for seconds.)
 
 
 # A clause that is only discourse around the pointer ("never mind", "no wait", "yes"): it
@@ -809,9 +907,10 @@ _ASKS_ABOUT_EXISTING_REMINDER_RE = re.compile(
 _POINTER_DISCOURSE_CLAUSE = re.compile(
     r"^(?:(?:yes|yeah|yep|no|nope|ok|okay|please|thanks|thank\s+you|sorry|hey|wait|hmm|so|and|but|"
     r"never\s*mind|nevermind|forget\s+it|on\s+second\s+thought|i\s+changed\s+my\s+mind|actually|just)"
-    r"(?:\s+(?:yes|no|wait|ok|okay|please|actually|sorry|hmm|hey|so))*?)\s*[.!]?\s*$",
+    r"(?:\s++(?:yes|no|wait|ok|okay|please|actually|sorry|hmm|hey|so))*?)\s*+[.!]?\s*+$",
     re.IGNORECASE,
 )
+# (Each space run is read whole: a run of spaces after "no" was split between the runs every way.)
 
 
 def _bare_cancel_referent(words: str) -> bool:
