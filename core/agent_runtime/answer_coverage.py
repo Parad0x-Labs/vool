@@ -2761,6 +2761,10 @@ def _told_beside_the_one_question(
         # "About the Iran deal. What is the gold price?": a phrase fronted by a preposition names a
         # topic to be briefed on -- a request of its own, not something told.
         names_a_topic = bool(body) and body[0] in _CONTINUATION_PREPOSITIONS_MINT
+        # "That forecast looked wrong." points back at something said before this message; "...
+        # since this morning." only places itself in time. Only a sentence that opens on what it
+        # points back at stays a part of its own.
+        points_back = bool(body) and body[0] in _ANAPHORS
         if not (
             unit.index in minted_by_default
             and whole_sentence
@@ -2768,7 +2772,7 @@ def _told_beside_the_one_question(
             and not names_a_topic
             and _TOLD_STOP_RE.search(unit.text)
             and not unit.depends_on
-            and not unit.unresolved_refs
+            and not points_back
         ):
             return units
     told_ids = {unit.unit_id for unit in told}
