@@ -1469,7 +1469,9 @@ def _recall_facts_prompt(question: str, held: list[str]) -> str:
         "language and any words?",
         'Answer {"answer": [N]} with the number of each one that answers it (several when it asks several things).',
         'Answer {"answer": []} when none of them answers it: one about a DIFFERENT thing or person of a similar kind '
-        "does not, and a question about the world, the weather or a file is not about these.",
+        "does not, and a question about the world, the weather or a file is not about these. A question that asks what "
+        "to do, how to fix something or what to try is answered only by one that says what to do about that same "
+        "thing; a told trouble with another thing does not answer it.",
         "",
         'Held: 1. "my bike lock code is 4471" 2. "Dr Ferro is my dentist" Message: "who is my dentist again?" '
         '-> {"answer": [2]}',
@@ -1477,6 +1479,10 @@ def _recall_facts_prompt(question: str, held: list[str]) -> str:
         'Message: "kaip vadinasi mano šuo ir ko jis bijo?" -> {"answer": [1, 2]}',
         'Held: 1. "meine Schwester wohnt in Graz" Message: "wo wohnt mein Bruder?" -> {"answer": []}',
         'Held: 1. "my locker is number 41" Message: "what is the capital of Peru?" -> {"answer": []}',
+        'Held: 1. "the printer jams every morning at work" Message: "mein Fahrrad quietscht, was soll ich ölen?" '
+        '-> {"answer": []}',
+        'Held: 1. "el router se reinicia solo de noche" 2. "my mechanic said to check the router fuse first" '
+        'Message: "what did my mechanic tell me to check first?" -> {"answer": [2]}',
         "",
         "Held: " + " ".join(f'{number}. "{flat(item, _NAMED_FACT_CHARS)}"' for number, item in enumerate(held, 1)),
         f'Message: "{flat(question, 400)}" ->',
