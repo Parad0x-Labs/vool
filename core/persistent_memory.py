@@ -2901,6 +2901,36 @@ def _asks_something_too(text: Any) -> bool:
                and not _is_a_keep_ask(clause.request_text) for clause in clauses)
 
 
+def _facts_asked_to_be_kept(text: str) -> list[str]:
+    """The facts the message's own keep-ask clauses name, read by the memory lane's own readers: the object of
+    "Remember that ...", or the fact after an everyday lead. A clause that only points back ("keep it for me") names
+    none."""
+    from core.memory import everyday_remember as everyday
+
+    try:
+        from core.turn_ir import parse_turn_ir
+
+        clauses = [sentence for clause in parse_turn_ir(text, response_shape_parser=None).clauses
+                   for sentence in _SENTENCE_SPLIT_RE.split(clause.request_text)]
+    except Exception:
+        return []
+    facts: list[str] = []
+    for clause in clauses:
+        clean = " ".join(str(clause or "").split())
+        capture = _memory_capture_match(clean)
+        if capture is not None:
+            fact = _MEMORY_CAPTURE_TRAILER_RE.sub("", str(capture.group("fact") or "").strip()).strip()
+            if everyday.points_back_only(fact):
+                continue
+        else:
+            lead = everyday.everyday_lead(clean)
+            fact = lead.fact if lead is not None else ""
+        fact = fact.strip().rstrip(" .!")
+        if len(fact.split()) >= 2 and not _ASKING_MARK_RE.search(fact):
+            facts.append(fact)
+    return facts
+
+
 def _is_a_keep_ask(clause: str) -> bool:
     """Whether a clause is itself a keep ask by the memory lane's own readers ("Remember that ...", "note this down:
     ...", an everyday lead): asking to keep is not asking something besides the keep."""
@@ -4252,7 +4282,10 @@ def keep_stated_facts(
         # line holding the opening sentence. Decided Dec 1: nothing is kept in passing beside a question. Read by
         # shape (_asks_something_too), so it holds in every language. A restore said beside a question is still put
         # back below: it changes no row, it brings back one the person had.
-        facts, unlisted = [], []
+        # What a keep-ask clause in the same message names IS asked to be kept ("Remember that my dentist is Dr Okafor.
+        # Which toothpaste ...?"): the memory lane hands such a turn on so the question is answered, and on the Mac
+        # (fa79d38) the remember was then dropped without a word. It is written here, and the reply says so.
+        facts, unlisted = _facts_asked_to_be_kept(clean), []
     if not facts and not may_restore and not unlisted:
         return 0
     try:
