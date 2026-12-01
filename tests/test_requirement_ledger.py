@@ -5,7 +5,7 @@
 The invariants under test are the ones that survived the F2 authority replacement unchanged,
 because they were never about how a role was recognised:
 
-* requirement existence precedes entity resolution -- `Palladium` is a requirement whatever the
+* requirement existence precedes entity resolution -- `Osmium` is a requirement whatever the
   resolver says, and nothing is ever fetched for it;
 * the ledger is immutable and cannot gain or lose an entry after capture;
 * dependency identity is the requirement id, so `BTC` and `Bitcoin` are one edge;
@@ -84,7 +84,7 @@ def test_capture_invents_nothing_for_a_message_no_path_proved():
     """NEGATIVE CONTROL. Positive frames only -- no leftover-noun rule, no unknown-token rule."""
     for text in (
         "Thanks, that was helpful.",
-        "Gold Silver Palladium",
+        "Gold Silver Osmium",
         "Vilnius",
         "please",
         "?!",
@@ -132,23 +132,23 @@ def test_unclaimed_text_stays_visible_and_inherits_into_nothing():
 
 
 def test_an_unresolvable_subject_keeps_its_requirement_and_is_never_fetched():
-    """Palladium. The requirement exists, the slot is UNRESOLVED_SUBJECT, no work is looked up."""
+    """Osmium. The requirement exists, the slot is UNRESOLVED_SUBJECT, no work is looked up."""
     ledger = resolve_ledger(
         capture_requirements(
-            "Get the price of Gold and Palladium",
-            propose=proposer(_market("Gold", "Palladium")),
+            "Get the price of Gold and Osmium",
+            propose=proposer(_market("Gold", "Osmium")),
         )
     )
     requirement = ledger.of_family("market_quote")[0]
     states = {slot.surface: slot.resolution for slot in requirement.slots}
     assert states["Gold"] is SlotResolution.RESOLVED
-    assert states["Palladium"] is SlotResolution.UNRESOLVED_SUBJECT
+    assert states["Osmium"] is SlotResolution.UNRESOLVED_SUBJECT
 
     realizations = resolve_capabilities(plan_realizations(ledger))
     by_subject = {r.display_subject: r for r in realizations}
     assert by_subject["Gold"].lookup.state is CapabilityLookupState.AVAILABLE
-    assert by_subject["Palladium"].lookup.state is CapabilityLookupState.UNRESOLVED_SUBJECT
-    assert by_subject["Palladium"].arguments == {}, "an unresolved subject buys no arguments"
+    assert by_subject["Osmium"].lookup.state is CapabilityLookupState.UNRESOLVED_SUBJECT
+    assert by_subject["Osmium"].arguments == {}, "an unresolved subject buys no arguments"
 
 
 def test_a_resolver_cannot_add_or_remove_a_requirement():
@@ -309,10 +309,10 @@ def test_a_negated_producer_is_not_a_prerequisite():
 def test_every_executable_requirement_gets_at_least_one_realization():
     ledger = resolve_ledger(
         capture_requirements(
-            "Get the price of Gold and Palladium, then work out the ratio between them, and "
+            "Get the price of Gold and Osmium, then work out the ratio between them, and "
             "convert 500 EUR to JPY.",
             propose=proposer(
-                _market("Gold", "Palladium", scope="the price of Gold and Palladium"),
+                _market("Gold", "Osmium", scope="the price of Gold and Osmium"),
                 frame(
                     "quantitative_reasoning",
                     scope="work out the ratio between them",
