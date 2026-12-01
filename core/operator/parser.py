@@ -1318,8 +1318,23 @@ def _reminder_edit_text(text: str) -> str | None:
     return None
 
 
+_SPACE_RUN_RE = re.compile(r"\s+")
+_CALENDAR_TARGET_JOIN_RE = re.compile(r"(?:to|on|at)\s", re.IGNORECASE)
+
+
+def _calendar_target_head(text: str) -> str:
+    """``text`` up to the first space run followed by a spaced "to", "on" or "at".
+
+    Plain code over the space runs: a split pattern with a space run before the word was retried
+    from every space, so a long space run took seconds (CodeQL py/polynomial-redos)."""
+    for run in _SPACE_RUN_RE.finditer(text):
+        if _CALENDAR_TARGET_JOIN_RE.match(text, run.end()):
+            return text[: run.start()]
+    return text
+
+
 def _calendar_target(text: str) -> tuple[str | None, str | None]:
-    head = re.split(r"\s+(?:to|on|at)\s+", text, maxsplit=1, flags=re.IGNORECASE)[0]
+    head = _calendar_target_head(text)
     identity = re.search(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{8}\b", head, re.IGNORECASE)
     quoted = _extract_quoted_values(head)
     if identity:
