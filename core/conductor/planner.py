@@ -76,10 +76,13 @@ from core.conductor.registry import (
     value_label,
 )
 from core.conductor.requirement_projection import resolve_ledger
-from core.conductor.requirements import RequirementLedger, capture_requirements
+from core.conductor.requirements import Polarity, RequirementLedger, capture_requirements
 from core.conductor.shared_context import SharedTurnContext, extract_shared_context
 from core.turn_contract import LaneProposal
 from core.turn_ir import ClauseKind, TurnClause, parse_turn_ir
+
+#: The proof's verdict that a clause asks for a settled fact (`core.conductor.frame_contracts`).
+SETTLED_FACT_VERDICT = "settled_fact"
 
 if TYPE_CHECKING:  # annotation only -- the conductor acquires no runtime dependency on core.semantic
     from core.semantic.canonical_text import EntitySpan
@@ -717,6 +720,14 @@ def _resolve_clause(
     # admits the knowledge family HERE, on the named path only, with the freshness guard
     # unchanged -- a current/latest-bound question keeps dying (turn 19's refusal is correct).
     # The UNCLAIMED fallback below keeps its narrow admission; nothing widens there.
+    if semantic_clause.kind is ClauseKind.UNKNOWN and proven_families == {SETTLED_FACT_VERDICT}:
+        # The English head-word reader left this clause untyped; the turn's own proof, which reads
+        # any language, says it asks for a settled fact -- and for nothing else: a clause the proof
+        # ALSO reads as a price or a reading is not settled, whatever the other label says. That
+        # is a KNOW reading, and everything below -- the freshness guard included -- still applies
+        # to it. No proof, no label, or a mixed one: the clause stays UNKNOWN and is refused
+        # exactly as before.
+        semantic_clause = replace(semantic_clause, kind=ClauseKind.KNOW)
     knowledge_spec = None
     knowledge_admits = False
     if semantic_clause.kind is ClauseKind.KNOW:
@@ -837,7 +848,24 @@ def _proven_families_for_clause(ledger: RequirementLedger, clause_text: str) -> 
         requirement.family
         for requirement in ledger.requirements
         if _alignment_key(requirement.surface) and _alignment_key(requirement.surface) in key
+        and (requirement.family != SETTLED_FACT_VERDICT or _verdict_covers(requirement, key))
     )
+
+
+def _verdict_covers(requirement: Any, clause_key: str) -> bool:
+    """A settled-fact verdict speaks for a clause only when the proof affirmed it over ALL of it.
+
+    Work inside a clause is proof that the clause carries that work; a verdict is a statement about
+    the whole question, so a label over "Faust" says nothing about "wer hat Faust geschrieben und
+    was kostet Gold heute". One leading word outside the scope -- the clause's own connector, in
+    whatever language -- is all that may be left over.
+    """
+    if requirement.polarity is not Polarity.AFFIRMED:
+        return False
+    scope = _alignment_key(requirement.surface)
+    if not clause_key.endswith(scope):
+        return False
+    return len(clause_key[: len(clause_key) - len(scope)].split()) <= 1
 
 
 def _semantic_clauses(
