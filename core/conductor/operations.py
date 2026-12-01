@@ -4747,6 +4747,8 @@ SLICE_1_OPERATIONS: tuple[OperationSpec, ...] = (
         # projection stores the expression, and keying on the raw text made those two different
         # pieces of work -- so the same sum was planned twice.
         execution_key=_calculation_execution_key,
+        # The evaluator decides whether there is arithmetic here (`_calculation_expand`).
+        expand_is_recognizer=True,
         run=_calculation_run,
         render=_calculation_render,
         required_result_fields=("statement", "value"),

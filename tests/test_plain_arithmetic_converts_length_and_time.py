@@ -133,3 +133,41 @@ def test_a_convert_clause_beside_a_live_quote_is_planned_as_arithmetic():
     assert operations == ["market_quote", "quantitative_reasoning"]
     result, _ = _run("convert 6.5 hours into minutes", "fact_1 * unit_hour_to_minute")
     assert result["values"]["result_1"] == pytest.approx(390)
+
+
+def _frames(family, scope, predicate, role, text):
+    return json.dumps({"frames": [{"family": family, "scope": scope, "predicate": predicate,
+                                   "polarity": "affirmed", "roles": [{"role": role, "text": text}]}]})
+
+
+def test_a_proposed_calculation_frame_over_a_conversion_adds_no_node_that_can_only_fail():
+    # Real app, 2026-12-01: the arithmetic node answered 135 minutes, and a second, calculation
+    # node over the same words failed ("no evaluable arithmetic"), adding "could not be answered".
+    from core.conductor.planner import plan_conductor_turn
+
+    text = "What's the copper price today, and separately convert 1.75 hours into minutes."
+    reply = json.dumps([
+        {"request": "What's the copper price today", "operation": "market_quote", "depends_on": []},
+        {"request": "convert 1.75 hours into minutes", "operation": "quantitative_reasoning", "depends_on": []},
+    ])
+    frames = _frames("calculation", "convert 1.75 hours into minutes", "convert", "expression",
+                     "1.75 hours into minutes")
+    plan = plan_conductor_turn(text, ask_model=lambda _s, _p: reply, plan_id="dup",
+                               propose_semantics=lambda _s, _p: frames)
+    operations = [node.operation for node in plan.nodes]
+    assert "calculation" not in operations
+    assert "quantitative_reasoning" in operations
+
+
+def test_a_proposed_calculation_frame_over_real_arithmetic_still_runs():
+    from core.conductor.planner import plan_conductor_turn
+
+    text = "What's the copper price today, and separately what is 137 x 29?"
+    reply = json.dumps([
+        {"request": "What's the copper price today", "operation": "market_quote", "depends_on": []},
+        {"request": "what is 137 x 29?", "operation": "calculation", "depends_on": []},
+    ])
+    frames = _frames("calculation", "137 x 29", "x", "expression", "137 x 29")
+    plan = plan_conductor_turn(text, ask_model=lambda _s, _p: reply, plan_id="sum",
+                               propose_semantics=lambda _s, _p: frames)
+    assert [node.operation for node in plan.nodes].count("calculation") == 1

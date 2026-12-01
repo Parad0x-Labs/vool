@@ -228,6 +228,15 @@ class OperationSpec:
     #: whose every figure comes from a live lookup is refused before any lookup runs -- the node is
     #: UNRESOLVED at plan time and no amount of correct propagation downstream can revive it.
     wants_dependency_values: bool = False
+    #: Whether `expand_arguments` IS this operation's recognizer: it returns work only when the
+    #: thing that would run can answer the text (calculation: the evaluator). A realization projected
+    #: from a frame is then admitted only when the expander serves the frame's own words, whatever
+    #: arguments the frame adapter assembled. Language-neutral by construction for such operations:
+    #: the check is the run itself, not a reading of the prose. Measured on the real app
+    #: (2026-12-01): a proposed calculation frame over "convert 2.25 hours into minutes" minted a
+    #: calculation node beside the arithmetic node that answered it; the calculation could only fail
+    #: ("no evaluable arithmetic") and the reply added "could not be answered" under the answer.
+    expand_is_recognizer: bool = False
     #: Whether this operation's own recognizer is the runtime's deterministic claim on the clause,
     #: binding BEFORE the planner's named operation is tried. False for everything whose claim is
     #: a heuristic reading; True only where declining to bind would hand a clause the runtime has
