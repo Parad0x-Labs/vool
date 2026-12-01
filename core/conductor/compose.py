@@ -237,6 +237,11 @@ def reason_for_outcome(outcome: NodeOutcome) -> str:
         # their own code. The type-derived token rides on the outcome record; the
         # phrase is fixed and carries no exception text and no receipt id.
         return "the live source for this could not be reached"
+    if code is NodeFailureCode.LOOKUP_REFUSED:
+        # A setting the person chose (Web lookups off, Local Only, Private web down), named as
+        # one. The scheduler wrote the reason from the door's typed denial, never from exception
+        # text; the backstop below still applies.
+        return reader_facing_reason(str(outcome.failure_reason or "")) or "this turn is not allowed to go online"
     if code in _GENERIC_REASON_BY_EXCEPTION_CODE:
         return _GENERIC_REASON_BY_EXCEPTION_CODE[code]
     if code is NodeFailureCode.RESULT_MISSING_FIELDS:
@@ -461,7 +466,12 @@ def compose_answer(
         else:
             has_reason = bool(outcome.failure_code or outcome.failure_reason)
             detail = reason_for_outcome(outcome) if has_reason else "no result returned"
-            if outcome.missing_result_fields:
+            if outcome.missing_result_fields and outcome.failure_code in {
+                NodeFailureCode.RESULT_MISSING_FIELDS, NodeFailureCode.NONE,
+            }:
+                # Only a result that came back short is missing fields. A node that raised, or
+                # that the door refused, returned nothing at all, and listing every field it
+                # would have carried ("(missing: condition, temperature_c)") misnames the failure.
                 detail = f"{detail} (missing: {', '.join(outcome.missing_result_fields)})"
             segment = f"- {node.request_text} — could not be answered: {detail}"
         if _append_unserved_line(unserved, entity, subject, segment):

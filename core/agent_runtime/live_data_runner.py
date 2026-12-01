@@ -41,6 +41,16 @@ def _failure_reason(exc: BaseException) -> str:
             return plain
     return f"{type(exc).__name__}: {exc}"[:200]
 
+def _failed(subtask: LiveDataSubtask, exc: BaseException) -> SubtaskOutcome:
+    """A FAILED outcome for a fetch that raised; a door refusal keeps its typed exception."""
+    from core.remote_fetch_policy import RemoteFetchRefusedError
+
+    return SubtaskOutcome(
+        subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason=_failure_reason(exc),
+        refusal=exc if isinstance(exc, RemoteFetchRefusedError) else None,
+    )
+
+
 def _now() -> tuple[float, str]:
     """(monotonic seconds, wall-clock ISO string) captured together, for the same instant."""
     return time.monotonic(), datetime.now(timezone.utc).isoformat()
@@ -64,10 +74,11 @@ def _web_switch_refusal(subtask: LiveDataSubtask) -> SubtaskOutcome | None:
     except Exception:
         pass
     else:
-        from core.remote_fetch_policy import WEB_OFF_TEXT
+        from core.remote_fetch_policy import WEB_LOOKUPS_OFF_DENIAL, WEB_OFF_TEXT, RemoteFetchRefusedError
 
         return SubtaskOutcome(
-            subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason=WEB_OFF_TEXT[:200]
+            subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason=WEB_OFF_TEXT[:200],
+            refusal=RemoteFetchRefusedError(WEB_LOOKUPS_OFF_DENIAL),
         )
     return None
 
@@ -93,9 +104,7 @@ def _run_market_subtask(subtask: LiveDataSubtask, *, timeout_s: float) -> Subtas
                 )
             quotes = _market_quote_fallback_multi("", [target], timeout_s=timeout_s)
     except Exception as exc:
-        return SubtaskOutcome(
-            subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason=_failure_reason(exc)
-        )
+        return _failed(subtask, exc)
     if not quotes:
         return SubtaskOutcome(subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason="no quote returned")
     quote = quotes[0]
@@ -157,9 +166,7 @@ def _run_weather_subtask(subtask: LiveDataSubtask, *, timeout_s: float) -> Subta
     try:
         result = structured_weather_lookup(location, timeout_s=timeout_s)
     except Exception as exc:
-        return SubtaskOutcome(
-            subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason=_failure_reason(exc)
-        )
+        return _failed(subtask, exc)
     if result is None:
         return SubtaskOutcome(subtask=subtask, state=SubtaskLifecycle.FAILED, failure_reason="no observation returned")
     return SubtaskOutcome(
@@ -192,11 +199,7 @@ def _run_water_subtask(subtask: LiveDataSubtask, *, timeout_s: float) -> Subtask
     try:
         result = water_temperature_lookup(place, timeout_s=timeout_s)
     except Exception as exc:
-        return SubtaskOutcome(
-            subtask=subtask,
-            state=SubtaskLifecycle.FAILED,
-            failure_reason=_failure_reason(exc),
-        )
+        return _failed(subtask, exc)
     if result is None:
         return SubtaskOutcome(
             subtask=subtask,

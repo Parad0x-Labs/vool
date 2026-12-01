@@ -117,6 +117,28 @@ def _emit(ctx: NodeContext, event_type: str, detail: dict[str, Any]) -> None:
         emit(event_type, detail)
 
 
+def _door_refusal(exc: BaseException) -> bool:
+    """Whether an operation's exception is the network door's own refusal (no socket opened)."""
+    from core.remote_fetch_policy import RemoteFetchRefusedError
+
+    return isinstance(exc, RemoteFetchRefusedError)
+
+
+def _door_refusal_reason(exc: BaseException) -> str:
+    """The door's refusal in plain words. Web lookups off and Local Only map from their typed
+    denial codes; a Private web outage carries a sentence written for the person; any other
+    refusal of this turn going online is a fixed phrase -- never the refusal's internal text."""
+    from core.agent_runtime.fast_live_info_runtime_results import refusal_reason_text
+    from core.remote_fetch_policy import PrivateWebDownError
+
+    plain = refusal_reason_text(exc)
+    if plain:
+        return plain
+    if isinstance(exc, PrivateWebDownError) and str(exc).strip():
+        return str(exc).strip()
+    return "this turn is not allowed to go online"
+
+
 def _transport_family(exc: BaseException) -> bool:
     """Whether an operation's exception is a TRANSPORT fact (network unreachable),
     not a runtime fault. Conservative by design: only the classes the fetch paths
@@ -258,7 +280,13 @@ def _run_one(
     except Exception as exc:
         outcome.state = NodeLifecycle.FAILED
         outcome.receipt_id = _new_receipt_id()
-        if _transport_family(exc):
+        if _door_refusal(exc):
+            # A policy fact, not a fault: the door refused this lookup before any socket because
+            # of a setting the person chose. The reason is the door's typed denial in plain words.
+            outcome.failure_code = NodeFailureCode.LOOKUP_REFUSED
+            outcome.failure_reason = _door_refusal_reason(exc)[:200]
+            outcome.failure_detail_full = f"{type(exc).__name__}: {exc}"
+        elif _transport_family(exc):
             # A network fact, not a runtime fault: the node's live source was
             # unreachable. The reader-facing reason is a TYPE-derived token
             # (`core.effect_gateway.safe_transport_failure_reason`) -- a URLError's
