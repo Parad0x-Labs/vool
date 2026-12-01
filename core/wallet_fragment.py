@@ -1159,8 +1159,12 @@ function agentControls(cp){
   var msg = el('div', 'vw-msg'); msg.id = 'vwAgentsMsg'; box.appendChild(msg);
   function secretWord(d){ return d.owner_method === 'password' ? 'password' : 'PIN'; }
   function proved(path, payload){ return postOwnerProved(path, payload, msg); }
-  function load(){
+  function load(idleOnly){
     return getJson('/api/wallet/agents').then(function(j){
+      // a background re-read checks again when its answer lands: a sheet or PIN box opened while it was on its
+      // way keeps what the person typed (CI on #312: a read started just before "Set an allowance" redrew the
+      // block under the open sheet and emptied it)
+      if (idleOnly && box.querySelector('[data-agent-form], #vwOwnerProof')) return;
       if (!j || !j.ok || !j.agent_spending) { body.textContent = ''; body.appendChild(el('div', 'vw-cx-warn', 'Agent spending could not be shown right now. Reload this page to try again.')); return; }
       draw(j.agent_spending);
     }).catch(function(){ body.textContent = ''; body.appendChild(el('div', 'vw-cx-warn', 'Agent spending could not be shown right now. Reload this page to try again.')); });
@@ -1589,7 +1593,7 @@ function agentControls(cp){
     }
   }
   body.appendChild(el('div', 'vw-cx-env', 'Reading…'));
-  agentsBlock = { node: box, reload: load };
+  agentsBlock = { node: box, reload: function(){ return load(true); } };
   load();
   return box;
 }
