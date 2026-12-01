@@ -1763,6 +1763,24 @@ _MARKET_QUOTE_TARGETS: tuple[MarketQuoteTarget, ...] = (
         unit_label="per troy ounce",
         aliases=("silver spot", "silver price", "silver", "xag"),
     ),
+    # Platinum and palladium trade on NYMEX with the same Yahoo chart source as gold and silver
+    # (checked 2026-12-01: PL=F and PA=F return USD quotes). Before they were listed here, the
+    # trade-unit table already knew they are priced per troy ounce while nothing could quote them,
+    # so "what's the platinum price today" came back as a step with nothing to work on.
+    MarketQuoteTarget(
+        asset_key="platinum",
+        asset_name="Platinum",
+        symbol="PL=F",
+        unit_label="per troy ounce",
+        aliases=("platinum spot", "platinum price", "platinum", "xpt"),
+    ),
+    MarketQuoteTarget(
+        asset_key="palladium",
+        asset_name="Palladium",
+        symbol="PA=F",
+        unit_label="per troy ounce",
+        aliases=("palladium spot", "palladium price", "palladium", "xpd"),
+    ),
 )
 
 
