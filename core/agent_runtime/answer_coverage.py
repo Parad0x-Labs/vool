@@ -2651,6 +2651,13 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # noun phrase -- both are requests of their own (measured 2026-09-08 on the four-slot
             # served string and its paraphrases).
             kind = KIND_ENUMERATION
+        elif _continues_the_statement_before_it(fragments, index, units, lowered):
+            # "I'm 50 AND WANT TO START RUNNING AGAIN. Should I run every other day ...?": the second
+            # half of a statement whose subject it shares, cut off at the conjunction -- context for
+            # the question, never a demand of its own (Mac run on b005ebd, qwen3:8b: it was listed
+            # "Could not be answered"). Shape only: the fragment before it in the same sentence is a
+            # statement, and this one asks nothing and opens no request.
+            kind = KIND_CONTEXT
         else:
             # The mint's default, unchanged from the grain before kinds existed: a fragment with
             # content is a thing the user asked for ("brief me on the Sahel", "and rank every
@@ -2702,6 +2709,34 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             pending.append(len(units))
         units.append(unit)
     return units
+
+
+def _continues_the_statement_before_it(
+    fragments: list[tuple[str, int, int, str]], index: int, units: list[DemandUnit], lowered: str
+) -> bool:
+    """Whether fragment ``index`` is the cut-off rest of the statement before it in the same sentence.
+
+    The fragment before it, in the same sentence, was read as a statement (context); this fragment does
+    not end with "?" and opens no request by the clause reader every clause gets (``core.turn_ir``); and
+    a later sentence asks or requests something, whose background the statement is. No word of the
+    turn is matched here; a terse ask that opens its own sentence ("Rome weather") is untouched.
+    """
+    if index == 0 or not units or lowered.rstrip().endswith("?"):
+        return False
+    slice_id = fragments[index][3]
+    if fragments[index - 1][3] != slice_id or units[-1].kind != KIND_CONTEXT:
+        return False
+    from core.turn_ir import ClauseKind, classify_clause_kind
+
+    if classify_clause_kind(fragments[index][0]) is not ClauseKind.UNKNOWN:
+        return False
+    # Only when a later sentence asks: the statement is then the background of that request. Alone
+    # ("I'm bored, and rank every option for a weekend trip") the fragment stays the turn's demand.
+    return any(
+        later_slice != slice_id
+        and (text.rstrip().endswith("?") or classify_clause_kind(text) is not ClauseKind.UNKNOWN)
+        for text, _start, _end, later_slice in fragments[index + 1 :]
+    )
 
 
 def _says_how_to_answer(text: str) -> bool:
