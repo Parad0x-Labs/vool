@@ -194,7 +194,6 @@ A signature proves the signed record was not changed; it does not prove every mo
 - **Voice.** The dictation and voice conversation buttons are shown but switched off in this beta. Type your message instead.
 - **Phone.** The VOOL Companion app is for Android. There is no iPhone app yet.
 - **Sharing skills.** Only a skill's text is shared, so a skill with extra files can't be shared yet.
-- **Several asks in one message, not in English.** Chat works in any language. When one message asks for several things in another language, a part VOOL can't confirm is a settled fact may come back as "I couldn't do this part". Ask that part on its own and it is answered.
 - **Paying websites on Solana.** Paying through x402 or MPP on Solana (Solana pay-kit) is not in the downloads ([paid resources](docs/guides/paid-resources.md)).
 - **Early test versions.** [Drop](docs/guides/drop.md) and [Lend a job](docs/guides/lend-a-job.md) are early test versions, and Lend a job runs on Macs only. Scanned PDFs are read with the Mac's own text recognition, so on Macs only.
 
