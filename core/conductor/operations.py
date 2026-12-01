@@ -1329,7 +1329,7 @@ def _quantitative_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     )
 
     conversions = quantity_conversion_bindings(context.original_request)
-    quantities = source_quantities(context, _QUANTITY_UNITS)
+    quantities = source_quantities(context, _ARITHMETIC_UNITS)
     unit_bindings = {name: dimensions(quantity.unit) for name, quantity in quantities.items()}
     from core.conductor.registry import computed_dependency_bindings
 
@@ -1573,9 +1573,41 @@ _UNIT_WORD = "|".join(
     for alias in sorted(_QUANTITY_UNITS, key=len, reverse=True)
 )
 
+#: Units general arithmetic may convert between, on top of the trade units above: length and
+#: time, by their exact definitions (1 mile = 1609.344 m, 1 yard = 0.9144 m, 1 foot = 0.3048 m,
+#: 1 inch = 0.0254 m; 1 day = 86400 s). Kept OUT of `_QUANTITY_UNITS` because that table is also
+#: the purchase grammar's amount vocabulary, which must not start reading "5 m" or "2 h" as a
+#: payment leg. Measured on the real app (2026-12-01): "how many metres are in 4.6 kilometres?"
+#: reached the arithmetic step with no length conversion on offer, the model named the symbol it
+#: needed (`unit_kilometre_to_metre`), and the evaluator refused it as "not a fact this message
+#: established" -- the runtime simply had no length table. Canonical spellings are the full words
+#: so the offered symbol is the one a reader would write. Aliases are only ones that cannot be an
+#: ordinary word or a magnitude: no bare "m" (million, "I'm"), "in", "s", "h", "d" or "mi".
+_ARITHMETIC_ONLY_UNITS: dict[str, tuple[str, str, float]] = {}
+for _unit_aliases, _unit_canonical, _unit_dimension, _unit_factor in (
+    (("km", "kms", "kilometre", "kilometres", "kilometer", "kilometers"), "kilometre", "length", 1000.0),
+    (("metre", "metres", "meter", "meters"), "metre", "length", 1.0),
+    (("cm", "centimetre", "centimetres", "centimeter", "centimeters"), "centimetre", "length", 0.01),
+    (("mm", "millimetre", "millimetres", "millimeter", "millimeters"), "millimetre", "length", 0.001),
+    (("mile", "miles"), "mile", "length", 1609.344),
+    (("yd", "yds", "yard", "yards"), "yard", "length", 0.9144),
+    (("ft", "foot", "feet"), "foot", "length", 0.3048),
+    (("inch", "inches"), "inch", "length", 0.0254),
+    (("sec", "secs", "second", "seconds"), "second", "time", 1.0),
+    (("min", "mins", "minute", "minutes"), "minute", "time", 60.0),
+    (("hr", "hrs", "hour", "hours"), "hour", "time", 3600.0),
+    (("day", "days"), "day", "time", 86400.0),
+    (("week", "weeks"), "week", "time", 604800.0),
+):
+    for _unit_alias in _unit_aliases:
+        _ARITHMETIC_ONLY_UNITS[_unit_alias] = (_unit_canonical, _unit_dimension, _unit_factor)
+
+#: Every unit plain arithmetic reads and converts: the trade units plus length and time.
+_ARITHMETIC_UNITS: dict[str, tuple[str, str, float]] = {**_QUANTITY_UNITS, **_ARITHMETIC_ONLY_UNITS}
+
 
 def quantity_conversion_bindings(request_text: str) -> dict[str, dict[str, Any]]:
-    """Expose same-dimension conversions between explicit units from the existing table.
+    """Expose same-dimension conversions between explicit units from the runtime unit table.
 
     The purchase grammar may interpret ounces in a metal trade, but general
     arithmetic cannot assume that an unqualified ounce means a troy ounce.
@@ -1583,7 +1615,7 @@ def quantity_conversion_bindings(request_text: str) -> dict[str, dict[str, Any]]
     from core.conductor.quantity_units import explicit_physical_unit_pattern
 
     units: dict[str, tuple[str, float]] = {}
-    for alias, (canonical, dimension, factor) in _QUANTITY_UNITS.items():
+    for alias, (canonical, dimension, factor) in _ARITHMETIC_UNITS.items():
         unit_pattern = explicit_physical_unit_pattern(alias, canonical)
         if unit_pattern is None:
             continue
