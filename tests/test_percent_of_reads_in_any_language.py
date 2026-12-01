@@ -68,3 +68,23 @@ def test_a_knowledge_question_named_for_reasoning_still_reaches_knowledge():
     ])
     plan = plan_conductor_turn(text, ask_model=lambda _s, _p: reply, plan_id="know")
     assert "calculation" not in [node.operation for node in plan.nodes]
+
+
+def test_a_percent_clause_and_the_proofs_percent_frame_are_one_piece_of_work():
+    # Mac, 2026-12-01 (combined proof): the named calculation and the proof's projected one both
+    # ran, and "12% of 450 = 54." was printed twice.
+    ask = "Wie viel sind 14% von 650?"
+    text = f"{ask} Und was ist eine Lagune?"
+    reply = json.dumps([
+        {"request": ask, "operation": "calculation", "depends_on": []},
+        {"request": "Und was ist eine Lagune?", "operation": "factual_explanation", "depends_on": []},
+    ])
+    frames = json.dumps({"frames": [{
+        "family": "calculation", "scope": ask, "predicate": "von", "polarity": "affirmed",
+        "roles": [{"role": "expression", "text": "14% von 650"}],
+    }]})
+    plan = plan_conductor_turn(text, ask_model=lambda _s, _p: reply, plan_id="once",
+                               propose_semantics=lambda _s, _p: frames)
+    assert [node.operation for node in plan.nodes].count("calculation") == 1, [
+        (node.node_id, node.arguments) for node in plan.nodes
+    ]
