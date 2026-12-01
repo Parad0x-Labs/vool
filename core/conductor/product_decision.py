@@ -450,7 +450,11 @@ def total_failure_response(decision: ProductDecision) -> str:
             "I could not serve any part of that request, and I am not going to answer a different "
             "question instead."
         )
-    return "Could not be answered:\n" + "\n".join(lines)
+    block = "Could not be answered:\n" + "\n".join(lines)
+    from core.grounding_publication import register_runtime_failure_block
+
+    register_runtime_failure_block(block)
+    return block
 
 
 __all__ = [
