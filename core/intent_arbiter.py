@@ -2551,7 +2551,11 @@ def _find_ask_prompt(message: str, previous: str = "") -> str:
 
     Asked as a yes/no, qwen3:8b said yes to 8 of 10 follow-ups on a sum or a fact, all 4 outside English among them,
     whatever the wording added; as two named kinds it read 10 of 10 as "answer" and 9 of 9 file asks as "file"
-    (iMac judge probes g56 and g56b on 3382964ea, fresh wordings in EN, LT and DE)."""
+    (iMac judge probes g56 and g56b on 3382964ea, fresh wordings in EN, LT and DE).
+
+    Advice is named on the answer side: "Mon frère répare de vieux vélos dans son garage. Dis-moi quels outils lui
+    offrir pour Noël." was picked Find and confirmed, the tool loop forced a listing of an empty workspace and the
+    whole reply was "No visible documents matched" (Mac run of db5d120, qwen3:8b, Dec 1)."""
     flat = " ".join(str(message or "").split())[:400].replace('"', "'")
     before = " ".join(str(previous or "").split())[:300].replace('"', "'")
     return "\n".join([
@@ -2559,10 +2563,12 @@ def _find_ask_prompt(message: str, previous: str = "") -> str:
         "file = it asks to find, show or open a file or a folder the person keeps on this computer (a document, bill, "
         "report, photo, spreadsheet or download of theirs).",
         "answer = it asks for something to be told or worked out: a fact about the world, a sum, a time or a date, an "
-        "explanation, also a follow-up that asks again about what the earlier message asked ('and if ...?', 'what "
-        "about ...?', 'how long is it?').",
+        "explanation, advice or a suggestion (what to try, buy, give or do), also when it first tells about the "
+        "person's own things, and a follow-up that asks again about what the earlier message asked ('and if ...?', "
+        "'what about ...?', 'how long is it?').",
         "",
         'Message: "where is the scan of my lease?" -> {"answer": "file"}',
+        'Message: "my uncle restores old clocks in his shed. which tools could I give him?" -> {"answer": "answer"}',
         'Message: "surask mano nuotraukas iš Paryžiaus" -> {"answer": "file"}',
         'Earlier: "what is the tallest mountain in Asia?" Message: "how high is it?" -> {"answer": "answer"}',
         'Earlier: "wer hat den Faust geschrieben?" Message: "wann ist er gestorben?" -> {"answer": "answer"}',
