@@ -234,3 +234,42 @@ def test_an_ask_no_shape_reads_keeps_nothing_beside_it(home, judges_read_the_ask
 
 def test_two_told_sentences_are_both_still_kept(home, judges_read_the_ask):
     assert _kept_in_passing("Ich habe drei Kisten Äpfel im Keller. Meine Schwester wohnt in Gent.") == 2
+
+
+# ------------------------------------------------------------ a judged keep with an ask no shape reads
+# Mac check of db5d120 (qwen3:8b): "Merke dir, dass mein Fahrradschloss 4471 ist. Wie lange hält so ein Schloss" kept
+# the code and was answered "Gemerkt. Das behalte ich." alone: the question was dropped. The keep's own told-as-fact
+# question reads the ask as not told; the fact is kept and the turn goes on so the ask is answered.
+
+
+@pytest.fixture()
+def told_only_the_fact(monkeypatch):
+    import core.intent_arbiter as intent_arbiter
+
+    asks = {"Wie lange hält so ein Schloss", "Combien de temps tient un tel cadenas"}
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact",
+                        lambda sentence, *_a, **_k: "no" if sentence in asks else "yes")
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("Merke dir, dass mein Fahrradschloss 4471 ist. Wie lange hält so ein Schloss", "4471"),
+    ("Retiens que mon cadenas de vélo est le 5582. Combien de temps tient un tel cadenas", "5582"),
+])
+def test_a_judged_keep_with_an_unmarked_ask_keeps_the_fact_and_hands_the_ask_on(home, told_only_the_fact, text,
+                                                                                    kept):
+    from core.memory import keep_receipt
+
+    _judged(text, "keep")
+    with keep_receipt.collecting() as receipt:
+        handled, reply = _turn(text)
+    assert not handled and reply == "", reply  # the ask is the model's to answer
+    assert kept in _entries() and "wie lange" not in _entries().lower() and "combien" not in _entries().lower()
+    assert receipt.saved and kept in receipt.saved[0], receipt.saved
+
+
+def test_a_judged_keep_of_two_told_sentences_is_still_answered_by_its_receipt(home, told_only_the_fact):
+    text = "Merke dir, dass mein Fahrradschloss 4471 ist. Mein Helm ist rot."
+    _judged(text, "keep")
+    handled, reply = _turn(text)
+    assert handled and reply, reply
+    assert "4471" in _entries() and "rot" in _entries()
