@@ -865,6 +865,13 @@ def _has_request_head(text: str, start: int, end: int) -> bool:
             or _head_after_inverted_preposition_span(text, start, end) is not None)
 
 
+def opens_with_connector(text: str) -> bool:
+    """Whether a clause opens with a coordinating connector ("and ...", "also ...", "then ...")."""
+    value = str(text or "")
+    start, end = _trim_span(value, 0, len(value))
+    return start < end and _consume_connector_prefix(value, start, end) is not None
+
+
 def has_request_head(text: str) -> bool:
     """Whether a clause opens with a request head, directly or past a framing phrase or connector."""
     value = str(text or "")
@@ -902,13 +909,20 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
             #   question and its branches stay ONE clause.
             # - After a statement it opens the next step ("Give me the weight in grams. Once you have
             #   it, convert that weight to ounces"): the boundary moves back to where the phrase begins.
-            # A turn that OPENS with such a phrase ("Kaunas and Tallinn, tell me the weather") keeps its
-            # split, as before.
+            # A turn that OPENS with such a phrase ("Oslo and Lisbon, tell me the weather") keeps its
+            # split, as before, and so does a request coordinated onto the phrase ("What is the weather in
+            # Rome? In celsius please, and what is the gold price?"): an opening connector makes it a step
+            # of its own, never a branch.
             lead = _strong_separator_before(text, quoted, at)
             lead_start = lead + 1
             while lead_start < at and text[lead_start].isspace():
                 lead_start += 1
-            if lead >= 0 and lead_start < at and not _has_request_head(text, lead_start, at):
+            if (
+                lead >= 0
+                and lead_start < at
+                and not _has_request_head(text, lead_start, at)
+                and _consume_connector_prefix(text, next_start, len(text)) is None
+            ):
                 if not _last_sentence_end_is_a_question(text, quoted, lead):
                     boundaries.append((lead + 1 if text[lead] in ".!?" else lead, lead_start))
                 continue
@@ -1054,5 +1068,6 @@ __all__ = [
     "TurnIR",
     "classify_clause_kind",
     "has_request_head",
+    "opens_with_connector",
     "parse_turn_ir",
 ]
