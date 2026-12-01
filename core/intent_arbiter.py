@@ -1469,9 +1469,7 @@ def _recall_facts_prompt(question: str, held: list[str]) -> str:
         "language and any words?",
         'Answer {"answer": [N]} with the number of each one that answers it (several when it asks several things).',
         'Answer {"answer": []} when none of them answers it: one about a DIFFERENT thing or person of a similar kind '
-        "does not, and a question about the world, the weather or a file is not about these. A question that asks what "
-        "to do, how to fix something or what to try is answered only by one that says what to do about that same "
-        "thing; a told trouble with another thing does not answer it.",
+        "does not, and a question about the world, the weather or a file is not about these.",
         "",
         'Held: 1. "my bike lock code is 4471" 2. "Dr Ferro is my dentist" Message: "who is my dentist again?" '
         '-> {"answer": [2]}',
@@ -1479,10 +1477,6 @@ def _recall_facts_prompt(question: str, held: list[str]) -> str:
         'Message: "kaip vadinasi mano šuo ir ko jis bijo?" -> {"answer": [1, 2]}',
         'Held: 1. "meine Schwester wohnt in Graz" Message: "wo wohnt mein Bruder?" -> {"answer": []}',
         'Held: 1. "my locker is number 41" Message: "what is the capital of Peru?" -> {"answer": []}',
-        'Held: 1. "the printer jams every morning at work" Message: "mein Fahrrad quietscht, was soll ich ölen?" '
-        '-> {"answer": []}',
-        'Held: 1. "el router se reinicia solo de noche" 2. "my mechanic said to check the router fuse first" '
-        'Message: "what did my mechanic tell me to check first?" -> {"answer": [2]}',
         "",
         "Held: " + " ".join(f'{number}. "{flat(item, _NAMED_FACT_CHARS)}"' for number, item in enumerate(held, 1)),
         f'Message: "{flat(question, 400)}" ->',
@@ -1519,6 +1513,65 @@ def arbitrate_recall_facts(
     if named is None:
         return None
     return tuple(int(number) for number in str(named).split(",") if number.strip() and int(number) > 0)
+
+
+def _told_line_answers_prompt(question: str, told: str) -> str:
+    """One told line against one question, as two named kinds: does the line give what the question asks?
+
+    The recall judge names lines from a list, and qwen3:8b named a told trouble with another thing for an advice
+    question: with "poetry lock hangs forever on my work laptop since this morning" held, "Cargo baut seit dem letzten
+    Update auf meinem Laptop ewig. Was sollte ich zuerst versuchen?" was answered "Du hast mir gesagt: poetry lock
+    hangs ..." (Mac run of 901a387, Dec 1). Asked of one line at a time, as named kinds (the form the Find question
+    reads best in, `_find_ask_prompt`), the same model tells the two apart."""
+    flat = lambda text, n: " ".join(str(text or "").split())[:n]  # noqa: E731
+    return "\n".join([
+        "A person asked their assistant a question. Below is one thing the person told the assistant earlier. Which is "
+        "it? Any language, any words.",
+        "answers = the told thing gives what the question asks about that same thing or person.",
+        "other = it is about a different thing or person, or the question asks something it does not say (what to "
+        "do, how to fix something) about another thing.",
+        "",
+        'Told: "my pharmacist is called Maren" Question: "who is my pharmacist?" -> {"answer": "answers"}',
+        'Told: "la clé de la cave est sous le pot de fleurs" Question: "where is the cellar key?" '
+        '-> {"answer": "answers"}',
+        'Told: "meine Schwester wohnt in Graz" Question: "wo wohnt mein Bruder?" -> {"answer": "other"}',
+        'Told: "the boiler makes a noise at night" Question: "wie bekomme ich meinen Sauerteig luftiger?" '
+        '-> {"answer": "other"}',
+        'Told: "el portátil del trabajo va lento desde ayer" Question: "my phone battery drains fast, what should I '
+        'try?" -> {"answer": "other"}',
+        "",
+        f'Told: "{flat(told, _NAMED_FACT_CHARS)}" Question: "{flat(question, 400)}" ->',
+        'Reply with ONLY the JSON object: {"answer": "answers"} or {"answer": "other"}',
+    ])
+
+
+_TOLD_LINE_KINDS = {"answers": "yes", "other": "no"}
+
+
+def _told_line_kind_reader(content: str) -> str | None:
+    return _named_answer(content, _TOLD_LINE_KINDS)
+
+
+def arbitrate_told_line_answers(
+    question: str,
+    told: str,
+    *,
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` when the one told line gives what the question asks, ``"no"`` when it is about something else, None
+    when nothing judged it (the memory lane then keeps what the recall judge named)."""
+    if not str(question or "").strip() or not str(told or "").strip():
+        return None
+    prompt = _told_line_answers_prompt(question, told)
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(prompt, source_context, _told_line_kind_reader)
+    return arbitrate_followup(
+        "", "", "", chat_id=chat_id, source_context=source_context, prompt=prompt,
+        operation="told_line_answers_arbitration", model=model, runner_role="general", call_role=_judgement_role(),
+        parse=_told_line_kind_reader,
+    )
 
 
 def _kept_fact_prompt(message: str, versions: list[str]) -> str:

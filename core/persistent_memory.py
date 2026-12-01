@@ -3454,9 +3454,41 @@ def _judged_items_named(
         LOGGER.warning("judged recall unavailable: %s", type(exc).__name__)
         picked = None
     named = list(dict.fromkeys(items[number - 1] for number in (picked or ()) if 1 <= number <= len(items)))
+    named = _lines_that_answer(question, named, session_id=session_id, source_context=source_context)
     if picked is not None and isinstance(memo, dict):
         memo[key] = list(named)
     return named
+
+
+def _lines_that_answer(
+    question: str, named: list[str], *, session_id: str | None, source_context: Mapping[str, Any] | None,
+) -> list[str]:
+    """The named lines that, asked one at a time, give what the question asks. Every reader of the recall judge goes
+    through here, so no served answer, routing read or recall check stands on a line about something else.
+
+    Mac run of 901a387 (qwen3:8b, Dec 1): with "poetry lock hangs forever on my work laptop since this morning" held,
+    the judge named it for "Cargo baut seit dem letzten Update auf meinem Laptop ewig. Was sollte ich zuerst
+    versuchen?", and the reply was "Du hast mir gesagt: poetry lock hangs ...". A line the one-line question reads as
+    about something else is dropped; no answer keeps it, as before."""
+    if not named:
+        return named
+    from core.intent_arbiter import arbitrate_told_line_answers
+
+    kept: list[str] = []
+    for line in named:
+        try:
+            verdict = arbitrate_told_line_answers(
+                question, line, chat_id=str(session_id or ""),
+                source_context=source_context if isinstance(source_context, dict) else None,
+            )
+        except Exception as exc:
+            LOGGER.warning("judged recall: line check unavailable (%s)", type(exc).__name__)
+            verdict = None
+        if verdict == "no":
+            LOGGER.info("judged recall: a named line is about something else, not served")
+            continue
+        kept.append(line)
+    return kept
 
 
 #: Where a turn's context keeps the recall judge's answers (`_judged_items_named`); set by the first asker that owns it.

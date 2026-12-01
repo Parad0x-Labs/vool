@@ -4,6 +4,11 @@ import time
 
 from core.intent_arbiter import arbitrate_recall_facts
 
+try:  # the served path: the recall judge, then each named line checked on its own (when this checkout has it)
+    from core.persistent_memory import _lines_that_answer
+except ImportError:
+    _lines_that_answer = None
+
 CASES = [  # (held, question, expected numbers)
     (["poetry lock hangs forever on my work laptop since this morning"], "Cargo baut seit dem letzten Update auf meinem Laptop ewig. Was sollte ich zuerst versuchen?", []),
     (["npm install keeps timing out at the office"], "my bike chain keeps slipping, what should I adjust first?", []),
@@ -26,9 +31,19 @@ rows, ok = [], 0
 for held, question, want in CASES:
     t = time.time()
     got = arbitrate_recall_facts(question, held)
-    got = sorted(got) if got is not None else None
+    named_s = time.time() - t
+    named = [held[n - 1] for n in (got or ()) if 1 <= n <= len(held)]
+    if _lines_that_answer is not None and named:
+        named = _lines_that_answer(question, named, session_id=None, source_context={})
+    got = sorted(held.index(line) + 1 for line in named) if got is not None else None
     good = got == sorted(want)
     ok += good
-    rows.append({"q": question, "want": want, "got": got, "ok": good, "s": round(time.time() - t, 1)})
+    total_s = time.time() - t
+    rows.append({"q": question, "want": want, "got": got, "ok": good, "judge_s": round(named_s, 2),
+                 "check_s": round(total_s - named_s, 2)})
     print(("PASS" if good else "FAIL"), rows[-1], flush=True)
-print(json.dumps({"passed": ok, "of": len(CASES)}))
+checks = [row["check_s"] for row in rows if row["check_s"] > 0.01]
+print(json.dumps({"passed": ok, "of": len(CASES), "line_check": _lines_that_answer is not None,
+                  "judge_s_mean": round(sum(r["judge_s"] for r in rows) / len(rows), 2),
+                  "check_s_mean_when_run": round(sum(checks) / len(checks), 2) if checks else 0.0,
+                  "check_s_max": max(checks) if checks else 0.0}))
