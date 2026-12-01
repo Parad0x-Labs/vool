@@ -35,10 +35,6 @@ globalThis.document = { readyState: 'complete', hidden: false, addEventListener(
   querySelector: (sel) => (sel === 'header .brand' && globalThis.__hasHeader ? brand : null),
   createElement: () => new Node('') };
 globalThis.__hasHeader = true;
-// The script dresses the logo once on load by this computer's date. The test's own clock is a summer day, so
-// "out of season builds nothing" holds on every date the suite runs (it went red from 1 December on).
-const __RealDate = Date;
-globalThis.Date = class extends __RealDate { constructor(...a) { if (a.length) super(...a); else super(2027, 6, 4); } };
 """
 
 _DRIVER = r"""
