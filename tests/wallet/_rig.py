@@ -323,6 +323,25 @@ def wallet_env(monkeypatch, rpc, tmp_path):
     store_module.reset_default_store()
 
 
+@pytest.fixture
+def one_wallet_transaction_per_session():
+    """The operator's "one wallet transaction per session" rule, for the test that asks for it and no other.
+
+    The rule is a durable row in the runtime store, which every test in a pytest process shares. Left in place, every
+    later test that pays twice in one session (an agent's paid fetches on one chat) is refused by a budget it never
+    set. The rule is removed again however the test ends."""
+    eb = pytest.importorskip("core.effect_budget")
+    eb.reset_effect_budget_process_state()
+    token = eb.grant_operator_budget_authority("one wallet transaction per session")  # outside any effect scope, as the contract demands
+    rule = {"budget_class": "wallet_transaction", "scope": eb.SCOPE_SESSION, "window_seconds": 0.0}
+    eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(**rule, new_limit=1, note="one transaction per session")])
+    try:
+        yield eb
+    finally:
+        eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(**rule, new_limit=None, note="the test that set it ended")])
+        eb.reset_effect_budget_process_state()
+
+
 def x402_body(*, amount_minor: int, asset: str = "SOL", network: str = DEVNET, pay_to: str = DESTINATION) -> dict[str, Any]:
     """The 402 body shape (x402 `accepts[]`) the detector must understand."""
     return {
