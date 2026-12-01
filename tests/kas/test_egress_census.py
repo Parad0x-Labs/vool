@@ -41,7 +41,7 @@ KNOWN_DIRECT_EGRESS: dict[str, tuple[int, str]] = {
     "core/council/dispatch.py": (3, "verified: the local VOOL daemon on loopback"),
     "core/updater/health.py": (1, "verified: the local health endpoint on loopback"),
     "core/local_ollama_inventory.py": (1, "verified: the local Ollama inventory"),
-    "core/local_model_servers.py": (1, "verified: one urllib.request import building the GET {base_url}/models probe of a model app on this computer (LM Studio, llama.cpp); the address is refused before any network use unless it is loopback (normalize_address, probe_server), and the request itself goes through provider_http.urlopen with no redirects and no proxy"),
+    "core/local_model_servers.py": (2, "verified: two urllib.request sites probing a model app on this computer (LM Studio, llama.cpp): the GET {base_url}/models listing, and a POST {base_url}/chat/completions with a body no model can run (empty model, max_tokens 1) that asks whether the app wants a key at its chat door; the address is refused before any network use unless it is loopback (normalize_address, probe_server), and both requests go through provider_http.urlopen with no redirects and no proxy"),
     "core/gpu_inference_probe.py": (1, "verified: a local inference probe"),
     "core/system_resources.py": (1, "verified: a local resource probe"),
     "core/resource_governor.py": (5, "verified: local resource probes"),
