@@ -114,6 +114,11 @@ class NodeFailureCode(str, Enum):
     #: is the type-derived token, never exception text (a URLError message can embed
     #: the full request URL). Distinct from a policy refusal, which never runs a socket.
     TRANSPORT_FAILED = "transport_failed"
+    #: `_run_one`: the network door refused the node's live lookup before any socket -- Web lookups
+    #: off, Local Only, Private web down, a turn not allowed online. A POLICY fact the person set,
+    #: not a runtime fault. Assigned at the failure site from the exception's TYPE
+    #: (`RemoteFetchRefusedError`); the reason is the door's own typed denial in plain words.
+    LOOKUP_REFUSED = "lookup_refused"
     #: The plan's wall-clock deadline expired before this node could run or finish.
     PLAN_DEADLINE_EXPIRED = "plan_deadline_expired"
     #: Sequential runner only (`run_conductor_plan_sequential`, test/sabotage-target path): the

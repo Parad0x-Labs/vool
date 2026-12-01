@@ -361,6 +361,19 @@ def _turn_forbids(node: ConductorNode, ctx: NodeContext, toolset: str) -> bool:
     )
 
 
+def _raise_door_refusal(outcome: Any) -> None:
+    """Re-raise the door's own refusal of a live lookup (Web lookups off, Local Only, Private web
+    down) as the typed exception it was, so the scheduler files it as a policy fact by TYPE.
+
+    Real app, 2026-12-01, Web lookups off: "what's the weather like in Lisbon right now?" was
+    refused before any fetch, the refusal was re-raised here as a ValueError, and the person read
+    "the runtime hit an internal fault while working on this (missing: condition, temperature_c)".
+    """
+    refusal = getattr(outcome, "refusal", None)
+    if refusal is not None:
+        raise refusal
+
+
 def _weather_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     """Executed by the live-data lane's own weather runner -- one implementation, no fork."""
     from core.agent_runtime.live_data_plan import _weather_subtask
@@ -372,6 +385,7 @@ def _weather_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     location = str(node.arguments.get("location") or "")
     subtask = _weather_subtask("conductor", location)
     outcome = _run_weather_subtask(subtask, timeout_s=ctx.timeout_s)
+    _raise_door_refusal(outcome)
     if outcome.result is None:
         raise ValueError(outcome.failure_reason or "no weather observation returned")
     return dict(outcome.result)
@@ -527,6 +541,7 @@ def _market_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
         kind=str(node.arguments.get("kind") or "crypto"),
     )
     outcome = _run_market_subtask(subtask, timeout_s=ctx.timeout_s)
+    _raise_door_refusal(outcome)
     if outcome.result is None:
         # A quote that did not come back is a fact about the LIVE SOURCE, not a runtime fault.
         # Raised as a transport-family error so the scheduler files it as TRANSPORT_FAILED and
@@ -4557,6 +4572,7 @@ def _water_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     place = str(node.arguments.get("place") or "")
     subtask = _water_subtask("conductor", place)
     outcome = _run_water_subtask(subtask, timeout_s=ctx.timeout_s)
+    _raise_door_refusal(outcome)
     if outcome.result is None:
         raise ValueError(outcome.failure_reason or "no sea-temperature observation returned")
     return dict(outcome.result)

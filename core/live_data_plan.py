@@ -107,6 +107,10 @@ class SubtaskOutcome:
     result: dict[str, Any] | None = None
     failure_reason: str = ""
     approval_decision: str = ""          # "" (not evaluated) | "allow" | "require_approval" | "deny"
+    # The door's own refusal when this lookup was never allowed online (Web lookups off, Local
+    # Only, Private web down): the typed exception, kept so a caller that files failures by TYPE
+    # (the conductor's scheduler) sees a policy fact, not a fault. None for every other outcome.
+    refusal: BaseException | None = None
     # Timing telemetry -- monotonic seconds (core.timing-free `time.monotonic()`), for interval-
     # overlap math immune to wall-clock adjustment; `queued_at_iso`/`started_at_iso`/
     # `completed_at_iso` carry the human-readable wall-clock timestamp for reporting/Activity.
