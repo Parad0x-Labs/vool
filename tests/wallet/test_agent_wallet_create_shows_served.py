@@ -127,6 +127,28 @@ def test_a_new_skills_wallet_shows_after_an_allowance_form_was_left(tmp_path):
             page.wait_for_timeout(1500)
             assert form.count() == 1 and page.input_value(f"#vwAgPer_{wallet_id}") == "0.05", "a refresh wiped the open sheet"
 
+            # a re-read already on its way when the sheet opens lands after the person typed: it keeps the sheet too
+            # (CI on #312: the background read started just before "Set an allowance" and emptied the field)
+            page.keyboard.press("Escape")
+            page.wait_for_selector("[data-agent-form]", state="detached", timeout=10_000)
+            held = []
+            page.route("**/api/wallet/agents", lambda route: held.append(route))
+            page.evaluate("window.VoolWallet.refresh()")
+            for _ in range(100):
+                if held:
+                    break
+                page.wait_for_timeout(50)
+            assert held, "the refresh did not read the agents again"
+            assistant.locator("button", has_text="Set an allowance").click()
+            form.wait_for(timeout=10_000)
+            page.fill(f"#vwAgPer_{wallet_id}", "0.07")
+            for route in held:
+                route.continue_()
+            page.unroute("**/api/wallet/agents")
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(500)
+            assert form.count() == 1 and page.input_value(f"#vwAgPer_{wallet_id}") == "0.07", "a re-read that landed late wiped the open sheet"
+
             # --- Escape closes only the sheet: Settings stays open on Crypto
             page.keyboard.press("Escape")
             page.wait_for_selector("[data-agent-form]", state="detached", timeout=10_000)
