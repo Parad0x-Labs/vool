@@ -102,3 +102,34 @@ def test_a_rate_keeps_its_denominator():
 def test_the_purchase_amount_grammar_does_not_learn_length_or_time():
     assert _AMOUNT_TOKEN_RE.search("sell 5 km bitcoin")[2] is None
     assert _AMOUNT_TOKEN_RE.search("sell 2 kg silver")[2] == "kg"
+
+
+@pytest.mark.parametrize("clause,kind", [
+    ("convert 6.5 hours into minutes", "compute"),
+    ("Convert 42 km to miles", "compute"),
+    ("Convert 250 EUR to JPY", "transform"),
+    ("Convert this note to German", "transform"),
+    ("Convert 3 kg to litres", "transform"),
+    ("convert hours into minutes", "transform"),
+])
+def test_converting_a_stated_quantity_is_arithmetic_not_a_rewrite(clause, kind):
+    # Real app, 2026-12-01: "convert 3.5 hours into minutes" was read as a transform, the
+    # arithmetic step refused transforms, and the conversion was reported as not answered.
+    from core.turn_ir import classify_clause_kind
+
+    assert classify_clause_kind(clause).value == kind
+
+
+def test_a_convert_clause_beside_a_live_quote_is_planned_as_arithmetic():
+    from core.conductor.planner import plan_conductor_turn
+
+    text = "Give me today's silver price, and separately convert 6.5 hours into minutes."
+    reply = json.dumps([
+        {"request": "Give me today's silver price", "operation": "market_quote", "depends_on": []},
+        {"request": "convert 6.5 hours into minutes", "operation": "quantitative_reasoning", "depends_on": []},
+    ])
+    plan = plan_conductor_turn(text, ask_model=lambda _s, _p: reply, plan_id="conv")
+    operations = sorted(node.operation for node in plan.nodes)
+    assert operations == ["market_quote", "quantitative_reasoning"]
+    result, _ = _run("convert 6.5 hours into minutes", "fact_1 * unit_hour_to_minute")
+    assert result["values"]["result_1"] == pytest.approx(390)
