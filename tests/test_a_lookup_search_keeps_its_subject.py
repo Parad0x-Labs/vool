@@ -51,3 +51,14 @@ def test_the_planned_search_carries_the_subject() -> None:
         pytest.skip(f"this environment planned {decision.reason}")
     query = decision.next_payload["arguments"]["query"].lower()
     assert "fenwick" in query and "hull" in query, (decision.reason, query)
+
+
+@pytest.mark.parametrize("message, kept", [
+    ("Look up on the web the opening hours of St. Ives harbour museum. Then tell me a joke.", {"st", "ives", "harbour"}),
+    ("Search online whether Dr. Amara Okafor still runs the Brixham clinic. Also, what is 12 times 7?",
+     {"dr", "amara", "okafor", "brixham"}),
+])
+def test_a_shortened_name_is_not_the_end_of_a_sentence(message, kept) -> None:
+    primary, _retry = _entity_lookup_query_variants(message)
+    assert kept <= set(primary.split()), primary
+    assert "joke" not in primary.split() and "12" not in primary.split()
