@@ -364,6 +364,8 @@ _RECONCILE_NAMES: tuple[tuple[str, str], ...] = (
     ("llm.cloud.generic", "Custom OpenAI-compatible"),
     ("llm.cloud.custom_base_url", "Custom base URL"),
     ("x.api.default", "X (Twitter)"),
+    ("prediction.kalshi", "Kalshi"),
+    ("prediction.polymarket", "Polymarket"),
 )
 
 

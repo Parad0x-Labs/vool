@@ -2913,6 +2913,15 @@ def plan_conductor_turn(
 
     if single_shape_needs_no_planner(original):
         return None
+    # One question whose answer picks a branch ("Is it heavier? If it is, explain ...; if not, name ..."):
+    # only one branch can apply, so the answer to the question decides which part exists at all.
+    # Planned apart, the question became a "comparison that needs earlier results", each branch a
+    # demand of its own, and the untaken branch was always reported unanswered (Mac run 2026-11-30,
+    # qwen3:8b). One model answers it whole.
+    from core.agent_runtime.answer_coverage import answers_one_question_with_branches
+
+    if answers_one_question_with_branches(original):
+        return None
 
     try:
         raw = ask_model(conductor_system_prompt(), original)

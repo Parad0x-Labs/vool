@@ -73,8 +73,14 @@ governed_scope:
   - tests/gauntlet/test_prompt_injection_containment.py
   - tests/test_change_impact_governor.py
   - core/plugin_identity.py
+  - core/prediction_markets_setup.py
 
 exemptions:
+  - unit: core/connect_help.py
+    reason: >
+      The words of the Help to connect guides: steps, checks and troubleshooting text for each
+      key, looked up in the catalogs. It reads nothing, saves nothing and sends nothing. Its
+      coverage of every key is held by tests/test_connect_help.py.
   - unit: ops/impact/__init__.py
     reason: >
       Package marker holding a docstring and nothing else. There is no behavior here to hold an
@@ -278,3 +284,15 @@ invariants:
       - ops/impact/tracer.py
       - ops/impact/invariants.yaml
       - ops/impact/proof_map.json
+
+  - id: INV-MARKET-CONNECTION-SAVES-ONLY-WHAT-WAS-ACCEPTED
+    statement: >
+      A Kalshi key or Polymarket address is saved only after the service answered the check for
+      it; input that cannot be used is refused before anything is sent, a refused or unreadable
+      answer saves nothing, and no key material is ever sent back to the page.
+    scenario: "Connecting Kalshi with the wrong key file says Kalshi rejected it and keeps nothing."
+    severity: major
+    proofs:
+      - tests/test_prediction_markets_setup.py
+    surfaces:
+      - core/prediction_markets_setup.py

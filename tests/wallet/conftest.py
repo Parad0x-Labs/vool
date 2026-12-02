@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from tests.wallet._rig import rpc, wallet_env
+from tests.wallet._rig import one_wallet_transaction_per_session, rpc, wallet_env
 from tests.wallet._rig_evm import evm_rig
 
 

@@ -213,3 +213,6 @@ def test_card_in_chat_answers_the_waiting_model_call(world, tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+        from core.runtime_served_origins import unregister_served_port
+
+        unregister_served_port(server.server_port)

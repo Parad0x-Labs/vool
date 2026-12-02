@@ -1677,6 +1677,10 @@ def _user_model_size_text(text: str) -> str:
     return " ".join(kept)
 
 
+#: "heavy" as the qualifier of a model or lane in the person's own words.
+_HEAVY_LANE_WORDS_RE = re.compile(r"\bheavy(?:[\s-]+(?:local|weight|duty))?[\s-]+(?:models?|lanes?|llms?)\b", re.IGNORECASE)
+
+
 def _explicit_heavy_requested(*, user_text: str, source_context: dict[str, Any] | None) -> bool:
     """Whether THIS turn genuinely asked for a heavy model -- see `explicit_heavy`'s field comment.
 
@@ -1700,7 +1704,13 @@ def _explicit_heavy_requested(*, user_text: str, source_context: dict[str, Any] 
         return True
     requested = str((source_context or {}).get("requested_model") or "")
     text = str(user_text or "")
-    if "heavy" in requested.lower() or "heavy" in text.lower():
+    # "heavy" counts where it names a lane: the requested model value, or the person's own words when
+    # "heavy" qualifies a model or lane ("use the heavy model for this"). Elsewhere it is an ordinary
+    # adjective -- "running on grass or on a treadmill for a heavy beginner?" (Mac run on 6ad18da,
+    # qwen3:8b) was read as a demand for a heavy model, no heavy lane was installed, and the turn
+    # ended "I couldn't get a usable model response" with no model named. A size the person writes
+    # ("use the 35b model") still counts, below.
+    if "heavy" in requested.lower() or _HEAVY_LANE_WORDS_RE.search(text):
         return True
     # sized in the text's own case: the size regexes ignore case, and a base58 identifier (a Solana address or
     # signature) is recognisable only with its case intact -- lowercasing it first would turn it back into a size
