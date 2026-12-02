@@ -73,6 +73,8 @@ governed_scope:
   - tests/gauntlet/test_prompt_injection_containment.py
   - tests/test_change_impact_governor.py
   - core/plugin_identity.py
+  - core/prediction_bets.py
+  - core/prediction_chat_tools.py
   - core/prediction_markets_setup.py
 
 exemptions:
@@ -284,6 +286,26 @@ invariants:
       - ops/impact/tracer.py
       - ops/impact/invariants.yaml
       - ops/impact/proof_map.json
+
+  - id: INV-KALSHI-BET-NEEDS-THE-OWNER
+    statement: >
+      No Kalshi bet is sent unless the owner turned betting on with their own limits and either
+      approved that exact bet in Settings or gave a live permission to whoever asked (VOOL in
+      chat, or one named skill the owner picked in that message). No bet goes past the limit per
+      bet or per day, fees included; an order is fill-or-kill and capped at the most shown; a
+      bet whose answer was lost is never re-sent. A tool argument can never choose who asked, and
+      a turn from outside this computer or written by an agent is never covered by a permission.
+    scenario: "A chat or a skill asks for a $5 Yes bet: with no permission it waits for Approve; over the daily limit it is refused."
+    severity: blocker
+    kill: >
+      Let propose send a bet when no permission covers the asker, drop the limit check from
+      approve, let asker() name a skill the person's message did not pick, or let a remote or
+      agent-written turn count as the owner.
+    proofs:
+      - tests/test_prediction_bets.py
+    surfaces:
+      - core/prediction_bets.py
+      - core/prediction_chat_tools.py
 
   - id: INV-MARKET-CONNECTION-SAVES-ONLY-WHAT-WAS-ACCEPTED
     statement: >

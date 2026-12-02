@@ -23,7 +23,7 @@ Type in **Find a provider…** or open a category:
 | Market data | A CoinGecko key raises the limits on live crypto prices. Prices keep working without one |
 | X (Twitter) | Your own X developer app keys |
 | Chat apps | A Telegram or Discord bot, so you can talk to your VOOL from there |
-| Prediction markets | Read-only Kalshi and Polymarket connections; see [Prediction markets](prediction-markets.md) |
+| Prediction markets | Kalshi and Polymarket connections, and Kalshi bets under your limits; see [Prediction markets](prediction-markets.md) |
 
 Each provider shows a short description, an **Official site ↗** link where one exists, and **Add
 key**, which picks that provider in the form below (for X, the chat apps and the prediction
