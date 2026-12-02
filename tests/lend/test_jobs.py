@@ -238,6 +238,12 @@ except MemoryError:
 else:
     raise RuntimeError('large allocation permitted')
 print('decoder exit', worker['run_decoder']([sys.executable,'-I','-c',{child!r}]).returncode)
+# Where each process starts, in MiB: printed so a red macOS CI run shows why (the Mac passes).
+M=1024*1024
+probe=subprocess.Popen([sys.executable,'-I','-c',worker['BARE']],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+probe.stdout.read(1); started=worker['mapped_size'](probe.pid); probe.stdin.close(); probe.wait()
+print('sizes MiB own', worker['mapped_size']()//M, 'bare', worker['bare_size']()//M, 'decoder start', started//M,
+      'decoder ceiling', worker['limit_memory'].__globals__['DECODER_CEILING']//M)
 ''')
     result = run_confined(command(scratch, {'max_seconds': 10}), scratch=scratch,
                           timeout=10, extra_read=runtime_reads(), extra_read_files=runtime_files(),

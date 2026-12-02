@@ -110,17 +110,19 @@ def _back_to_chat(page, base: str) -> None:
 
 
 def _all_db_text(home: Path) -> str:
-    """Read the daemon's database WITHOUT touching its locks: an immutable read-only connection. Reading the live
-    file with an ordinary connection mid-run broke the daemon's own handle (sqlite disk I/O error, measured
-    2026-09-03), so every scan of it happens at the end of a proof, through this door."""
-    db = sqlite3.connect(f"file:{home / 'data' / 'vool_web0_v2.db'}?mode=ro&immutable=1", uri=True)
-    try:
+    """Read the daemon's database WITHOUT touching its locks or files. Reading the live file with an ordinary
+    connection mid-run broke the daemon's own handle (sqlite disk I/O error, measured 2026-09-03). An immutable
+    connection ignores the write-ahead log, so a table the daemon had just created was named in the schema while its
+    pages were still only in the log ("malformed database schema (context_capsule_versions) - invalid rootpage", CI
+    on #314), and rows still in the log were never scanned. The database and its log are copied together and the copy
+    is read (core.chat_import.sqlite_snapshot, the same door chat import uses on another app's live store)."""
+    from core.chat_import.sqlite_snapshot import snapshot_connection
+
+    with snapshot_connection(home / "data" / "vool_web0_v2.db", max_bytes=1 << 30) as db:
         chunks = []
-        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
-            chunks.append(json.dumps(db.execute(f"SELECT * FROM {name}").fetchall(), default=str))
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+            chunks.append(json.dumps(db.execute(f'SELECT * FROM "{name}"').fetchall(), default=str))
         return "\n".join(chunks)
-    finally:
-        db.close()
 
 
 def _select_model(page, model: str) -> None:

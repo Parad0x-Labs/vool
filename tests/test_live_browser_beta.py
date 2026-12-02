@@ -43,7 +43,12 @@ def _execute(origin, *, cancel=None, chat='live-test'):
         )
 
 
-def _owner_approval_roundtrip(world, path, evidence, *, wait_seconds=25):
+def _owner_approval_roundtrip(world, path, evidence, *, wait_seconds=None):
+    from core.vool_browser.live import ENGINE_START_TIMEOUT
+
+    # The approved call starts the real browser first, which VOOL allows up to its cold-start
+    # allowance; 25 s fell short of that on a loaded CI runner (TimeoutError on #289).
+    wait_seconds = ENGINE_START_TIMEOUT + 25 if wait_seconds is None else wait_seconds
     rig, item, origin, requests = world
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(contextvars.copy_context().run, _execute, origin + path)
@@ -472,6 +477,9 @@ def test_live_pane_in_chat_approves_the_original_tool_call(world, tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+        from core.runtime_served_origins import unregister_served_port
+
+        unregister_served_port(server.server_port)
 
 
 def test_native_wire_names_preserve_execution_identity_and_separate_collisions():

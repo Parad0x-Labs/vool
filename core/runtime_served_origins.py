@@ -30,6 +30,14 @@ def register_served_port(port: int) -> None:
         _PORTS.add(int(port))
 
 
+def unregister_served_port(port: int) -> None:
+    """A server that stopped serving gives its port back: the OS hands a freed port to the next listener, and a
+    stale entry would refuse that unrelated service as if it were this runtime (CI shard 5 on #304: a browser test
+    server's freed port went to the next test's fixture site, and its approved navigate came back destination_refused)."""
+    with _LOCK:
+        _PORTS.discard(int(port))
+
+
 def served_ports() -> frozenset[int]:
     with _LOCK:
         return frozenset({DEFAULT_API_PORT, *_PORTS})
@@ -72,4 +80,4 @@ def runtime_origin_refusal(url: str) -> str:
     return ""
 
 
-__all__ = ["DEFAULT_API_PORT", "is_loopback_host", "register_served_port", "runtime_origin_refusal", "served_ports"]
+__all__ = ["DEFAULT_API_PORT", "is_loopback_host", "register_served_port", "runtime_origin_refusal", "served_ports", "unregister_served_port"]
