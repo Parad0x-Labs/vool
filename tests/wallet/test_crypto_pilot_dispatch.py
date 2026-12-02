@@ -765,3 +765,22 @@ def test_the_rows_declared_endpoint_outranks_the_engines_default_client(pilot, m
         monkeypatch.delenv("VOOL_WALLET_RPC_URLS", raising=False)
         monkeypatch.setenv("VOOL_WALLET_TESTNET_RPC_URL", node.url)
         assert urlsplit(lifecycle.default_lifecycle()._rpc_for(SOLANA_DEVNET).url).netloc == declared, "without a declaration the legacy setting still serves the row"
+
+
+def test_a_session_budget_that_refuses_the_payment_is_the_owners_limit_and_sends_nothing(pilot):
+    """The turn's effect gateway refuses the payment (the owner's per-session budget is spoken for): on the Pilot sheet
+    that is the limit the owner set, never "this wallet cannot sign from here". Nothing is signed or sent, the hold
+    returns, and no effect is left open against the budget."""
+    from core.wallet import proposals
+    from tests.wallet._rig import wallet_transaction_budget
+
+    node = pilot
+    wallet = _ready_pilot_wallet()
+    engine, proposal = _pending(wallet)
+    quote = _quote(proposal.proposal_id)
+    with wallet_transaction_budget(0) as eb, pytest.raises(WalletFault) as refused:
+        _approve(engine, proposal.proposal_id, quote)
+    assert (refused.value.code, refused.value.context["reason"]) == ("wallet_limit_exceeded", "effect_gateway_refused:EffectBudgetRefusedError")
+    assert node.send_count() == 0 and _hold(proposal.proposal_id)[2] == "released"
+    assert proposals.get_proposal(proposal.proposal_id).state != proposals.STATE_CONFIRMED
+    assert [event for event in eb.budget_events() if event["event_kind"] == "consumed"] == [], "nothing was spent against the budget"

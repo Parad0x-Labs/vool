@@ -430,3 +430,24 @@ def test_the_channel_turned_off_refuses_before_the_pin_and_after_the_signature_s
         settlement.observe_once(pid)
         assert _row(pid)["state"] == "released" and _hold(pid) == (AMOUNT, 0, "released")
         assert resource.paid_requests == [] and chain.token_balance(wallet["address"]) == FUNDED
+
+
+def test_a_session_budget_that_refuses_the_payment_is_the_owners_limit_and_nothing_is_signed(lane):
+    """The turn's effect gateway refuses the payment (the owner's per-session budget is spoken for): the owner's limit,
+    never "this wallet cannot sign from here". No authorization is signed, the hold returns and the request never
+    leaves."""
+    from core.wallet import proposals
+    from core.wallet.errors import WalletFault
+    from tests.wallet._rig import wallet_transaction_budget
+
+    chain = lane
+    wallet = _wallet(chain)
+    with ScriptedX402SdkResource(chain, amount_minor=AMOUNT, pay_to=PAYEE) as resource:
+        pid = _park(resource, wallet).proposal_id
+        quote = _quote(pid)
+        with wallet_transaction_budget(0), pytest.raises(WalletFault) as refused:
+            _approve(pid, quote)
+        assert (refused.value.code, refused.value.context["reason"]) == ("wallet_limit_exceeded", "effect_gateway_refused:EffectBudgetRefusedError")
+        assert _row(pid)["state"] == "released" and _hold(pid) == (AMOUNT, 0, "released")
+        assert proposals.get_proposal(pid).state != proposals.STATE_CONFIRMED
+        assert resource.paid_requests == [] and chain.token_balance(wallet["address"]) == FUNDED
