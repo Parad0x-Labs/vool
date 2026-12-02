@@ -1,12 +1,14 @@
 ---
-description: Connect Kalshi and Polymarket read-only, see your balance and positions, and fix a connection that fails.
+description: Connect Kalshi and Polymarket, see your balance and positions, let VOOL place Kalshi bets under your limits, and fix a connection that fails.
 ---
 
 # Prediction markets
 
 VOOL can connect to your **Kalshi** and **Polymarket** accounts to read your balance and the value
-of your positions. The connection is read-only: VOOL never places, changes or cancels a bet or an
-order, and never moves money.
+of your positions. Polymarket is read-only. On Kalshi, VOOL can also place bets for you, but only
+after you turn betting on with your own limits, and only bets you approve or that a permission you
+gave covers. See [Kalshi bets](#kalshi-bets). VOOL never sells, changes or cancels an order, and
+never moves money in or out of your account.
 
 Both live in **Settings → API Keys → Prediction markets**. Each has **Connect** and **Help to
 connect**. Nothing contacts Kalshi or Polymarket until you press **Check and save**.
@@ -50,6 +52,50 @@ Saved connections are listed under **Prediction markets** in **Your keys**:
 * **Remove** deletes the connection from this machine. Nothing is sent anywhere. To stop a Kalshi
   key working everywhere, also delete it on Kalshi.
 
+## Kalshi bets
+
+Betting is off until you turn it on. It lives under **Kalshi bets** in **Settings → API Keys →
+Prediction markets**, and needs a connected Kalshi key.
+
+### Limits
+
+Set **Most per bet** and **Most per day** in dollars and press **Save limits**. No bet goes past
+either limit, fees included, whoever asked for it. The day is the last 24 hours. Set both to 0 to
+turn betting off again.
+
+### How a bet is asked for
+
+In chat, you can ask VOOL about Kalshi markets, your positions, or for a bet, such as "put $5 on
+Yes in this market". VOOL works out the bet and hands it to Settings. It never sends a bet on its
+own say-so:
+
+* With no permission, the bet waits under **Bets waiting for you**, with the market, the side, the
+  number of contracts, the price and the most it can cost. **Approve bet** sends that exact bet
+  once. **Decline** drops it. A bet nobody decides on expires after an hour.
+* Every bet is all or nothing: Kalshi fills it completely at that price or better right away, or
+  not at all, and it never costs more than the most shown.
+
+### Auto-bet permissions
+
+A permission lets VOOL in chat, or one skill you name, place bets without asking each time. You
+give it a limit per bet, a limit per day and a number of days (1 to 90). It can never go above
+your betting limits. Your limits still apply on top of it. **Revoke** ends it at once.
+
+A skill counts only when you picked it yourself in that message and the skill lists Kalshi bets
+among its tools. A bet asked from outside this computer, such as from a chat app, or by an agent,
+is never covered by a permission: it always waits for your approval. A skill can never give itself a permission, and anything a skill asks without one
+waits for your approval like any other bet.
+
+### Receipts
+
+**Recent bets** keeps every bet: who asked, whether you approved it or a permission covered it,
+what was filled and what it cost with fees. When Kalshi refuses a bet, it says why and nothing is
+spent.
+
+If Kalshi's answer is lost on the way, VOOL does not know whether the bet was placed and never
+sends it again. The bet shows as **Unclear if it was placed** and counts against your limits.
+Check your orders on Kalshi, then press **It was placed** or **It was not placed**.
+
 ## What can go wrong
 
 When a check fails, the message says why and that nothing was saved:
@@ -62,6 +108,8 @@ When a check fails, the message says why and that nothing was saved:
 | Polymarket shows positions worth $0 | Polymarket has no open positions for that address. Check you copied the address from your own profile |
 | Could not reach the service, or it did not answer in time | Check your internet connection. A chat set to Local Only does not go online. Try again later |
 | The service is limiting requests | Wait a few minutes and press **Test** again |
+| A bet says "Not placed" | Kalshi refused it, and nothing was spent. The line under it says why: not enough money in the account, a key Kalshi no longer accepts, or another refusal |
+| VOOL says a bet is above your limit | Raise **Most per bet** or **Most per day**, or ask for a smaller bet |
 
 ## What to do next
 

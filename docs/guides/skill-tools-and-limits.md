@@ -456,6 +456,16 @@ These tools exist, and a skill may name them in `allowed-tools` (the validator a
 | --- | --- | --- | --- |
 | `image.generate` | Generate an image from a text prompt via a configured image service. | `prompt`, `account?` | makes media |
 
+**Kalshi is not connected. Connect it in Settings > API Keys > Prediction markets.**
+
+| Tool | What it does | Inputs | Reads or changes |
+| --- | --- | --- | --- |
+| `kalshi.bet` | Ask for one Kalshi bet for the user: buy Yes or No contracts in a market, by count or by a dollar amount, at the current price or a limit price in cents. | `ticker`, `side`, `count?`, `amount_usd?`, `price_cents?`, `reason?` | saves VOOL data |
+| `kalshi.bet.status` | Where one bet stands: waiting for approval, placed, not filled, refused or unclear. | `bet_id` | reads |
+| `kalshi.market` | Read one Kalshi prediction market by its ticker: what Yes and No mean, status, closing time, the prices to buy Yes and No (cents) and the rules. | `ticker` | reads |
+| `kalshi.markets` | List open Kalshi markets, optionally for one event or series ticker, with their prices. | `event_ticker?`, `series_ticker?`, `limit?` | reads |
+| `kalshi.portfolio` | The user's own Kalshi cash and open positions (cents). | none | reads |
+
 **Sign in for bookmarks in Settings > API Keys > X.**
 
 | Tool | What it does | Inputs | Reads or changes |

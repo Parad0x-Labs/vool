@@ -43,9 +43,9 @@ _lock = threading.RLock()
 class MarketSetupError(Exception):
     """A refused or failed step: ``state`` is what the Settings page words; nothing was saved."""
 
-    def __init__(self, state: str, *, http_status: int | None = None):
+    def __init__(self, state: str, *, http_status: int | None = None, detail: str = ""):
         super().__init__(state)
-        self.state, self.http_status = state, http_status
+        self.state, self.http_status, self.detail = state, http_status, detail
 
 
 @dataclass(frozen=True, repr=False)
@@ -122,9 +122,18 @@ def kalshi_signature(key: KalshiKey, timestamp_ms: int, method: str, path: str) 
 # --------------------------------------------------------------------------- the one read
 
 
-#: A named client: Polymarket's edge refuses the default urllib agent with a 403 (measured 2026-12-02).
 def _read_json(url: str, *, headers: dict[str, str], provider_id: str, keyed: bool,
                credential_headers: tuple[str, ...], secrets_in_use: tuple[str, ...]) -> Any:
+    return request_json(url, method="GET", headers=headers, provider_id=provider_id, keyed=keyed,
+                        credential_headers=credential_headers, secrets_in_use=secrets_in_use)
+
+
+def request_json(url: str, *, method: str, headers: dict[str, str], provider_id: str, keyed: bool,
+                 credential_headers: tuple[str, ...], secrets_in_use: tuple[str, ...], body: dict[str, Any] | None = None,
+                 scope: str = "prediction_markets.connection_check") -> Any:
+    """One request through the outbound door. A refusal the service named carries its error code
+    in ``detail``; a lost answer is ``timeout`` or ``unreachable`` (the caller decides whether the
+    request may still have arrived)."""
     import urllib.error
 
     from core.credential_intelligence.verification import is_timeout_error
@@ -134,10 +143,15 @@ def _read_json(url: str, *, headers: dict[str, str], provider_id: str, keyed: bo
 
     for value in secrets_in_use:
         register_exact_secret(value)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    # A named client: Polymarket's edge refuses the default urllib agent with a 403 (measured 2026-12-02).
+    wire = {**headers, "Accept": "application/json", "User-Agent": "VOOL"}
+    if data is not None:
+        wire["Content-Type"] = "application/json"
     try:
-        with named_background_effect_scope("prediction_markets.connection_check"):
+        with named_background_effect_scope(scope):
             response = open_remote_url(
-                url, headers={**headers, "Accept": "application/json", "User-Agent": "VOOL"}, method="GET", timeout=REQUEST_TIMEOUT_S,
+                url, data=data, headers=wire, method=method, timeout=REQUEST_TIMEOUT_S,
                 no_proxy=keyed, provider_id=provider_id, keyed_or_keyless="keyed" if keyed else "keyless",
                 credential_headers=credential_headers or None,
             )
@@ -148,7 +162,9 @@ def _read_json(url: str, *, headers: dict[str, str], provider_id: str, keyed: bo
     except CredentialRedirectRefusedError:
         raise MarketSetupError("redirected") from None
     except urllib.error.HTTPError as exc:
-        raise _http_failure(int(exc.code or 0)) from None
+        failure = _http_failure(int(exc.code or 0))
+        failure.detail = _error_code(exc)
+        raise failure from None
     except Exception as exc:
         if is_timeout_error(exc):
             raise MarketSetupError("timeout") from None
@@ -161,6 +177,35 @@ def _read_json(url: str, *, headers: dict[str, str], provider_id: str, keyed: bo
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise MarketSetupError("unexpected_schema") from None
+
+
+def _error_code(exc: Any) -> str:
+    """The service's own error code from a refusal body ({"error": {"code": ...}}), letters only."""
+    try:
+        payload = json.loads((exc.read(4096) or b"").decode("utf-8"))
+    except Exception:
+        return ""
+    error = payload.get("error") if isinstance(payload, dict) else None
+    code = error.get("code") if isinstance(error, dict) else (payload.get("code") if isinstance(payload, dict) else "")
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,64}", code) else ""
+
+
+def kalshi_request(key: KalshiKey, method: str, path: str, body: dict[str, Any] | None = None, *,
+                   scope: str = "prediction_markets.connection_check") -> Any:
+    """One signed Kalshi request. ``path`` is the full path from the API root (with any query)."""
+    timestamp = int(time.time() * 1000)
+    signature = kalshi_signature(key, timestamp, method, path)
+    headers = {"KALSHI-ACCESS-KEY": key.key_id, "KALSHI-ACCESS-TIMESTAMP": str(timestamp),
+               "KALSHI-ACCESS-SIGNATURE": signature}
+    return request_json(KALSHI_ORIGIN + path, method=method, headers=headers, provider_id="prediction.kalshi", keyed=True,
+                        credential_headers=("KALSHI-ACCESS-KEY", "KALSHI-ACCESS-SIGNATURE"),
+                        secrets_in_use=(key.key_id, signature), body=body, scope=scope)
+
+
+def kalshi_public(path: str) -> Any:
+    """One unauthenticated Kalshi market-data read (markets are public)."""
+    return request_json(KALSHI_ORIGIN + path, method="GET", headers={}, provider_id="prediction.kalshi", keyed=False,
+                        credential_headers=(), secrets_in_use=())
 
 
 def _http_failure(status: int) -> MarketSetupError:
@@ -183,13 +228,7 @@ def _number(value: object) -> float | None:
 
 def check_kalshi(key: KalshiKey) -> dict[str, float]:
     """One signed balance read. Returns cash and position value in dollars."""
-    timestamp = int(time.time() * 1000)
-    signature = kalshi_signature(key, timestamp, "GET", KALSHI_BALANCE_PATH)
-    headers = {"KALSHI-ACCESS-KEY": key.key_id, "KALSHI-ACCESS-TIMESTAMP": str(timestamp),
-               "KALSHI-ACCESS-SIGNATURE": signature}
-    data = _read_json(KALSHI_ORIGIN + KALSHI_BALANCE_PATH, headers=headers, provider_id="prediction.kalshi", keyed=True,
-                      credential_headers=("KALSHI-ACCESS-KEY", "KALSHI-ACCESS-SIGNATURE"),
-                      secrets_in_use=(key.key_id, signature))
+    data = kalshi_request(key, "GET", KALSHI_BALANCE_PATH)
     cash = _number(data.get("balance")) if isinstance(data, dict) else None
     if cash is None:
         raise MarketSetupError("unexpected_schema")
@@ -228,6 +267,11 @@ def _write_slot(slot: str, value: str, label: str) -> None:
         store_credential(slot, value, label=label)
     except Exception:
         raise MarketSetupError("store_failed") from None
+
+
+def saved_kalshi() -> KalshiKey | None:
+    """The saved Kalshi key, or None when Kalshi is not connected."""
+    return _saved_kalshi()
 
 
 def _saved_kalshi() -> KalshiKey | None:
