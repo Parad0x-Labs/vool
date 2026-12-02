@@ -15,11 +15,12 @@ READS = ('operator.find_notes', 'operator.show_note', 'x.feedback.list')
 PRIVATE = ('x.dms', 'contacts.search', 'contacts.resolve', 'machine.read_file', 'machine.list_directory',
            'workspace.read_file', 'workspace.search_text', 'operator.apple_note_read', 'operator.apple_note_list',
            'operator.show_agenda', 'operator.search_calendar_event', 'operator.list_reminders', 'pdf.extract_text',
-           'browser.render', 'x.follows', 'x.lists', 'x.account')
+           'browser.render', 'x.follows', 'x.lists', 'x.account', 'kalshi.portfolio')
 ADMITTED = {'x.search', 'x.user', 'x.user_posts', 'x.post', 'x.trending', 'x.usage', 'x.results',
             'x.replies.unanswered', 'operator.find_notes', 'operator.show_note', 'operator.save_note',
             'x.feedback.list', 'x.action.status', 'x.feedback.save', 'x.action.propose',
-            'web.search', 'web.fetch', 'web.research'}
+            'web.search', 'web.fetch', 'web.research',
+            'kalshi.market', 'kalshi.markets', 'kalshi.bet', 'kalshi.bet.status'}
 TEXT = 'Run the quartz garden helper workflow for today.'
 
 

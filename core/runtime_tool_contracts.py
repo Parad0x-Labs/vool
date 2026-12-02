@@ -997,6 +997,7 @@ def _runtime_tool_contracts_raw(*, web_available_fn: Any = None) -> list[Runtime
             error_contract="returns_structured_error_result",
         ),
         *_x_contracts(x_connected),
+        *_kalshi_contracts(),
                 RuntimeToolContract(
             intent="demo.plan",
             description="Read a GitHub repo README or a docs/website page and return either a timed subtitled shot list plus image prompts (format=slideshow, default) or a continuous product-presentation video story with per-shot scene backgrounds and on-camera host dialogue (format=video_story). Read-only; off unless web access is enabled.",
@@ -3526,6 +3527,71 @@ def _x_read_contract(intent: str, description: str, capability_id: str, claim: s
         permission_actions=_X_READ_ACTIONS, approval_requirement="none", timeout_policy="network_default",
         retry_policy="none", artifact_emission="none", error_contract="returns_structured_error_result",
     )
+
+
+_KALSHI_UNSUPPORTED = "Kalshi is not connected. Connect it in Settings > API Keys > Prediction markets."
+
+
+def _kalshi_contracts() -> list[RuntimeToolContract]:
+    """Kalshi: public market reads, the user's own portfolio, and asking for a bet.
+
+    Connecting Kalshi in Settings is the opt-in for all of them. ``kalshi.bet`` only hands a bet to
+    ``core.prediction_bets``: refused outside the owner's limits, placed only under a standing
+    permission the owner gave in Settings, otherwise left for the owner to approve there."""
+    from core.prediction_chat_tools import connected as kalshi_connected
+
+    connected = kalshi_connected()
+    common = dict(tool_surface="kalshi", supported=connected, unsupported_reason=_KALSHI_UNSUPPORTED,
+                  approval_requirement="none", timeout_policy="network_default", retry_policy="none",
+                  artifact_emission="none", error_contract="returns_structured_error_result")
+    return [
+        RuntimeToolContract(
+            intent="kalshi.market",
+            description="Read one Kalshi prediction market by its ticker: what Yes and No mean, status, closing time, "
+                        "the prices to buy Yes and No (cents) and the rules. Public data; nothing is changed.",
+            capability_id="kalshi.read", capability_claim="read a Kalshi market",
+            input_schema={"ticker": "string (a Kalshi market ticker)"}, output_schema={"market": "object"},
+            side_effect_class="read_only", permission_actions=("use_network_access", "access_external_providers"), **common,
+        ),
+        RuntimeToolContract(
+            intent="kalshi.markets",
+            description="List open Kalshi markets, optionally for one event or series ticker, with their prices. "
+                        "Kalshi has no text search: pass an event_ticker or series_ticker when you know one.",
+            capability_id="kalshi.read", capability_claim="list open Kalshi markets",
+            input_schema={"event_ticker": "string optional", "series_ticker": "string optional", "limit": "int optional (1-50)"},
+            output_schema={"markets": "list"},
+            side_effect_class="read_only", permission_actions=("use_network_access", "access_external_providers"), **common,
+        ),
+        RuntimeToolContract(
+            intent="kalshi.portfolio",
+            description="The user's own Kalshi cash and open positions (cents). Private account data; nothing is changed.",
+            capability_id="kalshi.portfolio", capability_claim="read the user's Kalshi balance and positions",
+            input_schema={}, output_schema={"cash_cents": "int", "positions_value_cents": "int", "positions": "list"},
+            side_effect_class="read_only", permission_actions=("use_network_access", "access_external_providers"), **common,
+        ),
+        RuntimeToolContract(
+            intent="kalshi.bet",
+            description="Ask for one Kalshi bet for the user: buy Yes or No contracts in a market, by count or by a dollar "
+                        "amount, at the current price or a limit price in cents. It is refused outside the user's betting "
+                        "limits. It is placed at once only if the user gave a standing permission in Settings that covers "
+                        "it; otherwise it waits for the user's approval in Settings > API Keys > Prediction markets. Say "
+                        "which happened. Never claim a bet was placed unless the result says placed.",
+            capability_id="kalshi.bet", capability_claim="ask for a Kalshi bet the user approves or pre-approved",
+            input_schema={"ticker": "string", "side": "string (yes|no)", "count": "int optional",
+                          "amount_usd": "number optional (instead of count)", "price_cents": "int optional (1-99)",
+                          "reason": "string optional (why, shown to the user)"},
+            output_schema={"bet": "object (id, state, count, price_cents, max_cents)"},
+            side_effect_class="creative_state", permission_actions=("use_network_access", "access_external_providers"),
+            **common,
+        ),
+        RuntimeToolContract(
+            intent="kalshi.bet.status",
+            description="Where one bet stands: waiting for approval, placed, not filled, refused or unclear.",
+            capability_id="kalshi.bet", capability_claim="check a Kalshi bet",
+            input_schema={"bet_id": "string"}, output_schema={"bet": "object"},
+            side_effect_class="read_only", permission_actions=("read_files",), **common,
+        ),
+    ]
 
 
 def _x_contracts(connected: bool) -> list[RuntimeToolContract]:
