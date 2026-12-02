@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # VOOL 错误手册
@@ -13,8 +13,8 @@ VOOL 可能向你显示的每一个错误，都生成自应用自身的错误目
 
 - **架构：** `vool.fault.v1`
 - **目录版本：** `1`
-- **目录摘要：** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **故障数量：** 59
+- **目录摘要：** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **故障数量：** 57
 
 每个代码都是固定的，绝不会被重新用于其他含义。每个代码在下方都有自己的章节，章节标题就是代码本身，因此在本页按你收到的原样搜索代码，就能找到它的章节；指向该章节的链接是本页地址后接 `#`，再接把下划线写成连字符的代码。每个章节都说明发生了什么、可能已经发生了什么、下一步该怎么做，以及重试是否有帮助。如果你收到的代码不在本手册中，它就不是来自此版本的 VOOL：请检查是哪个版本显示了它，或附上原样的代码报告它。
 
@@ -67,7 +67,6 @@ VOOL 可能向你显示的每一个错误，都生成自应用自身的错误目
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | 超出支出限制 | 中 | 没有发送、签名或更改任何内容 |
 | [`wallet_not_found`](#wallet-not-found) | 未识别出钱包、提案或收款方 | 低 | 没有发送、签名或更改任何内容 |
 | [`wallet_password_invalid`](#wallet-password-invalid) | 钱包密码无效 | 低 | 没有发送、签名或更改任何内容 |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | 未安装 Solana pay 扩展 | 中 | 没有发送、签名或更改任何内容 |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | 支付通道已关闭 | 低 | 没有发送、签名或更改任何内容 |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN 无效 | 低 | 没有发送、签名或更改任何内容 |
 | [`wallet_quote_expired`](#wallet-quote-expired) | 预览已过期或已被替换 | 低 | 没有发送、签名或更改任何内容 |
@@ -78,7 +77,6 @@ VOOL 可能向你显示的每一个错误，都生成自应用自身的错误目
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | 钱包无法从这里签名 | 中 | 没有发送、签名或更改任何内容 |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | 密钥存储仅限内存 | 中 | 没有发送、签名或更改任何内容 |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | 付费资源超出自动付款上限 | 中 | 没有发送、签名或更改任何内容 |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | 未安装 x402 扩展 | 中 | 没有发送、签名或更改任何内容 |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | 付款方案不受支持 | 低 | 没有发送、签名或更改任何内容 |
 
 ## 可用性
@@ -579,18 +577,6 @@ VOOL 可能向你显示的每一个错误，都生成自应用自身的错误目
 - **重试：** 请先完成本条目所述的更改，然后重试。
 - **严重性：** 低 · **类别：** 策略
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**未安装 Solana pay 扩展**
-
-- **发生了什么：** 此构建无法支付 Solana 上的 x402 或 MPP 报价：这台机器上没有安装可选的 pay 扩展（Solana pay-kit，Python 3.11 或更高版本）。没有签名或发送任何内容。钱包的其他所有功能没有它也能工作；安装之后请重试。
-- **可能已经发生了什么：** 没有发送、签名或更改任何内容
-- **下一步该怎么做：** 在 Python 3.11 或更高版本上安装 VOOL 的可选 pay 扩展以启用 pay-kit 支付；无论如何，钱包都保留自己的签名者、支出上限和审批。
-- **重试：** 请先完成本条目所述的更改，然后重试。
-- **严重性：** 中 · **类别：** 策略
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ VOOL 可能向你显示的每一个错误，都生成自应用自身的错误目
 - **下一步该怎么做：** 有意识地调高 VOOL_WALLET_X402_CAP_MINOR，或通过明确的提案为资源付款。
 - **重试：** 不要原封不动地再次发送同一请求。
 - **严重性：** 中 · **类别：** 策略 · **与安全相关：** 是
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**未安装 x402 扩展**
-
-- **发生了什么：** 此构建无法通过 x402 Foundation SDK 支付 Base 上的 x402 报价：这台机器上没有安装可选的 x402 扩展。没有签名或发送任何内容。钱包的其他所有功能没有它也能工作；安装之后请重试。
-- **可能已经发生了什么：** 没有发送、签名或更改任何内容
-- **下一步该怎么做：** 安装 VOOL 的可选 x402 扩展，即可从 Crypto Pilot 钱包支付 Base 上的 x402 报价；无论如何，钱包都保留自己的签名者、支出上限和审批。
-- **重试：** 请先完成本条目所述的更改，然后重试。
-- **严重性：** 中 · **类别：** 策略
 
 <a name="x402-scheme-unavailable"></a>
 

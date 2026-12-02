@@ -77,3 +77,19 @@ def test_small_or_absent_sizes_stay_light(text: str) -> None:
 
 def test_the_size_regex_itself_is_unchanged_for_plain_prose() -> None:
     assert _largest_parameter_size_b("an 82b run in plain prose") == 82.0  # the parser is untouched; identifiers are removed before it
+
+
+@pytest.mark.parametrize("text", [
+    "Which is easier on the knees for a heavy beginner, running on grass or on a treadmill?",
+    "is it safe to cycle home in heavy rain?",
+    "my backpack feels heavy after an hour, how should I pack it?",
+])
+def test_heavy_as_an_ordinary_adjective_is_no_model_request(text: str) -> None:
+    """Mac run on 6ad18da (qwen3:8b): "a heavy beginner" was read as a demand for a heavy model and the turn
+    ended with no model reply. "heavy" asks for a lane only when it qualifies a model or lane."""
+    assert _heavy(text) is False
+
+
+@pytest.mark.parametrize("text", ["use the heavy model for this", "switch to the heavy local lane", "try a heavy-weight model"])
+def test_heavy_naming_a_model_or_lane_still_asks_for_one(text: str) -> None:
+    assert _heavy(text) is True

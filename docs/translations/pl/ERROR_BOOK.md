@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # Księga błędów VOOL
@@ -13,8 +13,8 @@ Wszystkie błędy, które VOOL może ci pokazać, wygenerowane z własnego katal
 
 - **Schemat:** `vool.fault.v1`
 - **Wersja katalogu:** `1`
-- **Skrót katalogu:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Liczba błędów:** 59
+- **Skrót katalogu:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Liczba błędów:** 57
 
 Każdy kod jest stały i nigdy nie jest używany ponownie w innym znaczeniu. Każdy kod ma poniżej własną sekcję, której nagłówkiem jest sam kod, więc wyszukując na tej stronie kod w podanej ci postaci, znajdziesz jego sekcję, a link do sekcji to adres tej strony, po którym następują `#` i kod z łącznikami zamiast znaków podkreślenia. Każda sekcja mówi, co się stało, co mogło się już stać, co zrobić dalej i czy ponowna próba może pomóc. Jeśli podanego ci kodu nie ma w tej księdze, nie pochodzi on z tej wersji VOOL: sprawdź, która wersja go pokazała, albo zgłoś go, podając kod tak, jak został zapisany.
 
@@ -67,7 +67,6 @@ Każdy kod jest stały i nigdy nie jest używany ponownie w innym znaczeniu. Ka�
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Przekroczono limit wydatków | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_not_found`](#wallet-not-found) | Nie rozpoznano portfela, propozycji ani odbiorcy | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Nieprawidłowe hasło portfela | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Dodatek pay dla Solany nie jest zainstalowany | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Kanał płatności wyłączony | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | Nieprawidłowy PIN | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Podgląd wygasł lub został zastąpiony | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
@@ -78,7 +77,6 @@ Każdy kod jest stały i nigdy nie jest używany ponownie w innym znaczeniu. Ka�
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Portfel nie może stąd podpisywać | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Przechowywanie kluczy tylko w pamięci | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Płatny zasób powyżej automatycznego limitu | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | Dodatek x402 nie jest zainstalowany | średnia | Nic nie wysłano, nie podpisano ani nie zmieniono |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Nieobsługiwany schemat płatności | niska | Nic nie wysłano, nie podpisano ani nie zmieniono |
 
 ## Dostępność
@@ -579,18 +577,6 @@ Wszystkie kody w kolejności alfabetycznej. Nagłówek sekcji jest stałą kotwi
 - **Ponowna próba:** Spróbuj ponownie po wprowadzeniu zmiany, którą wskazuje ten wpis.
 - **Waga:** niska · **Kategoria:** zasady
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Dodatek pay dla Solany nie jest zainstalowany**
-
-- **Co się stało:** Ta wersja nie potrafi opłacać ofert x402 ani MPP w Solanie: na tym komputerze nie ma opcjonalnego dodatku pay (Solana pay-kit, Python 3.11 lub nowszy). Nic nie podpisano ani nie wysłano. Każda inna funkcja portfela działa bez niego; po zainstalowaniu spróbuj ponownie.
-- **Co mogło się już stać:** Nic nie wysłano, nie podpisano ani nie zmieniono
-- **Co zrobić dalej:** Zainstaluj opcjonalny dodatek pay VOOL na Pythonie 3.11 lub nowszym, by włączyć płatności pay-kit; portfel w każdym przypadku zachowuje własnego sygnatariusza, limity wydatków i zatwierdzanie.
-- **Ponowna próba:** Spróbuj ponownie po wprowadzeniu zmiany, którą wskazuje ten wpis.
-- **Waga:** średnia · **Kategoria:** zasady
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Wszystkie kody w kolejności alfabetycznej. Nagłówek sekcji jest stałą kotwi
 - **Co zrobić dalej:** Podnieś VOOL_WALLET_X402_CAP_MINOR świadomie albo zapłać za zasób jawnym wnioskiem.
 - **Ponowna próba:** Nie wysyłaj ponownie tego samego żądania bez zmian.
 - **Waga:** średnia · **Kategoria:** zasady · **Istotne dla bezpieczeństwa:** tak
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**Dodatek x402 nie jest zainstalowany**
-
-- **Co się stało:** Ta wersja nie potrafi opłacać ofert x402 w sieci Base przez x402 Foundation SDK: na tym komputerze nie ma opcjonalnego dodatku x402. Nic nie podpisano ani nie wysłano. Każda inna funkcja portfela działa bez niego; po zainstalowaniu spróbuj ponownie.
-- **Co mogło się już stać:** Nic nie wysłano, nie podpisano ani nie zmieniono
-- **Co zrobić dalej:** Zainstaluj opcjonalny dodatek x402 VOOL, by opłacać oferty x402 w sieci Base z portfela Crypto Pilot; portfel w każdym przypadku zachowuje własnego sygnatariusza, limity wydatków i zatwierdzanie.
-- **Ponowna próba:** Spróbuj ponownie po wprowadzeniu zmiany, którą wskazuje ten wpis.
-- **Waga:** średnia · **Kategoria:** zasady
 
 <a name="x402-scheme-unavailable"></a>
 

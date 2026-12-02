@@ -1,13 +1,13 @@
-"""The Crypto Pilot pay-kit rules that need no pay-kit: they run in every install and in CI.
+"""The Crypto Pilot rules of the Solana x402 lane.
 
 The guard signs only over the blockhash the Pilot lane read and recorded with its claim. A transaction is this payment
 only when it carries this wallet's own signature over its own bytes, whoever paid its fee. A payment whose fee the
-resource's fee payer paid charged this wallet nothing. While the Pilot key is open, pay-kit's builder is answered only
-from what was read before it opened. The drives that pay through pay-kit itself are in test_wallet_paykit_pilot.py.
+resource's fee payer paid charged this wallet nothing. While the Pilot key is open, the builder reads nothing: it
+builds from the stored offer and what was read before the key opened. The drives that pay end to end are in
+test_wallet_paykit_pilot.py.
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 
 import pytest
@@ -105,19 +105,34 @@ def test_a_payment_whose_fee_the_site_paid_charged_this_wallet_nothing():
 
 # --- no read while the key is open ---------------------------------------------------------------------------------
 
-def test_while_the_key_is_open_the_builder_is_answered_only_from_reads_made_before():
+def test_while_the_key_is_open_the_builder_reads_nothing(monkeypatch):
+    """The payment is built from the stored offer and the blockhash read before the key opened: no socket is opened
+    between the first byte built and the signature."""
+    import json
+    import socket
+
     from solders.hash import Hash
     from solders.keypair import Keypair
 
-    from core.wallet import paykit_mpp
-    from core.wallet.errors import WalletFault
+    from core.wallet import paykit_x402
 
-    blockhash, mint, token_program = str(Hash.new_unique()), str(Keypair().pubkey()), "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-    reader = paykit_mpp._ReadBeforeSigning(blockhash=blockhash, owners={mint: token_program})
-    assert str(asyncio.run(reader.get_latest_blockhash()).value.blockhash) == blockhash
-    assert str(asyncio.run(reader.get_account(mint)).value.owner) == token_program
-    with pytest.raises(WalletFault) as refused:
-        asyncio.run(reader.get_account(str(Keypair().pubkey())))
-    assert (refused.value.code, refused.value.context["reason"]) == ("wallet_signing_unavailable", "paykit_read_while_key_open")
-    missing = paykit_mpp._ReadBeforeSigning(blockhash=blockhash, owners={mint: ""})
-    assert asyncio.run(missing.get_account(mint)).value is None, "an account that did not exist then does not exist now"
+    key, fee_payer, blockhash = Keypair(), str(Keypair().pubkey()), str(Hash.new_unique())
+
+    class _Signer:
+        public_key = str(key.pubkey())
+
+        def sign(self, message):
+            return bytes(key.sign_message(message))
+
+    def no_socket(*_a, **_k):
+        raise AssertionError("a socket was opened while the key was open")
+
+    monkeypatch.setattr(socket, "socket", no_socket)
+    monkeypatch.setattr(socket, "create_connection", no_socket)
+    requirement = {"scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "1500", "asset": "SOL", "payTo": OTHER_DESTINATION,
+                   "maxTimeoutSeconds": 60, "extra": {"feePayer": fee_payer}}
+    terms = {"pay_to": OTHER_DESTINATION, "amount_minor": 1500, "mint": "", "decimals": 9, "fee_payer": fee_payer, "recent_blockhash": blockhash}
+    guarded = paykit_x402.GuardedSigner(_Signer(), terms=terms)
+    name, value = paykit_x402.build_payment_header({"offer_json": json.dumps({"x402Version": 2, "requirement": requirement})}, guarded, blockhash=blockhash)
+    envelope = json.loads(base64.b64decode(value))
+    assert name == "PAYMENT-SIGNATURE" and envelope["accepted"] == requirement and guarded.signed_message

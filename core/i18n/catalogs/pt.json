@@ -939,12 +939,8 @@
     "fault.wallet_credential_mismatch.message": "As duas entradas não conferiram, então nada foi criado. Digite o mesmo PIN ou senha duas vezes e tente de novo.",
     "fault.wallet_dependency_unavailable.action": "Instale os extras EVM (eth-abi, eth-utils, eth-account) para ativar as pistas EVM; toda outra função da carteira funciona sem eles.",
     "fault.wallet_dependency_unavailable.message": "Esta versão não consegue assinar EVM nem codificar ABI: as bibliotecas Ethereum não estão instaladas nesta máquina. Nada foi assinado ou enviado. Solana, custódia e tetos de gasto não são afetados; com as bibliotecas instaladas, tente de novo.",
-    "fault.wallet_paykit_unavailable.action": "Instale o extra opcional pay do VOOL no Python 3.11 ou mais recente para ativar os pagamentos pay-kit; a carteira mantém em qualquer caso o próprio assinante, os tetos de gasto e a aprovação.",
-    "fault.wallet_paykit_unavailable.message": "Esta versão não consegue pagar ofertas x402 ou MPP na Solana: o extra opcional pay (Solana pay-kit, Python 3.11 ou mais recente) não está instalado nesta máquina. Nada foi assinado ou enviado. Toda outra função da carteira funciona sem ele; com ele instalado, tente de novo.",
     "fault.wallet_payment_channel_off.action": "Ligue um canal de pagamento nos ajustes de Cripto só se quiser que pagamentos passem por ele; o teto e a sua aprovação valem em todos os canais.",
     "fault.wallet_payment_channel_off.message": "Esse pagamento passa por um canal de pagamento desligado, então nada foi assinado ou enviado. Ligue o canal em Ajustes, Cripto, Canais de pagamento, e tente de novo.",
-    "fault.wallet_x402_sdk_unavailable.action": "Instale o extra opcional x402 do VOOL para pagar ofertas x402 na Base a partir de uma carteira Crypto Pilot; a carteira mantém em qualquer caso o próprio assinante, os tetos de gasto e a aprovação.",
-    "fault.wallet_x402_sdk_unavailable.message": "Esta versão não consegue pagar ofertas x402 na Base pelo x402 Foundation SDK: o extra opcional x402 não está instalado nesta máquina. Nada foi assinado ou enviado. Toda outra função da carteira funciona sem ele; com ele instalado, tente de novo.",
     "fault.wallet_device_auth_denied.action": "Tente de novo e confirme o pedido de Touch ID ou da senha do Mac mostrado pelo VOOL. Uma carteira que aprova com Touch ID não tem PIN nem senha próprios para usar no lugar. Se o pedido continuar falhando, restaure a carteira a partir da frase de recuperação (um Crypto Pilot, a partir do backup mostrado na configuração) e dê a ela um PIN ou uma senha; uma exportação da chave privada continua precisando de Touch ID ou da senha do Mac.",
     "fault.wallet_device_auth_denied.message": "Touch ID ou a senha do seu Mac foi recusado ou não abriu esta carteira, então nada foi criado, alterado, destravado, revelado, assinado ou enviado. Tente de novo.",
     "fault.wallet_device_auth_unavailable.action": "Uma carteira nova pode aprovar com o próprio PIN ou senha no lugar. Uma carteira que aprova com Touch ID não tem PIN nem senha próprios: se o Touch ID e a senha do Mac continuarem indisponíveis, restaure-a a partir da frase de recuperação (um Crypto Pilot, a partir do backup mostrado na configuração) e dê a ela um PIN ou uma senha. Uma exportação da chave privada só abre com Touch ID ou a senha do Mac, então restaure a carteira num Mac onde eles funcionem e exporte lá.",
@@ -5719,7 +5715,7 @@
     "phone.bot_mail": "Ler o meu e-mail",
     "phone.bot_mail_help": "O VOOL pode ler e pesquisar o seu e-mail ligado a partir do {app}. O que lhe mostra lá, como remetentes, assuntos e texto das mensagens, passa pelo {app} e fica guardado nele. Enviar ou responder pede sempre confirmação no seu computador. Ativo durante 30 dias de cada vez."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "83b491497194426f6160779e28834bfd831bda0cbfbe7cc95fba737f55e9813f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -295,7 +295,7 @@ def _build_message(proposal: proposals.TransactionProposal, payer_pubkey: str, b
         route = svm_tokens.token_route(proposal)
         if route:
             # a DNA fee collection to the treasury, (as the simulation's stand-in for the
-            # pay-kit lane's own message) an x402 token payment, or the owner's own token transfer: one TransferChecked
+            # Solana x402 lane's own message) an x402 token payment, or the owner's own token transfer: one TransferChecked
             # between the two associated token accounts; only the owner's transfer may open the recipient's account first
             return svm_tokens.build_transfer_message(
                 payer=payer_pubkey, recipient_owner=proposal.destination, asset=svm_tokens.token_asset(proposal.network, proposal.asset),
@@ -475,7 +475,7 @@ class PaymentLifecycle:
 
         spec = environment.require_active(proposal.network, source_context=self.source_context)
         if transfers.is_pilot_transfer(proposal) or custody.seal_policy(proposal.wallet_id) == custody.PILOT_SEAL_POLICY:
-            # a Crypto Pilot transfer (a pay-kit payment from a Pilot wallet too) moves only through the pilot lane
+            # a Crypto Pilot transfer (a Solana x402 payment from a Pilot wallet too) moves only through the pilot lane
             # (quote, approval sheet, one dispatch), whatever the row's readiness: on a ready row the legacy doors name
             # the sheet, elsewhere they keep the lane stop
             reason = capabilities.REASON_PILOT_TRANSFER_NEEDS_QUOTE_APPROVAL if capabilities.pilot_transfer_ready(spec) else capabilities.REASON_PILOT_LANE_INCOMPLETE
@@ -599,12 +599,9 @@ class PaymentLifecycle:
             fault_code = "wallet_dependency_unavailable" if str(simulation.reason).startswith("dependency:") else "wallet_simulation_failed"
             end_refused(proposal.proposal_id, proposals.STATE_FAILED, fault_code=fault_code, detail=simulation.to_dict(), simulation=simulation.to_dict(), reason=simulation.reason)
             raise self._fault(fault_code, proposal, reason=simulation.reason)
-        simulated = proposals.transition(proposal.proposal_id, proposals.STATE_SIMULATED, detail=simulation.to_dict(), simulation=simulation.to_dict())
+        proposals.transition(proposal.proposal_id, proposals.STATE_SIMULATED, detail=simulation.to_dict(), simulation=simulation.to_dict())
         binding = v2_binding_for(proposal.proposal_id)
         fee_minor = _reserved_fee_for(binding) if binding else 0
-        if not binding and str(proposal.origin) in proposals.PAYKIT_ORIGINS:
-            # an unsponsored MPP charge's fee is bound BEFORE the proposal can be approved: every approval sees it
-            fee_minor = _bind_paykit_payer_fee(simulated or self._load(proposal_id))
         verdict = limits.check_limits(proposal.wallet_id, proposal.asset, proposal.amount_minor, proposal.destination, fee_minor=fee_minor, chain=spec.network)
         if not verdict.ok:
             end_refused(proposal.proposal_id, proposals.STATE_REJECTED, fault_code="wallet_limit_exceeded", detail={"limit": verdict.limit, "reason": verdict.reason}, limit=verdict.limit, reason=verdict.reason)
@@ -746,7 +743,7 @@ class PaymentLifecycle:
 
         paykit_binding = paykit_x402.binding_for(proposal.proposal_id)
         if paykit_binding is not None or str(proposal.origin) in proposals.PAYKIT_ORIGINS:
-            # the canonical Solana x402 payment: pay-kit builds it, the resource's fee payer settles it. This wallet never
+            # the canonical Solana x402 payment: its own lane builds it, the resource's fee payer settles it. This wallet never
             # broadcasts a transfer of its own for it, so it never reaches the message below.
             return self._execute_paykit(proposal, profile, paykit_binding, decision=decision, device_signer=device_signer, rpc=rpc, approved=challenge)
         pending, fee_minor = proposal, max(_reserved_fee_for(challenge.binding_view()), _svm_fee_for(proposal))
@@ -921,7 +918,7 @@ class PaymentLifecycle:
             raise self._fault("wallet_network_disabled", proposal, reason=capabilities.REASON_PILOT_LANE_INCOMPLETE, quote_id=quote["quote_id"])
         self._require_not_frozen(proposal, door="pilot_approval")
         if spec.is_evm and sdk_binding is None:
-            # (an authorization uses no account nonce: an x402 SDK payment never waits for the account's slot)
+            # (an authorization uses no account nonce: an EIP-3009 x402 payment never waits for the account's slot)
             from core.wallet.store import connection
 
             with connection() as conn:
@@ -950,29 +947,25 @@ class PaymentLifecycle:
             transfers.release_marker(marker_key, marker)
 
     def _require_paykit_quote(self, proposal: proposals.TransactionProposal, quote: dict[str, Any], spec: chains.ChainIdentity) -> dict[str, Any]:
-        """A pay-kit payment on the Crypto Pilot sheet, before any credential: pay-kit is installed, the request's binding
-        is still exactly what the quote showed, and an MPP challenge is still payable. Returns the binding; every
-        refusal is typed, with nothing asked, held or sent."""
-        from core.wallet import paykit_mpp, paykit_x402
-        from core.wallet import x402 as wallet_x402
+        """A Solana x402 payment on the Crypto Pilot sheet, before any credential: the request's binding is still exactly
+        what the quote showed, and it is not an MPP charge parked before 0.8.1. Returns the binding; every refusal is
+        typed, with nothing asked, held or sent."""
+        from core.wallet import paykit_x402
 
-        paykit_x402.require_available(source_context=self.source_context)
         binding = paykit_x402.binding_for(proposal.proposal_id)
         if binding is None or not spec.is_svm:
             raise self._fault("wallet_signing_unavailable", proposal, reason="paykit_binding_missing")
         if quote["fields"].get("paykit") != paykit_x402.pilot_quote_block(binding, proposal):
             raise self._fault("wallet_quote_mismatch", proposal, reason="paykit_binding_changed_since_the_quote")
-        if int(binding.get("version") or 0) == wallet_x402.BINDING_VERSION_PAYKIT_MPP:
-            paykit_mpp.refuse_unpayable_on_pilot(binding, source_context=self.source_context)
         return binding
 
     def _require_x402_sdk_quote(self, proposal: proposals.TransactionProposal, quote: dict[str, Any], spec: chains.ChainIdentity) -> dict[str, Any]:
-        """An x402 SDK payment on the Crypto Pilot sheet, before any credential: the SDK is installed and the request's
-        binding is still exactly what the quote showed. Returns the binding; every refusal is typed, with nothing asked,
-        held or sent."""
-        from core.wallet import x402_sdk
+        """An EIP-3009 x402 payment on the Crypto Pilot sheet, before any credential: EVM signing is installed and the
+        request's binding is still exactly what the quote showed. Returns the binding; every refusal is typed, with
+        nothing asked, held or sent."""
+        from core.wallet import evm, x402_sdk
 
-        x402_sdk.require_available(source_context=self.source_context)
+        evm.require_evm_dependencies("x402_eip3009_payment", source_context=self.source_context)
         binding = x402_sdk.binding_for(proposal.proposal_id)
         if binding is None or not spec.is_evm:
             raise self._fault("wallet_signing_unavailable", proposal, reason="x402_sdk_binding_missing")
@@ -1009,8 +1002,8 @@ class PaymentLifecycle:
     def _revalidate_svm(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, spec: chains.ChainIdentity, quote: dict[str, Any], *, companion: dict[str, Any] | None = None) -> dict[str, Any]:
         """:meth:`_revalidate_svm_once`, read again until the messages this approval signs (the payment and, when
         planned, the fee collection) are ones no other payment claimed (see :data:`REASON_SAME_TRANSACTION`). When the
-        chain does not move on in time the quote is superseded and nothing is claimed. A pay-kit payment is exempt here:
-        pay-kit builds its own message, bound when it is signed (:meth:`_claim_sign_and_deliver_paykit`)."""
+        chain does not move on in time the quote is superseded and nothing is claimed. A Solana x402 payment is exempt here:
+        its lane builds its own message, bound when it is signed (:meth:`_claim_sign_and_deliver_paykit`)."""
         from core.wallet import quotes
 
         deadline = time.monotonic() + _DISTINCT_MESSAGE_BUDGET_SECONDS
@@ -1169,7 +1162,7 @@ class PaymentLifecycle:
         return {"rpc": rpc, "url": url, "params": params, "nonce": nonce, "block_number": block_number, "balance": balance, "read_at": time.time()}
 
     def _revalidate_authorization(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, spec: chains.ChainIdentity, quote: dict[str, Any]) -> dict[str, Any]:
-        """Fresh chain facts right before an x402 SDK claim, while no key exists: the endpoint proves the row's chain id
+        """Fresh chain facts right before an EIP-3009 x402 claim, while no key exists: the endpoint proves the row's chain id
         and the token balance, less what other in-flight transfers hold of it, still covers the amount. The latest
         block is recorded: the observer looks for the authorization's use from there. A mismatch supersedes the quote
         and asks for a fresh preview."""
@@ -1480,30 +1473,21 @@ class PaymentLifecycle:
         with contextlib.suppress(Exception):
             settlement.apply_transition(cid, transfers.STATE_RELEASED, transfers.STATE_SIGNED_REVOKED, detail={"why": reason})
 
-    # -- a pay-kit payment from a Crypto Pilot wallet: one credential, one signing session, one paid request -----------
+    # -- a Solana x402 payment from a Crypto Pilot wallet: one credential, one signing session, one paid request -----
     def _claim_sign_and_deliver_paykit(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, spec: chains.ChainIdentity, quote: dict[str, Any],
                                        challenge: Any, decision: Any, baseline: dict[str, Any], fresh: dict[str, Any], *, binding: dict[str, Any]) -> dict[str, Any]:
         """The Pilot lane's claim (:meth:`_claim_pilot`: the quote consumed, the amount and this wallet's fee ceiling held,
-        the transfer row inserted), then pay-kit builds the payment inside the signing session and the key signs only
-        through the guard: the approved payee, amount and asset, the blockhash the lane read and recorded with the
-        claim, nothing else. Every read pay-kit's builder may make is made before the key opens. A sponsored payment's
-        id is the resource's fee payer's signature, unknown until the chain proves it, so the row keeps this wallet's own
-        signature (``payer_signature``) as the key the observer finds it by; an unsponsored one's id is that signature."""
+        the transfer row inserted), then VOOL's own builder (``core.wallet.x402_svm``) builds the payment inside the
+        signing session and the key signs only through the guard: the approved payee, amount and asset, the blockhash
+        the lane read and recorded with the claim, nothing else. The builder reads nothing from the network. The
+        payment's id is the resource's fee payer's signature, unknown until the chain proves it, so the row keeps this
+        wallet's own signature (``payer_signature``) as the key the observer finds it by."""
         from core.vool_wallet import b58encode
-        from core.wallet import paykit_mpp, paykit_x402, pilot_custody, settlement, transfers
-        from core.wallet import x402 as wallet_x402
+        from core.wallet import paykit_x402, pilot_custody, settlement, transfers
         from core.wallet.store import connection
 
-        mpp = int(binding.get("version") or 0) == wallet_x402.BINDING_VERSION_PAYKIT_MPP
-        terms = paykit_mpp.terms_for(binding, proposal, payer=profile.public_key) if mpp else paykit_x402.terms_for(binding, proposal)
-        payer_pays_fee = bool(terms.get("payer_pays_fee"))
+        terms = paykit_x402.terms_for(binding, proposal)
         terms["recent_blockhash"] = str(fresh["blockhash"])
-        try:
-            reader = paykit_mpp.reader_before_signing(binding, fresh["rpc"], blockhash=fresh["blockhash"]) if mpp else None
-        except WalletFault:
-            raise
-        except Exception as exc:
-            raise self._fault("wallet_quote_unavailable", proposal, reason=f"paykit_read_failed:{type(exc).__name__}") from None
         terms_digest = hashlib.sha256(json.dumps({**terms, "request_digest": str(binding.get("request_digest") or "")}, sort_keys=True).encode("utf-8")).hexdigest()
         pid = proposal.proposal_id
         effects: dict[str, Any] = {}
@@ -1523,21 +1507,18 @@ class PaymentLifecycle:
                 effects = {"sign": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN), "transaction": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)}
                 guarded = paykit_x402.GuardedSigner(paykit_x402.PilotKeySigner(session), terms=terms)
                 self._begin_attempt(effects["sign"])  # consume immediately BEFORE the signing execution
-                if mpp:
-                    header = paykit_mpp.build_authorization(binding, guarded, rpc=None, proposal=proposal, reader=reader)
-                else:
-                    header = paykit_x402.build_payment_header(binding, guarded, blockhash=str(fresh["blockhash"]))
+                header = paykit_x402.build_payment_header(binding, guarded, blockhash=str(fresh["blockhash"]))
                 if not guarded.signed_message:
                     raise wallet_fault("wallet_signature_invalid", authority=AUTHORITY, context={"proposal_id": pid, "reason": "paykit_built_without_signing"}, source_context=self.source_context)
                 own = b58encode(bytes(guarded.signature))
                 with connection() as conn:
                     limits._begin_immediate(conn)
-                    # the message pay-kit built and this key signed: another payment's identical message (a challenge that
+                    # the message the builder made and this key signed: another payment's identical message (a challenge that
                     # repeats its terms, its memo and its blockhash) is that payment's transaction, with the same signature
                     proposals._claim_message(conn, pid, network=proposal.network, message_digest=hashlib.sha256(bytes(guarded.signed_message)).hexdigest())
                     transfers.transition(
                         conn, pid, transfers.STATE_SIGNED, expected_state=transfers.STATE_CLAIMED, now=time.time(), owner_token=claimed["owner_token"],
-                        tx_id=own if payer_pays_fee else None, payer_signature=own, lease_until=time.time() + settlement.SIGNER_BUDGET_SECONDS,
+                        tx_id=None, payer_signature=own, lease_until=time.time() + settlement.SIGNER_BUDGET_SECONDS,
                         effect_instance_id=str(reservation.get("effect_instance_id") or ""),
                     )
             except transfers.TransferTransitionError as exc:
@@ -1559,7 +1540,7 @@ class PaymentLifecycle:
                     self._cancel_effect(effect, reason=exc.code)
                 settlement.release_claimed(pid, reason=exc.code)
                 raise self._fault(exc.code, proposal, reason=str(exc.context.get("reason") or exc.code)) from None
-            except Exception as exc:  # pay-kit refused to build: nothing was signed or sent
+            except Exception as exc:  # the payment could not be built: nothing was signed or sent
                 for effect in effects.values():
                     self._cancel_effect(effect, reason=type(exc).__name__)
                 settlement.release_claimed(pid, reason=f"paykit_build_failed:{type(exc).__name__}")
@@ -1570,11 +1551,11 @@ class PaymentLifecycle:
                 self._cancel_effect(effect, reason="credential_rotated_before_send")
             settlement.revoke_signed(pid, reason="credential_rotated_before_send")
             raise self._fault("wallet_signing_unavailable", proposal, reason="credential_rotated_before_send", status=transfers.STATE_SIGNED_REVOKED)
-        return self._deliver_paykit(proposal, profile, binding, fresh, effects, guarded, header=header, mpp=mpp)
+        return self._deliver_paykit(proposal, profile, binding, fresh, effects, guarded, header=header)
 
     def _deliver_paykit(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, binding: dict[str, Any], fresh: dict[str, Any],
-                        effects: dict[str, Any], guarded: Any, *, header: tuple[str, str], mpp: bool) -> dict[str, Any]:
-        """The pay-kit transmit site of the Crypto Pilot lane: the STORED request goes once to the challenged origin with
+                        effects: dict[str, Any], guarded: Any, *, header: tuple[str, str]) -> dict[str, Any]:
+        """The Solana x402 transmit site of the Crypto Pilot lane: the STORED request goes once to the challenged origin with
         the payment. Before it leaves, the guards of :meth:`send_signed` (the endpoint proves the row's chain, the
         blockhash still has validity left, the target passes the outbound policy, the effect record is marked dispatched,
         and one transaction checks the freeze, the environment, the control epochs, the deadline, the cancel flag, the
@@ -1583,7 +1564,7 @@ class PaymentLifecycle:
         transaction the chain proves carries this wallet's signature over exactly these bytes becomes its id, never one
         the resource merely names. Nothing is released here once the request left."""
         from core.runtime_continuity import get_unresolved_effect, mark_effect_dispatched
-        from core.wallet import controls, environment, paykit_mpp, paykit_x402, settlement, transfers
+        from core.wallet import controls, environment, paykit_x402, settlement, transfers
         from core.wallet import x402 as wallet_x402
         from core.wallet.store import connection
 
@@ -1673,7 +1654,7 @@ class PaymentLifecycle:
             unanswered = f"submit_unknown:{type(exc).__name__}"
         status = int(answer["status"]) if answer is not None else 0
         body = bytes(answer["body"] or b"") if answer is not None else b""
-        claim = (paykit_mpp if mpp else paykit_x402).settlement_claim(answer.get("headers")) if answer is not None else {}
+        claim = paykit_x402.settlement_claim(answer.get("headers")) if answer is not None else {}
         claimed_tx = str(claim.get("transaction") or "")
         kind = "no_answer" if answer is None else ("submitted" if status < 400 and claimed_tx else "other_error")
         resource_digest = redaction.publish_identifier(hashlib.sha256(body).hexdigest())
@@ -1711,17 +1692,17 @@ class PaymentLifecycle:
         receipts.journal_terminal({**base, "state": state, "tx_id": view.get("tx_id") or "", "evidence_kind": view.get("evidence_kind")}, source_context=self.source_context)
         receipts.register_execution(source_context=self.source_context, proposal=proposal, ok=state == transfers.STATE_CONFIRMED, status=state, tx_signature=view.get("tx_id") or "")
         return {"transfer": view, "duplicate": False, "paykit": {
-            "protocol": "mpp" if mpp else "x402", "resource_status": status, "delivered": delivered, "unanswered": unanswered,
+            "protocol": "x402", "resource_status": status, "delivered": delivered, "unanswered": unanswered,
             "claimed_transaction_unproven": bool(claimed_tx and verdict not in ("settled", "failed")),
         }}
 
     def _claim_sign_and_deliver_x402_sdk(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, spec: chains.ChainIdentity, quote: dict[str, Any],
                                          challenge: Any, decision: Any, baseline: dict[str, Any], fresh: dict[str, Any], *, binding: dict[str, Any]) -> dict[str, Any]:
         """The Pilot lane's claim (:meth:`_claim_pilot`: the quote consumed, the amount held with no fee, the row inserted
-        with the block the chain is searched from), then the x402 Foundation SDK builds the payment inside the signing
+        with the block the chain is searched from), then VOOL's own builder makes the payment inside the signing
         session and the key signs ONE EIP-3009 authorization through the guard
         (:class:`core.wallet.x402_sdk.GuardedTypedDataSigner`): the registry's token and EIP-712 domain on this chain,
-        this wallet as payer, the approved payee and amount, a window no longer than the quote showed. The SDK reads
+        this wallet as payer, the approved payee and amount, a window no longer than the quote showed. The builder reads
         nothing from the network for it, and the key signs typed data only, never a transaction. The row keeps the
         authorization's nonce and window, from which the observer proves its use or its expiry unused."""
         from core.wallet import pilot_custody, settlement, transfers, x402_sdk
@@ -1767,12 +1748,12 @@ class PaymentLifecycle:
                 settlement.release_claimed(pid, reason=f"sign_cas_lost:{exc}")
                 raise self._fault("wallet_duplicate_payment", proposal, reason=f"sign_cas_lost:{exc}") from None
             except WalletFault as exc:
-                # the guard refused what the SDK asked to sign, or the build stopped typed: nothing was signed or sent
+                # the guard refused what it was asked to sign, or the build stopped typed: nothing was signed or sent
                 for effect in effects.values():
                     self._cancel_effect(effect, reason=exc.code)
                 settlement.release_claimed(pid, reason=exc.code)
                 raise self._fault(exc.code, proposal, reason=str(exc.context.get("reason") or exc.code)) from None
-            except Exception as exc:  # the SDK refused to build: nothing was signed or sent
+            except Exception as exc:  # the payment could not be built: nothing was signed or sent
                 for effect in effects.values():
                     self._cancel_effect(effect, reason=type(exc).__name__)
                 settlement.release_claimed(pid, reason=f"x402_sdk_build_failed:{type(exc).__name__}")
@@ -1787,7 +1768,7 @@ class PaymentLifecycle:
 
     def _deliver_x402_sdk(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, binding: dict[str, Any], fresh: dict[str, Any],
                           effects: dict[str, Any], guarded: Any, *, header: tuple[str, str]) -> dict[str, Any]:
-        """The x402 SDK transmit site of the Crypto Pilot lane: the STORED request goes once to the challenged origin with
+        """The EIP-3009 x402 transmit site of the Crypto Pilot lane: the STORED request goes once to the challenged origin with
         the authorization. Before it leaves, the guards of :meth:`_deliver_paykit` (the endpoint proves the row's chain,
         the authorization's window has time left on the chain's clock and this one, the target passes the outbound
         policy, the effect record is marked dispatched, and one transaction checks the freeze, the environment, the
@@ -2009,10 +1990,10 @@ class PaymentLifecycle:
         if row is None:
             raise self._fault("wallet_not_found", proposal, reason="no_transfer_row")
         if str(proposal.origin) in proposals.PAYKIT_ORIGINS:
-            # a pay-kit payment leaves only with the one request it pays for (:meth:`_deliver_paykit`), never on its own
+            # a Solana x402 payment leaves only with the one request it pays for (:meth:`_deliver_paykit`), never on its own
             raise self._fault("wallet_network_disabled", proposal, reason="paykit_payment_leaves_with_its_request", status=str(row["state"]))
         if str(proposal.origin) == proposals.ORIGIN_X402_SDK:
-            # an x402 SDK authorization leaves only with the one request it pays for (:meth:`_deliver_x402_sdk`)
+            # an EIP-3009 x402 authorization leaves only with the one request it pays for (:meth:`_deliver_x402_sdk`)
             raise self._fault("wallet_network_disabled", proposal, reason="x402_sdk_payment_leaves_with_its_request", status=str(row["state"]))
         if row["state"] != transfers.STATE_SIGNED:
             raise self._fault("wallet_duplicate_payment", proposal, reason=f"not_signed:{row['state']}", status=str(row["state"]))
@@ -2138,10 +2119,10 @@ class PaymentLifecycle:
         proposal = self._load(proposal_id)
         self._require_signable_row(proposal)
         if str(proposal.origin) in proposals.PAYKIT_ORIGINS:
-            # an external wallet would sign a plain transfer this wallet then broadcasts: never the pay-kit payment
+            # an external wallet would sign a plain transfer this wallet then broadcasts: never the Solana x402 payment
             raise self._fault("wallet_signing_unavailable", proposal, reason="paykit_external_signer_not_supported")
         if str(proposal.origin) == proposals.ORIGIN_X402_SDK:
-            # the SDK lane pays from a Crypto Pilot wallet's own key, on its sheet: never through an external wallet
+            # the EIP-3009 lane pays from a Crypto Pilot wallet's own key, on its sheet: never through an external wallet
             raise self._fault("wallet_signing_unavailable", proposal, reason="x402_sdk_external_signer_not_supported")
         if not proposal.tx_signature and proposal.state in (proposals.STATE_PENDING_APPROVAL, proposals.STATE_APPROVED, proposals.STATE_AWAITING_SIGNATURE):
             # no bytes to sign leave for a payment on a channel that is off: not a new request, a resumed one or a re-opened one
@@ -2443,7 +2424,7 @@ class PaymentLifecycle:
         except WalletFault:
             return SimulationResult(False, 0, "dependency:evm_stack_absent")
         if str(proposal.origin) == proposals.ORIGIN_X402_SDK:
-            # an x402 SDK payment moves the registry's EIP-3009 token by an authorization the site's facilitator submits
+            # an EIP-3009 x402 payment moves the registry's token by an authorization the site's facilitator submits
             from core.wallet import x402_sdk
 
             token = x402_sdk.eip3009_asset(spec.network)
@@ -2469,7 +2450,7 @@ class PaymentLifecycle:
         human = _human_amount(proposal.amount_minor, decimals)
         binding = v2_binding_for(proposal.proposal_id) or {}
         if not binding and str(proposal.origin) in proposals.PAYKIT_ORIGINS:
-            # the pay-kit lane: the approval binds the resource origin and the caller's method, and its fee is the
+            # the Solana x402 lane: the approval binds the resource origin and the caller's method, and its fee is the
             # resource's (sponsored), never this wallet's
             from core.wallet import paykit_x402
 
@@ -2661,32 +2642,29 @@ class PaymentLifecycle:
         receipts.register_execution(source_context=self.source_context, proposal=proposal, ok=final_state == proposals.STATE_CONFIRMED, status=final_state, tx_signature=tx_hash)
         return receipt
 
-    # -- the pay-kit lane: claim -> pay-kit builds -> guarded signature -> ONE delivery -> chain-proven settlement ------
+    # -- the Solana x402 lane: claim -> own builder -> guarded signature -> ONE delivery -> chain-proven settlement ------
     def _execute_paykit(self, proposal: proposals.TransactionProposal, profile: custody.WalletProfile, binding: dict[str, Any] | None, *,
                         decision: Any, device_signer: Any, rpc: RpcClient | None, approved: approval_module.ApprovalChallenge) -> receipts.WalletReceipt:
-        """An approved pay-kit proposal, exactly once. Before the claim: the binding, pay-kit and the proven endpoint
-        exist. After it: pay-kit builds the payment and this wallet signs only through the guard (the approved payee,
+        """An approved Solana x402 proposal, exactly once. Before the claim: the binding and the proven endpoint exist,
+        and it is not an MPP charge parked before 0.8.1. After it: VOOL's own builder makes the payment and this wallet
+        signs only through the guard (the approved payee,
         amount and asset, nothing else); the STORED request goes once to the challenged origin; settlement is the
         chain's word, never the resource's. Only a refusal of the target itself (before any socket) releases the hold;
         anything else the request meets, answered or not, is decided by the chain, and what it does not prove keeps the
         hold as unknown."""
-        from core.wallet import paykit_mpp, paykit_x402
+        from core.wallet import paykit_x402
         from core.wallet import x402 as wallet_x402
 
         if binding is None:
             raise self._fault("wallet_signing_unavailable", proposal, reason="paykit_binding_missing")
-        mpp = int(binding.get("version") or 0) == wallet_x402.BINDING_VERSION_PAYKIT_MPP
-        paykit_x402.require_available(source_context=self.source_context)
         if profile.mode != custody.MODE_POCKET_SEALED:
             raise self._fault("wallet_signing_unavailable", proposal, reason="paykit_external_signer_not_supported")
         if rpc is None:
             rpc = self._prove_before_claim(proposal)
-        terms = paykit_mpp.terms_for(binding, proposal, payer=profile.public_key) if mpp else paykit_x402.terms_for(binding, proposal)
-        # a sponsored payment costs this wallet exactly the amount; an unsponsored MPP charge also its fee, and the hold
-        # takes exactly the fee the owner approved: never one worked out afresh here
-        payer_pays_fee = bool(terms.get("payer_pays_fee"))
+        terms = paykit_x402.terms_for(binding, proposal)
+        # the resource's fee payer pays the fee: the payment costs this wallet exactly the amount, as the owner approved
         fee_minor = _minor(approved.max_network_fee_minor)
-        if payer_pays_fee == bool(approved.sponsored_gas) or (payer_pays_fee and (fee_minor <= 0 or fee_minor != _minor(binding.get("max_network_fee_minor")))) or (not payer_pays_fee and fee_minor):
+        if not approved.sponsored_gas or fee_minor:
             raise self._fault("wallet_approval_rejected", proposal, reason="paykit_fee_not_what_was_approved")
         try:
             blockhash = rpc.latest_blockhash()
@@ -2699,17 +2677,14 @@ class PaymentLifecycle:
             signer = device_signer or signers.signer_for(profile, pin=decision.pin_unlock or None, proposal_id=proposal.proposal_id)
             guarded = paykit_x402.GuardedSigner(signer, terms=terms)
             self._begin_attempt(effects["sign"])  # consume immediately BEFORE the signing execution
-            if mpp:
-                header_name, header_value = paykit_mpp.build_authorization(binding, guarded, rpc=rpc, proposal=proposal)
-            else:
-                header_name, header_value = paykit_x402.build_payment_header(binding, guarded, blockhash=blockhash)
+            header_name, header_value = paykit_x402.build_payment_header(binding, guarded, blockhash=blockhash)
             if not guarded.signed_message:
                 raise wallet_fault("wallet_signature_invalid", authority=AUTHORITY, context={"proposal_id": proposal.proposal_id, "reason": "paykit_built_without_signing"}, source_context=self.source_context)
         except WalletFault as exc:
             self._close_effect(effects["sign"], ok=False, reason=exc.code)
             self._abort_before_broadcast(proposal, {"transaction": effects["transaction"]}, state=proposals.STATE_FAILED, fault_code=exc.code, reason=str(exc.context.get("reason") or exc.code))
             raise self._fault(exc.code, proposal, reason=str(exc.context.get("reason") or exc.code)) from None
-        except Exception as exc:  # pay-kit refused to build: nothing was signed or sent
+        except Exception as exc:  # the payment could not be built: nothing was signed or sent
             reason = f"paykit_build_failed:{type(exc).__name__}"
             self._close_effect(effects["sign"], ok=False, reason=reason)
             self._abort_before_broadcast(proposal, {"transaction": effects["transaction"]}, state=proposals.STATE_FAILED, fault_code="wallet_signing_unavailable", reason=reason)
@@ -2719,7 +2694,7 @@ class PaymentLifecycle:
         try:
             self._bind_message(proposal, guarded.signed_message)
         except proposals.MessageClaimedError as taken:
-            # pay-kit built a message another payment already claimed (a challenge that repeats its terms, its memo and its
+            # the builder made a message another payment already claimed (a challenge that repeats its terms, its memo and its
             # blockhash): signed by this key it IS that payment's transaction, with the same signature. It never leaves
             # and the hold goes: this payment was already made, never twice.
             self._abort_before_broadcast(proposal, {"transaction": effect}, state=proposals.STATE_REJECTED, fault_code="wallet_duplicate_payment", reason=REASON_SAME_TRANSACTION)
@@ -2764,48 +2739,26 @@ class PaymentLifecycle:
             unanswered = f"submit_unknown:{type(exc).__name__}"
         status = int(answer["status"]) if answer is not None else 0
         body = bytes(answer["body"] or b"") if answer is not None else b""
-        claim = (paykit_mpp if mpp else paykit_x402).settlement_claim(answer.get("headers")) if answer is not None else {}
+        claim = paykit_x402.settlement_claim(answer.get("headers")) if answer is not None else {}
         claimed_tx = str(claim.get("transaction") or "")
-        settlement, charged_fee = paykit_x402.chain_settlement(rpc, claimed_tx, signed_message=guarded.signed_message, payer=profile.public_key)
+        settlement, _charged = paykit_x402.chain_settlement(rpc, claimed_tx, signed_message=guarded.signed_message, payer=profile.public_key)
         proven_tx = claimed_tx
-        if settlement == "unknown" and payer_pays_fee and guarded.signature:
-            # this wallet is the fee payer, so the transaction's id is its OWN signature: the chain answers for it
-            # whatever the resource did or did not claim
-            from solders.signature import Signature
-
-            own_tx = str(Signature.from_bytes(guarded.signature))
-            if own_tx != claimed_tx:
-                settlement, charged_fee = paykit_x402.chain_settlement(rpc, own_tx, signed_message=guarded.signed_message, payer=profile.public_key)
-                proven_tx = own_tx
         # only a transaction the chain proved is OURS goes on the proposal: an unproven id the resource named is never
         # evidence (reconciliation would otherwise confirm the payment on whatever transaction it pointed at)
         tx_signature = proven_tx if settlement in ("settled", "failed") else ""
         resource_digest = redaction.publish_identifier(hashlib.sha256(body).hexdigest())
         delivered = settlement == "settled" and answer is not None and status < 400
-        # the fee this wallet paid, as the chain charged it: a payer-paid fee is charged whether the charge landed or
-        # failed and settles at what the chain charged (the reserved maximum only when the chain did not say); a
-        # sponsored fee is the resource's own. While the outcome is unknown the reserved fee stays held, not settled
-        if not payer_pays_fee:
-            charged_fee, fee_settled = 0, 0
-        else:
-            fee_settled = (charged_fee if charged_fee is not None else fee_minor) if settlement in ("settled", "failed") else None
+        # the fee is the resource's fee payer's own: this wallet pays none
+        charged_fee, fee_settled = 0, 0
         if settlement == "settled":
-            if payer_pays_fee:
-                limits.settle_landed_on_chain(proposal.proposal_id, charged_fee_minor=charged_fee)
-            else:
-                limits.settle_spend(proposal.proposal_id)
+            limits.settle_spend(proposal.proposal_id)
             proposals.transition(proposal.proposal_id, proposals.STATE_BROADCAST, detail={"settlement": "submitted", "resource_status": status}, tx_signature=tx_signature)
             proposals.transition(proposal.proposal_id, proposals.STATE_CONFIRMED, detail={"tx_signature": tx_signature, "settlement": settlement}, tx_signature=tx_signature)
             reconciliation.resolve_payment_effect(proposal.proposal_id, applied=True, evidence=tx_signature, source="provider")
             final_state = proposals.STATE_CONFIRMED
         elif settlement == "failed":
-            # the chain holds OUR signed message under that signature and it failed: the amount never moved. A fee this
-            # wallet paid was charged all the same, so its hold settles to that fee alone, the way the Pilot lane
-            # settles a transfer that failed on chain
-            if payer_pays_fee:
-                limits.settle_failed_on_chain(proposal.proposal_id, charged_fee_minor=charged_fee)
-            else:
-                limits.release_spend(proposal.proposal_id)
+            # the chain holds OUR signed message under that signature and it failed: the amount never moved
+            limits.release_spend(proposal.proposal_id)
             reconciliation.resolve_payment_effect(proposal.proposal_id, applied=False, evidence=tx_signature, source="provider")
             proposals.transition(proposal.proposal_id, proposals.STATE_FAILED, detail={"settlement": settlement, "resource_status": status}, tx_signature=tx_signature, fault_code="wallet_broadcast_failed")
             final_state = proposals.STATE_FAILED
@@ -2823,11 +2776,11 @@ class PaymentLifecycle:
         receipts.journal_terminal({**base, "state": final_state, "tx_signature": redaction.publish_identifier(tx_signature) if tx_signature else ""}, source_context=self.source_context)
         self._close_effect(effect, ok=final_state == proposals.STATE_CONFIRMED, reason=final_state)
         proposal = self._load(proposal.proposal_id)
-        receipt = receipts.record_receipt(proposal, state=final_state, tx_signature=tx_signature, extra={("mpp_paykit" if mpp else "x402_paykit"): {
+        receipt = receipts.record_receipt(proposal, state=final_state, tx_signature=tx_signature, extra={"x402_paykit": {
             "request_digest": str(binding.get("request_digest") or ""), "url": url, "method": method, "resource_status": status,
             "resource_digest": resource_digest, "resource_bytes": len(body), "settlement": settlement, "delivered": delivered,
             "claimed_transaction_unproven": bool(claimed_tx and not tx_signature), "unanswered": unanswered,
-            "payer_pays_fee": payer_pays_fee, "charged_fee_minor": charged_fee, "fee_settled_minor": fee_settled, "fee_asset": chains.native_asset(proposal.network).symbol,
+            "payer_pays_fee": False, "charged_fee_minor": charged_fee, "fee_settled_minor": fee_settled, "fee_asset": chains.native_asset(proposal.network).symbol,
         }})
         receipts.register_execution(source_context=self.source_context, proposal=proposal, ok=final_state == proposals.STATE_CONFIRMED, status=final_state, tx_signature=tx_signature)
         if unanswered and final_state == proposals.STATE_BROADCAST:
@@ -3044,22 +2997,6 @@ def end_refused(proposal_id: str, state: str, *, fault_code: str, expected_state
     ended = proposals._get(conn, proposal_id)
     receipts._record_refusal(conn, ended, fault_code=fault_code, **refusal)
     return ended
-
-
-def _bind_paykit_payer_fee(proposal: proposals.TransactionProposal) -> int:
-    """The fee an unsponsored MPP charge costs this wallet (its simulated signature fee plus the priority bound),
-    written on its binding with its asset while the proposal is still being prepared, so no approval ever reads a
-    charge without it. 0 for a sponsored charge, an x402 pay-kit payment, or a proposal with no pay-kit binding (its
-    approval refuses later)."""
-    from core.wallet import paykit_mpp, paykit_x402
-    from core.wallet import x402 as wallet_x402
-
-    binding = paykit_x402.binding_for(proposal.proposal_id)
-    if binding is None or int(binding.get("version") or 0) != wallet_x402.BINDING_VERSION_PAYKIT_MPP or str(binding.get("fee_payer") or ""):
-        return 0
-    fee = paykit_mpp.payer_fee_minor(proposal)
-    wallet_x402._update_binding(str(binding.get("request_digest") or ""), max_network_fee_minor=fee, fee_asset=chains.native_asset(proposal.network).symbol)
-    return fee
 
 
 def _svm_fee_for(proposal: proposals.TransactionProposal) -> int:

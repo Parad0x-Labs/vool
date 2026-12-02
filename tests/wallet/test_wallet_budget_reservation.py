@@ -209,17 +209,14 @@ def test_a_failed_broadcast_terminates_the_transaction_effect_once_and_releases_
     assert limits.reservation_state(p.proposal_id) == limits.RESERVATION_RELEASED
 
 
-def test_effect_budget_binds_the_wallet_transaction_class_through_the_gateway(wallet_env):
-    eb = pytest.importorskip("core.effect_budget", reason=EFFECT_BUDGET_DEPENDENCY)
+def test_effect_budget_binds_the_wallet_transaction_class_through_the_gateway(wallet_env, one_wallet_transaction_per_session):
+    eb = one_wallet_transaction_per_session
     from core.wallet import approval, custody, lifecycle, proposals
     from core.wallet.errors import WalletFault
 
     assert eb.gateway_budget_class(CONTRACT_TRANSACTION) == CONTRACT_TRANSACTION and eb.gateway_budget_class(CONTRACT_SIGN) == CONTRACT_SIGN
     contract = eb.wallet_effect_budget_contract()
     assert set(contract.budget_classes) == {CONTRACT_TRANSACTION, CONTRACT_SIGN}
-    eb.reset_effect_budget_process_state()
-    token = eb.grant_operator_budget_authority("wallet budget proof")  # outside any effect scope, as the contract demands
-    eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(budget_class=CONTRACT_TRANSACTION, scope=eb.SCOPE_SESSION, new_limit=1, window_seconds=0.0, note="one transaction per session")])
     # a real chain moves on between payments; equal payments inside one blockhash are test_wallet_one_transaction_per_payment's
     wallet_env["rpc"].blockhash_moves_every_read = True
     profile = _pocket(custody)
