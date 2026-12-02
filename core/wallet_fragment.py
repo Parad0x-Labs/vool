@@ -1414,6 +1414,9 @@ function agentControls(cp){
   }
   // what a create said stays under the button that was pressed, across the redraws that follow it
   var blockSaid = {};
+  // the network the person picked for an agent's new wallet: a redraw of this block (its facts read again in the
+  // background) builds a new picker, which keeps that pick instead of starting again on the first network
+  var pickedNet = {};
   function agentBlock(d, agent){
     {
       var block = el('div', 'vw-cx-agent'); block.setAttribute('data-agent', agent.agent_id);
@@ -1432,6 +1435,8 @@ function agentControls(cp){
         var row = el('div', 'vw-cx-actions');
         var pick = el('select', 'vw-limit'); pick.id = 'vwAgentNet_' + agent.agent_id; pick.setAttribute('aria-label', 'network for the wallet of ' + agent.name);
         open.forEach(function(n){ var o = el('option', null, n.name); o.value = n.network; pick.appendChild(o); });
+        if (open.some(function(n){ return n.network === pickedNet[agent.agent_id]; })) pick.value = pickedNet[agent.agent_id];
+        pick.addEventListener('change', function(){ pickedNet[agent.agent_id] = pick.value; });
         // two of these sit one above the other (the assistant's and the Skills & plugins one): each button names whose wallet it makes
         var create = el('button', 'vw-btn', (agent.wallets || []).length ? 'Create a wallet on another network'
           : (agent.agent_id === 'addons' ? WT('wallet.agents.create_addons', 'Create the Skills & plugins wallet') : WTF('wallet.agents.create_agent', 'Create a wallet for {name}', { name: agent.name })));
