@@ -21,11 +21,28 @@ Type in **Find a provider…** or open a category:
 | Web search | A search API for live lookups: Serper, Brave Search, Tavily, Exa, Firecrawl, Jina or You.com. Built-in search without a key stays available |
 | Blockchain data | Read-only wallet, token and transaction lookups in any chat: Helius, Alchemy, Solscan, Etherscan or Moralis. These keys never sign or pay |
 | Market data | A CoinGecko key raises the limits on live crypto prices. Prices keep working without one |
+| X (Twitter) | Your own X developer app keys |
+| Chat apps | A Telegram or Discord bot, so you can talk to your VOOL from there |
+| Prediction markets | Read-only Kalshi and Polymarket connections; see [Prediction markets](prediction-markets.md) |
 
 Each provider shows a short description, an **Official site ↗** link where one exists, and **Add
-key**, which picks that provider in the form below. A provider you already added shows **Key
-saved** and **Manage key**. Blockchain data providers also have **Setup steps**: where to sign up,
-which key to copy, and which chains the key covers.
+key**, which picks that provider in the form below (for X, the chat apps and the prediction
+markets the button opens their own setup instead). A provider you already added shows **Key
+saved** and **Manage key**.
+
+Every entry also has **Help to connect**. It opens a short guide in four parts:
+
+1. **Get it**: where to sign in and how to make the key. Blockchain data providers also say which
+   chains the key covers.
+2. **Paste it**: where in VOOL the key goes.
+3. **Check it works**: what VOOL checks, and how to check it again later with **Test**.
+4. **If it doesn't work**: the common problems, each with what to do. Wrong key, a key that
+   stopped working, a key without permission, no credit left, too many requests, VOOL could not
+   reach the service, and the service being down. Some entries add their own, like Kalshi's clock
+   check.
+
+**Help to connect** is also next to the provider list in the form below, once a provider with a
+guide is chosen.
 
 Plans, prices and quotas are set by each provider. Check its official site before adding credit.
 
