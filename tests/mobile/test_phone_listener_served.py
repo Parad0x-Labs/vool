@@ -115,9 +115,13 @@ def process_desktop(home):
                                                            "phone_port": phone_port, "exit": process.returncode}))
             # The daemon's own lines about the phone socket, shown with a failing test's teardown output: a
             # dropped phone request on CI (#716) left nothing to read once the temporary home was gone.
-            with suppress(OSError):
-                lines = (home / "daemon.log").read_text(errors="replace").splitlines()
-                print("\n".join(line for line in lines if "phone listener" in line or "Traceback" in line)[-4000:])
+            # The daemon moves its logging into its own rotating file once it starts, so the stdout
+            # capture alone missed "phone listener request failed" (CI d08a705a, pairing claim 500).
+            lines = []
+            for path in [home / "daemon.log", *sorted(home.rglob("vool_api.log*"))]:
+                with suppress(OSError):
+                    lines += path.read_text(errors="replace").splitlines()
+            print("\n".join(line for line in lines if "phone listener" in line or "Traceback" in line)[-4000:])
 
 
 def test_fresh_off_and_upgrade_ignore_legacy_bind(desktop, monkeypatch):

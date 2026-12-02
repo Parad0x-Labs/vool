@@ -26,6 +26,7 @@ _MAX_BODY = 6 * 1024 * 1024
 _HEADER_DEADLINE = 5.0
 _MIN_BODY_RATE = 16 * 1024  # bytes per second a real phone easily beats
 _RATE_WINDOW = 10.0  # seconds: rides out a phone's network stall; a burst then a drip ages out
+_HEAD_PEEK = 64 * 1024  # bytes looked at, without reading, for a complete request head
 
 
 def _recent_rate(progress, now):
@@ -35,6 +36,21 @@ def _recent_rate(progress, now):
         return 0.0
     first_at, first_bytes = recent[0]
     return (progress["bytes"] - first_bytes) / max(now - first_at, 0.5)
+
+
+def _head_waiting(connection) -> bool:
+    """Whether a whole request head already sits unread in this connection's socket buffer.
+
+    Such a client has sent everything it owes: it is waiting for this server's own handler to
+    read it, so it is never a slow header sender, however long that handler takes to start."""
+    flags = socket.MSG_PEEK | getattr(socket, "MSG_DONTWAIT", 0)
+    if flags == socket.MSG_PEEK:
+        return False  # no non-blocking peek on this platform: never block the accept path
+    try:
+        waiting = connection.recv(_HEAD_PEEK, flags)
+    except OSError:
+        return False
+    return b"\r\n\r\n" in waiting
 
 
 def _settings_path() -> Path:
@@ -147,6 +163,10 @@ class _Server(ThreadingHTTPServer):
                 if progress["body"] and (rate >= _MIN_BODY_RATE or (
                         not progress["bytes"] and elapsed < 1)):
                     continue
+                # A sent head is not a dripping one: whether the handler has parsed it already, or
+                # it is still waiting unread for a handler thread that has not started yet.
+                if not progress["body"] and (progress.get("head") or _head_waiting(request)):
+                    continue
                 others.append(((progress["body"], rate, progress["started"]), request))
             if not others:
                 return False
@@ -199,6 +219,12 @@ class _Server(ThreadingHTTPServer):
                 while len(recent) > 1 and now - recent[0][0] > _RATE_WINDOW:
                     recent.pop(0)
 
+    def head_received(self, request):
+        with self.source_lock:
+            progress = self.reading.get(request)
+            if progress is not None:
+                progress["head"] = True
+
     def finished_reading(self, request):
         with self.source_lock:
             self.reading.pop(request, None)
@@ -245,6 +271,12 @@ def _handler(manager, client_host=None):
         def finish(self):
             self._deadline.cancel()
             super().finish()
+
+        def parse_request(self):
+            parsed = super().parse_request()
+            if parsed:
+                self.server.head_received(self.request)
+            return parsed
 
         def log_message(self, *_args):
             # No URLs, pairing ids, grants or bodies in access logs.

@@ -3,8 +3,9 @@
 Crypto is **off by default**. When you turn it on, VOOL's wallet covers the mainnet chains
 listed below, with caps, your approval and a receipt for every payment. Websites that ask
 for x402 payment in USDC on Base or Base Sepolia can be paid from your Crypto Pilot wallet:
-one approval with your PIN, within your limits. No live mainnet payment has been made with
-this yet, and paying through Solana pay-kit is not included in the downloads. The
+one approval with your PIN, within your limits. Websites on Solana that offer x402 payment in
+USDC and pay the network fee themselves can be paid the same way. No live mainnet payment has
+been made with either yet. The
 pay-per-call option in the model marketplace in Settings can pay from the Solana Mainnet
 Crypto Pilot wallet; each call waits for your approval within your limits and shows the
 0.1% VOOL fee, and it has not yet been tested on a real chain.

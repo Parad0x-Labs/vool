@@ -24,6 +24,7 @@ _MODEL_HELP = {
 def provider_key_guide(locale: str = "en") -> list[dict]:
     from core.cloud_providers import PROVIDERS
     from core.coingecko_auth import PLANS as COINGECKO_PLANS
+    from core.connect_help import connection_groups, key_help
     from core.i18n.catalog import catalog_for
     from core.search_providers import SEARCH_PROVIDERS
 
@@ -52,7 +53,7 @@ def provider_key_guide(locale: str = "en") -> list[dict]:
         chain.append(dict(provider=pid, label=row["label"], slot=row["slot"], url=row["url"],
                           description=text(f"keyguide.provider.{pid}.description", row["description"]),
                           steps=steps, notes=notes, chains=row["chains"]))
-    return [
+    groups = [
         dict(id="models", title=text("keyguide.models.title", "AI models"),
              description=text("keyguide.models.description",
                               "Connect a cloud model provider. Local models need no API key."), providers=models),
@@ -76,3 +77,7 @@ def provider_key_guide(locale: str = "en") -> list[dict]:
                              url=plan.signup_url)
                         for plan in COINGECKO_PLANS.values()]),
     ]
+    for group in groups:
+        for row in group["providers"]:
+            row.update(key_help(locale, row["provider"], row["label"], group=group["id"], steps=row.get("steps")))
+    return groups + connection_groups(locale)

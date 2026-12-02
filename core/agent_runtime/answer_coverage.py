@@ -2551,6 +2551,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
     #: items are the proposed system's features, not instructions to the runtime, whatever verb
     #: they open with. A list under a REQUEST ("Do the following:") keeps its steps.
     colon_owner: str | None = None
+    conditioned = -1  # the index of the last fronted condition, whose next fragment is its branch
     for index, (text, start, end, slice_id) in enumerate(fragments):
         tokens = _unit_tokens(text)
         leaders, body = _leader_split(tokens)
@@ -2581,6 +2582,21 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             # A question wholly inside explicitly supplied file contents is still data.
             # Keep the looser overlap rule guarded so the surrounding write remains a request.
             kind = KIND_LITERAL
+        elif last_request is not None and conditioned == index - 1:
+            # The branch a fronted condition hands over to ("if not, NAME ONE SPICE"): one alternative
+            # answer to the request before the condition, carried in that request's execution text --
+            # never a demand of its own, since only one branch can apply.
+            kind = KIND_ENUMERATION
+        elif (
+            last_request is not None
+            and units[[u.unit_id for u in units].index(last_request)].text.rstrip().endswith("?")
+            and _fronts_the_request_after_it(fragments, index)
+        ):
+            # "Does it need dairy? If it does, give a swap; if not, name one spice": "if not" opens its
+            # sentence, has no request head, and a comma hands it to a branch -- a condition on the
+            # request before it (the same reading core.turn_ir gives the clause), attached to it below.
+            kind = KIND_CONTEXT
+            conditioned = index
         elif clarifies:
             kind = KIND_CONTEXT
         elif described_item:
@@ -2687,7 +2703,7 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             continue
         attach: tuple[str, ...] = (last_request,) if last_request is not None else ()
         slice_initial = index == 0 or fragments[index - 1][3] != slice_id
-        if kind == KIND_CONTEXT and slice_initial and index + 1 < len(fragments) and not clarifies:
+        if kind == KIND_CONTEXT and slice_initial and index + 1 < len(fragments) and not clarifies and conditioned != index:
             # A statement that opens a sentence introduces the request after it ("A traveler says:
             # ... Explain whether the exchange was good") -- it attaches FORWARD, and falls back to
             # the request before it only when no request follows.
@@ -2702,6 +2718,43 @@ def _classify_fragments(value: str, fragments: list[tuple[str, int, int, str]]) 
             pending.append(len(units))
         units.append(unit)
     return units
+
+
+def answers_one_question_with_branches(text: str) -> bool:
+    """Whether the turn asks ONE question whose answer picks a branch ("Does it need dairy? If it does, give a
+    swap; if not, name one spice"): one request, a question, with a conditioned branch riding it. Only one
+    branch can apply, so the turn is one model's to answer whole -- never parts to plan apart."""
+    from itertools import pairwise
+
+    units = interpret_request(text).units
+    requests = [unit for unit in units if unit.kind == KIND_REQUEST]
+    if len(requests) != 1 or not requests[0].text.rstrip().endswith("?"):
+        return False
+    question = requests[0].unit_id
+    return any(
+        before.kind == KIND_CONTEXT and unit.kind == KIND_ENUMERATION
+        and before.depends_on == (question,) and unit.depends_on == (question,)
+        for before, unit in pairwise(units)
+    )
+
+
+def _fronts_the_request_after_it(fragments: list[tuple[str, int, int, str]], index: int) -> bool:
+    """Whether fragment ``index`` is a fronted phrase of the request after it: it opens a sentence that is
+    not the turn's first, it has no request head, and the next fragment of the same sentence follows a
+    comma and has one. Shape only, shared with core.turn_ir: no word of the phrase is consulted."""
+    if index == 0 or index + 1 >= len(fragments):
+        return False
+    text, _start, _end, slice_id = fragments[index]
+    if fragments[index - 1][3] == slice_id or fragments[index + 1][3] != slice_id:
+        return False
+    if text.rstrip().endswith("?") or text.rstrip().endswith(","):
+        return False
+    from core.turn_ir import has_request_head, opens_with_connector
+
+    following = fragments[index + 1][0]
+    # A request coordinated onto the phrase ("In celsius please, and what is the gold price?") is a step of
+    # its own, never a branch.
+    return not has_request_head(text) and has_request_head(following) and not opens_with_connector(following)
 
 
 def _says_how_to_answer(text: str) -> bool:

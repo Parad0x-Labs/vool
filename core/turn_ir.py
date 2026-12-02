@@ -666,15 +666,28 @@ def _classify_clause_span(
         # "Give a title" and "Name a heading" are generative even though ordinary factual
         # requests using the same verbs remain KNOW.  This narrow noun check avoids pretending a
         # deterministic parser understands the subject more deeply than it does.
-        if head in {"give", "name", "suggest"} and index.generative.hits(text, clean_start, end):
+        # The noun is the verb's OBJECT, so it is looked for after the head: "name one city" has no
+        # generative object even though its own verb is spelled like one ("Name the largest planet",
+        # "name one spice that would lift it" read as authoring requests and were refused as such).
+        object_start = _after_head(text, clean_start, end, head)
+        if head in {"give", "name", "suggest"} and index.generative.hits(text, object_start, end):
             return ClauseKind.CREATE
         # Same narrow-object policy for the one KNOW head that is also an ordinary authoring verb.
         # Without this, "define a variable called total in the report file" reaches read-only
         # knowledge admission and a request to change something is answered as an explanation.
-        if head == "define" and index.authored.hits(text, clean_start, end):
+        if head == "define" and index.authored.hits(text, object_start, end):
             return ClauseKind.CREATE
         return ClauseKind.KNOW
     return ClauseKind.UNKNOWN
+
+
+def _after_head(text: str, start: int, end: int, head: str) -> int:
+    """The offset just past the request head's own word in ``text[start:end]`` (``start`` when not found).
+
+    The head may follow prefix words ("please name ..."), so its first whole-word occurrence is used.
+    """
+    found = re.compile(r"\b" + re.escape(head) + r"\b", re.IGNORECASE).search(text, start, end)
+    return found.end() if found else start
 
 
 def _head_after_framing_prefix_span(
@@ -819,6 +832,53 @@ def _starts_request(text: str, position: int, index: _ClauseScanIndex) -> bool:
     return _classify_clause_span(text, position, clause_end, index) is not ClauseKind.UNKNOWN
 
 
+def _strong_separator_before(text: str, quoted: tuple[bool, ...], position: int) -> int:
+    """The offset of the last unquoted sentence end, ``;`` or line break before ``position``; -1 when none."""
+    cursor = position - 1
+    while cursor >= 0:
+        if not quoted[cursor] and text[cursor] in ";\n.!?":
+            return cursor
+        cursor -= 1
+    return -1
+
+
+def _last_sentence_end_is_a_question(text: str, quoted: tuple[bool, ...], position: int) -> bool:
+    """Whether the last unquoted sentence end at or before ``position`` is a "?". After a statement
+    ("Search for the prices. Once you have both, calculate the ratio") a fronted phrase opens a new step."""
+    cursor = position
+    while cursor >= 0:
+        if not quoted[cursor] and text[cursor] in ".!?":
+            return text[cursor] == "?"
+        cursor -= 1
+    return False
+
+
+def _has_request_head(text: str, start: int, end: int) -> bool:
+    """Whether ``text[start:end]`` opens with a request head, directly or past a framing phrase."""
+    connectors = _consume_connector_prefix(text, start, end)
+    if connectors is not None:
+        start = connectors
+    head = _match_request_head(text, start, end)
+    if head is not None and head.casefold() in _ALL_REQUEST_HEADS:
+        return True
+    return (_head_after_framing_prefix_span(text, start, end) is not None
+            or _head_after_inverted_preposition_span(text, start, end) is not None)
+
+
+def opens_with_connector(text: str) -> bool:
+    """Whether a clause opens with a coordinating connector ("and ...", "also ...", "then ...")."""
+    value = str(text or "")
+    start, end = _trim_span(value, 0, len(value))
+    return start < end and _consume_connector_prefix(value, start, end) is not None
+
+
+def has_request_head(text: str) -> bool:
+    """Whether a clause opens with a request head, directly or past a framing phrase or connector."""
+    value = str(text or "")
+    start, end = _trim_span(value, 0, len(value))
+    return start < end and _has_request_head(value, start, end)
+
+
 def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int], ...]:
     """Split only at structural separators whose following text has a request head."""
 
@@ -827,18 +887,48 @@ def _unmarked_spans(text: str, quoted: tuple[bool, ...]) -> tuple[tuple[int, int
     # per-separator classification then never slices or rescans the remaining text.
     index = _ClauseScanIndex(text)
     boundaries: list[tuple[int, int]] = []
+    # The first non-space position after each character, filled in one backward pass, so a long run
+    # of separators and spaces ("\n \n \n ...") is walked once rather than once per separator.
+    next_word = [len(text)] * (len(text) + 1)
+    for at in range(len(text) - 1, -1, -1):
+        next_word[at] = next_word[at + 1] if text[at].isspace() else at
     for at, char in enumerate(text):
         if quoted[at] or char not in ",;\n.!?":
             continue
-        next_start = at + 1
-        while next_start < len(text) and text[next_start].isspace():
-            next_start += 1
+        next_start = next_word[at + 1]
         if char == "," and _REQUEST_CONNECTOR_RE.match(text, next_start):
             # The connector already owns this boundary; retain its preceding
             # punctuation in the source span as before.
             continue
         if next_start >= len(text) or not _starts_request(text, next_start, index):
             continue
+        if char == ",":
+            # A comma after a fronted phrase with no request head of its own, which opens a sentence or
+            # follows a ";" ("If it does, give a swap"; "Once you have it, convert that weight"), hands
+            # that phrase to the step after it -- it is never the tail of the step before. Decided by
+            # the same request-head reading every clause gets, never by the phrase's words.
+            # - After a QUESTION the phrase is a condition on it and only one branch can apply ("Does it
+            #   need dairy? If it does, give a swap; if not, name one spice"): nothing splits, and the
+            #   question and its branches stay ONE clause.
+            # - After a statement it opens the next step ("Give me the weight in grams. Once you have
+            #   it, convert that weight to ounces"): the boundary moves back to where the phrase begins.
+            # A turn that OPENS with such a phrase ("Oslo and Lisbon, tell me the weather") keeps its
+            # split, as before, and so does a request coordinated onto the phrase ("What is the weather in
+            # Rome? In celsius please, and what is the gold price?"): an opening connector makes it a step
+            # of its own, never a branch.
+            lead = _strong_separator_before(text, quoted, at)
+            lead_start = lead + 1
+            while lead_start < at and text[lead_start].isspace():
+                lead_start += 1
+            if (
+                lead >= 0
+                and lead_start < at
+                and not _has_request_head(text, lead_start, at)
+                and _consume_connector_prefix(text, next_start, len(text)) is None
+            ):
+                if not _last_sentence_end_is_a_question(text, quoted, lead):
+                    boundaries.append((lead + 1 if text[lead] in ".!?" else lead, lead_start))
+                continue
         previous_end = at + 1 if char in ".!?" else at
         boundaries.append((previous_end, next_start))
     for match in _REQUEST_CONNECTOR_RE.finditer(text):
@@ -980,5 +1070,7 @@ __all__ = [
     "TurnClause",
     "TurnIR",
     "classify_clause_kind",
+    "has_request_head",
+    "opens_with_connector",
     "parse_turn_ir",
 ]

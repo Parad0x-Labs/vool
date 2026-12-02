@@ -334,11 +334,18 @@ function setMsg(text, isErr){ if (!msgEl) return; msgEl.textContent = text || ''
 // threshold) needs the wallet PIN or password, as raising a cap does (a Touch ID wallet asks on this Mac instead). When the
 // door asks for it, one box under the message line takes it, the request goes again with it, and the box clears either way.
 var pendingProof = null;
+// Owner-proved asks whose first answer has not come back yet. Until it does, no PIN box shows, so a section that only
+// redraws "when nothing is open" would redraw under the ask and the box would then go into the old, detached block.
+var proofsAsking = 0, proofsAsked = 0;
 function postOwnerProved(path, body, anchor){
+  proofsAsking++; proofsAsked++;
   return postJson(path, body).then(function(res){
+    proofsAsking--;
     var fault = res && res.data && res.data.fault;
     var at = anchor || msgEl;
-    if (res.ok || !fault || !fault.context || fault.context.reason !== 'credential_required' || !at || !at.parentNode) return res;
+    // the anchor's block may have been drawn again meanwhile: ask under its live copy, never into a detached tree
+    if (at && !at.isConnected && at.id) at = document.getElementById(at.id) || at;
+    if (res.ok || !fault || !fault.context || fault.context.reason !== 'credential_required' || !at || !at.isConnected) return res;
     var word = (res.data.error === 'wallet_password_invalid') ? 'password' : 'PIN';
     // a second ask while one box is open closes the first as cancelled, so its control is not left waiting
     if (pendingProof) pendingProof();
@@ -369,7 +376,7 @@ function postOwnerProved(path, body, anchor){
         postJson(path, again).then(done).catch(function(){ done({ ok: false, status: 0, data: { message: 'The request did not complete.' } }); });
       });
     });
-  });
+  }, function(err){ proofsAsking--; throw err; });
 }
 var CHAIN_LABELS = { 'eip155:84532': 'Base Sepolia', 'eip155:11155111': 'Ethereum Sepolia', 'eip155:97': 'BNB Smart Chain Testnet', 'eip155:46630': 'Robinhood Chain Testnet', 'eip155:4663': 'Robinhood Chain', 'eip155:8453': 'Base', 'eip155:1': 'Ethereum', 'eip155:56': 'BNB Smart Chain', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1': 'Solana Devnet', 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp': 'Solana' };
 function chainLabel(caip2){ return CHAIN_LABELS[caip2] || caip2; }
@@ -898,7 +905,9 @@ function toast(text, bad){
 }
 // a form opened as a sheet over the page: the node that carries data-agent-form is the backdrop, so every check for
 // an open form (and every "close it" that removes it) keeps working; the content goes into the sheet inside it
+var sheetsOpened = 0;
 function agentSheet(key, title){
+  sheetsOpened++;
   var form = el('div', 'vw-cx-agent-form'); form.setAttribute('data-agent-form', key); form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true');
   var sheet = el('div', 'vw-cx-agent-sheet'); form.appendChild(sheet);
   if (title) sheet.appendChild(el('h3', null, title));
@@ -1026,12 +1035,10 @@ function nextStepText(cp){
   return WT('wallet.next.done', 'All set. To add money, press Receive under your wallet and send coins to that address from an exchange or another wallet.');
 }
 var CHANNEL_REASONS = {
-  paykit_not_installed: 'the optional pay extra (Solana pay-kit) is not installed',
-  python_below_3_11: 'Solana pay-kit needs Python 3.11 or newer',
-  x402_sdk_not_installed: 'the optional x402 extra (x402 Foundation SDK) is not installed'
+  evm_signing_not_installed: 'EVM signing (the optional evm extra) is not installed'
 };
 function channelControls(cp){
-  // The owner's choice of how paid requests (x402, MPP) are paid, through the trusted Settings door. The wallet's own
+  // The owner's choice of how paid requests (x402) are paid, through the trusted Settings door. The wallet's own
   // cap, approval and receipt apply on every channel; a channel that is off pays nothing, and a payment already parked
   // on it waits for approval until the channel is on again.
   var box = el('div', 'vw-cx-row vw-cx-channels'); box.id = 'vwCxChannels';
@@ -1148,7 +1155,7 @@ function agentControls(cp){
     // a create that just read the list itself asks this one redraw to leave it be: a second read landing a moment
     // later would wipe a form or PIN box the person has already opened
     if (agentsJustRead) agentsJustRead = false;
-    else if (!agentsBlock.node.querySelector('[data-agent-form], #vwOwnerProof')) agentsBlock.reload();
+    else if (!agentsBlock.busy()) agentsBlock.reload();
     return agentsBlock.node;
   }
   var box = el('div', 'vw-cx-row vw-cx-agents'); box.id = 'vwCxAgents';
@@ -1159,8 +1166,16 @@ function agentControls(cp){
   var msg = el('div', 'vw-msg'); msg.id = 'vwAgentsMsg'; box.appendChild(msg);
   function secretWord(d){ return d.owner_method === 'password' ? 'password' : 'PIN'; }
   function proved(path, payload){ return postOwnerProved(path, payload, msg); }
-  function load(){
+  // busy: a sheet or PIN box is open in this block, or an owner-proved ask is on its way and its PIN box is to come
+  function busy(){ return proofsAsking > 0 || !!box.querySelector('[data-agent-form], #vwOwnerProof'); }
+  function load(idleOnly){
+    var asked = proofsAsked, opened = sheetsOpened;
     return getJson('/api/wallet/agents').then(function(j){
+      // a background re-read checks again when its answer lands: a sheet or PIN box opened while it was on its
+      // way keeps what the person typed (CI on #312: a read started just before "Set an allowance" redrew the
+      // block under the open sheet and emptied it). So does any read that was already on its way when the person
+      // opened a sheet or sent an owner-proved ask (CI: a PIN box went into the replaced, detached block)
+      if ((idleOnly || asked !== proofsAsked || opened !== sheetsOpened) && busy()) return;
       if (!j || !j.ok || !j.agent_spending) { body.textContent = ''; body.appendChild(el('div', 'vw-cx-warn', 'Agent spending could not be shown right now. Reload this page to try again.')); return; }
       draw(j.agent_spending);
     }).catch(function(){ body.textContent = ''; body.appendChild(el('div', 'vw-cx-warn', 'Agent spending could not be shown right now. Reload this page to try again.')); });
@@ -1416,6 +1431,9 @@ function agentControls(cp){
   }
   // what a create said stays under the button that was pressed, across the redraws that follow it
   var blockSaid = {};
+  // the network the person picked for an agent's new wallet: a redraw of this block (its facts read again in the
+  // background) builds a new picker, which keeps that pick instead of starting again on the first network
+  var pickedNet = {};
   function agentBlock(d, agent){
     {
       var block = el('div', 'vw-cx-agent'); block.setAttribute('data-agent', agent.agent_id);
@@ -1434,6 +1452,8 @@ function agentControls(cp){
         var row = el('div', 'vw-cx-actions');
         var pick = el('select', 'vw-limit'); pick.id = 'vwAgentNet_' + agent.agent_id; pick.setAttribute('aria-label', 'network for the wallet of ' + agent.name);
         open.forEach(function(n){ var o = el('option', null, n.name); o.value = n.network; pick.appendChild(o); });
+        if (open.some(function(n){ return n.network === pickedNet[agent.agent_id]; })) pick.value = pickedNet[agent.agent_id];
+        pick.addEventListener('change', function(){ pickedNet[agent.agent_id] = pick.value; });
         // two of these sit one above the other (the assistant's and the Skills & plugins one): each button names whose wallet it makes
         var create = el('button', 'vw-btn', (agent.wallets || []).length ? 'Create a wallet on another network'
           : (agent.agent_id === 'addons' ? WT('wallet.agents.create_addons', 'Create the Skills & plugins wallet') : WTF('wallet.agents.create_agent', 'Create a wallet for {name}', { name: agent.name })));
@@ -1589,7 +1609,7 @@ function agentControls(cp){
     }
   }
   body.appendChild(el('div', 'vw-cx-env', 'Reading…'));
-  agentsBlock = { node: box, reload: load };
+  agentsBlock = { node: box, busy: busy, reload: function(){ return load(true); } };
   load();
   return box;
 }

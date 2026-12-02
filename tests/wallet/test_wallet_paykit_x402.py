@@ -1,7 +1,7 @@
-"""x402 through Solana pay-kit, with this wallet as the only money authority.
+"""x402 on Solana through VOOL's own client, with this wallet as the only money authority.
 
-The owner's request meets a 402 -> pay-kit parses the offer -> ONE capped proposal bound to that exact request
-(method, body, replayable headers) -> the ordinary approval -> pay-kit builds the payment and this wallet signs it only
+The owner's request meets a 402 -> the canonical offer is read -> ONE capped proposal bound to that exact request
+(method, body, replayable headers) -> the ordinary approval -> the payment is built and this wallet signs it only
 after proving the message moves exactly the approved amount to the approved payee -> the SAME request goes once with
 the payment -> settlement is believed from the chain. Every guard below is pinned by a sabotage in the series README.
 """
@@ -14,8 +14,6 @@ import pytest
 
 from tests.wallet._rig import DESTINATION, OTHER_DESTINATION
 from tests.wallet._rig_paykit import MAINNET_CAIP2, PAID_BODY, ScriptedPayKitResource
-
-pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
 
 pytestmark = [pytest.mark.safety]
 PIN = "246810"
@@ -280,7 +278,7 @@ def test_the_ordinary_x402_door_hands_a_canonical_solana_offer_to_paykit(env):
         assert len(resource.paid_requests) == 1
 
 
-def test_vools_own_v1_solana_offer_stays_on_its_lane_with_paykit_installed(env):
+def test_vools_own_v1_solana_offer_stays_on_its_lane(env):
     from core.wallet import proposals, x402
     from tests.wallet._rig import ScriptedX402Resource
 
@@ -432,8 +430,8 @@ def test_a_challenge_parked_for_a_request_already_paid_never_rebinds_it(env):
 
 def _stale_first_check(monkeypatch):
     """A second caller's first look at the request happened before the first caller's payment was bound: the lane's
-    check answers 'nothing holds this request' once, then reads the store as it is (both lanes share the check)."""
-    from core.wallet import paykit_mpp, paykit_x402
+    check answers 'nothing holds this request' once, then reads the store as it is."""
+    from core.wallet import paykit_x402
 
     real = paykit_x402.existing_outcome
     calls = []
@@ -443,7 +441,6 @@ def _stale_first_check(monkeypatch):
         return None if len(calls) == 1 else real(digest, **kwargs)
 
     monkeypatch.setattr(paykit_x402, "existing_outcome", stale_once)
-    monkeypatch.setattr(paykit_mpp, "existing_outcome", stale_once)
 
 
 @pytest.mark.parametrize("state", ["broadcast", "confirmed"])
@@ -601,10 +598,9 @@ def test_concurrent_callers_cannot_pay_in_proposal_creation_before_binding_windo
     assert x402.binding_for_proposal(paid.proposal_id)["state"] == x402.BINDING_DELIVERED
 
 
-@pytest.mark.parametrize("lane", ["x402", "mpp"])
-def test_two_lanes_racing_one_url_through_the_ordinary_door_never_park_two_payments(env, monkeypatch, lane):
+def test_two_lanes_racing_one_url_through_the_ordinary_door_never_park_two_payments(env, monkeypatch):
     """Two callers fetch the same URL through the ordinary door at once, each past its first check. The resource
-    answers one with a pay-kit challenge (a canonical x402 offer, or an MPP Solana charge) and the other with VOOL's
+    answers one with a canonical Solana x402 offer and the other with VOOL's
     own v1 Solana offer. Both lanes key the request alike, so whichever binds it first holds it: the other proposal is
     rejected with its receipt, and the request is paid once. The losing caller gets the one parked payment, or, while
     that payment is still being prepared, the typed refusal that another payment holds the request."""
@@ -613,13 +609,12 @@ def test_two_lanes_racing_one_url_through_the_ordinary_door_never_park_two_payme
     from core.wallet import proposals, receipts, x402
     from core.wallet.errors import WalletFault
     from tests.wallet._rig import x402_body
-    from tests.wallet._rig_paykit import ScriptedMppResource
 
     profile = _pocket()
     real = x402._request
     both_answered = threading.Barrier(2)
     out: dict[str, object] = {}
-    with (ScriptedMppResource if lane == "mpp" else ScriptedPayKitResource)(env["rpc"]) as resource:
+    with ScriptedPayKitResource(env["rpc"]) as resource:
         def answered(url, **kwargs):
             answer = real(url, **kwargs)
             caller = threading.current_thread().name
@@ -780,17 +775,10 @@ def test_abandoned_prepare_never_labels_a_held_paykit_dispatch_as_unsent(env, mo
     assert [p.proposal_id for p in proposals.list_proposals()] == [parked.proposal_id]
 
 
-# --- the optional dependency and the legacy lane --------------------------------------------------------------------
+# --- the request's lifecycle around its payment -----------------------------------------------------------------------
 
-def _paykit_resource(lane, rpc, **kwargs):
-    from tests.wallet._rig_paykit import ScriptedMppResource
-
-    return ScriptedMppResource(rpc, **kwargs) if lane == "mpp" else ScriptedPayKitResource(rpc, **kwargs)
-
-
-@pytest.mark.parametrize("lane", ["x402", "mpp"])
-def test_a_prepare_that_refuses_frees_the_paykit_request_at_once_with_its_receipt(env, monkeypatch, lane):
-    """Both pay-kit lanes prepare through the door's own prepare: one that refuses without ending its proposal rejects it
+def test_a_prepare_that_refuses_frees_the_paykit_request_at_once_with_its_receipt(env, monkeypatch):
+    """The Solana x402 lane prepares through the door's own prepare: one that refuses without ending its proposal rejects it
     there, with its receipt and nothing charged, and frees the request at once, not after the prepare window."""
     from core.wallet import lifecycle, proposals, receipts
 
@@ -805,7 +793,7 @@ def test_a_prepare_that_refuses_frees_the_paykit_request_at_once_with_its_receip
         return real_prepare(self, proposal_id)
 
     monkeypatch.setattr(lifecycle.PaymentLifecycle, "prepare", refuse_once)
-    with _paykit_resource(lane, env["rpc"]) as resource:
+    with ScriptedPayKitResource(env["rpc"]) as resource:
         with pytest.raises(RuntimeError):
             _park(resource, profile)
         again = _park(resource, profile)
@@ -816,8 +804,7 @@ def test_a_prepare_that_refuses_frees_the_paykit_request_at_once_with_its_receip
     assert again.proposal_id != first.proposal_id and proposals.get_proposal(again.proposal_id).state == proposals.STATE_PENDING_APPROVAL
 
 
-@pytest.mark.parametrize("lane", ["x402", "mpp"])
-def test_a_paykit_request_whose_payment_still_holds_spend_is_refused_before_anything_is_sent(env, lane):
+def test_a_paykit_request_whose_payment_still_holds_spend_is_refused_before_anything_is_sent(env):
     """The pay-kit gate reads the dispatch record, not the state column: a payment whose outcome is unknown still holds
     its spend, so its request is refused before anything is sent even when its row says failed."""
     from core.wallet import limits, proposals
@@ -825,7 +812,7 @@ def test_a_paykit_request_whose_payment_still_holds_spend_is_refused_before_anyt
     from core.wallet.store import connection
 
     profile = _pocket()
-    with _paykit_resource(lane, env["rpc"], mode="no_settlement_header") as resource:
+    with ScriptedPayKitResource(env["rpc"], mode="no_settlement_header") as resource:
         first = _park(resource, profile)
         _approve(first.proposal_id)
         assert limits.reservation_state(first.proposal_id) == limits.RESERVATION_RESERVED
@@ -841,8 +828,7 @@ def test_a_paykit_request_whose_payment_still_holds_spend_is_refused_before_anyt
 
 
 @pytest.mark.parametrize("rewound_to", ["failed", "proposed_an_hour_ago"])
-@pytest.mark.parametrize("lane", ["x402", "mpp"])
-def test_a_paid_paykit_request_whose_row_is_rewound_is_never_paid_again(env, lane, rewound_to):
+def test_a_paid_paykit_request_whose_row_is_rewound_is_never_paid_again(env, rewound_to):
     """A settled amount that moved is a payment made: a delivered pay-kit payment whose row is rewound (to failed, or
     to still being prepared long past the window) keeps its request closed, with no receipt calling it unsent."""
     import time
@@ -852,7 +838,7 @@ def test_a_paid_paykit_request_whose_row_is_rewound_is_never_paid_again(env, lan
     from core.wallet.store import connection
 
     profile = _pocket()
-    with _paykit_resource(lane, env["rpc"]) as resource:
+    with ScriptedPayKitResource(env["rpc"]) as resource:
         first = _park(resource, profile)
         assert _approve(first.proposal_id).state == proposals.STATE_CONFIRMED and len(resource.landed) == 1
         assert limits.reservation_state(first.proposal_id) == limits.RESERVATION_SETTLED
@@ -1081,11 +1067,11 @@ def test_an_abandoned_payment_reached_at_another_spelling_is_ended_and_its_offer
         assert len(resource.paid_requests) == 1 and len(env["rpc"].transactions) == 1
 
 
-def test_the_fetch_door_hands_an_offer_naming_its_fee_payer_as_fee_payer_key_to_paykit(env):
+def test_the_fetch_door_hands_an_offer_naming_its_fee_payer_as_fee_payer_key_to_the_solana_lane(env):
     """A canonical v1 offer may name its fee payer as a top-level ``feePayerKey``: the fetch door still hands it to the
     pay-kit lane, which parks it and pays it once; the wallet never broadcasts a transfer of its own for it."""
     from core.wallet import proposals, x402
-    from tests.wallet.test_wallet_paykit_missing_extra import _FeePayerKeyV1
+    from tests.wallet.test_wallet_x402_offer_doors import _FeePayerKeyV1
 
     profile = _pocket()
     with _FeePayerKeyV1(env["rpc"], network="solana-devnet") as resource:
@@ -1095,22 +1081,8 @@ def test_the_fetch_door_hands_an_offer_naming_its_fee_payer_as_fee_payer_key_to_
         assert len(resource.landed) == 1 and env["rpc"].send_count() == 0
 
 
-def test_without_paykit_the_lane_refuses_before_sending_anything(env, monkeypatch):
-    from core.wallet import paykit_x402, proposals
-    from core.wallet.errors import WalletFault
-
-    profile = _pocket()
-    monkeypatch.setattr(paykit_x402, "availability", lambda: (False, "paykit_not_installed"))
-    with ScriptedPayKitResource(env["rpc"]) as resource:
-        with pytest.raises(WalletFault) as exc:
-            _park(resource, profile)
-        assert exc.value.code == "wallet_paykit_unavailable" and exc.value.context["reason"] == "paykit_not_installed"
-        assert "optional pay extra" in exc.value.user_message and "EVM" not in exc.value.user_message
-        assert resource.requests == [] and proposals.list_proposals() == []
-
-
 def test_paying_creates_no_file_in_the_working_directory(env, tmp_path, monkeypatch):
-    """pay-kit's server-side config can persist a generated secret to ./.env; the client lane must never reach it."""
+    """Paying writes nothing to the working directory (no .env, no cache): the lane's state lives in the wallet store."""
     work = tmp_path / "cwd"
     work.mkdir()
     monkeypatch.chdir(work)
@@ -1119,17 +1091,3 @@ def test_paying_creates_no_file_in_the_working_directory(env, tmp_path, monkeypa
         parked = _park(resource, profile)
         _approve(parked.proposal_id)
     assert os.listdir(work) == []
-
-
-def test_loading_paykit_never_logs_its_demo_signer():
-    """pay-kit materialises its shipped demo signer at import and warns about it; this lane never uses that key, so
-    the owner's logs never name it."""
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    probe = "from core.wallet import paykit_x402\nassert paykit_x402.availability()[0]\npaykit_x402._payment_module()\n"
-    done = subprocess.run([sys.executable, "-c", probe], cwd=root, capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0, done.stderr[-2000:]
-    assert "demo signer" not in done.stderr and "demo signer" not in done.stdout

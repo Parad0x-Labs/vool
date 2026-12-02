@@ -7,6 +7,7 @@ came back in the receipt packet. And a packet compiled before the forget still c
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, datetime, timezone
 
 import pytest
@@ -18,6 +19,7 @@ from core.runtime_paths import configure_runtime_home
 
 CHAT = "chat-forget"
 SECRET = "4417"
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 def _epoch(y, m, d):
@@ -94,10 +96,13 @@ def test_after_the_forget_no_retrieval_surface_carries_the_value(home):
             for col in cols:
                 try:
                     # Stored bytes only: a numeric clock value can spell the digits by chance (epoch 1793234417).
-                    n = con.execute(f"SELECT COUNT(*) FROM {table} WHERE typeof({col}) IN ('text', 'blob') "
-                                    f"AND CAST({col} AS TEXT) LIKE ?", (f"%{SECRET}%",)).fetchone()[0]
+                    rows = con.execute(f"SELECT CAST({col} AS TEXT) FROM {table} WHERE typeof({col}) IN ('text', 'blob') "
+                                       f"AND CAST({col} AS TEXT) LIKE ?", (f"%{SECRET}%",)).fetchall()
                 except sqlite3.Error:
                     continue
+                # A random UUID can spell the digits by chance too (occurrence id ...-4417-...): look for the
+                # code in what is left once the UUIDs are taken out, so stored words still count.
+                n = sum(1 for (value,) in rows if SECRET in _UUID.sub("", str(value)))
                 if n:
                     leaks[f"{table}.{col}"] = n
     finally:

@@ -24,7 +24,7 @@ anyone a card number or an account, and without the risk of paying for the same 
   turn it on. See [Wallet](wallet.md).
 * **Web lookups is on** in **Settings → Privacy & Permissions**. A paid request asked from a chat
   is refused while it is off, and nothing is paid.
-* The payment channel **x402 on Base, through the x402 Foundation SDK** is on. It is on unless
+* The payment channel **x402 on Base** (or **x402 on Solana**, for a wallet on Solana) is on. It is on unless
   you turned it off (see [Payment channels](#payment-channels)).
 
 ## How a payment goes
@@ -56,10 +56,13 @@ change anything here for normal use:
 
 | Channel | What it pays |
 | --- | --- |
-| x402 on Base, through the x402 Foundation SDK | USDC offers on Base. The SDK builds the authorization, your wallet approves and signs it, and the site's payment service settles it and pays the network fee |
+| x402 on Base | USDC offers on Base. VOOL builds the authorization, your wallet approves and signs it, and the site's payment service settles it and pays the network fee |
+| x402 on Solana | USDC offers on Solana from sites that pay the network fee themselves. VOOL builds the payment, your wallet approves and signs it, and the site's payment service settles it |
 | x402, built into VOOL | Test networks only; not used on the main networks |
-| x402 on Solana, through Solana pay-kit | Not included in the downloads; shown as not usable on this install |
-| MPP on Solana, through Solana pay-kit | Not included in the downloads; shown as not usable on this install |
+
+VOOL builds every payment itself, with no outside payment library. A site that asks for an MPP
+charge instead of x402 is refused
+([`x402_scheme_unavailable`](../ERROR_BOOK.md#x402-scheme-unavailable)), and nothing is paid.
 
 Turning a channel on asks for your wallet PIN or password; turning it off never asks. A channel
 that is off pays nothing ([`wallet_payment_channel_off`](../ERROR_BOOK.md#wallet-payment-channel-off)).
