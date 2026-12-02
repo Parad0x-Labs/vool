@@ -38,8 +38,14 @@ def _reply(payload: dict) -> str:
 def served(tmp_path):
     from tests._reader_served_rig import CapturingProvider, ServedDaemon, canonical_session
 
+    # The owner's home is an empty folder of this test's own. Left as the machine's, the turn's document pick asks the
+    # model which of the owner's files could answer whenever that home holds any (a CI runner's home holds the
+    # checkout), and "sends nothing to the model" then depended on the machine (CI on ab5d438; main fails the same
+    # with a document in HOME).
+    owner = tmp_path / "owner"
+    owner.mkdir()
     with CapturingProvider(default="A lamp glows by the window.", reply_fn=_judge) as provider, \
-            ServedDaemon(tmp_path / "home", provider=provider) as daemon:
+            ServedDaemon(tmp_path / "home", provider=provider, env_extra={"HOME": str(owner)}) as daemon:
         assert daemon.certify().get("state") == "verified"
 
         def ask(text: str, chat: str) -> tuple[str, bool]:
