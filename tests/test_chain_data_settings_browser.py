@@ -59,7 +59,7 @@ def test_guided_setup_save_test_and_remove_in_the_served_settings_page(vault_hom
             search.wait_for()
             assert page.locator('.key-guide-category[data-category="chain"]').count() == 1
             search.fill("alchemy")
-            page.get_by_role("button", name="Alchemy setup steps", exact=True).click()
+            page.get_by_role("button", name="Help to connect Alchemy", exact=True).click()
             dialog = page.locator("dialog.key-setup-dialog")
             dialog.wait_for()
             assert "Networks tab" in dialog.inner_text() and "Robinhood Chain" in dialog.inner_text()
