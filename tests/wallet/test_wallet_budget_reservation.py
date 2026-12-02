@@ -236,3 +236,35 @@ def test_effect_budget_binds_the_wallet_transaction_class_through_the_gateway(wa
     assert proposals.get_proposal(second.proposal_id).state == proposals.STATE_REJECTED
     kinds = [event["event_kind"] for event in eb.budget_events()]
     assert kinds.count("refused") >= 1 and kinds.count("consumed") >= 1
+
+
+def test_an_effect_opened_before_the_gateway_refused_the_other_is_cancelled_and_the_refusal_is_the_limit(wallet_env, monkeypatch):
+    """A payment's two effects open together: when the gateway refuses the transaction after the signature effect was
+    opened, that effect is cancelled (it holds nothing against a budget) and the refusal is the owner's limit."""
+    import core.effect_gateway as gateway
+    from core.wallet import custody, lifecycle, proposals
+    from core.wallet.errors import WalletFault
+
+    class Effect:
+        def __init__(self, effect_class):
+            self.effect_class, self.cancelled = effect_class, ""
+
+        def cancel(self, *, reason):
+            self.cancelled = reason
+
+    class Ledger:
+        opened: list = []
+
+        def open_effect(self, receipt):
+            if receipt.effect_class == CONTRACT_TRANSACTION:
+                raise RuntimeError("refused by the gateway")
+            self.opened.append(Effect(receipt.effect_class))
+            return self.opened[-1]
+
+    monkeypatch.setattr(gateway, "current_effect_ledger", lambda: Ledger())
+    profile = _pocket(custody)
+    proposal = proposals.propose_transaction(wallet_id=profile.wallet_id, destination=DESTINATION, amount_minor=100, asset="SOL", origin=proposals.ORIGIN_USER)
+    with pytest.raises(WalletFault) as refused:
+        lifecycle.default_lifecycle()._open_payment_effects(proposal)
+    assert (refused.value.code, refused.value.context["reason"]) == ("wallet_limit_exceeded", "effect_gateway_refused:RuntimeError")
+    assert [(effect.effect_class, effect.cancelled) for effect in Ledger.opened] == [(CONTRACT_SIGN, "effect_gateway_refused")]

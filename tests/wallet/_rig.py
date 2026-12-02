@@ -7,6 +7,7 @@ while the only "funds" are integers in this process.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import re
 import threading
@@ -323,13 +324,34 @@ def wallet_env(monkeypatch, rpc, tmp_path):
     store_module.reset_default_store()
 
 
-@pytest.fixture
-def one_wallet_transaction_per_session():
-    """The operator's "one wallet transaction per session" rule, for the test that asks for it and no other.
+@contextlib.contextmanager
+def wallet_transaction_budget(limit: int, *, session_id: str = "s-budget"):
+    """The operator's per-session rule for wallet transactions (``limit`` of them; 0 forbids any), inside the turn's
+    effect scope for ``session_id``; both end with the block.
 
     The rule is a durable row in the runtime store, which every test in a pytest process shares. Left in place, every
-    later test that pays twice in one session (an agent's paid fetches on one chat) is refused by a budget it never
-    set. The rule is removed again however the test ends."""
+    later test that pays in one session (an agent's paid fetches on one chat) is refused by a budget it never set, so
+    it is removed again however the block ends."""
+    eb = pytest.importorskip("core.effect_budget")
+    from core.effect_gateway import close_effect_receipt_scope, open_effect_receipt_scope
+
+    eb.reset_effect_budget_process_state()
+    token = eb.grant_operator_budget_authority("wallet transactions per session")  # outside any effect scope, as the contract demands
+    rule = {"budget_class": "wallet_transaction", "scope": eb.SCOPE_SESSION, "window_seconds": 0.0}
+    eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(**rule, new_limit=int(limit), note=f"{limit} per session")])
+    open_effect_receipt_scope({"session_id": session_id, "turn_id": f"t-{session_id}", "request_id": f"r-{session_id}", "workspace_root": "/wp"})
+    try:
+        yield eb
+    finally:
+        close_effect_receipt_scope()
+        eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(**rule, new_limit=None, note="the test that set it ended")])
+        eb.reset_effect_budget_process_state()
+
+
+@pytest.fixture
+def one_wallet_transaction_per_session():
+    """The operator's "one wallet transaction per session" rule, for the test that asks for it and no other: removed
+    again however the test ends (see :func:`wallet_transaction_budget`). The test opens its own effect scope."""
     eb = pytest.importorskip("core.effect_budget")
     eb.reset_effect_budget_process_state()
     token = eb.grant_operator_budget_authority("one wallet transaction per session")  # outside any effect scope, as the contract demands
