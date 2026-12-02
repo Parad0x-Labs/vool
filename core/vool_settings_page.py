@@ -3561,7 +3561,7 @@ function widgetKeys(stack) {
             /* The security check's server message and status are diagnosis on refusal: the keyed
                sentence is what the person reads. */
             if (fam === 'security.' && !(r.ok && j.ok)) console.warn('security key check refused:', r.status, j.message || j.error || '');
-            st.textContent = fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : fam === 'prediction.' ? marketResultText(providerId, j, keyTestMessage) : keyTestMessage(providerLabel, j);
+            st.textContent = fam === 'prediction.' ? marketResultText(providerId, j, keyTestMessage) : fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : keyTestMessage(providerLabel, j);
             /* The light follows what the provider said about the key: accepted keeps it green, a refusal
                turns it red. Anything that left the key unjudged (timeout, outage, rate limit) changes nothing. */
             const verdict = fam === 'security.' ? (r.ok && j.ok ? 'ok' : '') : keyTestVerdict(j);
