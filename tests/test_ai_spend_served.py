@@ -79,6 +79,15 @@ def _priced(cost: float):
     return reply
 
 
+def _no_spend_evidence(daemon, session: str, answer: str, proof: dict) -> str:
+    """Why a billed answer carries no spend: what it said, its route, the turn's paid-call events and
+    the daemon's paid-call log lines."""
+    kinds = [e.get("event_type") for e in daemon.events(session) if str(e.get("event_type") or "").startswith("paid_call")]
+    log = [line for line in daemon.log_tail(400).splitlines() if "paid call" in line or "spend" in line.lower()]
+    return json.dumps({"answer": answer[:300], "state": proof.get("state"), "route": (proof.get("compact") or {}).get("route"),
+                       "paid_call_events": kinds, "log": log[-30:]}, indent=1, default=str)
+
+
 def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     daemon, service = rig.daemon, rig.service
     fresh = _spend(daemon)
@@ -114,7 +123,8 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
 
     # The provider bills this one.
     service.reply = _priced(0.012)
-    _answer, proof = _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} happy", session)
+    answer, proof = _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} happy", session)
+    assert proof.get("compact", {}).get("spend") is not None, _no_spend_evidence(daemon, session, answer, proof)
     assert proof["compact"]["spend"]["billed_usd"] == pytest.approx(0.012), proof["compact"]["spend"]
     assert _spend(daemon)["today"]["billed_usd"] == pytest.approx(0.012)
 
