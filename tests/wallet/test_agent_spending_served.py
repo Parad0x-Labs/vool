@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -122,6 +123,20 @@ def _said(page, text: str) -> None:
     page.wait_for_function("(t) => Array.from(document.querySelectorAll('#vwAgentsMsg, [id^=vwAgentMsg_]')).some(m => m.textContent.indexOf(t) >= 0)", arg=text, timeout=15_000)
 
 
+def _faults_since(daemon, since: str) -> str:
+    """The faults the daemon recorded since ``since`` (its own store, read-only), for an assertion's message: a fault
+    the agent's lane met and handed on to the owner's wallet shows here, where the chat reply cannot show it."""
+    import sqlite3
+
+    store = daemon.home / "data" / "vool_web0_v2.db"
+    try:
+        with sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=5) as conn:
+            rows = conn.execute("SELECT created_at, code, context_json FROM fault_records WHERE created_at >= ? ORDER BY created_at", (since,)).fetchall()
+    except sqlite3.Error as exc:
+        return f"(faults unreadable: {exc})"
+    return "\n".join(f"{at} {code} {context[:240]}" for at, code, context in rows) or "(no faults recorded)"
+
+
 def _ask(daemon, url: str, session: str) -> str:
     turn = daemon.chat(f"Fetch the x402 resource at {url}", session_id=session, model=MODEL, mode="auto")
     return str((turn.get("message") or {}).get("content") or "")
@@ -148,6 +163,10 @@ def test_the_owner_sets_up_agent_spending_in_settings_and_vool_pays_from_chat_in
             _said(page, "That PIN was not right. Nothing was changed.")
             assert _get(daemon, "/api/wallet/agents")["agent_spending"]["agents"][0]["wallets"] == []
             page.select_option("#vwAgentNet_assistant", BASE_SEPOLIA)
+            # the block's facts read again in the background before Create is pressed: the network picked stays picked
+            page.evaluate("window.VoolWallet.refresh()")
+            page.wait_for_timeout(1500)
+            assert page.input_value("#vwAgentNet_assistant") == BASE_SEPOLIA
             page.click("#vwAgentCreate_assistant")
             _prove(page, PIN)
             page.wait_for_selector("#vwCxBackup", timeout=20_000)
@@ -158,6 +177,7 @@ def test_the_owner_sets_up_agent_spending_in_settings_and_vool_pays_from_chat_in
             assert page.locator("#vwCxBackup").count() == 0
             agent_wallet = _get(daemon, "/api/wallet/agents")["agent_spending"]["agents"][0]["wallets"][0]
             assert agent_wallet["ready"] is True and agent_wallet["address"].lower() != owner["address"].lower()
+            assert agent_wallet["network"] == BASE_SEPOLIA, "the wallet is made on the network the owner picked"
             assert card.locator(".vw-cx-address").text_content() == agent_wallet["address"]
             assert "every payment from this wallet asks you first" in card.text_content()
             chain.fund_token(agent_wallet["address"], FUNDED)
@@ -196,8 +216,10 @@ def test_the_owner_sets_up_agent_spending_in_settings_and_vool_pays_from_chat_in
             # the owner turns Web lookups on, through the door the Privacy & Permissions switch posts to
             status, switched = _door(daemon, "/api/onboarding/pact/boundary", {"key": "web_lookups", "value": True})
             assert status == 200 and switched["live"]["allow_web_fallback"] is True, switched
+            asked_at = datetime.now(timezone.utc).isoformat()
             text = _ask(daemon, site.asked_at, "agent-spend-1")
-            assert "Nothing was paid" in text and "first payment to this service" in text, text
+            assert "Nothing was paid" in text and "first payment to this service" in text, (
+                f"{text}\n--- site requests: {len(site.requests)}\n--- faults since the ask:\n{_faults_since(daemon, asked_at)}")
             assert site.paid_requests == []
             waiting = _get(daemon, "/api/wallet/agents")["agent_spending"]["waiting"]
             assert len(waiting) == 1 and waiting[0]["wallet_id"] == key and waiting[0]["amount"] == "0.6"
