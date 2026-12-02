@@ -117,7 +117,6 @@
    "wallet_not_found": "Wallet, proposal or destination not recognised",
    "wallet_outbound_refused": "Request outside approved endpoints",
    "wallet_password_invalid": "Wallet password invalid",
-   "wallet_paykit_unavailable": "Solana pay extra not installed",
    "wallet_payment_channel_off": "Payment channel turned off",
    "wallet_pin_invalid": "PIN invalid",
    "wallet_quote_expired": "Preview expired or was replaced",
@@ -134,7 +133,6 @@
    "wallet_storage_class_refused": "Key storage is memory-only",
    "wallet_unlock_throttled": "Wallet locked after failed unlocks",
    "wallet_x402_cap_exceeded": "Paid resource above the automatic cap",
-   "wallet_x402_sdk_unavailable": "x402 extra not installed",
    "x402_scheme_unavailable": "Payment scheme unsupported"
   }
  },
@@ -249,7 +247,6 @@
     "wallet_not_found": "لم يُتعرَّف على المحفظة أو المقترح أو الوجهة",
     "wallet_outbound_refused": "طلب خارج الأطراف المعتمدة",
     "wallet_password_invalid": "كلمة مرور المحفظة غير صالحة",
-    "wallet_paykit_unavailable": "إضافة pay لـ Solana غير مثبتة",
     "wallet_payment_channel_off": "قناة الدفع متوقفة",
     "wallet_pin_invalid": "رمز PIN غير صالح",
     "wallet_quote_expired": "انتهت المعاينة أو استُبدلت",
@@ -266,7 +263,6 @@
     "wallet_storage_class_refused": "تخزين المفاتيح في الذاكرة فقط",
     "wallet_unlock_throttled": "قُفلت المحفظة بعد محاولات فتح فاشلة",
     "wallet_x402_cap_exceeded": "مورد مدفوع فوق سقف الدفع التلقائي",
-    "wallet_x402_sdk_unavailable": "إضافة x402 غير مثبتة",
     "x402_scheme_unavailable": "مخطط الدفع غير مدعوم"
    }
   },
@@ -380,7 +376,6 @@
     "wallet_not_found": "Wallet, Vorschlag oder Empfänger nicht erkannt",
     "wallet_outbound_refused": "Anfrage außerhalb der genehmigten Endpunkte",
     "wallet_password_invalid": "Wallet-Passwort ungültig",
-    "wallet_paykit_unavailable": "Erweiterung pay für Solana nicht installiert",
     "wallet_payment_channel_off": "Zahlungskanal ausgeschaltet",
     "wallet_pin_invalid": "PIN ungültig",
     "wallet_quote_expired": "Vorschau abgelaufen oder ersetzt",
@@ -397,7 +392,6 @@
     "wallet_storage_class_refused": "Schlüsselspeicher nur im Arbeitsspeicher",
     "wallet_unlock_throttled": "Wallet nach fehlgeschlagenen Entsperrungen gesperrt",
     "wallet_x402_cap_exceeded": "Bezahlte Ressource über der automatischen Obergrenze",
-    "wallet_x402_sdk_unavailable": "Erweiterung x402 nicht installiert",
     "x402_scheme_unavailable": "Zahlungsschema nicht unterstützt"
    }
   },
@@ -511,7 +505,6 @@
     "wallet_not_found": "Monedero, propuesta o destino no reconocido",
     "wallet_outbound_refused": "Solicitud fuera de los destinos aprobados",
     "wallet_password_invalid": "Contraseña del monedero no válida",
-    "wallet_paykit_unavailable": "Extra pay de Solana no instalado",
     "wallet_payment_channel_off": "Canal de pago desactivado",
     "wallet_pin_invalid": "PIN no válido",
     "wallet_quote_expired": "La vista previa caducó o fue sustituida",
@@ -528,7 +521,6 @@
     "wallet_storage_class_refused": "Almacenamiento de claves solo en memoria",
     "wallet_unlock_throttled": "Monedero bloqueado tras desbloqueos fallidos",
     "wallet_x402_cap_exceeded": "Recurso de pago por encima del tope automático",
-    "wallet_x402_sdk_unavailable": "Extra x402 no instalado",
     "x402_scheme_unavailable": "Esquema de pago no admitido"
    }
   },
@@ -642,7 +634,6 @@
     "wallet_not_found": "Portefeuille, proposition ou destination non reconnus",
     "wallet_outbound_refused": "Requête hors des points de terminaison approuvés",
     "wallet_password_invalid": "Mot de passe du portefeuille non valide",
-    "wallet_paykit_unavailable": "Extra pay pour Solana non installé",
     "wallet_payment_channel_off": "Canal de paiement désactivé",
     "wallet_pin_invalid": "Code PIN non valide",
     "wallet_quote_expired": "Aperçu expiré ou remplacé",
@@ -659,7 +650,6 @@
     "wallet_storage_class_refused": "Stockage des clés uniquement en mémoire",
     "wallet_unlock_throttled": "Portefeuille verrouillé après des déverrouillages échoués",
     "wallet_x402_cap_exceeded": "Ressource payante au-dessus du plafond automatique",
-    "wallet_x402_sdk_unavailable": "Extra x402 non installé",
     "x402_scheme_unavailable": "Schéma de paiement non pris en charge"
    }
   },
@@ -773,7 +763,6 @@
     "wallet_not_found": "הארנק, ההצעה או היעד לא זוהו",
     "wallet_outbound_refused": "בקשה מחוץ לנקודות הקצה המאושרות",
     "wallet_password_invalid": "סיסמת הארנק אינה תקינה",
-    "wallet_paykit_unavailable": "התוספת pay של Solana אינה מותקנת",
     "wallet_payment_channel_off": "ערוץ התשלום כבוי",
     "wallet_pin_invalid": "ה-PIN אינו תקין",
     "wallet_quote_expired": "התצוגה המקדימה פגה או הוחלפה",
@@ -790,7 +779,6 @@
     "wallet_storage_class_refused": "אחסון המפתחות בזיכרון בלבד",
     "wallet_unlock_throttled": "הארנק ננעל אחרי ניסיונות פתיחה כושלים",
     "wallet_x402_cap_exceeded": "משאב בתשלום מעל תקרת התשלום האוטומטית",
-    "wallet_x402_sdk_unavailable": "התוספת x402 אינה מותקנת",
     "x402_scheme_unavailable": "סכימת התשלום אינה נתמכת"
    }
   },
@@ -904,7 +892,6 @@
     "wallet_not_found": "वॉलेट, प्रस्ताव या प्राप्तकर्ता पहचाना नहीं गया",
     "wallet_outbound_refused": "अनुरोध स्वीकृत सीमाबिंदुओं से बाहर",
     "wallet_password_invalid": "वॉलेट पासवर्ड अमान्य",
-    "wallet_paykit_unavailable": "Solana pay ऐड-ऑन इंस्टॉल नहीं है",
     "wallet_payment_channel_off": "भुगतान चैनल बंद है",
     "wallet_pin_invalid": "PIN अमान्य",
     "wallet_quote_expired": "पूर्वावलोकन समाप्त हुआ या बदला गया",
@@ -921,7 +908,6 @@
     "wallet_storage_class_refused": "कुंजी भंडारण केवल मेमोरी में",
     "wallet_unlock_throttled": "विफल अनलॉक प्रयासों के बाद वॉलेट लॉक हुआ",
     "wallet_x402_cap_exceeded": "सशुल्क संसाधन स्वचालित भुगतान सीमा से ऊपर",
-    "wallet_x402_sdk_unavailable": "x402 ऐड-ऑन इंस्टॉल नहीं है",
     "x402_scheme_unavailable": "भुगतान योजना समर्थित नहीं"
    }
   },
@@ -1035,7 +1021,6 @@
     "wallet_not_found": "ウォレット・提案・宛先が認識されませんでした",
     "wallet_outbound_refused": "承認済みエンドポイント外へのリクエスト",
     "wallet_password_invalid": "ウォレットのパスワードが無効です",
-    "wallet_paykit_unavailable": "Solanaのpay拡張がインストールされていません",
     "wallet_payment_channel_off": "支払いチャネルがオフになっています",
     "wallet_pin_invalid": "PINが無効です",
     "wallet_quote_expired": "プレビューが期限切れか、置き換えられました",
@@ -1052,7 +1037,6 @@
     "wallet_storage_class_refused": "キーの保存はメモリ内のみです",
     "wallet_unlock_throttled": "ロック解除の失敗後、ウォレットがロックされました",
     "wallet_x402_cap_exceeded": "有料リソースが自動支払い上限を超えています",
-    "wallet_x402_sdk_unavailable": "x402拡張がインストールされていません",
     "x402_scheme_unavailable": "支払いスキームに対応していません"
    }
   },
@@ -1166,7 +1150,6 @@
     "wallet_not_found": "지갑, 제안 또는 수신자가 인식되지 않음",
     "wallet_outbound_refused": "승인된 엔드포인트 밖으로 향한 요청",
     "wallet_password_invalid": "지갑 암호가 유효하지 않음",
-    "wallet_paykit_unavailable": "Solana pay 추가 요소가 설치되지 않음",
     "wallet_payment_channel_off": "결제 채널이 꺼져 있음",
     "wallet_pin_invalid": "PIN이 유효하지 않음",
     "wallet_quote_expired": "미리보기가 만료되었거나 대체됨",
@@ -1183,7 +1166,6 @@
     "wallet_storage_class_refused": "키 보관이 메모리 전용임",
     "wallet_unlock_throttled": "잠금 해제 실패 후 지갑이 잠김",
     "wallet_x402_cap_exceeded": "유료 리소스가 자동 결제 상한을 넘음",
-    "wallet_x402_sdk_unavailable": "x402 추가 요소가 설치되지 않음",
     "x402_scheme_unavailable": "지원되지 않는 결제 방식"
    }
   },
@@ -1297,7 +1279,6 @@
     "wallet_not_found": "Piniginė, pasiūlymas ar gavėjas neatpažintas",
     "wallet_outbound_refused": "Užklausa už patvirtintų galutinių taškų ribų",
     "wallet_password_invalid": "Netinkamas piniginės slaptažodis",
-    "wallet_paykit_unavailable": "Solana papildinys pay neįdiegtas",
     "wallet_payment_channel_off": "Mokėjimo kanalas išjungtas",
     "wallet_pin_invalid": "Netinkamas PIN",
     "wallet_quote_expired": "Numatymas baigė galioti arba buvo pakeistas",
@@ -1314,7 +1295,6 @@
     "wallet_storage_class_refused": "Raktų saugojimas tik atmintyje",
     "wallet_unlock_throttled": "Piniginė užrakinta po nepavykusių atrakinimų",
     "wallet_x402_cap_exceeded": "Apmokamas išteklius virš automatinės ribos",
-    "wallet_x402_sdk_unavailable": "Papildinys x402 neįdiegtas",
     "x402_scheme_unavailable": "Mokėjimo schema nepalaikoma"
    }
   },
@@ -1428,7 +1408,6 @@
     "wallet_not_found": "Nie rozpoznano portfela, propozycji ani odbiorcy",
     "wallet_outbound_refused": "Żądanie poza zatwierdzonymi punktami końcowymi",
     "wallet_password_invalid": "Nieprawidłowe hasło portfela",
-    "wallet_paykit_unavailable": "Dodatek pay dla Solany nie jest zainstalowany",
     "wallet_payment_channel_off": "Kanał płatności wyłączony",
     "wallet_pin_invalid": "Nieprawidłowy PIN",
     "wallet_quote_expired": "Podgląd wygasł lub został zastąpiony",
@@ -1445,7 +1424,6 @@
     "wallet_storage_class_refused": "Przechowywanie kluczy tylko w pamięci",
     "wallet_unlock_throttled": "Portfel zablokowany po nieudanych odblokowaniach",
     "wallet_x402_cap_exceeded": "Płatny zasób powyżej automatycznego limitu",
-    "wallet_x402_sdk_unavailable": "Dodatek x402 nie jest zainstalowany",
     "x402_scheme_unavailable": "Nieobsługiwany schemat płatności"
    }
   },
@@ -1559,7 +1537,6 @@
     "wallet_not_found": "Carteira, proposta ou destino não reconhecido",
     "wallet_outbound_refused": "Pedido fora dos pontos aprovados",
     "wallet_password_invalid": "Senha da carteira inválida",
-    "wallet_paykit_unavailable": "Extra pay da Solana não instalado",
     "wallet_payment_channel_off": "Canal de pagamento desligado",
     "wallet_pin_invalid": "PIN inválido",
     "wallet_quote_expired": "A prévia expirou ou foi substituída",
@@ -1576,7 +1553,6 @@
     "wallet_storage_class_refused": "Armazenamento de chaves só em memória",
     "wallet_unlock_throttled": "Carteira trancada após destravamentos malsucedidos",
     "wallet_x402_cap_exceeded": "Recurso pago acima do teto automático",
-    "wallet_x402_sdk_unavailable": "Extra x402 não instalado",
     "x402_scheme_unavailable": "Esquema de pagamento não suportado"
    }
   },
@@ -1690,7 +1666,6 @@
     "wallet_not_found": "Кошелёк, предложение или получатель не распознаны",
     "wallet_outbound_refused": "Запрос за пределами одобренных точек",
     "wallet_password_invalid": "Неверный пароль кошелька",
-    "wallet_paykit_unavailable": "Дополнение pay для Solana не установлено",
     "wallet_payment_channel_off": "Платёжный канал выключен",
     "wallet_pin_invalid": "Неверный PIN",
     "wallet_quote_expired": "Предпросмотр истёк или заменён",
@@ -1707,7 +1682,6 @@
     "wallet_storage_class_refused": "Хранение ключей только в памяти",
     "wallet_unlock_throttled": "Кошелёк заблокирован после неудачных разблокировок",
     "wallet_x402_cap_exceeded": "Платный ресурс выше автоматического лимита",
-    "wallet_x402_sdk_unavailable": "Дополнение x402 не установлено",
     "x402_scheme_unavailable": "Платёжная схема не поддерживается"
    }
   },
@@ -1821,7 +1795,6 @@
     "wallet_not_found": "Cüzdan, öneri veya alıcı tanınmadı",
     "wallet_outbound_refused": "İstek onaylı uçların dışında",
     "wallet_password_invalid": "Cüzdan parolası geçersiz",
-    "wallet_paykit_unavailable": "Solana pay eki kurulu değil",
     "wallet_payment_channel_off": "Ödeme kanalı kapalı",
     "wallet_pin_invalid": "PIN geçersiz",
     "wallet_quote_expired": "Önizlemenin süresi doldu veya değiştirildi",
@@ -1838,7 +1811,6 @@
     "wallet_storage_class_refused": "Anahtar saklama yalnızca bellekte",
     "wallet_unlock_throttled": "Başarısız kilit açma denemelerinden sonra cüzdan kilitlendi",
     "wallet_x402_cap_exceeded": "Ücretli kaynak otomatik ödeme tavanının üzerinde",
-    "wallet_x402_sdk_unavailable": "x402 eki kurulu değil",
     "x402_scheme_unavailable": "Ödeme şeması desteklenmiyor"
    }
   },
@@ -1952,7 +1924,6 @@
     "wallet_not_found": "Гаманець, пропозицію або отримувача не розпізнано",
     "wallet_outbound_refused": "Запит поза ухваленими точками",
     "wallet_password_invalid": "Неправильний пароль гаманця",
-    "wallet_paykit_unavailable": "Додаток pay для Solana не встановлено",
     "wallet_payment_channel_off": "Платіжний канал вимкнено",
     "wallet_pin_invalid": "Неправильний PIN",
     "wallet_quote_expired": "Попередній перегляд сплив або замінений",
@@ -1969,7 +1940,6 @@
     "wallet_storage_class_refused": "Зберігання ключів лише в памʼяті",
     "wallet_unlock_throttled": "Гаманець замкнено після невдалих спроб розблокування",
     "wallet_x402_cap_exceeded": "Платний ресурс понад автоматичну межу",
-    "wallet_x402_sdk_unavailable": "Додаток x402 не встановлено",
     "x402_scheme_unavailable": "Платіжна схема не підтримується"
    }
   },
@@ -2083,7 +2053,6 @@
     "wallet_not_found": "Không nhận diện được ví, đề xuất hoặc đích đến",
     "wallet_outbound_refused": "Yêu cầu ngoài các điểm cuối đã phê duyệt",
     "wallet_password_invalid": "Mật khẩu ví không hợp lệ",
-    "wallet_paykit_unavailable": "Chưa cài phần bổ sung pay cho Solana",
     "wallet_payment_channel_off": "Kênh thanh toán đang tắt",
     "wallet_pin_invalid": "PIN không hợp lệ",
     "wallet_quote_expired": "Bản xem trước đã hết hạn hoặc bị thay thế",
@@ -2100,7 +2069,6 @@
     "wallet_storage_class_refused": "Lưu khóa chỉ trong bộ nhớ",
     "wallet_unlock_throttled": "Ví bị khóa sau các lần mở khóa thất bại",
     "wallet_x402_cap_exceeded": "Tài nguyên trả phí vượt mức trần thanh toán tự động",
-    "wallet_x402_sdk_unavailable": "Chưa cài phần bổ sung x402",
     "x402_scheme_unavailable": "Lược đồ thanh toán không được hỗ trợ"
    }
   },
@@ -2214,7 +2182,6 @@
     "wallet_not_found": "未识别出钱包、提案或收款方",
     "wallet_outbound_refused": "请求超出已批准的端点",
     "wallet_password_invalid": "钱包密码无效",
-    "wallet_paykit_unavailable": "未安装 Solana pay 扩展",
     "wallet_payment_channel_off": "支付通道已关闭",
     "wallet_pin_invalid": "PIN 无效",
     "wallet_quote_expired": "预览已过期或已被替换",
@@ -2231,7 +2198,6 @@
     "wallet_storage_class_refused": "密钥存储仅限内存",
     "wallet_unlock_throttled": "解锁失败后钱包已锁定",
     "wallet_x402_cap_exceeded": "付费资源超出自动付款上限",
-    "wallet_x402_sdk_unavailable": "未安装 x402 扩展",
     "x402_scheme_unavailable": "付款方案不受支持"
    }
   }

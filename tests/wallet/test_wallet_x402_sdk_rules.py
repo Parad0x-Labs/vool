@@ -331,21 +331,21 @@ class _Base402:
         self._server.server_close()
 
 
-def test_without_the_extra_a_pilot_wallets_base_offer_is_refused_by_name_and_nothing_is_proposed(base_sepolia, monkeypatch):
-    """The extra is made absent the way a missing package is (its import fails), whether or not it is installed."""
-    from core.wallet import pilot_custody, proposals, x402, x402_sdk
+def test_without_evm_signing_a_pilot_wallets_base_offer_is_refused_by_name_and_nothing_is_proposed(base_sepolia, monkeypatch):
+    """EVM signing is made absent the way a missing package is (its import fails), after the wallet exists."""
+    from core.wallet import evm, pilot_custody, proposals, x402
     from core.wallet.errors import WalletFault
 
-    monkeypatch.setitem(sys.modules, "x402.mechanisms.evm.exact.client", None)
-    assert x402_sdk.availability() == (False, "x402_sdk_not_installed")
     pin = "482913"
     created = pilot_custody.create_pilot_wallet(network="eip155:84532", method="pin", credential=pin, credential_confirmation=pin, creation_key=f"r-{uuid.uuid4().hex}")
     revealed = pilot_custody.reveal_pilot_backup(created["wallet_id"], credential=pin)
     wallet = pilot_custody.acknowledge_pilot_backup(created["wallet_id"], ack_token=revealed["ack_token"])
+    monkeypatch.setitem(sys.modules, "eth_account", None)
+    assert evm.evm_dependencies_available() is False
     with _Base402() as resource:
         with pytest.raises(WalletFault) as refused:
             x402.fetch_paid_resource(resource.url, wallet_id=wallet["wallet_id"])
-        assert (refused.value.code, refused.value.context["reason"], refused.value.context["dependency"]) == ("wallet_x402_sdk_unavailable", "x402_sdk_not_installed", "x402")
+        assert (refused.value.code, refused.value.context["missing"]) == ("wallet_dependency_unavailable", "eth_account")
         assert proposals.list_proposals() == [] and resource.requests == [{"paid": False}]
 
 

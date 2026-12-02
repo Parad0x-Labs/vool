@@ -614,6 +614,37 @@ def _probe_x_social_state(context: dict) -> tuple[bool, str]:
         return False, f"X local state unavailable: {exc}"
 
 
+@dataclass(frozen=True)
+class MarketsSetupInput:
+    action: str
+    key_id: str = ""
+    private_key: str = ""
+    address: str = ""
+    provider: str = ""
+
+
+def _handle_markets_setup(inp, ctx):
+    from core.prediction_markets_setup import handle
+
+    body: dict[str, Any] = {"action": inp.action}
+    for name in ("key_id", "private_key", "address", "provider"):
+        if getattr(inp, name):
+            body[name] = getattr(inp, name)
+    status, payload = handle(body)
+    if status == 200:
+        return HandlerOk(data=payload, summary=f"Prediction market setup: {inp.action}")
+    return _legacy_fault("usage", f"Prediction market setup refused: {payload.get('state', 'invalid')}", status, payload)
+
+
+def _probe_markets_setup_state(context: dict) -> tuple[bool, str]:
+    try:
+        import core.prediction_markets_setup  # noqa: F401
+
+        return True, ""
+    except Exception as exc:
+        return False, f"Prediction market setup unavailable: {exc}"
+
+
 def _probe_x_setup_state(context: dict) -> tuple[bool, str]:
     try:
         import core.x_setup  # noqa: F401
@@ -847,6 +878,7 @@ def register(reg) -> None:
     reg.add_group(GroupSpec(group_id="search", description="search provider configuration and probes"))
     reg.add_group(GroupSpec(group_id="chain", description="chain-data provider key probes"))
     reg.add_group(GroupSpec(group_id="x", description="X (Twitter) connection setup and read-only checks"))
+    reg.add_group(GroupSpec(group_id="markets", description="Kalshi and Polymarket connection setup and read-only checks"))
     reg.add_group(GroupSpec(group_id="memory", description="persistent memory records"))
     reg.add_group(GroupSpec(group_id="status", description="the one health+defaults read"))
     reg.add_group(GroupSpec(group_id="capabilities", description="model-facing capability truth (the capability graph is the model authority; this is its operator read)"))
@@ -1162,6 +1194,24 @@ def register(reg) -> None:
             ),
             handler=Handler("core.command_registry.groups.convergence:_handle_x_setup"),
             availability=Availability("core.command_registry.groups.convergence:_probe_x_setup_state"),
+            exit_codes=(0, 2, 20),
+        )
+    )
+
+    reg.add(
+        CommandSpec(
+            command_id="markets.setup",
+            group="markets",
+            description="Connect, test or remove Kalshi and Polymarket; read-only checks, never trades or moves money",
+            input_schema=MarketsSetupInput,
+            effects="idempotent_write",
+            capabilities=frozenset({"settings.markets_connection"}),
+            permission=ApprovalGate(
+                kind="markets.setup",
+                verifier="core.command_registry.groups.convergence:_gate_operator_approval",
+            ),
+            handler=Handler("core.command_registry.groups.convergence:_handle_markets_setup"),
+            availability=Availability("core.command_registry.groups.convergence:_probe_markets_setup_state"),
             exit_codes=(0, 2, 20),
         )
     )

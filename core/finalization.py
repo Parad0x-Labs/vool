@@ -183,6 +183,20 @@ RSS_REASON_ANSWERED_IN_PART = (
 )
 
 
+def _published_in_part(withheld: tuple[str, ...], publication: dict[str, Any]) -> bool:
+    """Whether statements shipped beside the withheld ones, so the slot was answered in part.
+
+    A claim the authoring policy published as stable knowledge shipped as surely as a sourced
+    one. Counting only sourced claims told the reader "an answer was produced ... so it was
+    withheld" under the very paragraph they were reading (real app, 2026-12-01, Web lookups off:
+    an Antarctic Treaty rundown shipped on stable-knowledge claims alone, one claim withheld).
+    """
+    if not withheld:
+        return False
+    return (int(publication.get("supported_claim_count") or 0) > 0
+            or int(publication.get("exempted_claim_count") or 0) > 0)
+
+
 def _withheld_claims_target(slot_text: str, withheld_claims: tuple[str, ...] | list[str]) -> bool:
     """Whether a withheld statement belongs to THIS slot's answer.
 
@@ -279,6 +293,12 @@ def without_closure_section(text: str) -> str:
         index = value.find("\n\n" + header)
         if index >= 0:
             cut = min(cut, index)
+        # A reply that IS the closure section, with no answer above it: nothing in it is answer
+        # text. Mac run of 8182b99 (Dec 1): every part of a two-part turn failed, the reply opened
+        # on "Could not be answered:", the cut above found no blank line before it, and a row's
+        # reason ending in "could work on" earned "(Incomplete: the last sentence ends mid-clause.)".
+        if value.lstrip().startswith(header):
+            cut = 0
     return value[:cut]
 
 
@@ -1110,8 +1130,7 @@ def finalize_answer(
         closure,
         _withheld,
         withheld_reason=_withheld_reason,
-        # Supported statements shipped beside the withheld ones: the slot was answered in part.
-        published_in_part=bool(_withheld) and int(_publication.get("supported_claim_count") or 0) > 0,
+        published_in_part=_published_in_part(_withheld, _publication),
     )
     # PRESENTATION RENDER LANE — the recovered renderer family (recovery vault
     # family `presentation-render`), live at the one door every answer crosses.

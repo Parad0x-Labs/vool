@@ -66,7 +66,7 @@ def _remaining(fields: dict[str, Any], companion: dict[str, Any] | None) -> list
         principal_left = _int(fields.get("principal_balance_minor")) - _int(fields.get("held_elsewhere_minor")) - _int(fields.get("amount_minor")) - extra_principal
         rows.append({"asset": asset, "minor": principal_left, "human": _human(principal_left, decimals), "label": "at least, after the maximum debit"})
         if not isinstance(fields.get("x402sdk"), dict):
-            # an x402 SDK payment costs this wallet no gas (the site's facilitator pays it): its gas balance is not touched
+            # an EIP-3009 x402 payment costs this wallet no gas (the site's facilitator pays it): its gas balance is not touched
             gas_left = _int(fields.get("fee_balance_minor")) - _int(fields.get("held_native_elsewhere_minor")) - _int(fields.get("fee_max_minor")) - extra_gas
             rows.append({"asset": gas, "minor": gas_left, "human": _human(gas_left, fee_decimals), "label": "at least, if every network cost reaches its maximum"})
     else:
@@ -174,11 +174,11 @@ def compose(fields: dict[str, Any], proposal: Any) -> dict[str, Any]:
         details.append(["Token mint", str(fields.get("mint") or "")])
     if paykit:
         details.append(["Paid request", f"{paykit.get('method')} {paykit.get('url')}"])
-        details.append(["Payment protocol", "MPP charge, built by Solana pay-kit" if paykit.get("protocol") == "mpp" else "x402 exact, built by Solana pay-kit"])
+        details.append(["Payment protocol", "x402 exact, built by VOOL"])
         details.append(["Network fee payer", f"the site's fee payer {paykit.get('fee_payer')}" if paykit.get("sponsored") else "this wallet"])
     if sdk:
         details.append(["Paid request", f"{sdk.get('method')} {sdk.get('url')}"])
-        details.append(["Payment protocol", "x402 exact (an EIP-3009 transfer authorization), built by the x402 Foundation SDK"])
+        details.append(["Payment protocol", "x402 exact (an EIP-3009 transfer authorization), built by VOOL"])
         details.append(["Token contract", f"{sdk.get('token')} (EIP-712 domain {sdk.get('eip712_name')}, version {sdk.get('eip712_version')})"])
         details.append(["Authorization window", f"usable for at most {_int(sdk.get('window_seconds'))} seconds after signing; unused by then, it can never move funds"])
         details.append(["Network fee payer", "the site's facilitator"])

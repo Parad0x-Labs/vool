@@ -7,8 +7,8 @@ messages and next steps below are exactly what the app shows.
 
 - **Schema:** `vool.fault.v1`
 - **Catalog version:** `1`
-- **Catalog digest:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Fault count:** 59
+- **Catalog digest:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Fault count:** 57
 
 Each code is stable and never reused for a different meaning. Every code has its own
 section below whose heading is the code itself, so searching this page for the code as
@@ -67,7 +67,6 @@ VOOL: check which version showed it, or report it with the code as written.
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Spending limit exceeded | medium | Nothing was sent, signed or changed |
 | [`wallet_not_found`](#wallet-not-found) | Wallet, proposal or destination not recognised | low | Nothing was sent, signed or changed |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Wallet password invalid | low | Nothing was sent, signed or changed |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Solana pay extra not installed | medium | Nothing was sent, signed or changed |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Payment channel turned off | low | Nothing was sent, signed or changed |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN invalid | low | Nothing was sent, signed or changed |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Preview expired or was replaced | low | Nothing was sent, signed or changed |
@@ -78,7 +77,6 @@ VOOL: check which version showed it, or report it with the code as written.
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Wallet cannot sign from here | medium | Nothing was sent, signed or changed |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Key storage is memory-only | medium | Nothing was sent, signed or changed |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Paid resource above the automatic cap | medium | Nothing was sent, signed or changed |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | x402 extra not installed | medium | Nothing was sent, signed or changed |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Payment scheme unsupported | low | Nothing was sent, signed or changed |
 
 ## Availability
@@ -579,18 +577,6 @@ Every code, in alphabetical order. The section heading is the code's stable anch
 - **Trying again:** Try again after making the change this entry names.
 - **Severity:** low · **Category:** policy
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Solana pay extra not installed**
-
-- **What happened:** This build cannot pay Solana x402 or MPP offers: the optional pay extra (Solana pay-kit, Python 3.11 or newer) is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.
-- **What may already have happened:** Nothing was sent, signed or changed
-- **What to do next:** Install VOOL's optional pay extra on Python 3.11 or newer to enable pay-kit payments; the wallet keeps its own signer, spend caps and approval either way.
-- **Trying again:** Try again after making the change this entry names.
-- **Severity:** medium · **Category:** policy
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Every code, in alphabetical order. The section heading is the code's stable anch
 - **What to do next:** Raise VOOL_WALLET_X402_CAP_MINOR deliberately, or pay the resource by an explicit proposal.
 - **Trying again:** Do not send the same request again unchanged.
 - **Severity:** medium · **Category:** policy · **Security-relevant:** yes
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**x402 extra not installed**
-
-- **What happened:** This build cannot pay x402 offers on Base through the x402 Foundation SDK: the optional x402 extra is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.
-- **What may already have happened:** Nothing was sent, signed or changed
-- **What to do next:** Install VOOL's optional x402 extra to pay x402 offers on Base from a Crypto Pilot wallet; the wallet keeps its own signer, spend caps and approval either way.
-- **Trying again:** Try again after making the change this entry names.
-- **Severity:** medium · **Category:** policy
 
 <a name="x402-scheme-unavailable"></a>
 

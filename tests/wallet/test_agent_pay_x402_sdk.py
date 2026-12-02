@@ -17,7 +17,7 @@ import pytest
 
 from tests.wallet._rig_x402_sdk import BASE_SEPOLIA, PAID_BODY, ScriptedUsdcChain, ScriptedX402SdkResource
 
-pytest.importorskip("x402", reason="the x402 SDK lane is the optional `x402` extra")
+pytest.importorskip("eth_account", reason="x402 on Base signs with the `evm` extra")
 
 pytestmark = [pytest.mark.safety]
 
@@ -81,10 +81,8 @@ class Site(ScriptedX402SdkResource):
     asked_at = ""
 
     def challenge(self):
-        from x402.schemas import PaymentRequired
-
-        return PaymentRequired.model_validate({"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
-                                               "resource": {"url": self.asked_at or self.url, "description": "Base numbers", "mimeType": "application/json"}})
+        return {"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
+                                               "resource": {"url": self.asked_at or self.url, "description": "Base numbers", "mimeType": "application/json"}}
 
 
 def _park(agent, url: str, site: Site | None = None) -> str:

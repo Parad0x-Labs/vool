@@ -38,7 +38,7 @@ class X402Request:
     max_timeout_seconds: int = 0
     asset_transfer_method: str = ""
     #: the fee payer a canonical Solana offer names (extra.feePayer / feePayerKey): the resource settles a transaction
-    #: pay-kit builds, so such an offer is never a plain transfer of this wallet's own
+    #: the Solana x402 lane builds, so such an offer is never a plain transfer of this wallet's own
     fee_payer: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -119,17 +119,33 @@ def offer_key(wire: str, *terms: Any) -> str:
 
 
 def paykit_offer_refusal(reason: str, *, source_context: dict[str, Any] | None = None) -> Exception:
-    """The refusal of an offer only the pay-kit lane can pay (a canonical Solana x402 offer or an MPP Solana charge):
-    raises ``wallet_paykit_unavailable``, naming the dependency, while the optional ``pay`` extra is absent; with it,
-    returns the fault of a door that is not the one that pays it. Never a plain transfer of this wallet's own."""
-    from core.wallet import paykit_x402
-
-    paykit_x402.require_available(source_context=source_context)
+    """The refusal of a canonical Solana x402 offer (one naming the resource's fee payer) at a door that is not the
+    Solana x402 lane (``core.wallet.paykit_x402``), the only lane that pays one. Never a plain transfer of this
+    wallet's own."""
     return wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": reason}, source_context=source_context)
 
 
+#: The ``WWW-Authenticate`` scheme of an MPP (Machine Payments Protocol) challenge.
+MPP_AUTH_SCHEME = "payment"
+
+
+def names_mpp_challenge(headers: dict[str, Any] | None) -> bool:
+    """Whether a 402 carries an MPP challenge (``WWW-Authenticate: Payment ...``). Pure."""
+    for name, value in (headers or {}).items():
+        if str(name).lower() == "www-authenticate" and str(value or "").strip().lower().split(" ", 1)[0] == MPP_AUTH_SCHEME:
+            return True
+    return False
+
+
+def refuse_mpp_challenge(headers: dict[str, Any] | None, *, source_context: dict[str, Any] | None = None) -> None:
+    """A 402 whose only offer is an MPP charge is refused typed: this wallet pays x402 only (MPP charges were paid
+    through Solana pay-kit until 0.8.1 and are not taken now). Nothing is parked, signed or sent."""
+    if names_mpp_challenge(headers):
+        raise wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": "mpp_charges_not_supported"}, source_context=source_context)
+
+
 def selection_refusal(reason: str, *, source_context: dict[str, Any] | None = None) -> Exception:
-    """The fault for a v2 offer nothing was selected from: one whose Solana entries need the pay-kit lane names it
+    """The fault for a v2 offer nothing was selected from: one whose Solana entries only the Solana x402 lane pays names it
     (see :func:`paykit_offer_refusal`), anything else is x402_scheme_unavailable with the selection's reason."""
     from core.wallet import x402_v2
 
@@ -160,8 +176,8 @@ def propose_from_x402(request: X402Request, *, wallet_id: str, source_context: d
     from core.wallet import x402_v2
 
     if request.fee_payer and x402_v2.names_solana(request.network):
-        # a canonical Solana offer: the resource's fee payer settles a transaction pay-kit builds. This lane would
-        # broadcast a plain transfer of its own instead, so it never proposes one, with or without the extra
+        # a canonical Solana offer: the resource's fee payer settles a transaction the Solana x402 lane builds. This
+        # lane would broadcast a plain transfer of its own instead, so it never proposes one
         raise paykit_offer_refusal("canonical_solana_offer_needs_paykit_lane", source_context=source_context)
     if not config.network_allowed(request.network):
         raise wallet_fault("wallet_network_disabled", authority=AUTHORITY, context={"network": request.network, "reason": "x402_offer_network"}, source_context=source_context)
@@ -192,12 +208,13 @@ OUTCOME_REFUSED = "refused"
 BINDING_PAYMENT_REQUIRED = "payment_required"
 BINDING_PAID = "paid"
 BINDING_DELIVERED = "delivered"
-#: The binding version of the pay-kit lane (core.wallet.paykit_x402): the wire version (x402 v1 or v2) is in offer_json.
+#: The binding version of the Solana x402 lane (core.wallet.paykit_x402): the wire version (x402 v1 or v2) is in offer_json.
 BINDING_VERSION_PAYKIT = 3
-#: The binding version of an MPP charge built by Solana pay-kit (core.wallet.paykit_mpp): offer_json holds the challenge.
+#: The binding version of an MPP charge parked before 0.8.1 (MPP charges are no longer taken: such a payment is
+#: refused at approval, never paid).
 BINDING_VERSION_PAYKIT_MPP = 4
 PAYKIT_BINDING_VERSIONS = (BINDING_VERSION_PAYKIT, BINDING_VERSION_PAYKIT_MPP)
-#: The binding version of an x402 payment built by the x402 Foundation SDK (core.wallet.x402_sdk): offer_json holds the
+#: The binding version of an x402 payment on Base, an EIP-3009 authorization (core.wallet.x402_sdk): offer_json holds the
 #: one ``exact`` entry and the resource the challenge named.
 BINDING_VERSION_X402_SDK = 5
 #: The lanes whose binding keeps the request itself and whose payment goes once, with that request, at approval: a
@@ -405,8 +422,8 @@ def names_a_request(proposal: proposals.TransactionProposal, *, conn: Any = None
     the payment of a request this wallet fetched: one proposed on its own (the model's ``x402.propose``, the owner's
     ``/api/wallet/x402/propose``) waits, approvable by no door, until a fetch whose 402 is that offer binds its request
     to it; the request's binding is what keeps one request to one payment (:func:`binding_guard`), so a copy of a
-    fetched offer, spelled or priced otherwise, is never a second payment for it. A pay-kit payment (x402 or MPP) is
-    the same: its door binds its request when it mints it, so one proposed with a pay-kit origin and no fetch (the
+    fetched offer, spelled or priced otherwise, is never a second payment for it. A Solana x402 lane payment is
+    the same: its door binds its request when it mints it, so one proposed with that lane's origin and no fetch (the
     owner's ``/api/wallet/propose`` takes the origin as given) is refused before the owner is asked. On ``conn`` when
     given."""
     if proposal.origin not in (proposals.ORIGIN_X402, *proposals.PAYKIT_ORIGINS, proposals.ORIGIN_X402_SDK):
@@ -587,12 +604,12 @@ def fetch_paid_resource(url: str, *, wallet_id: str, source_context: dict[str, A
     """Fetch; on a 402 offer park a capped proposal (or reuse the parked/paid one). Never pays on its own.
 
     This lane binds and replays a request by method and URL only, so a request body cannot ride it: one is refused
-    typed before anything is sent, never silently dropped. A request with a body pays through the pay-kit lane
+    typed before anything is sent, never silently dropped. A request with a body pays through the Solana x402 lane
     (:func:`core.wallet.paykit_x402.fetch_paid`), whose binding carries the body.
 
-    With the optional ``pay`` extra installed, a canonical Solana x402 offer (one naming the resource's fee payer) or
-    an MPP Solana challenge that this request meets is handed to the pay-kit lane, from the 402 already received:
-    nothing is sent twice."""
+    A canonical Solana x402 offer (one naming the resource's fee payer) that this request meets is handed to the
+    Solana x402 lane, from the 402 already received: nothing is sent twice. A 402 whose only offer is an MPP charge
+    is refused typed (:func:`refuse_mpp_challenge`)."""
     custody.require_enabled(source_context=source_context)
     if body:
         raise wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": "request_body_needs_paykit_lane"}, source_context=source_context)
@@ -602,7 +619,7 @@ def fetch_paid_resource(url: str, *, wallet_id: str, source_context: dict[str, A
         raise wallet_fault("wallet_network_disabled", authority=AUTHORITY, context={"reason": "x402_target_not_public", "host": urlsplit(clean_url).hostname or ""}, source_context=source_context)
     from core.wallet import paykit_x402
 
-    # one key per request on every lane: whichever lane holds this request (this one or pay-kit's) answers here
+    # one key per request on every lane: whichever lane holds this request (this one or another x402 lane's) answers here
     digest = _request_digest(method, clean_url)
     bound = _bound_outcome(binding_for_digest(digest), timeout=timeout, source_context=source_context)
     if bound is not None:
@@ -614,19 +631,14 @@ def fetch_paid_resource(url: str, *, wallet_id: str, source_context: dict[str, A
     if status != PAYMENT_REQUIRED:
         return X402Outcome(status=OUTCOME_DELIVERED if status < 400 else OUTCOME_REFUSED, http_status=status, body=body)
     if paykit_x402.claims_challenge(response_headers, body, wallet_id=wallet_id):
-        # a canonical Solana offer (the resource's fee payer settles it): pay-kit builds it, this wallet approves and
-        # signs it. Only with the optional `pay` extra; VOOL's own v1 Solana offers name no fee payer and stay here.
+        # a canonical Solana offer (the resource's fee payer settles it): the Solana x402 lane builds it, this wallet
+        # approves and signs it. VOOL's own v1 Solana offers name no fee payer and stay here.
         return paykit_x402.park_challenge(answer, url=clean_url, method=method, headers=headers, body=b"", wallet_id=wallet_id, source_context=source_context)
-    from core.wallet import paykit_mpp
-
-    if paykit_mpp.claims_challenge(response_headers, wallet_id=wallet_id):
-        # an MPP Solana challenge (WWW-Authenticate: Payment): the same pay-kit lane, its MPP terms
-        return paykit_mpp.park_challenge(answer, url=clean_url, method=method, headers=headers, body=b"", wallet_id=wallet_id, source_context=source_context)
     from core.wallet import x402_sdk
 
     if x402_sdk.claims_challenge(response_headers, body, wallet_id=wallet_id):
-        # a v2 EVM offer met by a Crypto Pilot wallet: the x402 Foundation SDK builds the EIP-3009 authorization, this
-        # wallet approves it on the Pilot sheet and signs it. Without the optional `x402` extra, refused typed, naming it
+        # a v2 EVM offer met by a Crypto Pilot wallet: the EIP-3009 lane builds the authorization, this wallet
+        # approves it on the Pilot sheet and signs it
         return x402_sdk.park_challenge(answer, url=clean_url, method=method, headers=headers, body=b"", wallet_id=wallet_id, source_context=source_context)
     # a v2 challenge is parsed ONLY by the v2 parser: never silently downgraded to v1
     from core.wallet import x402_v2
@@ -638,9 +650,7 @@ def fetch_paid_resource(url: str, *, wallet_id: str, source_context: dict[str, A
         raise wallet_fault("x402_scheme_unavailable", authority=AUTHORITY, context={"reason": "v2_challenge_unparseable"}, source_context=source_context)
     offer = detect_x402(status, response_headers, body)
     if offer is None:
-        if paykit_mpp.names_solana_challenge(response_headers):
-            # an MPP Solana charge only the pay-kit lane pays: without the extra, the refusal names that dependency
-            paykit_x402.require_available(source_context=source_context)
+        refuse_mpp_challenge(response_headers, source_context=source_context)
         return X402Outcome(status=OUTCOME_REFUSED, http_status=status, body=body)
     # the offer's one proposal and this request's claim on it commit together: a new proposal is never seen unbound,
     # and one that lost the request to another payment is rejected in that same transaction, never approvable
@@ -676,7 +686,7 @@ def _bound_outcome(binding: dict[str, Any] | None, *, timeout: float, source_con
     if not binding or not binding.get("proposal_id"):
         return None
     if int(binding.get("version") or 1) in ONE_SHOT_BINDING_VERSIONS:
-        # one key per request: a request the pay-kit or SDK lane holds answers as that lane answers it, never with
+        # one key per request: a request the Solana or EIP-3009 lane holds answers as that lane answers it, never with
         # this lane's delivery
         from core.wallet import paykit_x402
 
@@ -811,7 +821,7 @@ def retry_paid_resource(proposal_id: str, *, source_context: dict[str, Any] | No
     if int(binding.get("version") or 1) == 2:
         raise wallet_fault("wallet_duplicate_payment", authority=AUTHORITY, context={"proposal_id": proposal.proposal_id, "reason": "v2_delivery_happens_at_submission"}, source_context=source_context)
     if int(binding.get("version") or 1) in ONE_SHOT_BINDING_VERSIONS:
-        # the pay-kit and SDK lanes deliver exactly once, at approval: their signed payment is a one-shot instrument
+        # the Solana and EIP-3009 lanes deliver exactly once, at approval: their signed payment is a one-shot instrument
         # the resource settles, so a retry here would replay it (or, worse, re-send it with another request). A retry
         # hands back the body that approval delivered, once, and sends nothing.
         from core.wallet import paykit_x402, x402_sdk

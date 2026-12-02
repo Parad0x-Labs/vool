@@ -3,6 +3,23 @@
 All notable changes to VOOL. Dates are YYYY-MM-DD. Earlier internal development
 history is not republished here.
 
+## [Unreleased]
+
+### Changed
+- **x402 payments are built by VOOL's own client.** Paying a site in USDC or SOL on Solana, and in
+  USDC on Base, no longer goes through Solana pay-kit or the x402 Foundation SDK. The payment is the
+  same canonical x402 `exact` payment, still signed only after the wallet checks it moves exactly
+  the amount you approved to the payee you approved.
+- **x402 on Solana now ships in the app** instead of needing an optional extra. Crypto stays off
+  until you turn it on.
+- The optional `pay` and `x402` extras are gone, and with them anchorpy, web3 and the older Solana
+  library they pulled in.
+
+### Removed
+- **MPP charges** (the Machine Payments Protocol `Payment` challenge) are no longer paid. A site
+  that asks only for MPP gets a plain refusal that names it, and an MPP charge parked by an earlier
+  version is never quoted or paid.
+
 ## [0.8.0-beta] — 2026-11-29
 
 The first part of 0.8, about the two things a chat app must never do: forget what you just said, and

@@ -101,6 +101,18 @@ class PluginDaemon:
             self.child.stdin.close()
 
 
+def print_failure_evidence(page, daemon):
+    """On a failed journey, show what the owner saw and what the daemon logged (pytest prints it)."""
+    try:
+        cards = page.locator("[data-plugin-id]").evaluate_all(
+            "nodes => nodes.map(n => n.dataset.pluginId + ': ' + n.innerText.replace(/\\s+/g, ' ').slice(0, 300))")
+        print("PLUGIN CARDS:", json.dumps(cards, indent=1))
+        print("PAGE TEXT:", page.locator("body").inner_text()[-3000:])
+    except Exception as error:  # the page itself may be gone
+        print("PAGE UNREADABLE:", error)
+    print("DAEMON LOG TAIL:", daemon.log.read_text(errors="replace")[-6000:])
+
+
 def plugins_page(page, daemon):
     page.goto(daemon.origin + "/chat", wait_until="domcontentloaded")
     page.get_by_text("Home", exact=True).click()
@@ -252,6 +264,9 @@ def test_native_provider_and_confined_template_in_normal_served_chat(tmp_path, h
         assert not page.locator('[data-plugin-id="text-digest-example"]').count()
         assert not (daemon.home / "addons/plugins/text-digest-example").exists()
         assert not (daemon.home / "plugin-scratch/text-digest-example").exists()
+    except BaseException:
+        print_failure_evidence(page, daemon)
+        raise
     finally:
         page.screenshot(path=str(tmp_path / "final-page.png"), full_page=True)
         browser.close()

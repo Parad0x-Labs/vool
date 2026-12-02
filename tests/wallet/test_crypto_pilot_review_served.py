@@ -283,9 +283,10 @@ def test_solana_decide_later_escape_fresh_quotes_expiry_and_late_replies(served,
         arm = {"on": True}
 
         def hold(route):
+            # keep only the request here: a fetch inside the handler can let the test run on, and pop, before it lands
             if arm["on"]:
                 arm["on"] = False
-                held.append((route, route.fetch()))
+                held.append(route)
             else:
                 route.continue_()
 
@@ -295,8 +296,10 @@ def test_solana_decide_later_escape_fresh_quotes_expiry_and_late_replies(served,
         page.locator("#vwSheetLater").click()
         page.wait_for_selector("#vwSheet", state="detached")
         _open_sheet(page, daemon, first)
-        route, response = held.pop()
-        route.fulfill(response=response)
+        page.wait_for_function("true")  # let the route handler run
+        assert held, "the dismissed preview never asked for its quote"
+        route = held.pop()
+        route.fulfill(response=route.fetch())
         page.wait_for_timeout(300)
         assert page.locator('#vwSheet [role="dialog"]').get_attribute("data-proposal") == first
         assert page.locator("#vwSheetTitle").text_content() == "Send 0.0004 SOL"

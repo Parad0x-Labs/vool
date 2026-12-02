@@ -175,9 +175,12 @@ _REMEMBER_RE = re.compile(r"^(?:remember(?: that)?|note(?: that)?|store(?: this)
 _MEMORY_CAPTURE_RE = re.compile(
     # The lead-in's words ("This is important," / "In this chat,") stay on one line: crossing a line break they took
     # a comma inside quoted material for their end and read the material's verb as the command's.
-    r"^(?:(?:this is|in this)\b[^.!?\n]*(?:[.!?]\s*|,\s*))?"
-    r"(?:please\s+)?(?P<verb>remember(?: that)?|note(?: that)?|store(?: this)?|keep|retain|save)\s+"
-    r"(?:(?:please|pls)[\s,:]+(?:that\s+)?)?(?P<fact>.+)$",
+    # The space runs are read whole (`\s++`, `[\s,:]++`): split between them and the fact in every way, a long run
+    # with a second line after it ("keep" + 32k tabs + a line break) was re-read from each split, for minutes.
+    # Read whole, a fact is never only the end of that run: "keep" + spaces alone is no capture.
+    r"^(?:(?:this is|in this)\b[^.!?\n]*(?:[.!?]\s*+|,\s*+))?"
+    r"(?:please\s+)?(?P<verb>remember(?: that)?|note(?: that)?|store(?: this)?|keep|retain|save)\s++"
+    r"(?:(?:please|pls)[\s,:]++(?:that\s+)?)?(?P<fact>.+)$",
     re.IGNORECASE,
 )
 
@@ -292,7 +295,49 @@ _REMINISCENCE_OPENER_RE = re.compile(
 )
 # "forget it" / "forget about it" is the idiom for "never mind", not an erase command: "forget
 # about it, tell me a joke instead" used to run a memory erase and answer "Forget applied".
-_FORGET_RE = re.compile(r"^(?:forget|erase)\s+(?!(?:about\s+)?it\b)(.+)$", re.IGNORECASE)
+_FORGET_HEAD_RE = re.compile(r"(?:forget|erase)(\s+)", re.IGNORECASE)
+_FORGET_ABOUT_IT_RE = re.compile(r"(?:about\s+)?it\b", re.IGNORECASE)
+
+
+class _ForgetMatch:
+    """`group(1)` is the forget's target, as `^(?:forget|erase)\\s+(?!(?:about\\s+)?it\\b)(.+)$` read it."""
+
+    __slots__ = ("_target",)
+
+    def __init__(self, target: str):
+        self._target = target
+
+    def group(self, index: int = 0) -> str:
+        if index != 1:
+            raise IndexError("only the target is kept")
+        return self._target
+
+
+class _ForgetPattern:
+    """The forget command and its target, read in one pass.
+
+    As one pattern, the space run after the verb could be split between its `\\s+` and the target's `.+` in every
+    way, and each split re-read the rest of the line ("erase" + 32k spaces + two more lines took minutes). The
+    target starts where the pattern's backtracking would have started it: after the whole run, unless "it" or
+    "about it" follows; then one space earlier (the target keeps that space, as it always has).
+    """
+
+    @staticmethod
+    def match(text: str) -> _ForgetMatch | None:
+        head = _FORGET_HEAD_RE.match(text)
+        if head is None:
+            return None
+        start, end = head.span(1)
+        # `.+$` reads to the end, or to a line break that ends the text; no other line break may follow the start.
+        floor = max(start, text.rfind("\n", 0, len(text) - 1))
+        first = end if _FORGET_ABOUT_IT_RE.match(text, end) is None else end - 1
+        for position in range(first, floor, -1):
+            if position < len(text) and text[position] != "\n":
+                return _ForgetMatch(text[position:len(text) - 1] if text.endswith("\n") else text[position:])
+        return None
+
+
+_FORGET_RE = _ForgetPattern
 # "Forget A. Forget B." and "Forget A and forget B" name two targets. Only an explicit forget verb after a
 # sentence end or an "and"/"then" starts the next one; "Forget salt and pepper" stays one target.
 _FORGET_NEXT_TARGET_RE = re.compile(

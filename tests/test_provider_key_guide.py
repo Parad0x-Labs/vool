@@ -17,8 +17,11 @@ def test_guide_projects_supported_catalogues_and_pins_official_links():
     from core.credential_intelligence.provider_registry import default_registry
     from core.provider_key_guide import provider_key_guide
     from core.search_providers import SEARCH_PROVIDERS
-    groups = provider_key_guide()
-    assert [g['id'] for g in groups] == ['models', 'search', 'chain', 'market']
+    every = provider_key_guide()
+    assert [g['id'] for g in every] == ['models', 'search', 'chain', 'market', 'x', 'chat', 'prediction']
+    # The pasted-key groups are projected from the intake registry; X, the chat apps and the prediction
+    # markets connect through their own setups and carry their own help (tests/test_connect_help.py).
+    groups = every[:4]
     assert {r['provider'] for r in groups[0]['providers']} == set(PROVIDERS)
     assert {r['provider'] for r in groups[1]['providers']} == set(SEARCH_PROVIDERS)
     registry = default_registry()
@@ -79,7 +82,7 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             page.goto(f'http://127.0.0.1:{server.server_port}/settings#keys')
             page.get_by_role('searchbox',name='Find a provider',exact=True).wait_for()
             assert provider.request_count == 0
-            assert page.locator('.key-guide-category').count() == 4
+            assert page.locator('.key-guide-category').count() == 7  # 4 key groups, then X, chat apps and prediction markets
             assert page.locator('.key-guide-category').filter(has_text='Market data').count() == 1
             assert page.locator('.key-guide-category[open]').count() == 0
             search=page.get_by_role('searchbox',name='Find a provider',exact=True)

@@ -245,12 +245,6 @@
       "context": "Shown when the failure classified as 'wallet_password_invalid' reaches the user. Effect state 'none' must remain truthful in any wording: never translate an 'unknown outcome' into an implied 'nothing happened'."
     },
     {
-      "key": "fault.wallet_paykit_unavailable.message",
-      "english": "This build cannot pay Solana x402 or MPP offers: the optional pay extra (Solana pay-kit, Python 3.11 or newer) is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.",
-      "parameters": [],
-      "context": "Shown when the failure classified as 'wallet_paykit_unavailable' reaches the user. Effect state 'none' must remain truthful in any wording: never translate an 'unknown outcome' into an implied 'nothing happened'."
-    },
-    {
       "key": "fault.wallet_payment_channel_off.message",
       "english": "That payment goes through a payment channel that is turned off, so nothing was signed or sent. Turn the channel on in Settings, Crypto, Payment channels, then try again.",
       "parameters": [],
@@ -351,12 +345,6 @@
       "english": "A paid resource asked for more than the automatic payment cap, so it was not paid.",
       "parameters": [],
       "context": "Shown when the failure classified as 'wallet_x402_cap_exceeded' reaches the user. Effect state 'none' must remain truthful in any wording: never translate an 'unknown outcome' into an implied 'nothing happened'."
-    },
-    {
-      "key": "fault.wallet_x402_sdk_unavailable.message",
-      "english": "This build cannot pay x402 offers on Base through the x402 Foundation SDK: the optional x402 extra is not installed on this machine. Nothing was signed or sent. Every other wallet lane works without it; once it is installed, try again.",
-      "parameters": [],
-      "context": "Shown when the failure classified as 'wallet_x402_sdk_unavailable' reaches the user. Effect state 'none' must remain truthful in any wording: never translate an 'unknown outcome' into an implied 'nothing happened'."
     },
     {
       "key": "fault.x402_scheme_unavailable.message",

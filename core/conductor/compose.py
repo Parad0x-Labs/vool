@@ -589,7 +589,15 @@ def compose_answer(
     if unserved_lines:
         # Named plainly rather than buried. A request the runtime could not serve is a fact about
         # the answer, and a reader who cannot see it will read the rest as complete.
-        sections.append("Could not be answered:\n" + "\n".join(unserved_lines))
+        block = "Could not be answered:\n" + "\n".join(unserved_lines)
+        # The runtime's own account of what it could not serve, not a statement about the world.
+        # Registered so the publication gate keeps it word for word: unregistered, the gate read
+        # the person's own question and its reason as unsupported "statements", split the row at
+        # its ";" and listed both halves as set aside (real app, 2026-12-01, Web lookups off).
+        from core.grounding_publication import register_runtime_failure_block
+
+        register_runtime_failure_block(block)
+        sections.append(block)
 
     return ComposedAnswer(
         text="\n\n".join(sections).strip(),

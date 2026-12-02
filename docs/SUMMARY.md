@@ -33,6 +33,7 @@
 * [More in VOOL](guides/more-in-vool.md)
 * [Run a local model](guides/local-models.md)
 * [Provider keys](guides/provider-keys.md)
+* [Prediction markets](guides/prediction-markets.md)
 * [Connect OpenRouter](guides/openrouter.md)
 * [Code with VOOL](guides/coding.md)
 * [Skills and plugins](guides/skills-and-plugins.md)

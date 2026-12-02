@@ -1,8 +1,9 @@
 """Payment channels: the ways of paying a paid request that the owner lets this wallet use.
 
-A payment channel is one way a 402 is paid: who builds the payment and over which protocol. VOOL's own x402 client
-is one; Solana pay-kit's x402 and MPP builders are two more; the x402 Foundation SDK, paying USDC on Base from a Crypto
-Pilot wallet, is another. The owner turns each one on or off in Settings (Crypto,
+A payment channel is one way a 402 is paid: over which protocol, on which chains. All three are VOOL's own x402
+client: its original lane (USDC and test SOL on the test networks), its Solana lane for the canonical fee-sponsored
+offer, and its EIP-3009 lane paying USDC on Base from a Crypto Pilot wallet. (MPP charges, paid through Solana pay-kit
+until 0.8.1, are not taken.) The owner turns each one on or off in Settings (Crypto,
 Payment channels). Whatever the channel, the money authority is this wallet's and never the channel's: the cap, the
 owner's approval, the hold against the spend limits, the one signature and the receipt.
 
@@ -18,8 +19,6 @@ never set takes its declared default. Reading it does no network I/O and imports
 """
 from __future__ import annotations
 
-import importlib.util
-import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,16 +30,12 @@ AUTHORITY = "core.wallet.channels"
 
 CHANNEL_X402 = "x402"
 CHANNEL_PAYKIT_X402 = "paykit_x402"
-CHANNEL_PAYKIT_MPP = "paykit_mpp"
 CHANNEL_X402_SDK = "x402_sdk"
 
 PROTOCOL_X402 = "x402"
-PROTOCOL_MPP = "mpp"
 
 REASON_AVAILABLE = "available"
-REASON_PAYKIT_NOT_INSTALLED = "paykit_not_installed"
-REASON_PYTHON_BELOW_3_11 = "python_below_3_11"
-REASON_X402_SDK_NOT_INSTALLED = "x402_sdk_not_installed"
+REASON_EVM_NOT_INSTALLED = "evm_signing_not_installed"
 
 _ON = "on"
 _OFF = "off"
@@ -69,22 +64,15 @@ CHANNELS: tuple[PaymentChannel, ...] = (
         description="VOOL's own way to pay a website that asks for a small payment: USDC on the test networks, and test SOL on Solana Devnet.",
     ),
     PaymentChannel(
-        channel_id=CHANNEL_PAYKIT_X402, label="x402 on Solana, through Solana pay-kit", protocol=PROTOCOL_X402, built_by="Solana pay-kit (Solana Foundation)",
+        channel_id=CHANNEL_PAYKIT_X402, label="x402 on Solana", protocol=PROTOCOL_X402, built_by="VOOL",
         origins=(proposals.ORIGIN_X402_PAYKIT,), default_on=True,
-        description="Pays websites that ask for a small payment on Solana. The Solana pay-kit prepares the payment, and you approve it in your wallet.",
-        needs="pay extra",
+        description="Pays websites that ask for a small payment on Solana and pay the network fee themselves. VOOL prepares the payment, and you approve it in your wallet.",
     ),
     PaymentChannel(
-        channel_id=CHANNEL_PAYKIT_MPP, label="MPP on Solana, through Solana pay-kit", protocol=PROTOCOL_MPP, built_by="Solana pay-kit (Solana Foundation)",
-        origins=(proposals.ORIGIN_MPP_PAYKIT,), default_on=True,
-        description="Pays services that charge per use on Solana. The Solana pay-kit prepares the charge, and you approve it in your wallet.",
-        needs="pay extra",
-    ),
-    PaymentChannel(
-        channel_id=CHANNEL_X402_SDK, label="x402 on Base, through the x402 Foundation SDK", protocol=PROTOCOL_X402, built_by="x402 Foundation SDK",
+        channel_id=CHANNEL_X402_SDK, label="x402 on Base", protocol=PROTOCOL_X402, built_by="VOOL",
         origins=(proposals.ORIGIN_X402_SDK,), default_on=True,
-        description="Pays websites that ask for USDC on Base. The x402 kit prepares the payment, you approve it in your wallet, and the website pays the network fee.",
-        needs="x402 extra",
+        description="Pays websites that ask for USDC on Base. VOOL prepares the payment, you approve it in your wallet, and the website pays the network fee.",
+        needs="evm extra",
     ),
 )
 
@@ -166,23 +154,13 @@ def set_on(channel_id: str, enabled: bool, *, source_context: dict[str, Any] | N
 
 
 def _availability(channel: PaymentChannel) -> tuple[bool, str]:
-    """Whether this install can pay through the channel at all. Cheap and import-free: the pay-kit and SDK doors
-    re-check with the library itself, and refuse typed, naming the extra, when it does not load."""
-    if channel.needs == "x402 extra":
-        try:
-            found = importlib.util.find_spec("x402") is not None
-        except (ImportError, ValueError):
-            found = False
-        return (True, REASON_AVAILABLE) if found else (False, REASON_X402_SDK_NOT_INSTALLED)
-    if channel.needs != "pay extra":
+    """Whether this install can pay through the channel at all. Cheap and import-free: the EIP-3009 lane needs EVM
+    signing (the ``evm`` extra, which the app ships); the Solana lanes need nothing beyond the base install."""
+    if channel.needs != "evm extra":
         return True, REASON_AVAILABLE
-    if sys.version_info < (3, 11):
-        return False, REASON_PYTHON_BELOW_3_11
-    try:
-        found = importlib.util.find_spec("solana_pay_kit") is not None
-    except (ImportError, ValueError):
-        found = False
-    return (True, REASON_AVAILABLE) if found else (False, REASON_PAYKIT_NOT_INSTALLED)
+    from core.wallet import evm
+
+    return (True, REASON_AVAILABLE) if evm.evm_dependencies_available() else (False, REASON_EVM_NOT_INSTALLED)
 
 
 def _networks(channel: PaymentChannel) -> list[str]:
@@ -197,7 +175,7 @@ def _networks(channel: PaymentChannel) -> list[str]:
 
         rows = x402_sdk.lane_rows()
     else:
-        # the pay-kit lane pays on every Solana row whose transfer lane is ready: from a VOOL pocket wallet on a row no
+        # the Solana x402 lane pays on every Solana row whose transfer lane is ready: from a VOOL pocket wallet on a row no
         # Crypto Pilot lane owns, and from a Crypto Pilot wallet's sheet on a row whose Pilot lane is ready
         rows = [spec for spec in chains.all_networks() if spec.is_svm and capabilities.transfer_lane_ready(spec)]
     return [spec.network for spec in rows]
@@ -225,7 +203,6 @@ def status() -> list[dict[str, Any]]:
 __all__ = [
     "AUTHORITY",
     "CHANNELS",
-    "CHANNEL_PAYKIT_MPP",
     "CHANNEL_PAYKIT_X402",
     "CHANNEL_X402",
     "CHANNEL_X402_SDK",

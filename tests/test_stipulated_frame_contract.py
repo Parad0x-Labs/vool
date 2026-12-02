@@ -280,3 +280,24 @@ def test_non_stipulated_and_in_frame_comparisons_do_not_open_the_escape_hatch(pr
         assert not explicitly_compares_frame_to_reality(prompt)
     else:
         assert not stipulated_frame_forbids_retrieval(prompt)
+
+
+def test_a_running_question_in_a_frame_is_neither_a_command_nor_a_lookup() -> None:
+    """"run" inside a frame is the sport, not a command: the frame keeps every gate shut and the router does not
+    send the turn to the command lane (Mac run on 6ad18da: a running question was handed only the command tool)."""
+    prompt = "Imagine it is 2040 and I run a marathon on Mars. How many days a week should I run?"
+    assert classify(prompt, {"chat_surface": True})["task_class"] not in {"shell_guidance", "research"}
+    assert not should_attempt_tool_intent(prompt, task_class="unknown", source_context={"surface": "openclaw"})
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many days a week should a beginner run?",
+    "My sister signed up for a half marathon. Should she run three short days or two long ones?",
+])
+def test_a_running_question_without_a_frame_is_not_a_command(prompt: str) -> None:
+    assert classify(prompt, {"chat_surface": True})["task_class"] != "shell_guidance"
+    assert not should_attempt_tool_intent(prompt, task_class="unknown", source_context={"surface": "openclaw"})
+
+
+def test_a_command_ask_without_a_frame_still_reads_as_a_command() -> None:
+    assert classify("run ls in my downloads folder", {"chat_surface": True})["task_class"] == "shell_guidance"
