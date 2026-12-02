@@ -52,9 +52,18 @@ def _owner_wallet(base: str) -> None:
     assert status == 200 and ready["setup"]["setup_state"] == "ready", ready
 
 
-def _create_agent_wallet(page, agent_id: str) -> None:
-    page.select_option(f"#vwAgentNet_{agent_id}", BASE_SEPOLIA)
-    page.click(f"#vwAgentCreate_{agent_id}")
+def _until(page, ready, failure: str) -> None:
+    for _ in range(100):
+        if ready():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(failure)
+
+
+def _create_agent_wallet(page, agent_id: str, *, asked: bool = False) -> None:
+    if not asked:
+        page.select_option(f"#vwAgentNet_{agent_id}", BASE_SEPOLIA)
+        page.click(f"#vwAgentCreate_{agent_id}")
     page.wait_for_selector("#vwOwnerProofSecret", state="visible", timeout=20_000)
     page.fill("#vwOwnerProofSecret", PIN)
     page.click("#vwOwnerProofOk")
@@ -127,6 +136,28 @@ def test_a_new_skills_wallet_shows_after_an_allowance_form_was_left(tmp_path):
             page.wait_for_timeout(1500)
             assert form.count() == 1 and page.input_value(f"#vwAgPer_{wallet_id}") == "0.05", "a refresh wiped the open sheet"
 
+            # a re-read already on its way when the sheet opens lands after the person typed: it keeps the sheet too
+            # (CI on #312: the background read started just before "Set an allowance" and emptied the field)
+            page.keyboard.press("Escape")
+            page.wait_for_selector("[data-agent-form]", state="detached", timeout=10_000)
+            held = []
+            page.route("**/api/wallet/agents", lambda route: held.append(route))
+            page.evaluate("window.VoolWallet.refresh()")
+            for _ in range(100):
+                if held:
+                    break
+                page.wait_for_timeout(50)
+            assert held, "the refresh did not read the agents again"
+            assistant.locator("button", has_text="Set an allowance").click()
+            form.wait_for(timeout=10_000)
+            page.fill(f"#vwAgPer_{wallet_id}", "0.07")
+            for route in held:
+                route.continue_()
+            page.unroute("**/api/wallet/agents")
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(500)
+            assert form.count() == 1 and page.input_value(f"#vwAgPer_{wallet_id}") == "0.07", "a re-read that landed late wiped the open sheet"
+
             # --- Escape closes only the sheet: Settings stays open on Crypto
             page.keyboard.press("Escape")
             page.wait_for_selector("[data-agent-form]", state="detached", timeout=10_000)
@@ -135,7 +166,27 @@ def test_a_new_skills_wallet_shows_after_an_allowance_form_was_left(tmp_path):
             # --- then the Skills & plugins wallet: the box shows it without a reload
             assert "no wallet yet" in page.inner_text("#vwAddons")
             page.evaluate("window.__sameDocument = true")
-            _create_agent_wallet(page, "addons")
+            # a background re-read that lands while Create's PIN question is on its way leaves the block alone, so the
+            # PIN box opens where the owner can see it (CI: the block was drawn again under the ask and the box went
+            # into the old, detached block, and the owner never saw it)
+            reads, asks = [], []
+            page.route("**/api/wallet/agents", lambda route: reads.append(route))
+            page.route("**/api/wallet/agents/wallet", lambda route: asks.append(route))
+            page.evaluate("window.VoolWallet.refresh()")
+            _until(page, lambda: reads, "the refresh did not read the agents again")
+            page.select_option("#vwAgentNet_addons", BASE_SEPOLIA)
+            page.click("#vwAgentCreate_addons")
+            _until(page, lambda: asks, "Create did not send its ask")
+            for route in reads:
+                route.continue_()
+            page.unroute("**/api/wallet/agents")
+            page.wait_for_timeout(500)
+            for route in asks:
+                route.continue_()
+            page.unroute("**/api/wallet/agents/wallet")
+            page.wait_for_selector("#vwOwnerProofSecret", state="visible", timeout=20_000)
+            assert page.locator("#vwOwnerProofSecret").count() == 1
+            _create_agent_wallet(page, "addons", asked=True)
             page.wait_for_function("() => { const x = document.getElementById('vwAddons'); return !!x && !/no wallet yet/.test(x.innerText) && !!x.querySelector('[data-agent-wallet]'); }", timeout=20_000)
             assert page.evaluate("window.__sameDocument === true"), "the page was reloaded"
             said = page.inner_text("#vwAgentMsg_addons")
