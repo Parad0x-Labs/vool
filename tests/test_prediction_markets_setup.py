@@ -154,7 +154,7 @@ def test_signature_is_the_documented_string_for_both_key_types():
      "bad_private_key"),
     (KEY_ID, RSA_KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                    serialization.BestAvailableEncryption(b"pw")).decode(), "private_key_locked"),
-])
+], ids=["no_key_id", "no_private_key", "bad_key_id", "not_base64", "public_key", "locked_key"])
 def test_unusable_kalshi_input_is_refused_before_anything_is_sent(markets, key_id, pem, state):
     status, payload = _post({"action": "kalshi_connect", "key_id": key_id, "private_key": pem})
     assert (status, payload["state"]) == (400, state)
