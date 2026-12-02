@@ -129,6 +129,31 @@ def wait_for(predicate,timeout=25):
     raise AssertionError('Expected managed bridge state did not arrive.')
 
 
+def refresh_permissions(page,row=None):
+    """Refresh permissions reads the settings again and redraws the whole panel when the answer lands. Until then the
+    panel takes no input, so a box ticked in that moment is not drawn over and silently lost (CI on #304: "Files in
+    chosen folders" was ticked on the old panel and the redraw put it back unticked). The read is held here; with
+    ``row``, the person clicks that box while it is held, and the click does not take on the panel being replaced."""
+    held=[]
+    page.route('**/api/mobile/settings*',lambda route:held.append(route))
+    page.get_by_role('button',name='Refresh permissions',exact=True).click()
+    deadline=time.monotonic()+15
+    while not held:
+        assert time.monotonic()<deadline,'Refresh permissions did not read the settings'
+        page.wait_for_timeout(50)
+    # the panel whose Refresh was pressed (the pairing watcher may have drawn a new one just before the click)
+    panel=page.locator('.phone-settings-panel').element_handle()
+    assert panel.evaluate("p => p.inert && p.getAttribute('aria-busy') === 'true'"), 'the panel still takes input while it is read again'
+    if row is not None:
+        box=row.locator('[data-right="computer_tools"]');before=box.is_checked();at=box.bounding_box()
+        page.mouse.click(at['x']+at['width']/2,at['y']+at['height']/2)
+        assert box.is_checked()==before,'a tick landed on the panel that is about to be drawn over'
+    for route in held:
+        route.continue_()
+    page.unroute('**/api/mobile/settings*')
+    page.wait_for_function('panel => !panel.isConnected',arg=panel,timeout=15000)
+
+
 def record(base,platform):
     status,value=http(base,'/api/mobile/settings');assert status==200,value
     return next(x for x in value['devices'] if x['device_id']=='bot:'+platform)
@@ -210,7 +235,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             match=re.search(r'/pair ([A-Z0-9]{12})',text);assert match,text
             assert token not in page.locator('.phone-settings-panel').inner_text()
             hosts['telegram'].add('telegram','/pair '+match[1]);wait_for(lambda:record(base,'telegram')['binding_state']=='bound')
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page)
             row=page.locator('[data-device="bot:telegram"]')
             # The connected card names its state; its permissions sit under the open Telegram tab.
             card=page.locator('.chat-app-card[data-app="telegram"]')
@@ -245,7 +270,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             row.get_by_role('button',name='Save permissions',exact=True).click()
             expect(row.locator('.chat-app-saved.failed')).to_contain_text('wallet')
             assert not record(base,'telegram')['rules'].get('payment_propose')
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page,row=page.locator('[data-device="bot:telegram"]'))
             # "All my folders": its warning shows only once ticked, the folder list steps aside, and Save keeps "all".
             row=page.locator('[data-device="bot:telegram"]');row.locator('[data-right="computer_tools"]').check()
             warning=row.locator('.chat-app-all-warning');assert not warning.is_visible()
@@ -255,7 +280,7 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             assert not row.get_by_label('Folders, one per line',exact=True).is_visible()
             row.get_by_role('button',name='Save permissions',exact=True).click()
             wait_for(lambda:record(base,'telegram')['file_scope']=={'mode':'all'} and record(base,'telegram')['rules']['computer_tools'])
-            page.get_by_role('button',name='Refresh permissions',exact=True).click()
+            refresh_permissions(page)
             row=page.locator('[data-device="bot:telegram"]');expect(row.locator('.chat-app-all-folders')).to_be_checked()
             shots=Path(os.environ.get('VOOL_PHONE_SHOTS_DIR') or tmp_path);shots.mkdir(exist_ok=True)
             page.screenshot(path=str(shots/'phone-chat-app-rules.png'),full_page=True)

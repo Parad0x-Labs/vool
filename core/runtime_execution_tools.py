@@ -92,12 +92,11 @@ from network.signer import get_local_peer_id
 from sandbox.network_guard import parse_command
 from sandbox.sandbox_runner import SandboxRunner
 
+#: A command ask ("run ls", "execute the cleanup script", "what command shows ...") is read by its shape in
+#: ``core.task_router._asks_for_a_command``, never by the substrings "run "/"execute " -- "how many days a week
+#: should a beginner run?" opened a tool-selection round on the Mac (6ad18da, qwen3:8b) and the round's reply
+#: was a preamble, not an answer.
 _EXECUTION_REQUEST_MARKERS = (
-    "run ",
-    "execute ",
-    "command",
-    "shell",
-    "terminal",
     "read file",
     "open file",
     "search code",
@@ -1098,7 +1097,9 @@ def looks_like_execution_request(user_text: str, *, task_class: str) -> bool:
         and _WORKSPACE_EXECUTION_VERB_RE.search(lowered)
     ):
         return True
-    return any(marker in lowered for marker in _EXECUTION_REQUEST_MARKERS)
+    from core.task_router import _asks_for_a_command
+
+    return any(marker in lowered for marker in _EXECUTION_REQUEST_MARKERS) or _asks_for_a_command(user_text)
 
 
 def looks_like_advice_only_execution_prompt(user_text: str) -> bool:

@@ -5515,7 +5515,9 @@ function widgetPhoneAccess(host) {
   /* Refresh and Freeze act on paired phones; with phone access off there is nothing for them to do, so they are not shown. */
   const phoneLive = !!src.enabled;
   const refresh = el('button','btn',T('phone.refresh','Refresh permissions')); refresh.type='button'; refresh.hidden = !phoneLive; stack.appendChild(refresh);
-  refresh.onclick=async()=>{refresh.disabled=true;try{state.sources[url]=await getJSON(url);redrawPhoneSettings();}catch(e){console.warn(e);note.textContent=T('fault.unknown.message','Something went wrong on this machine while handling that. You can try again.');refresh.disabled=false;}};
+  /* The panel is drawn again when the answer lands, so nothing in it takes input while the read is on its way: a box
+     ticked in that moment would be drawn over and silently lost (CI on #304: "Files in chosen folders"). */
+  refresh.onclick=async()=>{refresh.disabled=true;stack.inert=true;stack.setAttribute('aria-busy','true');try{state.sources[url]=await getJSON(url);redrawPhoneSettings();if(stack.isConnected){stack.inert=false;stack.removeAttribute('aria-busy');refresh.disabled=false;}}catch(e){console.warn(e);stack.inert=false;stack.removeAttribute('aria-busy');note.textContent=T('fault.unknown.message','Something went wrong on this machine while handling that. You can try again.');refresh.disabled=false;}};
   const frozen = el('button', 'btn', src.frozen ? T('phone.unfreeze', 'Unfreeze payments') : T('phone.freeze', 'Freeze payments'));
   frozen.type = 'button'; frozen.hidden = !phoneLive && !src.frozen; stack.appendChild(frozen);
   const accounts = (src.wallet_accounts || []).filter(a => a.seal_policy === 'pilot-v3' && a.setup_state === 'ready');

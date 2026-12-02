@@ -85,7 +85,9 @@ SETUP = r"""
   view.projectId = 'p1';
   _serverProjects['p1'] = { id: 'p1', name: 'vool-local-product', root: '/Users/x/vool-local-product', emoji: '', color: '' };
   displayedChat = 'c1';
-  _lastSessions = [{ session_id: 'c1', title: 'Refactor the activity ledger pipeline end to end', emoji: '🔥' }];
+  // The same row the server mock returns, project included: any later re-render from this list adopts the
+  // displayed chat's project from it, and a row without one put the chip back to "General" (CI on #287).
+  _lastSessions = [{ session_id: 'c1', title: 'Refactor the activity ledger pipeline end to end', emoji: '🔥', project_id: 'p1' }];
   renderContextBar();
   view.mode = 'bypass_permissions';
   reflectMode();

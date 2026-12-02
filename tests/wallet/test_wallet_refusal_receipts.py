@@ -137,15 +137,11 @@ def test_a_payment_whose_effect_is_already_in_flight_leaves_a_receipt(wallet_env
     assert wallet_env["rpc"].send_count() == 0
 
 
-def test_a_session_budget_that_refuses_the_payment_leaves_a_receipt(wallet_env):
-    eb = pytest.importorskip("core.effect_budget")
+def test_a_session_budget_that_refuses_the_payment_leaves_a_receipt(wallet_env, one_wallet_transaction_per_session):
     from core.effect_gateway import close_effect_receipt_scope, open_effect_receipt_scope
     from core.wallet import approval, lifecycle, limits, proposals
     from core.wallet.errors import WalletFault
 
-    eb.reset_effect_budget_process_state()
-    token = eb.grant_operator_budget_authority("one transaction per session")  # outside any effect scope
-    eb.apply_operator_adjustment(token, [eb.BudgetAdjustment(budget_class="wallet_transaction", scope=eb.SCOPE_SESSION, new_limit=1, window_seconds=0.0, note="one")])
     profile = _pocket()
     first, second = _propose(profile, 100), _propose(profile, 200)
     ctx = {"session_id": "s-receipt", "turn_id": "t-receipt", "request_id": "r-receipt", "workspace_root": "/wp"}

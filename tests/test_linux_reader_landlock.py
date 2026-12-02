@@ -75,10 +75,12 @@ def udp():
     sender.close()
 
 def unix(address):
+    # Reaching the listener is the leak: connect() is what the sandbox has to refuse. Nothing is sent after it,
+    # because the listener accepts and closes at once, and a send that loses that race fails with EPIPE on a
+    # connection that did get through (CI on #297: the unconfined control read "denied" and the test stopped).
     def connect():
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.connect(address)
-        client.sendall(b"LEAK")
         client.close()
     return connect
 
