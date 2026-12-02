@@ -255,3 +255,27 @@ def test_clean_stop_command_still_fires_the_brake_control():
     assert result is not None
     assert result["intent"] == "agent_brake_stopall"
     stopall_spy.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# A command word inside ordinary words does not open the execution gate
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "I'm training for my first 5K run. How many days a week should a beginner run?",
+    "could a cheetah outrun a horse over a mile?",
+])
+def test_a_command_word_inside_ordinary_words_is_not_an_execution_request(text):
+    """The execution gate admits the tool loop. It reads a command ask by its shape (core.task_router), so a sentence
+    that only holds "run" is not one (Mac run on 6ad18da: a running question opened a tool round)."""
+    from core.runtime_execution_tools import looks_like_execution_request
+
+    assert not looks_like_execution_request(text, task_class="unknown")
+
+
+@pytest.mark.parametrize("text", ["run ls in my downloads folder", "please execute the cleanup script"])
+def test_a_real_command_ask_still_opens_the_execution_gate(text):
+    from core.runtime_execution_tools import looks_like_execution_request
+
+    assert looks_like_execution_request(text, task_class="unknown")

@@ -94,7 +94,12 @@ def agent_with_a_model_answer(enable_web):
 def test_the_measured_turn_reaches_the_model_answer_when_the_veto_refuses_its_web_step(agent_with_a_model_answer):
     agent = agent_with_a_model_answer
     events = []
+    # The measured turn reached the tool loop because "run around" was read as an ask to run something. That misread
+    # is fixed (tests/test_a_word_holding_run_is_not_a_command_ask.py), so it is put back here at the two gates it
+    # opened: the net below holds for any research turn that reaches the loop, whatever let it in.
     with mock.patch.object(agent, "_live_info_mode", return_value=""), \
+            mock.patch("core.agent_runtime.runtime_checkpoint_lane_policy.looks_like_execution_request", return_value=True), \
+            mock.patch("core.execution.planner.looks_like_execution_request", return_value=True), \
             mock.patch("core.agent_runtime.agent.orchestrate_parent_task", return_value=None), \
             mock.patch("core.agent_runtime.agent.request_relevant_holders", return_value=[]), \
             mock.patch("core.agent_runtime.agent.dispatch_query_shard", return_value=None), \
