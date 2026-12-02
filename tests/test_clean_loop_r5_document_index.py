@@ -233,6 +233,9 @@ def test_one_changing_file_does_not_make_the_index_retry_everything(home, monkey
         _write(home / "Documents" / f"note_{number}.txt", f"Item {number}: Fernmoor visit list.\n" * 20)
     monkeypatch.setattr(tools, "_TEXT_INDEX_BYTES", 1)
     monkeypatch.setattr(tools, "_WALK_REUSE_S", 0.0)
+    # each turn finishes its index slice: on a busy runner the real 0.25 s slice left notes for the next turn,
+    # which then read them (CI: 'note_3.txt' != 'activity.log'); this test is about what a CHANGE re-reads
+    monkeypatch.setattr(tools, "_TEXT_SCAN_S", 60.0)
     ctx = _ctx(home)
     tools.document_matches("When is the Fernmoor visit?", ctx)
     reads = []
