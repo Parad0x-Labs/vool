@@ -3512,6 +3512,7 @@ def _dispatch_get(
 _DIGEST_WITHHELD_FIELDS: dict[str, tuple[str, ...]] = {
     "/api/email/accounts/add": ("password",),
     "/api/x/setup": ("bearer_token", "credentials"),
+    "/api/markets/setup": ("key_id", "private_key"),
 }
 
 
@@ -6085,6 +6086,36 @@ def _dispatch_post_inner(
 
         _xs_status, _xs_payload = _cr_forward("x.setup", dict(body), client_host=client_host)
         return apply_runtime_headers(json_response(_xs_status, _xs_payload), runtime)
+
+    if normalized_path == "/api/markets/setup":
+        # Kalshi and Polymarket from Settings: connect, test or remove. Every check is one read
+        # (core/prediction_markets_setup.py); nothing here trades or moves money. Owner-local and
+        # same-origin only, like /api/x/setup; the response never carries key material.
+        import json as _json
+
+        from core.prediction_markets_setup import FIELDS as _PM_FIELDS
+
+        _pm_refusal = _credential_page_refusal(headers, client_host)
+        if _pm_refusal == "owner":
+            return apply_runtime_headers(json_response(403, {"error": "market setup is only available inside this VOOL app"}), runtime)
+        if _pm_refusal == "content_type":
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        if _pm_refusal:
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        try:
+            if len(_json.dumps(body)) > 32768:
+                return apply_runtime_headers(json_response(413, {"error": "request body too large"}), runtime)
+        except (TypeError, ValueError):
+            return apply_runtime_headers(json_response(400, {"error": "unserializable body"}), runtime)
+        unknown = set(body.keys()) - _PM_FIELDS
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        if not isinstance(body.get("action"), str):
+            return apply_runtime_headers(json_response(400, {"error": "missing action"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        _pm_status, _pm_payload = _cr_forward("markets.setup", dict(body), client_host=client_host)
+        return apply_runtime_headers(json_response(_pm_status, _pm_payload, headers={"Cache-Control": "no-store"}), runtime)
 
     if normalized_path == "/api/x/cards":
         refusal = _credential_page_refusal(headers, client_host)

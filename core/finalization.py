@@ -293,6 +293,12 @@ def without_closure_section(text: str) -> str:
         index = value.find("\n\n" + header)
         if index >= 0:
             cut = min(cut, index)
+        # A reply that IS the closure section, with no answer above it: nothing in it is answer
+        # text. Mac run of 8182b99 (Dec 1): every part of a two-part turn failed, the reply opened
+        # on "Could not be answered:", the cut above found no blank line before it, and a row's
+        # reason ending in "could work on" earned "(Incomplete: the last sentence ends mid-clause.)".
+        if value.lstrip().startswith(header):
+            cut = 0
     return value[:cut]
 
 

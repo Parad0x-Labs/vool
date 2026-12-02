@@ -2612,6 +2612,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/markets/setup": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/markets/setup",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "markets.setup",
+      "surface": "http"
+    },
     "http:POST:/api/media": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/media",
@@ -3722,7 +3729,7 @@
   "totals": {
     "DEAD": 0,
     "EXTERNAL_TRANSPORT_ONLY": 348,
-    "GENERATED_ADAPTER": 174,
+    "GENERATED_ADAPTER": 175,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
   }

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from core.response_constraints import parse_response_constraint
-from core.turn_ir import ClauseKind, parse_turn_ir
+from core.turn_ir import ClauseKind, classify_clause_kind, parse_turn_ir
 
 ALPHABETIC_INCIDENT = (
     "A) Explain in one sentence why soap helps remove grease. "
@@ -272,3 +272,54 @@ def test_constraint_detection_never_reshapes_clause_boundaries() -> None:
     assert parse_turn_ir(
         "Bake a chocolate cake in my physical oven right now."
     ).clauses[0].kind is ClauseKind.ACT
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("name one spice that would lift it.", "KNOW"),
+    ("Name the largest planet.", "KNOW"),
+    ("please name one river in Africa", "KNOW"),
+    ("Name a heading for my post", "CREATE"),
+    ("suggest a name for my cat", "CREATE"),
+    ("give a title for this essay", "CREATE"),
+])
+def test_the_generative_object_is_read_after_the_verb_never_as_the_verb(text, kind) -> None:
+    """"name" is both a request verb and a generative noun. The clause's own verb was found as its object, so
+    every "name ..." question read as an authoring request and was refused as one (Mac run, 2026-11-30:
+    "name one spice that would lift it" came back "Could not be answered")."""
+    assert classify_clause_kind(text).name == kind
+
+
+@pytest.mark.parametrize("text", [
+    "Back to the quick dish you chose: does it need any dairy? If it does, give a swap; if not, name one spice "
+    "that would lift it.",
+    "Does it need repotting every year? If so, describe the signs that it is time; if not, name one mistake "
+    "people make when they repot it.",
+])
+def test_a_question_and_its_conditional_branches_stay_one_clause(text) -> None:
+    """A phrase with no request head that follows a sentence or ";" and hands over with a comma is a condition on
+    the question before it, and only one branch can apply. Cutting at that comma glued "if not" onto the other
+    branch, lost the if/else, and left the untaken branch as a demand that could only be reported unanswered."""
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [text]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Search the live web for the BTC and gold prices. Once you have both, calculate the ratio.",
+     ["Search the live web for the BTC and gold prices.", "Once you have both, calculate the ratio."]),
+    ("Give me the weight of 500 ml of water in grams. Once you have it, convert that weight to ounces.",
+     ["Give me the weight of 500 ml of water in grams.", "Once you have it, convert that weight to ounces."]),
+])
+def test_a_phrase_that_opens_the_next_step_after_a_statement_belongs_to_that_step(text, expected) -> None:
+    """"Once you have it" was glued to the step BEFORE it (Mac run, 2026-11-30: both steps came back "Could not
+    be answered"). A fronted phrase with no request head opens the step after it."""
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == expected
+
+
+def test_a_separate_question_before_a_conditional_one_keeps_its_own_clause() -> None:
+    text = "What is the capital of Peru? Also, does it need a visa? If so, tell me how to get one."
+    assert [clause.request_text for clause in parse_turn_ir(text).clauses] == [
+        "What is the capital of Peru?", "does it need a visa? If so, tell me how to get one."]
+
+
+def test_a_turn_that_opens_with_a_headless_phrase_keeps_its_split() -> None:
+    assert [c.request_text for c in parse_turn_ir("Kaunas and Tallinn, tell me the weather").clauses] == [
+        "Kaunas and Tallinn", "tell me the weather"]

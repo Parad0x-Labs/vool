@@ -509,7 +509,7 @@ def _settings_groups() -> list[dict]:
                     id="provider_guide",
                     icon="globe", label="Find a provider", kind="custom", widget="provider_guide",
                     help="Choose a category, open the official provider site, then add your key below.",
-                    keywords="api setup guide providers models web search plugin scans keys official links blockchain chain data helius alchemy solscan etherscan",
+                    keywords="api setup guide help connect troubleshoot providers models web search plugin scans keys official links blockchain chain data helius alchemy solscan etherscan x twitter telegram discord kalshi polymarket prediction markets",
                 ),
                 _row(
                     id="cloud_keys",
@@ -530,7 +530,7 @@ def _settings_groups() -> list[dict]:
                         "api key openai anthropic claude openrouter groq gemini deepseek kimi byok "
                         "credential provider brave tavily exa serper firecrawl jina search token secret plugin security scans "
                         "helius alchemy solscan etherscan blockchain chain data solana "
-                        "x twitter bookmarks posts tweets social"
+                        "x twitter bookmarks posts tweets social kalshi polymarket prediction markets bets"
                     ),
                 ),
             ],
@@ -3463,6 +3463,7 @@ const KEY_FAMILIES = [
   { id: 'chain.data.', title: 'Blockchain data', blurb: 'Used for read-only chain lookups in any chat. Never used to sign or pay.' },
   { id: 'x.api.', title: 'X (Twitter)', blurb: 'Your X app keys, checked with a read-only request. VOOL posts or acts on X only after you approve each action.' },
   { id: 'market.data.', title: 'Market data', blurb: 'Raises crypto price limits. Verified when saved; if the provider later refuses it, VOOL answers prices without it.' },
+  { id: 'prediction.', title: 'Prediction markets', blurb: 'Read-only: VOOL sees balances and positions, and never bets, trades or moves money.' },
 ];
 
 /* The same store also holds keys the RUNTIME minted for itself. blackbox.cas.keys is the
@@ -3553,14 +3554,14 @@ function widgetKeys(stack) {
         testBtn.addEventListener('click', async () => {
           testBtn.disabled = true; st.textContent = tfmt('keys.asking_test', 'Testing — asking {label} whether it accepts this key…', { label: providerLabel });
           try {
-            const url = fam === 'search.web.' ? '/api/search/test' : fam === 'chain.data.' ? '/api/chain/test' : fam === 'x.api.' ? '/api/x/setup' : '/api/cloud/test';
-            const payload = fam === 'x.api.' ? {action:'test'} : {provider:providerId};
+            const url = fam === 'search.web.' ? '/api/search/test' : fam === 'chain.data.' ? '/api/chain/test' : fam === 'x.api.' ? '/api/x/setup' : fam === 'prediction.' ? '/api/markets/setup' : '/api/cloud/test';
+            const payload = fam === 'x.api.' ? {action:'test'} : fam === 'prediction.' ? {action:'test', provider:providerId} : {provider:providerId};
             const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
             const j = await r.json().catch(() => ({}));
             /* The security check's server message and status are diagnosis on refusal: the keyed
                sentence is what the person reads. */
             if (fam === 'security.' && !(r.ok && j.ok)) console.warn('security key check refused:', r.status, j.message || j.error || '');
-            st.textContent = fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : keyTestMessage(providerLabel, j);
+            st.textContent = fam === 'prediction.' ? marketResultText(providerId, j, keyTestMessage) : fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : keyTestMessage(providerLabel, j);
             /* The light follows what the provider said about the key: accepted keeps it green, a refusal
                turns it red. Anything that left the key unjudged (timeout, outage, rate limit) changes nothing. */
             const verdict = fam === 'security.' ? (r.ok && j.ok ? 'ok' : '') : keyTestVerdict(j);
@@ -3573,7 +3574,7 @@ function widgetKeys(stack) {
           if (!confirm(tfmt('keys.remove_confirm', 'Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.', { name: (c.label || c.name) }))) return;
           rm.disabled = true; st.textContent = T('keys.removing', 'Removing…');
           try {
-            const r = await fetch(fam === 'x.api.' ? '/api/x/setup' : '/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fam === 'security.' ? {action:'remove_key'} : fam === 'x.api.' ? {action:'remove'} : { name: c.name, delete: true }) });
+            const r = await fetch(fam === 'x.api.' ? '/api/x/setup' : fam === 'prediction.' ? '/api/markets/setup' : '/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fam === 'security.' ? {action:'remove_key'} : fam === 'x.api.' ? {action:'remove'} : fam === 'prediction.' ? {action:'remove', provider:providerId} : { name: c.name, delete: true }) });
             const j = await r.json().catch(() => null);
             if (!r.ok || (j && j.error)) { console.warn('key removal refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
             await readSource('/api/settings/credentials');
@@ -3924,11 +3925,12 @@ function widgetKeys(stack) {
   }
   /* Guided setup for a chain-data provider: the steps to get a working key (Alchemy needs its chains
      turned on), shown in a dialog on request. Presentation only; nothing is sent anywhere. */
-  const steps = el('button', 'btn key-setup-steps', T('keyguide.setup_steps', 'Setup steps')); steps.type = 'button'; steps.hidden = true;
-  const syncSteps = () => { steps.hidden = selectedGroup() !== 'chain'; };
+  const steps = el('button', 'btn key-setup-steps', T('connecthelp.button', 'Help to connect')); steps.type = 'button'; steps.hidden = true;
+  const guideRowFor = (value) => { const fam = selectedGroup(); return ((KEY_PROVIDER_GUIDE.find(g => g.id === fam) || {}).providers || []).find(r => r.provider === value); };
+  const syncSteps = () => { steps.hidden = !guideRowFor(prov.value.trim()); };
   prov.addEventListener('change', syncSteps);
   steps.addEventListener('click', () => {
-    const row = ((KEY_PROVIDER_GUIDE.find(g => g.id === 'chain') || {}).providers || []).find(r => r.provider === prov.value.trim());
+    const row = guideRowFor(prov.value.trim());
     if (row) openKeySetupDialog(row);
   });
   form.appendChild(prov); form.appendChild(steps); form.appendChild(baseUrl); form.appendChild(keyAuth); form.appendChild(keyHeader); form.appendChild(el('span', 'subtle', T('keys.key_label', 'Key'))); form.appendChild(key); form.appendChild(reveal); form.appendChild(save); form.appendChild(later); form.appendChild(useAnyway);
@@ -3975,6 +3977,34 @@ function widgetKeys(stack) {
   /* X's sign-in hands back to #keys/x: the person lands on the X fold they started from. */
   if (/^#keys\/x$/.test(location.hash)) xFold.open = true;
   xFold.addEventListener('toggle', () => { try { sessionStorage.setItem('vool.settings.xfold', xFold.open ? '1' : '0'); } catch (e) {} });
+  /* Kalshi and Polymarket sit in their own fold: a connection here is read-only by construction
+     (core/prediction_markets_setup.py), and the fold says so before anything is pasted. */
+  const pmFold = el('details', 'vs-fold market-fold'); pmFold.id = 'marketsFold';
+  const pmSum = el('summary', 'vs-fold-sum');
+  const pmIco = el('span', 'vs-card-ico vi'); pmIco.dataset.ico = 'report'; pmIco.setAttribute('aria-hidden', 'true');
+  const pmSumText = el('span', 'vs-fold-text');
+  pmSumText.appendChild(el('span', 'vs-fold-title', T('connecthelp.group.prediction.title', 'Prediction markets')));
+  pmSumText.appendChild(el('span', 'vs-line', T('markets.fold_hint', 'Connect Kalshi or Polymarket to see your balance and positions. Read-only.')));
+  pmSum.appendChild(pmIco); pmSum.appendChild(pmSumText); pmFold.appendChild(pmSum);
+  const pmBody = el('div', 'vs-fold-body stack'); pmFold.appendChild(pmBody);
+  pmBody.appendChild(el('p', 'subtle', T('connecthelp.group.prediction.description', 'See your Kalshi and Polymarket balances and positions. VOOL only reads: it never bets, trades or moves money.')));
+  const savedNames = new Set(((src && (src.credentials || src.items)) || []).map(c => c.name));
+  [['kalshi', 'Kalshi', 'prediction.kalshi'], ['polymarket', 'Polymarket', 'prediction.polymarket']].forEach(([pid, plabel, slot]) => {
+    const line = el('div', 'inline market-entry'); line.dataset.provider = pid;
+    line.appendChild(el('span', 'row-label', plabel));
+    if (savedNames.has(slot)) line.appendChild(el('span', 'pill on', T('keyguide.key_saved', 'Key saved')));
+    const open = el('button', 'btn market-open-' + pid, pid === 'kalshi' ? T('markets.connect_kalshi', 'Connect Kalshi') : T('markets.connect_polymarket', 'Connect Polymarket')); open.type = 'button';
+    open.addEventListener('click', () => { pmFold.open = true; openMarketConnectDialog(pid, async () => { await readSource('/api/settings/credentials'); renderPane(); }, keyTestMessage); });
+    line.appendChild(open);
+    const help = el('button', 'btn market-help-' + pid, T('connecthelp.button', 'Help to connect')); help.type = 'button';
+    help.addEventListener('click', () => {
+      const row = ((KEY_PROVIDER_GUIDE.find(g => g.id === 'prediction') || {}).providers || []).find(r => r.provider === pid);
+      if (row) openKeySetupDialog(row, () => open.click());
+    });
+    line.appendChild(help);
+    pmBody.appendChild(line);
+  });
+  stack.appendChild(pmFold);
   /* Keys saved for later: unverified, sealed, and unreachable by anything that runs. This is
      where a person SEES that status, retries one (a verified answer promotes it into use) or
      deletes it. Nothing here can touch a verified binding. */
@@ -4033,31 +4063,164 @@ function widgetKeys(stack) {
 const KEY_PROVIDER_GUIDE = __KEY_PROVIDER_GUIDE__;
 /* The guided setup dialog for one provider row: numbered steps, the chains it covers, and the notes
    (what this release does not use, plan limits). `onAdd` selects the provider in the key form. */
+/* "Help to connect": the four parts every connection's guide has (core/connect_help.py) -- get the
+   key, paste it, check it works, and what to do when it does not -- in one dialog, opened from the
+   provider guide or the key form. Presentation only; nothing is sent anywhere. */
 function openKeySetupDialog(row, onAdd) {
   document.querySelector('dialog.key-setup-dialog')?.remove();
-  const dlg = document.createElement('dialog'); dlg.className = 'key-setup-dialog';
-  dlg.setAttribute('aria-label', tfmt('keyguide.setup_title', 'Set up {label}', { label: row.label }));
-  dlg.appendChild(el('h3', null, tfmt('keyguide.setup_title', 'Set up {label}', { label: row.label })));
+  const dlg = document.createElement('dialog'); dlg.className = 'key-setup-dialog connect-help-dialog';
+  const title = tfmt('connecthelp.title', 'Connect {label}', { label: row.label });
+  dlg.setAttribute('aria-label', title);
+  dlg.appendChild(el('h3', null, title));
+  if (row.description) dlg.appendChild(el('p', 'subtle', row.description));
   if (row.chains && row.chains.length) dlg.appendChild(el('p', 'subtle', tfmt('keyguide.setup_chains', 'Chains: {chains}', { chains: row.chains.join(', ') })));
-  const list = document.createElement('ol'); list.className = 'key-setup-steps-list';
-  (row.steps || []).forEach(text => list.appendChild(el('li', null, text)));
-  dlg.appendChild(list);
+  const part = (key, fallback) => dlg.appendChild(el('h4', 'row-label connect-help-part', T(key, fallback)));
+  const get = row.get || row.steps || [];
+  if (get.length) {
+    part('connecthelp.get', 'Get it');
+    const list = document.createElement('ol'); list.className = 'key-setup-steps-list';
+    get.forEach(text => list.appendChild(el('li', null, text)));
+    dlg.appendChild(list);
+  }
   (row.notes || []).forEach(text => dlg.appendChild(el('p', 'subtle', text)));
+  if (row.paste) { part('connecthelp.paste', 'Paste it'); dlg.appendChild(el('p', null, row.paste)); }
+  if (row.check) { part('connecthelp.check', 'Check it works'); dlg.appendChild(el('p', null, row.check)); }
+  if (row.trouble && row.trouble.length) {
+    part('connecthelp.trouble', 'If it doesn\u2019t work');
+    const box = el('div', 'connect-help-trouble');
+    row.trouble.forEach(t => {
+      const item = el('details', 'vs-learn');
+      item.appendChild(el('summary', null, t.problem));
+      item.appendChild(el('div', 'vs-learn-body', t.fix));
+      box.appendChild(item);
+    });
+    dlg.appendChild(box);
+  }
   const actions = el('div', 'inline');
   if (row.url) {
     const link = el('a', 'key-guide-link', T('keyguide.official_site', 'Official site ↗')); link.href = row.url;
     link.target = '_blank'; link.rel = 'noopener noreferrer'; actions.appendChild(link);
   }
   if (onAdd) {
-    const add = el('button', 'btn primary', T('keyguide.setup_add', 'Add key now')); add.type = 'button';
+    const add = el('button', 'btn primary', connectActionText(row)); add.type = 'button';
     add.addEventListener('click', () => { dlg.close(); onAdd(); }); actions.appendChild(add);
   }
-  const close = el('button', 'btn', T('keyguide.setup_close', 'Close')); close.type = 'button';
+  const close = el('button', 'btn', T('connecthelp.close', 'Close')); close.type = 'button';
   close.addEventListener('click', () => dlg.close()); actions.appendChild(close);
   dlg.appendChild(actions);
   dlg.addEventListener('close', () => dlg.remove());
   document.body.appendChild(dlg);
   if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+}
+/* The guide's main button names what it does for each kind of connection. */
+function connectActionText(row) {
+  if (row.action === 'x') return T('xsetup.open', 'Connect X');
+  if (row.action === 'chat') return row.provider === 'discord' ? T('phone.bot_connect_discord', 'Connect Discord') : T('phone.bot_connect_telegram', 'Connect Telegram');
+  if (row.action === 'kalshi') return T('markets.connect_kalshi', 'Connect Kalshi');
+  if (row.action === 'polymarket') return T('markets.connect_polymarket', 'Connect Polymarket');
+  return T('keyguide.setup_add', 'Add key now');
+}
+/* Kalshi and Polymarket (core/prediction_markets_setup.py). Read-only: a check reads a balance or a
+   position value once, and a connection is saved only after the service answered. Nothing here bets,
+   trades or moves money, and no key is ever shown back. */
+const MARKET_INPUT_WORDS = {
+  missing_key_id: ['markets.missing_key_id', 'Paste the Key ID.'],
+  bad_key_id: ['markets.bad_key_id', 'That does not look like a Kalshi Key ID. Copy it again from Kalshi.'],
+  missing_private_key: ['markets.missing_private_key', 'Choose the key file Kalshi downloaded, or paste what is in it.'],
+  bad_private_key: ['markets.bad_private_key', 'That is not a key file VOOL can use. Choose the file Kalshi downloaded when you made the key.'],
+  private_key_locked: ['markets.private_key_locked', 'This key file has a password on it. Make a new key on Kalshi and use its file.'],
+  missing_address: ['markets.missing_address', 'Paste your Polymarket wallet address.'],
+  bad_address: ['markets.bad_address', 'That is not a wallet address. It starts with 0x, followed by 40 letters and numbers.'],
+  store_failed: ['markets.store_failed', 'The check passed, but VOOL could not save it on this computer. Try again.'],
+  store_unreadable: ['markets.store_unreadable', 'VOOL could not read the saved connection on this computer. Remove it and connect again.'],
+};
+function marketMoney(n) {
+  try { return new Intl.NumberFormat(document.documentElement.lang || 'en', { style: 'currency', currency: 'USD' }).format(Number(n) || 0); }
+  catch (e) { return '$' + (Number(n) || 0).toFixed(2); }
+}
+/* The sentence for a market check. A failure the service named uses the same words as every other
+   key's Test (keyTestMessage), passed in by the keys page. */
+function marketResultText(provider, j, failWords) {
+  const label = provider === 'kalshi' ? 'Kalshi' : 'Polymarket';
+  if (j && j.ok && provider === 'kalshi') return tfmt('markets.kalshi_ok', 'Kalshi accepted the key. Cash: {cash}. In positions: {positions}. VOOL only reads; it never places or cancels an order.', { cash: marketMoney(j.cash), positions: marketMoney(j.positions) });
+  if (j && j.ok) {
+    const line = tfmt('markets.polymarket_ok', 'Polymarket shows open positions worth {positions} for {account}.', { positions: marketMoney(j.positions), account: j.account || '' });
+    return Number(j.positions) > 0 ? line : line + ' ' + T('markets.polymarket_zero', 'If you expected more, check you copied the address from your own Polymarket profile.');
+  }
+  const state = String((j && j.state) || '');
+  if (MARKET_INPUT_WORDS[state]) return T(MARKET_INPUT_WORDS[state][0], MARKET_INPUT_WORDS[state][1]);
+  return failWords ? failWords(label, j || {}) : T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.");
+}
+async function marketCall(payload) {
+  const r = await fetch('/api/markets/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok && j.ok !== false, j: j || {} };
+}
+function openMarketConnectDialog(provider, onSaved, failWords) {
+  document.querySelector('dialog.key-setup-dialog')?.remove();
+  const kalshi = provider === 'kalshi';
+  const label = kalshi ? 'Kalshi' : 'Polymarket';
+  const dlg = document.createElement('dialog'); dlg.className = 'key-setup-dialog market-connect-dialog';
+  dlg.dataset.provider = provider;
+  const title = kalshi ? T('markets.connect_kalshi', 'Connect Kalshi') : T('markets.connect_polymarket', 'Connect Polymarket');
+  dlg.setAttribute('aria-label', title); dlg.appendChild(el('h3', null, title));
+  dlg.appendChild(el('p', 'subtle', kalshi
+    ? T('markets.kalshi_intro', 'Paste the Key ID and the key file from Kalshi. VOOL reads your balance once to check them. It only reads: it never places or cancels an order.')
+    : T('markets.polymarket_intro', 'Paste the wallet address from your Polymarket profile. It is public, so no password or key is needed. VOOL only reads: it never bets or moves money.')));
+  const form = el('div', 'stack');
+  const field = (labelKey, labelText, input) => { const wrap = el('label', 'stack'); wrap.appendChild(el('span', 'row-label', T(labelKey, labelText))); wrap.appendChild(input); form.appendChild(wrap); return input; };
+  let keyId = null, pem = null, address = null;
+  if (kalshi) {
+    keyId = document.createElement('input'); keyId.type = 'text'; keyId.className = 'inp market-key-id'; keyId.autocomplete = 'off'; keyId.spellcheck = false;
+    field('markets.key_id', 'Key ID', keyId);
+    pem = document.createElement('textarea'); pem.className = 'inp market-private-key'; pem.rows = 5; pem.autocomplete = 'off'; pem.spellcheck = false;
+    pem.placeholder = '-----BEGIN PRIVATE KEY-----';
+    field('markets.private_key', 'Private key file', pem);
+    const file = document.createElement('input'); file.type = 'file'; file.accept = '.key,.pem,.txt,text/plain'; file.hidden = true; file.className = 'market-key-file';
+    const pick = el('button', 'btn market-key-pick', T('markets.choose_file', 'Choose key file')); pick.type = 'button';
+    pick.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      if (f.size > 16384) { note.textContent = T(MARKET_INPUT_WORDS.bad_private_key[0], MARKET_INPUT_WORDS.bad_private_key[1]); return; }
+      const reader = new FileReader();
+      reader.onload = () => { pem.value = String(reader.result || ''); note.textContent = T('markets.file_read', 'Key file read on this computer. Press Check and save.'); };
+      reader.readAsText(f);
+    });
+    form.appendChild(pick); form.appendChild(file);
+  } else {
+    address = document.createElement('input'); address.type = 'text'; address.className = 'inp market-address'; address.autocomplete = 'off'; address.spellcheck = false;
+    address.placeholder = '0x…';
+    field('markets.address', 'Wallet address', address);
+  }
+  dlg.appendChild(form);
+  const note = el('p', 'subtle market-connect-state'); note.setAttribute('role', 'status'); dlg.appendChild(note);
+  const actions = el('div', 'inline');
+  const save = el('button', 'btn primary market-connect-save', T('xsetup.check_save', 'Check and save')); save.type = 'button';
+  save.addEventListener('click', async () => {
+    save.disabled = true; note.textContent = tfmt('markets.checking', 'Asking {label} once…', { label: label });
+    try {
+      const res = await marketCall(kalshi ? { action: 'kalshi_connect', key_id: keyId.value, private_key: pem.value } : { action: 'polymarket_connect', address: address.value });
+      const text = marketResultText(provider, res.ok ? res.j : res.j, failWords);
+      note.textContent = res.ok ? text : text + ' ' + T('markets.nothing_saved', 'Nothing was saved.');
+      if (res.ok) { if (pem) pem.value = ''; if (onSaved) onSaved(); }
+    } catch (e) { console.warn(e); note.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
+    save.disabled = false;
+  });
+  actions.appendChild(save);
+  const help = el('button', 'btn market-connect-help', T('connecthelp.button', 'Help to connect')); help.type = 'button';
+  help.addEventListener('click', () => {
+    const row = ((KEY_PROVIDER_GUIDE.find(g => g.id === 'prediction') || {}).providers || []).find(r => r.provider === provider);
+    if (row) openKeySetupDialog(row, () => openMarketConnectDialog(provider, onSaved, failWords));
+  });
+  actions.appendChild(help);
+  const close = el('button', 'btn', T('connecthelp.close', 'Close')); close.type = 'button';
+  close.addEventListener('click', () => dlg.close()); actions.appendChild(close);
+  dlg.appendChild(actions);
+  dlg.addEventListener('close', () => { if (pem) pem.value = ''; dlg.remove(); });
+  document.body.appendChild(dlg);
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  (keyId || address).focus();
 }
 /* Guided X (Twitter) setup. Two ways in: the app's Bearer Token (public reads) or the four keys of
    the user's own X app (their account). Each is checked with one read-only X request before it is
@@ -4183,6 +4346,9 @@ const KEY_GUIDE_ICONS = {
   security: ['M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.6-7-5.2-7-9.5V6z', 'M9 12l2.2 2.2L15.2 10'],
   chain: ['M4 4h7v7H4z', 'M13 13h7v7h-7z', 'M11 7.5h3.5a2 2 0 0 1 2 2V13'],
   market: ['M4 4v16h16', 'M7 15l4-4.5 3 3L20 7', 'M16 7h4v4'],
+  x: ['M5 4l14 16', 'M19 4L5 20'],
+  chat: ['M4 5h16v11H9l-5 4z'],
+  prediction: ['M4 20V10', 'M10 20V4', 'M16 20v-7', 'M3 20h18'],
 };
 function keyGuideIcon(id) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -4439,9 +4605,13 @@ function widgetProviderGuide(host) {
           link.target = '_blank'; link.rel = 'noopener noreferrer'; link.setAttribute('aria-label', tfmt('keyguide.site_aria', '{label} official site', { label: r.label }));
           actions.appendChild(link);
         }
-        const add = el('button', 'btn', stored.has(r.slot) ? T('keyguide.manage_key', 'Manage key') : T('keyguide.add_key', 'Add key')); add.type = 'button';
-        add.setAttribute('aria-label', tfmt(stored.has(r.slot) ? 'keyguide.manage_aria' : 'keyguide.add_aria', '{label} key', { label: r.label }));
+        const keyRow = (r.action || 'key') === 'key';
+        const add = el('button', 'btn', keyRow ? (stored.has(r.slot) ? T('keyguide.manage_key', 'Manage key') : T('keyguide.add_key', 'Add key')) : connectActionText(r)); add.type = 'button';
+        add.setAttribute('aria-label', keyRow ? tfmt(stored.has(r.slot) ? 'keyguide.manage_aria' : 'keyguide.add_aria', '{label} key', { label: r.label }) : connectActionText(r));
         add.addEventListener('click', () => {
+          if (r.action === 'x') { const fold = document.getElementById('xFold'); if (fold) { fold.open = true; fold.scrollIntoView({block:'start', behavior:'smooth'}); } document.querySelector('.x-setup-open')?.click(); return; }
+          if (r.action === 'chat') { location.hash = '#phone'; return; }
+          if (r.action === 'kalshi' || r.action === 'polymarket') { document.querySelector('.market-open-' + r.action)?.click(); return; }
           const picker = document.querySelector('.key-provider-picker');
           if (!picker || !Array.from(picker.options).some(o => o.value === r.provider)) {
             note.textContent = T('keyguide.still_loading', 'The list of AI services is still loading. Try again in a moment.'); return;
@@ -4453,12 +4623,11 @@ function widgetProviderGuide(host) {
           (field || picker).focus(); note.textContent = tfmt('keyguide.selected', 'Selected {label}. Paste its API key below.', { label: r.label });
         });
         actions.appendChild(add);
-        if (r.steps && r.steps.length) {
-          const how = el('button', 'btn key-guide-steps', T('keyguide.setup_steps', 'Setup steps')); how.type = 'button';
-          how.setAttribute('aria-label', tfmt('keyguide.setup_steps_aria', '{label} setup steps', { label: r.label }));
-          how.addEventListener('click', () => openKeySetupDialog(r, () => add.click()));
-          actions.appendChild(how);
-        }
+        const how = el('button', 'btn key-guide-steps', T('connecthelp.button', 'Help to connect')); how.type = 'button';
+        how.dataset.provider = r.provider;
+        how.setAttribute('aria-label', tfmt('connecthelp.button_aria', 'Help to connect {label}', { label: r.label }));
+        how.addEventListener('click', () => openKeySetupDialog(r, () => add.click()));
+        actions.appendChild(how);
         if (stored.has(r.slot)) actions.appendChild(el('span', 'pill on', T('keyguide.key_saved', 'Key saved')));
         card.appendChild(info); card.appendChild(actions); section.appendChild(card);
       });

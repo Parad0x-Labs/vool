@@ -264,7 +264,11 @@ with _fixture_sqlite.connect(_fixture_home/'data/seed.db') as _fixture_connectio
             if unhealthy or interrupted:
                 proof = json.loads((home / "mutation-proof.json").read_text())
                 assert proof == {"rows": [], "profile": "changed before startup recovery" if interrupted else "changed"}
-                time.sleep(.5)  # the boot scheduler must not erase recovery truth
+                # The journal records the rollback first, then the receipt is written and the status published, so
+                # the status can still read "restarting" for a moment after the journal does (CI tests (4) on #317).
+                # Once it says rolled_back, the boot scheduler must not erase that recovery truth.
+                assert _wait(lambda: _api(origin, "/api/update/status")["phase"] == "rolled_back", timeout=30)
+                time.sleep(.5)
                 assert _api(origin, "/api/update/status")["phase"] == "rolled_back"
             if interrupted:
                 results = list((home / "data/update_v2/workers").glob("recovery-*/recovery-result.json"))
