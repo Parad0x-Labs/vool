@@ -175,17 +175,17 @@ def test_an_amount_buys_as_many_contracts_as_fit_with_the_fee(kalshi):
 
 def test_a_standing_permission_places_inside_its_limits_and_only_for_whom_it_was_given(kalshi):
     _post({"action": "set_limits", "per_bet_usd": 10, "daily_usd": 20})
-    status, view = _post({"action": "grant", "who": "skill:vool-kalshi-pilot", "per_bet_usd": 3, "daily_usd": 4, "days": 7})
+    status, view = _post({"action": "grant", "who": "skill:weather-odds-helper", "per_bet_usd": 3, "daily_usd": 4, "days": 7})
     assert status == 200 and view["permissions"][0]["live"]
-    auto = _propose(source="skill:vool-kalshi-pilot", count=5)
+    auto = _propose(source="skill:weather-odds-helper", count=5)
     assert auto["state"] == "placed" and auto["approved_by"].startswith("permission:")
     # Someone else's ask, or the same skill past its own day limit, waits for the owner.
     assert _propose(source="assistant", count=1)["state"] == "pending"
-    assert _propose(source="skill:vool-kalshi-pilot", count=5)["state"] == "pending"
+    assert _propose(source="skill:weather-odds-helper", count=5)["state"] == "pending"
     assert len(kalshi.orders) == 1
     pid = view["permissions"][0]["id"]
     _post({"action": "revoke", "permission_id": pid})
-    assert _propose(source="skill:vool-kalshi-pilot", count=1)["state"] == "pending"
+    assert _propose(source="skill:weather-odds-helper", count=1)["state"] == "pending"
 
 
 def test_a_permission_cannot_exceed_the_owners_limits(kalshi):
