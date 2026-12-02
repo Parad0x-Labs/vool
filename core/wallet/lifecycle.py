@@ -670,13 +670,12 @@ class PaymentLifecycle:
             end_claimed(proposal.proposal_id, proposals.STATE_REJECTED, fault_code="wallet_duplicate_payment", reason="effect_in_flight")
             raise self._fault("wallet_duplicate_payment", proposal, reason="effect_in_flight")
         try:
-            sign_effect = self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN)
-            tx_effect = self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)
-        except Exception as exc:
+            effects = self._open_payment_effects(proposal)
+        except WalletFault:
             end_claimed(proposal.proposal_id, proposals.STATE_REJECTED, fault_code="wallet_limit_exceeded", reason="effect_gateway_refused",
                         evidence="effect gateway refused before signing")
-            raise self._fault("wallet_limit_exceeded", proposal, reason=f"effect_gateway_refused:{type(exc).__name__}") from exc
-        return proposal, {"sign": sign_effect, "transaction": tx_effect}
+            raise
+        return proposal, effects
 
     def _abort_before_broadcast(self, proposal: proposals.TransactionProposal, effects: Any, *, state: str, fault_code: str, reason: str) -> None:
         """End a claimed payment whose signing failed before anything left (:func:`end_claimed`), and cancel this
@@ -1348,7 +1347,7 @@ class PaymentLifecycle:
                 reservation = reconciliation.reserve_payment_effect(proposal, message_digest=hashlib.sha256(message_bytes).hexdigest(), source_context=self.source_context)
                 if str(reservation.get("outcome") or "") != "reserved":
                     raise self._fault("wallet_duplicate_payment", proposal, reason="effect_in_flight")
-                effects = {"sign": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN), "transaction": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)}
+                effects = self._open_payment_effects(proposal)
                 raw, tx_id = produce(signer)
                 companion_raw = b""
                 companion_reservation: dict[str, Any] = {}
@@ -1356,7 +1355,7 @@ class PaymentLifecycle:
                     companion_reservation = reconciliation.reserve_payment_effect(companion["proposal"], message_digest=hashlib.sha256(companion_bytes).hexdigest(), source_context=self.source_context)
                     if str(companion_reservation.get("outcome") or "") != "reserved":
                         raise self._fault("wallet_duplicate_payment", proposal, reason="companion_effect_in_flight")
-                    companion_effects = {"sign": self._open_effect(self._base(companion["proposal"]), effect_class=EFFECT_CLASS_SIGN), "transaction": self._open_effect(self._base(companion["proposal"]), effect_class=EFFECT_CLASS_TRANSACTION)}
+                    companion_effects = self._open_payment_effects(companion["proposal"])
                     companion_raw, companion_tx = produce_companion(signer)
                 with connection() as conn:
                     limits._begin_immediate(conn)
@@ -1504,7 +1503,7 @@ class PaymentLifecycle:
                 reservation = reconciliation.reserve_payment_effect(proposal, message_digest=terms_digest, source_context=self.source_context)
                 if str(reservation.get("outcome") or "") != "reserved":
                     raise self._fault("wallet_duplicate_payment", proposal, reason="effect_in_flight")
-                effects = {"sign": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN), "transaction": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)}
+                effects = self._open_payment_effects(proposal)
                 guarded = paykit_x402.GuardedSigner(paykit_x402.PilotKeySigner(session), terms=terms)
                 self._begin_attempt(effects["sign"])  # consume immediately BEFORE the signing execution
                 header = paykit_x402.build_payment_header(binding, guarded, blockhash=str(fresh["blockhash"]))
@@ -1725,7 +1724,7 @@ class PaymentLifecycle:
                 reservation = reconciliation.reserve_payment_effect(proposal, message_digest=terms_digest, source_context=self.source_context)
                 if str(reservation.get("outcome") or "") != "reserved":
                     raise self._fault("wallet_duplicate_payment", proposal, reason="effect_in_flight")
-                effects = {"sign": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN), "transaction": self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)}
+                effects = self._open_payment_effects(proposal)
                 guarded = x402_sdk.GuardedTypedDataSigner(session, terms=terms)
                 self._begin_attempt(effects["sign"])  # consume immediately BEFORE the signing execution
                 header = x402_sdk.build_payment_header(binding, guarded)
@@ -2327,6 +2326,21 @@ class PaymentLifecycle:
             time.sleep(_CONFIRM_POLL_SECONDS)
 
     # -- the turn's effect ledger ------------------------------------------------------------------------
+    def _open_payment_effects(self, proposal: proposals.TransactionProposal) -> dict[str, Any]:
+        """One payment's two contract effects (sign, then transaction), opened BEFORE any signing. A refusal by the
+        turn's effect gateway (a session or project budget already spoken for) is the owner's limit, not the wallet's
+        inability to sign: it is ``wallet_limit_exceeded`` (``effect_gateway_refused:<type>``) on every lane, and an
+        effect this call opened before the refusal is cancelled, so it holds nothing."""
+        opened: dict[str, Any] = {}
+        try:
+            opened["sign"] = self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_SIGN)
+            opened["transaction"] = self._open_effect(self._base(proposal), effect_class=EFFECT_CLASS_TRANSACTION)
+        except Exception as exc:
+            for effect in opened.values():
+                self._cancel_effect(effect, reason="effect_gateway_refused")
+            raise self._fault("wallet_limit_exceeded", proposal, reason=f"effect_gateway_refused:{type(exc).__name__}") from exc
+        return opened
+
     def _open_effect(self, base: dict[str, Any], *, effect_class: str = EFFECT_CLASS_TRANSACTION) -> Any:
         """Register one contract effect with the turn's ledger BEFORE its execution. A gateway refusal propagates."""
         try:
