@@ -11,12 +11,12 @@ error is failed only once it is ``finalized``; a null status proves nothing abou
 ``unknown`` row stays unknown and, past the blockhash's last valid height, offers the owner a stop-waiting exit that
 keeps the liability counted.
 
-A pay-kit payment the resource's fee payer sponsored has the fee payer's signature as its id, unknown until the chain
+A Solana x402 payment the resource's fee payer sponsored has the fee payer's signature as its id, unknown until the chain
 proves which transaction carries this wallet's own signature (``payer_signature``): until then the payer's latest
 transactions are read for it, and past the last valid height the same stop-waiting exit is offered. Its fee is the
 resource's, so this wallet is charged nothing for it.
 
-An x402 SDK payment is an EIP-3009 authorization the site's facilitator submits: its id is the facilitator's
+An x402 payment on Base is an EIP-3009 authorization the site's facilitator submits: its id is the facilitator's
 transaction, unknown until the chain proves it carries ``AuthorizationUsed(this wallet, this nonce)`` and the exact
 Transfer. Never proven, it fails (nothing moved, no fee) only once the token says the authorization is unused at a
 finalized block whose timestamp is past its window, when no block can use it any more. Such a row has no resend and
@@ -336,7 +336,7 @@ def _opens_recipient_account(row: dict[str, Any]) -> bool | None:
 
 
 def _charged_fee(client: Any, row: dict[str, Any], tx_id: str) -> int | None:
-    """The fee this wallet was charged for the row's transaction. A pay-kit payment whose id is another signer's (the
+    """The fee this wallet was charged for the row's transaction. A Solana x402 payment whose id is another signer's (the
     resource's fee payer cosigned and paid: the transaction's first signature is not this wallet's) charged it
     nothing; any other transaction charged what the chain says (:func:`_svm_fee`)."""
     own = str(row.get("payer_signature") or "")
@@ -348,7 +348,7 @@ def _charged_fee(client: Any, row: dict[str, Any], tx_id: str) -> int | None:
     return _svm_fee(client, tx_id, with_account_rent=opens)
 
 
-#: how many of the payer's latest transactions one pass reads to find a pay-kit payment whose id is still unknown
+#: how many of the payer's latest transactions one pass reads to find a Solana x402 payment whose id is still unknown
 PAYKIT_DISCOVERY_LIMIT = 25
 
 
@@ -374,7 +374,7 @@ def _carries_payer_signature(answer: dict[str, Any], *, payer: str, payer_signat
 
 
 def _discover_paykit_tx(row: dict[str, Any], client: Any) -> dict[str, Any] | None:
-    """A pay-kit payment whose id is still unknown: the payer's latest transactions since the claim's blockhash are read,
+    """A Solana x402 payment whose id is still unknown: the payer's latest transactions since the claim's blockhash are read,
     and the one carrying this wallet's own signature over its own message is the payment. Its id is written for the
     status read that follows. Not found, and past the blockhash's last valid height, the owner is offered the
     stop-waiting exit, as for a transfer whose status the chain does not know."""
@@ -883,7 +883,7 @@ def _authorization_expiry(row: dict[str, Any], client: Any) -> tuple[str, dict[s
 
 
 def _observe_evm_authorization(row: dict[str, Any], client: Any) -> dict[str, Any] | None:
-    """An x402 SDK payment, whose id the chain must prove: a receipt is this payment only when it succeeded and
+    """An x402 payment on Base, whose id the chain must prove: a receipt is this payment only when it succeeded and
     carries, from the token, ``AuthorizationUsed(this wallet, this nonce)`` and ``Transfer(this wallet, payee, exact
     amount)`` (:func:`core.wallet.x402_sdk.proves_authorization`). The transaction on the row is checked that way, and
     otherwise the token's AuthorizationUsed logs since the claim are searched. Proven in a canonical block the display
@@ -1027,7 +1027,7 @@ def observe_once(proposal_id: str, *, rpc: Any = None) -> dict[str, Any] | None:
     refining = (state in (transfers.STATE_CONFIRMED, transfers.STATE_FAILED_ON_CHAIN) and str(row.get("fee_state") or "") == transfers.FEE_BOUNDED
                 and float(row.get("observe_until") or 0) > clock() and str(row.get("family")) == chains.FAMILY_EVM)
     if observable and not row.get("tx_id") and row.get("payer_signature") and str(row.get("family")) == chains.FAMILY_SVM:
-        # a sponsored pay-kit payment whose id the chain has not proved yet: find it by this wallet's own signature
+        # a sponsored Solana x402 payment whose id the chain has not proved yet: find it by this wallet's own signature
         try:
             row = _discover_paykit_tx(row, _svm_client(row, rpc)) or row
         except Exception as exc:  # the node did not answer well: recorded, nothing moves
@@ -1035,7 +1035,7 @@ def observe_once(proposal_id: str, *, rpc: Any = None) -> dict[str, Any] | None:
                 transfers.update_columns(conn, proposal_id, evidence_json=appended_evidence(row, "read_failed", error=type(exc).__name__))
             row = transfers.get_transfer_by_id(proposal_id) or row
     if observable and row.get("authorization_json"):
-        # an x402 SDK payment: proven by its authorization's use, or released once its window closed unused
+        # an x402 payment on Base: proven by its authorization's use, or released once its window closed unused
         try:
             row = _observe_evm_authorization(row, _evm_client(row, rpc)) or row
         except Exception as exc:  # the node did not answer well: recorded, nothing moves

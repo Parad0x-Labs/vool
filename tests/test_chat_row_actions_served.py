@@ -90,7 +90,11 @@ def test_chat_row_has_one_pin_toggle_and_a_chevron_for_the_rest(tmp_path):
                 chevron.click()
                 assert page.evaluate(title_w, sel) >= closed_w   # opening never squeezes the title
                 assert chevron.get_attribute("aria-expanded") == "true"
-                shown = page.evaluate(VISIBLE_ACTIONS, sel)
+                # Read while hovered, as _hovered_actions does above: right after a run the sidebar can still redraw
+                # or shift its rows (a late title, the session refresh), so the pointer may no longer rest on this row
+                # and none of its actions show (CI tests (5) on main a14ffa16 read [] here with aria-expanded already
+                # "true"). The open state itself is the row's and survives a redraw (checked below).
+                shown = _hovered_actions(page, sel)
                 # Open, the chevron swaps the four usual actions for these two, so the title keeps its room.
                 assert shown == ["Set chat emoji or colour", "Move to project", "Fewer actions"], shown
                 page.evaluate("loadSessions()")

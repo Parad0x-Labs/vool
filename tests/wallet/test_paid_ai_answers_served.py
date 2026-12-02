@@ -28,7 +28,7 @@ from tests.wallet import _rig_provider, _rig_x402_sdk
 from tests.wallet._rig_provider import MODEL, PromptRoutedProvider, seed_daemon
 from tests.wallet._rig_x402_sdk import BASE_SEPOLIA, ScriptedUsdcChain, ScriptedX402SdkResource
 
-pytest.importorskip("x402", reason="the x402 SDK lane is the optional `x402` extra")
+pytest.importorskip("eth_account", reason="x402 on Base signs with the `evm` extra")
 
 pytestmark = [pytest.mark.safety, pytest.mark.served]
 

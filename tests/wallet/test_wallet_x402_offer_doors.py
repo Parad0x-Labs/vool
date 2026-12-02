@@ -1,29 +1,27 @@
-"""An offer only pay-kit can pay is refused by name at every door, never turned into a plain transfer.
+"""Which x402 lane a 402 reaches, and what never becomes a payment.
 
-A canonical Solana x402 offer names the resource's fee payer: the resource settles a transaction pay-kit builds. The
-ordinary lanes would propose (and on approval broadcast) a plain transfer of this wallet's own instead, so the normal
-fetch door, the model's ``x402.propose`` tool and the API's ``x402/propose`` door refuse it before any proposal
-exists: ``wallet_paykit_unavailable`` while the optional ``pay`` extra is absent, naming the dependency, and
-``x402_scheme_unavailable`` at a door that cannot pay it when the extra is present. An MPP Solana charge at the fetch
-door is refused by name the same way. VOOL's own v1 Solana offers (no fee payer) and EVM entries keep their lanes.
-
-The extra is made absent here the way a missing package is (its import fails), whether or not it is installed: the
-real availability check runs, nothing in the wallet is patched.
+A canonical Solana x402 offer names the resource's fee payer: the resource settles a transaction VOOL's Solana x402
+lane builds (``core.wallet.paykit_x402``). At the normal fetch door it is parked on that lane, from the 402 already
+received, under that lane's origin. The doors that cannot pay it (the model's ``x402.propose`` tool and the API's
+``x402/propose``) refuse it typed (``x402_scheme_unavailable``) before any proposal exists, because they would
+otherwise propose, and on approval broadcast, a plain transfer of this wallet's own. A 402 whose only offer is an MPP
+charge is refused typed, by name, with nothing parked or sent; any other ``WWW-Authenticate`` scheme stays an
+ordinary refusal. VOOL's own v1 Solana offers (no fee payer) and EVM entries keep their lanes.
 """
 from __future__ import annotations
 
 import json
-import sys
 
 import pytest
 
 from tests.asgi_harness import asgi_request
 from tests.wallet._rig import x402_body
-from tests.wallet._rig_paykit import DEVNET_CAIP2, MAINNET_CAIP2, ScriptedMppResource, ScriptedPayKitResource
+from tests.wallet._rig_paykit import DEVNET_CAIP2, MAINNET_CAIP2, ScriptedChallengeResource, ScriptedPayKitResource
 
 pytestmark = [pytest.mark.safety]
 PIN = "246810"
 API_HEADERS = {"Host": "127.0.0.1", "Content-Type": "application/json", "Origin": "http://127.0.0.1"}
+MPP_CHALLENGE = 'Payment id="ch-1", realm="scripted", method="solana", intent="charge", request="e30"'
 
 
 @pytest.fixture
@@ -31,16 +29,6 @@ def env(wallet_env, monkeypatch):
     monkeypatch.setenv("VOOL_WALLET_X402_CAP_MINOR", "2000")
     monkeypatch.setenv("VOOL_WALLET_X402_ALLOW_LOOPBACK", "1")
     return wallet_env
-
-
-@pytest.fixture
-def without_extra(env, monkeypatch):
-    from core.wallet import paykit_x402
-
-    # a None entry makes the import fail as a missing package does
-    monkeypatch.setitem(sys.modules, "solana_pay_kit.protocols.x402.client.exact.payment", None)
-    assert paykit_x402.availability() == (False, "paykit_not_installed")
-    return env
 
 
 def _pocket():
@@ -101,45 +89,66 @@ def _canonical_v2(network: str) -> dict:
 # --- the normal fetch door ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("wire", "network"), [
-    ("v1-body-only", "solana-devnet"), ("v1-body-only", DEVNET_CAIP2), ("v1-body-only", "solana"),
-    ("v2", DEVNET_CAIP2), ("v2", MAINNET_CAIP2), ("v1-fee-payer-key", "solana-devnet"),
+    ("v1-body-only", "solana-devnet"), ("v1-body-only", DEVNET_CAIP2), ("v2", DEVNET_CAIP2), ("v1-fee-payer-key", "solana-devnet"),
 ])
-def test_without_the_extra_a_canonical_offer_at_the_fetch_door_is_refused_by_name(without_extra, wire, network):
-    from core.wallet import x402
-    from core.wallet.errors import WalletFault
+def test_a_canonical_offer_at_the_fetch_door_is_parked_on_the_solana_lane(env, wire, network):
+    from core.wallet import proposals, x402
 
     profile = _pocket()
-    rpc = without_extra["rpc"]
+    rpc = env["rpc"]
     resource_type = {"v1-body-only": _BodyOnlyV1, "v1-fee-payer-key": _FeePayerKeyV1}.get(wire, ScriptedPayKitResource)
     with resource_type(rpc, network=network) as resource:
-        with pytest.raises(WalletFault) as exc:
-            x402.fetch_paid_resource(resource.url, wallet_id=profile.wallet_id)
-        assert exc.value.code == "wallet_paykit_unavailable" and exc.value.context["reason"] == "paykit_not_installed"
+        outcome = x402.fetch_paid_resource(resource.url, wallet_id=profile.wallet_id)
+        assert outcome.status == x402.OUTCOME_PAYMENT_REQUIRED and outcome.proposal_id
         assert len(resource.requests) == 1, "the 402 already received is the only request"
-        _nothing_proposed_or_sent(resource, rpc)
+        parked = proposals.get_proposal(outcome.proposal_id)
+        assert parked.origin == proposals.ORIGIN_X402_PAYKIT and parked.destination == resource.pay_to and parked.amount_minor == 1500
+        assert resource.paid_requests == [] and rpc.send_count() == 0, "parking signs and sends nothing"
 
 
-def test_without_the_extra_an_mpp_solana_charge_at_the_fetch_door_is_refused_by_name(without_extra):
+def test_a_canonical_offer_on_another_network_than_the_wallets_is_refused_typed(env):
     from core.wallet import x402
     from core.wallet.errors import WalletFault
 
     profile = _pocket()
-    rpc = without_extra["rpc"]
-    with ScriptedMppResource(rpc) as resource:
-        # pay-kit writes the challenge in the rig; without it, the same header by hand
-        resource.www_authenticate = lambda: 'Payment id="ch-1", realm="scripted", method="solana", intent="charge", request="e30"'
+    rpc = env["rpc"]
+    with ScriptedPayKitResource(rpc, network=MAINNET_CAIP2) as resource:
         with pytest.raises(WalletFault) as exc:
             x402.fetch_paid_resource(resource.url, wallet_id=profile.wallet_id)
-        assert exc.value.code == "wallet_paykit_unavailable"
+        assert exc.value.code == "x402_scheme_unavailable" and exc.value.context["reason"] == "offer_network_differs_from_wallet"
         _nothing_proposed_or_sent(resource, rpc)
 
 
-def test_a_challenge_for_another_payment_method_is_still_an_ordinary_refusal(without_extra):
+def test_an_mpp_charge_at_the_fetch_door_is_refused_by_name(env):
+    from core.wallet import proposals, x402
+    from core.wallet.errors import WalletFault
+
+    profile = _pocket()
+    with ScriptedChallengeResource(MPP_CHALLENGE) as resource:
+        with pytest.raises(WalletFault) as exc:
+            x402.fetch_paid_resource(resource.url, wallet_id=profile.wallet_id)
+        assert exc.value.code == "x402_scheme_unavailable" and exc.value.context["reason"] == "mpp_charges_not_supported"
+        assert len(resource.requests) == 1 and not resource.requests[0]["paid"]
+    assert proposals.list_proposals() == [] and env["rpc"].send_count() == 0
+
+
+def test_an_mpp_charge_with_a_body_at_the_solana_lane_door_is_refused_by_name(env):
+    from core.wallet import paykit_x402, proposals
+    from core.wallet.errors import WalletFault
+
+    profile = _pocket()
+    with ScriptedChallengeResource(MPP_CHALLENGE.replace("Payment", "payment", 1)) as resource:
+        with pytest.raises(WalletFault) as exc:
+            paykit_x402.fetch_paid(resource.url, wallet_id=profile.wallet_id, method="GET")
+        assert exc.value.context["reason"] == "mpp_charges_not_supported"
+    assert proposals.list_proposals() == []
+
+
+def test_a_challenge_for_another_scheme_is_still_an_ordinary_refusal(env):
     from core.wallet import x402
 
     profile = _pocket()
-    with ScriptedMppResource(without_extra["rpc"]) as resource:
-        resource.www_authenticate = lambda: 'Payment id="ch-1", realm="scripted", method="stripe", intent="charge", request="e30"'
+    with ScriptedChallengeResource('Bearer realm="scripted"') as resource:
         outcome = x402.fetch_paid_resource(resource.url, wallet_id=profile.wallet_id)
     assert outcome.status == x402.OUTCOME_REFUSED and outcome.proposal_id == ""
 
@@ -147,7 +156,7 @@ def test_a_challenge_for_another_payment_method_is_still_an_ordinary_refusal(wit
 # --- the model's x402.propose tool and the API door ------------------------------------------------------------------
 
 @pytest.mark.parametrize("offer", ["v1", "v2"])
-def test_without_the_extra_the_proposal_doors_refuse_a_canonical_offer_by_name(without_extra, offer):
+def test_the_proposal_doors_refuse_a_canonical_offer_they_cannot_pay(env, offer):
     from apps.vool_api_server import create_app
     from core.runtime_execution_tools import _dispatch_runtime_tool
     from core.wallet import proposals
@@ -156,29 +165,17 @@ def test_without_the_extra_the_proposal_doors_refuse_a_canonical_offer_by_name(w
     _pocket()
     body = _canonical_v1("solana-devnet") if offer == "v1" else _canonical_v2(DEVNET_CAIP2)
     result = _dispatch_runtime_tool("x402.propose", {"status": 402, "body": body}, source_context={"session_id": "s1"})
-    assert result.handled and not result.ok and result.status == "wallet_paykit_unavailable"
+    assert result.handled and not result.ok and result.status == "x402_scheme_unavailable"
     app = create_app(RuntimeServices(display_name="VOOL"))
     _status, _headers, raw = asgi_request(app, method="POST", path="/api/wallet/x402/propose", headers=API_HEADERS,
                                          body=json.dumps({"status": 402, "headers": {}, "body": body}).encode())
-    assert json.loads(raw)["error"] == "wallet_paykit_unavailable"
-    assert proposals.list_proposals() == []
-
-
-def test_with_the_extra_a_door_that_cannot_pay_a_canonical_offer_still_refuses_it(env):
-    pytest.importorskip("solana_pay_kit", reason="the pay-kit lane is the optional `pay` extra")
-    from core.runtime_execution_tools import _dispatch_runtime_tool
-    from core.wallet import proposals
-
-    _pocket()
-    for body in (_canonical_v1("solana-devnet"), _canonical_v2(DEVNET_CAIP2)):
-        result = _dispatch_runtime_tool("x402.propose", {"status": 402, "body": body}, source_context={"session_id": "s1"})
-        assert result.handled and not result.ok and result.status == "x402_scheme_unavailable"
+    assert json.loads(raw)["error"] == "x402_scheme_unavailable"
     assert proposals.list_proposals() == []
 
 
 # --- the lanes that stay ---------------------------------------------------------------------------------------------
 
-def test_vools_own_v1_solana_offer_without_a_fee_payer_keeps_its_lane(without_extra):
+def test_vools_own_v1_solana_offer_without_a_fee_payer_keeps_its_lane(env):
     from core.runtime_execution_tools import _dispatch_runtime_tool
     from core.wallet import proposals
 

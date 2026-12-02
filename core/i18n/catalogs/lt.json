@@ -939,12 +939,8 @@
     "fault.wallet_credential_mismatch.message": "Du įrašai nesutapo, todėl niekas nebuvo sukurta. Įrašykite tą patį PIN ar slaptažodį du kartus ir bandykite dar kartą.",
     "fault.wallet_dependency_unavailable.action": "Įdiekite EVM papildinius (eth-abi, eth-utils, eth-account) EVM keliams įjungti; visos kitos piniginės funkcijos veikia ir be jų.",
     "fault.wallet_dependency_unavailable.message": "Ši versija negali atlikti EVM pasirašymo ar ABI kodavimo: šiame kompiuteryje nėra įdiegtos Ethereum bibliotekos. Niekas nebuvo pasirašyta ar išsiųsta. Solana, saugojimas ir išlaidų ribos nepaveiktos; įdiegus bibliotekas bandykite dar kartą.",
-    "fault.wallet_paykit_unavailable.action": "Įdiekite pasirenkamą VOOL papildinį pay su Python 3.11 ar naujesniu, kad įjungtumėte pay-kit mokėjimus; piniginė bet kuriuo atveju išlaiko savo pasirašytoją, išlaidų ribas ir patvirtinimą.",
-    "fault.wallet_paykit_unavailable.message": "Ši versija negali apmokėti Solana x402 ar MPP pasiūlymų: šiame kompiuteryje neįdiegtas pasirenkamas papildinys pay (Solana pay-kit, Python 3.11 ar naujesnis). Niekas nebuvo pasirašyta ar išsiųsta. Visos kitos piniginės funkcijos veikia ir be jo; jį įdiegę bandykite dar kartą.",
     "fault.wallet_payment_channel_off.action": "Įjunkite mokėjimo kanalą Kripto nustatymuose tik jei norite, kad mokėjimai eitų per jį; riba ir jūsų patvirtinimas galioja kiekviename kanale.",
     "fault.wallet_payment_channel_off.message": "Šis mokėjimas eina per išjungtą mokėjimo kanalą, todėl niekas nebuvo pasirašyta ar išsiųsta. Įjunkite kanalą Nustatymuose, Kriptovaliutos, Mokėjimo kanalai, tada bandykite dar kartą.",
-    "fault.wallet_x402_sdk_unavailable.action": "Įdiekite pasirenkamą VOOL papildinį x402, kad galėtumėte apmokėti x402 pasiūlymus Base tinkle iš Crypto Pilot piniginės; piniginė bet kuriuo atveju išlaiko savo pasirašytoją, išlaidų ribas ir patvirtinimą.",
-    "fault.wallet_x402_sdk_unavailable.message": "Ši versija negali apmokėti x402 pasiūlymų Base tinkle per x402 Foundation SDK: šiame kompiuteryje neįdiegtas pasirenkamas papildinys x402. Niekas nebuvo pasirašyta ar išsiųsta. Visos kitos piniginės funkcijos veikia ir be jo; jį įdiegę bandykite dar kartą.",
     "fault.wallet_device_auth_denied.action": "Bandykite dar kartą ir patvirtinkite VOOL rodomą Touch ID arba „Mac“ slaptažodžio užklausą. Piniginė, kuri tvirtina Touch ID, neturi savo PIN ar slaptažodžio, kurį galėtų naudoti vietoj to. Jei užklausa vis nepavyksta, atkurkite piniginę iš jos atkūrimo frazės (Crypto Pilot – iš sąrankos metu parodytos atsarginės kopijos) ir suteikite jai PIN arba slaptažodį; privataus rakto eksportui vis tiek reikia Touch ID arba „Mac“ slaptažodžio.",
     "fault.wallet_device_auth_denied.message": "Touch ID arba jūsų „Mac“ slaptažodis buvo atmestas arba neatidarė šios piniginės, todėl niekas nebuvo sukurta, pakeista, atrakinta, atskleista, pasirašyta ar išsiųsta. Bandykite dar kartą.",
     "fault.wallet_device_auth_unavailable.action": "Nauja piniginė vietoj to gali tvirtinti savo PIN arba slaptažodžiu. Piniginė, kuri tvirtina Touch ID, neturi savo PIN ar slaptažodžio: jei Touch ID ir „Mac“ slaptažodis lieka nepasiekiami, atkurkite ją iš jos atkūrimo frazės (Crypto Pilot – iš sąrankos metu parodytos atsarginės kopijos) ir suteikite jai PIN arba slaptažodį. Privataus rakto eksportas atsidaro tik su Touch ID arba „Mac“ slaptažodžiu, todėl atkurkite piniginę „Mac“ kompiuteryje, kuriame jie veikia, ir eksportuokite ten.",
@@ -5719,7 +5715,7 @@
     "phone.bot_mail": "Skaityti mano paštą",
     "phone.bot_mail_help": "VOOL gali skaityti ir ieškoti jūsų prijungtame pašte iš {app}. Tai, ką jis ten parodo, pavyzdžiui, siuntėjai, temos ir laiškų tekstas, keliauja per {app} ir yra jo saugoma. Siuntimas ar atsakymas visada klausia jūsų kompiuteryje. Įjungta 30 dienų."
   },
-  "source_catalog_sha256": "875a397bb983250c4c082ae1ead45a5c90558393f8922cc90c16837524b6ed86",
+  "source_catalog_sha256": "83b491497194426f6160779e28834bfd831bda0cbfbe7cc95fba737f55e9813f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -473,6 +473,8 @@ def test_live_view_in_chromium_keyboard_takeover_and_upload(world, tmp_path):
             context.close();browser.close()
     finally:
         server.shutdown();server.server_close()
+        from core.runtime_served_origins import unregister_served_port
+        unregister_served_port(server.server_port)
 
 
 def test_chat_tool_only_proposes_and_model_cannot_consume_approval(world):

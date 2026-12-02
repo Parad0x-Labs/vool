@@ -14,6 +14,7 @@ the wallet's own, created per test.
 """
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import time
@@ -241,8 +242,6 @@ class ScriptedX402SdkResource:
                 return
 
             def _handle(self) -> None:
-                from x402.http.utils import encode_payment_required_header, encode_payment_response_header
-
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length) if length else b""
                 payment = self.headers.get("PAYMENT-SIGNATURE") or ""
@@ -252,7 +251,7 @@ class ScriptedX402SdkResource:
                 if not payment:
                     challenge = resource.challenge()
                     self._send(402, json.dumps({"error": "payment required"}).encode(), {"Content-Type": "application/json",
-                                                                                        "PAYMENT-REQUIRED": encode_payment_required_header(challenge)})
+                                                                                        "PAYMENT-REQUIRED": _b64json(challenge)})
                     return
                 payload = resource.decode(payment)
                 with resource._lock:
@@ -280,7 +279,7 @@ class ScriptedX402SdkResource:
                     self.close_connection = True
                     return
                 settled = resource.settle_response(named)
-                self._send(200, PAID_BODY, {"Content-Type": "application/json", "PAYMENT-RESPONSE": encode_payment_response_header(settled)})
+                self._send(200, PAID_BODY, {"Content-Type": "application/json", "PAYMENT-RESPONSE": _b64json(settled)})
 
             do_GET = _handle  # noqa: N815 - http.server dispatches by these names
             do_POST = _handle  # noqa: N815
@@ -303,22 +302,16 @@ class ScriptedX402SdkResource:
         entry.update(self.offer_overrides)
         return entry
 
-    def challenge(self) -> Any:
-        from x402.schemas import PaymentRequired
-
-        return PaymentRequired.model_validate({"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
-                                               "resource": {"url": self.url, "description": "Base numbers", "mimeType": "application/json"}})
+    def challenge(self) -> dict[str, Any]:
+        return {"x402Version": 2, "error": "payment required", "accepts": [self.requirement()],
+                "resource": {"url": self.url, "description": "Base numbers", "mimeType": "application/json"}}
 
     @staticmethod
     def decode(header: str) -> dict[str, Any]:
-        from x402.http.utils import decode_payment_signature_header
+        return json.loads(base64.b64decode(header))
 
-        return decode_payment_signature_header(header).model_dump(by_alias=True, exclude_none=True)
-
-    def settle_response(self, tx_hash: str) -> Any:
-        from x402.schemas import SettleResponse
-
-        return SettleResponse.model_validate({"success": True, "transaction": tx_hash, "network": self.chain.network, "payer": ""})
+    def settle_response(self, tx_hash: str) -> dict[str, Any]:
+        return {"success": True, "transaction": tx_hash, "network": self.chain.network, "payer": ""}
 
     def settle_held(self) -> list[str]:
         """Land every authorization the resource held back. Returns the transactions."""
@@ -344,6 +337,11 @@ class ScriptedX402SdkResource:
     def __exit__(self, *_exc: Any) -> None:
         self._server.shutdown()
         self._server.server_close()
+
+
+def _b64json(value: dict[str, Any]) -> str:
+    """An x402 v2 header value: base64 of compact JSON, as the wire format names it."""
+    return base64.b64encode(json.dumps(value, separators=(",", ":")).encode()).decode()
 
 
 __all__ = ["BASE_MAINNET", "BASE_SEPOLIA", "PAID_BODY", "USDC", "ScriptedUsdcChain", "ScriptedX402SdkResource"]

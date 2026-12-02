@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # Sổ tay lỗi VOOL
@@ -13,8 +13,8 @@ Mọi lỗi mà VOOL có thể hiển thị cho bạn, được tạo từ chín
 
 - **Lược đồ:** `vool.fault.v1`
 - **Phiên bản danh mục:** `1`
-- **Mã băm danh mục:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Số lỗi:** 59
+- **Mã băm danh mục:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Số lỗi:** 57
 
 Mỗi mã đều cố định và không bao giờ được dùng lại với một nghĩa khác. Mỗi mã có một mục riêng ở bên dưới, với tiêu đề chính là mã đó, nên khi tìm trên trang này đúng mã như bạn nhận được, bạn sẽ thấy mục của nó, và liên kết đến mục đó là địa chỉ của trang này, theo sau là `#` và mã với dấu gạch dưới viết thành dấu gạch ngang. Mỗi mục cho biết chuyện gì đã xảy ra, điều gì có thể đã xảy ra rồi, cần làm gì tiếp theo và thử lại có giúp được không. Nếu một mã bạn nhận được không có trong sổ tay này, mã đó không đến từ phiên bản VOOL này: hãy kiểm tra phiên bản nào đã hiển thị nó, hoặc báo cáo kèm theo mã đúng như đã viết.
 
@@ -67,7 +67,6 @@ Mỗi mã đều cố định và không bao giờ được dùng lại với m�
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Vượt giới hạn chi tiêu | trung bình | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_not_found`](#wallet-not-found) | Không nhận diện được ví, đề xuất hoặc đích đến | thấp | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Mật khẩu ví không hợp lệ | thấp | Chưa gửi, ký hay thay đổi gì |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Chưa cài phần bổ sung pay cho Solana | trung bình | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Kênh thanh toán đang tắt | thấp | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN không hợp lệ | thấp | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Bản xem trước đã hết hạn hoặc bị thay thế | thấp | Chưa gửi, ký hay thay đổi gì |
@@ -78,7 +77,6 @@ Mỗi mã đều cố định và không bao giờ được dùng lại với m�
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Ví không thể ký từ đây | trung bình | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Lưu khóa chỉ trong bộ nhớ | trung bình | Chưa gửi, ký hay thay đổi gì |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Tài nguyên trả phí vượt mức trần thanh toán tự động | trung bình | Chưa gửi, ký hay thay đổi gì |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | Chưa cài phần bổ sung x402 | trung bình | Chưa gửi, ký hay thay đổi gì |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Lược đồ thanh toán không được hỗ trợ | thấp | Chưa gửi, ký hay thay đổi gì |
 
 ## Tính khả dụng
@@ -579,18 +577,6 @@ Mọi mã, theo thứ tự bảng chữ cái. Tiêu đề của mục là neo c�
 - **Thử lại:** Hãy thử lại sau khi thực hiện thay đổi mà mục này nêu.
 - **Mức nghiêm trọng:** thấp · **Danh mục:** chính sách
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Chưa cài phần bổ sung pay cho Solana**
-
-- **Chuyện gì đã xảy ra:** Bản dựng này không trả được các đề nghị x402 hay MPP trên Solana: phần bổ sung tùy chọn pay (Solana pay-kit, Python 3.11 trở lên) chưa cài trên máy này. Chưa ký hay gửi gì. Mọi chức năng ví khác chạy không cần nó; sau khi cài, thử lại.
-- **Điều gì có thể đã xảy ra rồi:** Chưa gửi, ký hay thay đổi gì
-- **Cần làm gì tiếp theo:** Cài phần bổ sung tùy chọn pay của VOOL trên Python 3.11 trở lên để bật thanh toán pay-kit; dù thế nào ví vẫn giữ bộ ký riêng, trần chi tiêu và bước phê duyệt của mình.
-- **Thử lại:** Hãy thử lại sau khi thực hiện thay đổi mà mục này nêu.
-- **Mức nghiêm trọng:** trung bình · **Danh mục:** chính sách
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Mọi mã, theo thứ tự bảng chữ cái. Tiêu đề của mục là neo c�
 - **Cần làm gì tiếp theo:** Chủ ý nâng VOOL_WALLET_X402_CAP_MINOR, hoặc trả tài nguyên bằng một đề xuất tường minh.
 - **Thử lại:** Đừng gửi lại cùng một yêu cầu mà không thay đổi gì.
 - **Mức nghiêm trọng:** trung bình · **Danh mục:** chính sách · **Liên quan đến bảo mật:** có
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**Chưa cài phần bổ sung x402**
-
-- **Chuyện gì đã xảy ra:** Bản dựng này không trả được các đề nghị x402 trên Base qua x402 Foundation SDK: phần bổ sung tùy chọn x402 chưa cài trên máy này. Chưa ký hay gửi gì. Mọi chức năng ví khác chạy không cần nó; sau khi cài, thử lại.
-- **Điều gì có thể đã xảy ra rồi:** Chưa gửi, ký hay thay đổi gì
-- **Cần làm gì tiếp theo:** Cài phần bổ sung tùy chọn x402 của VOOL để trả các đề nghị x402 trên Base từ ví Crypto Pilot; dù thế nào ví vẫn giữ bộ ký riêng, trần chi tiêu và bước phê duyệt của mình.
-- **Thử lại:** Hãy thử lại sau khi thực hiện thay đổi mà mục này nêu.
-- **Mức nghiêm trọng:** trung bình · **Danh mục:** chính sách
 
 <a name="x402-scheme-unavailable"></a>
 

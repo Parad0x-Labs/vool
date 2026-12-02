@@ -1,6 +1,6 @@
 ---
 translation: machine
-source_sha256: 5a872f9502c66828af4dfb1e7e687226facc2aaad8cb6544054c90e1fafe8d7d
+source_sha256: 1b3aa0b6b31e8b0e47a356c025cc105fbc7b516dcc52b79610dc2007c95a4c4a
 ---
 
 # VOOL Hata Kitabı
@@ -13,8 +13,8 @@ VOOL'un size gösterebileceği her hata, uygulamanın kendi hata kataloğundan �
 
 - **Şema:** `vool.fault.v1`
 - **Katalog sürümü:** `1`
-- **Katalog özeti:** `2d2c27206b99b26ca524806ec42ac41eac2f0d28a110a74f6ac5ef42006f313d`
-- **Hata sayısı:** 59
+- **Katalog özeti:** `172c0702a18f5b21bd4961f1ca40bdb97878a64306a08360b1827c77e75ae03f`
+- **Hata sayısı:** 57
 
 Her kod sabittir ve asla farklı bir anlam için yeniden kullanılmaz. Her kodun aşağıda, başlığı kodun kendisi olan ayrı bir bölümü vardır; bu yüzden bu sayfada kodu size verildiği gibi aradığınızda bölümünü bulursunuz, bölüme bağlantı da bu sayfanın adresinin ardından `#` ve alt çizgileri kısa çizgiye çevrilmiş koddan oluşur. Her bölüm ne olduğunu, neyin zaten olmuş olabileceğini, sonra ne yapılacağını ve tekrar denemenin işe yarayıp yaramayacağını söyler. Size verilen bir kod bu kitapta yoksa VOOL'un bu sürümünden değildir: onu hangi sürümün gösterdiğini kontrol edin ya da kodu yazıldığı gibi belirterek bildirin.
 
@@ -67,7 +67,6 @@ Her kod sabittir ve asla farklı bir anlam için yeniden kullanılmaz. Her kodun
 | [`wallet_limit_exceeded`](#wallet-limit-exceeded) | Harcama sınırı aşıldı | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_not_found`](#wallet-not-found) | Cüzdan, öneri veya alıcı tanınmadı | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_password_invalid`](#wallet-password-invalid) | Cüzdan parolası geçersiz | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
-| [`wallet_paykit_unavailable`](#wallet-paykit-unavailable) | Solana pay eki kurulu değil | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_payment_channel_off`](#wallet-payment-channel-off) | Ödeme kanalı kapalı | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_pin_invalid`](#wallet-pin-invalid) | PIN geçersiz | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_quote_expired`](#wallet-quote-expired) | Önizlemenin süresi doldu veya değiştirildi | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
@@ -78,7 +77,6 @@ Her kod sabittir ve asla farklı bir anlam için yeniden kullanılmaz. Her kodun
 | [`wallet_signing_unavailable`](#wallet-signing-unavailable) | Cüzdan buradan imzalayamaz | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_storage_class_refused`](#wallet-storage-class-refused) | Anahtar saklama yalnızca bellekte | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`wallet_x402_cap_exceeded`](#wallet-x402-cap-exceeded) | Ücretli kaynak otomatik ödeme tavanının üzerinde | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
-| [`wallet_x402_sdk_unavailable`](#wallet-x402-sdk-unavailable) | x402 eki kurulu değil | orta | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 | [`x402_scheme_unavailable`](#x402-scheme-unavailable) | Ödeme şeması desteklenmiyor | düşük | Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi |
 
 ## Erişilebilirlik
@@ -579,18 +577,6 @@ Tüm kodlar, alfabetik sırayla. Bölüm başlığı, kodun sabit çapasıdır.
 - **Tekrar denemek:** Bu girdinin belirttiği değişikliği yaptıktan sonra tekrar deneyin.
 - **Önem derecesi:** düşük · **Kategori:** ilke
 
-<a name="wallet-paykit-unavailable"></a>
-
-### wallet_paykit_unavailable
-
-**Solana pay eki kurulu değil**
-
-- **Ne oldu:** Bu yapı Solana x402 veya MPP tekliflerini ödeyemez: isteğe bağlı pay eki (Solana pay-kit, Python 3.11 veya daha yenisi) bu makinede kurulu değil. Hiçbir şey imzalanmadı veya gönderilmedi. Cüzdanın diğer her işlevi onsuz çalışır; kurulunca tekrar deneyin.
-- **Zaten ne olmuş olabilir:** Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi
-- **Sonra ne yapılmalı:** pay-kit ödemelerini etkinleştirmek için VOOL'un isteğe bağlı pay ekini Python 3.11 veya daha yenisine kurun; cüzdan her durumda kendi imzalayıcısını, harcama tavanlarını ve onayını korur.
-- **Tekrar denemek:** Bu girdinin belirttiği değişikliği yaptıktan sonra tekrar deneyin.
-- **Önem derecesi:** orta · **Kategori:** ilke
-
 <a name="wallet-payment-channel-off"></a>
 
 ### wallet_payment_channel_off
@@ -794,18 +780,6 @@ Tüm kodlar, alfabetik sırayla. Bölüm başlığı, kodun sabit çapasıdır.
 - **Sonra ne yapılmalı:** VOOL_WALLET_X402_CAP_MINOR'ı bilinçli yükseltin ya da kaynağı açık bir öneriyle ödeyin.
 - **Tekrar denemek:** Aynı isteği değiştirmeden yeniden göndermeyin.
 - **Önem derecesi:** orta · **Kategori:** ilke · **Güvenlikle ilgili:** evet
-
-<a name="wallet-x402-sdk-unavailable"></a>
-
-### wallet_x402_sdk_unavailable
-
-**x402 eki kurulu değil**
-
-- **Ne oldu:** Bu yapı x402 Foundation SDK üzerinden Base'deki x402 tekliflerini ödeyemez: isteğe bağlı x402 eki bu makinede kurulu değil. Hiçbir şey imzalanmadı veya gönderilmedi. Cüzdanın diğer her işlevi onsuz çalışır; kurulunca tekrar deneyin.
-- **Zaten ne olmuş olabilir:** Hiçbir şey gönderilmedi, imzalanmadı veya değiştirilmedi
-- **Sonra ne yapılmalı:** Bir Crypto Pilot cüzdanından Base'deki x402 tekliflerini ödemek için VOOL'un isteğe bağlı x402 ekini kurun; cüzdan her durumda kendi imzalayıcısını, harcama tavanlarını ve onayını korur.
-- **Tekrar denemek:** Bu girdinin belirttiği değişikliği yaptıktan sonra tekrar deneyin.
-- **Önem derecesi:** orta · **Kategori:** ilke
 
 <a name="x402-scheme-unavailable"></a>
 
