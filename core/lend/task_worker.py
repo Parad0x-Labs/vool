@@ -61,8 +61,15 @@ def mapped_size(pid=None):
     return info[0]
 
 
-def bare_size():
-    """The mapped size of a bare interpreter, measured from outside while it waits."""
+#: How many bare interpreters ``bare_size`` measures. One launch maps a different size from the next: on
+#: the macOS CI job (#315, 96990dd7) one sample read 146 MiB above a bare interpreter measured moments
+#: later, the decoder ceiling built on it gave a decoder 647 MiB instead of the 512 MiB headroom, and a
+#: 600 MiB allocation the ceiling exists to refuse went through. A sample that reads low does the reverse
+#: and starves a legitimate decoder. The median of a few launches stands for where a decoder starts.
+BARE_SAMPLES = 5
+
+
+def _bare_sample():
     child = subprocess.Popen([sys.executable, '-I', '-S', '-c', BARE], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
@@ -78,6 +85,13 @@ def bare_size():
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait()
+
+
+def bare_size(samples=BARE_SAMPLES):
+    """The mapped size of a bare interpreter, measured from outside while it waits: the median of
+    ``samples`` launches, since a single launch can read well above or below where the next one starts."""
+    sizes = sorted(_bare_sample() for _ in range(samples))
+    return sizes[len(sizes) // 2]
 
 
 #: The ceiling a decoder this worker starts runs under (`run_decoder`), set by `limit_memory`.
