@@ -508,3 +508,23 @@ def test_an_offer_that_repeats_a_paid_offers_transaction_is_never_delivered_or_l
         result = _approve(again.proposal_id, _quote(again.proposal_id))
         assert result["paykit"]["delivered"] is True and result["transfer"]["tx_id"] != paid["transfer"]["tx_id"]
         assert len(resource.paid_requests) == 2 and len(set(resource.landed)) == 2 and resource.paid_requests[1]["body"] == b'{"q": 2}'
+
+
+def test_a_session_budget_that_refuses_the_payment_is_the_owners_limit_and_nothing_is_signed(capped):
+    """The turn's effect gateway refuses the payment (the owner's per-session budget is spoken for): the owner's limit,
+    never "this wallet cannot sign from here". Nothing is signed, the hold returns and the request never leaves."""
+    from core.wallet import proposals
+    from core.wallet.errors import WalletFault
+    from tests.wallet._rig import wallet_transaction_budget
+
+    wallet = _ready_pilot_wallet()
+    with ScriptedPayKitResource(capped, amount_minor=AMOUNT, pay_to=_sol_key()) as resource:
+        parked = _park(resource, wallet)
+        quote = _quote(parked.proposal_id)
+        with wallet_transaction_budget(0), pytest.raises(WalletFault) as refused:
+            _approve(parked.proposal_id, quote)
+        assert (refused.value.code, refused.value.context["reason"]) == ("wallet_limit_exceeded", "effect_gateway_refused:EffectBudgetRefusedError")
+        row = _row(parked.proposal_id)
+        assert (row["state"], row["tx_id"], row["payer_signature"]) == ("released", None, ""), "nothing was signed"
+        assert _hold(parked.proposal_id)[2] == "released" and proposals.get_proposal(parked.proposal_id).state != proposals.STATE_CONFIRMED
+        assert resource.paid_requests == [] and resource.landed == []
