@@ -128,6 +128,15 @@ def handle_addon_post(body: dict, headers: dict, client_host: str) -> tuple[int,
             code = {DOWNLOADS_PAUSED: "registry_paused", FAILED_SAFETY_CHECKS: "registry_unsafe",
                     NEWER_VERSION_REQUIRED: "registry_newer"}.get(str(exc))
             return 400, {"ok": False, "error": code or "registry_refused", "message": str(exc)}
+        # Where it was refused, by type and frame, never the text, which can carry a path or input
+        # (a plugin install refused this way on CI, #315 tests (6), left nothing to read).
+        import logging
+        import traceback
+        from pathlib import Path
+
+        where = " < ".join(f"{Path(frame.filename).name}:{frame.lineno} {frame.name}"
+                           for frame in reversed(traceback.extract_tb(exc.__traceback__)[-6:]))
+        logging.getLogger(__name__).warning("Add-on %s refused: %s at %s", action, type(exc).__name__, where)
         return 400, {"ok": False, "error": "addon_refused", "message": "The add-on input was refused."}
     except Exception as exc:
         # Preserve a diagnostic class without logging exception text or private values.
