@@ -24,10 +24,11 @@ ASK = "how much am I up today?"
 
 
 @pytest.fixture
-def bound_turn():
+def bound_turn(request):
+    name, media_type, data = getattr(request, "param", ("sheet.md", "text/markdown", SHEET))
     session = "openclaw:" + secrets.token_hex(10)
     turn = "turn-" + secrets.token_hex(6)
-    staged = chat_attachments.stage_attachment(session_id=session, declared_name="sheet.md", declared_type="text/markdown", data=SHEET)
+    staged = chat_attachments.stage_attachment(session_id=session, declared_name=name, declared_type=media_type, data=data)
     chat_attachments.bind_to_turn(session_id=session, turn_id=turn, attachment_ids=[staged["id"]])
     rows = chat_attachments.evidence_items_for_turn(session_id=session, turn_id=turn, question=ASK)
     yield session, turn, rows
@@ -60,6 +61,29 @@ def test_a_currency_word_amount_in_the_file_is_kept(bound_turn) -> None:
     session, turn, rows = bound_turn
     reply = "The fee is $15 and the sale starts at $20."
     assert unfetched_prices_reply(reply, _context(session, turn, rows), ASK) == reply
+
+
+@pytest.mark.parametrize(
+    "bound_turn, supported, invented",
+    [
+        (("sheet.csv", "text/csv", b"price,units\n$20,15\n"), "$20", "$2015"),
+        (("sheet.csv", "text/csv", b"price,units\n$20,150\n"), "$20", "$20150"),
+        (("sheet.csv", "text/csv", b'price,units\n"$1,250.00",7\n'), "$1250", "$7"),
+        (("sheet.csv", "text/csv", b"units,fee\n30,15 USD\n"), "$15", "$3015"),
+        (("sheet.tsv", "text/tab-separated-values", b"price\tunits\n$1,250\t15\n"), "$1250", "$15"),
+        (("sheet.md", "text/markdown", b"Price $1,250.00, discount $90  %"), "$1250", "$90"),
+        (("sheet.md", "text/markdown", b"Fee 15 USD, discount $90.25\t  %"), "$15", "$90.25"),
+        (("sheet.csv", "text/csv", b"price,discount\n$20,90%\n"), "$20", "$90"),
+    ],
+    indirect=["bound_turn"],
+)
+def test_only_money_inside_one_field_counts(bound_turn, supported, invented) -> None:
+    session, turn, rows = bound_turn
+    context = _context(session, turn, rows)
+    valid = f"The fee is {supported}."
+    assert unfetched_prices_reply(valid, context, ASK) == valid
+    out = unfetched_prices_reply(f"The fee is {invented}.", context, ASK)
+    assert invented not in out and UNFETCHED_PRICES_LINE in out
 
 
 def test_a_price_neither_the_file_nor_a_page_states_is_still_cut(bound_turn) -> None:
