@@ -293,6 +293,13 @@ GOLDEN_TIERS: dict[str, tuple[str, str]] = {
     'market.thesis_check': ('read_only', 'none'),
     # Flow and holders: public chain data through the user's own keys.
     'token.flow': ('read_only', 'none'),
+    # Kalshi with the user's own key: market reads, their portfolio, and asking for a bet. kalshi.bet
+    # only asks: the bet is placed under the owner's limits, by a standing permission or approval.
+    'kalshi.market': ('read_only', 'none'),
+    'kalshi.markets': ('read_only', 'none'),
+    'kalshi.portfolio': ('read_only', 'none'),
+    'kalshi.bet.status': ('read_only', 'none'),
+    'kalshi.bet': ('creative_state', 'none'),
 }
 
 # The tools allowed to move real bytes / bits outside the sandbox at the highest
@@ -427,7 +434,8 @@ def test_contract_map_and_list_agree():
     # 215 -> 218: the household record tools (things.search, things.match, things.prepare), pinned above.
     # 218 -> 219: operator.move_reminder, the model-facing reminder move (outside review R2), pinned above.
     # 219 -> 220: machine.send_with_drop, a file from the safe folders to a person in the Drop list.
-    assert len(contract_map) == len(GOLDEN_TIERS) == 220
+    # 220 -> 225: the Kalshi lane (four reads, kalshi.bet which asks under the owner's limits).
+    assert len(contract_map) == len(GOLDEN_TIERS) == 225
 
 
 def test_only_expected_tools_hold_explicit_opt_in():

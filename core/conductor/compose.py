@@ -203,6 +203,23 @@ _GENERIC_REASON_BY_EXCEPTION_CODE: dict[NodeFailureCode, str] = {
 }
 
 
+def _lookup_refused_reason(outcome: NodeOutcome) -> str:
+    """The door's refusal of a live lookup, in the reader's words. Web lookups off and Local Only
+    map from their typed denial codes; a Private web outage carries a sentence written for the
+    person; any other refusal of this turn going online is a fixed phrase -- never the refusal's
+    internal text ("no active turn or background effect ledger")."""
+    from core.agent_runtime.fast_live_info_runtime_results import refusal_reason_text
+
+    record = str(outcome.failure_detail_full or outcome.failure_reason or "")
+    plain = refusal_reason_text(record)
+    if plain:
+        return plain
+    private_web = re.match(r"^PrivateWebDownError:\s*(?P<sentence>\S.*)$", record, re.DOTALL)
+    if private_web is not None:
+        return private_web.group("sentence").strip()
+    return "this turn is not allowed to go online"
+
+
 def reason_for_outcome(outcome: NodeOutcome) -> str:
     """The reader-facing reason for one node's failure -- the preferred, fail-closed entry point.
 
@@ -237,6 +254,8 @@ def reason_for_outcome(outcome: NodeOutcome) -> str:
         # their own code. The type-derived token rides on the outcome record; the
         # phrase is fixed and carries no exception text and no receipt id.
         return "the live source for this could not be reached"
+    if code is NodeFailureCode.LOOKUP_REFUSED:
+        return _lookup_refused_reason(outcome)
     if code in _GENERIC_REASON_BY_EXCEPTION_CODE:
         return _GENERIC_REASON_BY_EXCEPTION_CODE[code]
     if code is NodeFailureCode.RESULT_MISSING_FIELDS:
@@ -461,7 +480,12 @@ def compose_answer(
         else:
             has_reason = bool(outcome.failure_code or outcome.failure_reason)
             detail = reason_for_outcome(outcome) if has_reason else "no result returned"
-            if outcome.missing_result_fields:
+            if outcome.missing_result_fields and outcome.failure_code in {
+                NodeFailureCode.RESULT_MISSING_FIELDS, NodeFailureCode.NONE,
+            }:
+                # Only a result that came back short is missing fields. A node that raised, or
+                # that the door refused, returned nothing at all, and listing every field it
+                # would have carried ("(missing: condition, temperature_c)") misnames the failure.
                 detail = f"{detail} (missing: {', '.join(outcome.missing_result_fields)})"
             segment = f"- {node.request_text} — could not be answered: {detail}"
         if _append_unserved_line(unserved, entity, subject, segment):

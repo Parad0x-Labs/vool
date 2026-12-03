@@ -3463,7 +3463,7 @@ const KEY_FAMILIES = [
   { id: 'chain.data.', title: 'Blockchain data', blurb: 'Used for read-only chain lookups in any chat. Never used to sign or pay.' },
   { id: 'x.api.', title: 'X (Twitter)', blurb: 'Your X app keys, checked with a read-only request. VOOL posts or acts on X only after you approve each action.' },
   { id: 'market.data.', title: 'Market data', blurb: 'Raises crypto price limits. Verified when saved; if the provider later refuses it, VOOL answers prices without it.' },
-  { id: 'prediction.', title: 'Prediction markets', blurb: 'Read-only: VOOL sees balances and positions, and never bets, trades or moves money.' },
+  { id: 'prediction.', title: 'Prediction markets', blurb: 'Kalshi and Polymarket balances and positions. Kalshi bets only under your limits, with your approval or a permission.' },
 ];
 
 /* The same store also holds keys the RUNTIME minted for itself. blackbox.cas.keys is the
@@ -3977,17 +3977,17 @@ function widgetKeys(stack) {
   /* X's sign-in hands back to #keys/x: the person lands on the X fold they started from. */
   if (/^#keys\/x$/.test(location.hash)) xFold.open = true;
   xFold.addEventListener('toggle', () => { try { sessionStorage.setItem('vool.settings.xfold', xFold.open ? '1' : '0'); } catch (e) {} });
-  /* Kalshi and Polymarket sit in their own fold: a connection here is read-only by construction
-     (core/prediction_markets_setup.py), and the fold says so before anything is pasted. */
+  /* Kalshi and Polymarket sit in their own fold: a connection is checked with one read
+     (core/prediction_markets_setup.py); Kalshi bets go through core/prediction_bets.py only. */
   const pmFold = el('details', 'vs-fold market-fold'); pmFold.id = 'marketsFold';
   const pmSum = el('summary', 'vs-fold-sum');
   const pmIco = el('span', 'vs-card-ico vi'); pmIco.dataset.ico = 'report'; pmIco.setAttribute('aria-hidden', 'true');
   const pmSumText = el('span', 'vs-fold-text');
   pmSumText.appendChild(el('span', 'vs-fold-title', T('connecthelp.group.prediction.title', 'Prediction markets')));
-  pmSumText.appendChild(el('span', 'vs-line', T('markets.fold_hint', 'Connect Kalshi or Polymarket to see your balance and positions. Read-only.')));
+  pmSumText.appendChild(el('span', 'vs-line', T('markets.fold_hint', 'Connect Kalshi or Polymarket to see your balance and positions, and place Kalshi bets under your limits.')));
   pmSum.appendChild(pmIco); pmSum.appendChild(pmSumText); pmFold.appendChild(pmSum);
   const pmBody = el('div', 'vs-fold-body stack'); pmFold.appendChild(pmBody);
-  pmBody.appendChild(el('p', 'subtle', T('connecthelp.group.prediction.description', 'See your Kalshi and Polymarket balances and positions. VOOL only reads: it never bets, trades or moves money.')));
+  pmBody.appendChild(el('p', 'subtle', T('connecthelp.group.prediction.description', 'See your Kalshi and Polymarket balances and positions. Kalshi bets stay off until you set limits, and each one needs your approval or a permission you gave.')));
   const savedNames = new Set(((src && (src.credentials || src.items)) || []).map(c => c.name));
   [['kalshi', 'Kalshi', 'prediction.kalshi'], ['polymarket', 'Polymarket', 'prediction.polymarket']].forEach(([pid, plabel, slot]) => {
     const line = el('div', 'inline market-entry'); line.dataset.provider = pid;
@@ -4004,6 +4004,7 @@ function widgetKeys(stack) {
     line.appendChild(help);
     pmBody.appendChild(line);
   });
+  const betBox = el('div', 'stack market-bets'); pmBody.appendChild(betBox); widgetMarketBets(betBox, () => { pmFold.open = true; });
   stack.appendChild(pmFold);
   /* Keys saved for later: unverified, sealed, and unreachable by anything that runs. This is
      where a person SEES that status, retries one (a verified answer promotes it into use) or
@@ -4120,9 +4121,9 @@ function connectActionText(row) {
   if (row.action === 'polymarket') return T('markets.connect_polymarket', 'Connect Polymarket');
   return T('keyguide.setup_add', 'Add key now');
 }
-/* Kalshi and Polymarket (core/prediction_markets_setup.py). Read-only: a check reads a balance or a
-   position value once, and a connection is saved only after the service answered. Nothing here bets,
-   trades or moves money, and no key is ever shown back. */
+/* Kalshi and Polymarket (core/prediction_markets_setup.py): a check reads a balance or a position
+   value once, and a connection is saved only after the service answered. Nothing in the connect dialog
+   bets or moves money, and no key is ever shown back. */
 const MARKET_INPUT_WORDS = {
   missing_key_id: ['markets.missing_key_id', 'Paste the Key ID.'],
   bad_key_id: ['markets.bad_key_id', 'That does not look like a Kalshi Key ID. Copy it again from Kalshi.'],
@@ -4142,7 +4143,7 @@ function marketMoney(n) {
    key's Test (keyTestMessage), passed in by the keys page. */
 function marketResultText(provider, j, failWords) {
   const label = provider === 'kalshi' ? 'Kalshi' : 'Polymarket';
-  if (j && j.ok && provider === 'kalshi') return tfmt('markets.kalshi_ok', 'Kalshi accepted the key. Cash: {cash}. In positions: {positions}. VOOL only reads; it never places or cancels an order.', { cash: marketMoney(j.cash), positions: marketMoney(j.positions) });
+  if (j && j.ok && provider === 'kalshi') return tfmt('markets.kalshi_ok', 'Kalshi accepted the key. Cash: {cash}. In positions: {positions}. Betting stays off until you set limits under Kalshi bets.', { cash: marketMoney(j.cash), positions: marketMoney(j.positions) });
   if (j && j.ok) {
     const line = tfmt('markets.polymarket_ok', 'Polymarket shows open positions worth {positions} for {account}.', { positions: marketMoney(j.positions), account: j.account || '' });
     return Number(j.positions) > 0 ? line : line + ' ' + T('markets.polymarket_zero', 'If you expected more, check you copied the address from your own Polymarket profile.');
@@ -4150,6 +4151,164 @@ function marketResultText(provider, j, failWords) {
   const state = String((j && j.state) || '');
   if (MARKET_INPUT_WORDS[state]) return T(MARKET_INPUT_WORDS[state][0], MARKET_INPUT_WORDS[state][1]);
   return failWords ? failWords(label, j || {}) : T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.");
+}
+/* Kalshi bets (core/prediction_bets.py). Betting is off until the owner sets limits; each bet is
+   approved here one by one, or covered by a standing permission the owner gives here (to VOOL in chat
+   or to one named skill). Approve sends that exact bet once, all or nothing, capped at its ceiling. */
+const BET_STATE_WORDS = {
+  pending: ['bets.state_pending', 'Waiting for you'], sending: ['bets.state_sending', 'Sending'],
+  placed: ['bets.state_placed', 'Placed'], not_filled: ['bets.state_not_filled', 'Not filled, nothing spent'],
+  failed: ['bets.state_failed', 'Not placed'], unknown: ['bets.state_unknown', 'Unclear if it was placed'],
+  declined: ['bets.state_declined', 'Declined'], expired: ['bets.state_expired', 'Expired'],
+};
+const BET_REFUSAL_WORDS = {
+  per_bet_over_daily: ['bets.err_per_bet_over_daily', 'The most per bet cannot be more than the most per day.'],
+  bad_amount: ['bets.err_bad_amount', 'Use an amount in dollars, from 0 up to 10,000.'],
+  over_limits: ['bets.err_over_limits', 'A permission cannot go above your betting limits. Raise the limits first.'],
+  bad_who: ['bets.err_bad_who', 'Choose VOOL in chat, or type the name of the skill.'],
+  bad_days: ['bets.err_bad_days', 'Choose between 1 and 90 days.'],
+  over_per_bet: ['bets.err_over_per_bet', 'This bet is now above your limit per bet, so it was not sent.'],
+  over_daily: ['bets.err_over_daily', 'This bet would go past your limit for today, so it was not sent.'],
+  not_pending: ['bets.err_not_pending', 'This bet was already decided.'],
+};
+function marketBetText(j) {
+  const s = String((j && j.state) || '');
+  if (BET_REFUSAL_WORDS[s]) return T(BET_REFUSAL_WORDS[s][0], BET_REFUSAL_WORDS[s][1]);
+  return T('settings.row_not_saved', "Couldn’t save that just now. Try again.");
+}
+async function betCall(payload) {
+  const r = await fetch('/api/markets/bets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok && j.ok !== false, j: j || {} };
+}
+function betWho(who) {
+  if (who === 'assistant') return T('bets.who_assistant', 'VOOL in chat');
+  if (who === 'remote') return T('bets.who_remote', 'A chat from outside this computer');
+  return tfmt('bets.who_skill', 'The skill {name}', { name: String(who || '').replace(/^skill:/, '') });
+}
+function betLine(b) {
+  const side = b.side === 'yes' ? (b.market && b.market.yes_means) || T('bets.side_yes', 'Yes') : (b.market && b.market.no_means) || T('bets.side_no', 'No');
+  return tfmt('bets.line', '{title}: {side}, {count} contracts at {price} each. At most {max}.',
+    { title: (b.market && b.market.title) || b.ticker, side: side, count: b.count, price: marketMoney((b.price_cents || 0) / 100), max: marketMoney((b.max_cents || 0) / 100) });
+}
+function widgetMarketBets(host, openFold) {
+  const note = el('p', 'subtle bets-state'); note.setAttribute('role', 'status');
+  const draw = async (message) => {
+    let res;
+    try { res = await betCall({ action: 'state' }); } catch (e) { res = { ok: false, j: {} }; }
+    host.replaceChildren();
+    host.appendChild(el('h4', 'row-label', T('bets.title', 'Kalshi bets')));
+    if (!res.ok) { host.appendChild(el('p', 'subtle', T('settings.row_unavailable', "Couldn’t load this right now. Try again."))); return; }
+    const v = res.j;
+    const off = !v.limits.per_bet_cents;
+    host.appendChild(el('p', 'subtle', off
+      ? T('bets.off_note', 'Betting is off. To let VOOL place Kalshi bets, set the most it may bet below. Every bet still waits for your approval unless you give a permission.')
+      : tfmt('bets.used_today', 'Used in the last 24 hours: {spent} of {daily}.', { spent: marketMoney(v.spent_today_cents / 100), daily: marketMoney(v.limits.daily_cents / 100) })));
+    /* Limits */
+    const limits = el('div', 'inline bets-limits');
+    const num = (value, aria) => { const i = document.createElement('input'); i.type = 'number'; i.min = '0'; i.step = '1'; i.className = 'inp'; i.style.width = '7em'; i.value = String(value); i.setAttribute('aria-label', aria); return i; };
+    const perBet = num(v.limits.per_bet_cents / 100, T('bets.per_bet', 'Most per bet ($)'));
+    const daily = num(v.limits.daily_cents / 100, T('bets.per_day', 'Most per day ($)'));
+    limits.appendChild(el('span', 'row-label', T('bets.per_bet', 'Most per bet ($)'))); limits.appendChild(perBet);
+    limits.appendChild(el('span', 'row-label', T('bets.per_day', 'Most per day ($)'))); limits.appendChild(daily);
+    const saveLimits = el('button', 'btn bets-save-limits', T('bets.save_limits', 'Save limits')); saveLimits.type = 'button';
+    saveLimits.addEventListener('click', async () => {
+      const r = await betCall({ action: 'set_limits', per_bet_usd: Number(perBet.value || 0), daily_usd: Number(daily.value || 0) });
+      draw(r.ok ? T('bets.limits_saved', 'Limits saved. Set both to 0 to turn betting off.') : marketBetText(r.j));
+    });
+    limits.appendChild(saveLimits); host.appendChild(limits);
+    /* Pending bets: the owner's approve or decline of one exact bet. */
+    if (v.pending.length) {
+      openFold();
+      host.appendChild(el('h4', 'row-label', T('bets.pending_title', 'Bets waiting for you')));
+      v.pending.forEach(b => {
+        const card = el('div', 'vs-card bet-card'); card.dataset.bet = b.id;
+        card.appendChild(el('strong', null, betLine(b)));
+        card.appendChild(el('p', 'subtle', tfmt('bets.asked_by', 'Asked by {who}.', { who: betWho(b.source) }) + (b.reason ? ' ' + b.reason : '')));
+        card.appendChild(el('p', 'subtle', T('bets.all_or_nothing', 'Approve sends this exact bet once. It is filled completely right away, or not at all.')));
+        const row = el('div', 'inline');
+        const yes = el('button', 'btn primary bet-approve', T('bets.approve', 'Approve bet')); yes.type = 'button';
+        yes.addEventListener('click', async () => {
+          if (!confirm(tfmt('bets.approve_confirm', 'Place this bet on your Kalshi account?\n\n{line}', { line: betLine(b) }))) return;
+          yes.disabled = true;
+          const r = await betCall({ action: 'approve', bet_id: b.id, hash: b.hash });
+          const s = r.j.bet ? r.j.bet.state : '';
+          draw(r.ok ? T((BET_STATE_WORDS[s] || BET_STATE_WORDS.unknown)[0], (BET_STATE_WORDS[s] || BET_STATE_WORDS.unknown)[1]) : marketBetText(r.j));
+        });
+        const no = el('button', 'btn bet-decline', T('bets.decline', 'Decline')); no.type = 'button';
+        no.addEventListener('click', async () => { await betCall({ action: 'decline', bet_id: b.id }); draw(T('bets.state_declined', 'Declined')); });
+        row.appendChild(yes); row.appendChild(no); card.appendChild(row); host.appendChild(card);
+      });
+    }
+    /* Standing permissions: bets inside them go without a card. */
+    host.appendChild(el('h4', 'row-label', T('bets.permissions_title', 'Auto-bet permissions')));
+    host.appendChild(el('p', 'subtle', T('bets.permissions_note', 'A permission lets VOOL in chat, or one skill you name, place bets without asking each time, inside its own limits and until it ends. Your betting limits still apply. Revoke it at any time.')));
+    v.permissions.filter(p => p.live).forEach(p => {
+      const line = el('div', 'inline bet-permission'); line.dataset.permission = p.id;
+      line.appendChild(el('span', null, tfmt('bets.permission_line', '{who}: up to {per_bet} a bet, {daily} a day, until {until}. Used today: {spent}.',
+        { who: betWho(p.who), per_bet: marketMoney(p.per_bet_cents / 100), daily: marketMoney(p.daily_cents / 100),
+          until: new Date(p.expires_at * 1000).toLocaleDateString(document.documentElement.lang || undefined), spent: marketMoney(p.spent_today_cents / 100) })));
+      const rv = el('button', 'btn bet-revoke', T('bets.revoke', 'Revoke')); rv.type = 'button';
+      rv.addEventListener('click', async () => { const r = await betCall({ action: 'revoke', permission_id: p.id }); draw(r.ok ? T('bets.revoked', 'Permission revoked.') : marketBetText(r.j)); });
+      line.appendChild(rv); host.appendChild(line);
+    });
+    if (!off) {
+      const form = el('div', 'inline bets-grant');
+      const who = document.createElement('select'); who.className = 'inp bets-grant-who'; who.setAttribute('aria-label', T('bets.grant_who', 'Who'));
+      [['assistant', T('bets.who_assistant', 'VOOL in chat')], ['skill', T('bets.who_a_skill', 'A skill')]].forEach(([value, label]) => { const o = el('option', null, label); o.value = value; who.appendChild(o); });
+      const skill = document.createElement('input'); skill.type = 'text'; skill.className = 'inp bets-grant-skill'; skill.hidden = true;
+      skill.placeholder = T('bets.skill_name', 'Skill name'); skill.setAttribute('aria-label', T('bets.skill_name', 'Skill name'));
+      who.addEventListener('change', () => { skill.hidden = who.value !== 'skill'; });
+      const gPer = num(Math.min(5, v.limits.per_bet_cents / 100), T('bets.per_bet', 'Most per bet ($)'));
+      const gDay = num(Math.min(10, v.limits.daily_cents / 100), T('bets.per_day', 'Most per day ($)'));
+      const days = num(7, T('bets.days', 'Days')); days.min = '1'; days.max = '90';
+      const give = el('button', 'btn bets-grant-give', T('bets.grant', 'Give permission')); give.type = 'button';
+      give.addEventListener('click', async () => {
+        const target = who.value === 'assistant' ? 'assistant' : 'skill:' + skill.value.trim();
+        if (!confirm(tfmt('bets.grant_confirm', 'Let {who} place Kalshi bets without asking, up to {per_bet} a bet and {daily} a day, for {days} days?',
+          { who: betWho(target), per_bet: marketMoney(Number(gPer.value || 0)), daily: marketMoney(Number(gDay.value || 0)), days: days.value }))) return;
+        const r = await betCall({ action: 'grant', who: target, per_bet_usd: Number(gPer.value || 0), daily_usd: Number(gDay.value || 0), days: Number(days.value || 0) });
+        draw(r.ok ? T('bets.granted', 'Permission given.') : marketBetText(r.j));
+      });
+      [who, skill, el('span', 'row-label', T('bets.per_bet', 'Most per bet ($)')), gPer, el('span', 'row-label', T('bets.per_day', 'Most per day ($)')), gDay,
+       el('span', 'row-label', T('bets.days', 'Days')), days, give].forEach(x => form.appendChild(x));
+      host.appendChild(form);
+    }
+    /* Receipts: every bet, whoever asked and however it was decided. */
+    if (v.recent.length) {
+      const fold = el('details', 'vs-learn bets-recent');
+      fold.appendChild(el('summary', null, T('bets.recent_title', 'Recent bets')));
+      v.recent.forEach(b => {
+        const words = BET_STATE_WORDS[b.state] || BET_STATE_WORDS.unknown;
+        const line = el('div', 'stack bet-receipt'); line.dataset.bet = b.id; line.dataset.state = b.state;
+        line.appendChild(el('span', null, betLine(b) + ' · ' + T(words[0], words[1])));
+        const how = b.approved_by === 'owner' ? T('bets.by_owner', 'You approved it.') : b.approved_by ? T('bets.by_permission', 'Placed under your permission.') : '';
+        const paid = b.state === 'placed' && typeof b.spent_cents === 'number' ? ' ' + tfmt('bets.paid', 'Filled {filled}, paid {paid} with fees.', { filled: b.filled, paid: marketMoney(b.spent_cents / 100) }) : '';
+        line.appendChild(el('span', 'subtle', tfmt('bets.asked_by', 'Asked by {who}.', { who: betWho(b.source) }) + ' ' + how + paid));
+        if (b.state === 'failed' && !b.resolved_by_owner) {
+          const why = b.error === 'insufficient_balance' ? T('bets.why_balance', 'Your Kalshi account does not have enough money for it.')
+            : /^(unauthorized|token_authentication_failure|no_key)$/.test(String(b.error || '')) ? T('bets.why_key', 'Kalshi did not accept the key. Test it under Your keys.')
+            : T('bets.why_other', 'Kalshi refused it. Nothing was spent.');
+          line.appendChild(el('span', 'subtle', why));
+        }
+        if (b.state === 'unknown') {
+          line.appendChild(el('span', 'subtle', T('bets.unknown_note', 'Kalshi’s answer was lost. Check your orders on Kalshi, then say what you found. It counts against your limits until then.')));
+          const row = el('div', 'inline');
+          [['placed', T('bets.found_placed', 'It was placed')], ['not_placed', T('bets.found_not_placed', 'It was not placed')]].forEach(([outcome, label]) => {
+            const b2 = el('button', 'btn', label); b2.type = 'button';
+            b2.addEventListener('click', async () => { const r = await betCall({ action: 'resolve', bet_id: b.id, outcome: outcome }); draw(r.ok ? T('bets.saved', 'Saved.') : marketBetText(r.j)); });
+            row.appendChild(b2);
+          });
+          line.appendChild(row);
+        }
+        fold.appendChild(line);
+      });
+      host.appendChild(fold);
+    }
+    host.appendChild(note);
+    if (message) note.textContent = message;
+  };
+  draw('');
 }
 async function marketCall(payload) {
   const r = await fetch('/api/markets/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -4165,7 +4324,7 @@ function openMarketConnectDialog(provider, onSaved, failWords) {
   const title = kalshi ? T('markets.connect_kalshi', 'Connect Kalshi') : T('markets.connect_polymarket', 'Connect Polymarket');
   dlg.setAttribute('aria-label', title); dlg.appendChild(el('h3', null, title));
   dlg.appendChild(el('p', 'subtle', kalshi
-    ? T('markets.kalshi_intro', 'Paste the Key ID and the key file from Kalshi. VOOL reads your balance once to check them. It only reads: it never places or cancels an order.')
+    ? T('markets.kalshi_intro', 'Paste the Key ID and the key file from Kalshi. VOOL reads your balance once to check them. Nothing is bet until you turn on betting with your own limits.')
     : T('markets.polymarket_intro', 'Paste the wallet address from your Polymarket profile. It is public, so no password or key is needed. VOOL only reads: it never bets or moves money.')));
   const form = el('div', 'stack');
   const field = (labelKey, labelText, input) => { const wrap = el('label', 'stack'); wrap.appendChild(el('span', 'row-label', T(labelKey, labelText))); wrap.appendChild(input); form.appendChild(wrap); return input; };

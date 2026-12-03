@@ -636,6 +636,33 @@ def _handle_markets_setup(inp, ctx):
     return _legacy_fault("usage", f"Prediction market setup refused: {payload.get('state', 'invalid')}", status, payload)
 
 
+@dataclass(frozen=True)
+class MarketsBetsInput:
+    action: str
+    per_bet_usd: float | None = None
+    daily_usd: float | None = None
+    who: str = ""
+    days: int | None = None
+    permission_id: str = ""
+    bet_id: str = ""
+    hash: str = ""
+    outcome: str = ""
+
+
+def _handle_markets_bets(inp, ctx):
+    from core.prediction_bets import handle
+
+    body: dict[str, Any] = {"action": inp.action}
+    for name in ("per_bet_usd", "daily_usd", "who", "days", "permission_id", "bet_id", "hash", "outcome"):
+        value = getattr(inp, name)
+        if value not in (None, ""):
+            body[name] = value
+    status, payload = handle(body)
+    if status == 200:
+        return HandlerOk(data=payload, summary=f"Kalshi bets: {inp.action}")
+    return _legacy_fault("usage", f"Kalshi bets refused: {payload.get('state', 'invalid')}", status, payload)
+
+
 def _probe_markets_setup_state(context: dict) -> tuple[bool, str]:
     try:
         import core.prediction_markets_setup  # noqa: F401
@@ -1211,6 +1238,25 @@ def register(reg) -> None:
                 verifier="core.command_registry.groups.convergence:_gate_operator_approval",
             ),
             handler=Handler("core.command_registry.groups.convergence:_handle_markets_setup"),
+            availability=Availability("core.command_registry.groups.convergence:_probe_markets_setup_state"),
+            exit_codes=(0, 2, 20),
+        )
+    )
+
+    reg.add(
+        CommandSpec(
+            command_id="markets.bets",
+            group="markets",
+            description="Kalshi bet limits, standing permissions, and the owner's approve or decline of one exact bet",
+            input_schema=MarketsBetsInput,
+            # Approve places the one bet the owner approved, on the owner's Kalshi account.
+            effects="external_send",
+            capabilities=frozenset({"settings.markets_bets"}),
+            permission=ApprovalGate(
+                kind="markets.bets",
+                verifier="core.command_registry.groups.convergence:_gate_operator_approval",
+            ),
+            handler=Handler("core.command_registry.groups.convergence:_handle_markets_bets"),
             availability=Availability("core.command_registry.groups.convergence:_probe_markets_setup_state"),
             exit_codes=(0, 2, 20),
         )

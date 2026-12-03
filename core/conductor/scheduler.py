@@ -117,6 +117,13 @@ def _emit(ctx: NodeContext, event_type: str, detail: dict[str, Any]) -> None:
         emit(event_type, detail)
 
 
+def _door_refusal(exc: BaseException) -> bool:
+    """Whether an operation's exception is the network door's own refusal (no socket opened)."""
+    from core.remote_fetch_policy import RemoteFetchRefusedError
+
+    return isinstance(exc, RemoteFetchRefusedError)
+
+
 def _transport_family(exc: BaseException) -> bool:
     """Whether an operation's exception is a TRANSPORT fact (network unreachable),
     not a runtime fault. Conservative by design: only the classes the fetch paths
@@ -258,7 +265,15 @@ def _run_one(
     except Exception as exc:
         outcome.state = NodeLifecycle.FAILED
         outcome.receipt_id = _new_receipt_id()
-        if _transport_family(exc):
+        if _door_refusal(exc):
+            # A policy fact, not a fault: the door refused this lookup before any socket because
+            # of a setting the person chose, or because this turn may not go online.
+            # The record keeps the door's own denial, as every other code's receipt does; the
+            # reader's words are chosen from it by `compose.reason_for_outcome`.
+            outcome.failure_code = NodeFailureCode.LOOKUP_REFUSED
+            outcome.failure_detail_full = f"{type(exc).__name__}: {exc}"
+            outcome.failure_reason = outcome.failure_detail_full[:200]
+        elif _transport_family(exc):
             # A network fact, not a runtime fault: the node's live source was
             # unreachable. The reader-facing reason is a TYPE-derived token
             # (`core.effect_gateway.safe_transport_failure_reason`) -- a URLError's
