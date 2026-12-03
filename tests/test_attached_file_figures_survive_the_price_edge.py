@@ -1,43 +1,78 @@
-"""A figure stated by a file attached to the turn is not an unfetched price.
+"""A price stated by a file attached to the running turn is not an unfetched price.
 
 Measured 2026-12-03 on 0.8.0-beta (qwen3:8b, Web lookups on): a question about an attached fact sheet ran a web
 lookup, and `unfetched_prices_reply` cut the correct "$2.61 today" because no fetched page stated it, adding "The
 lookup I ran didn't confirm current prices". The attached file is the person's own material for this turn.
+
+The audit of the first repair found two ways it loosened the edge, both pinned here: any number in the file
+backed a price (its "90%" backed an invented "$90.00"), and a row carried in from an earlier turn counted.
+The rows below come from the real door: staged, bound to a turn, read by `evidence_items_for_turn`.
 """
 from __future__ import annotations
 
+import secrets
+
+import pytest
+
+from core import chat_attachments
 from core.agent_runtime.reply_edge import UNFETCHED_PRICES_LINE, unfetched_prices_reply
 
 PAGES = "Compare real-time sports betting odds across the biggest sites."
-SHEET = "day 2026-12-03 (today): P/L $2.61, win rate 90% (9 of 10 settled bets won), staked $23.02"
+SHEET = b"day 2026-12-03 (today): P/L $2.61, win rate 90% (9 of 10 settled bets won), staked $23.02\n"
+ASK = "how much am I up today?"
 
 
-def _context(*, attached: bool, bound: bool = True) -> dict:
-    context = {"_tool_loop_web_text": PAGES}
-    if attached:
-        row = {"kind": "text", "name": "sheet.md", "origin": "chat_attachment", "text": SHEET}
-        if bound:
-            row["attachment_id"] = "att_1"
-        context["external_evidence"] = [row]
-    return context
+@pytest.fixture
+def bound_turn():
+    session = "openclaw:" + secrets.token_hex(10)
+    turn = "turn-" + secrets.token_hex(6)
+    staged = chat_attachments.stage_attachment(session_id=session, declared_name="sheet.md", declared_type="text/markdown", data=SHEET)
+    chat_attachments.bind_to_turn(session_id=session, turn_id=turn, attachment_ids=[staged["id"]])
+    rows = chat_attachments.evidence_items_for_turn(session_id=session, turn_id=turn, question=ASK)
+    yield session, turn, rows
+    chat_attachments.release_turn(session_id=session, turn_id=turn, outcomes=None)
 
 
-def test_a_figure_the_attached_file_states_is_kept() -> None:
+def _context(session: str, turn: str, rows: list) -> dict:
+    return {"_tool_loop_web_text": PAGES, "session_id": session, "attachment_turn_id": turn, "external_evidence": rows}
+
+
+def test_a_price_the_attached_file_states_is_kept(bound_turn) -> None:
+    session, turn, rows = bound_turn
     reply = "Today you are up $2.61 after staking $23.02."
-    assert unfetched_prices_reply(reply, _context(attached=True), "how much am I up today?") == reply
+    assert unfetched_prices_reply(reply, _context(session, turn, rows), ASK) == reply
 
 
-def test_a_figure_neither_the_file_nor_a_page_states_is_still_cut() -> None:
-    reply = "Today you are up $2.61. Tomorrow you will make $40.00."
-    out = unfetched_prices_reply(reply, _context(attached=True), "how much am I up today?")
+def test_a_percentage_in_the_file_never_backs_a_price(bound_turn) -> None:
+    session, turn, rows = bound_turn
+    out = unfetched_prices_reply("Today you are up $90.00.", _context(session, turn, rows), ASK)
+    assert "$90" not in out and UNFETCHED_PRICES_LINE in out
+
+
+def test_a_price_neither_the_file_nor_a_page_states_is_still_cut(bound_turn) -> None:
+    session, turn, rows = bound_turn
+    out = unfetched_prices_reply("Today you are up $2.61. Tomorrow you will make $40.00.", _context(session, turn, rows), ASK)
     assert "$2.61" in out and "$40.00" not in out and UNFETCHED_PRICES_LINE in out
 
 
-def test_without_the_attachment_the_old_rule_holds() -> None:
-    reply = "Today you are up $2.61."
-    assert "$2.61" not in unfetched_prices_reply(reply, _context(attached=False), "how much am I up today?")
+def test_a_row_carried_into_another_turn_does_not_count(bound_turn) -> None:
+    session, _turn, rows = bound_turn
+    out = unfetched_prices_reply("Today you are up $2.61.", _context(session, "turn-resumed-later", rows), ASK)
+    assert "$2.61" not in out
 
 
-def test_a_row_ingress_did_not_bind_is_not_an_attachment() -> None:
-    reply = "Today you are up $2.61."
-    assert "$2.61" not in unfetched_prices_reply(reply, _context(attached=True, bound=False), "how much am I up today?")
+def test_a_finished_turns_file_does_not_count(bound_turn) -> None:
+    session, turn, rows = bound_turn
+    chat_attachments.release_turn(session_id=session, turn_id=turn, outcomes=None)
+    assert "$2.61" not in unfetched_prices_reply("Today you are up $2.61.", _context(session, turn, rows), ASK)
+
+
+def test_a_row_naming_another_chats_file_does_not_count(bound_turn) -> None:
+    _session, turn, rows = bound_turn
+    other = "openclaw:" + secrets.token_hex(10)
+    assert "$2.61" not in unfetched_prices_reply("Today you are up $2.61.", _context(other, turn, rows), ASK)
+
+
+def test_without_an_attachment_the_old_rule_holds() -> None:
+    out = unfetched_prices_reply("Today you are up $2.61.", {"_tool_loop_web_text": PAGES}, ASK)
+    assert "$2.61" not in out
