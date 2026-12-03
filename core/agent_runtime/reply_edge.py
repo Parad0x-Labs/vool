@@ -267,6 +267,13 @@ def unfetched_prices_reply(text: str, source_context: dict[str, Any] | None, req
         for item in context.get("conversation_history") or []:
             if isinstance(item, dict) and item.get("role") == "user":
                 stated |= _stated_amounts(str(item.get("content") or ""))
+        # The files the person attached to THIS turn are their words too: a figure an attached
+        # sheet states is never an unfetched price (measured 2026-12-03 on 0.8.0-beta: a correct
+        # "$2.61 today" read from an attached fact sheet was cut because no web page stated it).
+        # Only rows ingress bound to the turn count, the same authority bound_attachment_names reads.
+        for item in context.get("external_evidence") or []:
+            if isinstance(item, dict) and item.get("origin") == "chat_attachment" and item.get("attachment_id"):
+                stated |= _stated_amounts(str(item.get("text") or ""))
         shopping = bool(_SHOPPING_ASK_RE.search(str(request or "")))
         dropped = False
         names_dropped = False
