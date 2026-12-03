@@ -111,7 +111,8 @@ def test_move_path_tool_dispatch_with_write_enabled_and_consent(tmp_path, monkey
             {"source": str(src), "destination": str(target)},
             source_context={"workspace": str(tmp_path)},
         )
-        assert result is not None and result.ok and result.status == "moved"
+        # The refusal text names why (a red shard on main 265f277a showed only "blackbox_unavailable").
+        assert result is not None and result.ok and result.status == "moved", (result.response_text if result else None)
         assert target.exists() and not src.exists()
     finally:
         consent_gate.set_consent_override_for_tests(None)
