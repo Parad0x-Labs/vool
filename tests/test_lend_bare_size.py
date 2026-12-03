@@ -81,3 +81,16 @@ def test_each_bare_sample_starts_under_a_limit(monkeypatch):
     # The launcher lowers the limit, then becomes the bare interpreter that is measured.
     assert launched[0][:6] == [sys.executable, '-I', '-S', '-c', task_worker.DECODER_LAUNCH, '5000']
     assert launched[0][6:] == [sys.executable, '-I', '-S', '-c', task_worker.BARE]
+
+
+def test_a_sample_limit_never_asks_above_the_current_limit(monkeypatch):
+    import resource
+
+    from core.lend import task_worker
+
+    monkeypatch.setattr(task_worker, 'mapped_size', lambda pid=None: 10 ** 15)
+    hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+    expected = 10 ** 15 + task_worker.MEMORY_HEADROOM
+    assert task_worker._sample_limit() == (expected if hard == resource.RLIM_INFINITY else min(expected, hard))
+    monkeypatch.setattr(resource, 'getrlimit', lambda _which: (4096, 8192))
+    assert task_worker._sample_limit() == 8192
