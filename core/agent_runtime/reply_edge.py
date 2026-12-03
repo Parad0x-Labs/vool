@@ -119,6 +119,33 @@ def _stated_amounts(text: str) -> set[str]:
     return {_amount(match.group(0)) for match in _AMOUNT_RE.finditer(str(text or ""))}
 
 
+def _stated_prices(text: str) -> set[str]:
+    """The amounts `text` writes as money (a currency sign or word beside the number), and no other number."""
+    return {
+        _amount(number.group(0))
+        for price in _PRICE_RE.finditer(str(text or ""))
+        for number in _AMOUNT_RE.finditer(price.group(0))
+    }
+
+
+def _attached_prices(context: dict[str, Any]) -> set[str]:
+    """Prices stated by the files bound to this running turn (core.chat_attachments.bound_to_turn)."""
+    turn = str(context.get("attachment_turn_id") or "")
+    session = str(context.get("session_id") or context.get("runtime_session_id") or "")
+    rows = [item for item in context.get("external_evidence") or [] if isinstance(item, dict)]
+    if not turn or not rows:
+        return set()
+    try:
+        from core.chat_attachments import bound_to_turn
+    except Exception:
+        return set()
+    stated: set[str] = set()
+    for item in rows:
+        if bound_to_turn(item, session_id=session, turn_id=turn):
+            stated |= _stated_prices(str(item.get("text") or ""))
+    return stated
+
+
 def _unstated_price(sentence: str, stated: set[str]) -> bool:
     for price in _PRICE_RE.finditer(sentence):
         if any(_amount(number.group(0)) not in stated for number in _AMOUNT_RE.finditer(price.group(0))):
@@ -267,13 +294,13 @@ def unfetched_prices_reply(text: str, source_context: dict[str, Any] | None, req
         for item in context.get("conversation_history") or []:
             if isinstance(item, dict) and item.get("role") == "user":
                 stated |= _stated_amounts(str(item.get("content") or ""))
-        # The files the person attached to THIS turn are their words too: a figure an attached
+        # The files the person attached to THIS turn are their words too: a price an attached
         # sheet states is never an unfetched price (measured 2026-12-03 on 0.8.0-beta: a correct
         # "$2.61 today" read from an attached fact sheet was cut because no web page stated it).
-        # Only rows ingress bound to the turn count, the same authority bound_attachment_names reads.
-        for item in context.get("external_evidence") or []:
-            if isinstance(item, dict) and item.get("origin") == "chat_attachment" and item.get("attachment_id"):
-                stated |= _stated_amounts(str(item.get("text") or ""))
+        # Two limits keep this from loosening the edge: only money the file writes AS money counts
+        # (its "90%" never backs a "$90"), and only a file the store says is bound to this running
+        # turn (a row carried in from an earlier turn by a resume or merged history is not).
+        stated |= _attached_prices(context)
         shopping = bool(_SHOPPING_ASK_RE.search(str(request or "")))
         dropped = False
         names_dropped = False

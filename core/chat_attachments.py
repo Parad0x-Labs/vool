@@ -462,6 +462,27 @@ def _retained(record: dict[str, Any]) -> bool:
     return str(record.get("retention") or RETENTION_TURN) == RETENTION_CHAT
 
 
+def bound_to_turn(item: Any, *, session_id: str, turn_id: str) -> bool:
+    """Whether an evidence row is a file ingress bound to THIS turn of this chat and still bound.
+
+    Read from the manifest, never from the row: a row only names the attachment, the store says which chat
+    and turn it was bound to and whether that turn is still running. A finished turn's file (released) and
+    a file bound to any other turn are not this turn's material.
+    """
+    if not isinstance(item, dict) or item.get("origin") != "chat_attachment":
+        return False
+    turn = str(turn_id or "").strip()
+    if not turn or str(item.get("turn_id") or "") != turn:
+        return False
+    record = get_record(str(item.get("attachment_id") or ""))
+    return bool(
+        record
+        and record.get("state") == "bound"
+        and record.get("turn_id") == turn
+        and str(record.get("session_id") or "") == str(session_id or "")
+    )
+
+
 def get_record(attachment_id: str) -> dict[str, Any] | None:
     try:
         clean = _valid_id(attachment_id)
@@ -1601,6 +1622,9 @@ def _item_base(record: dict[str, Any]) -> dict[str, Any]:
         "size_bytes": int(record["size_bytes"]),
         "origin": "chat_attachment",
         "document": bool(record.get("document")),
+        # The turn ingress bound the file to: a row carried into another turn (a resumed checkpoint, merged
+        # history) is told apart from this turn's own material by `bound_to_turn` below.
+        "turn_id": str(record.get("turn_id") or ""),
     }
 
 
