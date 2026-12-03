@@ -7,7 +7,8 @@ def test_bare_size_is_the_median_of_its_samples(monkeypatch):
     M = 1024 * 1024
     # Shaped like the macOS CI job on 96990dd7: one launch read 146 MiB above the rest.
     readings = iter([401204 * M, 401058 * M, 401069 * M, 401061 * M, 401066 * M])
-    monkeypatch.setattr(task_worker, '_bare_sample', lambda: next(readings))
+    monkeypatch.setattr(task_worker, '_bare_sample', lambda *_limit: next(readings))
+    monkeypatch.setattr(task_worker, 'mapped_size', lambda pid=None: 400000 * 1024 * 1024)
     assert task_worker.bare_size() == 401066 * M
 
 
@@ -15,7 +16,8 @@ def test_one_low_launch_does_not_starve_the_decoder(monkeypatch):
     from core.lend import task_worker
 
     readings = iter([700, 1000, 1010, 990, 1005])
-    monkeypatch.setattr(task_worker, '_bare_sample', lambda: next(readings))
+    monkeypatch.setattr(task_worker, '_bare_sample', lambda *_limit: next(readings))
+    monkeypatch.setattr(task_worker, 'mapped_size', lambda pid=None: 400000 * 1024 * 1024)
     assert task_worker.bare_size() == 1000
 
 
@@ -52,3 +54,30 @@ def test_decoder_needs_an_absolute_program_and_a_ceiling(monkeypatch):
     monkeypatch.setattr(task_worker, 'DECODER_CEILING', 64 * 1024 ** 3)
     with pytest.raises(OSError):
         task_worker.run_decoder(['ffmpeg', '-version'])
+
+
+def test_each_bare_sample_starts_under_a_limit(monkeypatch):
+    import sys
+
+    from core.lend import task_worker
+
+    launched = []
+
+    class Child:
+        pid = 4242
+
+        def __init__(self, argv, **_kw):
+            import io
+
+            launched.append(argv)
+            self.stdout, self.stdin = io.BytesIO(b'r'), io.BytesIO()
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(task_worker.subprocess, 'Popen', Child)
+    monkeypatch.setattr(task_worker, 'mapped_size', lambda pid=None: 1000)
+    assert task_worker._bare_sample(5000) == 1000
+    # The launcher lowers the limit, then becomes the bare interpreter that is measured.
+    assert launched[0][:6] == [sys.executable, '-I', '-S', '-c', task_worker.DECODER_LAUNCH, '5000']
+    assert launched[0][6:] == [sys.executable, '-I', '-S', '-c', task_worker.BARE]

@@ -66,8 +66,12 @@ def mapped_size(pid=None):
 BARE_SAMPLES = 5
 
 
-def _bare_sample():
-    child = subprocess.Popen([sys.executable, '-I', '-S', '-c', BARE], stdin=subprocess.PIPE,
+def _bare_sample(limit=None):
+    # The bare interpreter starts under an address-space limit, as every decoder does: without one it
+    # maps about 146 MiB more (macOS CI on #315 and #331). The launcher sets the limit, then becomes it.
+    limit = mapped_size() + MEMORY_HEADROOM if limit is None else limit
+    child = subprocess.Popen([sys.executable, '-I', '-S', '-c', DECODER_LAUNCH, str(limit),
+                              sys.executable, '-I', '-S', '-c', BARE], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         ready = child.stdout.read(1)
@@ -87,7 +91,8 @@ def _bare_sample():
 def bare_size(samples=BARE_SAMPLES):
     """The mapped size of a bare interpreter, measured from outside while it waits: the median of
     ``samples`` launches, since a single launch can read well above or below where the next one starts."""
-    sizes = sorted(_bare_sample() for _ in range(samples))
+    limit = mapped_size() + MEMORY_HEADROOM
+    sizes = sorted(_bare_sample(limit) for _ in range(samples))
     return sizes[len(sizes) // 2]
 
 
@@ -112,21 +117,20 @@ def limit_memory(headroom=MEMORY_HEADROOM):
     import resource
 
     global DECODER_CEILING
-    own = mapped_size()
-    ceiling = own + headroom
-    resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
-    if resource.getrlimit(resource.RLIMIT_AS) != (ceiling, ceiling):
-        raise OSError('worker memory limit not applied')
-    # Measured after the worker's own ceiling is set, so each bare interpreter starts under an
-    # address-space limit, as every decoder does. Without one it mapped about 146 MiB more (macOS CI on
-    # #315 and #331: 401205 MiB measured before the limit, 401058-401077 after it, a decoder started at
-    # 401069), the ceiling stood that much too high and a decoder could grow 600 MiB past its start.
+    # The baseline first: launching its probes grows this worker, and that growth must count in its
+    # own size, not eat the headroom (macOS CI on #332: measured after the limit, the worker then
+    # failed its own 400 MiB allocation).
     try:
         fresh = bare_size()
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError('decoder memory size unavailable') from exc
     if fresh <= 0:
         raise OSError('decoder memory size unavailable')
+    own = mapped_size()
+    ceiling = own + headroom
+    resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
+    if resource.getrlimit(resource.RLIMIT_AS) != (ceiling, ceiling):
+        raise OSError('worker memory limit not applied')
     DECODER_CEILING = min(own, fresh) + headroom
 
 
