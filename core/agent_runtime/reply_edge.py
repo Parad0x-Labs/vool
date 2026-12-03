@@ -9,6 +9,8 @@ to turn them on. Read only on the reply text; never raises.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 from typing import Any
@@ -121,9 +123,10 @@ def _stated_amounts(text: str) -> set[str]:
 
 # One amount written as money: a currency sign right before it, or a currency word right after it. Each number
 # must carry its own mark, so the bare far end of a range ("$20 – 90% off") is not money.
+_MONEY_NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _OWN_MONEY_RE = re.compile(
-    r"[$£€¥₹]\s?(\d[\d,]*(?:\.\d+)?)(?![\d.,]*\s?%)"
-    r"|(\d[\d,]*(?:\.\d+)?)\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b",
+    rf"[$£€¥₹][^\S\r\n]*({_MONEY_NUMBER})(?!\d|[.,]\d|\s*%)"
+    rf"|(?<![\d.,])({_MONEY_NUMBER})[^\S\r\n]*(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b",
     re.IGNORECASE,
 )
 
@@ -134,6 +137,29 @@ def _stated_prices(text: str) -> set[str]:
         _amount(match.group(1) or match.group(2))
         for match in _OWN_MONEY_RE.finditer(str(text or ""))
     }
+
+
+def _file_prices(item: dict[str, Any]) -> set[str]:
+    """Read each table cell separately so a quantity cannot become part of a price."""
+    text = str(item.get("text") or "")
+    media_type = str(item.get("media_type") or "").partition(";")[0].strip().lower()
+    name = str(item.get("name") or "").lower()
+    if media_type == "text/csv" or name.endswith(".csv"):
+        delimiter = ","
+    elif media_type == "text/tab-separated-values" or name.endswith(".tsv"):
+        delimiter = "\t"
+    else:
+        return _stated_prices(text)
+
+    prices: set[str] = set()
+    try:
+        for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True):
+            for cell in row:
+                prices.update(_stated_prices(cell))
+    except csv.Error:
+        # A truncated or malformed table cannot establish cell boundaries.
+        return set()
+    return prices
 
 
 def _attached_prices(context: dict[str, Any]) -> set[str]:
@@ -150,7 +176,7 @@ def _attached_prices(context: dict[str, Any]) -> set[str]:
     stated: set[str] = set()
     for item in rows:
         if bound_to_turn(item, session_id=session, turn_id=turn):
-            stated |= _stated_prices(str(item.get("text") or ""))
+            stated |= _file_prices(item)
     return stated
 
 
