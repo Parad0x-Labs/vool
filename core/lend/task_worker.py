@@ -61,8 +61,7 @@ def mapped_size(pid=None):
     return info[0]
 
 
-#: How many bare interpreters ``bare_size`` measures; the median stands for where a decoder starts, so
-#: one launch that reads apart from the rest does not set the ceiling.
+#: How many bare interpreters ``bare_size`` measures; the lowest stands for where a decoder can start.
 BARE_SAMPLES = 5
 
 
@@ -100,11 +99,17 @@ def _bare_sample(limit=None):
 
 
 def bare_size(samples=BARE_SAMPLES):
-    """The mapped size of a bare interpreter, measured from outside while it waits: the median of
-    ``samples`` launches, since a single launch can read well above or below where the next one starts."""
+    """The mapped size of a bare interpreter, measured from outside while it waits: the lowest of
+    ``samples`` launches.
+
+    On macOS a launch starts in one of two places about 140 MiB apart, and which one is a coin toss per
+    launch. A decoder's ceiling stands on this size, so on the higher one a decoder that started at the
+    lower one could grow the headroom plus that gap: the median did so whenever most samples read high
+    (macOS CI on #335: samples high, decoder low, a 600 MiB allocation under a 512 MiB headroom was
+    allowed). On the lowest, growth stays within the headroom wherever the decoder starts; one that starts
+    high has the headroom less the gap."""
     limit = _sample_limit()
-    sizes = sorted(_bare_sample(limit) for _ in range(samples))
-    return sizes[len(sizes) // 2]
+    return min(_bare_sample(limit) for _ in range(samples))
 
 
 #: The ceiling a decoder this worker starts runs under (`run_decoder`), set by `limit_memory`.
