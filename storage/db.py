@@ -285,6 +285,24 @@ def active_default_db_path() -> str:
     return _DEFAULT_DB_PATH_OVERRIDE or _resolve_db_path(_runtime_default_db_path())
 
 
+def retry_schema_change(work, attempts: int = 5):
+    """Run ``work()`` again when SQLite answers "database schema has changed".
+
+    Right after the app starts, its stores create their own tables on other connections, and a
+    statement on this one can then fail with that error although nothing is wrong with the store.
+    ``work`` must open its own connection and be safe to repeat (create-if-missing DDL, a read, or a
+    write that commits only at its end). Any other error, or the last attempt's, is raised.
+    """
+    for attempt in range(attempts):
+        try:
+            return work()
+        except sqlite3.OperationalError as exc:
+            if "schema has changed" not in str(exc) or attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    return None
+
+
 def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
     """Return a fresh SQLite connection to the store at ``db_path``.
 
