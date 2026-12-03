@@ -92,15 +92,24 @@ def test_missing_key_source_refuses_without_a_plaintext_fallback(store):
     assert b"never plaintext" not in (store.root / "records.sqlite3").read_bytes()
 
 
-def test_household_keys_survive_independent_flight_recorder_rotation(store):
-    from core.blackbox.coverage.cas_keys import persist_keyring, resolve_keyring
+def test_household_keys_survive_independent_flight_recorder_rotation(store, tmp_path, monkeypatch):
+    from core.blackbox.coverage.cas_keys import KEYS_FILE_ENV, CasKeyring, persist_keyring, resolve_keyring
 
+    # Rotate a flight-recorder keyring of this test's own. The session keys file is the key of
+    # every later test's flight recorder: dropping its version 1 there left blobs sealed under it
+    # unreadable, and a later file move was refused as blackbox_unavailable (CI 47028128643, tests 1).
+    session_keys = Path(os.environ[KEYS_FILE_ENV])
+    session_before = session_keys.read_bytes()
+    keys = tmp_path / "blackbox-cas-keys.json"
+    keys.write_text(CasKeyring.mint().to_json(), encoding="utf-8")
+    monkeypatch.setenv(KEYS_FILE_ENV, str(keys))
     item = store.save({"name": "Independent record"})
     blackbox = resolve_keyring()
     assert blackbox is not None
     rotated = blackbox.rotated().without_version(blackbox.current)
     persist_keyring(rotated)
     assert store.get(item["id"])["name"] == "Independent record"
+    assert session_keys.read_bytes() == session_before
 
 
 @pytest.mark.parametrize("name", ["../secret", "a/b", "a\\b", "\x00", ""])
