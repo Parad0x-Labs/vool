@@ -594,3 +594,18 @@ def test_a_pinned_uncertified_local_model_still_escalates_to_a_certified_one(mon
         registry, task_kind="summarize", output_mode="plain_text", preferred_provider="ollama-local",
         preferred_model="qwen3:4b", allow_paid_fallback=False, swarm_size=4, explicit_model_pin=True)
     assert local.provider_id in [m.provider_id for m in ranked]
+
+
+def test_a_soft_cloud_preference_still_escalates_to_a_certified_local_author(monkeypatch) -> None:
+    # Only an EXPLICIT pin keeps its remote lane through the escalation. A soft preference (no pin) still
+    # widens to the certified local authors, so a later filter that drops the remote lane leaves an answerer.
+    run_migrations()
+    _clear_manifests()
+    registry = ModelRegistry()
+    local, other_local, cloud = _pin_manifests(registry)
+    import core.final_answer_authorship as faa
+    monkeypatch.setattr(faa, "local_manifest_authorship_certified", lambda m: m.provider_id == local.provider_id)
+    ranked = rank_provider_candidates(
+        registry, task_kind="summarize", output_mode="plain_text", preferred_provider="openrouter-byok",
+        preferred_model="vendor/cloud-model", allow_paid_fallback=True, swarm_size=4, explicit_model_pin=False)
+    assert local.provider_id in [m.provider_id for m in ranked]
