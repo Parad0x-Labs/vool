@@ -18,7 +18,8 @@ from core import chat_attachments
 from core.agent_runtime.reply_edge import UNFETCHED_PRICES_LINE, unfetched_prices_reply
 
 PAGES = "Compare real-time sports betting odds across the biggest sites."
-SHEET = b"day 2026-12-03 (today): P/L $2.61, win rate 90% (9 of 10 settled bets won), staked $23.02\n"
+SHEET = (b"day 2026-12-03 (today): P/L $2.61, win rate 90% (9 of 10 settled bets won), staked $23.02\n"
+         b"sale: $20 \xe2\x80\x93 90% off, fee 15 USD\n")
 ASK = "how much am I up today?"
 
 
@@ -47,6 +48,18 @@ def test_a_percentage_in_the_file_never_backs_a_price(bound_turn) -> None:
     session, turn, rows = bound_turn
     out = unfetched_prices_reply("Today you are up $90.00.", _context(session, turn, rows), ASK)
     assert "$90" not in out and UNFETCHED_PRICES_LINE in out
+
+
+def test_the_bare_far_end_of_a_range_never_backs_a_price(bound_turn) -> None:
+    session, turn, rows = bound_turn
+    for invented in ("It costs $90.", "It costs $90.00 now."):
+        assert "$90" not in unfetched_prices_reply(invented, _context(session, turn, rows), ASK)
+
+
+def test_a_currency_word_amount_in_the_file_is_kept(bound_turn) -> None:
+    session, turn, rows = bound_turn
+    reply = "The fee is $15 and the sale starts at $20."
+    assert unfetched_prices_reply(reply, _context(session, turn, rows), ASK) == reply
 
 
 def test_a_price_neither_the_file_nor_a_page_states_is_still_cut(bound_turn) -> None:

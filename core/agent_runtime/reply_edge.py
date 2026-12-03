@@ -119,12 +119,20 @@ def _stated_amounts(text: str) -> set[str]:
     return {_amount(match.group(0)) for match in _AMOUNT_RE.finditer(str(text or ""))}
 
 
+# One amount written as money: a currency sign right before it, or a currency word right after it. Each number
+# must carry its own mark, so the bare far end of a range ("$20 – 90% off") is not money.
+_OWN_MONEY_RE = re.compile(
+    r"[$£€¥₹]\s?(\d[\d,]*(?:\.\d+)?)(?![\d.,]*\s?%)"
+    r"|(\d[\d,]*(?:\.\d+)?)\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b",
+    re.IGNORECASE,
+)
+
+
 def _stated_prices(text: str) -> set[str]:
-    """The amounts `text` writes as money (a currency sign or word beside the number), and no other number."""
+    """The amounts `text` writes as money, each number carrying its own currency mark, and no other number."""
     return {
-        _amount(number.group(0))
-        for price in _PRICE_RE.finditer(str(text or ""))
-        for number in _AMOUNT_RE.finditer(price.group(0))
+        _amount(match.group(1) or match.group(2))
+        for match in _OWN_MONEY_RE.finditer(str(text or ""))
     }
 
 
