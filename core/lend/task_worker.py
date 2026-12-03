@@ -66,10 +66,21 @@ def mapped_size(pid=None):
 BARE_SAMPLES = 5
 
 
+def _sample_limit():
+    """The limit a bare sample starts under: this process's size plus the headroom, never above a limit
+    this process already has, which a child cannot raise (macOS CI on #332: measured after the worker's
+    own limit, every sample failed to start)."""
+    import resource
+
+    limit = mapped_size() + MEMORY_HEADROOM
+    hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+    return limit if hard == resource.RLIM_INFINITY else min(limit, hard)
+
+
 def _bare_sample(limit=None):
     # The bare interpreter starts under an address-space limit, as every decoder does: without one it
     # maps about 146 MiB more (macOS CI on #315 and #331). The launcher sets the limit, then becomes it.
-    limit = mapped_size() + MEMORY_HEADROOM if limit is None else limit
+    limit = _sample_limit() if limit is None else limit
     child = subprocess.Popen([sys.executable, '-I', '-S', '-c', DECODER_LAUNCH, str(limit),
                               sys.executable, '-I', '-S', '-c', BARE], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -91,7 +102,7 @@ def _bare_sample(limit=None):
 def bare_size(samples=BARE_SAMPLES):
     """The mapped size of a bare interpreter, measured from outside while it waits: the median of
     ``samples`` launches, since a single launch can read well above or below where the next one starts."""
-    limit = mapped_size() + MEMORY_HEADROOM
+    limit = _sample_limit()
     sizes = sorted(_bare_sample(limit) for _ in range(samples))
     return sizes[len(sizes) // 2]
 
