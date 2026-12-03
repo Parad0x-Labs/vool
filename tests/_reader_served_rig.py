@@ -109,6 +109,10 @@ def attach_evidence_note(exc: BaseException, note: str) -> None:
         pass
 
 
+#: How long the scripted provider's listening socket waits in one accept before it looks again.
+ACCEPT_TIMEOUT_S = 1.0
+
+
 class CapturingProvider:
     """An Ollama-dialect endpoint that answers from a table and keeps every request in full."""
 
@@ -218,6 +222,11 @@ class CapturingProvider:
                 )
 
         self._server = ThreadingHTTPServer(("127.0.0.1", self.port), _Handler)
+        # The serving loop accepts only after its selector says a connection waits, but that accept can still
+        # find none and then block for good, and `shutdown` waits on the loop forever (CI on #339, tests (4): the
+        # rig's exit hung in shutdown with the serving thread in accept until the 600 s stall guard). With a
+        # timeout the accept gives up, the loop sees the shutdown, and every accepted socket is still blocking.
+        self._server.socket.settimeout(ACCEPT_TIMEOUT_S)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     @property
