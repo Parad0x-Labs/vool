@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.memory.admission import _APOSTROPHES as _APOSTROPHE_MARKS
-from storage.db import get_connection
+from storage.db import get_connection, retry_schema_change
 
 __all__ = [
     "PRIVATE_CHAT_REF",
@@ -109,14 +109,20 @@ def private_since(session_id: str | None) -> str | None:
     sid = _clean(session_id)
     if not sid:
         return None
-    conn = get_connection()
-    try:
-        conn.execute(_DDL)
-        row = conn.execute(
-            "SELECT started_at FROM private_chat_sessions WHERE session_id = ? LIMIT 1", (sid,)
-        ).fetchone()
-    finally:
-        conn.close()
+
+    def read():
+        conn = get_connection()
+        try:
+            conn.execute(_DDL)
+            return conn.execute(
+                "SELECT started_at FROM private_chat_sessions WHERE session_id = ? LIMIT 1", (sid,)
+            ).fetchone()
+        finally:
+            conn.close()
+
+    # Another store creating its table at start-up made this read fail with "database schema has
+    # changed": the chat then read as private and a browser turn was refused (CI on #315, ccb6998).
+    row = retry_schema_change(read)
     return str(row[0]) if row else None
 
 
@@ -140,7 +146,8 @@ def set_private(session_id: str, on: bool) -> bool:
     sid = _clean(session_id)
     if not sid:
         raise ValueError("a chat id is required to change private chat")
-    with _LOCK:
+
+    def write():
         conn = get_connection()
         try:
             conn.execute(_DDL)
@@ -154,6 +161,9 @@ def set_private(session_id: str, on: bool) -> bool:
             conn.commit()
         finally:
             conn.close()
+
+    with _LOCK:
+        retry_schema_change(write)
     return private_since(sid) is not None
 
 
