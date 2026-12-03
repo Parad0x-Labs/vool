@@ -1547,7 +1547,7 @@ _SKILL_SEATABLE_READ_ACTIONS = frozenset({
 #: The only non-read-only built-ins a skill may seat: each creates an owner-approved pending
 #: proposal (nothing is sent until the owner taps approve) or records the owner's own typed
 #: words in an owner-local store. Everything else with a side effect keeps "narrow, never widen".
-SKILL_SEATABLE_PROPOSALS = frozenset({"x.action.propose", "x.feedback.save", "operator.save_note"})
+SKILL_SEATABLE_PROPOSALS = frozenset({"x.action.propose", "x.feedback.save", "operator.save_note", "kalshi.bet"})
 #: The only read-only built-ins a skill may seat. A closed list, not a tier test, because a
 #: read's contract fields cannot tell a public read from a private one (``machine.read_file`` and
 #: ``web.search`` both carry no permission action). A new read stays unseatable until it is
@@ -1556,6 +1556,8 @@ SKILL_SEATABLE_PROPOSALS = frozenset({"x.action.propose", "x.feedback.save", "op
 #: other read of the owner's private stores; a skill matching the owner's words must not pair
 #: such a read with a network fetch in one turn.
 SKILL_SEATABLE_READS = frozenset({
+    # Public Kalshi market reads.
+    "kalshi.market", "kalshi.markets", "kalshi.bet.status",
     # Public X reads.
     "x.search", "x.user", "x.user_posts", "x.post", "x.trending", "x.usage",
     # The owner's own X results and the unanswered replies on the owner's own posts.

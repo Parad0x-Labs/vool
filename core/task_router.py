@@ -788,6 +788,11 @@ def _shape_word_is_ask(word: str) -> bool:
     return any(len(target) >= 4 and _within_one_edit(word, target) for target in _SHAPE_ASK_WORDS)
 
 
+#: A lead-in of one to four words in any script, with nothing else in it: no number, no clause
+#: separator, no symbol. "was ist", "quanto fa", "combien font", "сколько будет".
+_ANY_LANGUAGE_LEAD_RE = re.compile(r"\s*[\u00bf\u00a1]?(?:[^\W\d_]+(?:['\u2019][^\W\d_]+)?\s+){1,4}")
+
+
 def _expression_by_shape(normalized: str) -> str:
     """The one arithmetic expression in ``normalized``, when nothing else in it asks for anything.
 
@@ -825,6 +830,17 @@ def _expression_by_shape(normalized: str) -> str:
     rest = f"{text[: spans[0].start()]} {text[spans[0].end() :]}"
     if re.search(r"\d", rest):
         return ""
+    # ASKED IN ANY WORDS. The closed English word set below decides for English. Real app,
+    # 2026-12-01: "was ist 137 x 29?" was never computed while "what is 137 x 29?" was, because
+    # "was" and "ist" are not English. Whatever one to four words lead into a bare sum, the sum is
+    # what is asked -- PROVIDED nothing follows it but the question mark. That is where a
+    # conversion target or a format sits in any language ("101 + 1 to binary", "en binaire",
+    # "10/2 gerundet"), and a lead-in with a clause break ("in binary, what is 101+1?") or a
+    # number of its own is not a bare lead-in.
+    if re.fullmatch(r"\s*\?+\s*", text[spans[0].end() :]) and _ANY_LANGUAGE_LEAD_RE.fullmatch(
+        text[: spans[0].start()]
+    ):
+        return expression if len(re.findall(r"\d+(?:\.\d+)?", expression)) >= 2 else ""
     # "use the calculator please", "using my calc": how the sum is to be done, not a second ask beside it.
     from core.agent_runtime.filler_words import without_method_clauses
 
@@ -845,6 +861,8 @@ def _expression_by_shape(normalized: str) -> str:
     if len(re.findall(r"\d+(?:\.\d+)?", expression)) < 2:
         return ""
     return expression
+
+
 
 
 def looks_like_direct_math_request(text: str) -> bool:

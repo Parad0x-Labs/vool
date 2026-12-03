@@ -79,6 +79,16 @@ def _priced(cost: float):
     return reply
 
 
+def _no_spend_evidence(daemon, session: str, answer: str, proof: dict) -> str:
+    """Why a paid answer carries no spend: what it said, its route, the turn's paid-call events and
+    the daemon's warnings and paid-call log lines."""
+    kinds = [e.get("event_type") for e in daemon.events(session) if str(e.get("event_type") or "").startswith("paid_call")]
+    log = [line for line in daemon.log_tail(600).splitlines()
+           if "paid call" in line or "spend" in line.lower() or '"WARNING"' in line or '"ERROR"' in line]
+    return json.dumps({"answer": answer[:600], "state": proof.get("state"), "route": (proof.get("compact") or {}).get("route"),
+                       "paid_call_events": kinds, "log": log[-30:]}, indent=1, default=str)
+
+
 def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     daemon, service = rig.daemon, rig.service
     fresh = _spend(daemon)
@@ -104,7 +114,7 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     service.reply = _or_scripted
     answer, proof = _turn(daemon, f"[plain] which {uuid.uuid4().hex[:4]} fruit is yellow?", session)
     spend = proof["compact"]["spend"]
-    assert spend is not None, ("no paid call on this answer's record", answer, proof.get("state"), proof["compact"].get("route"))
+    assert spend is not None, _no_spend_evidence(daemon, session, answer, proof)
     assert spend["estimated_usd"] > 0 and spend["billed_usd"] == 0, spend
     keys = [part.get("key") for part in proof["compact"]["cost"]["parts"]]
     assert "proof.usage.estimated" in keys and "proof.usage.unreported" not in keys, keys
@@ -114,7 +124,8 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
 
     # The provider bills this one.
     service.reply = _priced(0.012)
-    _answer, proof = _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} happy", session)
+    answer, proof = _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} happy", session)
+    assert proof.get("compact", {}).get("spend") is not None, _no_spend_evidence(daemon, session, answer, proof)
     assert proof["compact"]["spend"]["billed_usd"] == pytest.approx(0.012), proof["compact"]["spend"]
     assert _spend(daemon)["today"]["billed_usd"] == pytest.approx(0.012)
 

@@ -3513,6 +3513,7 @@ _DIGEST_WITHHELD_FIELDS: dict[str, tuple[str, ...]] = {
     "/api/email/accounts/add": ("password",),
     "/api/x/setup": ("bearer_token", "credentials"),
     "/api/markets/setup": ("key_id", "private_key"),
+    "/api/markets/bets": ("hash",),
 }
 
 
@@ -6116,6 +6117,33 @@ def _dispatch_post_inner(
 
         _pm_status, _pm_payload = _cr_forward("markets.setup", dict(body), client_host=client_host)
         return apply_runtime_headers(json_response(_pm_status, _pm_payload, headers={"Cache-Control": "no-store"}), runtime)
+
+    if normalized_path == "/api/markets/bets":
+        # Kalshi bets: the owner's limits, standing permissions and the approve/decline of one exact
+        # bet (core/prediction_bets.py). Owner-local and same-origin only; no action here proposes
+        # a bet, and only this page is shown a pending bet's approval hash.
+        import json as _json
+
+        from core.prediction_bets import FIELDS as _BET_FIELDS
+
+        _pb_refusal = _credential_page_refusal(headers, client_host)
+        if _pb_refusal == "owner":
+            return apply_runtime_headers(json_response(403, {"error": "bets are only decided inside this VOOL app"}), runtime)
+        if _pb_refusal == "content_type":
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        if _pb_refusal:
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        try:
+            if len(_json.dumps(body)) > 4096:
+                return apply_runtime_headers(json_response(413, {"error": "request body too large"}), runtime)
+        except (TypeError, ValueError):
+            return apply_runtime_headers(json_response(400, {"error": "unserializable body"}), runtime)
+        if set(body.keys()) - _BET_FIELDS or not isinstance(body.get("action"), str):
+            return apply_runtime_headers(json_response(400, {"ok": False, "state": "invalid"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        _pb_status, _pb_payload = _cr_forward("markets.bets", dict(body), client_host=client_host)
+        return apply_runtime_headers(json_response(_pb_status, _pb_payload, headers={"Cache-Control": "no-store"}), runtime)
 
     if normalized_path == "/api/x/cards":
         refusal = _credential_page_refusal(headers, client_host)

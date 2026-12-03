@@ -2612,6 +2612,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/markets/bets": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/markets/bets",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "markets.bets",
+      "surface": "http"
+    },
     "http:POST:/api/markets/setup": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/markets/setup",
@@ -3729,7 +3736,7 @@
   "totals": {
     "DEAD": 0,
     "EXTERNAL_TRANSPORT_ONLY": 348,
-    "GENERATED_ADAPTER": 175,
+    "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
   }
