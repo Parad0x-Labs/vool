@@ -91,8 +91,11 @@ _SET = "async ([name, keyword, url, WAIT_MS]) => {" + _PAGE_TOOLS + """
 }"""
 
 #: What the engine itself says is in force, read from its settings page.
-READ = "async () => { const WAIT_MS = 8000;" + _PAGE_TOOLS + """
-  await until(() => entries().length);
+#: It waits for the entry marked default, not for any entry: the list can render before the
+#: default is marked, and a loaded machine can take longer than the page tools' usual 8 s
+#: (CI tests 7 on #330 read an empty search list while the home button was already in force).
+READ = "async () => { const WAIT_MS = 20000;" + _PAGE_TOOLS + """
+  await until(() => entries().some((e) => e.engine.default));
   return {search: entries().filter((e) => e.engine.default).map((e) => [e.engine.name, e.engine.url]),
           home_button: await pref('browser.show_home_button')};
 }"""
