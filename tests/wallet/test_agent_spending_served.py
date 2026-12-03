@@ -188,7 +188,15 @@ def test_the_owner_sets_up_agent_spending_in_settings_and_vool_pays_from_chat_in
             page.select_option(f"#vwAgCoin_{key}", "USDC")
             page.fill(f"#vwAgPer_{key}", "5")
             page.fill(f"#vwAgPeriodAmount_{key}", "2")
-            page.fill(f"#vwAgTotal_{key}", "3")
+            # typing while the section is read again (the page's refresh, a payment landing): the field keeps the focus,
+            # so the next keys land in it (CI on #338 and main a3283342: a redraw took the focus and the typed total was lost)
+            page.click(f"#vwAgTotal_{key}")
+            page.keyboard.type("1")
+            page.evaluate("window.VoolWallet.refresh()")
+            page.wait_for_timeout(1500)
+            assert page.evaluate("document.activeElement && document.activeElement.id") == f"vwAgTotal_{key}"
+            page.keyboard.press("Backspace")
+            page.keyboard.type("3")
             page.fill(f"#vwAgCount_{key}", "10")
             page.fill(f"#vwAgSvc_{key}_0", origin)
             # the page reading its status again (another control, its own refresh) keeps what is being typed here

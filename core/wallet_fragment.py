@@ -970,7 +970,25 @@ function renderCrypto(){
     return cryptoStatus;
   }).catch(function(){ cryptoBox = null; cryptoHost.textContent = ''; cryptoHost.appendChild(el('div', 'vw-line', 'The crypto status could not be read.')); return null; });
 }
+// The surface is rebuilt in place whenever its status is read again (the page's refresh, another control's action,
+// a payment landing). Its blocks that hold typing survive as nodes, but taking them out and putting them back drops
+// the focus: the next keys went to the page, not the field (CI on #338 and main a3283342: a total typed into an open
+// allowance sheet, and a helper limit, came out empty after a background redraw). The field being typed in keeps the
+// focus and its caret across the redraw.
 function drawCrypto(st){
+  var active = document.activeElement, keep = null;
+  if (cryptoHost && active && active !== document.body && cryptoHost.contains(active)) {
+    keep = { node: active, start: null, end: null };
+    try { keep.start = active.selectionStart; keep.end = active.selectionEnd; } catch (e) { /* not a text field */ }
+  }
+  try { drawCryptoSurface(st); } finally {
+    if (keep && keep.node.isConnected && document.activeElement !== keep.node) {
+      keep.node.focus({ preventScroll: true });
+      if (keep.start !== null && keep.start !== undefined) { try { keep.node.setSelectionRange(keep.start, keep.end); } catch (e) { /* not a text field */ } }
+    }
+  }
+}
+function drawCryptoSurface(st){
   var host = cryptoHost; host.textContent = '';
   var box = el('div', 'vw-cx'); box.id = 'vwCx'; host.appendChild(box); cryptoBox = box;
   if (!st.enabled) {
