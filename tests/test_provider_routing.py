@@ -542,3 +542,55 @@ def test_drone_role_tool_intent_ranking_now_prefers_free_cloud_over_local(monkey
         "a verified-free, tool_intent-capable cloud manifest must now win the AUTO default over a "
         f"comparable local drone candidate, got order: {provider_names}"
     )
+
+
+def _pin_manifests(registry: ModelRegistry):
+    local = registry.register_manifest({
+        "provider_name": "ollama-local", "model_name": "qwen3:8b", "source_type": "http", "adapter_type": "openai_compatible",
+        "license_name": "Apache-2.0", "license_reference": "https://www.apache.org/licenses/LICENSE-2.0",
+        "weight_location": "user-supplied", "weights_bundled": False, "redistribution_allowed": True, "runtime_dependency": "ollama",
+        "capabilities": ["summarize", "classify", "format", "structured_json"],
+        "runtime_config": {"base_url": "http://127.0.0.1:11434"}, "metadata": {"deployment_class": "local"}, "enabled": True})
+    other_local = registry.register_manifest({
+        "provider_name": "ollama-local", "model_name": "qwen3:4b", "source_type": "http", "adapter_type": "openai_compatible",
+        "license_name": "Apache-2.0", "license_reference": "https://www.apache.org/licenses/LICENSE-2.0",
+        "weight_location": "user-supplied", "weights_bundled": False, "redistribution_allowed": True, "runtime_dependency": "ollama",
+        "capabilities": ["summarize", "classify", "format", "structured_json"],
+        "runtime_config": {"base_url": "http://127.0.0.1:11434"}, "metadata": {"deployment_class": "local"}, "enabled": True})
+    cloud = registry.register_manifest({
+        "provider_name": "openrouter-byok", "model_name": "vendor/cloud-model", "source_type": "http", "adapter_type": "openai_compatible",
+        "license_name": "Provider", "license_reference": "provider terms", "weight_location": "external", "weights_bundled": False,
+        "redistribution_allowed": False, "runtime_dependency": "openrouter",
+        "capabilities": ["summarize", "classify", "format", "structured_json"],
+        "runtime_config": {"base_url": "https://openrouter.ai/api/v1"},
+        "metadata": {"deployment_class": "remote", "cost_class": "paid_cloud", "chat_selection_only": True}, "enabled": True})
+    return local, other_local, cloud
+
+
+def test_a_pinned_cloud_model_is_never_re_ranked_away_by_the_local_authorship_escalation(monkeypatch) -> None:
+    # Measured 2026-12-03 on 0.8.0-beta: with a certified local author on the machine, a pinned paid cloud
+    # model was dropped by the re-read meant for uncertified LOCAL pins, and every turn answered
+    # "its provider lane is not available right now".
+    run_migrations()
+    _clear_manifests()
+    registry = ModelRegistry()
+    local, other_local, cloud = _pin_manifests(registry)
+    import core.final_answer_authorship as faa
+    monkeypatch.setattr(faa, "local_manifest_authorship_certified", lambda m: m.provider_id == local.provider_id)
+    ranked = rank_provider_candidates(
+        registry, task_kind="summarize", output_mode="plain_text", preferred_provider="openrouter-byok",
+        preferred_model="vendor/cloud-model", allow_paid_fallback=True, swarm_size=4, explicit_model_pin=True)
+    assert [m.provider_id for m in ranked] == [cloud.provider_id]
+
+
+def test_a_pinned_uncertified_local_model_still_escalates_to_a_certified_one(monkeypatch) -> None:
+    run_migrations()
+    _clear_manifests()
+    registry = ModelRegistry()
+    local, other_local, cloud = _pin_manifests(registry)
+    import core.final_answer_authorship as faa
+    monkeypatch.setattr(faa, "local_manifest_authorship_certified", lambda m: m.provider_id == local.provider_id)
+    ranked = rank_provider_candidates(
+        registry, task_kind="summarize", output_mode="plain_text", preferred_provider="ollama-local",
+        preferred_model="qwen3:4b", allow_paid_fallback=False, swarm_size=4, explicit_model_pin=True)
+    assert local.provider_id in [m.provider_id for m in ranked]

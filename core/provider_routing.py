@@ -229,7 +229,19 @@ def _rank_provider_candidates_internal(
             for m in manifests
         )
 
-    if base_ranked and not _any_certified_local(base_ranked) and (
+    def _only_uncertified_local(manifests: list[ModelProviderManifest]) -> bool:
+        # The escalation is for a pin the authorship fence will refuse: a local author with no
+        # completed certification. A remote lane is attested by the operator's own configuration
+        # (core.final_answer_authorship.author_certification), so a pin that holds one is an
+        # eligible author and is never re-read away (measured 2026-12-03 on 0.8.0-beta: a pinned
+        # paid OpenRouter model on a machine with certified local models was dropped here, and
+        # every turn answered "its provider lane is not available right now").
+        return bool(manifests) and all(
+            manifest_is_local(m) and not local_manifest_authorship_certified(m)
+            for m in manifests
+        )
+
+    if _only_uncertified_local(base_ranked) and (
         str(preferred_model or "").strip() or str(preferred_provider or "").strip()
     ):
         unfiltered = registry.rank_manifests(
