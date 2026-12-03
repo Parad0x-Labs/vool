@@ -61,11 +61,8 @@ def mapped_size(pid=None):
     return info[0]
 
 
-#: How many bare interpreters ``bare_size`` measures. One launch maps a different size from the next: on
-#: the macOS CI job (#315, 96990dd7) one sample read 146 MiB above a bare interpreter measured moments
-#: later, the decoder ceiling built on it gave a decoder 647 MiB instead of the 512 MiB headroom, and a
-#: 600 MiB allocation the ceiling exists to refuse went through. A sample that reads low does the reverse
-#: and starves a legitimate decoder. The median of a few launches stands for where a decoder starts.
+#: How many bare interpreters ``bare_size`` measures; the median stands for where a decoder starts, so
+#: one launch that reads apart from the rest does not set the ceiling.
 BARE_SAMPLES = 5
 
 
@@ -105,7 +102,7 @@ def limit_memory(headroom=MEMORY_HEADROOM):
     shared regions), so each ceiling is relative, and absolute once set. The worker's is its own
     mapped size plus the headroom. A decoder starts as a fresh process that maps less than this
     worker does, so its ceiling is a bare interpreter's size (measured from outside, see
-    ``bare_size``) plus the headroom, lowered in the child before it runs (`run_decoder`).
+    ``bare_size``) plus the headroom, set by a bare interpreter that then becomes the decoder (`run_decoder`).
 
     One ceiling for both, at the smaller size, left the worker the headroom minus its own start-up
     size over a bare interpreter: on the macOS CI job (42d3f4c44) every lent PDF and photo job ended
@@ -115,31 +112,45 @@ def limit_memory(headroom=MEMORY_HEADROOM):
     import resource
 
     global DECODER_CEILING
+    own = mapped_size()
+    ceiling = own + headroom
+    resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
+    if resource.getrlimit(resource.RLIMIT_AS) != (ceiling, ceiling):
+        raise OSError('worker memory limit not applied')
+    # Measured after the worker's own ceiling is set, so each bare interpreter starts under an
+    # address-space limit, as every decoder does. Without one it mapped about 146 MiB more (macOS CI on
+    # #315 and #331: 401205 MiB measured before the limit, 401058-401077 after it, a decoder started at
+    # 401069), the ceiling stood that much too high and a decoder could grow 600 MiB past its start.
     try:
         fresh = bare_size()
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError('decoder memory size unavailable') from exc
     if fresh <= 0:
         raise OSError('decoder memory size unavailable')
-    own = mapped_size()
-    ceiling = own + headroom
-    resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
-    if resource.getrlimit(resource.RLIMIT_AS) != (ceiling, ceiling):
-        raise OSError('worker memory limit not applied')
     DECODER_CEILING = min(own, fresh) + headroom
 
 
-def _decoder_ceiling():
-    import resource
-
-    resource.setrlimit(resource.RLIMIT_AS, (DECODER_CEILING, DECODER_CEILING))
+# Lowers the address-space ceiling in a fresh, bare interpreter and then becomes the decoder. The
+# ceiling used to be set in the forked child before exec: that child is a copy of the worker, which by
+# then maps more than a decoder's ceiling, macOS refuses an RLIMIT_AS below what a process already
+# maps, and the decoder never started ("lend worker exited 1 (subprocess.SubprocessError)" on the
+# recording jobs, macOS CI on #330 and #331). A bare interpreter starts below the ceiling; the limit
+# survives the exec, so the decoder starts and grows under it.
+DECODER_LAUNCH = ("import os,resource,sys\n"
+                  "ceiling=int(sys.argv[1])\n"
+                  "resource.setrlimit(resource.RLIMIT_AS,(ceiling,ceiling))\n"
+                  "os.execv(sys.argv[2],sys.argv[2:])\n")
 
 
 def run_decoder(argv, **kwargs):
     """`subprocess.run` for a decoder, under the decoder ceiling. Without one set, nothing is started."""
     if not DECODER_CEILING:
         raise OSError('decoder memory limit not set')
-    return subprocess.run(argv, preexec_fn=_decoder_ceiling, **kwargs)
+    program = os.fspath(argv[0])
+    if not os.path.isabs(program):
+        raise OSError('decoder path must be absolute')
+    return subprocess.run([sys.executable, '-I', '-S', '-c', DECODER_LAUNCH, str(DECODER_CEILING), program,
+                           *map(os.fspath, argv[1:])], **kwargs)
 
 
 def clean_pdf(data, limits):
