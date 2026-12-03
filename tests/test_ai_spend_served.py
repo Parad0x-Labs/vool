@@ -82,11 +82,18 @@ def _priced(cost: float):
 def _no_spend_evidence(daemon, session: str, answer: str, proof: dict) -> str:
     """Why a paid answer carries no spend: what it said, its route, the turn's paid-call events and
     the daemon's warnings and paid-call log lines."""
-    kinds = [e.get("event_type") for e in daemon.events(session) if str(e.get("event_type") or "").startswith("paid_call")]
+    events = daemon.events(session)
+    kinds = [e.get("event_type") for e in events if str(e.get("event_type") or "").startswith("paid_call")]
+    # The last paid call's receipt carries why it ended ("result"), and the model events say whether
+    # a request was started, retried or failed and with what error.
+    last_paid = [e.get("details") or e for e in events if str(e.get("event_type") or "").startswith("paid_call")][-1:]
+    model = [{"event": e.get("event_type"), "details": e.get("details")} for e in events
+             if str(e.get("event_type") or "").startswith(("model.", "turn.", "provider."))][-12:]
     log = [line for line in daemon.log_tail(600).splitlines()
            if "paid call" in line or "spend" in line.lower() or '"WARNING"' in line or '"ERROR"' in line]
     return json.dumps({"answer": answer[:600], "state": proof.get("state"), "route": (proof.get("compact") or {}).get("route"),
-                       "paid_call_events": kinds, "log": log[-30:]}, indent=1, default=str)
+                       "paid_call_events": kinds, "last_paid_call": last_paid, "model_events": model,
+                       "log": log[-30:]}, indent=1, default=str)
 
 
 def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
