@@ -38,13 +38,62 @@ def _project(project_id: str) -> dict:
 
 
 def read_rules(project_id: str) -> dict:
+    """The project's confirmed rules, its revision, and whether cloud models may see its attachments.
+
+    ``attachments`` is "allow" or "local". It applies when the project has no rules of its own (rules keep
+    every unmatched source local, attachments included): then attachment content alone stays on this
+    computer and everything else goes as usual. Chosen with the project's switch; a project without a saved
+    choice takes the one it was made with (core.project_store), and a project made before that, "allow".
+    """
     if not project_id:
-        return {"revision": 0, "rules": []}
+        return {"revision": 0, "rules": [], "attachments": "allow"}
     with _LOCK:
         value = _load().get(project_id, {"revision": 0, "rules": []})
         if not isinstance(value, dict) or type(value.get("revision")) is not int or not isinstance(value.get("rules"), list):
             raise ValueError("Project cloud rules could not be read. Nothing was sent.")
-        return value
+        chosen = value.get("attachments")
+        if chosen not in {"allow", "local"}:
+            chosen = _made_with(project_id)
+        return {**value, "attachments": chosen}
+
+
+def _made_with(project_id: str) -> str:
+    try:
+        from core.project_store import get_project
+
+        project = get_project(project_id) or {}
+    except Exception:
+        return "local"  # unreadable: the safe side
+    return "local" if project.get("cloud_attachments") == "local" else "allow"
+
+
+def set_attachments(project_id: str, allow: bool) -> dict:
+    """The owner's switch: cloud models may (or may not) see files attached in this project.
+
+    Bumps the revision, so a request prepared under the old choice is reviewed again."""
+    if type(allow) is not bool:
+        raise ValueError("Choose on or off.")
+    _project(project_id)
+    with _LOCK:
+        data = _load()
+        current = read_rules(project_id)
+        updated = {"revision": current["revision"] + 1, "rules": current["rules"], "attachments": "allow" if allow else "local"}
+        data[project_id] = updated
+        _write(data)
+        return updated
+
+
+def _write(data: dict) -> None:
+    path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump(data, stream, ensure_ascii=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
+    path.chmod(0o600)
 
 
 def list_rules() -> list[dict]:
@@ -103,18 +152,10 @@ def confirm(ident: str, digest: str) -> dict:
             raise ValueError("The rules changed. Review them again.")
         _project(payload["project_id"])
         data = _load()
-        updated = {"revision": payload["revision"] + 1, "rules": payload["rules"]}
+        updated = {"revision": payload["revision"] + 1, "rules": payload["rules"],
+                   "attachments": read_rules(payload["project_id"])["attachments"]}
         data[payload["project_id"]] = updated
-        path = _path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".tmp")
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as stream:
-            json.dump(data, stream, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
-        path.chmod(0o600)
+        _write(data)
         del _PROPOSALS[ident]
         return updated
 

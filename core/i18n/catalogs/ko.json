@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "이 설정이 꺼져 있는 동안에는 이 프로젝트의 저장된 정보와 도구 결과도 이 컴퓨터에 남습니다.",
     "disclosure.attachments_off_unmatched": "이 설정이 꺼져 있는 동안에는 고급에서 따로 규칙이 없는 소스도 이 컴퓨터에 남습니다.",
     "disclosure.advanced_rules": "고급: 폴더, 저장된 정보, 도구 결과에 대한 규칙",
-    "disclosure.projects_heading": "프로젝트"
+    "disclosure.projects_heading": "프로젝트",
+    "disclosure.project_files_off": "이 프로젝트에 첨부한 파일은 이 컴퓨터에 남으므로 이 요청에 포함되지 않습니다.",
+    "disclosure.allow_project_files": "이 프로젝트에 허용",
+    "disclosure.project_files_allowed": "이 프로젝트에 허용했습니다. 파일을 포함해 요청을 준비하는 중…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

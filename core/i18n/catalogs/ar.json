@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "ما دام هذا الخيار متوقفًا، تبقى الحقائق المحفوظة ونتائج الأدوات في هذا المشروع على هذا الكمبيوتر أيضًا.",
     "disclosure.attachments_off_unmatched": "ما دام هذا الخيار متوقفًا، تبقى المصادر التي ليس لها قاعدة خاصة ضمن «متقدم» على هذا الكمبيوتر أيضًا.",
     "disclosure.advanced_rules": "متقدم: قواعد للمجلدات والحقائق المحفوظة ونتائج الأدوات",
-    "disclosure.projects_heading": "المشاريع"
+    "disclosure.projects_heading": "المشاريع",
+    "disclosure.project_files_off": "تبقى الملفات المرفقة في هذا المشروع على هذا الكمبيوتر، لذا فهي ليست في هذا الطلب.",
+    "disclosure.allow_project_files": "السماح لهذا المشروع",
+    "disclosure.project_files_allowed": "تم السماح لهذا المشروع. يجري تجهيز الطلب مع ملفاته…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

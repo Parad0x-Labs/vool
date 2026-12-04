@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "जब तक यह बंद है, इस प्रोजेक्ट के सहेजे गए तथ्य और टूल परिणाम भी इसी कंप्यूटर पर रहते हैं।",
     "disclosure.attachments_off_unmatched": "जब तक यह बंद है, उन्नत में बिना अपने नियम वाले स्रोत भी इसी कंप्यूटर पर रहते हैं।",
     "disclosure.advanced_rules": "उन्नत: फ़ोल्डर, सहेजे गए तथ्यों और टूल परिणामों के नियम",
-    "disclosure.projects_heading": "प्रोजेक्ट"
+    "disclosure.projects_heading": "प्रोजेक्ट",
+    "disclosure.project_files_off": "इस प्रोजेक्ट में जोड़ी गई फ़ाइलें इसी कंप्यूटर पर रहती हैं, इसलिए वे इस अनुरोध में नहीं हैं।",
+    "disclosure.allow_project_files": "इस प्रोजेक्ट के लिए अनुमति दें",
+    "disclosure.project_files_allowed": "इस प्रोजेक्ट के लिए अनुमति दी गई। फ़ाइलों के साथ अनुरोध तैयार हो रहा है…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

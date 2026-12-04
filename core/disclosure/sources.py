@@ -190,6 +190,62 @@ def project_messages(messages: list[dict], *, project_id: str, rules: dict, cata
     return result, omitted, ask
 
 
+def withhold_attachments(messages: list[dict], *, catalog: SourceCatalog | None) -> tuple[list[dict], int]:
+    """Take every attachment's own bytes out of the messages and leave the rest exactly as it was.
+
+    For a project whose attachments stay on this computer and that has no rules of its own: unlike the rules'
+    projection, nothing else is narrowed (no unmatched text is dropped, no message is rebuilt), so the chat, saved
+    facts, tool results and tool calls go as they would anyway. Returns the messages and how many pieces were kept back.
+    """
+    fragments = sorted({text for text, kind, _ in (catalog.entries if isinstance(catalog, SourceCatalog) else []) if kind == "attachment" and text},
+                       key=len, reverse=True)
+    if not fragments:
+        return messages, 0
+    withheld = 0
+
+    def strip(text: Any) -> Any:
+        nonlocal withheld
+        if not isinstance(text, str) or not text:
+            return text
+        for fragment in fragments:
+            if fragment in text:
+                withheld += text.count(fragment)
+                text = text.replace(fragment, "")
+        return text
+
+    result = []
+    for message in messages:
+        if not isinstance(message, dict):
+            result.append(message)
+            continue
+        message = dict(message)
+        content = message.get("content")
+        if isinstance(content, str):
+            message["content"] = strip(content)
+        elif isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    parts.append({**part, "text": strip(part.get("text"))})
+                elif isinstance(part, dict) and part.get("type") == "image_url":
+                    carrier = part.get("image_url")
+                    url = carrier.get("url") if isinstance(carrier, dict) else None
+                    if isinstance(url, str) and url in fragments:
+                        withheld += 1
+                        continue
+                    parts.append(part)
+                else:
+                    parts.append(part)
+            message["content"] = parts
+        images = message.get("images")
+        if isinstance(images, list):
+            kept = [image for image in images if not (isinstance(image, str) and image in fragments)]
+            withheld += len(images) - len(kept)
+            message["images"] = kept
+        result.append(message)
+    return result, withheld
+
+
 def register_memory_content(content: Any) -> None:
     """Classify the router's admitted source carriers at request assembly.
 

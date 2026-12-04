@@ -70,7 +70,11 @@ def test_real_council_seats_review_in_parent_chat_and_omit_private_exhibits(tmp_
             project = _json(daemon.base_url + '/api/projects', {'name': 'Public workshop', 'root': str(folder)})
             project_id = project.get('project', project)['id']
             _json(daemon.base_url + '/api/chat/session', {'session_id': session, 'project_id': project_id})
-            if surface != 'unruled-cancel':
+            if surface == 'unruled-cancel':
+                # No rules, and the owner lets cloud models see this project's files (a new project starts
+                # with them kept here: sls 2026-12-04), so the exhibit is in the request to review.
+                _json(daemon.base_url + '/api/disclosure/attachments', {'project_id': project_id, 'allow': True})
+            else:
                 proposed = _json(daemon.base_url + '/api/disclosure/rules/propose', {
                     'project_id': project_id, 'rules': [{'kind': 'folder', 'source': str(folder / 'clients'), 'mode': 'local'}]})
                 _json(daemon.base_url + '/api/disclosure/rules/confirm', {'id': proposed['id'], 'sha256': proposed['sha256']})
