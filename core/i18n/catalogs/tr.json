@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Seçiminiz yalnızca bu bilgisayara kaydedilir. Kullanılan modeli değiştirmez.",
     "disclosure.settings_failed": "Kaydedilmedi. Yenileyip tekrar deneyin.",
     "disclosure.folder": "Klasör",
-    "disclosure.attachments": "Buraya eklenen dosyalar",
-    "disclosure.memory": "Hatırlanan bilgiler",
+    "disclosure.attachments": "Bu projedeki ekler",
+    "disclosure.memory": "Bu projedeki kayıtlı bilgiler",
     "disclosure.tools": "Araç sonuçları",
     "disclosure.stays_local": "Bu bilgisayarda kalır",
     "disclosure.ask": "Her seferinde sor",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "sizin için bir Kalshi bahsi istemek",
     "approval.action.kalshi.market": "bir Kalshi piyasasını okumak",
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
-    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
+    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak",
+    "disclosure.attachments_switch": "Bulut modellerinin bu projede eklenen dosyaları görmesine izin ver",
+    "disclosure.attachments_ask_note": "VOOL, bir ek bulut modeline gitmeden önce her seferinde sorar.",
+    "disclosure.attachments_off_also": "Bu kapalıyken, bu projedeki kayıtlı bilgiler ve araç sonuçları da bu bilgisayarda kalır.",
+    "disclosure.attachments_off_unmatched": "Bu kapalıyken, Gelişmiş altında kendi kuralı olmayan kaynaklar da bu bilgisayarda kalır.",
+    "disclosure.advanced_rules": "Gelişmiş: klasörler, kayıtlı bilgiler ve araç sonuçları için kurallar",
+    "disclosure.projects_heading": "Projeler"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Lựa chọn chỉ được lưu trên máy tính này. Không thay đổi mô hình đang dùng.",
     "disclosure.settings_failed": "Chưa lưu. Hãy tải lại rồi thử lại.",
     "disclosure.folder": "Thư mục",
-    "disclosure.attachments": "Tệp đính kèm tại đây",
-    "disclosure.memory": "Thông tin đã ghi nhớ",
+    "disclosure.attachments": "Tệp đính kèm trong dự án này",
+    "disclosure.memory": "Thông tin đã lưu trong dự án này",
     "disclosure.tools": "Kết quả công cụ",
     "disclosure.stays_local": "Giữ trên máy tính này",
     "disclosure.ask": "Hỏi mỗi lần",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "yêu cầu một lần cược Kalshi cho bạn",
     "approval.action.kalshi.market": "đọc một thị trường Kalshi",
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
-    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
+    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn",
+    "disclosure.attachments_switch": "Cho phép mô hình đám mây xem các tệp được đính kèm trong dự án này",
+    "disclosure.attachments_ask_note": "VOOL hỏi mỗi lần trước khi gửi tệp đính kèm tới mô hình đám mây.",
+    "disclosure.attachments_off_also": "Khi tắt mục này, các thông tin đã lưu và kết quả công cụ trong dự án này cũng ở lại trên máy tính này.",
+    "disclosure.attachments_off_unmatched": "Khi tắt mục này, các nguồn không có quy tắc riêng trong Nâng cao cũng ở lại trên máy tính này.",
+    "disclosure.advanced_rules": "Nâng cao: quy tắc cho thư mục, thông tin đã lưu và kết quả công cụ",
+    "disclosure.projects_heading": "Dự án"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

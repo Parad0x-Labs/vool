@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Wybór zostaje zapisany tylko na tym komputerze. Nie zmienia używanego modelu.",
     "disclosure.settings_failed": "Nie zapisano. Odśwież i spróbuj ponownie.",
     "disclosure.folder": "Katalog",
-    "disclosure.attachments": "Pliki załączone tutaj",
-    "disclosure.memory": "Zapamiętane informacje",
+    "disclosure.attachments": "Załączniki w tym projekcie",
+    "disclosure.memory": "Zapisane fakty w tym projekcie",
     "disclosure.tools": "Wyniki narzędzi",
     "disclosure.stays_local": "Pozostaje na tym komputerze",
     "disclosure.ask": "Pytaj za każdym razem",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "poprosić o zakład w Kalshi w Twoim imieniu",
     "approval.action.kalshi.market": "odczytać rynek Kalshi",
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
-    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
+    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi",
+    "disclosure.attachments_switch": "Pozwól modelom w chmurze widzieć pliki załączone w tym projekcie",
+    "disclosure.attachments_ask_note": "VOOL pyta za każdym razem, zanim załącznik trafi do modelu w chmurze.",
+    "disclosure.attachments_off_also": "Gdy to jest wyłączone, zapisane fakty i wyniki narzędzi z tego projektu też zostają na tym komputerze.",
+    "disclosure.attachments_off_unmatched": "Gdy to jest wyłączone, źródła bez własnej reguły w sekcji Zaawansowane też zostają na tym komputerze.",
+    "disclosure.advanced_rules": "Zaawansowane: reguły dla folderów, zapisanych faktów i wyników narzędzi",
+    "disclosure.projects_heading": "Projekty"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

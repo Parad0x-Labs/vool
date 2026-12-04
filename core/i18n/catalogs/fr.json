@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Votre choix est enregistré uniquement sur cet ordinateur. Il ne change pas le modèle utilisé.",
     "disclosure.settings_failed": "Non enregistré. Actualisez puis réessayez.",
     "disclosure.folder": "Dossier",
-    "disclosure.attachments": "Fichiers joints ici",
-    "disclosure.memory": "Informations mémorisées",
+    "disclosure.attachments": "Pièces jointes de ce projet",
+    "disclosure.memory": "Informations enregistrées dans ce projet",
     "disclosure.tools": "Résultats des outils",
     "disclosure.stays_local": "Reste sur cet ordinateur",
     "disclosure.ask": "Demander à chaque fois",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "demander un pari Kalshi pour vous",
     "approval.action.kalshi.market": "lire un marché Kalshi",
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
-    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
+    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi",
+    "disclosure.attachments_switch": "Autoriser les modèles cloud à voir les fichiers joints dans ce projet",
+    "disclosure.attachments_ask_note": "VOOL demande à chaque fois avant qu’une pièce jointe parte vers un modèle cloud.",
+    "disclosure.attachments_off_also": "Tant que c’est désactivé, les informations enregistrées et les résultats d’outils de ce projet restent aussi sur cet ordinateur.",
+    "disclosure.attachments_off_unmatched": "Tant que c’est désactivé, les sources sans règle propre dans Avancé restent aussi sur cet ordinateur.",
+    "disclosure.advanced_rules": "Avancé : règles pour les dossiers, les informations enregistrées et les résultats d’outils",
+    "disclosure.projects_heading": "Projets"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "선택은 이 컴퓨터에만 저장됩니다. 사용하는 모델은 바뀌지 않습니다.",
     "disclosure.settings_failed": "저장되지 않았습니다. 새로고침 후 다시 시도해 주세요.",
     "disclosure.folder": "폴더",
-    "disclosure.attachments": "여기에 첨부한 파일",
-    "disclosure.memory": "기억한 정보",
+    "disclosure.attachments": "이 프로젝트의 첨부 파일",
+    "disclosure.memory": "이 프로젝트의 저장된 정보",
     "disclosure.tools": "도구 결과",
     "disclosure.stays_local": "이 컴퓨터에 보관",
     "disclosure.ask": "매번 묻기",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "사용자를 위해 Kalshi 베팅을 요청하기",
     "approval.action.kalshi.market": "Kalshi 시장 읽기",
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
-    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
+    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기",
+    "disclosure.attachments_switch": "이 프로젝트에 첨부한 파일을 클라우드 모델이 볼 수 있게 하기",
+    "disclosure.attachments_ask_note": "첨부 파일을 클라우드 모델로 보내기 전에 VOOL이 매번 묻습니다.",
+    "disclosure.attachments_off_also": "이 설정이 꺼져 있는 동안에는 이 프로젝트의 저장된 정보와 도구 결과도 이 컴퓨터에 남습니다.",
+    "disclosure.attachments_off_unmatched": "이 설정이 꺼져 있는 동안에는 고급에서 따로 규칙이 없는 소스도 이 컴퓨터에 남습니다.",
+    "disclosure.advanced_rules": "고급: 폴더, 저장된 정보, 도구 결과에 대한 규칙",
+    "disclosure.projects_heading": "프로젝트"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

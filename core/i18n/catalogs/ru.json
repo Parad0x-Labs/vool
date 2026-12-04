@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Выбор сохраняется только на этом компьютере. Он не меняет используемую модель.",
     "disclosure.settings_failed": "Не сохранено. Обновите страницу и повторите попытку.",
     "disclosure.folder": "Папка",
-    "disclosure.attachments": "Прикреплённые здесь файлы",
-    "disclosure.memory": "Запомненная информация",
+    "disclosure.attachments": "Вложения этого проекта",
+    "disclosure.memory": "Сохранённые факты этого проекта",
     "disclosure.tools": "Результаты инструментов",
     "disclosure.stays_local": "Остаётся на этом компьютере",
     "disclosure.ask": "Спрашивать каждый раз",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "запросить ставку на Kalshi для вас",
     "approval.action.kalshi.market": "прочитать рынок Kalshi",
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
-    "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
+    "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi",
+    "disclosure.attachments_switch": "Разрешить облачным моделям видеть файлы, прикреплённые в этом проекте",
+    "disclosure.attachments_ask_note": "VOOL каждый раз спрашивает, прежде чем отправить вложение облачной модели.",
+    "disclosure.attachments_off_also": "Пока это выключено, сохранённые факты и результаты инструментов этого проекта тоже остаются на этом компьютере.",
+    "disclosure.attachments_off_unmatched": "Пока это выключено, источники без собственного правила в разделе «Дополнительно» тоже остаются на этом компьютере.",
+    "disclosure.advanced_rules": "Дополнительно: правила для папок, сохранённых фактов и результатов инструментов",
+    "disclosure.projects_heading": "Проекты"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

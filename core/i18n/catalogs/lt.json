@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Pasirinkimas saugomas tik šiame kompiuteryje. Jis nekeičia naudojamo modelio.",
     "disclosure.settings_failed": "Neišsaugota. Atnaujinkite ir bandykite dar kartą.",
     "disclosure.folder": "Aplankas",
-    "disclosure.attachments": "Čia prisegti failai",
-    "disclosure.memory": "Įsiminta informacija",
+    "disclosure.attachments": "Šio projekto priedai",
+    "disclosure.memory": "Šio projekto išsaugoti faktai",
     "disclosure.tools": "Įrankių rezultatai",
     "disclosure.stays_local": "Lieka šiame kompiuteryje",
     "disclosure.ask": "Kaskart klausti",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "paprašyti Kalshi statymo už jus",
     "approval.action.kalshi.market": "perskaityti Kalshi rinką",
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
-    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
+    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas",
+    "disclosure.attachments_switch": "Leisti debesijos modeliams matyti šiame projekte prisegtus failus",
+    "disclosure.attachments_ask_note": "VOOL kaskart klausia, prieš siųsdamas priedą debesijos modeliui.",
+    "disclosure.attachments_off_also": "Kol tai išjungta, šio projekto išsaugoti faktai ir įrankių rezultatai taip pat lieka šiame kompiuteryje.",
+    "disclosure.attachments_off_unmatched": "Kol tai išjungta, šaltiniai be savo taisyklės skiltyje „Išplėstiniai“ taip pat lieka šiame kompiuteryje.",
+    "disclosure.advanced_rules": "Išplėstiniai: taisyklės aplankams, išsaugotiems faktams ir įrankių rezultatams",
+    "disclosure.projects_heading": "Projektai"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

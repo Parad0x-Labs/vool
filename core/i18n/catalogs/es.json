@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Tu elección se guarda solo en este equipo. No cambia el modelo utilizado.",
     "disclosure.settings_failed": "No se guardó. Actualiza y vuelve a intentarlo.",
     "disclosure.folder": "Carpeta",
-    "disclosure.attachments": "Archivos adjuntos aquí",
-    "disclosure.memory": "Información recordada",
+    "disclosure.attachments": "Adjuntos de este proyecto",
+    "disclosure.memory": "Datos guardados de este proyecto",
     "disclosure.tools": "Resultados de herramientas",
     "disclosure.stays_local": "Se queda en este equipo",
     "disclosure.ask": "Preguntar cada vez",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "pedir una apuesta en Kalshi por ti",
     "approval.action.kalshi.market": "leer un mercado de Kalshi",
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
-    "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
+    "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi",
+    "disclosure.attachments_switch": "Permitir que los modelos en la nube vean los archivos adjuntos en este proyecto",
+    "disclosure.attachments_ask_note": "VOOL pregunta cada vez antes de enviar un adjunto a un modelo en la nube.",
+    "disclosure.attachments_off_also": "Mientras esté desactivado, los datos guardados y los resultados de herramientas de este proyecto también se quedan en este ordenador.",
+    "disclosure.attachments_off_unmatched": "Mientras esté desactivado, las fuentes sin regla propia en Avanzado también se quedan en este ordenador.",
+    "disclosure.advanced_rules": "Avanzado: reglas para carpetas, datos guardados y resultados de herramientas",
+    "disclosure.projects_heading": "Proyectos"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
