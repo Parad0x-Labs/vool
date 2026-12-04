@@ -5883,9 +5883,13 @@
     "bets.need_limits": "Чтобы включить ставки, задайте оба лимита больше 0.",
     "bets.limits_saved_plain": "Лимиты сохранены.",
     "bets.turned_off": "Ставки выключены. Ни одна ставка не делается, и никакое разрешение не может её сделать.",
-    "phone.setup.files_everything": "Все мои файлы, а также приложения, команды и аккаунты"
+    "phone.setup.files_everything": "Все мои файлы, а также приложения, команды и аккаунты",
+    "settings.profile.default_email_change": "Изменить в разделе «Почта»",
+    "settings.row.email_signature.label": "Подпись в письмах",
+    "settings.row.email_signature.hint": "Добавляется в конце писем, которые VOOL пишет за вас.",
+    "settings.row.email_signature.help": "Добавляется в конце каждого письма, которое VOOL пишет за вас. Это ваша собственная настройка: она сохраняется и меняется, даже когда память на паузе. Оставьте поле пустым, чтобы подпись не добавлялась."
   },
-  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
+  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

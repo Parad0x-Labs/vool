@@ -799,7 +799,10 @@ def _preflight(principal: str, category: str, value: Any, origin: str) -> tuple[
     clean_principal = str(principal or "").strip()
     if not clean_principal:
         return ProfileChange("no_principal", "No profile is available for this caller."), None, ""
-    if is_paused(clean_principal):
+    if is_paused(clean_principal) and origin != "settings":
+        # Pause stops VOOL learning: from chat, or from what it picks up. A value the owner types into Settings
+        # (an email signature, their name) is their own setting, not learning, and is kept while paused
+        # (SETTINGS-AUDIT 2026-12-04: pausing memory switched the email signature field off).
         return ProfileChange("paused", "Memory is paused; nothing was saved. Resume it under What VOOL remembers about you."), None, ""
     raw_text = _secret_check_text(category, value)
     if value_is_secret(raw_text):
@@ -1091,7 +1094,7 @@ def note_chat_local(
             if current is not None:
                 if current.value_text == value_text:
                     return ProfileChange("unchanged", "", item=current)
-                if current.origin == "explicit":
+                if current.origin in ("explicit", "settings"):
                     return ProfileChange("unchanged", "", item=current)
                 updated = _update(conn, current, expected_revision=None, actor="runtime", reason="weak inference",
                                   action="update", value=normalized, value_text=value_text, confidence=confidence)

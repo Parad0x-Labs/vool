@@ -5883,7 +5883,11 @@
     "settings.quick.app_language_hint": "The language of menus and buttons.",
     "settings.row.keep_offline.label": "Keep VOOL offline",
     "settings.row.keep_offline.hint": "Pause everything that goes online, in one place.",
-    "settings.row.keep_offline.help": "While this is on, VOOL does not go online at all: no web lookups, no browser, no cloud models and no checks on its own. Everything runs on this computer. Wallet payments are frozen too, if you have a wallet; unfreezing them stays in Crypto. Turning this off puts web lookups and going online on its own back the way they were."
+    "settings.row.keep_offline.help": "While this is on, VOOL does not go online at all: no web lookups, no browser, no cloud models and no checks on its own. Everything runs on this computer. Wallet payments are frozen too, if you have a wallet; unfreezing them stays in Crypto. Turning this off puts web lookups and going online on its own back the way they were.",
+    "settings.profile.default_email_change": "Change it in Email",
+    "settings.row.email_signature.label": "Email signature",
+    "settings.row.email_signature.hint": "Added at the end of emails VOOL writes for you.",
+    "settings.row.email_signature.help": "Added at the end of every email VOOL writes for you. It is your own setting, so it stays and can be changed while memory is paused. Leave the box empty to stop adding one."
   },
   "html_keys": [
     "bypass.modal_limits",
