@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "Ihre Auswahl wird nur auf diesem Computer gespeichert. Sie ändert das verwendete Modell nicht.",
     "disclosure.settings_failed": "Nicht gespeichert. Neu laden und erneut versuchen.",
     "disclosure.folder": "Ordner",
-    "disclosure.attachments": "Hier angehängte Dateien",
-    "disclosure.memory": "Gemerkte Informationen",
+    "disclosure.attachments": "Anhänge in diesem Projekt",
+    "disclosure.memory": "Gespeicherte Fakten in diesem Projekt",
     "disclosure.tools": "Werkzeugergebnisse",
     "disclosure.stays_local": "Bleibt auf diesem Computer",
     "disclosure.ask": "Jedes Mal fragen",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "eine Kalshi-Wette für dich anfragen",
     "approval.action.kalshi.market": "einen Kalshi-Markt lesen",
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
-    "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
+    "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen",
+    "disclosure.attachments_switch": "Cloud-Modelle dürfen in diesem Projekt angehängte Dateien sehen",
+    "disclosure.attachments_ask_note": "VOOL fragt jedes Mal, bevor ein Anhang an ein Cloud-Modell geht.",
+    "disclosure.attachments_off_also": "Solange dies aus ist, bleiben auch gespeicherte Fakten und Werkzeugergebnisse dieses Projekts auf diesem Computer.",
+    "disclosure.attachments_off_unmatched": "Solange dies aus ist, bleiben auch Quellen ohne eigene Regel unter „Erweitert“ auf diesem Computer.",
+    "disclosure.advanced_rules": "Erweitert: Regeln für Ordner, gespeicherte Fakten und Werkzeugergebnisse",
+    "disclosure.projects_heading": "Projekte"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
