@@ -5923,7 +5923,10 @@
     "settings.kit.mail_paused": "Paused: online is off",
     "settings.kit.mail_reconnect": "Sign in again",
     "settings.kit.mail_not_checked": "Could not check",
-    "settings.kit.sound": "Sound"
+    "settings.kit.sound": "Sound",
+    "settings.kit.update_ready": "{version} available",
+    "settings.kit.up_to_date": "Up to date",
+    "settings.kit.not_checked": "Not checked"
   },
   "html_keys": [
     "bypass.modal_limits",

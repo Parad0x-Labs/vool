@@ -5923,9 +5923,12 @@
     "settings.kit.mail_paused": "일시 중지: 온라인 꺼짐",
     "settings.kit.mail_reconnect": "다시 로그인",
     "settings.kit.mail_not_checked": "확인할 수 없음",
-    "settings.kit.sound": "소리"
+    "settings.kit.sound": "소리",
+    "settings.kit.update_ready": "{version} 사용 가능",
+    "settings.kit.up_to_date": "최신 상태",
+    "settings.kit.not_checked": "확인 안 함"
   },
-  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
+  "source_catalog_sha256": "d706f6fa1579ab2641f6162046479f59e0729366a84fdf16e9fa9cda3131227e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

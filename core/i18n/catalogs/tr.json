@@ -5923,9 +5923,12 @@
     "settings.kit.mail_paused": "Duraklatıldı: çevrimiçi kapalı",
     "settings.kit.mail_reconnect": "Yeniden oturum açın",
     "settings.kit.mail_not_checked": "Kontrol edilemedi",
-    "settings.kit.sound": "Ses"
+    "settings.kit.sound": "Ses",
+    "settings.kit.update_ready": "{version} mevcut",
+    "settings.kit.up_to_date": "Güncel",
+    "settings.kit.not_checked": "Kontrol edilmedi"
   },
-  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
+  "source_catalog_sha256": "d706f6fa1579ab2641f6162046479f59e0729366a84fdf16e9fa9cda3131227e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
