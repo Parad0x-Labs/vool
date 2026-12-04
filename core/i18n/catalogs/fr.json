@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "demander un pari Kalshi pour vous",
     "approval.action.kalshi.market": "lire un marché Kalshi",
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
-    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
+    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi",
+    "settings.kit.more": "Plus de réglages",
+    "settings.kit.jump": "Parties de cette page",
+    "settings.kit.glance": "En un coup d’œil",
+    "settings.kit.unknown": "Lecture impossible",
+    "settings.kit.needs": "{n} à vérifier",
+    "settings.kit.all_set": "Tout est prêt",
+    "settings.kit.memory": "Mémoire",
+    "settings.kit.memory_paused": "En pause",
+    "settings.kit.name": "Comment VOOL vous appelle",
+    "settings.kit.name_unset": "Non défini",
+    "settings.kit.remembered": "Retenu à votre sujet"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

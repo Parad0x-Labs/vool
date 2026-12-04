@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "запросити ставку на Kalshi для вас",
     "approval.action.kalshi.market": "прочитати ринок Kalshi",
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
-    "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
+    "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi",
+    "settings.kit.more": "Інші налаштування",
+    "settings.kit.jump": "Розділи сторінки",
+    "settings.kit.glance": "Коротко",
+    "settings.kit.unknown": "Не вдалося прочитати",
+    "settings.kit.needs": "Перевірити: {n}",
+    "settings.kit.all_set": "Усе гаразд",
+    "settings.kit.memory": "Пам’ять",
+    "settings.kit.memory_paused": "Призупинено",
+    "settings.kit.name": "Як VOOL вас називає",
+    "settings.kit.name_unset": "Не задано",
+    "settings.kit.remembered": "Запам’ятовано про вас"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

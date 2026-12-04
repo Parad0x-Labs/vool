@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "طلب رهان على Kalshi نيابةً عنك",
     "approval.action.kalshi.market": "قراءة سوق على Kalshi",
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
-    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
+    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi",
+    "settings.kit.more": "إعدادات أخرى",
+    "settings.kit.jump": "أقسام هذه الصفحة",
+    "settings.kit.glance": "نظرة سريعة",
+    "settings.kit.unknown": "تعذّرت القراءة",
+    "settings.kit.needs": "{n} بحاجة إلى نظرة",
+    "settings.kit.all_set": "كل شيء جاهز",
+    "settings.kit.memory": "الذاكرة",
+    "settings.kit.memory_paused": "متوقفة مؤقتًا",
+    "settings.kit.name": "كيف يناديك VOOL",
+    "settings.kit.name_unset": "غير محدد",
+    "settings.kit.remembered": "ما يتذكره عنك"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

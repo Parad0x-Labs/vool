@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "사용자를 위해 Kalshi 베팅을 요청하기",
     "approval.action.kalshi.market": "Kalshi 시장 읽기",
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
-    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
+    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기",
+    "settings.kit.more": "설정 더 보기",
+    "settings.kit.jump": "이 페이지의 항목",
+    "settings.kit.glance": "한눈에 보기",
+    "settings.kit.unknown": "읽을 수 없음",
+    "settings.kit.needs": "확인 필요 {n}개",
+    "settings.kit.all_set": "모두 설정됨",
+    "settings.kit.memory": "기억",
+    "settings.kit.memory_paused": "일시 중지됨",
+    "settings.kit.name": "VOOL이 부르는 이름",
+    "settings.kit.name_unset": "설정 안 됨",
+    "settings.kit.remembered": "기억하는 내용"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

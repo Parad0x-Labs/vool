@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "settings.kit.more": "הגדרות נוספות",
+    "settings.kit.jump": "חלקי הדף",
+    "settings.kit.glance": "במבט מהיר",
+    "settings.kit.unknown": "לא ניתן לקרוא",
+    "settings.kit.needs": "{n} לבדיקה",
+    "settings.kit.all_set": "הכול מוכן",
+    "settings.kit.memory": "זיכרון",
+    "settings.kit.memory_paused": "מושהה",
+    "settings.kit.name": "איך VOOL קורא לך",
+    "settings.kit.name_unset": "לא הוגדר",
+    "settings.kit.remembered": "נשמר עליך"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

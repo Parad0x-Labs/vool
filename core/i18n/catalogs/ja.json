@@ -5857,9 +5857,20 @@
     "approval.action.kalshi.bet": "あなたの代わりに Kalshi の賭けを依頼する",
     "approval.action.kalshi.market": "Kalshi の市場を読む",
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
-    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
+    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む",
+    "settings.kit.more": "その他の設定",
+    "settings.kit.jump": "このページの項目",
+    "settings.kit.glance": "概要",
+    "settings.kit.unknown": "読み取れません",
+    "settings.kit.needs": "確認が必要: {n}",
+    "settings.kit.all_set": "問題なし",
+    "settings.kit.memory": "メモリー",
+    "settings.kit.memory_paused": "一時停止中",
+    "settings.kit.name": "VOOL での呼び名",
+    "settings.kit.name_unset": "未設定",
+    "settings.kit.remembered": "あなたについて記憶"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

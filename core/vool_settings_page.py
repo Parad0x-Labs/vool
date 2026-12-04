@@ -1706,11 +1706,19 @@ async function readSource(url) {
     if (!r.ok) { console.warn('settings read failed:', url, r.status, j); state.sourceErr[url] = T('settings.not_responding', "VOOL isn\u2019t responding right now."); return false; }
     state.sources[url] = j || {};
     delete state.sourceErr[url];
+    document.dispatchEvent(new CustomEvent('vool:source-read', { detail: { url } }));
     return true;
   } catch (e) {
     state.sourceErr[url] = T('settings.not_responding', "VOOL isn\u2019t responding right now.");
     return false;
   }
+}
+/* A widget that re-reads its own setting puts the answer where the rest of the page reads it, so the
+   status card and any other row see the same value at once. */
+function noteSource(url, data) {
+  state.sources[url] = data || {};
+  delete state.sourceErr[url];
+  document.dispatchEvent(new CustomEvent('vool:source-read', { detail: { url } }));
 }
 function valueOf(row) {
   if (!row.read || !row.read.url) return undefined;
@@ -2188,6 +2196,137 @@ function renderRow(row) {
   return node;
 }
 
+/* ------------------------------------------------------------------ section kit
+   Every section can open with the same three things: a status card (what is on and what needs a look,
+   each item one click from its setting), chips that jump to the section's own cards, and a "More
+   settings" fold at the end of a card for the settings most people never change. A section opts in
+   to the status card by naming a reader in SECTION_STATUS; the chips and the fold come from its model
+   (its cards, and rows marked advanced). Search still opens a fold that holds a match. */
+const SECTION_STATUS = {};
+/* What a section's status card needs read before it can say anything (a list, or a function of the section);
+   read once when the section opens. */
+const SECTION_STATUS_READS = {};
+function advancedFoldFor(body, open) {
+  let fold = body.querySelector(':scope > section.vs-adv-card > details.vs-adv');
+  if (!fold) {
+    const holder = el('section', 'card vs-card vs-adv-card');
+    holder.dataset.card = 'more';
+    fold = el('details', 'vs-adv');
+    holder.appendChild(fold);
+    body.appendChild(holder);
+    const sum = el('summary', 'vs-adv-sum');
+    sum.appendChild(el('span', 'vs-adv-title', T('settings.kit.more', 'More settings')));
+    sum.appendChild(el('span', 'vs-adv-count'));
+    fold.appendChild(sum);
+    fold.appendChild(el('div', 'vs-adv-body'));
+  }
+  if (open) fold.open = true;
+  const inner = fold.querySelector('.vs-adv-body');
+  /* the count is painted after the row is added */
+  setTimeout(() => { const n = inner.querySelectorAll(':scope > .row').length; fold.querySelector('.vs-adv-count').textContent = n ? String(n) : ''; }, 0);
+  return inner;
+}
+function sectionJumpBar(g, body) {
+  const cards = Array.from(body.querySelectorAll(':scope > section.vs-card[data-card]:not(.vs-adv-card)'));
+  if (cards.length < 2) return;
+  const bar = el('nav', 'vs-jump');
+  bar.setAttribute('aria-label', T('settings.kit.jump', 'Parts of this page'));
+  cards.forEach(c => {
+    const title = c.querySelector('.vs-card-title');
+    const b = el('button', 'vs-jump-chip', title ? title.textContent : c.dataset.card);
+    b.type = 'button';
+    b.dataset.jump = c.dataset.card;
+    b.addEventListener('click', () => {
+      c.scrollIntoView({ block: 'start' });
+      c.classList.remove('vs-flash'); void c.offsetWidth; c.classList.add('vs-flash');
+      const h = c.querySelector('.vs-card-title'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+    });
+    bar.appendChild(b);
+  });
+  body.insertBefore(bar, body.firstChild);
+}
+/* An item: { label, value, tone: 'on'|'off'|'warn'|'info', row }. A reader returns null for an item it
+   cannot read yet, and the card says the value is unknown instead of guessing. */
+function sectionStatusCard(g, body) {
+  const reader = SECTION_STATUS[g.id];
+  if (!reader) return;
+  const c = el('section', 'card vs-card vs-status');
+  c.dataset.card = 'status';
+  const head = el('div', 'vs-card-head');
+  const ico = el('span', 'vs-card-ico vi'); ico.dataset.ico = 'report'; ico.setAttribute('aria-hidden', 'true');
+  const h = el('h2', 'vs-card-title', T('settings.kit.glance', 'At a glance'));
+  h.id = 'card-' + g.id + '-status';
+  c.setAttribute('aria-labelledby', h.id);
+  head.appendChild(ico); head.appendChild(h);
+  const sum = el('span', 'vs-status-sum');
+  head.appendChild(sum);
+  c.appendChild(head);
+  const list = el('div', 'vs-status-list');
+  c.appendChild(list);
+  const wanted = SECTION_STATUS_READS[g.id];
+  const reads = (typeof wanted === 'function' ? wanted(g) : wanted) || [];
+  const pending = () => reads.some(u => state.sources[u] === undefined && state.sourceErr[u] === undefined);
+  const paint = () => {
+    const loading = pending();
+    let items = [];
+    try { items = (reader(g) || []).filter(Boolean); } catch (e) { console.warn('status card', g.id, e); items = []; }
+    list.textContent = '';
+    let needs = 0;
+    items.forEach(it => {
+      const known = it.value !== undefined && it.value !== null && it.value !== '';
+      const waiting = !known && loading;
+      const tone = known ? (it.tone || 'info') : (waiting ? 'off' : 'warn');
+      if (tone === 'warn') needs++;
+      const b = el('button', 'vs-status-item');
+      b.type = 'button';
+      if (it.row) b.dataset.statusRow = it.row;
+      b.appendChild(el('span', 'vs-status-label', it.label));
+      b.appendChild(el('span', 'vs-chip ' + tone, known ? it.value : (waiting ? T('settings.row_loading', 'Loading…') : T('settings.kit.unknown', 'Could not read'))));
+      if (it.row) b.addEventListener('click', () => go(g.id, it.row));
+      else b.disabled = true;
+      list.appendChild(b);
+    });
+    sum.className = 'vs-chip ' + (needs ? 'warn' : 'on') + ' vs-status-sum';
+    sum.textContent = needs ? tfmt('settings.kit.needs', '{n} to look at', { n: needs }) : T('settings.kit.all_set', 'All set');
+    c.hidden = !items.length;
+  };
+  paint();
+  reads.filter(u => state.sources[u] === undefined && state.sourceErr[u] === undefined).forEach(u => { readSource(u).then(ok => { if (!ok) paint(); }); });
+  const follow = () => { if (!c.isConnected) { STATUS_FOLLOW.delete(follow); return; } paint(); };
+  STATUS_FOLLOW.add(follow);
+  body.insertBefore(c, body.firstChild);
+}
+/* The status card follows every re-read and save on the page, whoever made it. A panel drawn by another part
+   of VOOL (the calendar accounts) shares its read by sending vool:source-read with {url, data}. */
+const STATUS_FOLLOW = new Set();
+['vool:setting-saved', 'vool:boundary-changed', 'vool:source-read'].forEach(name =>
+  document.addEventListener(name, (e) => {
+    const d = e && e.detail;
+    if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
+    Array.from(STATUS_FOLLOW).forEach(f => f());
+  }));
+/* Memory & Personalisation at a glance: whether VOOL is learning, the name it calls you, and how much it keeps. */
+SECTION_STATUS_READS.memory = ['/api/profile'];
+SECTION_STATUS.memory = () => {
+  const p = state.sources['/api/profile'];
+  const ok = p && p.ok !== false && Array.isArray(p.items);
+  const items = ok ? p.items.filter(it => it.status !== 'deleted') : [];
+  const name = items.find(it => it.category === 'preferred_name' && (it.scope || 'global') === 'global');
+  return [
+    { label: T('settings.kit.memory', 'Memory'), value: ok ? (p.paused ? T('settings.kit.memory_paused', 'Paused') : T('settings.switch.on', 'On')) : undefined,
+      tone: ok && !p.paused ? 'on' : 'off', row: 'profile_items' },
+    { label: T('settings.kit.name', 'What VOOL calls you'), value: ok ? (name ? String(name.value_text || name.value || '') : T('settings.kit.name_unset', 'Not set')) : undefined,
+      tone: 'info', row: 'profile_items' },
+    { label: T('settings.kit.remembered', 'Remembered about you'), value: ok ? String(items.length) : undefined, tone: 'info', row: 'profile_items' },
+  ];
+};
+function optionLabel(groupId, rowId, value) {
+  const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
+  const o = r && (r.options || []).find(x => String(x.value) === String(value));
+  /* An option reads "Name — what it means"; a status line shows the name. */
+  return o ? String(o.label).split(' \u2014 ')[0] : (value === undefined ? undefined : String(value));
+}
+
 function renderPane() {
   const g = MODEL.find(x => x.id === state.group) || MODEL[0];
   if (!g) return;
@@ -2244,7 +2383,9 @@ function renderPane() {
     const row = { ...r, group: g.id, groupTitle: g.title };
     if (q && !matches(row, q)) return;
     shown++;
-    const into = cardFor(row);
+    /* A setting most people never change sits in the page's "More settings" fold, closed until opened, a search
+       finds it or a link points at it. A card left with nothing else in it is not drawn. */
+    const into = row.advanced && kit ? advancedFoldFor(body, !!q || state.focusRow === row.id) : cardFor(row);
     const node = renderRow(row);
     if (q) node.classList.add('hit');
     into.appendChild(node);
@@ -2281,6 +2422,12 @@ function renderPane() {
   /* Cards appear in the order the page names them, whatever order their settings come in. */
   (g.cards || []).forEach(c => { if (cardNodes[c.id]) body.appendChild(cardNodes[c.id]); });
   if (card.childNodes.length || !Object.keys(cardNodes).length) body.appendChild(card);
+  /* The fold stays last on the page, under the settings people use. */
+  body.querySelectorAll(':scope > section.vs-adv-card').forEach(f => body.appendChild(f));
+  if (kit && !q && !state.onlyRow) {
+    sectionJumpBar(g, body);
+    sectionStatusCard(g, body);
+  }
   Object.keys(state.rows).forEach(paintState);
   body.style.minHeight = '';
   if (typing && typing.isConnected && body.contains(typing) && document.activeElement !== typing) {
@@ -2288,8 +2435,9 @@ function renderPane() {
     if (typingAt) { try { typing.setSelectionRange(typingAt[0], typingAt[1], typingAt[2]); } catch (_) { /* a field kind without a caret */ } }
   }
   if (state.focusRow) {
-    const target = body.querySelector('[data-row="' + CSS.escape(state.focusRow) + '"]');
+    const target = body.querySelector('.row[data-row="' + CSS.escape(state.focusRow) + '"]');
     if (target) {
+      const fold = target.closest('details.vs-adv'); if (fold) fold.open = true;
       $('#pane').scrollTop = state.onlyRow ? 0 : target.offsetTop; target.classList.add('hit');
       /* A link to one setting ("Set my limits" asks for budgets/spend) lands with the cursor in that setting's first
          field, so the person can type at once; a setting with no field to type in keeps the page's focus. */
@@ -2341,6 +2489,8 @@ async function getJSON(url) {
   catch (e) { throw new Error(T('settings.not_responding', "VOOL isn\u2019t responding right now.")); }
   const j = await r.json().catch(() => null);
   if (!r.ok) { console.warn('settings read failed:', url, r.status, j); throw new Error(T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")); }
+  /* Every read a panel makes is shared with the page, so the status card shows what the panel shows. */
+  noteSource(url, j);
   return j || {};
 }
 
@@ -5562,6 +5712,7 @@ function widgetLiveBrowser(stack) {
   const reread = async () => {
     const r = await fetch('/api/browser/settings', {cache:'no-store'}); const back = await r.json();
     if (!r.ok || !back.ok || typeof back.enabled !== 'boolean') throw new Error('unavailable');
+    noteSource('/api/browser/settings', back);
     paint(back); return back;
   };
   paint(data);
@@ -5635,6 +5786,7 @@ function widgetPrivateWeb(stack) {
   const reread = async () => {
     const r = await fetch('/api/private-web', {cache:'no-store'}); const back = await r.json();
     if (!r.ok || !back.ok) throw new Error('unavailable');
+    noteSource('/api/private-web', back);
     paint(back); return back;
   };
   const send = async (action, body) => {
