@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Kol tai išjungta, šio projekto išsaugoti faktai ir įrankių rezultatai taip pat lieka šiame kompiuteryje.",
     "disclosure.attachments_off_unmatched": "Kol tai išjungta, šaltiniai be savo taisyklės skiltyje „Išplėstiniai“ taip pat lieka šiame kompiuteryje.",
     "disclosure.advanced_rules": "Išplėstiniai: taisyklės aplankams, išsaugotiems faktams ir įrankių rezultatams",
-    "disclosure.projects_heading": "Projektai"
+    "disclosure.projects_heading": "Projektai",
+    "disclosure.project_files_off": "Šiame projekte prisegti failai lieka šiame kompiuteryje, todėl jų šioje užklausoje nėra.",
+    "disclosure.allow_project_files": "Leisti šiam projektui",
+    "disclosure.project_files_allowed": "Leista šiam projektui. Ruošiama užklausa su jos failais…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

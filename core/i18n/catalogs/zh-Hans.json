@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "关闭期间，此项目中保存的信息和工具结果也会留在这台电脑上。",
     "disclosure.attachments_off_unmatched": "关闭期间，在“高级”中没有单独规则的来源也会留在这台电脑上。",
     "disclosure.advanced_rules": "高级：文件夹、已保存信息和工具结果的规则",
-    "disclosure.projects_heading": "项目"
+    "disclosure.projects_heading": "项目",
+    "disclosure.project_files_off": "此项目中附加的文件会留在这台电脑上，因此不在这次请求中。",
+    "disclosure.allow_project_files": "允许此项目",
+    "disclosure.project_files_allowed": "已允许此项目。正在准备包含文件的请求…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

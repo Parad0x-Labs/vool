@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Mientras esté desactivado, los datos guardados y los resultados de herramientas de este proyecto también se quedan en este ordenador.",
     "disclosure.attachments_off_unmatched": "Mientras esté desactivado, las fuentes sin regla propia en Avanzado también se quedan en este ordenador.",
     "disclosure.advanced_rules": "Avanzado: reglas para carpetas, datos guardados y resultados de herramientas",
-    "disclosure.projects_heading": "Proyectos"
+    "disclosure.projects_heading": "Proyectos",
+    "disclosure.project_files_off": "Los archivos adjuntos en este proyecto se quedan en este ordenador, así que no van en esta solicitud.",
+    "disclosure.allow_project_files": "Permitir en este proyecto",
+    "disclosure.project_files_allowed": "Permitido en este proyecto. Preparando la solicitud con sus archivos…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

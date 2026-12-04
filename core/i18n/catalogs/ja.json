@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "オフの間は、このプロジェクトの保存済みの情報とツールの結果もこのコンピューターに残ります。",
     "disclosure.attachments_off_unmatched": "オフの間は、「詳細」で独自のルールがないソースもこのコンピューターに残ります。",
     "disclosure.advanced_rules": "詳細：フォルダー、保存済みの情報、ツールの結果のルール",
-    "disclosure.projects_heading": "プロジェクト"
+    "disclosure.projects_heading": "プロジェクト",
+    "disclosure.project_files_off": "このプロジェクトで添付したファイルはこのコンピューターに残るため、このリクエストには含まれていません。",
+    "disclosure.allow_project_files": "このプロジェクトで許可",
+    "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

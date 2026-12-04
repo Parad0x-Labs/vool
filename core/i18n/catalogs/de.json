@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Solange dies aus ist, bleiben auch gespeicherte Fakten und Werkzeugergebnisse dieses Projekts auf diesem Computer.",
     "disclosure.attachments_off_unmatched": "Solange dies aus ist, bleiben auch Quellen ohne eigene Regel unter „Erweitert“ auf diesem Computer.",
     "disclosure.advanced_rules": "Erweitert: Regeln für Ordner, gespeicherte Fakten und Werkzeugergebnisse",
-    "disclosure.projects_heading": "Projekte"
+    "disclosure.projects_heading": "Projekte",
+    "disclosure.project_files_off": "In diesem Projekt angehängte Dateien bleiben auf diesem Computer und sind daher nicht in dieser Anfrage.",
+    "disclosure.allow_project_files": "Für dieses Projekt erlauben",
+    "disclosure.project_files_allowed": "Für dieses Projekt erlaubt. Die Anfrage wird mit ihren Dateien vorbereitet …"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

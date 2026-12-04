@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Khi tắt mục này, các thông tin đã lưu và kết quả công cụ trong dự án này cũng ở lại trên máy tính này.",
     "disclosure.attachments_off_unmatched": "Khi tắt mục này, các nguồn không có quy tắc riêng trong Nâng cao cũng ở lại trên máy tính này.",
     "disclosure.advanced_rules": "Nâng cao: quy tắc cho thư mục, thông tin đã lưu và kết quả công cụ",
-    "disclosure.projects_heading": "Dự án"
+    "disclosure.projects_heading": "Dự án",
+    "disclosure.project_files_off": "Các tệp đính kèm trong dự án này ở lại trên máy tính này, nên không có trong yêu cầu này.",
+    "disclosure.allow_project_files": "Cho phép trong dự án này",
+    "disclosure.project_files_allowed": "Đã cho phép trong dự án này. Đang chuẩn bị yêu cầu kèm tệp…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
