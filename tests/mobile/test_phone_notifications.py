@@ -289,10 +289,10 @@ def test_masking_changes_only_the_shown_text_never_where_a_tap_goes(desktop, mon
     prefs.hide_name_on_screen = True
     save_preferences(prefs)
     masked = [read(verb, params) for verb, params in reads]
-    for before, after in zip(plain, masked):
+    for before, after in zip(plain, masked, strict=True):
         assert {k: v for k, v in before.items() if k != "events"} == {k: v for k, v in after.items() if k != "events"}
         assert len(before["events"]) == len(after["events"]) >= 1
-        for one, two in zip(before["events"], after["events"]):
+        for one, two in zip(before["events"], after["events"], strict=True):
             shown = {"message", "detail"}
             assert {k: v for k, v in one.items() if k not in shown} == {k: v for k, v in two.items() if k not in shown}
             assert two["target"]["screen"] == "notifications"
