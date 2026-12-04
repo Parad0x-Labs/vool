@@ -1,5 +1,5 @@
 diff --git a/node_modules/@expo/cli/build/src/utils/npm.js b/node_modules/@expo/cli/build/src/utils/npm.js
-index b861322..bf15dfa 100644
+index b861322..6f9c95d 100644
 --- a/node_modules/@expo/cli/build/src/utils/npm.js
 +++ b/node_modules/@expo/cli/build/src/utils/npm.js
 @@ -60,7 +60,7 @@ function _stream() {
@@ -11,15 +11,34 @@ index b861322..bf15dfa 100644
      _tar = function() {
          return data;
      };
-@@ -170,7 +170,7 @@ async function extractNpmTarballAsync(stream, props) {
-     transformStream.on("data", (chunk)=>{
-         hash.update(chunk);
-     });
+@@ -166,16 +166,20 @@ async function extractNpmTarballAsync(stream, props) {
+     const { cwd , strip , name , fileList =[] , filter  } = props;
+     await (0, _dir.ensureDirectoryAsync)(cwd);
+     const hash = _crypto().default.createHash(props.checksumAlgorithm ?? "md5");
+-    const transformStream = new (_stream()).PassThrough();
+-    transformStream.on("data", (chunk)=>{
+-        hash.update(chunk);
+-    });
 -    await pipeline(stream, transformStream, _tar().default.extract({
-+    await pipeline(stream, transformStream, _tar().extract({
++    // tar 8 reads its archive from `input` (any async iterable) instead of being piped into.
++    async function* hashed(source) {
++        for await (const chunk of source){
++            hash.update(chunk);
++            yield chunk;
++        }
++    }
++    await _tar().extract({
          cwd,
          filter,
          onentry: (0, _createFileTransform.createEntryResolver)(name),
+-        strip: strip ?? 1
+-    }, fileList));
++        strip: strip ?? 1,
++        input: hashed(stream)
++    }, fileList);
+     return hash.digest("hex");
+ }
+ 
 diff --git a/node_modules/@expo/cli/build/src/utils/tar.js b/node_modules/@expo/cli/build/src/utils/tar.js
 index 8bf12d8..5caf49a 100644
 --- a/node_modules/@expo/cli/build/src/utils/tar.js
