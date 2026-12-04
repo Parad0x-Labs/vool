@@ -13,7 +13,7 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 
 from adapters.base_adapter import ModelAdapter, ModelRequest, ModelResponse
 from core import audit_logger, chat_attachments, cloud_escalation_policy, policy_engine, usage_meter
@@ -1232,6 +1232,32 @@ def _paid_failure_release_reason(exc: BaseException, authorization: Any) -> str:
     if _refused_before_sending(exc) and not paid_dispatch_started(model_call_id):
         return "not_sent_privacy_boundary"
     return "call_failed"
+
+
+def _closes_unused_pin_holds(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Run one provider task and close any paid hold it opened that no call ever used.
+
+    A pinned paid model is reserved before routing decides who answers. Many exits hand that
+    reservation back on their own, but not all: a turn that the pin's reservation was built for
+    and that another lane then answered (the free cloud route, a local fallback) returned with
+    the hold still standing, and it counted against the day and the month for good (measured
+    2026-12-03 on an owner's install: a glm pin reserved $0.25, a free model answered, and the
+    row stayed "reserved" a day later). The pin's adapter terminalizes its own reservation on
+    every outcome (settled, released, or held as possibly billed), so one still ``reserved``
+    when the task returns was never dispatched: it is handed back here, once, for every exit.
+    """
+    import functools
+
+    @functools.wraps(method)
+    def guarded(self: Any, **kwargs: Any) -> Any:
+        opened: list[Any] = []
+        try:
+            return method(self, _opened_paid_calls=opened, **kwargs)
+        finally:
+            for authorized_paid_call in opened:
+                _release_undispatched_pin_reservation(authorized_paid_call, source_context=kwargs.get("source_context"))
+
+    return guarded
 
 
 def _release_undispatched_pin_reservation(
@@ -5856,9 +5882,11 @@ class MemoryFirstRouter:
             },
         )
 
+    @_closes_unused_pin_holds
     def _execute_provider_task(
         self,
         *,
+        _opened_paid_calls: list[Any],
         task: Any,
         classification: dict[str, Any],
         interpretation: Any,
@@ -5987,6 +6015,8 @@ class MemoryFirstRouter:
             call_role=paid_call_role,
             denial=pin_reservation_denial,
         )
+        if authorized_paid_call is not None:
+            _opened_paid_calls.append(authorized_paid_call)
         # THE AUTHORITY'S OWN VERDICT TRAVELS. "free pin needs no reservation" is not a refusal to
         # run the pin — it is the spend authority classifying the pinned manifest as free for this
         # turn. Measured 2026-11-03 (build 8af687ca, two served chats): the refusal was consumed
