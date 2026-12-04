@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Разрешить для этого проекта",
     "disclosure.project_files_allowed": "Разрешено для этого проекта. Готовлю запрос с файлами…",
     "settings.profile.default_email_value": "почтовый ящик, выбранный в настройках почты",
-    "settings.usage.money_elsewhere": "Стоимость платных ответов — в разделе «Расходы на платные модели»."
+    "settings.usage.money_elsewhere": "Стоимость платных ответов — в разделе «Расходы на платные модели».",
+    "settings.group.quick.title": "Быстрые настройки",
+    "settings.group.quick.blurb": "Настройки, которые меняют чаще всего. Каждая открывается там, где она находится.",
+    "settings.row.quick_settings.label": "Быстрые настройки",
+    "settings.row.quick_settings.help": "Каждый пункт открывает саму настройку с её пояснением.",
+    "settings.quick.app_language": "Язык приложения",
+    "settings.quick.app_language_hint": "Язык меню и кнопок."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

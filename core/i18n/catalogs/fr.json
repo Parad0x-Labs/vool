@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Autoriser pour ce projet",
     "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…",
     "settings.profile.default_email_value": "la boîte mail choisie dans les réglages E-mail",
-    "settings.usage.money_elsewhere": "Le coût des réponses payantes se trouve sous Dépenses en modèles payants."
+    "settings.usage.money_elsewhere": "Le coût des réponses payantes se trouve sous Dépenses en modèles payants.",
+    "settings.group.quick.title": "Réglages rapides",
+    "settings.group.quick.blurb": "Les réglages que l’on change le plus. Chacun s’ouvre là où il se trouve.",
+    "settings.row.quick_settings.label": "Réglages rapides",
+    "settings.row.quick_settings.help": "Chaque entrée ouvre le réglage lui-même, avec son explication.",
+    "settings.quick.app_language": "Langue de l’app",
+    "settings.quick.app_language_hint": "La langue des menus et des boutons."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
