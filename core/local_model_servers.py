@@ -16,7 +16,12 @@ Rules this module keeps:
 * Only when asked. Nothing here runs at boot, on a timer or on page load; the Settings button
   ("Find local servers") and the typed address are the only callers.
 * One short request per port: ``GET {base}/v1/models``, 1.5 s timeout, no redirects, no proxy,
-  bounded body. The server's kind is named only when its own reply says so (``owned_by`` in the
+  bounded body.
+* A server that asks for a key (LM Studio with "Require API key", ``llama-server --api-key``,
+  ``vllm serve --api-key`` ...) gets the key the person typed, as ``Authorization: Bearer``, and
+  only on this computer's loopback. The key is sealed in the credential store under one slot per
+  port (``key_slot_for``); the added lane names that slot, so every later call (the tool check,
+  answers, health) carries it, and a lane whose key is gone refuses before the wire. The server's kind is named only when its own reply says so (``owned_by`` in the
   rows, or llama.cpp's ``Server`` header); otherwise it is "a model app at 127.0.0.1:PORT".
 
 The usual ports, each the documented default of the app named:
@@ -75,6 +80,7 @@ FOUND = "found"
 NOT_ANSWERING = "not_answering"
 NOT_A_MODEL_SERVER = "not_a_model_server"
 NEEDS_KEY = "needs_key"
+KEY_REFUSED = "key_refused"
 NO_MODELS = "no_models"
 ONLY_NON_CHAT = "only_non_chat"
 IS_OLLAMA = "is_ollama"
@@ -198,8 +204,95 @@ def _kind_from(rows: list[dict[str, Any]], server_header: str) -> str:
     return ""
 
 
-def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS) -> ServerProbe:
-    """One ``GET {base_url}/models`` to a loopback server, read into a ``ServerProbe``. Never raises."""
+def key_slot_for(base_url: str) -> str:
+    """The credential-store name of the key for the model app at this address (one per port)."""
+    _, port = _address_of(base_url)
+    return f"local_server_{port}_key"
+
+
+def saved_key_for(base_url: str) -> str:
+    """The key saved for the model app at this address, or "" when none is saved or it can't be read."""
+    try:
+        from core import credential_store
+
+        return str(credential_store.get_credential(key_slot_for(base_url)) or "")
+    except Exception:
+        return ""
+
+
+def save_key_for(base_url: str, api_key: str) -> str:
+    """Seal ``api_key`` for the model app at this address; returns the slot name. Raises on a store failure."""
+    from core import credential_store
+
+    slot = key_slot_for(base_url)
+    address, _ = _address_of(base_url)
+    credential_store.store_credential(slot, str(api_key), label=f"Model app at {address}")
+    return slot
+
+
+def lane_auth_headers(runtime_config: dict[str, Any] | None) -> dict[str, str]:
+    """The Authorization header a local lane's own requests carry, from the slot its manifest names."""
+    slot = str((runtime_config or {}).get("credential_key") or "").strip()
+    if not slot:
+        return {}
+    try:
+        from core import credential_store
+
+        value = str(credential_store.get_credential(slot) or "")
+    except Exception:
+        value = ""
+    return {"Authorization": f"Bearer {value}"} if value else {}
+
+
+def _is_api_refusal(exc: urllib.error.HTTPError) -> bool:
+    """A 401/403 that an HTTP API sent: it names an auth scheme or answers in JSON. Another program
+    on the port (macOS AirPlay answers 403 on 5000 with an empty body) is not a model app asking
+    for a key, and a key is never offered to it."""
+    if exc.code not in {401, 403}:
+        return False
+    headers = exc.headers
+    if headers is None:
+        return False
+    if str(headers.get("WWW-Authenticate") or "").strip():
+        return True
+    return "json" in str(headers.get("Content-Type") or "").lower()
+
+
+def _chat_door_refuses(base_url: str, model: str, *, timeout: float, api_key: str) -> bool:
+    """Whether the chat door answers this request with an API's 401/403.
+
+    Many model apps keep their model list open and guard only the calls that run a model:
+    llama.cpp's ``llama-server --api-key`` answers ``/v1/models`` to anyone. So the list alone
+    cannot say whether a key is needed or whether a typed key is right. One POST asks the chat
+    door itself, with a body no app can run: ``messages`` is not a list. The key check comes
+    before the body is read, so a wrong or missing key is refused, and a right one gets the
+    app's own "bad request" without any model loading or running. (An empty message list is not
+    enough: llama-server answered it with one generated token on the Mac gate.) Anything but an
+    API refusal (400, 422, 500, a timeout) says nothing about keys and reads as "no refusal"."""
+    from core import provider_http
+
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    body = json.dumps({"model": model, "messages": {}, "max_tokens": 1, "stream": False}).encode()
+    request = urllib.request.Request(f"{base_url}/chat/completions", data=body, headers=headers, method="POST")
+    try:
+        with provider_http.urlopen(request, timeout=timeout, no_redirects=True, no_proxy=True) as response:
+            response.read(_MAX_BODY_BYTES)
+        return False
+    except urllib.error.HTTPError as exc:
+        return _is_api_refusal(exc)
+    except Exception:
+        return False
+
+
+def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS, api_key: str = "") -> ServerProbe:
+    """One ``GET {base_url}/models`` to a loopback server, read into a ``ServerProbe``. Never raises.
+
+    ``api_key`` (when given) travels as ``Authorization: Bearer`` -- loopback only, as the probe is.
+    An API's 401/403 reads as ``needs_key`` without a key and ``key_refused`` with one. A server
+    whose list is open is then asked once at its chat door (``_chat_door_refuses``), so a key
+    the model calls need is asked for before the model is added, and a wrong key is never kept."""
     address, port = _address_of(base_url)
     probe = ServerProbe(base_url=base_url, address=address, port=port, status=NOT_ANSWERING)
     if not _is_loopback_name(urllib.parse.urlsplit(base_url).hostname or ""):
@@ -207,13 +300,20 @@ def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS) -> Se
         return probe
     from core import provider_http
 
-    request = urllib.request.Request(f"{base_url}/models", headers={"Accept": "application/json"}, method="GET")
+    request_headers = {"Accept": "application/json"}
+    clean_key = str(api_key or "").strip()
+    if clean_key:
+        request_headers["Authorization"] = f"Bearer {clean_key}"
+    request = urllib.request.Request(f"{base_url}/models", headers=request_headers, method="GET")
     try:
         with provider_http.urlopen(request, timeout=timeout, no_redirects=True, no_proxy=True) as response:
             server_header = str(response.headers.get("Server") or "")
             raw = response.read(_MAX_BODY_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        probe.status = NEEDS_KEY if exc.code in {401, 403} else NOT_A_MODEL_SERVER
+        if _is_api_refusal(exc):
+            probe.status = KEY_REFUSED if clean_key else NEEDS_KEY
+        else:
+            probe.status = NOT_A_MODEL_SERVER
         return probe
     except Exception:
         return probe
@@ -254,6 +354,10 @@ def probe_server(base_url: str, *, timeout: float = PROBE_TIMEOUT_SECONDS) -> Se
             probe.skipped += 1
     if probe.models:
         probe.status = FOUND
+        if _chat_door_refuses(base_url, probe.models[0], timeout=max(timeout, 3.0), api_key=clean_key):
+            probe.status = KEY_REFUSED if clean_key else NEEDS_KEY
+            probe.models = []
+            probe.context_windows = {}
     elif probe.skipped:
         probe.status = ONLY_NON_CHAT
     else:
@@ -277,28 +381,39 @@ def _excluded_ports(own_port: int | None) -> set[int]:
 
 
 def find_local_servers(*, own_port: int | None = None, timeout: float = PROBE_TIMEOUT_SECONDS) -> list[ServerProbe]:
-    """Probe the usual ports on 127.0.0.1, all at once; return the servers that list a model.
+    """Probe the usual ports on 127.0.0.1, all at once; return the model servers that answered.
 
     A port nothing listens on, or a program there that is not a model server, is left out without
-    a word: the person asked "what model apps are running", not "what is on port 5000". VOOL's own
-    port and Ollama's are skipped (Ollama's models are listed by its own door).
+    a word: the person asked "what model apps are running", not "what is on port 5000". A model
+    app that asks for a key IS listed, so the person can give it one; a key already saved for a
+    port is sent with that port's probe. VOOL's own port and Ollama's are skipped (Ollama's
+    models are listed by its own door).
     """
     excluded = _excluded_ports(own_port)
     ports = [port for port, _ in KNOWN_PORTS if port not in excluded]
+
+    def _one(port: int) -> ServerProbe:
+        base = f"http://127.0.0.1:{port}/v1"
+        return probe_server(base, timeout=timeout, api_key=saved_key_for(base))
+
     with ThreadPoolExecutor(max_workers=max(1, len(ports))) as pool:
-        probes = list(pool.map(lambda port: probe_server(f"http://127.0.0.1:{port}/v1", timeout=timeout), ports))
-    return [probe for probe in probes if probe.status in {FOUND, ONLY_NON_CHAT, NO_MODELS}]
+        probes = list(pool.map(_one, ports))
+    return [probe for probe in probes if probe.status in {FOUND, ONLY_NON_CHAT, NO_MODELS, NEEDS_KEY, KEY_REFUSED}]
 
 
-def check_address(raw: str, *, own_port: int | None = None, timeout: float = PROBE_TIMEOUT_SECONDS) -> ServerProbe:
-    """Probe one typed address after ``normalize_address`` accepts it; refusals raise ``AddressRefused``."""
+def check_address(
+    raw: str, *, own_port: int | None = None, timeout: float = PROBE_TIMEOUT_SECONDS, api_key: str = ""
+) -> ServerProbe:
+    """Probe one typed address after ``normalize_address`` accepts it; refusals raise ``AddressRefused``.
+
+    ``api_key`` is the key the person typed for it; without one, a key already saved for that port is used."""
     base_url = normalize_address(raw)
     _, port = _address_of(base_url)
     if own_port and port == int(own_port):
         raise AddressRefused(IS_VOOL)
     if port in _excluded_ports(None):
         raise AddressRefused(IS_OLLAMA)
-    return probe_server(base_url, timeout=timeout)
+    return probe_server(base_url, timeout=timeout, api_key=str(api_key or "").strip() or saved_key_for(base_url))
 
 
 def provider_name_for(base_url: str) -> str:
@@ -313,15 +428,23 @@ def is_local_server_provider(provider_name: str) -> bool:
 
 def registered_server_models() -> list[dict[str, Any]]:
     """The models added from local servers, read from the stored manifests only (no network)."""
-    from core.local_model_readiness import plain_readiness
-    from core.local_model_tool_certification import certification_status
+    from core.local_model_readiness import plain_readiness, plain_reason
+    from core.local_model_tool_certification import certification_applies, certification_status
     from core.model_registry import ModelRegistry
 
     rows: list[dict[str, Any]] = []
     for manifest in ModelRegistry().list_manifests(enabled_only=True):
-        if not is_local_server_provider(manifest.provider_name):
-            continue
         meta = dict((manifest.metadata or {}).get("local_server") or {})
+        if not is_local_server_provider(manifest.provider_name):
+            # Any other lane that answers on this computer and is not Ollama -- a custom endpoint
+            # typed in Keys as 127.0.0.1:8080, say -- takes the same check before it may answer,
+            # so it gets the same row: Check, Check again, Use anyway. Without the row it was
+            # refused with no way to check it.
+            family = str((manifest.metadata or {}).get("runtime_family") or "").strip().lower()
+            if family == "ollama" or str(manifest.provider_name).startswith("ollama") or not certification_applies(manifest):
+                continue
+            address = str((manifest.runtime_config or {}).get("base_url") or "")
+            meta = {"address": address.split("://", 1)[-1].split("/", 1)[0]}
         entry: dict[str, Any] = {
             "provider_name": manifest.provider_name,
             "provider_id": manifest.provider_id,
@@ -335,8 +458,15 @@ def registered_server_models() -> list[dict[str, Any]]:
             status = certification_status(manifest)
             entry["certification_state"] = str(status.get("state") or "unknown")
             entry["readiness"] = plain_readiness(status)
+            entry["reason"] = plain_reason(status)
         except Exception:
             pass
+        try:
+            from core.final_answer_authorship import owner_chose_use_anyway
+
+            entry["use_anyway"] = owner_chose_use_anyway(manifest)
+        except Exception:
+            entry["use_anyway"] = False
         rows.append(entry)
     rows.sort(key=lambda row: (row["address"], row["model_name"].lower()))
     return rows
@@ -351,8 +481,12 @@ __all__ = [
     "check_address",
     "find_local_servers",
     "is_local_server_provider",
+    "key_slot_for",
+    "lane_auth_headers",
     "normalize_address",
     "probe_server",
     "provider_name_for",
     "registered_server_models",
+    "save_key_for",
+    "saved_key_for",
 ]

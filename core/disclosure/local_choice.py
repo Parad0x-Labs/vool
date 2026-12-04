@@ -40,7 +40,8 @@ def local_models(*, images: bool = False) -> list[dict[str, str]]:
             inventory_path = str(config.get("health_path") or "/v1/models")
             if not inventory_path.startswith("/") or inventory_path.startswith("//"):
                 continue
-            response = provider_http.get(base + inventory_path, timeout=3)
+            from core.local_model_servers import lane_auth_headers
+            response = provider_http.get(base + inventory_path, timeout=3, headers=lane_auth_headers(config))
             response.raise_for_status()
             inventory = response.json()
             entries = inventory.get("models", inventory.get("data", []))

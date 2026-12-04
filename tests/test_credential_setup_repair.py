@@ -234,7 +234,9 @@ def test_an_entered_endpoint_that_answers_without_a_key_cannot_confirm_one(vault
     with FakeProviderServer([catalogue]) as endpoint:
         outcome = _verify("custom", f"{endpoint.url}/v1/models", NOVEL_KEY)
     assert outcome.status == "public_endpoint", outcome
-    assert endpoint.request_count == 1
+    # The open list is asked once; its chat door is then asked once, also WITHOUT the key, whether
+    # it is the part the key guards (llama-server --api-key keeps /models open). Neither carries it.
+    assert [(r["method"], r["path"]) for r in endpoint.requests] == [("GET", "/v1/models"), ("POST", "/v1/chat/completions")]
     assert not _credential_arrived(endpoint), "the key was sent to an endpoint that never asked for one"
 
 

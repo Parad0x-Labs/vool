@@ -4882,6 +4882,8 @@ function widgetLocalModels(stack) {
   };
   const outcomeText = (o) => o.kind === 'ready'
     ? LM('result.ready', '{model} is ready. VOOL will answer with it on this computer.', { model: plainLocalModelName(o.model) })
+    : o.kind === 'not_suitable' && o.reason === 'tools_refused' && o.server
+      ? LM('result.tools_refused', '{server} answered, but turned down VOOL’s request to use tools with {model}. Turn on tool use (function calling) in {server}, then press Check again.', { model: plainLocalModelName(o.model), server: o.server })
     : o.kind === 'not_suitable'
       ? LM('result.not_suitable', '{model} can’t use VOOL’s tools well enough, so VOOL won’t answer with it.', { model: plainLocalModelName(o.model) })
       : o.server
@@ -4994,6 +4996,9 @@ function widgetLocalModels(stack) {
      this computer. An added model (POST /api/models/local/servers/add) runs the same check as an
      Ollama model before VOOL answers with it. */
   let srvBusy = '', srvFound = null, srvNote = null, srvAddress = '';
+  /* Keys typed for a model app, by its address, kept only in this page until the model is added:
+     the server seals the key when the add succeeds and reads it from there afterwards. */
+  const srvKeys = {};
   const serverName = (s) => (s && s.name) || LM('servers.generic', 'Model app at {address}', { address: (s && s.address) || '' });
   const noteText = (n) => {
     const p = { address: n.address || '', server: n.server || '' };
@@ -5001,7 +5006,8 @@ function widgetLocalModels(stack) {
       case 'none_found': return LM('servers.note.none_found', 'No model app answered on this computer. Open LM Studio or another model app, turn on its server, then press Find local servers again.');
       case 'not_answering': return LM('servers.note.not_answering', 'Nothing answered at {address}. Check that the app is open and its server is on.', p);
       case 'not_a_model_server': return LM('servers.note.not_a_model_server', 'The program at {address} isn’t a model server VOOL can use.', p);
-      case 'needs_key': return LM('servers.note.needs_key', 'The app at {address} asks for a key. VOOL can’t use a model app that needs a key yet.', p);
+      case 'needs_key': return LM('servers.note.needs_key', 'The app at {address} asks for a key. Type the key you set in that app, then press Connect.', p);
+      case 'key_refused': return LM('servers.note.key_refused', 'The app at {address} didn’t accept that key. Check the key in that app, then try again.', p);
       case 'no_models': return LM('servers.note.no_models', '{server} is on, but no model is loaded in it. Load a model there, then try again.', p);
       case 'only_non_chat': return LM('servers.note.only_non_chat', '{server} has no model that can chat, only models for other jobs. Load a chat model there, then try again.', p);
       case 'is_ollama': return LM('servers.note.is_ollama', 'That’s Ollama. Its models are listed above.');
@@ -5013,18 +5019,20 @@ function widgetLocalModels(stack) {
       default: return T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.");
     }
   };
-  const findServers = async (address) => {
+  const findServers = async (address, apiKey) => {
     if (srvBusy) return;
     srvBusy = 'find'; srvNote = null; render();
     try {
-      const r = await fetch('/api/models/local/servers/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(address ? { address } : {}) });
+      const payload = address ? (apiKey ? { address, api_key: apiKey } : { address }) : {};
+      const r = await fetch('/api/models/local/servers/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.ok === false) { console.warn('local server search refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
       srvFound = Array.isArray(j.servers) ? j.servers : [];
       if (j.refused) { srvNote = { kind: String(j.refused) }; srvFound = []; }
-      else if (address && srvFound.length && srvFound[0].status !== 'found' && srvFound[0].status !== 'no_models' && srvFound[0].status !== 'only_non_chat') {
+      else if (address && srvFound.length && !['found', 'no_models', 'only_non_chat', 'needs_key', 'key_refused'].includes(srvFound[0].status)) {
         srvNote = { kind: String(srvFound[0].status), address: srvFound[0].address }; srvFound = [];
       } else if (!srvFound.length) srvNote = { kind: 'none_found' };
+      if (apiKey) for (const s of srvFound || []) { if (s.status === 'found') srvKeys[s.base_url] = apiKey; }
     } catch (e) { srvFound = null; srvNote = { kind: 'failed' }; }
     srvBusy = ''; render();
     if (srvNote) announce(noteText(srvNote));
@@ -5033,21 +5041,87 @@ function widgetLocalModels(stack) {
     /* row: { provider_name?, model_name, base_url? }. Adds it when it is not added yet, then runs the check. */
     if (srvBusy || busy) return;
     srvBusy = (row.provider_name || row.base_url || '') + '|' + row.model_name; outcome = null; render();
-    let kind = 'check_unfinished', provider = row.provider_name || '';
+    let kind = 'check_unfinished', reason = '', provider = row.provider_name || '';
     try {
       if (!provider) {
-        const r = await fetch('/api/models/local/servers/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base_url: row.base_url, model_name: row.model_name }) });
+        const addBody = { base_url: row.base_url, model_name: row.model_name };
+        if (srvKeys[row.base_url]) addBody.api_key = srvKeys[row.base_url];
+        const r = await fetch('/api/models/local/servers/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(addBody) });
         const j = await r.json().catch(() => ({}));
         if (r.status === 404) { srvBusy = ''; srvNote = { kind: 'gone', server }; render(); announce(noteText(srvNote)); return; }
+        if (r.status === 401) {
+          /* The app now asks for a key (or no longer accepts the one given): ask for it again. */
+          srvBusy = ''; srvNote = { kind: String(j.status || 'needs_key'), address: String(row.base_url || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '') };
+          render(); announce(noteText(srvNote)); return;
+        }
         if (!r.ok || j.ok === false) { console.warn('local server model not added:', r.status, (j && j.error) || ''); throw new Error('refused'); }
         provider = String(j.provider_name || '');
       }
       const c = await post('/api/model-tool-certification/run', { provider_name: provider, model_name: row.model_name, timeout_seconds: 150 });
-      kind = String(c.readiness || 'check_unfinished');
+      kind = String(c.readiness || 'check_unfinished'); reason = String(c.reason || '');
     } catch (e) { kind = 'check_unfinished'; }
-    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider };
+    srvBusy = ''; outcome = { model: row.model_name, kind, server, provider, reason };
     await load(); render();
     announce(outcomeText(outcome));
+  };
+  /* The one check button a model row carries, whatever its state. A ready model and one that is
+     not a good fit keep a quiet Check again: a verdict stands until a new check replaces it (the
+     server still refuses an unchecked or failed model), but a person who changed something (a
+     different model file, the app's tool setting, an update) can always re-check from the row. */
+  const checkButton = (readiness) => {
+    const again = readiness === 'check_unfinished' || readiness === 'checking';
+    const settled = readiness === 'not_suitable' || readiness === 'ready';
+    const label = settled ? LM('check_again', 'Check again')
+      : again ? LM('try_again', 'Try again') : LM('use', 'Use this model');
+    const b = el('button', (again || settled) ? 'btn' : 'btn primary', label); b.type = 'button';
+    return b;
+  };
+  /* Use anyway: the owner's override on a model whose check did not pass. VOOL answers with it,
+     tools included, with the warning on its row; approvals, caps and receipts apply as to any
+     model, and Stop using it turns it back off. */
+  const anywayFits = (readiness) => readiness === 'not_suitable' || readiness === 'check_unfinished' || readiness === 'needs_recheck';
+  const setAnyway = async (provider, model, enabled) => {
+    if (busy || srvBusy) return;
+    busy = 'anyway:' + model; render();
+    let ok = true;
+    try { await post('/api/models/local/use-anyway', { provider_name: provider, model_name: model, enabled }); }
+    catch (e) { ok = false; }
+    busy = ''; await load(); render();
+    announce(ok ? (enabled ? LM('anyway.on_note', 'VOOL will answer with {model} anyway. It didn’t pass the check, so answers and tool use may go wrong.', { model: plainLocalModelName(model) })
+      : LM('anyway.off_note', 'VOOL won’t answer with {model} again until it passes a check.', { model: plainLocalModelName(model) }))
+      : T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."));
+  };
+  const anywayLine = (m, provider, readiness) => {
+    if (!provider || !(m.use_anyway || anywayFits(readiness))) return null;
+    const line = el('div', 'inline');
+    if (m.use_anyway) {
+      line.appendChild(el('span', 'state failed', LM('anyway.warning', 'Used anyway: it didn’t pass the check, so answers and tool use may go wrong.')));
+      const off = el('button', 'btn', LM('anyway.stop', 'Stop using it')); off.type = 'button';
+      off.disabled = !!(busy || srvBusy);
+      off.addEventListener('click', () => setAnyway(provider, m.model_name, false));
+      line.appendChild(off);
+    } else {
+      const on = el('button', 'btn', LM('anyway.use', 'Use anyway')); on.type = 'button';
+      on.disabled = !!(busy || srvBusy);
+      on.setAttribute('aria-label', LM('anyway.use_named', 'Use {model} anyway, although it didn’t pass the check', { model: plainLocalModelName(m.model_name) }));
+      on.addEventListener('click', () => setAnyway(provider, m.model_name, true));
+      line.appendChild(on);
+    }
+    return line;
+  };
+  /* A model app that asks for a key: one password field, sent only to that app on this computer. */
+  const keyLine = (s) => {
+    const line = el('div', 'inline');
+    const id = 'localServerKey' + String(s.port || '');
+    const lab = el('label', 'subtle', LM('servers.key_label', 'Key for {server}', { server: serverName(s) })); lab.htmlFor = id;
+    const inp = el('input', 'inp'); inp.id = id; inp.type = 'password'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.maxLength = 4096;
+    const go = el('button', 'btn primary', LM('servers.connect', 'Connect')); go.type = 'button';
+    go.disabled = !!(srvBusy || busy);
+    const send = () => { const k = inp.value.trim(); if (k) findServers(s.address, k); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    go.addEventListener('click', send);
+    line.appendChild(lab); line.appendChild(inp); line.appendChild(go);
+    return line;
   };
   const serversSection = () => {
     const wrap = el('div', 'stack local-servers');
@@ -5063,9 +5137,8 @@ function widgetLocalModels(stack) {
       head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
       head.appendChild(el('span', 'subtle', serverName(m)));
       head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
-      if (readiness !== 'ready' && readiness !== 'not_suitable' && !working) {
-        const again = readiness === 'check_unfinished' || readiness === 'checking';
-        const b = el('button', again ? 'btn' : 'btn primary', again ? LM('try_again', 'Try again') : LM('use', 'Use this model')); b.type = 'button';
+      if (!working) {
+        const b = checkButton(readiness);
         b.disabled = !!(busy || srvBusy);
         b.addEventListener('click', () => checkServerModel(m, serverName(m)));
         head.appendChild(b);
@@ -5076,7 +5149,10 @@ function widgetLocalModels(stack) {
       if (working) rowEl.appendChild(el('div', 'state loading', LM('checking_note', 'Checking {model}. This can take a minute or two.', { model: plainLocalModelName(m.model_name) })));
       if (outcome && outcome.provider === m.provider_name && outcome.model === m.model_name && !working) {
         rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
+      } else if (!working && readiness === 'not_suitable' && m.reason === 'tools_refused') {
+        rowEl.appendChild(el('div', 'state failed', outcomeText({ model: m.model_name, kind: readiness, reason: m.reason, server: serverName(m) })));
       }
+      if (!working) { const a = anywayLine(m, m.provider_name, readiness); if (a) rowEl.appendChild(a); }
       wrap.appendChild(rowEl);
     }
     const line = el('div', 'inline');
@@ -5104,7 +5180,8 @@ function widgetLocalModels(stack) {
       head.appendChild(el('span', 'profile-value', serverName(s)));
       if (s.name) head.appendChild(el('span', 'subtle', s.address));
       block.appendChild(head);
-      if (s.status !== 'found') block.appendChild(el('div', 'subtle', noteText({ kind: s.status, address: s.address, server: serverName(s) })));
+      if (s.status !== 'found') block.appendChild(el('div', s.status === 'key_refused' ? 'state failed' : 'subtle', noteText({ kind: s.status, address: s.address, server: serverName(s) })));
+      if (s.status === 'needs_key' || s.status === 'key_refused') block.appendChild(keyLine(s));
       for (const model of (s.models || [])) {
         const have = added.find(x => x.model_name === model && x.address === s.address);
         if (have) continue;   /* already listed above, with its own state */
@@ -5152,12 +5229,11 @@ function widgetLocalModels(stack) {
       head.appendChild(el('span', 'profile-value', plainLocalModelName(m.model_name)));
       if (m.size_gb) head.appendChild(el('span', 'subtle', String(m.size_gb) + ' GB'));
       head.appendChild(el('span', readiness === 'ready' ? 'state saved' : 'subtle', stateText(readiness)));
-      /* No button on a model that is not a good fit (a re-run fails the same way; the ways forward
-         are listed below), and none while THIS page is checking it. A check left "checking" by a
-         stopped VOOL still gets Try again, so the row is never a dead end. */
-      if (readiness !== 'ready' && readiness !== 'not_suitable' && !working) {
-        const again = readiness === 'check_unfinished' || readiness === 'checking';
-        const b = el('button', again ? 'btn' : 'btn primary', again ? LM('try_again', 'Try again') : LM('use', 'Use this model')); b.type = 'button';
+      /* Every row keeps one check button, a ready model and one that is not a good fit included
+         (Check again): no row is a dead end that only a reset clears. None while THIS page is
+         checking it. */
+      if (!working) {
+        const b = checkButton(readiness);
         b.disabled = !!busy;
         b.addEventListener('click', () => useModel(m));
         head.appendChild(b);
@@ -5169,6 +5245,7 @@ function widgetLocalModels(stack) {
       if (outcome && outcome.model === m.model_name && !working) {
         rowEl.appendChild(el('div', outcome.kind === 'ready' ? 'state saved' : 'state failed', outcomeText(outcome)));
       }
+      if (!working && m.registered) { const a = anywayLine(m, m.provider_name || 'ollama-local', readiness); if (a) rowEl.appendChild(a); }
       body.appendChild(rowEl);
     }
     const anyReady = models.some(m => m.readiness === 'ready');

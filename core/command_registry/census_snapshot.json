@@ -2752,6 +2752,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/models/local/use-anyway": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/models/local/use-anyway",
+      "note": "model registry operator action (owner uses a model that did not pass its check anyway, or stops; owner-local, loopback only)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/money/grants/revoke": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/money/grants/revoke",
@@ -3735,7 +3742,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 348,
+    "EXTERNAL_TRANSPORT_ONLY": 349,
     "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8

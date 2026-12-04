@@ -1,7 +1,7 @@
 """The uncertified-local-model refusal must say WHERE certification lives.
 
 A user told to "run the local model tool certification for that model" has no way to find it:
-the only surface that runs it is Settings > Models & Providers > Local models > Use this model
+the only surface that runs it is Settings > Models & Providers > Local models > Check again (Use this model on a model never checked)
 (core/vool_settings_page.py; the button was called Certify before v0.8). The refusal keeps
 every phrase it always had and names that path with the words the Settings page shows.
 """
@@ -13,7 +13,7 @@ import pytest
 
 from core import local_model_presence
 
-SETTINGS_CERTIFY_PATH = "Settings → Models & Providers → Local models → Use this model"
+SETTINGS_CERTIFY_PATH = "Settings → Models & Providers → Local models → Check again"
 
 
 @pytest.fixture

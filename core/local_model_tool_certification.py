@@ -412,7 +412,7 @@ def run_local_model_tool_certification(
         stages["transport_acceptance"] = StageOutcome(
             state="failed", failure_code=exc.code, detail=exc.safe_detail
         ).to_dict()
-        state = "incompatible" if exc.status_code in {400, 422} else "degraded"
+        state = "incompatible" if exc.status_code in {400, 422} or exc.code == "tools_payload_rejected" else "degraded"
         successful = False
     except _StageFailureError as exc:
         if stages.get("transport_acceptance", {}).get("state") == "not_run":
@@ -484,7 +484,7 @@ def _exchange_until_valid_calls(
         timeout_seconds=timeout_seconds,
     )
     evidence["exchanges"].append(_bounded_exchange_evidence("model_emission", response))
-    _assert_transport_accepted(response)
+    _assert_tools_accepted(exchange, response, messages=messages, timeout_seconds=timeout_seconds, evidence=evidence)
     checks: tuple[str, ...] = ()
     try:
         return response, _translated_calls(response, definitions=tools), checks
@@ -653,6 +653,49 @@ def _assert_expected_parallel_calls(calls: tuple[CloudToolCall, ...]) -> None:
         raise _StageFailureError("model_emission", "wrong_arguments", "add arguments did not match the diagnostic request")
     if by_intent["probe.lookup_nonce"].arguments != {"key": "alpha"}:
         raise _StageFailureError("model_emission", "wrong_arguments", "nonce arguments did not match the diagnostic request")
+
+
+def _assert_tools_accepted(
+    exchange: Exchange,
+    response: dict[str, Any],
+    *,
+    messages: list[dict[str, Any]],
+    timeout_seconds: float,
+    evidence: dict[str, Any],
+) -> None:
+    """The first tool request's transport verdict, with the one question a server error leaves open.
+
+    A model app may answer a request that carries tools with a server error while it chats
+    without them: llama.cpp's server without ``--jinja`` answers HTTP 500 "tools param requires
+    --jinja flag" (Mac gate 2026-11-30). Read as a transport error, that told the person to make
+    sure the app is open, which it was. So a failed first request is asked once more WITHOUT
+    tools, for one token: when that plain request succeeds, the app is up and it is the tool
+    request it refuses -- the same verdict as a 400/422 refusal of the tools payload. When the
+    plain request fails too, the app itself is not answering and the transport error stands.
+    """
+    status = int(response.get("status_code") or 0)
+    if 200 <= status < 300 or status in {400, 422}:
+        _assert_transport_accepted(response)
+        return
+    if status in {401, 403, 404} or not status:
+        _assert_transport_accepted(response)
+        return
+    plain = exchange(
+        messages=messages,
+        tools=(),
+        tool_choice=None,
+        max_output_tokens=1,
+        timeout_seconds=timeout_seconds,
+    )
+    evidence["exchanges"].append(_bounded_exchange_evidence("transport_without_tools", plain))
+    plain_status = int(plain.get("status_code") or 0)
+    if 200 <= plain_status < 300:
+        raise _TransportRejectedError(
+            status,
+            "tools_payload_rejected",
+            f"local endpoint answered without tools but returned HTTP {status} for the tools payload",
+        )
+    _assert_transport_accepted(response)
 
 
 def _assert_transport_accepted(response: dict[str, Any]) -> None:
