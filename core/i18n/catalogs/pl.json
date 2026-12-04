@@ -5041,7 +5041,7 @@
     "settings.row.notifications_panel.hint": "Alerty, godziny ciszy, dźwięk i powiadomienia systemowe.",
     "settings.row.appearance_theme.hint": "Jasny, ciemny lub jak w tym komputerze.",
     "settings.row.companion_pet_panel.hint": "Mały zwierzak, który może siedzieć na pulpicie.",
-    "settings.row.phone_access.hint": "Używaj VOOL z telefonu. Domyślnie wyłączone.",
+    "settings.row.phone_access.hint": "Używaj VOOL z telefonu, Telegrama lub Discorda. Domyślnie wyłączone.",
     "settings.card.advanced.screen.title": "Udostępnianie ekranu",
     "settings.card.advanced.pages.title": "Dodatkowe strony",
     "settings.row.hide_name_on_screen.hint": "Ukryj swoje imię, zanim udostępnisz ekran.",
@@ -5864,7 +5864,7 @@
     "disclosure.allow_project_files": "Zezwól dla tego projektu",
     "disclosure.project_files_allowed": "Zezwolono dla tego projektu. Przygotowuję żądanie z plikami…"
   },
-  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
+  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
