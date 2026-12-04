@@ -65,7 +65,7 @@ def test_settings_state_the_shared_effect_once_per_page(tmp_path):
 
                 # Usage & Budgets on a computer that only runs local models: no paid model rows at all.
                 page.locator(".nav-item[data-group='budgets']").click()
-                page.wait_for_selector("#paneBody [data-row='ram_reserve_pct']", timeout=10000)
+                page.wait_for_selector("#paneBody [data-row='ram_reserve_pct']", state="attached", timeout=10000)  # under More settings
                 assert page.locator("#paneBody [data-row='spend']").count() == 0
                 assert page.locator("#paneBody [data-row='daily_token_budget']").count() == 0
                 page.close()
@@ -77,9 +77,9 @@ def test_settings_state_the_shared_effect_once_per_page(tmp_path):
                 # Usage & Budgets: its rows differ ("immediately" / "next message"), so nothing is
                 # summarised at the top and each row keeps its own line.
                 page.locator(".nav-item[data-group='budgets']").click()
-                page.wait_for_selector("#paneBody [data-row='ram_reserve_pct']", timeout=10000)
+                page.wait_for_selector("#paneBody [data-row='ram_reserve_pct']", state="attached", timeout=10000)  # under More settings
                 assert page.locator("#paneMeta").is_hidden()
-                row_lines = page.locator("#paneBody .row-meta").all_inner_texts()
+                row_lines = page.locator("#paneBody .row-meta").all_text_contents()  # the limits rows sit folded under More settings
                 assert any("Applies immediately." in line for line in row_lines), row_lines
                 assert any("Applies from your next message" in line for line in row_lines), row_lines
 

@@ -5863,9 +5863,10 @@
     "settings.kit.glance": "概要",
     "settings.kit.unknown": "読み取れません",
     "settings.kit.needs": "確認が必要: {n}",
-    "settings.kit.all_set": "問題なし"
+    "settings.kit.all_set": "問題なし",
+    "settings.kit.held": "保留中(費用は未確定)"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "18f7c52ee12af32e6d29799752e42073ebead6e27a9af570dd20889acc964591",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
