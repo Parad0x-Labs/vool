@@ -603,6 +603,36 @@ def maybe_answer(
         loop_ask = f"{text}\n[Look only in {ctx.scope}.]"
         if carried and carried != text:
             loop_ask = f"{text}\n[The earlier ask, now in {ctx.scope}: {carried}]\n[Look only in {ctx.scope}.]"
+    # Admitted only because a word of the ask is in a file's name or a document's text, and not an ask about the
+    # owner's own things, a follow-up, or a judge's reading: the files are searched here first, with no model call,
+    # and only to settle that the turn is NOT this loop's. Finding nothing, it goes on to the normal answer with no
+    # model call spent; before, the model was asked first, reminded to look, asked again, and the turn still fell
+    # through: up to three paid calls for one question on a paid cloud model (measured 2026-12-04, served, three
+    # billed requests for one turn). Finding something decides nothing: the turn goes the way it always did, where
+    # the model has to choose the find, so a developer or chat-history ask that merely shares a word with a file
+    # still goes to its own lane (PR 371 review: a hit taken as eligibility took skill, code-task and chat-search
+    # turns away from their lanes whenever the home held a file with a matching word).
+    if not (explicit_own or decision.by_judgement or prior_evidence or route.asks_about_own_files_or_computer(text)
+            or route.is_privacy_ask(text)):
+        from core.clean_loop.loop import _run_tool
+
+        searched_from = len(ctx.receipts)
+        try:
+            outcome = _run_tool(default_registry(), {"tool": "find", "query": loop_ask}, ctx)
+        except BoundaryStop:
+            raise
+        except Exception:
+            _LOG.exception("clean loop: first search failed")
+            outcome = None
+        # Only a complete search that found nothing settles it (core.clean_loop.tools marks that result empty). A
+        # search that could not run, or could not yet read every document, settles nothing: the turn goes the old way.
+        if outcome is not None and outcome.empty:
+            context["clean_local_loop_route"] = "searched_first_found_nothing"
+            _LOG.info("clean loop fell through: %s", "searched_first_found_nothing")
+            _clear_evidence(session_id)
+            return None
+        # The turn goes on exactly as before: this search is not one of its steps, and nothing it read is evidence.
+        del ctx.receipts[searched_from:]
     try:
         loop_result = run_loop(
             loop_ask,
@@ -611,6 +641,8 @@ def maybe_answer(
             ctx=ctx,
             history=_history(context, text),
             prior_evidence=prior_evidence,
+            # Evidence the last turn read is a look already: a follow-up answered from it needs no reminder to look.
+            looked=bool(prior_evidence.strip()),
         )
         read_nothing = not productive_steps(loop_result)
         # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
@@ -670,6 +702,7 @@ def maybe_answer(
                     ctx=ctx,
                     history=_history(context, text),
                     prior_evidence=prior_evidence,
+                    looked=bool(prior_evidence.strip()),
                 )
                 loop_result.model_calls += first_calls + 1
                 loop_result.think_ms += first_ms
