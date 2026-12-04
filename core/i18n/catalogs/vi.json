@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "Đã tạm dừng",
     "settings.kit.name": "VOOL gọi bạn là",
     "settings.kit.name_unset": "Chưa đặt",
-    "settings.kit.remembered": "Đã ghi nhớ về bạn"
+    "settings.kit.remembered": "Đã ghi nhớ về bạn",
+    "settings.kit.email_accounts": "Tài khoản email",
+    "settings.kit.none_yet": "Chưa có",
+    "settings.kit.accounts_broken": "{n} cần xem lại",
+    "settings.kit.sends_from": "Gửi từ",
+    "settings.kit.sending": "Gửi",
+    "settings.kit.sending_held": "Đang tạm giữ",
+    "settings.kit.sending_ok": "Không bị giữ",
+    "settings.kit.calendar_accounts": "Tài khoản lịch"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

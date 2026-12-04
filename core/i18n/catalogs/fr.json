@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "En pause",
     "settings.kit.name": "Comment VOOL vous appelle",
     "settings.kit.name_unset": "Non défini",
-    "settings.kit.remembered": "Retenu à votre sujet"
+    "settings.kit.remembered": "Retenu à votre sujet",
+    "settings.kit.email_accounts": "Comptes e-mail",
+    "settings.kit.none_yet": "Aucun pour l’instant",
+    "settings.kit.accounts_broken": "{n} à vérifier",
+    "settings.kit.sends_from": "Envoie depuis",
+    "settings.kit.sending": "Envoi",
+    "settings.kit.sending_held": "En attente",
+    "settings.kit.sending_ok": "Pas en attente",
+    "settings.kit.calendar_accounts": "Comptes d’agenda"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

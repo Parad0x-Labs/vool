@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "Wstrzymana",
     "settings.kit.name": "Jak VOOL cię nazywa",
     "settings.kit.name_unset": "Nie ustawiono",
-    "settings.kit.remembered": "Zapamiętane o tobie"
+    "settings.kit.remembered": "Zapamiętane o tobie",
+    "settings.kit.email_accounts": "Konta e-mail",
+    "settings.kit.none_yet": "Jeszcze brak",
+    "settings.kit.accounts_broken": "Do sprawdzenia: {n}",
+    "settings.kit.sends_from": "Wysyła z",
+    "settings.kit.sending": "Wysyłanie",
+    "settings.kit.sending_held": "Wstrzymane",
+    "settings.kit.sending_ok": "Nie wstrzymane",
+    "settings.kit.calendar_accounts": "Konta kalendarza"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
