@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "Takvim hesapları",
     "settings.kit.away_failed": "Başlatılamadı",
     "settings.kit.phones": "Eşleşmiş telefonlar",
-    "settings.kit.chat_apps": "Sohbet uygulamaları"
+    "settings.kit.chat_apps": "Sohbet uygulamaları",
+    "settings.kit.notifications": "Uyarılar",
+    "settings.kit.mac_alerts": "Mac bildirimleri",
+    "settings.kit.mac_refused": "macOS reddetti",
+    "settings.kit.quiet_hours": "Sessiz saatler",
+    "settings.kit.mail_alerts": "Yeni posta uyarıları",
+    "settings.kit.mail_paused": "Duraklatıldı: çevrimiçi kapalı",
+    "settings.kit.mail_reconnect": "Yeniden oturum açın",
+    "settings.kit.mail_not_checked": "Kontrol edilemedi",
+    "settings.kit.sound": "Ses"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
