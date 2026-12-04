@@ -47,5 +47,8 @@ jobs:
       - name: Gate the change against its required proofs
         if: github.event_name == 'pull_request'
         run: |
+          # Diff against the base commit this run's merge ref was built on, not the base branch tip:
+          # when main moves after the merge ref is made, the tip would count main's own new
+          # deletions and additions as this pull request's change.
           git fetch --no-tags origin "${{ github.base_ref }}"
-          python ops/impact/governor.py gate --base "origin/${{ github.base_ref }}" --format github
+          python ops/impact/governor.py gate --base "${{ github.event.pull_request.base.sha }}" --format github
