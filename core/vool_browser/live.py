@@ -109,7 +109,14 @@ def set_enabled(value: bool) -> dict[str, Any]:
         _root().mkdir(parents=True, exist_ok=True, mode=0o700)
         target = _root() / "setting.json"
         temp = target.with_suffix(".tmp")
-        temp.write_text(json.dumps({**_saved(), "enabled": value}))
+        saved = _saved()
+        if not target.exists():
+            # Turned on for the first time: VOOL's own steps start in the separate view (one page, nothing
+            # remembered), not the window where the person is signed in to sites. Working in that window is the
+            # person's own choice, the switch beside this one (sls 2026-12-04, SETTINGS-AUDIT fix 4). A computer
+            # that had the browser before keeps what it had.
+            saved.setdefault("agent_in_window", False)
+        temp.write_text(json.dumps({**saved, "enabled": value}))
         temp.replace(target)
         if not value:
             _stop_each(list(_SESSIONS.items()))
@@ -187,8 +194,9 @@ def session(chat: str, *, create: bool = False) -> LiveSession | None:
 def works_in_window() -> bool:
     """Whether VOOL's own browser steps run in the person's VOOL browser window.
 
-    On unless the person switched it off. Off, VOOL keeps to the separate view: one page,
-    page scripts off, nothing remembered.
+    Off on a computer that first turned the browser on after it became the person's choice (set_enabled
+    writes it); on for one that had the browser before, unless switched off. Off, VOOL keeps to the
+    separate view: one page, page scripts off, nothing remembered.
     """
     try:
         return json.loads((_root() / "setting.json").read_text()).get("agent_in_window") is not False

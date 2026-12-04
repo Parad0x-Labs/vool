@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Conectado a {name}. Só esta conta pode usar este bot.",
     "phone.bot_step1": "Passo 1 de 3: crie seu bot",
     "phone.bot_step2": "Passo 2 de 3: traga a chave para cá",
-    "phone.bot_step2_help": "Copie a chave e volte aqui. O VOOL pega da área de transferência se o navegador permitir, ou cole abaixo.",
+    "phone.bot_step2_help": "Copie a chave, volte aqui e toque em \"Colar da área de transferência\", ou cole-a abaixo. Depois toque em \"Ligar aplicação de mensagens\".",
     "phone.bot_paste_button": "Colar da área de transferência",
     "phone.bot_clip_empty": "A área de transferência ainda não tem uma chave de bot. Copie a chave inteira e tente de novo.",
     "phone.bot_clip_blocked": "O navegador não permitiu ler a área de transferência. Cole a chave no campo.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Idioma do app",
     "settings.quick.app_language_hint": "O idioma dos menus e botões."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

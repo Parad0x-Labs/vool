@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "{name}님과 연결되었습니다. 이 봇은 이 계정만 쓸 수 있습니다.",
     "phone.bot_step1": "1/3단계: 봇 만들기",
     "phone.bot_step2": "2/3단계: 키를 여기로 가져오기",
-    "phone.bot_step2_help": "키를 복사한 뒤 여기로 돌아오세요. 브라우저가 허용하면 VOOL이 클립보드에서 가져오고, 아니면 아래에 붙여넣으세요.",
+    "phone.bot_step2_help": "키를 복사한 뒤 여기로 돌아와 '클립보드에서 붙여넣기'을(를) 누르거나 아래에 붙여 넣으세요. 그런 다음 '채팅 앱 연결'을(를) 누르세요.",
     "phone.bot_paste_button": "클립보드에서 붙여넣기",
     "phone.bot_clip_empty": "클립보드에 아직 봇 키가 없습니다. 키 전체를 복사한 뒤 다시 시도하세요.",
     "phone.bot_clip_blocked": "브라우저가 클립보드 읽기를 허용하지 않았습니다. 키를 칸에 붙여넣으세요.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "앱 언어",
     "settings.quick.app_language_hint": "메뉴와 버튼의 언어입니다."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

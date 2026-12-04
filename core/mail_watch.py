@@ -451,7 +451,7 @@ class MailWatchPoller:
         keys = sorted(str(entry.get("key") or _fallback_key(entry)) for entry in fresh)
         digest = hashlib.sha256(json.dumps([account, keys]).encode("utf-8")).hexdigest()[:24]
         preferences = notification_center.load_preferences(get_connection_fn=self._get_connection_fn)
-        details = bool(preferences.get("mail_alert_details", True))
+        details = bool(preferences.get("mail_alert_details", False))
         count = len(fresh)
         # Details off: the alert holds the count only. No sender or subject is stored in it, so neither the bell,
         # macOS nor a later setting change can show them.

@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "تم الربط مع {name}. هذا الحساب وحده يمكنه استخدام البوت.",
     "phone.bot_step1": "الخطوة 1 من 3: أنشئ البوت",
     "phone.bot_step2": "الخطوة 2 من 3: أحضر المفتاح إلى هنا",
-    "phone.bot_step2_help": "انسخ المفتاح ثم عُد إلى هنا. يأخذه VOOL من الحافظة إذا سمح المتصفح، أو الصقه أدناه.",
+    "phone.bot_step2_help": "انسخ المفتاح، ثم عد إلى هنا واضغط لصق من الحافظة، أو الصقه أدناه. ثم اضغط توصيل تطبيق المحادثة.",
     "phone.bot_paste_button": "لصق من الحافظة",
     "phone.bot_clip_empty": "لا تحتوي الحافظة على مفتاح بوت بعد. انسخ المفتاح كاملًا ثم حاول مرة أخرى.",
     "phone.bot_clip_blocked": "لم يسمح المتصفح بقراءة الحافظة. الصق المفتاح في الحقل بدلًا من ذلك.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "لغة التطبيق",
     "settings.quick.app_language_hint": "لغة القوائم والأزرار."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

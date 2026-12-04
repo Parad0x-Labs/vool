@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Verbunden mit {name}. Nur dieses Konto kann den Bot nutzen.",
     "phone.bot_step1": "Schritt 1 von 3: Bot erstellen",
     "phone.bot_step2": "Schritt 2 von 3: Schlüssel hierher holen",
-    "phone.bot_step2_help": "Kopiere den Schlüssel und komm hierher zurück. VOOL übernimmt ihn aus der Zwischenablage, wenn dein Browser es erlaubt, oder füge ihn unten ein.",
+    "phone.bot_step2_help": "Kopiere den Schlüssel, komm dann hierher zurück und drücke „Aus Zwischenablage einfügen“ oder füge ihn unten ein. Drücke dann „Chat-App verbinden“.",
     "phone.bot_paste_button": "Aus Zwischenablage einfügen",
     "phone.bot_clip_empty": "In der Zwischenablage ist noch kein Bot-Schlüssel. Kopiere den ganzen Schlüssel und versuche es erneut.",
     "phone.bot_clip_blocked": "Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Füge den Schlüssel stattdessen ins Feld ein.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "App-Sprache",
     "settings.quick.app_language_hint": "Die Sprache von Menüs und Schaltflächen."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

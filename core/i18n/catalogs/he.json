@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "מחובר אל {name}. רק החשבון הזה יכול להשתמש בבוט.",
     "phone.bot_step1": "שלב 1 מתוך 3: יצירת הבוט",
     "phone.bot_step2": "שלב 2 מתוך 3: הבאת המפתח לכאן",
-    "phone.bot_step2_help": "העתיקו את המפתח וחזרו לכאן. VOOL ייקח אותו מהלוח אם הדפדפן מאפשר, או הדביקו אותו למטה.",
+    "phone.bot_step2_help": "העתק את המפתח, חזור לכאן ולחץ על \"הדבקה מהלוח\", או הדבק אותו למטה. אחר כך לחץ על \"חיבור יישום צ׳אט\".",
     "phone.bot_paste_button": "הדבקה מהלוח",
     "phone.bot_clip_empty": "בלוח עדיין אין מפתח בוט. העתיקו את המפתח המלא ונסו שוב.",
     "phone.bot_clip_blocked": "הדפדפן לא אפשר לקרוא את הלוח. הדביקו את המפתח בתיבה.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "שפת האפליקציה",
     "settings.quick.app_language_hint": "השפה של התפריטים והכפתורים."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

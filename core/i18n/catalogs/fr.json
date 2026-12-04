@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Connecté à {name}. Seul ce compte peut utiliser ce bot.",
     "phone.bot_step1": "Étape 1 sur 3 : créez votre bot",
     "phone.bot_step2": "Étape 2 sur 3 : apportez la clé ici",
-    "phone.bot_step2_help": "Copiez la clé, puis revenez ici. VOOL la récupère dans le presse-papiers si votre navigateur le permet, sinon collez-la ci-dessous.",
+    "phone.bot_step2_help": "Copiez la clé, puis revenez ici et appuyez sur « Coller depuis le presse-papiers », ou collez-la ci-dessous. Appuyez ensuite sur « Connecter la messagerie ».",
     "phone.bot_paste_button": "Coller depuis le presse-papiers",
     "phone.bot_clip_empty": "Le presse-papiers ne contient pas encore de clé de bot. Copiez la clé entière, puis réessayez.",
     "phone.bot_clip_blocked": "Le navigateur n’a pas autorisé la lecture du presse-papiers. Collez la clé dans le champ.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Langue de l’app",
     "settings.quick.app_language_hint": "La langue des menus et des boutons."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
