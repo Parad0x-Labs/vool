@@ -1023,7 +1023,7 @@ def dispatch_companion(
 # checked against the text they cover.
 _SCREEN_ONLY_ACTIONS = frozenset({
     "devices.me", "status.snapshot", "chats.list", "chats.history", "chats.send",
-    "approvals.pending", "approvals.resolve", "notifications.poll",
+    "approvals.pending", "approvals.resolve", "notifications.poll", "notifications.feed",
 })
 
 
