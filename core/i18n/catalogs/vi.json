@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "Giữ chỗ cho mỗi lệnh gọi (USD)",
     "xfull.no_features": "Không có tính năng phù hợp.",
     "xfull.save": "Lưu tính năng và giới hạn",
-    "xfull.disable_now": "Tắt các lệnh gọi",
+    "xfull.disable_now": "Dừng yêu cầu tới X",
     "xfull.reload": "Tải lại cài đặt đã lưu",
     "xfull.device_note": "Cần phê duyệt trên thiết bị để bật hoặc thay đổi các tính năng đang hoạt động.",
     "xfull.billing_note": "X tính phí vào tài khoản nhà phát triển của bạn. Các khoản giữ chỗ có phí được giữ lại cho đến khi đối soát hóa đơn. Giới hạn hằng ngày và hằng tháng bao gồm cả chi tiêu khác được VOOL ghi nhận.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Xóa webhook",
     "xop.validateWebhooks": "Xác thực webhook",
     "xfull.extra_permission": "Cần thêm một quyền X mà bước đăng nhập chưa yêu cầu.",
+    "xfull.advanced": "Nâng cao: tính năng X, chi phí và giới hạn",
+    "xfull.count": "Đã cho phép {count} tính năng X.",
     "goal.state_queued": "Đang chờ",
     "goal.state_planning": "Đang lập kế hoạch",
     "goal.state_running": "Đang chạy",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

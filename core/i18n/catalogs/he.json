@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "שריון לכל קריאה (USD)",
     "xfull.no_features": "לא נמצאו תכונות מתאימות.",
     "xfull.save": "שמירת תכונות ומגבלות",
-    "xfull.disable_now": "כיבוי קריאות",
+    "xfull.disable_now": "לעצור בקשות ל-X",
     "xfull.reload": "טעינה מחדש של ההגדרות השמורות",
     "xfull.device_note": "הפעלה או שינוי של תכונות פעילות דורשים אישור במכשיר.",
     "xfull.billing_note": "X מחייבת את חשבון המפתח שלך. סכומים ששוריינו לקריאות בתשלום נשארים מוחזקים עד להתאמת החיובים. המגבלות היומיות והחודשיות כוללות גם הוצאות אחרות שנרשמו ב-VOOL.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "מחיקת Webhook",
     "xop.validateWebhooks": "אימות Webhook",
     "xfull.extra_permission": "נדרשת הרשאת X נוספת שההתחברות עדיין לא מבקשת.",
+    "xfull.advanced": "מתקדם: תכונות X, עלויות ומגבלות",
+    "xfull.count": "{count} תכונות X מותרות.",
     "goal.state_queued": "בתור",
     "goal.state_planning": "מתוכנן",
     "goal.state_running": "פועל",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

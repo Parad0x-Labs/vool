@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "Reserva por llamada (USD)",
     "xfull.no_features": "No hay funciones coincidentes.",
     "xfull.save": "Guardar funciones y límites",
-    "xfull.disable_now": "Desactivar llamadas",
+    "xfull.disable_now": "Detener las solicitudes a X",
     "xfull.reload": "Recargar los ajustes guardados",
     "xfull.device_note": "Se necesita aprobación en el dispositivo para activar o cambiar funciones activas.",
     "xfull.billing_note": "X factura a tu cuenta de desarrollador. Las reservas de pago se mantienen hasta conciliar la facturación. Los límites diarios y mensuales incluyen otros gastos registrados por VOOL.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Eliminar el webhook",
     "xop.validateWebhooks": "Validar el webhook",
     "xfull.extra_permission": "Necesita un permiso adicional de X que el inicio de sesión aún no solicita.",
+    "xfull.advanced": "Avanzado: funciones de X, costes y límites",
+    "xfull.count": "{count} funciones de X permitidas.",
     "goal.state_queued": "En cola",
     "goal.state_planning": "Planificando",
     "goal.state_running": "En curso",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

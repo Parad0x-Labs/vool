@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "호출당 예약 금액 (USD)",
     "xfull.no_features": "일치하는 기능이 없습니다.",
     "xfull.save": "기능과 한도 저장",
-    "xfull.disable_now": "호출 끄기",
+    "xfull.disable_now": "X 요청 중지",
     "xfull.reload": "저장된 설정 다시 불러오기",
     "xfull.device_note": "활성 기능을 켜거나 변경하려면 기기에서 승인해야 합니다.",
     "xfull.billing_note": "X에서 개발자 계정에 요금을 청구합니다. 유료 예약 금액은 청구 내역을 대조할 때까지 유지됩니다. 일일 및 월간 한도에는 VOOL에 기록된 다른 지출도 포함됩니다.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "웹훅 삭제",
     "xop.validateWebhooks": "웹훅 검증",
     "xfull.extra_permission": "로그인할 때 아직 요청하지 않는 추가 X 권한이 필요합니다.",
+    "xfull.advanced": "고급: X 기능, 비용, 한도",
+    "xfull.count": "허용된 X 기능: {count}개.",
     "goal.state_queued": "대기 중",
     "goal.state_planning": "계획 중",
     "goal.state_running": "실행 중",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
     "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

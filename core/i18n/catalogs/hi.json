@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "प्रति कॉल आरक्षित राशि (USD)",
     "xfull.no_features": "कोई मिलती सुविधा नहीं।",
     "xfull.save": "सुविधाएँ और सीमाएँ सहेजें",
-    "xfull.disable_now": "कॉल बंद करें",
+    "xfull.disable_now": "X अनुरोध रोकें",
     "xfull.reload": "सहेजी गई सेटिंग फिर लोड करें",
     "xfull.device_note": "सक्रिय सुविधाएँ चालू करने या बदलने के लिए डिवाइस पर मंज़ूरी ज़रूरी है।",
     "xfull.billing_note": "X आपके डेवलपर खाते से शुल्क लेता है। बिल का मिलान होने तक सशुल्क आरक्षित राशि रोककर रखी जाती है। दैनिक और मासिक सीमाओं में VOOL में दर्ज दूसरे खर्च भी शामिल हैं।",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "वेबहुक हटाएँ",
     "xop.validateWebhooks": "वेबहुक सत्यापित करें",
     "xfull.extra_permission": "इसके लिए एक अतिरिक्त X अनुमति चाहिए, जो साइन-इन अभी नहीं माँगता।",
+    "xfull.advanced": "उन्नत: X सुविधाएँ, लागत और सीमाएँ",
+    "xfull.count": "{count} X सुविधाओं की अनुमति है।",
     "goal.state_queued": "कतार में",
     "goal.state_planning": "योजना बन रही है",
     "goal.state_running": "चल रहा है",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
     "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

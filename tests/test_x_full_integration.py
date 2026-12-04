@@ -258,6 +258,9 @@ def test_served_settings_prices_save_reload_disable_without_provider_calls(vault
         host.locator('.x-features-save').wait_for()
         assert catalog_for(locale).text('xfull.title') in host.inner_text()
         assert not x_capabilities.load()['enabled'] and not prompts
+        # The feature list, costs and limits are under Advanced: the person opens it.
+        assert not host.locator('.x-features-search').is_visible()
+        host.locator('.x-features-advanced > summary').click()
         host.locator('.x-features-access').fill('My selected access')
         host.locator('.x-features-enabled').check()
         for limit in host.locator('[data-x-limit]').all():
@@ -283,6 +286,8 @@ def test_served_settings_prices_save_reload_disable_without_provider_calls(vault
         assert prompts[0].startswith(catalog_for(locale).text('xfull.device_prompt').split('{')[0])
         page.reload()
         host.locator('.x-features-off').wait_for()
+        assert '1' in host.locator('.x-features-count').inner_text(), host.locator('.x-features-count').inner_text()
+        host.locator('.x-features-advanced > summary').click()
         host.locator('.x-features-search').fill('searchCommunities')
         assert row.locator('.x-feature-price').input_value() == price
         host.locator('.x-features-off').click()
@@ -334,7 +339,7 @@ def test_x_control_translations_are_supplied_in_every_catalog():
     from core.i18n.catalog import CATALOGS_DIR, catalog_for, source_catalog_sha256
 
     keys = {key for key in catalog_for('en').keys if key.startswith('xfull.')}
-    assert len(keys) == 42  # 41 X controls + extra_permission (19 Oct)
+    assert len(keys) == 44  # 41 X controls + extra_permission (19 Oct) + the Advanced fold and its count (4 Dec)
     for path in CATALOGS_DIR.glob('*.json'):
         data = json.loads(path.read_text())
         catalog = catalog_for(data['locale'])

@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "每次调用预留金额（USD）",
     "xfull.no_features": "没有匹配的功能。",
     "xfull.save": "保存功能和限额",
-    "xfull.disable_now": "关闭调用",
+    "xfull.disable_now": "停止 X 请求",
     "xfull.reload": "重新加载已保存的设置",
     "xfull.device_note": "启用或更改已启用的功能需要在设备上批准。",
     "xfull.billing_note": "X 向你的开发者账号收费。付费预留金额将保持冻结，直到完成账单核对。 每日和每月限额也包括 VOOL 记录的其他支出。",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "删除 Webhook",
     "xop.validateWebhooks": "验证 Webhook",
     "xfull.extra_permission": "需要一项登录时尚未请求的额外 X 权限。",
+    "xfull.advanced": "高级：X 功能、费用和上限",
+    "xfull.count": "已允许 {count} 项 X 功能。",
     "goal.state_queued": "排队中",
     "goal.state_planning": "规划中",
     "goal.state_running": "运行中",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

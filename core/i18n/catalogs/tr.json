@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "Çağrı başına rezerv (USD)",
     "xfull.no_features": "Eşleşen özellik yok.",
     "xfull.save": "Özellikleri ve sınırları kaydet",
-    "xfull.disable_now": "Çağrıları kapat",
+    "xfull.disable_now": "X isteklerini durdur",
     "xfull.reload": "Kayıtlı ayarları yeniden yükle",
     "xfull.device_note": "Etkin özellikleri açmak veya değiştirmek için cihazda onay gerekir.",
     "xfull.billing_note": "X, geliştirici hesabınıza ücret yansıtır. Ücretli rezervler fatura mutabakatına kadar tutulur. Günlük ve aylık sınırlar, VOOL tarafından kaydedilen diğer harcamaları da içerir.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Webhook’u sil",
     "xop.validateWebhooks": "Webhook’u doğrula",
     "xfull.extra_permission": "Oturum açma işleminin henüz istemediği ek bir X izni gerekiyor.",
+    "xfull.advanced": "Gelişmiş: X özellikleri, maliyetler ve sınırlar",
+    "xfull.count": "İzin verilen X özelliği: {count}.",
     "goal.state_queued": "Kuyrukta",
     "goal.state_planning": "Planlanıyor",
     "goal.state_running": "Çalışıyor",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
     "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "1回あたりの予約額（USD）",
     "xfull.no_features": "一致する機能はありません。",
     "xfull.save": "機能と上限を保存",
-    "xfull.disable_now": "呼び出しを無効にする",
+    "xfull.disable_now": "X へのリクエストを停止",
     "xfull.reload": "保存済み設定を再読み込み",
     "xfull.device_note": "有効な機能の追加や変更には、端末での承認が必要です。",
     "xfull.billing_note": "Xは開発者アカウントに請求します。有料の予約額は、請求の照合が済むまで確保されます。 1日と1か月の上限には、VOOLが記録したほかの支出も含まれます。",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Webhookを削除",
     "xop.validateWebhooks": "Webhookを検証",
     "xfull.extra_permission": "ログイン時にまだ求めていない、Xの追加の権限が必要です。",
+    "xfull.advanced": "詳細：X の機能、費用、上限",
+    "xfull.count": "許可された X の機能：{count} 件。",
     "goal.state_queued": "待機中",
     "goal.state_planning": "計画中",
     "goal.state_running": "実行中",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

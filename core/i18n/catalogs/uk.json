@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "Резерв на виклик (USD)",
     "xfull.no_features": "Відповідних функцій немає.",
     "xfull.save": "Зберегти функції та обмеження",
-    "xfull.disable_now": "Вимкнути виклики",
+    "xfull.disable_now": "Зупинити запити до X",
     "xfull.reload": "Завантажити збережені налаштування",
     "xfull.device_note": "Для ввімкнення або зміни активних функцій потрібне підтвердження на пристрої.",
     "xfull.billing_note": "X виставляє рахунки вашому обліковому запису розробника. Платні резерви утримуються до звіряння нарахувань. Денні та місячні обмеження враховують також інші витрати, записані у VOOL.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Видалити вебхук",
     "xop.validateWebhooks": "Перевірити вебхук",
     "xfull.extra_permission": "Потрібен додатковий дозвіл X, якого вхід поки не запитує.",
+    "xfull.advanced": "Додатково: функції X, вартість і ліміти",
+    "xfull.count": "Дозволено функцій X: {count}.",
     "goal.state_queued": "У черзі",
     "goal.state_planning": "Планування",
     "goal.state_running": "Виконується",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
     "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

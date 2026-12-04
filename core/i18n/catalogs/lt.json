@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "Rezervuoti užklausai (USD)",
     "xfull.no_features": "Atitinkančių funkcijų nėra.",
     "xfull.save": "Išsaugoti funkcijas ir ribas",
-    "xfull.disable_now": "Išjungti užklausas",
+    "xfull.disable_now": "Sustabdyti X užklausas",
     "xfull.reload": "Iš naujo įkelti išsaugotas nuostatas",
     "xfull.device_note": "Norint įjungti arba keisti aktyvias funkcijas, reikia patvirtinti įrenginyje.",
     "xfull.billing_note": "X mokesčius skaičiuoja jūsų kūrėjo paskyrai. Mokamų užklausų rezervacijos lieka sulaikytos, kol sutikrinama sąskaita. Dienos ir mėnesio ribos apima ir kitas VOOL užregistruotas išlaidas.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "Ištrinti webhook",
     "xop.validateWebhooks": "Patikrinti webhook",
     "xfull.extra_permission": "Reikia papildomo X leidimo, kurio prisijungimas dar neprašo.",
+    "xfull.advanced": "Išplėstiniai: X funkcijos, kainos ir ribos",
+    "xfull.count": "Leidžiamos X funkcijos: {count}.",
     "goal.state_queued": "Eilėje",
     "goal.state_planning": "Planuojama",
     "goal.state_running": "Vykdoma",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
     "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

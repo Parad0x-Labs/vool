@@ -3159,7 +3159,7 @@
     "xfull.feature_cost": "المبلغ المحجوز لكل استدعاء (USD)",
     "xfull.no_features": "لا توجد ميزات مطابقة.",
     "xfull.save": "حفظ الميزات والحدود",
-    "xfull.disable_now": "إيقاف الاستدعاءات",
+    "xfull.disable_now": "إيقاف طلبات X",
     "xfull.reload": "إعادة تحميل الإعدادات المحفوظة",
     "xfull.device_note": "يلزم الإقرار على الجهاز لتفعيل الميزات النشطة أو تغييرها.",
     "xfull.billing_note": "تُحصّل X الرسوم من حساب المطوّر لديك. تبقى المبالغ المدفوعة محجوزة حتى مطابقة الفوترة. تشمل الحدود اليومية والشهرية أيضًا النفقات الأخرى المسجلة في VOOL.",
@@ -3454,6 +3454,8 @@
     "xop.deleteWebhooks": "حذف Webhook",
     "xop.validateWebhooks": "التحقق من Webhook",
     "xfull.extra_permission": "تحتاج إلى إذن إضافي من X لا يطلبه تسجيل الدخول بعد.",
+    "xfull.advanced": "متقدم: ميزات X وتكاليفها وحدودها",
+    "xfull.count": "ميزات X المسموح بها: {count}.",
     "goal.state_queued": "في قائمة الانتظار",
     "goal.state_planning": "جارٍ التخطيط",
     "goal.state_running": "قيد التنفيذ",
@@ -5859,7 +5861,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "1a0f86c0a89750d3f33fae0a838133cc5349392f8a7f2f18474487a3e916d41f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
