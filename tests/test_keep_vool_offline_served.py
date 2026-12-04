@@ -11,8 +11,8 @@ from tests import served_browser
 
 
 def _boundary(daemon):
-    from urllib.request import urlopen
     import json
+    from urllib.request import urlopen
 
     with urlopen(daemon.base_url + "/api/onboarding/pact?view=boundary", timeout=30) as response:
         return json.loads(response.read().decode())
