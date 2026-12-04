@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "Wie sehr VOOL fluchen darf, wenn überhaupt, wenn der Ton es verlangt. 0 % heißt nie.",
     "settings.row.profanity_level.label": "Fluchen",
     "settings.row.profile_items.effect": "Gilt ab deiner nächsten Nachricht. Eine Antwort, die gerade geschrieben wird, behält die alte Einstellung.",
-    "settings.row.profile_items.help": "Jeder Eintrag zeigt seinen Wert, Geltungsbereich, Ursprung und die letzte Nutzung. Bearbeiten, Vergessen, Bereich verschieben und Vorheriges wiederherstellen wirken auf je einen Eintrag; Pause stoppt jedes neue Lernen, bis du fortsetzt; Export gibt dir jede aktive Eintragung als ein Dokument. Nichts, was hier erinnert wird, berechtigt VOOL zu Lesen, Senden, Veröffentlichen oder Ausgeben.",
+    "settings.row.profile_items.help": "Jeder Eintrag zeigt seinen Wert, wo er gilt, woher er stammt und wann er zuletzt genutzt wurde. Die Schaltflächen neben einem Eintrag ändern nur diesen Eintrag. Pause stoppt jedes neue Lernen, bis du fortsetzt; Export gibt dir jeden aktiven Eintrag als ein Dokument. Nichts, was hier erinnert wird, berechtigt VOOL zu Lesen, Senden, Veröffentlichen oder Ausgeben.",
     "settings.row.profile_items.label": "Was VOOL sich merkt",
     "settings.row.provider_guide.help": "Wählen Sie eine Kategorie, öffnen Sie die offizielle Anbieterwebsite und fügen Sie unten Ihren Schlüssel hinzu.",
     "settings.row.provider_guide.label": "Anbieter finden",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "Rückgängig machen fehlgeschlagen.",
     "settings.retry": "Erneut versuchen",
     "settings.profile.scope_for": "Wo {item} gilt",
-    "settings.profile.move": "Geltungsbereich ändern",
+    "settings.profile.move": "Ändern, wo es gilt",
     "settings.profile.already_there": "Das gilt dort schon.",
     "settings.profile.moved": "Verschoben.",
     "settings.profile.restore": "Vorherigen Stand wiederherstellen",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Projekte",
     "disclosure.project_files_off": "In diesem Projekt angehängte Dateien bleiben auf diesem Computer und sind daher nicht in dieser Anfrage.",
     "disclosure.allow_project_files": "Für dieses Projekt erlauben",
-    "disclosure.project_files_allowed": "Für dieses Projekt erlaubt. Die Anfrage wird mit ihren Dateien vorbereitet …"
+    "disclosure.project_files_allowed": "Für dieses Projekt erlaubt. Die Anfrage wird mit ihren Dateien vorbereitet …",
+    "settings.profile.default_email_value": "das in den E-Mail-Einstellungen gewählte Postfach"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

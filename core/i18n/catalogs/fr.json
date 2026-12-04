@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "À quel point VOOL peut jurer, si tant est qu’il le puisse, quand le ton s’y prête. 0 % signifie jamais.",
     "settings.row.profanity_level.label": "Gros mots",
     "settings.row.profile_items.effect": "S’applique à partir de votre prochain message. Une réponse déjà en cours d’écriture garde l’ancien réglage.",
-    "settings.row.profile_items.help": "Chaque élément montre sa valeur, sa portée, son origine et sa dernière utilisation. Modifier, Oublier, Déplacer la portée et Restaurer le précédent agissent sur un élément à la fois ; Pause empêche VOOL d'apprendre quoi que ce soit de nouveau jusqu'à reprise ; Exporter vous rend chaque élément actif en un document. Rien de retenu ici ne donne à VOOL la permission de lire, envoyer, publier ou dépenser.",
+    "settings.row.profile_items.help": "Chaque élément indique sa valeur, où il s’applique, d’où il vient et quand il a servi pour la dernière fois. Les boutons à côté d’un élément ne modifient que cet élément. Pause arrête tout nouvel apprentissage jusqu’à la reprise ; Exporter vous donne tous les éléments actifs en un seul document. Rien de ce qui est retenu ici n’autorise VOOL à lire, envoyer, publier ou dépenser.",
     "settings.row.profile_items.label": "Ce que VOOL retient",
     "settings.row.provider_guide.help": "Choisissez une catégorie, ouvrez le site officiel du fournisseur, puis ajoutez votre clé ci-dessous.",
     "settings.row.provider_guide.label": "Trouver un fournisseur",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "Impossible d’annuler.",
     "settings.retry": "Réessayer",
     "settings.profile.scope_for": "Où {item} s’applique",
-    "settings.profile.move": "Changer la portée",
+    "settings.profile.move": "Changer où cela s’applique",
     "settings.profile.already_there": "Cela s’applique déjà là.",
     "settings.profile.moved": "Déplacé.",
     "settings.profile.restore": "Rétablir la version précédente",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Projets",
     "disclosure.project_files_off": "Les fichiers joints dans ce projet restent sur cet ordinateur : ils ne font pas partie de cette requête.",
     "disclosure.allow_project_files": "Autoriser pour ce projet",
-    "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…"
+    "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…",
+    "settings.profile.default_email_value": "la boîte mail choisie dans les réglages E-mail"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

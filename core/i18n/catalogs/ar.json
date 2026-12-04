@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "إلى أي حد يمكن لـ VOOL أن يستخدم الشتائم، إن سُمح بها أصلًا، عندما تقتضي النبرة ذلك. 0% يعني أبدًا.",
     "settings.row.profanity_level.label": "الشتائم",
     "settings.row.profile_items.effect": "يُطبَّق من رسالتك التالية. الإجابة التي تُكتب الآن تحتفظ بالإعداد القديم.",
-    "settings.row.profile_items.help": "يعرض كل عنصر قيمته ونطاقه وأصله وآخر استخدام. تعديل ونسيان ونقل النطاق واستعادة السابق تعمل على عنصر واحد في كل مرة؛ الإيقاف المؤقت يمنع VOOL من تعلم الجديد حتى تستأنف؛ التصدير يعطيك كل عنصر نشط في مستند واحد. لا شيء مما يُتذكر هنا يمنح VOOL إذن قراءة أو إرسال أو نشر أو إنفاق.",
+    "settings.row.profile_items.help": "يعرض كل عنصر قيمته وأين ينطبق ومن أين جاء ومتى استُخدم آخر مرة. الأزرار بجانب العنصر تغيّر هذا العنصر وحده. يوقف الإيقاف المؤقت تعلّم VOOL أي شيء جديد حتى تستأنف؛ ويعطيك التصدير كل العناصر النشطة في مستند واحد. لا شيء محفوظ هنا يمنح VOOL إذنًا بالقراءة أو الإرسال أو النشر أو الإنفاق.",
     "settings.row.profile_items.label": "ما يتذكره VOOL",
     "settings.row.provider_guide.help": "اختر فئة وافتح الموقع الرسمي للمزود، ثم أضف مفتاحك أدناه.",
     "settings.row.provider_guide.label": "ابحث عن مزود",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "تعذّر التراجع.",
     "settings.retry": "إعادة المحاولة",
     "settings.profile.scope_for": "أين ينطبق {item}",
-    "settings.profile.move": "نقل النطاق",
+    "settings.profile.move": "تغيير مكان التطبيق",
     "settings.profile.already_there": "ينطبق هناك بالفعل.",
     "settings.profile.moved": "تم النقل.",
     "settings.profile.restore": "استعادة السابق",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "المشاريع",
     "disclosure.project_files_off": "تبقى الملفات المرفقة في هذا المشروع على هذا الكمبيوتر، لذا فهي ليست في هذا الطلب.",
     "disclosure.allow_project_files": "السماح لهذا المشروع",
-    "disclosure.project_files_allowed": "تم السماح لهذا المشروع. يجري تجهيز الطلب مع ملفاته…"
+    "disclosure.project_files_allowed": "تم السماح لهذا المشروع. يجري تجهيز الطلب مع ملفاته…",
+    "settings.profile.default_email_value": "صندوق البريد المختار في إعدادات البريد الإلكتروني"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

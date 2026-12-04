@@ -40,7 +40,7 @@ SOURCE_KEYS = (
 
 #: The badge and the summary line exactly as the page must build them (raw ids never concatenated).
 BADGE_LINE = "'default' + (def.source && def.source !== 'global' ? ' · ' + emailSourceText(def.source) : '')"
-SUMMARY_LINE = "'Default: ' + def.account + ' (' + emailSourceText(def.source || 'global') + ')'"
+SUMMARY_LINE = "'Default: ' + accountName(def.account) + ' (' + emailSourceText(def.source || 'global') + ')'"
 
 
 def _page() -> str:

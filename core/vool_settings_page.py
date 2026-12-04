@@ -678,9 +678,9 @@ def _settings_groups() -> list[dict]:
                     kind="custom",
                     widget="profile",
                     help=(
-                        "Each item shows its value, scope, origin and last use. Edit, Forget, Move "
-                        "scope and Restore previous act on one item at a time; Pause stops VOOL "
-                        "learning anything new until you resume; Export gives you every active item "
+                        "Each item shows its value, where it applies, where it came from and when it "
+                        "was last used. The buttons next to an item change only that item. Pause stops "
+                        "VOOL learning anything new until you resume; Export gives you every active item "
                         "as one document. Nothing remembered here grants VOOL permission to read, "
                         "send, post or spend."
                     ),
@@ -3391,7 +3391,7 @@ function widgetUpdates(stack) {
     stack.appendChild(more);
   }
   if (src && src.rollback_available) {
-    const rollback = el('button', 'btn', T('update.action_rollback', 'Roll back to {version}').replace('{version}', src.rollback_version || ''));
+    const rollback = el('button', 'btn', tfmt('update.action_rollback', 'Roll back to {version}', { version: src.rollback_version || '' }));
     rollback.type = 'button'; rollback.dataset.testid = 'settings-update-rollback';
     rollback.disabled = check.disabled;
     rollback.addEventListener('click', async () => {
@@ -5976,7 +5976,7 @@ function widgetPhoneAccess(host) {
       start.onclick=()=>{phoneBotOpen=platform;redrawPhoneSettings();};
       if(phoneBotOpen===platform){start.hidden=true;botForm(platform,steps,say,actions);}
     } else if(stage==='on'){
-      body.appendChild(chatAppNamed(el('p','help phone-bot-connected',device.owner_label?T('phone.bot_connected_to','Connected to {name}. Only this account can use this bot.').replace('{name}',chatAppLabel(device.owner_label)):T('phone.bot_connected','Connected. Chat with your VOOL there.')),device.owner_label));
+      body.appendChild(chatAppNamed(el('p','help phone-bot-connected',device.owner_label?tfmt('phone.bot_connected_to','Connected to {name}. Only this account can use this bot.', { name: chatAppLabel(device.owner_label) }):T('phone.bot_connected','Connected. Chat with your VOOL there.')),device.owner_label));
       if(device.bot_name) body.appendChild(chatAppNamed(el('p','help chat-app-bot',(platform==='telegram'?'@':'')+chatAppShort(device.bot_name)),device.bot_name));
       body.appendChild(el('p','help',platform==='discord'?T('phone.bot_discord_dm_only','Talk to VOOL in your private messages with the bot. No @ needed. VOOL does not read server channels, so nobody else there can use it.'):T('phone.bot_telegram_dm_only','Talk to VOOL in your private chat with the bot. No @ needed. VOOL does not read group chats, so nobody else can use it.')));
       const open=el('a','btn primary',platform==='telegram'?T('phone.bot_open_telegram','Open in Telegram'):T('phone.bot_open_discord_app','Open Discord'));
@@ -6237,7 +6237,7 @@ function widgetPhoneAccess(host) {
       box.appendChild(el('h4','phone-bot-step',T('phone.bot_step3','Step 3 of 3: say hello')));
       if (device.pairing_candidate!==null && device.pairing_candidate!==undefined) {
         /* Someone pressed Start without the code (the plain bot link): the owner says whether it was them. */
-        box.appendChild(chatAppNamed(el('p','help',T('phone.bot_candidate','{name} pressed Start in Telegram. Is this you?').replace('{name}',device.pairing_candidate?chatAppLabel(device.pairing_candidate):T('phone.bot_someone','Someone'))),device.pairing_candidate));
+        box.appendChild(chatAppNamed(el('p','help',tfmt('phone.bot_candidate','{name} pressed Start in Telegram. Is this you?', { name: device.pairing_candidate?chatAppLabel(device.pairing_candidate):T('phone.bot_someone','Someone') })),device.pairing_candidate));
         const answer=(operation)=>async()=>{yes.disabled=true;no.disabled=true;try{
           const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,platform:device.platform})});const j=await r.json();if(!r.ok||!j.ok)throw phoneFail(j.error);
           state.sources[url]=await getJSON(url);redrawPhoneSettings();
@@ -6252,7 +6252,7 @@ function widgetPhoneAccess(host) {
         box.appendChild(el('p','help',T('phone.bot_pair_telegram','Open your bot in Telegram and press Start. Use the button on this computer, or scan the code with your phone.')));
         const open=el('a','btn primary',T('phone.bot_open_telegram','Open in Telegram')); open.href=pairing.start; open.target='_blank'; open.rel='noopener noreferrer'; box.appendChild(open);
         const qr=phoneQrCanvas(pairing.start,T('phone.bot_qr','QR code that opens your bot in Telegram')); if (qr) box.appendChild(qr);
-        if (pairing.code) box.appendChild(el('p','help',T('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.').replace('{code}',pairing.code)));
+        if (pairing.code) box.appendChild(el('p','help',tfmt('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.', { code: pairing.code })));
         phoneBotWatch();
       } else if (device.platform==='discord' && pairing.invite) {
         if (device.discord_in_server && device.bot_user_id) {
@@ -6268,7 +6268,7 @@ function widgetPhoneAccess(host) {
         }
         phoneBotWatch();
       } else {
-        box.appendChild(el('p','help',T('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.').replace('{code}',pairing.code)));
+        box.appendChild(el('p','help',tfmt('phone.bot_paircode','Send /pair {code} to your bot in a private chat within five minutes.', { code: pairing.code })));
         phoneBotWatch();
       }
     }
@@ -6294,7 +6294,7 @@ function widgetPhoneAccess(host) {
       const until=(device.right_expiry || {}).computer_tools; box.checked=!!(device.rules || {}).computer_tools && !(until && until*1000<=Date.now());
       boxes.computer_tools=box; line.append(box,document.createTextNode(' '+T('phone.bot_files','Files in chosen folders'))); filesBox.appendChild(line);
       const appName=device.platform==='discord'?'Discord':'Telegram';
-      filesBox.appendChild(el('p','help',T('phone.bot_files_help','VOOL can find files in these folders and send them to you in this chat. A file sent here is kept by {app}. Nothing else on this computer is reachable. On for 30 days at a time.').replace('{app}',appName)));
+      filesBox.appendChild(el('p','help',tfmt('phone.bot_files_help','VOOL can find files in these folders and send them to you in this chat. A file sent here is kept by {app}. Nothing else on this computer is reachable. On for 30 days at a time.', { app: appName })));
       const more=el('div','chat-app-folders'); filesBox.appendChild(more);
       botFolders=el('textarea','inp'); botFolders.rows=3; botFolders.placeholder='~/Downloads';
       const scope=device.file_scope || {}; botFolders.value=(scope.mode==='folders'?(scope.folders || []):[]).join('\n');
@@ -6316,18 +6316,18 @@ function widgetPhoneAccess(host) {
       const everydayLine=el('label','phone-right'); const everyday=el('input'); everyday.type='checkbox'; everyday.dataset.right='everyday_tools';
       const everydayUntil=(device.right_expiry || {}).everyday_tools; everyday.checked=!!(device.rules || {}).everyday_tools && !(everydayUntil && everydayUntil*1000<=Date.now());
       boxes.everyday_tools=everyday; everydayLine.append(everyday,document.createTextNode(' '+T('phone.bot_everyday','Reminders, calendar, notes and contacts'))); everydayBox.appendChild(everydayLine);
-      everydayBox.appendChild(el('p','help',T('phone.bot_everyday_help','VOOL can read and change your reminders, calendar, notes and contacts from {app}. Deleting contacts, apps, commands, email and money stay on your computer. On for 30 days at a time.').replace('{app}',appName)));
+      everydayBox.appendChild(el('p','help',tfmt('phone.bot_everyday_help','VOOL can read and change your reminders, calendar, notes and contacts from {app}. Deleting contacts, apps, commands, email and money stay on your computer. On for 30 days at a time.', { app: appName })));
       /* Mail for a chat app: its own switch, off until turned on (the owner, 2026-11-27). Reading mail here puts the
          mail's text in the chat app; sending always asks on the computer, as every action a bot raises does. */
       const mailLine=el('label','phone-right'); const mail=el('input'); mail.type='checkbox'; mail.dataset.right='mail';
       const mailUntil=(device.right_expiry || {}).mail; mail.checked=!!(device.rules || {}).mail && !(mailUntil && mailUntil*1000<=Date.now());
       boxes.mail=mail; mailLine.append(mail,document.createTextNode(' '+T('phone.bot_mail','Read my mail'))); everydayBox.appendChild(mailLine);
-      everydayBox.appendChild(el('p','help chat-app-mail-help',T('phone.bot_mail_help','VOOL can read and search your connected mail from {app}. What it shows you there, like senders, subjects and message text, passes through {app} and is kept by it. Sending or replying always asks on your computer. On for 30 days at a time.').replace('{app}',appName)));
+      everydayBox.appendChild(el('p','help chat-app-mail-help',tfmt('phone.bot_mail_help','VOOL can read and search your connected mail from {app}. What it shows you there, like senders, subjects and message text, passes through {app} and is kept by it. Sending or replying always asks on your computer. On for 30 days at a time.', { app: appName })));
       /* Cloud models for a chat app: off until turned on; paid answers are held to the AI spending limits. */
       const cloudLine=el('label','phone-right'); const cloud=el('input'); cloud.type='checkbox'; cloud.dataset.right='cloud_models';
       const cloudUntil=(device.right_expiry || {}).cloud_models; cloud.checked=!!(device.rules || {}).cloud_models && !(cloudUntil && cloudUntil*1000<=Date.now());
       boxes.cloud_models=cloud; cloudLine.append(cloud,document.createTextNode(' '+T('phone.bot_cloud','Answer with my cloud models'))); everydayBox.appendChild(cloudLine);
-      everydayBox.appendChild(el('p','help',T('phone.bot_cloud_help','Answers in {app} may use your cloud models, like a chat on this computer. Paid answers count toward your AI spending limits and stop when a limit is reached. On for 30 days at a time.').replace('{app}',appName)));
+      everydayBox.appendChild(el('p','help',tfmt('phone.bot_cloud_help','Answers in {app} may use your cloud models, like a chat on this computer. Paid answers count toward your AI spending limits and stop when a limit is reached. On for 30 days at a time.', { app: appName })));
     }
     if(!isBot)holder.appendChild(el('p','help',T('phone.tools_help','Tools: files, apps, commands and your accounts on this computer. Online lookups: free web sources only — your paid models and paid search never run from the phone. Neither can send money; payments stay in the phone’s Wallet tab. What the phone sets up, like watches or saved files, stays after you switch a right off.')));
     holder.appendChild(el('p','help',isBot?T('phone.bot_approve_pc','Bots can never approve payments or actions. Approve on your computer.'):T('phone.setup.approvals','Payments are approved on your computer. Actions your phone asked for can be allowed on the phone.')));
@@ -6851,6 +6851,13 @@ const EMAIL_SOURCE_TEXT = {
 function emailSourceText(source) {
   return EMAIL_SOURCE_TEXT[source] ? EMAIL_SOURCE_TEXT[source]() : T('emailadd.source.other', 'chosen another way');
 }
+/* How a person knows a mailbox: its address, with the name they gave it when they gave one. An id generated
+   from the address plus a hash is never shown. */
+function emailAccountName(id, accounts) {
+  const a = (accounts || []).find(x => x.account === id);
+  if (!a || !a.address) return id;
+  return /-[0-9a-f]{10}$/.test(a.account) || a.account === a.address ? a.address : a.account + ' · ' + a.address;
+}
 function widgetEmailAccounts(stack) {
   const src = state.sources['/api/email/accounts'];
   const err = state.sourceErr['/api/email/accounts'];
@@ -6890,13 +6897,14 @@ function widgetEmailAccounts(stack) {
     body.appendChild(el('div', 'empty', T('emailadd.empty', 'No email account is set up yet. Use Add email account to connect one.')));
     return;
   }
+  /* A mailbox is named by its address wherever the page names it: an account added from Settings has a
+     generated id (the address plus a hash) that means nothing to a person. */
+  const accountName = id => emailAccountName(id, accounts);
   accounts.forEach(a => {
     const rowEl = el('div', 'inline email-account'); rowEl.dataset.emailAccount = a.account;
     const pill = el('span', 'pill' + (a.state === 'configured' ? ' on' : ''));
     pill.appendChild(el('span', 'dot'));
-    /* An account added from Settings is named by its address plus a hash; the address alone says it. */
-    const derived = !!a.address && /-[0-9a-f]{10}$/.test(a.account);
-    pill.appendChild(el('span', 'email-account-name', derived ? a.address : a.account + (a.address ? ' · ' + a.address : '')));
+    pill.appendChild(el('span', 'email-account-name', accountName(a.account)));
     rowEl.appendChild(pill);
     rowEl.appendChild(el('span', 'subtle email-account-service', emailServiceName(a.provider)));
     rowEl.appendChild(el('span', 'subtle', (a.read ? 'reads' : 'cannot read') + ' · ' + (a.send ? 'sends' : 'cannot send')));
@@ -6908,12 +6916,12 @@ function widgetEmailAccounts(stack) {
       /* One profile item, one authority: the value is the credential NAME the account authority names. */
       const use = el('button', 'btn email-use-default', T('emailadd.use_default', 'Use as default')); use.type = 'button'; use.dataset.account = a.account;
       use.addEventListener('click', async () => {
-        use.disabled = true; say(tfmt('emailadd.default_choosing', 'Choosing {account} as the default…', { account: a.account }));
+        use.disabled = true; say(tfmt('emailadd.default_choosing', 'Choosing {account} as the default…', { account: accountName(a.account) }));
         const res = await post('remember', { category: 'default_account.email', value: a.binding_ref, scope: 'global', replace: true });
         if (!res.ok) { use.disabled = false; console.warn('default email choice refused:', why(res, '')); say(tfmt('emailadd.default_not_chosen', 'Not chosen — {reason}', { reason: why(res, T('emailadd.default_refused', 'VOOL could not save that choice.')) }), true); return; }
         await refresh();
         const back = ((state.sources['/api/email/accounts'] || {}).default || {}).account;
-        if (back === a.account) say(tfmt('emailadd.default_set', 'Default email account: {account}.', { account: a.account }));
+        if (back === a.account) say(tfmt('emailadd.default_set', 'Default email account: {account}.', { account: accountName(a.account) }));
         else { console.warn('default email account stored differs from the choice:', back); say(T('emailadd.default_not_made', 'VOOL could not make it the default email account.'), true); }
       });
       rowEl.appendChild(use);
@@ -6937,7 +6945,7 @@ function widgetEmailAccounts(stack) {
   });
   const chosen = el('div', 'subtle email-default-summary'); chosen.id = 'emailDefaultSummary';
   if (def.account) {
-    chosen.textContent = 'Default: ' + def.account + ' (' + emailSourceText(def.source || 'global') + ')' + (def.configured ? '.' : ' — that account is not configured any more.');
+    chosen.textContent = 'Default: ' + accountName(def.account) + ' (' + emailSourceText(def.source || 'global') + ')' + (def.configured ? '.' : ' — that account is not configured any more.');
     if (def.item_id) {
       const clear = el('button', 'btn danger email-clear-default', 'Clear default'); clear.type = 'button';
       clear.addEventListener('click', async () => {
@@ -7080,6 +7088,17 @@ const PROFILE_SCOPE_NAME = { global: T('settings.profile.scope_name.global', 'Ev
 /* Settings has its own Undo; a chat hint to "say 'undo that'" does not belong in its messages. */
 function profileWords(text) {
   return String(text == null ? '' : text).replace(/\s*Say ['\u2018\u2019]undo that['\u2018\u2019] to restore\.?/gi, '').trim();
+}
+/* What a saved preference holds, as a person reads it. The default mailbox is stored as a credential
+   reference (credential:email.smtp.<account>): it is named by its address when Email settings have been read
+   in this window (reading them here would reach the Keychain), and otherwise said plainly. */
+function profileShownValue(it) {
+  const raw = (it.value_text != null && it.value_text !== '') ? it.value_text : (it.value == null ? '' : it.value);
+  if (it.category !== 'default_account.email') return raw;
+  const m = /^(?:credential:)?email\.(?:smtp|imap|oauth\.[a-z]+)\.(.+)$/.exec(String(raw));
+  if (!m) return raw;
+  const accounts = (state.sources['/api/email/accounts'] || {}).accounts;
+  return accounts ? emailAccountName(m[1], accounts) : T('settings.profile.default_email_value', 'the mailbox chosen in Email settings');
 }
 function widgetProfile(stack) {
   const body = el('div', 'stack');
@@ -7238,9 +7257,10 @@ function widgetProfile(stack) {
   function profileItemRow(it, movable) {
     const rowEl = el('div', 'stack profile-item'); rowEl.dataset.profileItem = it.item_id;
     const head = el('div', 'inline');
-    const shown = (it.value_text != null && it.value_text !== '') ? it.value_text : (it.value == null ? '' : it.value);
+    const shown = profileShownValue(it);
     head.appendChild(el('span', 'profile-value', (PROFILE_CATEGORY_TEXT[it.category] || it.label || it.category || 'Item') + ': ' + String(shown)));
-    const scopePill = el('span', 'pill profile-scope-pill', (it.scope || 'global') + (it.scope_key ? ' · ' + it.scope_key : ''));
+    /* The scope's plain name; the store's ids (global, a project or chat id) stay out of sight. */
+    const scopePill = el('span', 'pill profile-scope-pill', PROFILE_SCOPE_NAME[it.scope || 'global'] || PROFILE_SCOPE_NAME.global);
     scopePill.title = PROFILE_SCOPE_TEXT[it.scope || 'global'] || '';
     head.appendChild(scopePill);
     rowEl.appendChild(head);
@@ -7297,7 +7317,7 @@ function widgetProfile(stack) {
     const scopeSel = el('select', 'inp profile-scope-select'); scopeSel.setAttribute('aria-label', tfmt('settings.profile.scope_for', 'Where {item} applies', { item: PROFILE_CATEGORY_TEXT[it.category] || it.label || it.category }));
     const options = movable.includes(it.scope) ? movable : [it.scope].concat(movable);
     options.forEach(s => { const o = el('option', null, PROFILE_SCOPE_NAME[s] || s); o.value = s; if (s === it.scope) o.selected = true; scopeSel.appendChild(o); });
-    const move = el('button', 'btn profile-scope-move', T('settings.profile.move', 'Move scope')); move.type = 'button';
+    const move = el('button', 'btn profile-scope-move', T('settings.profile.move', 'Change where it applies')); move.type = 'button';
     move.addEventListener('click', () => {
       if (scopeSel.value === it.scope) { say(T('settings.profile.already_there', 'It already applies there.')); return; }
       run('Move scope', 'scope', { item_id: it.item_id, scope: scopeSel.value, expected_revision: it.revision }, T('settings.profile.moved', 'Moved.'));
