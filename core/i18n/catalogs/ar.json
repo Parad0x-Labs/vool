@@ -5894,9 +5894,12 @@
     "settings.kit.unknown": "تعذّرت القراءة",
     "settings.kit.needs": "{n} بحاجة إلى نظرة",
     "settings.kit.all_set": "كل شيء جاهز",
-    "settings.kit.offline": "دون اتصال لهذا الحاسوب بالكامل"
+    "settings.kit.offline": "دون اتصال لهذا الحاسوب بالكامل",
+    "settings.kit.model_auto": "يختار VOOL لكل محادثة",
+    "settings.kit.local_none": "لا شيء على هذا الحاسوب",
+    "settings.kit.local_ready": "{ready} من {total} جاهزة"
   },
-  "source_catalog_sha256": "618195aaede6a12c54182c97e804923fd7473e611fd90bf10b630e8365901c35",
+  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
