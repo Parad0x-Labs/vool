@@ -5872,9 +5872,10 @@
     "settings.quick.app_language": "Langue de l’app",
     "settings.quick.app_language_hint": "La langue des menus et des boutons.",
     "xfull.advanced": "Avancé : fonctions X, coûts et limites",
-    "xfull.count": "{count} fonctions X autorisées."
+    "xfull.count": "{count} fonctions X autorisées.",
+    "phone.right.manage_chats": "Renommer, archiver et supprimer des discussions"
   },
-  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
+  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

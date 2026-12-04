@@ -712,10 +712,12 @@ class TestJourneyActions:
         # A chat that is not there cannot be renamed.
         assert _companion(claim, "chats.rename", {"chat_id": canonical, "title": "x"}, runtime=runtime).status == 404
 
-    def test_chat_management_needs_the_history_right(self):
+    def test_chat_management_needs_its_own_right(self):
+        # Managing chats is its own right since SETTINGS-AUDIT 2026-12-04; a phone paired before it existed keeps
+        # what its history right gave it (policy.enabled).
         from core.mobile_companion.policy import ACTIONS
 
-        assert {ACTIONS[a] for a in ("chats.rename", "chats.archive", "chats.delete")} == {"history"}
+        assert {ACTIONS[a] for a in ("chats.rename", "chats.archive", "chats.delete")} == {"manage_chats"}
 
     def test_approvals_pending_and_resolve(self, runtime, tmp_path):
         # Mint a REAL pending approval through the product's own permission gate.
