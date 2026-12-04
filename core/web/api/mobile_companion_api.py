@@ -1011,6 +1011,11 @@ def dispatch_companion(
         from core.screen_privacy import mask_value
 
         result = mask_value(result)
+    elif action in _DISPLAY_TEXT_FIELDS and isinstance(result, dict):
+        # Results that mix shown text with values the phone acts on (a tap's target screen, ids, event types,
+        # cursors): only the shown text is masked. Masking every string turned a target screen that matched the
+        # owner's name into dots, and the tap opened the wrong tab (audit 2026-12-04).
+        result = _mask_display_text(result, _DISPLAY_TEXT_FIELDS[action])
     payload = {"ok": status < 400, "action": action, "device_id": device_id, "result": result}
     if status >= 400:
         payload["error"] = str(result.get("error") or "This action could not be completed.")
@@ -1023,8 +1028,33 @@ def dispatch_companion(
 # checked against the text they cover.
 _SCREEN_ONLY_ACTIONS = frozenset({
     "devices.me", "status.snapshot", "chats.list", "chats.history", "chats.send",
-    "approvals.pending", "approvals.resolve", "notifications.poll", "notifications.feed",
+    "approvals.pending", "approvals.resolve",
 })
+
+# Phone reads whose results carry both text drawn on the screen and values the phone acts on. Only the named
+# text fields of each event are masked; everything else reaches the phone exactly as it is.
+_DISPLAY_TEXT_FIELDS: dict[str, tuple[str, ...]] = {
+    "notifications.poll": ("message", "detail"),
+    "notifications.feed": ("message", "detail"),
+    "chats.progress": ("message",),
+}
+
+
+def _mask_display_text(result: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    from core.screen_privacy import config, mask_text
+
+    cfg = config()
+    if not cfg.get("enabled"):
+        return result
+    events = result.get("events")
+    if not isinstance(events, list):
+        return result
+    shown = []
+    for event in events:
+        if isinstance(event, dict):
+            event = {**event, **{name: mask_text(event[name], cfg) for name in fields if isinstance(event.get(name), str)}}
+        shown.append(event)
+    return {**result, "events": shown}
 
 
 # ---------------------------------------------------------------------------
