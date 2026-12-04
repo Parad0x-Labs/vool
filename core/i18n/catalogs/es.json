@@ -2612,7 +2612,7 @@
     "settings.row.show_answer_details.label": "Mostrar qué modelo o herramienta respondió",
     "settings.row.web_lookups.help": "Cuando preguntas algo que requiere una consulta, VOOL puede buscar en la web para responder. Desactivado por defecto: nada se conecta a internet para consultas hasta que lo actives.",
     "settings.row.web_lookups.label": "Búsquedas web",
-    "settings.row.web_lookups.local_only_note": "El modo de solo local está activado para todo este equipo, así que esto sigue desactivado. Ajustes no tiene ningún interruptor para desactivar el modo de solo local.",
+    "settings.row.web_lookups.local_only_note": "«Mantener VOOL sin conexión» está activado, así que esto sigue desactivado. Desactívalo primero.",
     "settings.row.web_lookups.retry_note": "VOOL no pudo cambiar esto ahora. Inténtalo de nuevo en un momento.",
     "settings.row_cleared": "Borrado",
     "settings.row_loading": "Cargando…",
@@ -2866,7 +2866,7 @@
     "run.queue_reroute_failed_summary": "Este chat está terminando un turno y el mensaje no se pudo poner en cola",
     "settings.row.automatic_checks.label": "Conectarse por su cuenta",
     "settings.row.automatic_checks.help": "Permite que VOOL se conecte por su cuenta, sin que se lo pidas. Cuando está activado, VOOL puede descargar al iniciarse un modelo local que falte, comprobar qué modelos en la nube están disponibles, buscar actualizaciones y sincronizar los calendarios en línea que elegiste. Si este equipo está configurado para la red pública de VOOL, VOOL también avisa a esa red cuando está en línea. Mientras está desactivado, VOOL no hace nada de esto, ni siquiera cuando pulsas Buscar actualizaciones o Sincronizar ahora. Las preguntas que haces no se ven afectadas: las búsquedas web tienen su propio interruptor. Desactivado de forma predeterminada.",
-    "settings.row.automatic_checks.local_only_note": "El modo de solo local está activado para todo este equipo, así que esto sigue desactivado. Ajustes no tiene ningún interruptor para desactivar el modo de solo local.",
+    "settings.row.automatic_checks.local_only_note": "«Mantener VOOL sin conexión» está activado, así que esto sigue desactivado. Desactívalo primero.",
     "settings.row.automatic_checks.retry_note": "VOOL no pudo cambiar esto ahora. Inténtalo de nuevo en un momento.",
     "settings.switch.read_failed": "VOOL no pudo leer este ajuste. Vuelve a abrir Ajustes para intentarlo de nuevo.",
     "settings.switch.saving": "Guardando…",
@@ -5873,9 +5873,12 @@
     "settings.quick.app_language_hint": "El idioma de menús y botones.",
     "xfull.advanced": "Avanzado: funciones de X, costes y límites",
     "xfull.count": "{count} funciones de X permitidas.",
-    "phone.right.manage_chats": "Renombrar, archivar y eliminar chats"
+    "phone.right.manage_chats": "Renombrar, archivar y eliminar chats",
+    "settings.row.keep_offline.label": "Mantener VOOL sin conexión",
+    "settings.row.keep_offline.hint": "Pausa todo lo que se conecta a internet, en un solo lugar.",
+    "settings.row.keep_offline.help": "Mientras esté activado, VOOL no se conecta a internet en absoluto: ni búsquedas web, ni navegador, ni modelos en la nube, ni comprobaciones por su cuenta. Todo funciona en este ordenador. Los pagos del monedero también se congelan, si tienes uno; descongelarlos sigue en Cripto. Al desactivarlo, las búsquedas web y las conexiones por su cuenta vuelven a como estaban."
   },
-  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
+  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

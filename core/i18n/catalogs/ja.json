@@ -2612,7 +2612,7 @@
     "settings.row.show_answer_details.label": "どのモデルやツールが答えたかを表示",
     "settings.row.web_lookups.help": "調べる必要があることを尋ねると、VOOL は回答のためにウェブを検索することがあります。既定ではオフです。オンにするまで、検索のためにオンラインへ接続することはありません。",
     "settings.row.web_lookups.label": "ウェブ検索",
-    "settings.row.web_lookups.local_only_note": "このコンピューター全体でローカルのみモードが有効なため、これはオフのままです。設定にはローカルのみモードをオフにするスイッチはありません。",
+    "settings.row.web_lookups.local_only_note": "「VOOL をオフラインに保つ」がオンなので、これはオフのままです。先にそちらをオフにしてください。",
     "settings.row.web_lookups.retry_note": "VOOL は今これを変更できませんでした。少し待ってからもう一度お試しください。",
     "settings.row_cleared": "消去しました",
     "settings.row_loading": "読み込み中…",
@@ -2866,7 +2866,7 @@
     "run.queue_reroute_failed_summary": "このチャットがターンを終えようとしているため、メッセージを待機列に入れられませんでした",
     "settings.row.automatic_checks.label": "自動でオンラインに接続",
     "settings.row.automatic_checks.help": "あなたが頼まなくても、VOOL が自分でオンラインに接続できるようにします。オンにすると、VOOL は起動時に足りないローカルモデルをダウンロードしたり、利用できるクラウドモデルを確認したり、更新を確認したり、選んだオンラインカレンダーを同期したりすることがあります。このコンピューターが公開 VOOL ネットワーク用に設定されている場合、VOOL はオンラインであることもそのネットワークに伝えます。オフの間、VOOL はこれらを一切行いません。「更新を確認」や「今すぐ同期」を押しても同じです。あなたの質問には影響しません。ウェブ検索には専用のスイッチがあります。既定ではオフです。",
-    "settings.row.automatic_checks.local_only_note": "このコンピューター全体でローカルのみモードが有効なため、これはオフのままです。設定にはローカルのみモードをオフにするスイッチはありません。",
+    "settings.row.automatic_checks.local_only_note": "「VOOL をオフラインに保つ」がオンなので、これはオフのままです。先にそちらをオフにしてください。",
     "settings.row.automatic_checks.retry_note": "VOOL は今これを変更できませんでした。少し待ってからもう一度お試しください。",
     "settings.switch.read_failed": "VOOL はこの設定を読み取れませんでした。設定を開き直して、もう一度お試しください。",
     "settings.switch.saving": "保存中…",
@@ -5873,9 +5873,12 @@
     "settings.quick.app_language_hint": "メニューとボタンの言語です。",
     "xfull.advanced": "詳細：X の機能、費用、上限",
     "xfull.count": "許可された X の機能：{count} 件。",
-    "phone.right.manage_chats": "チャットの名前変更・アーカイブ・削除"
+    "phone.right.manage_chats": "チャットの名前変更・アーカイブ・削除",
+    "settings.row.keep_offline.label": "VOOL をオフラインに保つ",
+    "settings.row.keep_offline.hint": "オンラインに接続するものすべてを、1 か所で一時停止します。",
+    "settings.row.keep_offline.help": "オンの間、VOOL はまったくオンラインに接続しません。ウェブ検索、ブラウザー、クラウドモデル、自動の確認はすべて行いません。すべてこのコンピューター上で動きます。ウォレットをお持ちなら、ウォレットの支払いも凍結されます（凍結の解除は「暗号資産」で行います）。オフにすると、ウェブ検索と自動のオンライン接続は元の状態に戻ります。"
   },
-  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
+  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
