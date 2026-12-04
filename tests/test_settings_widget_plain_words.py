@@ -122,7 +122,6 @@ def test_backup_dialog_and_x_refusals_put_the_keyed_sentence_first() -> None:
         r"""say(T('settings.export_failed', "Couldn\u2019t export this chat. Try again.")""",
         r"""say(T('settings.preview_failed', "Couldn\u2019t preview this file. Try again.")""",
         r"""say(T('settings.import_failed', "Couldn\u2019t import this chat. Try again.")""",
-        "T('settings.row_unavailable', \"Couldn\\u2019t load this right now. Try again.\")) : keyTestMessage(providerLabel, j)",
         "note.textContent = res.ok ? String((res.j && res.j.message) || '') : T('xsetup.failed', "
         "'X setup failed. Nothing was saved.')",
         "await draw(out.ok ? String((out.j && out.j.message) || '') : lost)",
@@ -134,7 +133,7 @@ def test_backup_dialog_and_x_refusals_put_the_keyed_sentence_first() -> None:
     # every round-2 refusal branch warns its server detail next to the keyed display
     for label in (
         "chat export refused:", "bundle staging refused:", "bundle preview refused:",
-        "bundle import refused:", "security key check refused:", "x setup bearer save refused:",
+        "bundle import refused:", "x setup bearer save refused:",
         "x setup key check refused:", "x setup key save refused:", "x action refused:",
         "x usage reset refused:", "x limits save refused:",
     ):

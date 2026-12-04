@@ -93,7 +93,7 @@ def _page_functions() -> tuple[str, str]:
     html = render_vool_settings_html(build_commit="t")
 
     def extract(name: str) -> str:
-        match = re.search(r"^ {2}function " + name + r"\(label, j\) \{.*?^ {2}\}", html,
+        match = re.search(r"^( *)function " + name + r"\(label, j\) \{.*?^\1\}", html,
                           re.DOTALL | re.MULTILINE)
         assert match, f"{name} not found in the served page"
         return match.group(0)

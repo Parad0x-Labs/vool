@@ -79,7 +79,7 @@ def test_sign_in_bookmark_approval_and_disconnect_in_served_settings(fake_x, vau
         page.on('pageerror', lambda error: errors.append(str(error)))
         origin = f'http://127.0.0.1:{server.server_port}'
         page.goto(origin + '/settings#keys')
-        # X sits in its own fold on API Keys; open the fold first.
+        # X sits in its own fold on Connections; open the fold first.
         page.locator('#xFold > summary').wait_for()
         page.evaluate("document.getElementById('xFold').open = true")
         box = page.locator('.x-bookmark-setup')

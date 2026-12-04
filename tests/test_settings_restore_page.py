@@ -1,24 +1,14 @@
 """Source pins for the restored Settings surfaces (the served proofs live in test_settings_restore_served.py).
 
-These catch drift a served drive would only report indirectly: a constant the page repeats from the
-runtime, and a route the page links to that must keep existing.
+These catch drift a served drive would only report indirectly: a route the page links to must keep
+existing. (The custom endpoint's base-URL slot is no longer named by the page: the Connections page lists
+provider cards, never raw slots, and test_settings_restore_served.py proves the address is not offered as a key.)
 """
 from __future__ import annotations
 
 import re
 
 from core.vool_settings_page import render_vool_settings_html, settings_groups
-
-
-def test_the_page_names_the_same_base_url_slot_as_the_provider_table() -> None:
-    """The keys list treats the custom endpoint's base URL as an address, not a key, by slot name. The
-    name is the runtime's (core/cloud_providers.py); if it moves there, this page must move with it."""
-    from core.cloud_providers import CUSTOM_BASE_URL_SLOT
-
-    html = render_vool_settings_html()
-    match = re.search(r"const CUSTOM_BASE_URL_SLOT = '([^']+)';", html)
-    assert match, "the page no longer declares the base-URL slot"
-    assert match.group(1) == CUSTOM_BASE_URL_SLOT
 
 
 def test_every_advanced_link_is_a_route_this_runtime_serves() -> None:

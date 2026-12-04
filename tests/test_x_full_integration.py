@@ -251,7 +251,7 @@ def test_served_settings_prices_save_reload_disable_without_provider_calls(vault
         page = browser.new_page(viewport={'width': 1120, 'height': 900})
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/settings#keys')
-        # X sits in its own fold on API Keys; open the fold first.
+        # X sits in its own fold on Connections; open the fold first.
         page.locator('#xFold > summary').wait_for()
         page.evaluate("document.getElementById('xFold').open = true")
         host = page.locator('.x-features')
@@ -1110,5 +1110,6 @@ def test_the_saved_x_keys_note_says_what_the_keys_can_do():
 
     page = render_vool_settings_html()
     assert "VOOL does not post with them" not in page
-    assert "VOOL posts or acts on X only after you approve each action." in page
+    # The X connection's own note (the guided setup, where the keys are pasted) says it in full.
+    assert "it can also post, like, follow or send messages for you, but only after you approve each one" in page
 

@@ -1,0 +1,65 @@
+{
+  "coingecko": {
+    "label": "CoinGecko", "order": 1, "access": "free_key",
+    "connect": {"kind": "key", "group": "market", "provider": "coingecko", "slot": "market.data.coingecko"},
+    "what": "Higher limits for live crypto prices.",
+    "serves": [],
+    "best_use": "Live crypto prices in answers. Prices also work without a key; the key raises the limits.",
+    "limits": "The free Demo plan has a monthly call cap and a per-minute limit.",
+    "terms": "Demo keys are for personal use; show CoinGecko as the source of its prices."
+  },
+  "coingecko_pro": {
+    "label": "CoinGecko Pro", "order": 2, "access": "paid",
+    "connect": {"kind": "key", "group": "market", "provider": "coingecko_pro", "slot": "market.data.coingecko_pro"},
+    "what": "Paid CoinGecko plan.",
+    "serves": [],
+    "best_use": "Live crypto prices with the paid plan's higher limits.",
+    "limits": "Calls count against the paid plan.",
+    "terms": "CoinGecko's paid plan terms apply; show CoinGecko as the source of its prices."
+  },
+  "helius": {
+    "label": "Helius", "order": 3, "access": "free_key",
+    "connect": {"kind": "key", "group": "chain", "provider": "helius", "slot": "chain.data.helius"},
+    "what": "Solana wallets, tokens and transactions.",
+    "serves": ["web.chain_lookup", "token.research", "token.launches", "token.flow", "watch.add", "market.collect"],
+    "best_use": "Solana reads: wallet balances, token holders, recent transactions.",
+    "limits": "Calls use credits from the plan; Solana only.",
+    "terms": "Helius's terms for the user's plan apply. Read only: never signs or pays."
+  },
+  "alchemy": {
+    "label": "Alchemy", "order": 4, "access": "free_key",
+    "connect": {"kind": "key", "group": "chain", "provider": "alchemy", "slot": "chain.data.alchemy"},
+    "what": "Several chains with one key.",
+    "serves": ["web.chain_lookup", "token.research", "token.launches", "token.flow", "watch.add", "market.collect"],
+    "best_use": "One key for Solana, Ethereum, Base, BNB Smart Chain and Robinhood Chain reads.",
+    "limits": "Each chain must be turned on for the key in the Alchemy dashboard; calls use compute units.",
+    "terms": "Alchemy's terms for the user's plan apply. Read only: never signs or pays."
+  },
+  "solscan": {
+    "label": "Solscan", "order": 5, "access": "paid",
+    "connect": {"kind": "key", "group": "chain", "provider": "solscan", "slot": "chain.data.solscan"},
+    "what": "Solana explorer data.",
+    "serves": ["web.chain_lookup", "token.research", "token.launches", "token.flow", "watch.add", "market.collect"],
+    "best_use": "Solana token and account facts as the Solscan explorer shows them.",
+    "limits": "The API needs a paid Solscan plan; Solana only.",
+    "terms": "Solscan's API terms apply. Read only: never signs or pays."
+  },
+  "etherscan": {
+    "label": "Etherscan", "order": 6, "access": "free_key",
+    "connect": {"kind": "key", "group": "chain", "provider": "etherscan", "slot": "chain.data.etherscan"},
+    "what": "Ethereum, Base and BNB Smart Chain data.",
+    "serves": ["web.chain_lookup", "token.research", "token.launches", "token.flow", "watch.add", "market.collect"],
+    "best_use": "Ethereum-family reads: balances, token transfers, transactions.",
+    "limits": "The free plan has a per-second call limit and may not cover every chain.",
+    "terms": "Etherscan's API terms apply. Read only: never signs or pays."
+  },
+  "moralis": {
+    "label": "Moralis", "order": 7, "access": "free_key",
+    "connect": {"kind": "key", "group": "chain", "provider": "moralis", "slot": "chain.data.moralis"},
+    "what": "Wallets and tokens on EVM chains.",
+    "serves": ["web.chain_lookup", "token.research", "token.launches", "token.flow", "watch.add", "market.collect"],
+    "best_use": "EVM wallet balances and token data across Ethereum, Base, BNB Smart Chain and Arbitrum.",
+    "limits": "Calls use compute units from the plan.",
+    "terms": "Moralis's terms for the user's plan apply. Read only: never signs or pays."
+  }
+}

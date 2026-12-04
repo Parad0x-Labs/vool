@@ -79,7 +79,7 @@ SETTINGS_KIT_CSS += """
 .row-ctl a:not(.btn):not(.vs-btn) { color:var(--accent); }
 """
 SETTINGS_KIT_CSS += """
-/* ---- a fold: a whole sub-area (X on API Keys) kept closed until wanted ---- */
+/* ---- a fold: a whole sub-area (X on Connections) kept closed until wanted ---- */
 .vs-fold { border:1px solid var(--border); border-radius:12px; background:var(--bg); margin:6px 0; }
 .vs-fold > summary { display:flex; align-items:center; gap:11px; padding:11px 14px; cursor:pointer; list-style:none; border-radius:12px; }
 .vs-fold > summary::-webkit-details-marker { display:none; }

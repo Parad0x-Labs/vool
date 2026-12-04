@@ -1,0 +1,20 @@
+{
+  "kalshi": {
+    "label": "Kalshi", "order": 1, "access": "account",
+    "connect": {"kind": "kalshi", "slot": "prediction.kalshi"},
+    "what": "Markets, your balance and positions, bets you approve.",
+    "serves": ["kalshi.market", "kalshi.markets", "kalshi.portfolio", "kalshi.bet", "kalshi.bet.status"],
+    "best_use": "Kalshi market prices and rules by ticker, the user's own Kalshi cash and positions, and asking for a bet the user approves or pre-approved.",
+    "limits": "Kalshi has no text search: find markets by event or series ticker. Bets only inside the user's limits.",
+    "terms": "Kalshi data is for the user only and is never passed on to anyone else."
+  },
+  "polymarket": {
+    "label": "Polymarket", "order": 2, "access": "address",
+    "connect": {"kind": "polymarket", "slot": "prediction.polymarket"},
+    "what": "The value of your positions, by your public address.",
+    "serves": [],
+    "best_use": "Shows the value of the user's Polymarket positions in Settings. No chat tool reads Polymarket yet.",
+    "limits": "Read only. VOOL cannot bet on Polymarket.",
+    "terms": "Public on-chain data."
+  }
+}

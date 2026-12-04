@@ -6,7 +6,7 @@ App bugs 2026-11-12 (real app, 247124ed):
       substituted. Retry the turn." -- a log line, with the model name as a code span.
   C3  a 401 from a model on this computer: "ollama-local rejected the stored API key
       (authentication failed), so no cloud model could run this turn ... Check the key in
-      Settings → API Keys". A local model has no key to check.
+      Settings → Connections". A local model has no key to check.
 
 The notices are composed by core.agent_runtime.memory_runtime.chat_surface_honest_degraded_response
 (the one surface every chat path uses) from the router's own decision. The served journey on the
@@ -213,7 +213,7 @@ def test_a_401_from_a_model_on_this_computer_is_not_a_cloud_key_problem(pinned: 
         "because it asked for a sign-in. Nothing was made up in its place. If this model needs an "
         "account in your model app (such as Ollama), sign in there, then try again."
     ), text
-    for cloud_wording in ("API key", "API Keys", "cloud", "ollama-local", "authentication failed", "401"):
+    for cloud_wording in ("API key", "Connections", "cloud", "ollama-local", "authentication failed", "401"):
         assert cloud_wording not in text, f"{cloud_wording!r} in {text!r}"
     assert assistant_text_is_runtime_failure_notice(text)
 
@@ -225,7 +225,7 @@ def test_a_403_and_a_429_from_a_model_on_this_computer_are_said_plainly_too() ->
     assert "the model app on this computer refused to run qwen3.5:4b" in refused, refused
     assert "the model app on this computer was too busy to run qwen3.5:4b" in busy, busy
     for text in (refused, busy):
-        assert "API Keys" not in text and "quota" not in text and "HTTP" not in text, text
+        assert "Connections" not in text and "quota" not in text and "HTTP" not in text, text
 
 
 @pytest.mark.parametrize("pinned", [False, True], ids=["auto", "pinned"])
@@ -249,7 +249,7 @@ def test_a_429_from_a_model_on_this_computer_names_the_wait_it_asked_for(pinned:
 def test_a_401_from_a_cloud_provider_keeps_its_key_advice() -> None:
     text = _auth_failure("401 Client Error: Unauthorized", local=False)
 
-    assert "rejected the stored API key" in text and "Settings → API Keys" in text, text
+    assert "rejected the stored API key" in text and "Settings → Connections" in text, text
 
 
 def test_the_router_marks_an_attempt_on_this_computer_as_local() -> None:

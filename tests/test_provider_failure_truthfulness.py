@@ -93,7 +93,7 @@ def test_a_pure_local_credential_turn_keeps_the_nothing_sent_wording():
     text = _provider_auth_failure_hint(decision)
     assert text
     assert "Nothing was sent and nothing was charged" in text
-    assert "API Keys" in text
+    assert "Connections" in text
 
 
 def test_per_attempt_kinds_fall_back_to_derivation_when_the_decision_lacks_them():
@@ -165,7 +165,7 @@ def test_structured_dispatch_refuses_before_wire_with_recovery_action(monkeypatc
     monkeypatch.setattr("adapters.openai_compatible_adapter.requests.get", wire)
     monkeypatch.setattr("adapters.openai_compatible_adapter.requests.post", wire)
     lane = _remote_lane()
-    with pytest.raises(RuntimeError, match=r"provider_credential_unavailable.*API Keys") as caught:
+    with pytest.raises(RuntimeError, match=r"provider_credential_unavailable.*Connections") as caught:
         lane.run_structured_task(ModelRequest(task_kind="chat", prompt="Return one keyword."))
     assert "not present" in str(caught.value)
     health = lane.health_check()

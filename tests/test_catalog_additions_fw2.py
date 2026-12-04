@@ -1,10 +1,11 @@
 """Catalog additions for the second failure-words job: the worst moments keep speaking plain words.
 
 The eight new failure keys must exist with real translations in every locale, every locale keeps
-exactly en's key set, the rewritten values drop the status code and the retired "API Keys" group
-name (each pointer now names the locale's own keys-group title), and no locale lost its source
+exactly en's key set, the rewritten values drop the status code and the old keys-group
+name (each pointer names the locale's own keys-group title, now "Connections"), and no locale lost its source
 hash while en stays flat and hash-free. The provider-site islands that legitimately say
-"API Keys" stay pinned as they were.
+"API Keys" stay pinned as they were (keyguide.provider.helius.step2 names the API Keys page
+on the Helius dashboard, not this app's keys group).
 """
 
 from __future__ import annotations
@@ -58,9 +59,9 @@ REWRITTEN_FW2_EN_VALUES = {
     "dictation.failed_http": "Dictation did not work. Try again.",
     "run.refused_reason": "VOOL did not run this turn.",
     "run.refused_status": "VOOL did not run this turn.",
-    "vmw.err.key_missing": "No saved key serves this chain. Add one in Settings → API Keys.",
-    "vmw.err.key_unreadable": "The saved key could not be read from this computer. Check Settings → API Keys, then Resume.",
-    "vmw.err.key_rejected": "The saved key was refused. Replace it in Settings → API Keys, then Resume.",
+    "vmw.err.key_missing": "No saved key serves this chain. Add one in Settings → Connections.",
+    "vmw.err.key_unreadable": "The saved key could not be read from this computer. Check Settings → Connections, then Resume.",
+    "vmw.err.key_rejected": "The saved key was refused. Replace it in Settings → Connections, then Resume.",
 }
 # Provider-site references and pinned islands that keep their "API Keys" wording on purpose.
 PINNED_API_KEYS_ISLANDS = [
@@ -121,7 +122,7 @@ def test_rewritten_values_carry_no_http_code(locale: str) -> None:
     if locale == "en":
         for key, expected in REWRITTEN_FW2_EN_VALUES.items():
             assert msgs[key] == expected, f"en {key} drifted from the agreed wording"
-        assert "under API Keys" in msgs["vcs.recovery.revoked"]
+        assert "under Connections" in msgs["vcs.recovery.revoked"]
         assert msgs["keyguide.provider.helius.step2"] == (
             "Open API Keys and copy your key. It looks like 8 characters, a dash, "
             "then more groups of letters and numbers."
@@ -134,7 +135,7 @@ def test_each_locale_points_at_its_own_keys_group_wording(locale: str) -> None:
     group = msgs["settings.group.keys.title"]
     assert group.strip(), f"{locale} lost its keys group title"
     for key in ("vmw.err.key_missing", "vmw.err.key_unreadable", "vmw.err.key_rejected",
-                "vcs.recovery.revoked", "keyguide.provider.helius.step2"):
+                "vcs.recovery.revoked"):
         assert group in msgs[key], (
             f"{locale} {key} does not name this locale's keys group {group!r}: {msgs[key]!r}"
         )

@@ -71,7 +71,7 @@ def test_real_pin_and_fallback_auth_errors_reach_the_answer(details):
     text = chat_surface_honest_degraded_response(agent, decision, user_input="Explain an immutable value.")
     assert "OpenRouter" in text
     assert "authentication" in text
-    assert "API Keys" in text
+    assert "Connections" in text
     assert "only model" not in text and "Auto" not in text
 
 
@@ -82,7 +82,7 @@ def test_missing_credential_is_not_reported_as_provider_rejection():
     })
     agent = SimpleNamespace(_live_info_mode=lambda *a, **kw: "")
     text = chat_surface_honest_degraded_response(agent, decision, user_input="Explain an immutable value.")
-    assert "OpenRouter" in text and "before sending" in text and "API Keys" in text
+    assert "OpenRouter" in text and "before sending" in text and "Connections" in text
     assert "rejected" not in text and "expired" not in text
 
 

@@ -18,7 +18,7 @@ from tests._credential_intelligence_support import isolated_home
 X05 = 'can you post a tweet for me saying thanks to everyone who came to the meetup tonight'
 X06 = 'put this on X for me: just shipped my first app, feeling proud'
 X13 = 'show me whats trending but absolutely do not post anything'
-PLACE = 'Settings > API Keys > X (Twitter)'
+PLACE = 'Settings > Connections > X (Twitter)'
 CLAIMS = ('posted it', 'i posted', "i'll post", 'i will post', 'will go out', 'went out', 'is live',
           'scheduled', 'has been shared', "i'll share", 'bearer', 'token', 'oauth', 'credential')
 CATALOGS = Path(__file__).resolve().parents[2] / 'core' / 'i18n' / 'catalogs'
@@ -68,7 +68,7 @@ def test_a_trending_ask_that_says_do_not_post_still_gets_the_connect_place(isola
 def test_the_post_reply_speaks_the_app_language(isolated_home):
     text = _run(X06, ui_locale='de')
     assert text.startswith('X ist nicht verbunden, deshalb wurde nichts gepostet.'), text
-    assert 'Einstellungen > API-Schlüssel > X (ehemals Twitter)' in text and 'X verbinden' in text, text
+    assert 'Einstellungen > Verbindungen > X (ehemals Twitter)' in text and 'X verbinden' in text, text
     assert text.endswith('just shipped my first app, feeling proud'), text
 
 

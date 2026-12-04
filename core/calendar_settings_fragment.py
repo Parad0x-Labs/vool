@@ -57,7 +57,7 @@ function CTF(key, fallback, params){
   return String(t).replace(/\{(\w+)\}/g, function(m, name){ return (params && params[name] != null) ? String(params[name]) : m; });
 }
 // English pages show the corrected English for keys whose catalog text is out of date (developer words such
-// as "binding", a pointer to "Keys" for a section called API Keys); other locales keep their translation
+// as "binding", a pointer to "Keys" for a section called Connections); other locales keep their translation
 // through CT until the catalog carries the corrected source.
 function pageIsEnglish(){
   /* English only when the page says so; an unknown language keeps the catalog text. */
@@ -258,7 +258,7 @@ function mountInto(host){
     return card;
   }
   /* Remove account: VOOL forgets its own copy (the account, its calendar choices, the events it copied and its
-     pending alerts). The calendar itself and the sign-in under API Keys are not touched, and the confirm says so. */
+     pending alerts). The calendar itself and the sign-in under Connections are not touched, and the confirm says so. */
   function removeButton(account, name){
     var b = button(CT('vcs.btn.remove', 'Remove account'), function(){
       if (b.disabled) return;

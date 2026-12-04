@@ -61,6 +61,8 @@ SCOPE_SESSION = "session"
 # affected source after every successful write, so two open windows converge.
 PREFS = "/api/settings/prefs"
 CREDENTIALS = "/api/settings/credentials"
+CONNECTION_STATES = "/api/settings/connections"
+SKILL_KEYS = "/api/settings/skill-keys"
 SETUP_STATE = "/api/setup/state"
 VERSION = "/api/runtime/version"
 PROFILE = "/api/profile"
@@ -502,26 +504,40 @@ def _settings_groups() -> list[dict]:
         {
             "id": "keys",
             "icon": "⚿",
-            "title": "API Keys",
-            "blurb": "Keys you bring. Stored sealed on this machine, never shown again.",
+            "title": "Connections",
+            "blurb": "Services VOOL can use. Keys stay sealed on this computer.",
             "rows": [
                 _row(
-                    id="provider_guide",
-                    icon="globe", label="Find a provider", kind="custom", widget="provider_guide",
-                    help="Choose a category, open the official provider site, then add your key below.",
-                    keywords="api setup guide help connect troubleshoot providers models web search plugin scans keys official links blockchain chain data helius alchemy solscan etherscan x twitter telegram discord kalshi polymarket prediction markets",
+                    id="connected",
+                    icon="check", label="Connected", kind="custom", widget="connected",
+                    hint="Each connection, whether it works, and what to do when it does not.",
+                    help=(
+                        "Test asks the service once whether it accepts your key. Disconnect deletes the key "
+                        "from this computer and VOOL stops using that service at once."
+                    ),
+                    read={"url": CONNECTION_STATES},
+                    scope=SCOPE_GLOBAL,
+                    effect=EFFECT_IMMEDIATE,
+                    keywords="connected connections status working test disconnect change key remove api keys",
+                ),
+                _row(
+                    id="connections",
+                    icon="globe", label="Add a connection", kind="custom", widget="connections",
+                    hint="Pick a kind, or find a service by name.",
+                    help="Each service says what it needs: nothing, a free key, a paid plan or a sign-in.",
+                    read={"url": CONNECTION_STATES},
+                    keywords="api setup guide help connect troubleshoot providers models openrouter web search plugin scans keys official links blockchain chain data helius alchemy solscan etherscan coingecko crypto x twitter telegram discord kalshi polymarket prediction markets email github",
                 ),
                 _row(
                     id="cloud_keys",
                     hint="Sealed on this computer and never shown again.",
-                    label="Your keys",
+                    label="Paste a key",
                     kind="custom",
                     widget="cloud_keys",
                     help=(
-                        "Add, test or remove your keys. One store on this machine holds them all — "
-                        "model providers, web search and security scans — so they live together here, "
-                        "not in the sections that use them. VOOL runs locally without any of them. "
-                        "Saving verifies a key with that one service; search checks may use credits."
+                        "Pick the service, paste its key and press Save key. VOOL asks that one service "
+                        "whether the key works and keeps it only if it does. VOOL runs on this computer "
+                        "without any key; search checks may use credits."
                     ),
                     read={"url": CREDENTIALS},
                     scope=SCOPE_GLOBAL,
@@ -532,6 +548,19 @@ def _settings_groups() -> list[dict]:
                         "helius alchemy solscan etherscan blockchain chain data solana "
                         "x twitter bookmarks posts tweets social kalshi polymarket prediction markets bets"
                     ),
+                ),
+                _row(
+                    id="skill_keys",
+                    icon="key", label="Skill keys", kind="custom", widget="skill_keys",
+                    hint="Keys an installed skill asks for. Saved to the Keychain on this computer and never shown again.",
+                    help=(
+                        "A skill names each key it needs. Paste it here and VOOL puts it in the Keychain under "
+                        "that skill's own name, for the skill to read. VOOL never reads it back or shows it."
+                    ),
+                    read={"url": SKILL_KEYS},
+                    scope=SCOPE_GLOBAL,
+                    effect=EFFECT_IMMEDIATE,
+                    keywords="skill keys keychain secret token paste local skill helper service feed",
                 ),
             ],
         },
@@ -1239,6 +1268,30 @@ _SETTINGS_HTML = r"""<!doctype html>
 <title>VOOL Settings</title>
 <link rel="icon" type="image/png" href="__VOOL_LOGO_URI__"/>
 <style>
+/* Connections (widgetConnected, widgetConnections): tiles in a grid that folds to one column on a phone. */
+.conn-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:10px}
+.conn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.conn-tile{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--bg);min-width:0}
+.conn-tile[data-state="working"],.conn-tile[data-state="unchecked"]{border-color:rgba(var(--accent-rgb),.35)}
+.conn-tile[data-state="attention"]{border-color:var(--bad)}
+.conn-tile-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.conn-tile-top strong{font-size:13.5px;overflow-wrap:anywhere}
+.conn-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.conn-name .subtle,.conn-what,.conn-line{font-size:12.5px;line-height:1.45}
+.conn-line:empty{display:none}
+.conn-actions{flex-wrap:wrap;gap:6px;margin-top:auto}
+.conn-badge{flex:0 0 auto;font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.vs-chip.bad{color:var(--bad);border-color:var(--bad)}.vs-chip.bad::before{background:var(--bad)}
+.conn-tools{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
+.conn-search{max-width:360px}
+.conn-chips{display:flex;flex-wrap:wrap;gap:6px}
+.conn-chip{font:inherit;font-size:12.5px;font-weight:600;min-height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--ink);cursor:pointer}
+.conn-chip:hover{border-color:var(--accent)}
+.conn-chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.conn-cat{border-top:1px solid var(--border);padding:12px 0 4px;margin-top:8px}
+.conn-cat-title{display:flex;align-items:center;gap:8px}
+.conn-cat > p{margin:2px 0 10px}
+.conn-more{margin-top:10px}
 .key-guide-category{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:8px 0}
 .key-guide-category summary{cursor:pointer}.key-guide-ico{flex:0 0 28px;width:28px;height:28px;margin-right:2px;display:inline-flex;align-items:center;justify-content:center;background:var(--accent-soft);border:1px solid var(--border);border-radius:8px;color:var(--accent);opacity:.85}.key-guide-ico svg{width:17px;height:17px;display:block}.key-guide-category[open] .key-guide-ico,.key-guide-category summary:hover .key-guide-ico{opacity:1}
 .key-guide-provider{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--border)}
@@ -2382,8 +2435,10 @@ function renderWidget(row, host) {
   if (w === 'spend') return widgetSpend(stack);
   if (w === 'usage') return widgetUsage(stack);
   if (w === 'addon_security') { if (window.VoolAddons) return window.VoolAddons.mountSecurity(stack); return; }
-  if (w === 'provider_guide') return widgetProviderGuide(stack);
+  if (w === 'connected') return widgetConnected(stack);
+  if (w === 'connections') return widgetConnections(stack);
   if (w === 'cloud_keys') return widgetKeys(stack);
+  if (w === 'skill_keys') return widgetSkillKeys(stack);
   if (w === 'models_overview') return widgetModelsOverview(stack);
   if (w === 'model_pin') return widgetModel(stack);
   if (w === 'local_models') return widgetLocalModels(stack);
@@ -2449,7 +2504,7 @@ const DOCTOR_SAID = {
   'cloud.none': 'No online model is set up. That is fine if you only use this computer.',
   'cloud.ok': '{provider} answered the last time VOOL tried.',
   'cloud.failed': '{provider} refused the last try. The key may be wrong or out of credit. {detail}',
-  'cloud.untested': 'A key for {provider} is saved but has not been tried yet. Test it in API Keys.',
+  'cloud.untested': 'A key for {provider} is saved but has not been tried yet. Test it in Connections.',
   'folders.none': 'There is no Desktop, Documents or Downloads folder to look in.',
   'folders.private': 'This computer keeps {names} private from VOOL, so files there cannot be found or read.',
   'folders.slow': 'This computer did not answer in time for {names}. A permission question may be waiting on screen.',
@@ -2476,7 +2531,7 @@ const DOCTOR_SAID = {
 };
 const DOCTOR_REPAIRS = {
   models: ['#models/local_models', 'doctor.repair.models', 'Open Models'],
-  keys: ['#keys/cloud_keys', 'doctor.repair.keys', 'Open API Keys'],
+  keys: ['#keys/cloud_keys', 'doctor.repair.keys', 'Open Connections'],
   phone: ['#phone/phone_access', 'doctor.repair.phone', 'Open Phone settings'],
   updates: ['#about/updates', 'doctor.repair.updates', 'Open Updates'],
   backup: ['#backup/session_export', 'doctor.repair.backup', 'Open Backup'],
@@ -3453,18 +3508,12 @@ function widgetUsage(stack) {
   draw();
 }
 
-/* --- API keys. ONE store holds two families -- llm.cloud.* (model providers) and search.web.*
-   (web search) -- so the list groups by slot prefix rather than pretending they are all model
-   keys. Names and labels only: the runtime never returns a stored secret and nothing here
-   renders one. */
-const KEY_FAMILIES = [
-  { id: 'llm.cloud.', title: 'Model providers', blurb: 'Used only when a turn actually runs on that provider.' },
-  { id: 'search.web.', title: 'Web search', blurb: 'Used for live lookups. Built-in keyless search remains available.' },
-  { id: 'chain.data.', title: 'Blockchain data', blurb: 'Used for read-only chain lookups in any chat. Never used to sign or pay.' },
-  { id: 'x.api.', title: 'X (Twitter)', blurb: 'Your X app keys, checked with a read-only request. VOOL posts or acts on X only after you approve each action.' },
-  { id: 'market.data.', title: 'Market data', blurb: 'Raises crypto price limits. Verified when saved; if the provider later refuses it, VOOL answers prices without it.' },
-  { id: 'prediction.', title: 'Prediction markets', blurb: 'Kalshi and Polymarket balances and positions. Kalshi bets only under your limits, with your approval or a permission.' },
-];
+/* --- API keys. ONE store holds every key the person brought -- model providers, web search, chain data,
+   X, market data, prediction markets -- and the keys the runtime minted for itself. The person's own are
+   shown, tested and disconnected on the Connected card (widgetConnected, by provider card); the rest are
+   listed in the key form's "Managed keys" fold. Names and labels only: the runtime never returns a stored
+   secret and nothing here renders one. */
+const KEY_FAMILIES = ['llm.cloud.', 'search.web.', 'chain.data.', 'x.api.', 'market.data.', 'prediction.'];
 
 /* The same store also holds keys the RUNTIME minted for itself. blackbox.cas.keys is the
    AES-256-GCM keyring for the Blackbox CAS: delete it and every blob it sealed is unreadable,
@@ -3477,9 +3526,6 @@ const PROVIDER_LABELS = {};
 /* Per-provider facts from the same table, keyed by id: `user_base_url` marks the custom OpenAI-compatible
    endpoint, whose address the user supplies. */
 const PROVIDER_META = {};
-/* The custom endpoint's base URL is stored beside its key in its own slot so the lane survives a restart
-   (core/cloud_providers.py: CUSTOM_BASE_URL_SLOT). It is an address, not a key, and the list says so. */
-const CUSTOM_BASE_URL_SLOT = 'llm.cloud.custom_base_url';
 const KEY_GROUP_ORDER = ['models', 'search', 'chain'];
 const PLUGIN_MANAGED_SLOTS = __PLUGIN_MANAGED_SLOTS__;
 function keyFamilyOf(name) {
@@ -3487,11 +3533,39 @@ function keyFamilyOf(name) {
      would show the person's own key twice, once as if it were VOOL's. */
   if (String(name || '').startsWith('quarantine.')) return 'quarantine';
   if (PLUGIN_MANAGED_SLOTS.includes(String(name || '')) || String(name || '').startsWith('security.')) return 'managed';
-  const hit = KEY_FAMILIES.find(f => String(name || '').startsWith(f.id));
-  return hit ? hit.id : 'managed';
+  const hit = KEY_FAMILIES.find(f => String(name || '').startsWith(f));
+  return hit || 'managed';
 }
-function isOperatorKey(name) { const f = keyFamilyOf(name); return f !== 'managed' && f !== 'quarantine'; }
 
+/* The Test button's answer for a stored key, in words. Its light comes from the server's record of the same
+   answer (core/connection_checks.py), which names the same three outcomes: accepted, refused, not judged. */
+function keyTestMessage(label, j) {
+  const state = String(j.state || '');
+  if (state === 'ok' && /open endpoint/.test(String(j.detail || ''))) return tfmt('keys.test.ok_open', 'Connection verified — {label} answers without a key, as you chose.', { label: label });
+  if (state === 'ok') return tfmt('keys.test.ok', 'Connection verified — {label} accepted your key.', { label: label });
+  if (state === 'untested' && j.checked_at) return tfmt('keys.test.unconfirmable', '{label} is reachable, but it lists its models without a key, so it cannot confirm yours. Your first message will.', { label: label });
+  const reason = state === 'failed' ? String(j.detail || '') : state;
+  /* As above: the status code is diagnosis for the console, never part of the sentence. */
+  if (j.http_status) console.warn('key test state ' + state + ':', j.http_status);
+  const p = { label: label, http: '' };
+  // A 401 is the provider saying it did not accept the key; only a plain 403 leaves the key unjudged.
+  if (reason === 'unauthorized' && Number(j.http_status) === 401) return tfmt('keys.test.invalid', '{label} rejected the key{http}. Check it again, or replace it.', p);
+  if (reason === 'unauthorized') return tfmt('keys.test.unauthorized', '{label} refused this request{http}. The key may lack permission for it, or may not be valid.', p);
+  if (reason === 'gateway_blocked') return tfmt('keys.test.gateway_blocked', '{label} blocked this check before looking at the key{http}. The key was not judged.', p);
+  if (reason === 'no_key') return tfmt('keys.test.no_key', 'No key is stored for {label}.', p);
+  if (reason === 'rate_limited') return tfmt('keys.test.rate_limited', '{label} is limiting requests right now{http}. The key was not judged; try again shortly.', p);
+  if (reason === 'quota_exhausted' || reason === 'exhausted') return tfmt('keys.test.exhausted', '{label} reports no credit or quota left for this key{http}.', p);
+  if (reason === 'redirected') return tfmt('keys.test.redirected', '{label} answered with a redirect to another site; VOOL did not send the key there.', p);
+  if (reason === 'malformed_response' || reason === 'unexpected_schema') return tfmt('keys.test.schema', 'The endpoint answered, but not the way the {label} API does{http}. The key was not judged.', p);
+  if (reason === 'endpoint_not_found') return tfmt('keys.test.endpoint_not_found', 'No {label} API answered at the configured address{http}. Check the base URL.', p);
+  if (reason === 'provider_unavailable') return tfmt('keys.test.provider_unavailable', '{label} reported an outage{http}. The key was not judged.', p);
+  if (reason === 'timeout') return tfmt('keys.test.timeout', '{label} did not answer in time. The key was not judged.', p);
+  if (reason === 'refused') return tfmt('keys.test.refused', 'This runtime is not permitted to reach {label} right now{detail}. The key was not used.',
+    { label: label, detail: j.detail ? tfmt('keys.test.refused_detail', ' ({detail})', { detail: j.detail }) : '' });
+  if (reason === 'unreachable' || reason === 'network_unavailable') return tfmt('keys.test.unreachable', 'Could not reach {label}; the key itself was not judged.', p);
+  return tfmt('keys.test.unconfirmed', 'Could not confirm the key with {label}; the key itself was not judged{detail}.',
+    { label: label, detail: j.detail ? tfmt('keys.test.refused_detail', ' ({detail})', { detail: j.detail }) : '' });
+}
 function widgetKeys(stack) {
   const src = state.sources['/api/settings/credentials'];
   const err = state.sourceErr['/api/settings/credentials'];
@@ -3499,95 +3573,27 @@ function widgetKeys(stack) {
   if (err) { console.warn('settings read failed:', err); list.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn\u2019t load this right now. Try again."))); }
   else if (!src) list.appendChild(el('div', 'empty', 'Loading…'));
   else {
+    /* The person's own connections are listed, tested and disconnected in the Connected card above
+       (widgetConnected). Keys VOOL keeps for itself stay listed here (nothing is hidden), folded away
+       with nothing to do: they are not the person's keys and are not removable here. */
     const creds = (src.credentials || src.items || []).filter(c => c.name !== 'x.oauth2.default');
-    const yours = creds.filter(c => isOperatorKey(c.name));
-    if (!yours.length) list.appendChild(el('div', 'empty', T('keys.empty_plain', 'No keys yet. Without a key VOOL can only use a model installed on this computer.')));
-    const groups = [...KEY_FAMILIES.map(f => f.id), 'managed'];
-    groups.forEach(fam => {
-      const rows = creds.filter(c => keyFamilyOf(c.name) === fam);
-      if (!rows.length) return;
-      const meta = KEY_FAMILIES.find(f => f.id === fam);
-      /* Keys VOOL made for itself stay listed (nothing is hidden) but folded away under their own
-         heading, with nothing to do: they are not the person's keys and are not removable here. */
-      let into = list;
-      if (meta) {
-        list.appendChild(el('div', 'row-label', meta.title));
-        list.appendChild(el('div', 'subtle', meta.blurb));
-      } else {
-        const fold = el('details', 'key-system-keys');
-        fold.appendChild(el('summary', 'subtle', T('keys.plugin_managed_title', 'Managed keys') + ' (' + rows.length + ')'));
-        fold.appendChild(el('div', 'subtle', T('keys.plugin_managed_help', 'Storage keys and saved plugin connection keys stay here. Manage service connections in Add-ons. Storage keys cannot be removed because that would make protected data unreadable.')));
-        list.appendChild(fold);
-        into = fold;
-      }
+    const rows = creds.filter(c => keyFamilyOf(c.name) === 'managed');
+    if (rows.length) {
+      const fold = el('details', 'key-system-keys');
+      fold.appendChild(el('summary', 'subtle', T('keys.plugin_managed_title', 'Managed keys') + ' (' + rows.length + ')'));
+      fold.appendChild(el('div', 'subtle', T('keys.plugin_managed_help', 'Storage keys and saved plugin connection keys stay here. Manage service connections in Add-ons. Storage keys cannot be removed because that would make protected data unreadable.')));
+      list.appendChild(fold);
       rows.forEach(c => {
         const rowEl = el('div', 'inline');
-        const pill = el('span', isOperatorKey(c.name) ? 'pill on live' : 'pill');
+        const pill = el('span', 'pill');
         pill.appendChild(el('span', 'dot'));
-        pill.appendChild(el('span', null, c.label || PROVIDER_LABELS[String(c.name).slice(keyFamilyOf(c.name).length)] || c.name));
+        pill.appendChild(el('span', null, c.label || c.name));
         rowEl.appendChild(pill);
-        if (!isOperatorKey(c.name)) {
-          const pluginKey = String(c.name).startsWith('plugin.') || PLUGIN_MANAGED_SLOTS.includes(String(c.name));
-          rowEl.appendChild(el('span', 'pill', pluginKey ? T('keys.plugin_managed_label', 'managed') : 'system'));
-          into.appendChild(rowEl);
-          return;                       /* no Remove: this one is not the user's to delete */
-        }
-        if (c.name === CUSTOM_BASE_URL_SLOT) {
-          /* The address of the custom endpoint, not a key: nothing to Test (a URL has no auth to probe),
-             and the credentials door's closed slot list does not take a delete for it -- saving the custom
-             key again with another base URL replaces it. Said here rather than offered as a button that
-             would be refused. */
-          pill.lastChild.textContent = 'Custom endpoint base URL';
-          rowEl.appendChild(el('span', 'pill', 'endpoint'));
-          rowEl.appendChild(el('span', 'subtle', 'replaced by saving the custom key again with a new base URL'));
-          list.appendChild(rowEl);
-          return;
-        }
-        /* Test: one real check with the provider -- does it accept this key? Model providers answer an
-           auth probe (no completion, no spend); search providers answer one minimal search. The three
-           outcomes are named apart, so "could not reach" is never dressed up as "rejected" or "verified". */
-        const fam = keyFamilyOf(c.name);
-        const providerId = String(c.name).slice(fam.length);
-        const providerLabel = c.label || PROVIDER_LABELS[providerId] || providerId;
-        const testBtn = el('button', 'btn key-test', 'Test'); testBtn.type = 'button'; testBtn.dataset.provider = providerId;
-        const st = el('span', 'subtle key-test-state', ''); st.dataset.provider = providerId;
-        testBtn.addEventListener('click', async () => {
-          testBtn.disabled = true; st.textContent = tfmt('keys.asking_test', 'Testing — asking {label} whether it accepts this key…', { label: providerLabel });
-          try {
-            const url = fam === 'search.web.' ? '/api/search/test' : fam === 'chain.data.' ? '/api/chain/test' : fam === 'x.api.' ? '/api/x/setup' : fam === 'prediction.' ? '/api/markets/setup' : '/api/cloud/test';
-            const payload = fam === 'x.api.' ? {action:'test'} : fam === 'prediction.' ? {action:'test', provider:providerId} : {provider:providerId};
-            const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            const j = await r.json().catch(() => ({}));
-            /* The security check's server message and status are diagnosis on refusal: the keyed
-               sentence is what the person reads. */
-            if (fam === 'security.' && !(r.ok && j.ok)) console.warn('security key check refused:', r.status, j.message || j.error || '');
-            st.textContent = fam === 'prediction.' ? marketResultText(providerId, j, keyTestMessage) : fam === 'security.' ? (r.ok && j.ok ? j.message : T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again.")) : keyTestMessage(providerLabel, j);
-            /* The light follows what the provider said about the key: accepted keeps it green, a refusal
-               turns it red. Anything that left the key unjudged (timeout, outage, rate limit) changes nothing. */
-            const verdict = fam === 'security.' ? (r.ok && j.ok ? 'ok' : '') : keyTestVerdict(j);
-            if (verdict) { pill.classList.toggle('live', verdict === 'ok'); pill.classList.toggle('on', verdict === 'ok'); pill.classList.toggle('off', verdict === 'refused'); }
-          } catch (e) { console.warn(e); st.textContent = T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."); }
-          testBtn.disabled = false;
-        });
-        const rm = el('button', 'btn key-remove', T('keys.remove', 'Remove')); rm.type = 'button';  /* plain: a working key's row is not an alarm; the confirm guards the delete */
-        rm.addEventListener('click', async () => {
-          if (!confirm(tfmt('keys.remove_confirm', 'Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.', { name: (c.label || c.name) }))) return;
-          rm.disabled = true; st.textContent = T('keys.removing', 'Removing…');
-          try {
-            const r = await fetch(fam === 'x.api.' ? '/api/x/setup' : fam === 'prediction.' ? '/api/markets/setup' : '/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fam === 'security.' ? {action:'remove_key'} : fam === 'x.api.' ? {action:'remove'} : fam === 'prediction.' ? {action:'remove', provider:providerId} : { name: c.name, delete: true }) });
-            const j = await r.json().catch(() => null);
-            if (!r.ok || (j && j.error)) { console.warn('key removal refused:', r.status, (j && j.error) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
-            await readSource('/api/settings/credentials');
-            renderPane();
-          } catch (e) { rm.disabled = false; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
-        });
-        /* A market-data key was verified when it was saved; its use is the check after that (a refusal
-           drops back to keyless prices), so the row offers Remove only. */
-        if (fam !== 'market.data.') rowEl.appendChild(testBtn);
-        rowEl.appendChild(rm); rowEl.appendChild(st);
-        list.appendChild(rowEl);
+        const pluginKey = String(c.name).startsWith('plugin.') || PLUGIN_MANAGED_SLOTS.includes(String(c.name));
+        rowEl.appendChild(el('span', 'pill', pluginKey ? T('keys.plugin_managed_label', 'managed') : 'system'));
+        fold.appendChild(rowEl);
       });
-    });
+    }
   }
   stack.appendChild(list);
 
@@ -3615,7 +3621,7 @@ function widgetKeys(stack) {
       g.appendChild(o);
     });
     if (!g.children.length) return;
-    /* Fixed order whatever arrives first: most people open API Keys for a model key, and the two
+    /* Fixed order whatever arrives first: most people open Connections for a model key, and the two
        catalogues below arrive after the two local lists. */
     const rank = (f) => { const i = KEY_GROUP_ORDER.indexOf(f); return i < 0 ? KEY_GROUP_ORDER.length : i; };
     const after = [...prov.querySelectorAll('optgroup')].find(x => rank(x.dataset.family) > rank(family));
@@ -3730,7 +3736,7 @@ function widgetKeys(stack) {
       const note = T('keys.stored_unconfirmed', 'Stored sealed on this machine as an UNCONFIRMED custom endpoint. It is now the active model provider; your first message will show whether the key works.');
       setSt('saved', note);
       widgetCache.keySaveNote = note;
-      await readSource('/api/settings/credentials');
+      await refreshConnections();
       renderPane();
     } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { useAnyway.disabled = false; }
@@ -3793,7 +3799,7 @@ function widgetKeys(stack) {
       const note = tfmt('keys.stored_sealed', 'Stored, sealed on this machine after {label} accepted the key.', { label: label }) + use + credit + bound;
       setSt('saved', note);
       widgetCache.keySaveNote = note;
-      await readSource('/api/settings/credentials');
+      await refreshConnections();
       renderPane();
     } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { save.disabled = false; }
@@ -3839,7 +3845,7 @@ function widgetKeys(stack) {
       const note = T('keys.stored_unverified', 'Stored sealed and UNVERIFIED for later. Nothing uses this key — not the model lane, not search — until you retry it from the list below and the provider accepts it.');
       setSt('saved', note);
       widgetCache.keySaveNote = note;
-      await readSource('/api/settings/credentials');
+      await refreshConnections();
       renderPane();
     } catch (e) { console.warn(e); setSt('failed', T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
     finally { later.disabled = false; }
@@ -3884,45 +3890,6 @@ function widgetKeys(stack) {
       default: return tfmt('keys.outcome.unexpected', '{label} gave an unexpected answer{http}. The key was not judged. Nothing was stored.', p);
     }
   }
-  /* What a Test said about the key itself: 'ok' (accepted), 'refused' (the provider turned the key
-     down, or there is none), or '' (the key was not judged). Kept beside keyTestMessage so the light
-     and the words cannot disagree. */
-  function keyTestVerdict(j) {
-    const state = String(j.state || '');
-    if (state === 'ok') return 'ok';
-    const reason = state === 'failed' ? String(j.detail || '') : state;
-    if (reason === 'unauthorized' && Number(j.http_status) === 401) return 'refused';
-    if (reason === 'no_key' || reason === 'quota_exhausted' || reason === 'exhausted') return 'refused';
-    return '';
-  }
-  /* The Test button's answer for a stored key, in the same terms. */
-  function keyTestMessage(label, j) {
-    const state = String(j.state || '');
-    if (state === 'ok' && /open endpoint/.test(String(j.detail || ''))) return tfmt('keys.test.ok_open', 'Connection verified — {label} answers without a key, as you chose.', { label: label });
-    if (state === 'ok') return tfmt('keys.test.ok', 'Connection verified — {label} accepted your key.', { label: label });
-    if (state === 'untested' && j.checked_at) return tfmt('keys.test.unconfirmable', '{label} is reachable, but it lists its models without a key, so it cannot confirm yours. Your first message will.', { label: label });
-    const reason = state === 'failed' ? String(j.detail || '') : state;
-    /* As above: the status code is diagnosis for the console, never part of the sentence. */
-    if (j.http_status) console.warn('key test state ' + state + ':', j.http_status);
-    const p = { label: label, http: '' };
-    // A 401 is the provider saying it did not accept the key; only a plain 403 leaves the key unjudged.
-    if (reason === 'unauthorized' && Number(j.http_status) === 401) return tfmt('keys.test.invalid', '{label} rejected the key{http}. Check it again, or replace it.', p);
-    if (reason === 'unauthorized') return tfmt('keys.test.unauthorized', '{label} refused this request{http}. The key may lack permission for it, or may not be valid.', p);
-    if (reason === 'gateway_blocked') return tfmt('keys.test.gateway_blocked', '{label} blocked this check before looking at the key{http}. The key was not judged.', p);
-    if (reason === 'no_key') return tfmt('keys.test.no_key', 'No key is stored for {label}.', p);
-    if (reason === 'rate_limited') return tfmt('keys.test.rate_limited', '{label} is limiting requests right now{http}. The key was not judged; try again shortly.', p);
-    if (reason === 'quota_exhausted' || reason === 'exhausted') return tfmt('keys.test.exhausted', '{label} reports no credit or quota left for this key{http}.', p);
-    if (reason === 'redirected') return tfmt('keys.test.redirected', '{label} answered with a redirect to another site; VOOL did not send the key there.', p);
-    if (reason === 'malformed_response' || reason === 'unexpected_schema') return tfmt('keys.test.schema', 'The endpoint answered, but not the way the {label} API does{http}. The key was not judged.', p);
-    if (reason === 'endpoint_not_found') return tfmt('keys.test.endpoint_not_found', 'No {label} API answered at the configured address{http}. Check the base URL.', p);
-    if (reason === 'provider_unavailable') return tfmt('keys.test.provider_unavailable', '{label} reported an outage{http}. The key was not judged.', p);
-    if (reason === 'timeout') return tfmt('keys.test.timeout', '{label} did not answer in time. The key was not judged.', p);
-    if (reason === 'refused') return tfmt('keys.test.refused', 'This runtime is not permitted to reach {label} right now{detail}. The key was not used.',
-      { label: label, detail: j.detail ? tfmt('keys.test.refused_detail', ' ({detail})', { detail: j.detail }) : '' });
-    if (reason === 'unreachable' || reason === 'network_unavailable') return tfmt('keys.test.unreachable', 'Could not reach {label}; the key itself was not judged.', p);
-    return tfmt('keys.test.unconfirmed', 'Could not confirm the key with {label}; the key itself was not judged{detail}.',
-      { label: label, detail: j.detail ? tfmt('keys.test.refused_detail', ' ({detail})', { detail: j.detail }) : '' });
-  }
   /* Guided setup for a chain-data provider: the steps to get a working key (Alchemy needs its chains
      turned on), shown in a dialog on request. Presentation only; nothing is sent anywhere. */
   const steps = el('button', 'btn key-setup-steps', T('connecthelp.button', 'Help to connect')); steps.type = 'button'; steps.hidden = true;
@@ -3965,7 +3932,7 @@ function widgetKeys(stack) {
   xRow.appendChild(el('span', 'row-label', T('xsetup.title', 'X (Twitter)')));
   xRow.appendChild(el('span', 'subtle', T('xsetup.entry_note', 'X uses several keys. The guided setup says what to paste where and checks them with one read.')));
   const xBtn = el('button', 'btn x-setup-open', T('xsetup.open', 'Connect X')); xBtn.type = 'button';
-  xBtn.addEventListener('click', () => openXSetupDialog(async () => { await readSource('/api/settings/credentials'); renderPane(); }));
+  xBtn.addEventListener('click', () => openXSetupDialog(async () => { await refreshConnections(); renderPane(); }));
   xRow.appendChild(xBtn);
   xBody.appendChild(xRow);
   const xFeatures = el('div', 'x-features'); xBody.appendChild(xFeatures); widgetXFeatures(xFeatures);
@@ -3994,7 +3961,7 @@ function widgetKeys(stack) {
     line.appendChild(el('span', 'row-label', plabel));
     if (savedNames.has(slot)) line.appendChild(el('span', 'pill on', T('keyguide.key_saved', 'Key saved')));
     const open = el('button', 'btn market-open-' + pid, pid === 'kalshi' ? T('markets.connect_kalshi', 'Connect Kalshi') : T('markets.connect_polymarket', 'Connect Polymarket')); open.type = 'button';
-    open.addEventListener('click', () => { pmFold.open = true; openMarketConnectDialog(pid, async () => { await readSource('/api/settings/credentials'); renderPane(); }, keyTestMessage); });
+    open.addEventListener('click', () => { pmFold.open = true; openMarketConnectDialog(pid, async () => { await refreshConnections(); renderPane(); }, keyTestMessage); });
     line.appendChild(open);
     const help = el('button', 'btn market-help-' + pid, T('connecthelp.button', 'Help to connect')); help.type = 'button';
     help.addEventListener('click', () => {
@@ -4035,7 +4002,7 @@ function widgetKeys(stack) {
           const r = await fetch('/api/intake/quarantine/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_id: row.provider_id }) });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || j.ok === false) { console.warn('quarantine retry refused:', r.status, (j && (j.detail || j.error)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
-          if (j.promoted) { qst.textContent = T('keys.quarantine_promoted', 'Verified and now in use — promoted out of quarantine.'); await drawQuarantine(); await readSource('/api/settings/credentials'); renderPane(); }
+          if (j.promoted) { qst.textContent = T('keys.quarantine_promoted', 'Verified and now in use — promoted out of quarantine.'); await drawQuarantine(); await refreshConnections(); renderPane(); }
           else qst.textContent = quarantineOutcome(row.provider_label || row.provider_id, String(j.outcome || ''));
         } catch (e) { console.warn(e); qst.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); retry.disabled = false; }
       });
@@ -4047,7 +4014,7 @@ function widgetKeys(stack) {
           const r = await fetch('/api/intake/quarantine/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider_id: row.provider_id }) });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || j.ok === false) { console.warn('quarantine delete refused:', r.status, (j && (j.detail || j.error)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
-          await drawQuarantine(); await readSource('/api/settings/credentials'); renderPane();
+          await drawQuarantine(); await refreshConnections(); renderPane();
         } catch (e) { console.warn(e); qst.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); del.disabled = false; }
       });
       line.appendChild(retry); line.appendChild(del); line.appendChild(qst);
@@ -4287,7 +4254,7 @@ function widgetMarketBets(host, openFold) {
         line.appendChild(el('span', 'subtle', tfmt('bets.asked_by', 'Asked by {who}.', { who: betWho(b.source) }) + ' ' + how + paid));
         if (b.state === 'failed' && !b.resolved_by_owner) {
           const why = b.error === 'insufficient_balance' ? T('bets.why_balance', 'Your Kalshi account does not have enough money for it.')
-            : /^(unauthorized|token_authentication_failure|no_key)$/.test(String(b.error || '')) ? T('bets.why_key', 'Kalshi did not accept the key. Test it under Your keys.')
+            : /^(unauthorized|token_authentication_failure|no_key)$/.test(String(b.error || '')) ? T('bets.why_key', 'Kalshi did not accept the key. Test it in Connections.')
             : T('bets.why_other', 'Kalshi refused it. Nothing was spent.');
           line.appendChild(el('span', 'subtle', why));
         }
@@ -4577,7 +4544,7 @@ function widgetXBookmarks(host) {
   });
   leave.addEventListener('click', async () => {
     leave.disabled = true;
-    try { await call({ action: 'disconnect' }); link.hidden = true; link.removeAttribute('href'); await readSource('/api/settings/credentials'); renderPane(); }
+    try { await call({ action: 'disconnect' }); link.hidden = true; link.removeAttribute('href'); await refreshConnections(); renderPane(); }
     catch (e) { note.textContent = T('xbook.failed', 'Could not complete sign-in. Check the Client ID and callback, then try again.'); leave.disabled = false; }
   });
   sync();
@@ -4735,61 +4702,362 @@ function widgetXActivity(host) {
   };
   draw('');
 }
-function widgetProviderGuide(host) {
-  const input = el('input', 'inp'); input.type = 'search';
-  input.placeholder = T('keyguide.search_placeholder', 'Find a provider…'); input.setAttribute('aria-label', T('keyguide.search_aria', 'Find a provider'));
-  const results = el('div', 'key-guide');
+/* --- Connections (core/provider_cards.py). One card per outside service, read by this page AND by VOOL:
+   the same card that draws a tile here tells the model which sources it has and how to use each. The
+   catalogue below is static (names, categories, how each one connects); where each one stands comes from
+   /api/settings/connections (credential index presence plus the last Test verdict: no key is read and
+   nothing goes online). Connecting reuses the existing flows (the key form, the X and market dialogs,
+   the Email and Phone pages); nothing here stores or sends a key itself. */
+const CONNECTIONS = __CONNECTIONS__;
+const CONNECTION_STATES = '/api/settings/connections';
+const CONNECTED_STATES = new Set(['working', 'attention', 'unchecked']);
+async function refreshConnections() {
+  await Promise.all([readSource('/api/settings/credentials'), readSource(CONNECTION_STATES)]);
+}
+function connectionCards() { return CONNECTIONS.categories.flatMap(cat => cat.providers.map(p => Object.assign({ category: cat.id, categoryTitle: cat.title }, p))); }
+function connectionState(card) {
+  const src = state.sources[CONNECTION_STATES];
+  return (src && src.states && src.states[card.id]) || { state: card.kind === 'builtin' ? 'built_in' : card.kind === 'soon' ? 'soon' : 'off' };
+}
+/* The "Help to connect" guide row for a card (core/connect_help.py via KEY_PROVIDER_GUIDE), if it has one. */
+function connectionGuideRow(card) {
+  const group = card.kind === 'key' ? card.group : card.kind === 'x' ? 'x' : (card.kind === 'kalshi' || card.kind === 'polymarket') ? 'prediction' : card.page === 'phone' ? 'chat' : '';
+  const pid = card.kind === 'key' ? card.provider : card.id;
+  return ((KEY_PROVIDER_GUIDE.find(g => g.id === group) || {}).providers || []).find(r => r.provider === pid) || null;
+}
+const CONNECTION_ACCESS_WORDS = {
+  built_in: ['connections.access.built_in', 'Built in'], no_key: ['connections.access.no_key', 'No key'],
+  free_key: ['connections.access.free_key', 'Free key'], paid: ['connections.access.paid', 'Paid'],
+  account: ['connections.access.account', 'Account'], address: ['connections.access.address', 'Address'],
+  sign_in: ['connections.access.sign_in', 'Sign in'], bot_token: ['connections.access.bot_token', 'Bot key'],
+};
+function connectionAccessText(card) { const w = CONNECTION_ACCESS_WORDS[card.access]; return w ? T(w[0], w[1]) : ''; }
+function connectionCtaText(card) {
+  if (card.kind === 'page') return T('connections.set_up', 'Set up');
+  return T('connections.connect', 'Connect');
+}
+/* Opens the one flow that connects this card. `note` (optional) receives a line for the person. */
+function openConnection(card, note) {
+  const say = (t) => { if (note) note.textContent = t; };
+  if (card.kind === 'x') { const fold = document.getElementById('xFold'); if (fold) { fold.open = true; fold.scrollIntoView({block:'start', behavior:'smooth'}); } document.querySelector('.x-setup-open')?.click(); return; }
+  if (card.kind === 'page') { location.hash = '#' + card.page; return; }
+  if (card.kind === 'kalshi' || card.kind === 'polymarket') { document.querySelector('.market-open-' + card.kind)?.click(); return; }
+  if (card.kind !== 'key') return;
+  const picker = document.querySelector('.key-provider-picker');
+  const option = picker && Array.from(picker.querySelectorAll('optgroup')).filter(g => g.dataset.family === card.group)
+    .flatMap(g => Array.from(g.children)).find(o => o.value === card.provider);
+  if (!option) { say(T('keyguide.still_loading', 'The list of AI services is still loading. Try again in a moment.')); return; }
+  option.selected = true; picker.dispatchEvent(new Event('change', {bubbles:true}));
+  const form = document.querySelector('.key-entry-form');
+  form?.scrollIntoView({block:'center', behavior:'smooth'});
+  const field = form?.querySelector('input[type="password"], input.key-value');
+  (field || picker).focus();
+  say(tfmt('keyguide.selected', 'Selected {label}. Paste its API key below.', { label: card.label }));
+}
+/* The one read-only check each kind of connection already has, and where its answer is worded. */
+function connectionTestCall(card) {
+  if (card.kind === 'x') return ['/api/x/setup', {action:'test'}];
+  if (card.kind === 'kalshi' || card.kind === 'polymarket') return ['/api/markets/setup', {action:'test', provider:card.kind}];
+  if (card.kind !== 'key' || card.group === 'market') return null;   /* a price key is checked by use, as before */
+  return [card.group === 'search' ? '/api/search/test' : card.group === 'chain' ? '/api/chain/test' : '/api/cloud/test', {provider:card.provider}];
+}
+function connectionRemoveCall(card) {
+  if (card.kind === 'x') return ['/api/x/setup', {action:'remove'}];
+  if (card.kind === 'kalshi' || card.kind === 'polymarket') return ['/api/markets/setup', {action:'remove', provider:card.kind}];
+  if (card.kind === 'key') return ['/api/settings/credentials', {name:card.slot, delete:true}];
+  return null;
+}
+function connectionStateLine(card, st) {
+  if (st.state === 'attention') {
+    const r = String(st.reason || '');
+    if (r === 'no_key') return tfmt('keys.test.no_key', 'No key is stored for {label}.', { label: card.label });
+    if (r === 'quota_exhausted' || r === 'exhausted') return tfmt('connections.attention.credit', '{label} says there is no credit or quota left. Add credit on the {label} site, then press Test.', { label: card.label });
+    if (r === 'plan_refused') return tfmt('connections.attention.plan', 'Your {label} plan does not allow this. Check your plan on the {label} site, then press Test.', { label: card.label });
+    return tfmt('connections.attention.refused', '{label} refused the key. Make a new key on the {label} site, then press Change key.', { label: card.label });
+  }
+  if (st.state === 'working') {
+    const at = st.checked_at ? new Date(st.checked_at * 1000) : null;
+    return at && !isNaN(at) ? tfmt('connections.checked_at', 'Checked {date}', { date: at.toLocaleString() }) : '';
+  }
+  /* 'unchecked': saved after its one check at Save, not tested since. Nothing to nag about. */
+  return '';
+}
+function connectionPill(st) {
+  const pill = el('span', 'vs-chip conn-pill');
+  pill.dataset.state = st.state;
+  if (st.state === 'working') { pill.classList.add('on'); pill.textContent = T('connections.state.working', 'Working'); }
+  else if (st.state === 'attention') { pill.classList.add('bad'); pill.textContent = T('connections.state.attention', 'Needs attention'); }
+  else pill.textContent = T('connections.state.connected', 'Connected');
+  return pill;
+}
+
+/* Skill keys (core/skill_keys.py): the Keychain entries an installed skill declares in its SKILL.md
+   header. Write-only: the field goes to the Keychain on Save and is cleared; nothing ever comes back. */
+const SKILL_KEYS_URL = '/api/settings/skill-keys';
+function skillKeyPill(state) {
+  const pill = el('span', 'vs-chip conn-pill'); pill.dataset.state = state;
+  if (state === 'saved') { pill.classList.add('on'); pill.textContent = T('skillkeys.state.saved', 'Saved'); }
+  else if (state === 'missing') pill.textContent = T('skillkeys.state.missing', 'Not set');
+  else if (state === 'refused' || state === 'conflict') { pill.classList.add('bad'); pill.textContent = T('skillkeys.state.refused', 'Cannot be used'); }
+  else pill.textContent = T('skillkeys.state.unknown', 'Not checked');
+  return pill;
+}
+function skillKeyProblem(row) {
+  if (row.state === 'conflict') return T('skillkeys.problem.conflict', 'Two installed skills ask for this same key, so VOOL saves it for neither.');
+  if (row.problem === 'reserved') return T('skillkeys.problem.reserved', 'This name belongs to VOOL itself, so a skill cannot use it.');
+  if (row.problem === 'not_its_own') return T('skillkeys.problem.not_its_own', 'A skill may only name keys that start with its own name.');
+  return T('skillkeys.problem.bad', 'The skill names this key in a way VOOL cannot use.');
+}
+const SKILL_KEY_ERRORS = {
+  not_declared: ['skillkeys.err.not_declared', 'No installed skill asks for this key, so nothing was saved.'],
+  bad_service: ['skillkeys.err.bad_service', 'The skill names this key in a way VOOL cannot use. Nothing was saved.'],
+  reserved: ['skillkeys.err.reserved', 'This name belongs to VOOL itself, so a skill cannot use it. Nothing was saved.'],
+  not_its_own: ['skillkeys.err.not_its_own', 'A skill may only name keys that start with its own name. Nothing was saved.'],
+  bad_account: ['skillkeys.err.bad_account', 'The skill names this key\u2019s account in a way VOOL cannot use. Nothing was saved.'],
+  conflict: ['skillkeys.err.conflict', 'Two installed skills ask for the same key, so VOOL saves it for neither. Nothing was saved.'],
+  empty: ['skillkeys.err.empty', 'Paste the key first. Nothing was saved.'],
+  too_long: ['skillkeys.err.too_long', 'That is far longer than any key. Copy just the key and paste it again. Nothing was saved.'],
+  no_keychain: ['skillkeys.err.no_keychain', 'This computer has no Keychain VOOL can write to, so the key was not saved.'],
+  write_failed: ['skillkeys.err.write_failed', 'The Keychain did not take the key. Nothing was saved.'],
+  remove_failed: ['skillkeys.err.remove_failed', 'The Keychain did not remove the key.'],
+};
+function skillKeyError(j) {
+  const code = String((j && j.error) || '');
+  if (SKILL_KEY_ERRORS[code]) return T(SKILL_KEY_ERRORS[code][0], SKILL_KEY_ERRORS[code][1]);
+  return T('settings.row_unavailable', 'Couldn\u2019t load this right now. Try again.');
+}
+async function widgetSkillKeys(host) {
+  host.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…')));
+  let data;
+  try { data = await getJSON(SKILL_KEYS_URL); }
+  catch (e) { console.warn('skill keys read failed:', e); host.textContent = ''; host.appendChild(el('div', 'empty', T('settings.row_unavailable', 'Couldn\u2019t load this right now. Try again.'))); return; }
+  host.textContent = '';
+  const rows = Array.isArray(data.keys) ? data.keys : [];
+  if (!rows.length) { host.appendChild(el('div', 'empty skill-keys-none', T('skillkeys.none', 'No installed skill asks for a key.'))); return; }
+  const grid = el('div', 'conn-grid skill-keys');
+  host.appendChild(grid);
+  rows.forEach(row => {
+    const tile = el('div', 'conn-tile skill-key'); tile.dataset.service = row.service; tile.dataset.state = row.state;
+    const top = el('div', 'conn-tile-top');
+    const name = el('div', 'conn-name');
+    name.appendChild(el('strong', null, row.label));
+    name.appendChild(el('span', 'subtle', tfmt('skillkeys.for_skill', 'For {skill}', { skill: row.skill_label })));
+    top.appendChild(name);
+    let pill = skillKeyPill(row.state); top.appendChild(pill);
+    tile.appendChild(top);
+    if (row.help) tile.appendChild(el('div', 'subtle conn-what', row.help));
+    const line = el('div', 'subtle conn-line'); line.setAttribute('role', 'status');
+    if (row.state === 'refused' || row.state === 'conflict') { line.textContent = skillKeyProblem(row); tile.appendChild(line); grid.appendChild(tile); return; }
+    const form = el('form', 'inline conn-actions skill-key-form');
+    const field = document.createElement('input');
+    field.type = 'password'; field.className = 'skill-key-value'; field.autocomplete = 'off'; field.spellcheck = false;
+    field.setAttribute('autocapitalize', 'off');
+    field.placeholder = T('skillkeys.paste', 'Paste the key');
+    field.setAttribute('aria-label', tfmt('skillkeys.paste_aria', 'Paste {label}', { label: row.label }));
+    const save = el('button', 'btn primary skill-key-save', T('keys.save', 'Save key')); save.type = 'submit';
+    const rm = el('button', 'btn skill-key-remove', T('keys.remove', 'Remove')); rm.type = 'button';
+    rm.hidden = row.state !== 'saved';
+    form.appendChild(field); form.appendChild(save); form.appendChild(rm);
+    const send = async (body) => {
+      const r = await fetch(SKILL_KEYS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return r.json().catch(() => ({}));
+    };
+    const settle = (state) => { tile.dataset.state = state; const next = skillKeyPill(state); pill.replaceWith(next); pill = next; rm.hidden = state !== 'saved'; };
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const value = field.value;
+      if (!value.trim()) { line.textContent = T(SKILL_KEY_ERRORS.empty[0], SKILL_KEY_ERRORS.empty[1]); return; }
+      save.disabled = true; line.textContent = T('skillkeys.saving', 'Saving to the Keychain…');
+      try {
+        const j = await send({ action: 'save', service: row.service, account: row.account, value: value });
+        if (j.ok) { field.value = ''; settle('saved'); line.textContent = T('skillkeys.saved', 'Saved to the Keychain. VOOL will not show it again.'); }
+        else line.textContent = skillKeyError(j);
+      } catch (e) { console.warn(e); line.textContent = T('settings.not_responding', 'VOOL isn’t responding right now.'); }
+      save.disabled = false;
+    });
+    rm.addEventListener('click', async () => {
+      if (!window.confirm(tfmt('skillkeys.remove_confirm', 'Remove {label} from the Keychain? {skill} cannot use it until you paste it again.', { label: row.label, skill: row.skill_label }))) return;
+      rm.disabled = true;
+      try {
+        const j = await send({ action: 'remove', service: row.service, account: row.account });
+        if (j.ok) { settle('missing'); line.textContent = T('skillkeys.removed', 'Removed from the Keychain.'); }
+        else line.textContent = skillKeyError(j);
+      } catch (e) { console.warn(e); line.textContent = T('settings.not_responding', 'VOOL isn’t responding right now.'); }
+      rm.disabled = false;
+    });
+    tile.appendChild(form); tile.appendChild(line);
+    grid.appendChild(tile);
+  });
+}
+
+/* The Connected card: every connection the person made, its light, and Test / Change key / Disconnect. */
+function widgetConnected(host) {
+  const err = state.sourceErr[CONNECTION_STATES];
+  if (err) { console.warn('settings read failed:', err); host.appendChild(el('div', 'empty', tfmt('settings.widget.unavailable', "Couldn’t load this right now. Try again."))); return; }
+  if (!state.sources[CONNECTION_STATES]) { host.appendChild(el('div', 'empty', T('settings.widget.loading', 'Loading…'))); return; }
+  const live = connectionCards().filter(c => CONNECTED_STATES.has(connectionState(c).state));
+  const head = el('div', 'conn-head');
+  const bad = live.filter(c => connectionState(c).state === 'attention').length;
+  const ok = live.filter(c => connectionState(c).state === 'working').length;
+  head.appendChild(el('span', 'subtle conn-summary', live.length
+    ? tfmt('connections.summary', '{n} connected · {ok} working · {bad} to fix', { n: live.length, ok: ok, bad: bad })
+    : T('connections.none', 'Nothing connected yet. VOOL works on this computer without any of these. Add a connection below.')));
+  const testable = live.filter(c => connectionTestCall(c));
+  const testAll = el('button', 'btn conn-test-all', T('connections.test_all', 'Test all')); testAll.type = 'button';
+  testAll.hidden = testable.length < 2;
+  head.appendChild(testAll);
+  host.appendChild(head);
+  const grid = el('div', 'conn-grid conn-connected');
+  host.appendChild(grid);
+  const tests = [];
+  live.forEach(card => {
+    const st = connectionState(card);
+    const tile = el('div', 'conn-tile'); tile.dataset.provider = card.id; tile.dataset.state = st.state;
+    const top = el('div', 'conn-tile-top');
+    const name = el('div', 'conn-name');
+    name.appendChild(el('strong', null, card.label));
+    name.appendChild(el('span', 'subtle', card.categoryTitle));
+    top.appendChild(name);
+    const pill = connectionPill(st); top.appendChild(pill);
+    tile.appendChild(top);
+    const line = el('div', 'subtle key-test-state conn-line', connectionStateLine(card, st)); line.dataset.provider = card.provider || card.id;
+    line.setAttribute('role', 'status');
+    tile.appendChild(line);
+    const actions = el('div', 'inline conn-actions');
+    const call = connectionTestCall(card);
+    if (call) {
+      const test = el('button', 'btn key-test', T('connections.test', 'Test')); test.type = 'button'; test.dataset.provider = card.provider || card.id;
+      test.setAttribute('aria-label', tfmt('connections.test_aria', 'Test {label}', { label: card.label }));
+      const run = async () => {
+        test.disabled = true; line.textContent = tfmt('keys.asking_test', 'Testing — asking {label} whether it accepts this key…', { label: card.label });
+        try {
+          const r = await fetch(call[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(call[1]) });
+          const j = await r.json().catch(() => ({}));
+          const said = (card.kind === 'kalshi' || card.kind === 'polymarket') ? marketResultText(card.kind, j, keyTestMessage) : keyTestMessage(card.label, j);
+          await readSource(CONNECTION_STATES);
+          const now = connectionState(card);
+          tile.dataset.state = now.state; pill.replaceWith(connectionPill(now));
+          line.textContent = said;
+        } catch (e) { console.warn(e); line.textContent = T('settings.row_unavailable', "Couldn’t load this right now. Try again."); }
+        test.disabled = false;
+      };
+      test.addEventListener('click', run); tests.push(run);
+      actions.appendChild(test);
+    }
+    if (card.kind === 'page') {
+      const open = el('button', 'btn', T('connections.open', 'Open')); open.type = 'button';
+      open.addEventListener('click', () => openConnection(card)); actions.appendChild(open);
+    } else {
+      const change = el('button', 'btn conn-change', card.kind === 'polymarket' ? T('connections.change_address', 'Change address') : T('connections.change_key', 'Change key')); change.type = 'button';
+      change.addEventListener('click', () => openConnection(card, line)); actions.appendChild(change);
+    }
+    const rm = connectionRemoveCall(card);
+    if (rm) {
+      const off = el('button', 'btn key-remove conn-disconnect', T('connections.disconnect', 'Disconnect')); off.type = 'button'; off.dataset.provider = card.provider || card.id;
+      off.addEventListener('click', async () => {
+        if (!confirm(tfmt('connections.disconnect_confirm', 'Disconnect {label}?\n\nIts key is deleted from this computer and VOOL stops using {label}. Nothing is sent anywhere.', { label: card.label }))) return;
+        off.disabled = true; line.textContent = T('keys.removing', 'Removing…');
+        try {
+          const r = await fetch(rm[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rm[1]) });
+          const j = await r.json().catch(() => null);
+          if (!r.ok || (j && j.error)) { console.warn('disconnect refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+          await refreshConnections();
+          renderPane();
+        } catch (e) { off.disabled = false; console.warn(e); line.textContent = T('settings.row_not_saved', "Couldn’t save that just now. Try again."); }
+      });
+      actions.appendChild(off);
+    }
+    tile.appendChild(actions);
+    grid.appendChild(tile);
+  });
+  testAll.addEventListener('click', async () => {
+    testAll.disabled = true;
+    for (const run of tests) await run();   /* one at a time: each check is one request to one service */
+    testAll.disabled = false;
+  });
+}
+
+/* Everything VOOL can connect to: chips pick one category, the search box finds a service by name or by
+   what it does, and each category shows its first few with "Show more" for the rest. */
+const CONNECTION_ICONS = { ai: 'models', search: 'search', markets: 'prediction', crypto: 'market', accounts: 'x', chat: 'chat' };
+function widgetConnections(host) {
+  if (!('connFilter' in widgetCache)) widgetCache.connFilter = 'all';
+  if (!widgetCache.connOpen) widgetCache.connOpen = {};
+  const tools = el('div', 'conn-tools');
+  const input = el('input', 'inp conn-search'); input.type = 'search';
+  input.placeholder = T('connections.search_placeholder', 'Find a service…'); input.setAttribute('aria-label', T('connections.search_aria', 'Find a service'));
+  input.value = widgetCache.connQuery || '';
+  tools.appendChild(input);
+  const chips = el('div', 'conn-chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', T('connections.chips_aria', 'Show one kind'));
+  tools.appendChild(chips);
+  host.appendChild(tools);
+  const results = el('div', 'conn-results');
   const note = el('div', 'subtle'); note.setAttribute('role', 'status');
-  host.appendChild(input); host.appendChild(results); host.appendChild(note);
+  host.appendChild(results); host.appendChild(note);
+  const chipFor = (id, label) => {
+    const b = el('button', 'conn-chip', label); b.type = 'button'; b.dataset.category = id;
+    b.setAttribute('aria-pressed', String(widgetCache.connFilter === id));
+    b.addEventListener('click', () => { widgetCache.connFilter = id; draw(); });
+    chips.appendChild(b);
+  };
   const draw = () => {
+    chips.replaceChildren();
+    chipFor('all', T('connections.chip.all', 'All'));
+    CONNECTIONS.categories.forEach(cat => chipFor(cat.id, cat.title));
     results.replaceChildren();
     const q = input.value.trim().toLocaleLowerCase();
+    widgetCache.connQuery = input.value;
     let count = 0;
-    const stored = new Set((state.sources['/api/settings/credentials']?.credentials || []).map(c => c.name));
-    KEY_PROVIDER_GUIDE.forEach(group => {
-      const rows = group.providers.filter(r => [r.label, r.description, group.title].join(' ').toLocaleLowerCase().includes(q));
+    CONNECTIONS.categories.forEach(cat => {
+      if (widgetCache.connFilter !== 'all' && widgetCache.connFilter !== cat.id) return;
+      const rows = cat.providers.filter(p => !q || [p.label, p.what, cat.title].join(' ').toLocaleLowerCase().includes(q));
       if (!rows.length) return;
       count += rows.length;
-      const section = el('details', 'key-guide-category'); section.dataset.category = group.id; section.open = !!q;
-      const head = el('summary', 'row-label'); head.appendChild(keyGuideIcon(group.id));
-      head.appendChild(document.createTextNode(group.title + ' · ' + rows.length)); section.appendChild(head);
-      section.appendChild(el('p', 'subtle', group.description));
-      rows.forEach(r => {
-        const card = el('div', 'key-guide-provider');
-        const info = el('div'); info.appendChild(el('strong', null, r.label));
-        info.appendChild(el('p', 'subtle', r.description));
-        const actions = el('div', 'inline');
-        if (r.url) {
-          const link = el('a', 'key-guide-link', T('keyguide.official_site', 'Official site ↗')); link.href = r.url;
-          link.target = '_blank'; link.rel = 'noopener noreferrer'; link.setAttribute('aria-label', tfmt('keyguide.site_aria', '{label} official site', { label: r.label }));
-          actions.appendChild(link);
+      const section = el('section', 'conn-cat'); section.dataset.category = cat.id;
+      const title = el('h4', 'conn-cat-title'); title.appendChild(keyGuideIcon(CONNECTION_ICONS[cat.id] || cat.id));
+      title.appendChild(document.createTextNode(cat.title)); section.appendChild(title);
+      if (cat.blurb) section.appendChild(el('p', 'subtle', cat.blurb));
+      const open = !!q || widgetCache.connFilter === cat.id || !!widgetCache.connOpen[cat.id];
+      const shown = open ? rows : rows.slice(0, cat.top);
+      const grid = el('div', 'conn-grid');
+      shown.forEach(p => {
+        const card = Object.assign({ category: cat.id, categoryTitle: cat.title }, p);
+        const st = connectionState(card);
+        const tile = el('div', 'conn-tile'); tile.dataset.provider = p.id; tile.dataset.state = st.state;
+        const top = el('div', 'conn-tile-top');
+        top.appendChild(el('strong', null, p.label));
+        const badge = el('span', 'conn-badge', connectionAccessText(card)); top.appendChild(badge);
+        tile.appendChild(top);
+        tile.appendChild(el('div', 'subtle conn-what', p.what));
+        const actions = el('div', 'inline conn-actions');
+        if (CONNECTED_STATES.has(st.state)) actions.appendChild(connectionPill(st));
+        else if (st.state === 'built_in') actions.appendChild(el('span', 'vs-chip on', T('connections.state.built_in', 'On, no key needed')));
+        else if (st.state === 'soon') actions.appendChild(el('span', 'vs-chip', T('connections.state.soon', 'Coming later')));
+        else {
+          const go = el('button', 'btn primary conn-connect', connectionCtaText(card)); go.type = 'button'; go.dataset.provider = p.id;
+          go.setAttribute('aria-label', tfmt('connections.connect_aria', 'Connect {label}', { label: p.label }));
+          go.addEventListener('click', () => openConnection(card, note));
+          actions.appendChild(go);
         }
-        const keyRow = (r.action || 'key') === 'key';
-        const add = el('button', 'btn', keyRow ? (stored.has(r.slot) ? T('keyguide.manage_key', 'Manage key') : T('keyguide.add_key', 'Add key')) : connectActionText(r)); add.type = 'button';
-        add.setAttribute('aria-label', keyRow ? tfmt(stored.has(r.slot) ? 'keyguide.manage_aria' : 'keyguide.add_aria', '{label} key', { label: r.label }) : connectActionText(r));
-        add.addEventListener('click', () => {
-          if (r.action === 'x') { const fold = document.getElementById('xFold'); if (fold) { fold.open = true; fold.scrollIntoView({block:'start', behavior:'smooth'}); } document.querySelector('.x-setup-open')?.click(); return; }
-          if (r.action === 'chat') { location.hash = '#phone'; return; }
-          if (r.action === 'kalshi' || r.action === 'polymarket') { document.querySelector('.market-open-' + r.action)?.click(); return; }
-          const picker = document.querySelector('.key-provider-picker');
-          if (!picker || !Array.from(picker.options).some(o => o.value === r.provider)) {
-            note.textContent = T('keyguide.still_loading', 'The list of AI services is still loading. Try again in a moment.'); return;
-          }
-          picker.value = r.provider; picker.dispatchEvent(new Event('change', {bubbles:true}));
-          const form = document.querySelector('.key-entry-form');
-          form?.scrollIntoView({block:'center', behavior:'smooth'});
-          const field = form?.querySelector('input[type="password"], input.key-value');
-          (field || picker).focus(); note.textContent = tfmt('keyguide.selected', 'Selected {label}. Paste its API key below.', { label: r.label });
-        });
-        actions.appendChild(add);
-        const how = el('button', 'btn key-guide-steps', T('connecthelp.button', 'Help to connect')); how.type = 'button';
-        how.dataset.provider = r.provider;
-        how.setAttribute('aria-label', tfmt('connecthelp.button_aria', 'Help to connect {label}', { label: r.label }));
-        how.addEventListener('click', () => openKeySetupDialog(r, () => add.click()));
-        actions.appendChild(how);
-        if (stored.has(r.slot)) actions.appendChild(el('span', 'pill on', T('keyguide.key_saved', 'Key saved')));
-        card.appendChild(info); card.appendChild(actions); section.appendChild(card);
+        const guide = connectionGuideRow(card);
+        if (guide && st.state !== 'built_in' && st.state !== 'soon') {
+          const how = el('button', 'btn key-guide-steps', T('connecthelp.button', 'Help to connect')); how.type = 'button';
+          how.dataset.provider = card.kind === 'key' ? card.provider : card.id;
+          how.setAttribute('aria-label', tfmt('connecthelp.button_aria', 'Help to connect {label}', { label: p.label }));
+          how.addEventListener('click', () => openKeySetupDialog(guide, () => openConnection(card, note)));
+          actions.appendChild(how);
+        }
+        tile.appendChild(actions);
+        grid.appendChild(tile);
       });
+      section.appendChild(grid);
+      const hidden = rows.length - cat.top;
+      if (hidden > 0 && !q && widgetCache.connFilter !== cat.id) {
+        const more = el('button', 'btn conn-more', open ? T('connections.show_fewer', 'Show fewer') : tfmt('connections.show_more', 'Show {n} more', { n: hidden }));
+        more.type = 'button'; more.setAttribute('aria-expanded', String(open));
+        more.addEventListener('click', () => { widgetCache.connOpen[cat.id] = !open; draw(); });
+        section.appendChild(more);
+      }
       results.appendChild(section);
     });
     if (!count) results.appendChild(el('div', 'empty', T('keyguide.no_match', 'No matching provider.')));
@@ -4809,7 +5077,7 @@ function thisComputerName() {
 }
 function mpOpenRow(rowId, part) { location.hash = '#models/' + rowId + (part ? '/' + part : ''); }
 function widgetModelsOverview(stack) {
-  stack.appendChild(el('div', 'subtle', T('keys.plugin_models_help', 'To use an online AI company, add its key under API Keys.')));
+  stack.appendChild(el('div', 'subtle', T('keys.plugin_models_help', 'To use an online AI company, add its key under Connections.')));
   const line = el('div', 'inline');
   const local = el('button', 'btn', thisComputerName()); local.type='button'; local.addEventListener('click', () => mpOpenRow('local_models')); line.appendChild(local);
   const addons=el('a', 'btn', T('keys.plugin_manage', 'Manage plugins in Add-ons')); addons.href='/addons'; line.appendChild(addons);
@@ -5294,8 +5562,8 @@ function widgetModel(stack) {
     if (!provider) {
       /* Nothing to pick yet: say what makes this row useful, with the way there. */
       const line = el('div', 'inline');
-      line.appendChild(el('span', 'subtle', T('settings.models.need_key', 'Add a key in API Keys to choose a model here.')));
-      const jump = el('button', 'btn', T('settings.models.go_keys', 'Go to API Keys')); jump.type = 'button';
+      line.appendChild(el('span', 'subtle', T('settings.models.need_key', 'Add a key in Connections to choose a model here.')));
+      const jump = el('button', 'btn', T('settings.models.go_keys', 'Go to Connections')); jump.type = 'button';
       jump.addEventListener('click', () => { location.hash = '#keys'; });
       line.appendChild(jump);
       body.appendChild(line);
@@ -7617,6 +7885,7 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
     from core.notification_settings_fragment import render_notification_settings_fragment
     from core.page_poll_scheduler import POLL_SCHEDULER_JS
     from core.plugin_migration import retired_slots
+    from core.provider_cards import connections_catalog
     from core.provider_key_guide import provider_key_guide
     from core.routines_fragment import render_routines_fragment
     from core.seasonal_fragment import SEASONAL_JS
@@ -7648,6 +7917,7 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
         .replace("__LANGUAGE_CATALOG__", catalog)
         .replace("__PLUGIN_MANAGED_SLOTS__", json.dumps(retired_slots()))
         .replace("__KEY_PROVIDER_GUIDE__", json.dumps(provider_key_guide(tag), ensure_ascii=False).replace("<", "\\u003c"))
+        .replace("__CONNECTIONS__", json.dumps(connections_catalog(tag), ensure_ascii=False).replace("<", "\\u003c"))
         .replace("__PAGE_BUILD_COMMIT__", str(build_commit or "").strip())
         # The i18n bootstrap must run before the page's own script: it defines VOOLT.
         # The shared poll scheduler (window.VoolPoll) comes next, before the page's own script and

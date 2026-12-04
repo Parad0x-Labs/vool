@@ -205,7 +205,7 @@ def test_auto_fallback_free_model_is_chosen_from_settings_and_lands_on_the_polic
 
 
 # ---------------------------------------------------------------------------------------------
-# API Keys: the custom OpenAI-compatible endpoint's base URL, and Show/Hide on the key field.
+# Connections: the custom OpenAI-compatible endpoint's base URL, and Show/Hide on the key field.
 # ---------------------------------------------------------------------------------------------
 
 def _credential_names(base: str) -> set[str]:
@@ -269,10 +269,11 @@ def test_custom_endpoint_base_url_round_trips_and_the_key_field_can_be_revealed(
         ]
     names = _credential_names(base)
     assert {"llm.cloud.custom", "llm.cloud.custom_base_url"} <= names, names
-    # The base-URL slot is listed as the endpoint it is: no Test button on it, Test on the key itself.
+    # The base-URL slot is part of the custom endpoint, not a key of its own: the Connected card shows one
+    # custom endpoint with Test on its key, and nothing offers to test or remove the address alone.
     page.wait_for_selector("button.key-test[data-provider='custom']", timeout=15000)
-    assert page.evaluate("() => !!document.querySelector(\"button.key-test[data-provider='custom_base_url']\")") is False
-    assert "Custom endpoint base URL" in page.inner_text("[data-row='cloud_keys']")
+    assert page.evaluate("() => !!document.querySelector(\"[data-provider='custom_base_url']\")") is False
+    assert page.locator(".conn-connected .conn-tile[data-provider='custom']").count() == 1
     page.close()
 
 

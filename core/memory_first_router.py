@@ -8127,7 +8127,7 @@ def _record_attempt_timing(
     candidate's own timeout, so the manifest's configured value is not what bound it.
     `local` marks a model that runs on this computer, so a failure is never explained to the person
     as a cloud account or API key problem (app bugs 2026-11-12: a 401 from a local model was told
-    "no cloud model could run this turn ... Check the key in Settings → API Keys").
+    "no cloud model could run this turn ... Check the key in Settings → Connections").
     """
     entry = {
         "provider_id": str(getattr(manifest, "provider_id", "") or ""),
