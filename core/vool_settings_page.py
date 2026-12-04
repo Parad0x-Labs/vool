@@ -410,6 +410,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="private_web",
+                    advanced=True,
                     card="online",
                     hint="Send web traffic through Tor or your own VPN.",
                     label="Private web",
@@ -453,6 +454,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="mode_note",
+                    advanced=True,
                     card="control",
                     hint="One chat can have its own mode, next to the message box.",
                     label="Approval mode for a single chat",
@@ -472,6 +474,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="privacy_disclosure",
+                    advanced=True,
                     card="data",
                     hint="Where your data lives and what leaves this computer.",
                     label="Privacy & data, as it stands",
@@ -2305,6 +2308,30 @@ const STATUS_FOLLOW = new Set();
     if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
     Array.from(STATUS_FOLLOW).forEach(f => f());
   }));
+/* Privacy & Permissions at a glance: each item reads the same answer its own row shows. */
+SECTION_STATUS.permissions = () => {
+  const onOff = (v) => v === undefined ? undefined : (v ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off'));
+  const tone = (v) => v ? 'on' : 'off';
+  const prefs = state.sources['/api/settings/prefs'] || {};
+  const pact = boundarySwitchReading(state.sources[WEB_LOOKUPS_URL], 'allow_web_fallback');
+  const outbound = boundarySwitchReading(state.sources[WEB_LOOKUPS_URL], 'outbound_enabled');
+  const offline = pact ? pact.localOnly : undefined;
+  const browser = state.sources['/api/browser/settings'];
+  const browserOn = browser && typeof browser.enabled === 'boolean' ? browser.enabled : undefined;
+  const route = (state.sources['/api/private-web'] || {}).route;
+  const routeWord = { off: T('settings.private_web.off', 'Off'), tor: T('settings.private_web.tor', 'Tor (slower)'),
+    wireguard: T('settings.private_web.wireguard', 'My VPN file'), system_vpn: T('settings.private_web.system_vpn', 'My VPN app on this computer') }[route];
+  const items = [
+    { label: T('settings.row.autonomy_mode.label', 'What VOOL may do alone'), value: optionLabel('permissions', 'autonomy_mode', prefs.autonomy_mode), tone: 'info', row: 'autonomy_mode' },
+    { label: T('settings.row.web_lookups.label', 'Web lookups'), value: onOff(pact && pact.on), tone: tone(pact && pact.on), row: 'web_lookups' },
+    { label: T('settings.row.live_browser.label', 'Browser'), value: onOff(browserOn), tone: tone(browserOn), row: 'live_browser' },
+    { label: T('settings.row.automatic_checks.label', 'Go online on its own'), value: onOff(outbound && outbound.on), tone: tone(outbound && outbound.on), row: 'automatic_checks' },
+    { label: T('settings.row.private_web.label', 'Private web'), value: routeWord, tone: route && route !== 'off' ? 'on' : 'off', row: 'private_web' },
+  ];
+  /* Offline for the whole computer is the one state that changes every other item, so it leads when on. */
+  if (offline) items.unshift({ label: T('settings.kit.offline', 'Offline for this whole computer'), value: T('settings.switch.on', 'On'), tone: 'info', row: 'web_lookups' });
+  return items;
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));

@@ -5863,9 +5863,10 @@
     "settings.kit.glance": "Trumpai",
     "settings.kit.unknown": "Nepavyko nuskaityti",
     "settings.kit.needs": "Peržiūrėti: {n}",
-    "settings.kit.all_set": "Viskas paruošta"
+    "settings.kit.all_set": "Viskas paruošta",
+    "settings.kit.offline": "Visas šis kompiuteris neprisijungęs"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "6a98fcb717dc2fdb0d7f6776f9f128b188706db521dc71644802a48b5def664d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

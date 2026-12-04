@@ -5863,7 +5863,8 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.offline": "Offline for this whole computer"
   },
   "html_keys": [
     "bypass.modal_limits",
