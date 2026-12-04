@@ -3799,10 +3799,23 @@ def dispatch_post(
         "/api/calendar/accounts/select", "/api/calendar/accounts/opt-in", "/api/calendar/accounts/disconnect",
         "/api/calendar/accounts/reconnect", "/api/calendar/accounts/remove",
         "/api/market/watches/pause", "/api/market/watches/resume", "/api/market/watches/remove",
+        "/api/notifications/local",
     }:
         if not is_loopback_host(client_host):
             return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
         from core.operator import calendar_accounts, calendar_alerts, native_notifications, notification_center
+
+        if normalized_path == "/api/notifications/local":
+            # A local app notifies the owner through the bell, macOS and the phone (core.operator.local_app_notify).
+            from core.operator.local_app_notify import NotifyRefused, notify
+            from core.web.api.addon_api import same_origin_json_refusal
+
+            if refusal := same_origin_json_refusal(headers):
+                return apply_runtime_headers(json_response(refusal[0], {"ok": False, **refusal[1]}), runtime)
+            try:
+                return apply_runtime_headers(json_response(200, notify(body)), runtime)
+            except NotifyRefused as exc:
+                return apply_runtime_headers(json_response(exc.status, {"ok": False, "error": str(exc)}), runtime)
 
         if normalized_path == "/api/notifications/audio":
             from core.operator.notification_audio import claim_browser
