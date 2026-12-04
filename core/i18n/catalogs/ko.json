@@ -5872,9 +5872,10 @@
     "settings.quick.app_language": "앱 언어",
     "settings.quick.app_language_hint": "메뉴와 버튼의 언어입니다.",
     "xfull.advanced": "고급: X 기능, 비용, 한도",
-    "xfull.count": "허용된 X 기능: {count}개."
+    "xfull.count": "허용된 X 기능: {count}개.",
+    "phone.right.manage_chats": "채팅 이름 바꾸기, 보관, 삭제"
   },
-  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
+  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

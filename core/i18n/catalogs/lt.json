@@ -5872,9 +5872,10 @@
     "settings.quick.app_language": "Programos kalba",
     "settings.quick.app_language_hint": "Meniu ir mygtukų kalba.",
     "xfull.advanced": "Išplėstiniai: X funkcijos, kainos ir ribos",
-    "xfull.count": "Leidžiamos X funkcijos: {count}."
+    "xfull.count": "Leidžiamos X funkcijos: {count}.",
+    "phone.right.manage_chats": "Pervadinti, archyvuoti ir ištrinti pokalbius"
   },
-  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
+  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

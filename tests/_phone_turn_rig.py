@@ -278,12 +278,25 @@ class PhoneDaemon(ServedDaemon):
         params: dict[str, Any] = {"message": text}
         if session_id:
             params["chat_id"] = session_id
+        result = self.phone_action("chats.send", params, timeout=timeout)
+        turn = result.get("result") if isinstance(result.get("result"), dict) else result
+        # The rig's wire view mirrors the app's: the phone keeps ITS chat handle, so the next
+        # turn resumes by it; the canonical desktop id rides alongside as reporting only.
+        chat_handle = str(turn.get("chat_id") or "")
+        if chat_handle and "vool_session_id" not in turn:
+            turn["vool_session_id"] = chat_handle
+        return turn
+
+    def phone_action(self, action: str, params: dict[str, Any], *, timeout: float = 300.0) -> dict[str, Any]:
+        """Any sealed, signed phone action, exactly as the app sends it (chats.list, chats.rename, ...)."""
+        if not self.device_id:
+            self.pair()
         nonce = secrets.token_hex(16)
         timestamp = datetime.now(timezone.utc).isoformat()
         request_signature_payload = {
             "grant_id": self.grant_id,
             "verb": "vool.action",
-            "params": {"action": "chats.send", **params},
+            "params": {"action": action, **params},
             "nonce": nonce,
             "timestamp": timestamp,
         }
@@ -295,7 +308,7 @@ class PhoneDaemon(ServedDaemon):
         request_proof = {
             "kind": "vool.mobile.request.v1",
             "device_id": self.device_id,
-            "action": "chats.send",
+            "action": action,
             "params_sha256": hashlib.sha256(_canonical_bytes(params)).hexdigest(),
             "nonce": nonce,
             "timestamp": timestamp,
@@ -304,7 +317,7 @@ class PhoneDaemon(ServedDaemon):
         body = {
             "device_id": self.device_id,
             "grant_id": self.grant_id,
-            "action": "chats.send",
+            "action": action,
             "params": params,
             "nonce": nonce,
             "timestamp": timestamp,
@@ -315,14 +328,7 @@ class PhoneDaemon(ServedDaemon):
             "device_id": self.device_id,
             **self._seal({"kind": SEALED_VERSION + ":request", "body": body}, "request"),
         }
-        result = self._post_listener("/api/mobile/companion", envelope, timeout=timeout)
-        turn = result.get("result") if isinstance(result.get("result"), dict) else result
-        # The rig's wire view mirrors the app's: the phone keeps ITS chat handle, so the next
-        # turn resumes by it; the canonical desktop id rides alongside as reporting only.
-        chat_handle = str(turn.get("chat_id") or "")
-        if chat_handle and "vool_session_id" not in turn:
-            turn["vool_session_id"] = chat_handle
-        return turn
+        return self._post_listener("/api/mobile/companion", envelope, timeout=timeout)
 
     # -- the PC's own page ---------------------------------------------------
 
