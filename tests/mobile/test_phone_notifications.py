@@ -224,3 +224,39 @@ def test_expired_alert_and_history_rights_do_not_leak_delivery_or_archive(deskto
     assert status==200 and response['result']['events']==[] and response['result']['badge']==0
     assert not call(phone,key,shared,claim,'notifications.preferences.get')[1]['result']['alerts_allowed']
     assert call(phone,key,shared,claim,'notifications.feed',{'records':True})[1]['result']['events']==[]
+
+
+def test_hide_my_name_covers_the_recent_alerts_feed_as_well_as_poll(desktop, monkeypatch, tmp_path):
+    """The phone's Recent alerts screen reads notifications.feed (records), not only poll. With "Hide my name on
+    screen" on, both show the masked text; the stored item keeps the original. Audit 2026-12-04."""
+    from core import screen_privacy
+    from core.operator import notification_center
+    from core.operator.local_app_notify import notify
+    from core.user_preferences import load_preferences, save_preferences
+    from core.web.api.mobile_companion_api import mobile_companion_service
+
+    monkeypatch.setattr(screen_privacy, "_machine_identity", lambda: (str(tmp_path / "rivermaple"), ("rivermaple",), ()))
+    phone, key, shared, claim = ready(desktop)
+    mobile_companion_service().store.mark_device(claim["device_id"], rules={"alerts": True, "history": True})
+    settings = {"preset": "off", "types": {"desktop_inbox": {"enabled": True, "details": True}}}
+    assert call(phone, key, shared, claim, "notifications.preferences.set", settings)[0] == 200
+    sent = notify({"app": "Desk", "title": "rivermaple: daily loss limit hit", "key": "loss:1"})
+
+    def shown(verb, params):
+        status, response = call(phone, key, shared, claim, verb, params)
+        assert status == 200, response
+        return [event.get("detail", "") for event in response["result"]["events"]]
+
+    assert any("rivermaple" in text for text in shown("notifications.poll", {"after": 0}))
+    assert any("rivermaple" in text for text in shown("notifications.feed", {"records": True}))
+    prefs = load_preferences()
+    prefs.hide_name_on_screen = True
+    save_preferences(prefs)
+    for verb, params in (("notifications.poll", {"after": 0}), ("notifications.feed", {"records": True}),
+                         ("notifications.feed", {})):
+        texts = shown(verb, params)
+        assert texts and not any("rivermaple" in text.lower() for text in texts), (verb, texts)
+    assert "rivermaple" in notification_center.load_item(sent["notification_id"])["title"]   # stored bytes unchanged
+    assert call(phone, key, shared, claim, "notifications.preferences.set",
+                {"types": {"desktop_inbox": {"details": False}}})[0] == 200
+    assert not any(shown("notifications.feed", {"records": True}))                   # details off: no detail at all

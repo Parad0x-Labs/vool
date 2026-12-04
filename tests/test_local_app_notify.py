@@ -20,12 +20,12 @@ def home(tmp_path, monkeypatch):
     return prepare_home(tmp_path, monkeypatch)
 
 
-def _post(body, *, host="127.0.0.1", headers=None):
+def _post(body, *, host="127.0.0.1", headers=None, workspace=""):
     from core.web.api.runtime import RuntimeServices
     from core.web.api.service import dispatch_post
 
     res = dispatch_post(path="/api/notifications/local", body=body, headers=headers or {"content-type": "application/json"},
-                        runtime=RuntimeServices(display_name="N"), model_name="vool", workspace_root_provider=lambda: "/tmp",
+                        runtime=RuntimeServices(display_name="N"), model_name="vool", workspace_root_provider=lambda: workspace,
                         client_host=host)
     return res.status, json.loads(res.body.decode("utf-8"))
 
@@ -91,3 +91,28 @@ def test_the_phone_gets_it_as_an_inbox_item(home):
     [item] = [i for i in bell()["items"] if i["source_kind"] == "local_app"]
     event = _project(notification_center.load_item(item["notification_id"]))
     assert event["event_type"] == "desktop_inbox" and event["detail"] == "Trading desk: Daily loss limit hit"
+
+
+def test_control_characters_become_single_spaces(home):
+    status, out = _post({"app": "Desk", "title": "line one\nline\ttwo\x85\u2028three", "body": "a\r\n\r\nb\x00c", "key": "ctl:1"})
+    assert status == 200, out
+    [item] = [i for i in bell()["items"] if i["source_kind"] == "local_app"]
+    assert item["title"] == "Desk: line one line two three" and item["body"] == "a b c"
+    assert _post({"app": "Desk", "title": "\n\t\x01", "key": "ctl:2"})[0] == 400          # nothing but controls
+
+
+def test_length_limits_are_exact(home):
+    assert _post({"app": "Desk", "title": "t" * 120, "body": "b" * 500, "key": "len:ok"})[0] == 200
+    assert _post({"app": "Desk", "title": "t" * 121, "key": "len:t"})[0] == 400
+    assert _post({"app": "Desk", "title": "t", "body": "b" * 501, "key": "len:b"})[0] == 400
+
+
+def test_a_replay_does_not_use_up_the_cap(home):
+    from core.operator.local_app_notify import MAX_PER_WINDOW
+
+    for _ in range(MAX_PER_WINDOW + 5):
+        status, out = _post({"app": "Retry", "title": "same notice", "key": "same"})
+        assert status == 200, out
+    for n in range(MAX_PER_WINDOW - 1):
+        assert _post({"app": "Retry", "title": f"new {n}", "key": f"new:{n}"})[0] == 200
+    assert _post({"app": "Retry", "title": "one too many", "key": "new:last"})[0] == 429
