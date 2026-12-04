@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Höchstens für eine Antwort",
     "spend.limit.daily": "Höchstens an einem Tag",
     "spend.limit.monthly": "Höchstens in einem Monat",
-    "spend.of_limit": "{used} von {limit}",
+    "spend.of_limit": "{used} von {limit} angerechnet · {left} übrig",
     "spend.billed": "{amount} vom Anbieter berechnet",
     "spend.estimated": "{amount} von VOOL aus den gesendeten und empfangenen Wörtern geschätzt",
-    "spend.held": "{amount} zurückgehalten für Antworten, deren Kosten noch nicht bekannt sind",
+    "spend.held": "{amount} angerechnet für Antworten mit unbekannten Kosten: noch in Arbeit oder vom Anbieter nie gemeldet. VOOL rechnet jede mit ihrem vollen Limit an, damit kein Limit versehentlich überschritten wird; die tatsächlichen Kosten können niedriger sein.",
     "spend.nothing": "Nichts für bezahlte Modelle ausgegeben.",
     "spend.near": "Fast aufgebraucht. VOOL sendet keine bezahlte Antwort, die diese Grenze überschreiten würde.",
     "spend.reached": "Aufgebraucht. Bezahlte Antworten werden erst gesendet, wenn die Grenze neu beginnt oder Sie sie erhöhen.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "In diesem Projekt angehängte Dateien bleiben auf diesem Computer und sind daher nicht in dieser Anfrage.",
     "disclosure.allow_project_files": "Für dieses Projekt erlauben",
     "disclosure.project_files_allowed": "Für dieses Projekt erlaubt. Die Anfrage wird mit ihren Dateien vorbereitet …",
-    "settings.profile.default_email_value": "das in den E-Mail-Einstellungen gewählte Postfach"
+    "settings.profile.default_email_value": "das in den E-Mail-Einstellungen gewählte Postfach",
+    "settings.usage.money_elsewhere": "Was bezahlte Antworten kosten, steht unter „Ausgaben für bezahlte Modelle“."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

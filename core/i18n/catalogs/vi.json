@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Tối đa cho một câu trả lời",
     "spend.limit.daily": "Tối đa trong một ngày",
     "spend.limit.monthly": "Tối đa trong một tháng",
-    "spend.of_limit": "{used} / {limit}",
+    "spend.of_limit": "Đã tính {used} trên {limit} · còn {left}",
     "spend.billed": "{amount} do nhà cung cấp tính",
     "spend.estimated": "{amount} VOOL ước tính từ số chữ đã gửi và nhận",
-    "spend.held": "{amount} giữ lại cho các câu trả lời chưa rõ chi phí",
+    "spend.held": "{amount} được tính cho các câu trả lời chưa rõ chi phí: vẫn đang chạy, hoặc nhà cung cấp không báo. VOOL tính mỗi câu theo đúng giới hạn tối đa để không bao giờ vượt giới hạn do nhầm lẫn; khoản phí thật có thể thấp hơn.",
     "spend.nothing": "Chưa chi gì cho mô hình trả phí.",
     "spend.near": "Sắp hết. VOOL sẽ không gửi câu trả lời trả phí vượt hạn mức này.",
     "spend.reached": "Đã hết. Câu trả lời trả phí sẽ không được gửi cho đến khi hạn mức bắt đầu lại hoặc bạn nâng nó lên.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Các tệp đính kèm trong dự án này ở lại trên máy tính này, nên không có trong yêu cầu này.",
     "disclosure.allow_project_files": "Cho phép trong dự án này",
     "disclosure.project_files_allowed": "Đã cho phép trong dự án này. Đang chuẩn bị yêu cầu kèm tệp…",
-    "settings.profile.default_email_value": "hộp thư đã chọn trong cài đặt Email"
+    "settings.profile.default_email_value": "hộp thư đã chọn trong cài đặt Email",
+    "settings.usage.money_elsewhere": "Chi phí của các câu trả lời trả phí nằm trong mục Chi tiêu cho mô hình trả phí."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

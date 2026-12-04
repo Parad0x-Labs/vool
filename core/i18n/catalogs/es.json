@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Máximo por respuesta",
     "spend.limit.daily": "Máximo en un día",
     "spend.limit.monthly": "Máximo en un mes",
-    "spend.of_limit": "{used} de {limit}",
+    "spend.of_limit": "{used} contados de {limit} · quedan {left}",
     "spend.billed": "{amount} facturado por el proveedor",
     "spend.estimated": "{amount} estimado por VOOL a partir de las palabras enviadas y recibidas",
-    "spend.held": "{amount} reservado para respuestas cuyo coste aún no se conoce",
+    "spend.held": "{amount} contados por respuestas de coste desconocido: aún en curso o nunca informadas por el proveedor. VOOL cuenta cada una por su límite completo para no pasar nunca un límite por error; el cargo real puede ser menor.",
     "spend.nothing": "Nada gastado en modelos de pago.",
     "spend.near": "Casi agotado. VOOL no enviará una respuesta de pago que supere este límite.",
     "spend.reached": "Agotado. No se envían respuestas de pago hasta que se reinicie o lo subas.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Los archivos adjuntos en este proyecto se quedan en este ordenador, así que no van en esta solicitud.",
     "disclosure.allow_project_files": "Permitir en este proyecto",
     "disclosure.project_files_allowed": "Permitido en este proyecto. Preparando la solicitud con sus archivos…",
-    "settings.profile.default_email_value": "el buzón elegido en los ajustes de Correo"
+    "settings.profile.default_email_value": "el buzón elegido en los ajustes de Correo",
+    "settings.usage.money_elsewhere": "Lo que cuestan las respuestas de pago está en Gasto en modelos de pago."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
