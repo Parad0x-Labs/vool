@@ -5911,9 +5911,12 @@
     "settings.kit.sending": "Envio",
     "settings.kit.sending_held": "Em espera",
     "settings.kit.sending_ok": "Sem espera",
-    "settings.kit.calendar_accounts": "Contas de calendário"
+    "settings.kit.calendar_accounts": "Contas de calendário",
+    "settings.kit.away_failed": "Não foi possível iniciar",
+    "settings.kit.phones": "Telefones pareados",
+    "settings.kit.chat_apps": "Apps de chat"
   },
-  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
+  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
