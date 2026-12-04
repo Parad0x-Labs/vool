@@ -2787,6 +2787,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/notifications/local": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/notifications/local",
+      "note": "local app notice door: an app on this computer adds one item to the owner's bell, owner-local and same-origin only, rate-limited (core/operator/local_app_notify.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/notifications/migrate": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/notifications/migrate",
@@ -3735,7 +3742,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 348,
+    "EXTERNAL_TRANSPORT_ONLY": 349,
     "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8

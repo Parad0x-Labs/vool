@@ -47,7 +47,7 @@ UNKNOWN_CAP = 50
 STATUS_ROWS = 20
 _SQL_CHUNK = 400
 IDENTIFIER_PREFIX = "vool."
-NATIVE_KINDS = ("calendar_alert", "calendar_catch_up", "reminder", "test", "background_run", "new_mail")
+NATIVE_KINDS = ("calendar_alert", "calendar_catch_up", "reminder", "test", "background_run", "new_mail", "local_app")
 AUTHORIZATIONS = ("not_determined", "denied", "authorized", "provisional", "ephemeral")
 SENDABLE = frozenset({"authorized", "provisional", "ephemeral"})
 SETTINGS_KEYS = ("authorization", "alert", "sound", "notification_center", "lock_screen", "previews", "alert_style")
@@ -61,6 +61,7 @@ GENERIC_BODY = {
     "reminder": "A reminder is due",
     "test": "Test notification",
     "background_run": "A chat completed or needs your action",
+    "local_app": "An app on this computer sent an alert",
 }
 #: What the macOS channel is and is not, shown beside its settings.
 EXPLANATION = (

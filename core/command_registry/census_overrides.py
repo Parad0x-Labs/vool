@@ -159,6 +159,7 @@ _EXTERNAL: dict[str, str] = {
     "http:POST:/api/market/watches/pause": "market watch lane: the owner's Settings switch for one watch, same-origin only",
     "http:POST:/api/market/watches/resume": "market watch lane: the owner's Settings switch for one watch, same-origin only",
     "http:POST:/api/market/watches/remove": "market watch lane: the owner's Settings switch for one watch, same-origin only",
+    "http:POST:/api/notifications/local": "local app notice door: an app on this computer adds one item to the owner's bell, owner-local and same-origin only, rate-limited (core/operator/local_app_notify.py)",
     "http:POST:/api/x/capabilities": "X feature settings for the owner's Settings page, owner-local JSON only (the chat's x.api.request tool is the operator path)",
     "http:POST:/api/x/oauth": "X sign-in for bookmarks: starts or removes the owner's sign-in from Settings, owner-local JSON only",
     "http:GET:/api/x/oauth/callback": "X sign-in callback: X's redirect back to this machine, loopback only, single-use state",
