@@ -746,6 +746,25 @@ def _turn_has_governed_web_receipt(context: Mapping[str, Any]) -> bool:
         return False
 
 
+def _bound_attachment_evidence(context: Mapping[str, Any]) -> bool:
+    """Whether this turn carries a usable file the attachment store says is bound to it."""
+    turn = str(context.get("attachment_turn_id") or "")
+    session = str(context.get("session_id") or context.get("runtime_session_id") or "")
+    rows = [item for item in context.get("external_evidence") or [] if isinstance(item, Mapping)]
+    if not turn or not rows:
+        return False
+    try:
+        from core.chat_attachments import bound_to_turn
+        from core.observation_evidence import records_a_usable_observation
+    except Exception:
+        return False
+    return any(
+        bound_to_turn(dict(item), session_id=session, turn_id=turn) and records_a_usable_observation(item)
+        and str(item.get("text") or "").strip()
+        for item in rows
+    )
+
+
 def turn_has_current_evidence(
     *,
     notes: Sequence[Any] | None = None,
@@ -804,6 +823,14 @@ def turn_has_current_evidence(
         channel_has_a_usable_observation(context.get(key))
         for key in ("attachments", "user_material", "supplied_files", "media_attachments")
     ):
+        return True
+    # A file the person attached to THIS turn reaches the turn as an `external_evidence` row the door
+    # bound, not under the channels above. It is their material for this question exactly as a pasted
+    # file is (measured 2026-12-04 on 6ac8de3a: an answer read from an attached sheet was replaced by
+    # "I could not obtain a current reading" because only those channels were read). Only a row the
+    # attachment store confirms is bound to this chat's running turn counts, so a client-written row,
+    # another turn's file or a finished turn's file never grounds a current claim.
+    if _bound_attachment_evidence(context):
         return True
     for key in ("web_retrieval_receipts", "fresh_data_retrieval_receipts"):
         if channel_has_a_usable_observation(context.get(key)):
