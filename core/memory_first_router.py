@@ -11,9 +11,10 @@ import threading
 import time
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any
 
 from adapters.base_adapter import ModelAdapter, ModelRequest, ModelResponse
 from core import audit_logger, chat_attachments, cloud_escalation_policy, policy_engine, usage_meter
