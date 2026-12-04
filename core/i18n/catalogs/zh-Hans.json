@@ -4170,9 +4170,9 @@
     "phone.setup.files": "文件",
     "phone.setup.files_none": "无",
     "phone.setup.files_folders": "仅我选择的文件夹",
-    "phone.setup.files_all": "这台电脑上的全部内容",
+    "phone.setup.files_all": "我的所有文件",
     "phone.setup.folders": "文件夹，每行一个",
-    "phone.setup.files_help": "仅我选择的文件夹：手机可以打开和修改那里的文件，其他都不行。全部内容：这台电脑上的文件、应用、命令和你的账户。",
+    "phone.setup.files_help": "手机可以打开和修改你所选文件夹中的文件，或你所有文件夹中的文件。这台电脑上的应用、命令和账户仅在选择最后一项时可用。",
     "phone.setup.payments": "付款",
     "phone.setup.payments_off": "关闭",
     "phone.setup.payments_on": "开启，有上限",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "请至少添加一个文件夹。",
     "phone.setup.advanced": "高级",
     "phone.setup.approvals": "付款在电脑上批准。手机请求的操作可以在手机上允许。",
+    "phone.setup.files_everything": "我的所有文件，以及应用、命令和账户",
     "phone.ui.approve_on_computer": "请在电脑上批准此项。手机只能回应它自己发起的请求。",
     "phone.ui.approvals_hint": "手机请求的操作可以在这里允许。付款在电脑上批准。",
     "phone.ui.from_your_computer": "来自你的电脑",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

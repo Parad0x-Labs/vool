@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Tệp",
     "phone.setup.files_none": "Không có",
     "phone.setup.files_folders": "Chỉ các thư mục tôi chọn",
-    "phone.setup.files_all": "Mọi thứ trên máy tính này",
+    "phone.setup.files_all": "Tất cả tệp của tôi",
     "phone.setup.folders": "Thư mục, mỗi dòng một thư mục",
-    "phone.setup.files_help": "Chỉ các thư mục tôi chọn: điện thoại có thể mở và thay đổi tệp ở đó, ngoài ra không làm được gì. Mọi thứ: tệp, ứng dụng, lệnh và tài khoản của bạn trên máy tính này.",
+    "phone.setup.files_help": "Điện thoại có thể mở và sửa tệp trong các thư mục bạn chọn, hoặc trong tất cả thư mục của bạn. Ứng dụng, lệnh và tài khoản trên máy tính này chỉ có ở lựa chọn cuối.",
     "phone.setup.payments": "Thanh toán",
     "phone.setup.payments_off": "Tắt",
     "phone.setup.payments_on": "Bật, có giới hạn",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Hãy thêm ít nhất một thư mục.",
     "phone.setup.advanced": "Nâng cao",
     "phone.setup.approvals": "Thanh toán được phê duyệt trên máy tính của bạn. Những thao tác điện thoại yêu cầu có thể được cho phép ngay trên điện thoại.",
+    "phone.setup.files_everything": "Tất cả tệp của tôi, cùng ứng dụng, lệnh và tài khoản",
     "phone.ui.approve_on_computer": "Hãy phê duyệt việc này trên máy tính của bạn. Điện thoại chỉ trả lời những gì chính nó đã yêu cầu.",
     "phone.ui.approvals_hint": "Bạn có thể cho phép tại đây những thao tác điện thoại yêu cầu. Thanh toán được phê duyệt trên máy tính của bạn.",
     "phone.ui.from_your_computer": "Từ máy tính của bạn",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

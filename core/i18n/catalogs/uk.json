@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Файли",
     "phone.setup.files_none": "Немає",
     "phone.setup.files_folders": "Лише вибрані мною теки",
-    "phone.setup.files_all": "Усе на цьому комп’ютері",
+    "phone.setup.files_all": "Усі мої файли",
     "phone.setup.folders": "Теки, по одній у рядку",
-    "phone.setup.files_help": "Лише вибрані мною теки: телефон зможе відкривати й змінювати там файли, і більше нічого. Усе: файли, застосунки, команди та ваші облікові записи на цьому комп’ютері.",
+    "phone.setup.files_help": "Телефон може відкривати й змінювати файли у вибраних вами теках або в усіх ваших. Застосунки, команди й облікові записи на цьому комп’ютері — лише з останнім варіантом.",
     "phone.setup.payments": "Платежі",
     "phone.setup.payments_off": "Вимкнено",
     "phone.setup.payments_on": "Увімкнено, з лімітами",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Додайте принаймні одну теку.",
     "phone.setup.advanced": "Додатково",
     "phone.setup.approvals": "Платежі підтверджуються на вашому комп’ютері. Дії, яких запросив телефон, можна дозволити на телефоні.",
+    "phone.setup.files_everything": "Усі мої файли, а також застосунки, команди й облікові записи",
     "phone.ui.approve_on_computer": "Підтвердьте це на комп’ютері. Телефон відповідає лише на те, що запросив сам.",
     "phone.ui.approvals_hint": "Дії, яких запросив телефон, можна дозволити тут. Платежі підтверджуються на вашому комп’ютері.",
     "phone.ui.from_your_computer": "З вашого комп’ютера",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
     "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

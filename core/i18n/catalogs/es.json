@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Archivos",
     "phone.setup.files_none": "Ninguno",
     "phone.setup.files_folders": "Solo las carpetas que elija",
-    "phone.setup.files_all": "Todo lo que hay en este ordenador",
+    "phone.setup.files_all": "Todos mis archivos",
     "phone.setup.folders": "Carpetas, una por línea",
-    "phone.setup.files_help": "Solo las carpetas que elija: el teléfono puede abrir y cambiar archivos ahí, y nada más. Todo: archivos, apps, comandos y tus cuentas en este ordenador.",
+    "phone.setup.files_help": "El teléfono puede abrir y cambiar archivos en las carpetas que elijas, o en todas las tuyas. Las apps, los comandos y tus cuentas de este ordenador, solo con la última opción.",
     "phone.setup.payments": "Pagos",
     "phone.setup.payments_off": "Desactivados",
     "phone.setup.payments_on": "Activados, con límites",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Añade al menos una carpeta.",
     "phone.setup.advanced": "Avanzado",
     "phone.setup.approvals": "Los pagos se aprueban en tu ordenador. Las acciones que pidió tu teléfono se pueden permitir en el teléfono.",
+    "phone.setup.files_everything": "Todos mis archivos, más apps, comandos y cuentas",
     "phone.ui.approve_on_computer": "Apruébalo en tu ordenador. Tu teléfono solo responde a lo que pidió él mismo.",
     "phone.ui.approvals_hint": "Aquí puedes permitir las acciones que pidió tu teléfono. Los pagos se aprueban en tu ordenador.",
     "phone.ui.from_your_computer": "Desde tu ordenador",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

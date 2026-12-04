@@ -319,18 +319,20 @@ MAX_PHONE_FOLDERS = 20
 
 
 def _file_scope(value):
-    """``{"mode": "all"}`` or ``{"mode": "folders", "folders": [...]}`` with each folder an existing
-    folder on this computer, stored fully resolved so a later symlink swap cannot widen it."""
+    """``{"mode": "files"}`` (every file in the home folder, file tools only), ``{"mode": "all"}``
+    (files plus apps, commands and accounts) or ``{"mode": "folders", "folders": [...]}`` with each
+    folder an existing folder on this computer, stored fully resolved so a later symlink swap cannot
+    widen it. "All my files" and "everything" were one choice until SETTINGS-AUDIT 2026-12-04."""
     from pathlib import Path
 
     from core.runtime_state_protection import refusal as protected_refusal
 
-    if not isinstance(value, dict) or value.get("mode") not in {"all", "folders"}:
+    if not isinstance(value, dict) or value.get("mode") not in {"all", "files", "folders"}:
         raise ValueError("Choose all files or chosen folders for this phone.")
-    if value["mode"] == "all":
+    if value["mode"] in {"all", "files"}:
         if set(value) != {"mode"}:
             raise ValueError("Choose all files or chosen folders for this phone.")
-        return {"mode": "all"}
+        return {"mode": value["mode"]}
     folders = value.get("folders")
     if set(value) != {"mode", "folders"} or not isinstance(folders, list) or not folders:
         raise ValueError("Choose at least one folder for this phone.")

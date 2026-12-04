@@ -4170,9 +4170,9 @@
     "phone.setup.files": "파일",
     "phone.setup.files_none": "없음",
     "phone.setup.files_folders": "내가 고른 폴더만",
-    "phone.setup.files_all": "이 컴퓨터의 모든 것",
+    "phone.setup.files_all": "내 모든 파일",
     "phone.setup.folders": "폴더, 한 줄에 하나씩",
-    "phone.setup.files_help": "내가 고른 폴더만: 휴대폰이 그 폴더의 파일을 열고 바꿀 수 있으며, 그 외에는 아무것도 할 수 없습니다. 모든 것: 이 컴퓨터의 파일, 앱, 명령, 계정.",
+    "phone.setup.files_help": "휴대폰은 선택한 폴더 또는 모든 폴더의 파일을 열고 바꿀 수 있습니다. 이 컴퓨터의 앱, 명령, 계정은 마지막 선택에서만 허용됩니다.",
     "phone.setup.payments": "결제",
     "phone.setup.payments_off": "끔",
     "phone.setup.payments_on": "켬(한도 있음)",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "폴더를 하나 이상 추가하세요.",
     "phone.setup.advanced": "고급",
     "phone.setup.approvals": "결제는 컴퓨터에서 승인합니다. 휴대폰이 요청한 작업은 휴대폰에서 허용할 수 있습니다.",
+    "phone.setup.files_everything": "내 모든 파일과 앱, 명령, 계정",
     "phone.ui.approve_on_computer": "이 항목은 컴퓨터에서 승인하세요. 휴대폰은 스스로 요청한 것에만 답할 수 있습니다.",
     "phone.ui.approvals_hint": "휴대폰이 요청한 작업은 여기서 허용할 수 있습니다. 결제는 컴퓨터에서 승인합니다.",
     "phone.ui.from_your_computer": "내 컴퓨터에서",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
     "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

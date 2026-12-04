@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Файлы",
     "phone.setup.files_none": "Нет",
     "phone.setup.files_folders": "Только выбранные мной папки",
-    "phone.setup.files_all": "Всё на этом компьютере",
+    "phone.setup.files_all": "Все мои файлы",
     "phone.setup.folders": "Папки, по одной в строке",
-    "phone.setup.files_help": "Только выбранные мной папки: телефон сможет открывать и менять файлы в них, и больше ничего. Всё: файлы, приложения, команды и ваши аккаунты на этом компьютере.",
+    "phone.setup.files_help": "Телефон может открывать и менять файлы в выбранных вами папках или во всех ваших. Приложения, команды и ваши аккаунты на этом компьютере — только с последним вариантом.",
     "phone.setup.payments": "Платежи",
     "phone.setup.payments_off": "Выключены",
     "phone.setup.payments_on": "Включены, с лимитами",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Добавьте хотя бы одну папку.",
     "phone.setup.advanced": "Дополнительно",
     "phone.setup.approvals": "Платежи подтверждаются на вашем компьютере. Действия, которые запросил телефон, можно разрешить на телефоне.",
+    "phone.setup.files_everything": "Все мои файлы, а также приложения, команды и аккаунты",
     "phone.ui.approve_on_computer": "Подтвердите это на компьютере. Телефон отвечает только на то, что запросил сам.",
     "phone.ui.approvals_hint": "Действия, которые запросил телефон, можно разрешить здесь. Платежи подтверждаются на вашем компьютере.",
     "phone.ui.from_your_computer": "С вашего компьютера",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
     "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

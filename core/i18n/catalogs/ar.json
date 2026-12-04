@@ -4170,9 +4170,9 @@
     "phone.setup.files": "الملفات",
     "phone.setup.files_none": "لا شيء",
     "phone.setup.files_folders": "المجلدات التي أختارها فقط",
-    "phone.setup.files_all": "كل شيء على هذا الكمبيوتر",
+    "phone.setup.files_all": "كل ملفاتي",
     "phone.setup.folders": "المجلدات، مجلد في كل سطر",
-    "phone.setup.files_help": "المجلدات التي أختارها فقط: يستطيع الهاتف فتح الملفات وتغييرها هناك، ولا شيء غير ذلك. كل شيء: الملفات والتطبيقات والأوامر وحساباتك على هذا الكمبيوتر.",
+    "phone.setup.files_help": "يمكن للهاتف فتح الملفات وتغييرها في المجلدات التي تختارها، أو في كل مجلداتك. التطبيقات والأوامر وحساباتك على هذا الكمبيوتر مع الخيار الأخير فقط.",
     "phone.setup.payments": "المدفوعات",
     "phone.setup.payments_off": "متوقفة",
     "phone.setup.payments_on": "مفعّلة، مع حدود",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "أضف مجلداً واحداً على الأقل.",
     "phone.setup.advanced": "متقدم",
     "phone.setup.approvals": "تتم الموافقة على المدفوعات على الكمبيوتر. يمكن السماح على الهاتف بالإجراءات التي طلبها الهاتف.",
+    "phone.setup.files_everything": "كل ملفاتي، إضافةً إلى التطبيقات والأوامر والحسابات",
     "phone.ui.approve_on_computer": "وافق على هذا من الكمبيوتر. يجيب الهاتف فقط عمّا طلبه بنفسه.",
     "phone.ui.approvals_hint": "يمكنك هنا السماح بالإجراءات التي طلبها الهاتف. تتم الموافقة على المدفوعات على الكمبيوتر.",
     "phone.ui.from_your_computer": "من الكمبيوتر",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

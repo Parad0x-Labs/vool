@@ -4170,9 +4170,9 @@
     "phone.setup.files": "फ़ाइलें",
     "phone.setup.files_none": "कोई नहीं",
     "phone.setup.files_folders": "सिर्फ़ मेरे चुने हुए फ़ोल्डर",
-    "phone.setup.files_all": "इस कंप्यूटर पर सब कुछ",
+    "phone.setup.files_all": "मेरी सभी फ़ाइलें",
     "phone.setup.folders": "फ़ोल्डर, हर पंक्ति में एक",
-    "phone.setup.files_help": "सिर्फ़ मेरे चुने हुए फ़ोल्डर: फ़ोन वहाँ की फ़ाइलें खोल और बदल सकता है, और कुछ नहीं। सब कुछ: इस कंप्यूटर की फ़ाइलें, ऐप, कमांड और आपके खाते।",
+    "phone.setup.files_help": "फ़ोन आपके चुने फ़ोल्डरों में, या आपके सभी फ़ोल्डरों में फ़ाइलें खोल और बदल सकता है। इस कंप्यूटर के ऐप, कमांड और आपके खाते केवल आख़िरी विकल्प के साथ।",
     "phone.setup.payments": "भुगतान",
     "phone.setup.payments_off": "बंद",
     "phone.setup.payments_on": "चालू, सीमाओं के साथ",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "कम से कम एक फ़ोल्डर जोड़ें।",
     "phone.setup.advanced": "उन्नत",
     "phone.setup.approvals": "भुगतान आपके कंप्यूटर पर मंज़ूर होते हैं। फ़ोन ने जो कार्रवाइयाँ माँगी हैं, उन्हें फ़ोन पर अनुमति दी जा सकती है।",
+    "phone.setup.files_everything": "मेरी सभी फ़ाइलें, साथ ही ऐप, कमांड और खाते",
     "phone.ui.approve_on_computer": "इसे अपने कंप्यूटर पर मंज़ूर करें। आपका फ़ोन सिर्फ़ उसी का जवाब देता है जो उसने खुद माँगा हो।",
     "phone.ui.approvals_hint": "फ़ोन ने जो कार्रवाइयाँ माँगी हैं, उन्हें यहाँ अनुमति दी जा सकती है। भुगतान आपके कंप्यूटर पर मंज़ूर होते हैं।",
     "phone.ui.from_your_computer": "आपके कंप्यूटर से",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
     "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

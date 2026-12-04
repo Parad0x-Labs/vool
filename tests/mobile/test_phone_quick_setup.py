@@ -96,6 +96,27 @@ def test_folder_paths_are_checked_the_way_the_tools_resolve_them(phone, home, tm
     assert rt.remote_turn_folders(_turn()) == ()
 
 
+def test_all_my_files_is_files_only_and_everything_is_its_own_choice(phone, home):
+    """SETTINGS-AUDIT 2026-12-04: "Everything on this computer" was the only way to reach all files,
+    and it also opened apps, commands and accounts. "All my files" now opens every file in the home
+    folder with file tools only; apps, commands and accounts are the separate last choice."""
+    from core.runtime_execution_tools import phone_folder_refusal
+
+    phone["file_scope"] = policy._file_scope({"mode": "files"})
+    for allowed in ("workspace.read_file", "machine.read_file", "machine.write_file", "pdf.extract_text"):
+        assert rt.remote_turn_tool_refusal(allowed, _turn()) == "", allowed
+    for refused in ("sandbox.run_command", "operator.list_processes", "email.send"):
+        assert rt.remote_turn_tool_refusal(refused, _turn()) == rt.PHONE_FOLDERS_ONLY, refused
+        assert rt.remote_turn_refusal_text(refused, _turn()) == rt.PHONE_FILES_ONLY_TEXT, refused
+    assert phone_folder_refusal("machine.list_directory", {"path": "~/Projects"}, source_context=_turn()) == ""
+    assert "Library" in phone_folder_refusal("pdf.extract_text", {"path": str(home / "Library/Keychains/x.pdf")},
+                                             source_context=_turn())
+    phone["file_scope"] = policy._file_scope({"mode": "all"})
+    assert rt.remote_turn_tool_refusal("sandbox.run_command", _turn()) == ""
+    with pytest.raises(ValueError):
+        policy._file_scope({"mode": "files", "folders": ["/"]})
+
+
 def test_everything_still_keeps_the_system_and_library_out(phone, home):
     from core.runtime_execution_tools import phone_folder_refusal
 

@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Failai",
     "phone.setup.files_none": "Nieko",
     "phone.setup.files_folders": "Tik mano pasirinkti aplankai",
-    "phone.setup.files_all": "Viskas šiame kompiuteryje",
+    "phone.setup.files_all": "Visi mano failai",
     "phone.setup.folders": "Aplankai, po vieną eilutėje",
-    "phone.setup.files_help": "Tik mano pasirinkti aplankai: telefonas gali ten atverti ir keisti failus, bet nieko daugiau. Viskas: failai, programos, komandos ir jūsų paskyros šiame kompiuteryje.",
+    "phone.setup.files_help": "Telefonas gali atidaryti ir keisti failus jūsų pasirinktuose aplankuose arba visuose jūsų aplankuose. Šio kompiuterio programos, komandos ir paskyros – tik su paskutiniu pasirinkimu.",
     "phone.setup.payments": "Mokėjimai",
     "phone.setup.payments_off": "Išjungta",
     "phone.setup.payments_on": "Įjungta, su ribomis",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Pridėkite bent vieną aplanką.",
     "phone.setup.advanced": "Išplėstinės",
     "phone.setup.approvals": "Mokėjimai patvirtinami jūsų kompiuteryje. Veiksmus, kurių paprašė telefonas, galima leisti telefone.",
+    "phone.setup.files_everything": "Visi mano failai, taip pat programos, komandos ir paskyros",
     "phone.ui.approve_on_computer": "Patvirtinkite tai kompiuteryje. Telefonas atsako tik į tai, ko paprašė pats.",
     "phone.ui.approvals_hint": "Veiksmus, kurių paprašė telefonas, galite leisti čia. Mokėjimai patvirtinami jūsų kompiuteryje.",
     "phone.ui.from_your_computer": "Iš jūsų kompiuterio",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
     "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

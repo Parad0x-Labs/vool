@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Dosyalar",
     "phone.setup.files_none": "Hiçbiri",
     "phone.setup.files_folders": "Yalnızca seçtiğim klasörler",
-    "phone.setup.files_all": "Bu bilgisayardaki her şey",
+    "phone.setup.files_all": "Tüm dosyalarım",
     "phone.setup.folders": "Klasörler, her satıra bir tane",
-    "phone.setup.files_help": "Yalnızca seçtiğim klasörler: telefon yalnızca oradaki dosyaları açıp değiştirebilir. Her şey: bu bilgisayardaki dosyalar, uygulamalar, komutlar ve hesaplarınız.",
+    "phone.setup.files_help": "Telefon, seçtiğiniz klasörlerdeki ya da tüm klasörlerinizdeki dosyaları açıp değiştirebilir. Bu bilgisayardaki uygulamalar, komutlar ve hesaplarınız yalnızca son seçenekle.",
     "phone.setup.payments": "Ödemeler",
     "phone.setup.payments_off": "Kapalı",
     "phone.setup.payments_on": "Açık, sınırlarla",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "En az bir klasör ekleyin.",
     "phone.setup.advanced": "Gelişmiş",
     "phone.setup.approvals": "Ödemeler bilgisayarınızda onaylanır. Telefonun istediği işlemlere telefonda izin verilebilir.",
+    "phone.setup.files_everything": "Tüm dosyalarım, ayrıca uygulamalar, komutlar ve hesaplar",
     "phone.ui.approve_on_computer": "Bunu bilgisayarınızda onaylayın. Telefon yalnızca kendi istediği şeylere yanıt verir.",
     "phone.ui.approvals_hint": "Telefonun istediği işlemlere burada izin verebilirsiniz. Ödemeler bilgisayarınızda onaylanır.",
     "phone.ui.from_your_computer": "Bilgisayarınızdan",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
     "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Dateien",
     "phone.setup.files_none": "Keine",
     "phone.setup.files_folders": "Nur die Ordner, die ich wähle",
-    "phone.setup.files_all": "Alles auf diesem Computer",
+    "phone.setup.files_all": "Alle meine Dateien",
     "phone.setup.folders": "Ordner, einer pro Zeile",
-    "phone.setup.files_help": "Nur die Ordner, die ich wähle: Das Telefon kann dort Dateien öffnen und ändern, sonst nichts. Alles: Dateien, Apps, Befehle und deine Konten auf diesem Computer.",
+    "phone.setup.files_help": "Das Handy kann Dateien in den Ordnern öffnen und ändern, die du wählst, oder in allen deinen. Apps, Befehle und deine Konten auf diesem Computer nur mit der letzten Wahl.",
     "phone.setup.payments": "Zahlungen",
     "phone.setup.payments_off": "Aus",
     "phone.setup.payments_on": "An, mit Grenzen",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Füge mindestens einen Ordner hinzu.",
     "phone.setup.advanced": "Erweitert",
     "phone.setup.approvals": "Zahlungen werden auf deinem Computer bestätigt. Aktionen, die dein Telefon angefragt hat, kannst du auf dem Telefon erlauben.",
+    "phone.setup.files_everything": "Alle meine Dateien, dazu Apps, Befehle und Konten",
     "phone.ui.approve_on_computer": "Bestätige das auf deinem Computer. Dein Telefon beantwortet nur, was es selbst angefragt hat.",
     "phone.ui.approvals_hint": "Aktionen, die dein Telefon angefragt hat, kannst du hier erlauben. Zahlungen werden auf deinem Computer bestätigt.",
     "phone.ui.from_your_computer": "Von deinem Computer",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
     "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Pliki",
     "phone.setup.files_none": "Brak",
     "phone.setup.files_folders": "Tylko foldery, które wybiorę",
-    "phone.setup.files_all": "Wszystko na tym komputerze",
+    "phone.setup.files_all": "Wszystkie moje pliki",
     "phone.setup.folders": "Foldery, jeden w wierszu",
-    "phone.setup.files_help": "Tylko foldery, które wybiorę: telefon może tam otwierać i zmieniać pliki, i nic więcej. Wszystko: pliki, aplikacje, polecenia i Twoje konta na tym komputerze.",
+    "phone.setup.files_help": "Telefon może otwierać i zmieniać pliki w wybranych folderach albo we wszystkich twoich. Aplikacje, polecenia i twoje konta na tym komputerze tylko przy ostatnim wyborze.",
     "phone.setup.payments": "Płatności",
     "phone.setup.payments_off": "Wyłączone",
     "phone.setup.payments_on": "Włączone, z limitami",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Dodaj co najmniej jeden folder.",
     "phone.setup.advanced": "Zaawansowane",
     "phone.setup.approvals": "Płatności zatwierdza się na komputerze. Czynności, o które poprosił telefon, można zezwolić na telefonie.",
+    "phone.setup.files_everything": "Wszystkie moje pliki oraz aplikacje, polecenia i konta",
     "phone.ui.approve_on_computer": "Zatwierdź to na komputerze. Telefon odpowiada tylko na to, o co sam poprosił.",
     "phone.ui.approvals_hint": "Czynności, o które poprosił telefon, można tu zatwierdzić. Płatności zatwierdza się na komputerze.",
     "phone.ui.from_your_computer": "Z twojego komputera",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
     "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

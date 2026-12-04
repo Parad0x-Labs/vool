@@ -4170,9 +4170,9 @@
     "phone.setup.files": "Fichiers",
     "phone.setup.files_none": "Aucun",
     "phone.setup.files_folders": "Seulement les dossiers que je choisis",
-    "phone.setup.files_all": "Tout sur cet ordinateur",
+    "phone.setup.files_all": "Tous mes fichiers",
     "phone.setup.folders": "Dossiers, un par ligne",
-    "phone.setup.files_help": "Seulement les dossiers que je choisis : le téléphone peut y ouvrir et modifier des fichiers, rien d’autre. Tout : fichiers, apps, commandes et vos comptes sur cet ordinateur.",
+    "phone.setup.files_help": "Le téléphone peut ouvrir et modifier les fichiers des dossiers que vous choisissez, ou de tous les vôtres. Les apps, les commandes et vos comptes sur cet ordinateur, seulement avec le dernier choix.",
     "phone.setup.payments": "Paiements",
     "phone.setup.payments_off": "Désactivés",
     "phone.setup.payments_on": "Activés, avec limites",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "Ajoutez au moins un dossier.",
     "phone.setup.advanced": "Avancé",
     "phone.setup.approvals": "Les paiements sont approuvés sur votre ordinateur. Les actions demandées par votre téléphone peuvent être autorisées sur le téléphone.",
+    "phone.setup.files_everything": "Tous mes fichiers, plus les apps, les commandes et les comptes",
     "phone.ui.approve_on_computer": "Approuvez cela sur votre ordinateur. Votre téléphone ne répond qu’à ce qu’il a demandé lui-même.",
     "phone.ui.approvals_hint": "Les actions demandées par votre téléphone peuvent être autorisées ici. Les paiements sont approuvés sur votre ordinateur.",
     "phone.ui.from_your_computer": "Depuis votre ordinateur",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
     "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4170,9 +4170,9 @@
     "phone.setup.files": "ファイル",
     "phone.setup.files_none": "なし",
     "phone.setup.files_folders": "選んだフォルダのみ",
-    "phone.setup.files_all": "このコンピューターのすべて",
+    "phone.setup.files_all": "自分のすべてのファイル",
     "phone.setup.folders": "フォルダ（1行に1つ）",
-    "phone.setup.files_help": "選んだフォルダのみ：スマホはそこにあるファイルを開いて変更できます。それ以外はできません。すべて：このコンピューターのファイル、アプリ、コマンド、アカウント。",
+    "phone.setup.files_help": "電話は、選んだフォルダー、またはすべてのフォルダーのファイルを開いて変更できます。このコンピューターのアプリ、コマンド、アカウントは最後の選択肢のときだけです。",
     "phone.setup.payments": "支払い",
     "phone.setup.payments_off": "オフ",
     "phone.setup.payments_on": "オン（上限あり）",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "フォルダを1つ以上追加してください。",
     "phone.setup.advanced": "詳細設定",
     "phone.setup.approvals": "支払いはコンピューターで承認します。スマホが求めた操作は、スマホで許可できます。",
+    "phone.setup.files_everything": "自分のすべてのファイルと、アプリ・コマンド・アカウント",
     "phone.ui.approve_on_computer": "これはコンピューターで承認してください。スマホが答えられるのは、スマホ自身が求めたことだけです。",
     "phone.ui.approvals_hint": "スマホが求めた操作はここで許可できます。支払いはコンピューターで承認します。",
     "phone.ui.from_your_computer": "コンピューターから",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

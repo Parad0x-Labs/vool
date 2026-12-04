@@ -4170,9 +4170,9 @@
     "phone.setup.files": "קבצים",
     "phone.setup.files_none": "ללא",
     "phone.setup.files_folders": "רק התיקיות שאבחר",
-    "phone.setup.files_all": "הכול במחשב הזה",
+    "phone.setup.files_all": "כל הקבצים שלי",
     "phone.setup.folders": "תיקיות, אחת בכל שורה",
-    "phone.setup.files_help": "רק התיקיות שאבחר: הטלפון יכול לפתוח ולשנות שם קבצים, ותו לא. הכול: קבצים, אפליקציות, פקודות והחשבונות שלכם במחשב הזה.",
+    "phone.setup.files_help": "הטלפון יכול לפתוח ולשנות קבצים בתיקיות שתבחר, או בכל התיקיות שלך. אפליקציות, פקודות והחשבונות שלך במחשב הזה רק עם הבחירה האחרונה.",
     "phone.setup.payments": "תשלומים",
     "phone.setup.payments_off": "כבויים",
     "phone.setup.payments_on": "פועלים, עם מגבלות",
@@ -4189,6 +4189,7 @@
     "phone.setup.need_folder": "הוסיפו לפחות תיקייה אחת.",
     "phone.setup.advanced": "מתקדם",
     "phone.setup.approvals": "תשלומים מאושרים במחשב שלך. פעולות שהטלפון ביקש אפשר לאשר בטלפון.",
+    "phone.setup.files_everything": "כל הקבצים שלי, וגם אפליקציות, פקודות וחשבונות",
     "phone.ui.approve_on_computer": "אשרו זאת במחשב. הטלפון עונה רק על מה שהוא עצמו ביקש.",
     "phone.ui.approvals_hint": "פעולות שהטלפון ביקש אפשר לאשר כאן. תשלומים מאושרים במחשב שלך.",
     "phone.ui.from_your_computer": "מהמחשב שלך",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "a6c684a50e5f3ad15537c5bf3928649e2e1dd39132e7df2c849d8900fcc741f8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
