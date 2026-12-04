@@ -1889,8 +1889,6 @@
     "settings.row.communication_style.option.cheeky": "Дерзкий",
     "settings.row.companion_pet_panel.help": "Питомец может сидеть на рабочем столе отдельным окошком, поверх обычных окон, но никогда поверх диалога, на который нужно ответить. Это только оформление: скрыть или сдвинуть питомца никогда не останавливает задачу, чат или рантайм.",
     "settings.row.companion_pet_panel.label": "Питомец на рабочем столе",
-    "settings.row.seasonal_touches.help": "С 1 декабря по 6 января логотип VOOL в верхней части окна носит маленькую новогоднюю шапку. Потом она исчезает сама. Её можно выключить здесь в любой момент.",
-    "settings.row.seasonal_touches.label": "Новогодняя шапка",
     "settings.row.crypto_networks.help": "Каждая сеть, которую поддерживает VOOL, с вашими кошельками в ней. Нажмите «Создать кошелёк» у сети, чтобы создать кошелёк. У каждого кошелька есть «Получить», баланс, история платежей и резервная копия.",
     "settings.row.crypto_networks.label": "Сети и кошельки",
     "settings.row.daily_token_budget.effect": "Действует со следующего сообщения. Ответ, который уже пишется, сохраняет старую настройку.",
@@ -2851,8 +2849,6 @@
     "settings.appearance.theme_system": "Как на этом компьютере",
     "settings.appearance.unavailable": "Настройки оформления не загрузились. Перезагрузите настройки и попробуйте снова.",
     "settings.appearance.unsaved": "Не удалось сохранить, поэтому действует только в этом окне.",
-    "settings.seasonal.toggle": "Показывать новогоднюю шапку",
-    "settings.seasonal.unavailable": "Переключатель новогодней шапки не загрузился. Перезагрузите настройки и попробуйте снова.",
     "settings.row.appearance_theme.help": "Выберите светлую или тёмную тему или «Как на этом компьютере», чтобы следовать настройке компьютера. Размер текста делает разговор удобнее для чтения.",
     "settings.row.appearance_theme.label": "Тема и размер текста",
     "run.refused_reason": "VOOL не выполнил этот ход.",
@@ -5859,7 +5855,7 @@
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
     "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -66,8 +66,6 @@ More rows people ask about:
     share of your computer's memory, even during heavy work. This is a firm limit.
   * **Daily cloud use guide** — a number of word pieces a day, 0 for none. It is a guide only:
     nothing stops when it is reached.
-* **Christmas hat** (Appearance) — from 1 December to 6 January the VOOL logo wears a small
-  hat. Turn it off here.
 * **Hide my name on screen** (Advanced) — off by default. Turn it on before you stream or share
   your screen: VOOL shows your home folder as `~` and your name and computer's name as `•••`,
   here and on your phone. Only what you see changes. Text you are typing is not hidden.

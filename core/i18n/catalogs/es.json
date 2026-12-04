@@ -1889,8 +1889,6 @@
     "settings.row.communication_style.option.cheeky": "Pícaro",
     "settings.row.companion_pet_panel.help": "La mascota puede sentarse en el escritorio como su propia ventanita, sobre las ventanas normales pero nunca sobre un diálogo que debas responder. Son solo controles de presentación: ocultar o mover a la mascota nunca detiene una tarea, un chat ni el tiempo de ejecución.",
     "settings.row.companion_pet_panel.label": "Mascota de escritorio",
-    "settings.row.seasonal_touches.help": "Del 1 de diciembre al 6 de enero, el logotipo de VOOL en la parte superior de la ventana lleva un pequeño gorro de Navidad. Después desaparece solo. Puedes desactivarlo aquí en cualquier momento.",
-    "settings.row.seasonal_touches.label": "Gorro de Navidad",
     "settings.row.crypto_networks.help": "Cada red que admite VOOL, con tus monederos en ella. Pulsa «Crear monedero» en una red para crear uno. Cada monedero tiene Recibir, su saldo, el historial de pagos y la copia de seguridad.",
     "settings.row.crypto_networks.label": "Redes y carteras",
     "settings.row.daily_token_budget.effect": "Se aplica desde tu próximo mensaje. Una respuesta que ya se está escribiendo mantiene el ajuste anterior.",
@@ -2851,8 +2849,6 @@
     "settings.appearance.theme_system": "Igual que este ordenador",
     "settings.appearance.unavailable": "Los controles de apariencia no se cargaron. Recarga Ajustes e inténtalo de nuevo.",
     "settings.appearance.unsaved": "No se pudo guardar, así que solo se aplica a esta ventana.",
-    "settings.seasonal.toggle": "Mostrar el gorro de Navidad",
-    "settings.seasonal.unavailable": "El interruptor del gorro de Navidad no se cargó. Vuelve a cargar Ajustes e inténtalo de nuevo.",
     "settings.row.appearance_theme.help": "Elige Claro u Oscuro, o «Igual que este ordenador» para seguir el ajuste de tu ordenador. El tamaño del texto hace que la conversación se lea mejor.",
     "settings.row.appearance_theme.label": "Tema y tamaño del texto",
     "run.refused_reason": "VOOL no ejecutó este turno.",
@@ -5859,7 +5855,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
