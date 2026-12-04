@@ -67,7 +67,9 @@ def _settings_updates_code() -> str:
 
     source = next(part for part in script_blocks(render_vool_settings_html())
                   if "function widgetUpdates(stack)" in part)
-    return slice_source(source, "function widgetUpdates(stack)", "function widgetBuild(stack)")
+    # The widget formats its {version}-style lines with the page's tfmt, which reads T from the harness.
+    tfmt = slice_source(render_vool_settings_html(), "function tfmt(key, fallback, params)", "</script>")
+    return tfmt + "\n" + slice_source(source, "function widgetUpdates(stack)", "function widgetBuild(stack)")
 
 
 @pytest.mark.parametrize("status_says_off", [True, False])

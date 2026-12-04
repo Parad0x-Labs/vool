@@ -92,6 +92,8 @@ def test_settings_rollback_dispatches_and_explains_current_data_preservation():
     source = next(part for part in re.findall(r'<script[^>]*>(.*?)</script>', render_vool_settings_html(), re.DOTALL)
                   if 'function widgetUpdates(stack)' in part)
     code = slice_source(source, 'function widgetUpdates(stack)', 'function widgetBuild(stack)')
+    # The rollback line is formatted with the page's tfmt ({version}), which reads T from this harness.
+    code = slice_source(render_vool_settings_html(), 'function tfmt(key, fallback, params)', '</script>') + '\n' + code
     result = run_node(DOM + """
 const state={sources:{'/api/update/status':{phase:'up_to_date',rollback_available:true,rollback_version:'0.7.0'}},sourceErr:{}};
 const T=(key,fallback)=>fallback;const el=(tag,cls,text)=>{const node=new El(tag);node.textContent=text;return node;};
