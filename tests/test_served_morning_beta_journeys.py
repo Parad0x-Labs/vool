@@ -434,4 +434,4 @@ def test_fault_wording_served_401_403_429_retry_after(tmp_path):
     assert "asked to wait about 27 seconds" in text_429, text_429[:400]
     assert "wait a moment" not in text_429.lower(), text_429[:400]
     for text in (text_401, text_403, text_429):
-        assert "API key" not in text and "Settings → API Keys" not in text, text[:400]
+        assert "API key" not in text and "Settings → Connections" not in text, text[:400]

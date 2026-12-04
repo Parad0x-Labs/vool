@@ -2,7 +2,7 @@
 
 ``POST /api/calendar/accounts/remove`` forgets one account and what VOOL copied from it: the account record, its
 calendar choices, its event projections and its pending alerts. It never reaches the provider (the real calendar is
-unchanged) and never touches the credential binding the account named, which belongs to API Keys. An alert already
+unchanged) and never touches the credential binding the account named, which belongs to Connections. An alert already
 shown stays in the bell. An unknown id is refused; an account being synced right now is refused with "try again".
 
 LABELLED: two disposable loopback CalDAV services from this package (``_caldav_service.py``) reached through the VOOL

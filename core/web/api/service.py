@@ -2103,6 +2103,25 @@ def _dispatch_get(
         _sc_status, _sc_payload = _cr_forward("settings.credentials.list", {}, client_host=client_host)
         return apply_runtime_headers(json_response(_sc_status, _sc_payload), runtime)
 
+    if normalized_path == "/api/settings/connections":
+        # Settings → Connections: where each provider card stands (off, working, needs attention,
+        # not checked yet, built in). Presence in the credential index plus the last Test verdict
+        # only: no key is read and nothing goes online.
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.provider_cards import connection_states
+
+        return apply_runtime_headers(json_response(200, {"ok": True, "states": connection_states()}), runtime)
+
+    if normalized_path == "/api/settings/skill-keys":
+        # Settings → Connections → Skill keys: the Keychain entries installed skills ask for and
+        # whether each is there. Names and states only; no value is ever read (core/skill_keys.py).
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.skill_keys import listing as _skill_key_listing
+
+        return apply_runtime_headers(json_response(200, {"ok": True, "keys": _skill_key_listing()}), runtime)
+
     if normalized_path == "/api/contacts":
         # Owner-local, read-only: the saved contacts, or a search by name, alias or part of an address (core.contacts).
         # The model's contacts.* tools read the same owner; the owner's edits live in dispatch_post.
@@ -5878,6 +5897,33 @@ def _dispatch_post_inner(
             return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
         _cr_status, _cr_payload = _cr_forward("settings.credentials.set", {"payload": dict(body)}, client_host=client_host, headers=headers)
         return apply_runtime_headers(json_response(_cr_status, _cr_payload), runtime)
+
+    if normalized_path == "/api/settings/skill-keys":
+        # Write-only: the owner's pasted value goes straight to the Keychain entry an installed skill
+        # declared; the reply carries the new state only, never the value (core/skill_keys.py).
+        if not is_loopback_host(client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        content_type = ""
+        for key, value in (headers or {}).items():
+            if str(key).lower() == "content-type":
+                content_type = str(value or "").lower()
+        if "json" not in content_type:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        from core.skill_keys import SkillKeyError
+        from core.skill_keys import remove as _skill_key_remove
+        from core.skill_keys import save as _skill_key_save
+
+        action = str(body.get("action") or "").strip()
+        try:
+            if action == "save":
+                result = _skill_key_save(body.get("service"), body.get("account"), body.get("value"))
+            elif action == "remove":
+                result = _skill_key_remove(body.get("service"), body.get("account"))
+            else:
+                return apply_runtime_headers(json_response(400, {"ok": False, "error": "action must be save or remove"}), runtime)
+        except SkillKeyError as refused:
+            return apply_runtime_headers(json_response(400, {"ok": False, "error": refused.code, "message": refused.message}), runtime)
+        return apply_runtime_headers(json_response(200, {"ok": True, **result}), runtime)
 
     if normalized_path == "/api/cloud/test":
         # Live auth test of the cloud key against the provider ("Test connection" button and the

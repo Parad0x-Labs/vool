@@ -415,7 +415,7 @@ def help_short_reply(agent: Any) -> str:
         'Chat and files: ask in your own words — "read notes.txt", "make a file called plan.md with …", or just talk it through.',
         'Web: say "look up …" for fresh facts — needs Web lookups on, on the Privacy & Permissions page in Settings.',
         'Reminders and notes: "remind me to … at 9am" sets a reminder; "take a note: …" saves one.',
-        'Cloud models (your own key): say "cloud ask" or "cloud auto" to use them, "cloud status" to check; the key goes on the API Keys page in Settings.',
+        'Cloud models (your own key): say "cloud ask" or "cloud auto" to use them, "cloud status" to check; the key goes on the Connections page in Settings.',
         "Settings: General is how I talk, Models & Providers is which brain answers, Notifications is reminders and quiet hours.",
     ]
     try:

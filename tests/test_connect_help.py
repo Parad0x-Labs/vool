@@ -1,4 +1,4 @@
-"""Every connection in Settings → API Keys carries the full "Help to connect" guide.
+"""Every connection in Settings → Connections carries the full "Help to connect" guide.
 
 Derived from the live provider tables, so a provider added later cannot ship without its guide; and
 rendered through every shipped catalog, so no locale shows a key name or the English source instead.

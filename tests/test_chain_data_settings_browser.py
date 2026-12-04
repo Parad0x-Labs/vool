@@ -55,9 +55,9 @@ def test_guided_setup_save_test_and_remove_in_the_served_settings_page(vault_hom
             page = browser.new_page(viewport={"width": 1120, "height": 900})
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{server.server_port}/settings#keys")
-            search = page.get_by_role("searchbox", name="Find a provider", exact=True)
+            search = page.get_by_role("searchbox", name="Find a service", exact=True)
             search.wait_for()
-            assert page.locator('.key-guide-category[data-category="chain"]').count() == 1
+            assert page.locator('.conn-cat[data-category="crypto"]').count() == 1
             search.fill("alchemy")
             page.get_by_role("button", name="Help to connect Alchemy", exact=True).click()
             dialog = page.locator("dialog.key-setup-dialog")
@@ -76,13 +76,13 @@ def test_guided_setup_save_test_and_remove_in_the_served_settings_page(vault_hom
             page.reload()
             test_button = page.locator("button.key-test[data-provider=alchemy]")
             test_button.wait_for()
-            assert page.get_by_text("Blockchain data", exact=True).first.is_visible()
+            tile = page.locator(".conn-connected .conn-tile[data-provider=alchemy]")
+            assert tile.is_visible()
             test_button.click()
             page.locator(".key-test-state[data-provider=alchemy]").filter(has_text="accepted").wait_for()
             assert provider.request_count == 2
             page.on("dialog", lambda d: d.accept())
-            row = page.locator(".inline").filter(has=test_button)
-            row.get_by_role("button", name="Remove", exact=True).click()
+            tile.get_by_role("button", name="Disconnect", exact=True).click()
             test_button.wait_for(state="detached")
             assert not credential_store.has_credential("chain.data.alchemy")
             assert provider.request_count == 2

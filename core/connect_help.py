@@ -1,4 +1,4 @@
-"""The "Help to connect" guide behind every key and connection in Settings → API Keys.
+"""The "Help to connect" guide behind every key and connection in Settings → Connections.
 
 Each connection VOOL supports gets the same four parts, in plain words: how to get the key, where to
 paste it, how to check it works, and what to do when it does not. The common failures (wrong key,
@@ -27,7 +27,7 @@ TEXT: dict[str, str] = {
     # How to get a key, for services that hand out one API key.
     "connecthelp.key.get1": "Open the {label} site with the link below and sign in, or make an account.",
     "connecthelp.key.get2": "Find the API keys page (often under Settings, Account or Dashboard) and create a new key. Copy it right away: many sites show it only once.",
-    "connecthelp.key.paste": "Here in API Keys, under Your keys, pick {label} in the list, paste the key and press Save key. VOOL asks {label} once whether the key works and saves it only if it does.",
+    "connecthelp.key.paste": "Here in Connections, under Paste a key, pick {label} in the list, paste the key and press Save key. VOOL asks {label} once whether the key works and saves it only if it does.",
     "connecthelp.key.check": "Press Test next to the saved key at any time. A green light means {label} accepted it.",
     "connecthelp.custom.get1": "Have the address of your server ready. It is the OpenAI-compatible address that ends in /v1. If the server uses a key, have that too.",
     "connecthelp.custom.paste": "Pick Custom endpoint in the list, fill in the address, choose where the key goes, paste the key and press Save key.",
@@ -47,7 +47,7 @@ TEXT: dict[str, str] = {
     "connecthelp.trouble.outage.problem": "{label} did not answer, or is having trouble",
     "connecthelp.trouble.outage.fix": "This is not about your key. Try again later.",
     # X (Twitter): several keys, its own dialog.
-    "connecthelp.x.paste": "Here in API Keys, open X (Twitter) and press Connect X. Paste each key into its labelled field.",
+    "connecthelp.x.paste": "Here in Connections, open X (Twitter) and press Connect X. Paste each key into its labelled field.",
     "connecthelp.x.check": "VOOL checks the keys with one read on X and, for your own account, shows which account they belong to before saving. Anything VOOL would post waits for your approval.",
     "connecthelp.x.plan.problem": "X says your plan does not allow it",
     "connecthelp.x.plan.fix": "Most X API reads need a paid X developer plan. Check your plan and your app’s permissions on developer.x.com.",
@@ -61,7 +61,7 @@ TEXT: dict[str, str] = {
     "connecthelp.kalshi.get1": "Sign in at kalshi.com with the link below. Kalshi accounts are for US residents.",
     "connecthelp.kalshi.get2": "Open your account settings (Account & security) and find API Keys. Press Create New API Key.",
     "connecthelp.kalshi.get3": "Kalshi shows a Key ID and downloads a private key file. Keep that file safe: Kalshi cannot show it again.",
-    "connecthelp.kalshi.paste": "Here in API Keys, open Prediction markets and press Connect Kalshi. Paste the Key ID, then choose the key file (or paste all of it, including the BEGIN and END lines).",
+    "connecthelp.kalshi.paste": "Here in Connections, open Prediction markets and press Connect Kalshi. Paste the Key ID, then choose the key file (or paste all of it, including the BEGIN and END lines).",
     "connecthelp.kalshi.check": "VOOL reads your Kalshi balance once and saves the key only if Kalshi accepts it. The key file stays on this computer. VOOL places a bet with it only when you approve it or a permission you gave covers it, inside the limits you set.",
     "connecthelp.kalshi.clock.problem": "Kalshi rejects a key that should work",
     "connecthelp.kalshi.clock.fix": "Kalshi checks the time on every request, so your computer’s clock must be right. Turn on Set time automatically in your system settings, then try again. Also check that the Key ID and the key file belong to the same key.",
@@ -69,7 +69,7 @@ TEXT: dict[str, str] = {
     "connecthelp.kalshi.file.fix": "Choose the file Kalshi downloaded when you made the key, not a screenshot or a copy of part of it. A file with a password on it cannot be used: make a new key on Kalshi.",
     "connecthelp.polymarket.get1": "Open polymarket.com with the link below and sign in.",
     "connecthelp.polymarket.get2": "Open your profile (your picture at the top right) and copy your wallet address. It starts with 0x.",
-    "connecthelp.polymarket.paste": "Here in API Keys, open Prediction markets, press Connect Polymarket and paste the address.",
+    "connecthelp.polymarket.paste": "Here in Connections, open Prediction markets, press Connect Polymarket and paste the address.",
     "connecthelp.polymarket.check": "VOOL reads the value of your open positions once and saves the address. The address is public. VOOL never asks for your password, private key or recovery phrase.",
     "connecthelp.polymarket.zero.problem": "It shows $0",
     "connecthelp.polymarket.zero.fix": "Polymarket has no open positions for that address. Check you copied the address from your own Polymarket profile.",

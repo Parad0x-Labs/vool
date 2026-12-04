@@ -46,7 +46,7 @@ _POST_KINDS = {"reply", "quote", "delete", "like", "unlike", "repost", "unrepost
 _USER_KINDS = {"follow", "unfollow", "mute", "unmute", "dm", "list_add", "list_remove"}
 _LIST_KINDS = {"list_add", "list_remove"}
 _BOOKMARK_KINDS = {"bookmark_read", "bookmark_add", "bookmark_remove"}
-_BOOKMARK_SIGN_IN = "Sign in for bookmarks in Settings > API Keys > X."
+_BOOKMARK_SIGN_IN = "Sign in for bookmarks in Settings > Connections > X."
 # Actions whose provider answer can be private: their results are sealed (core.x_private_calls).
 _SEALED_RESULT_KINDS = {"api", "bookmark_read"}
 MAX_DM = 10_000
@@ -272,7 +272,7 @@ def propose(arguments: dict[str, Any], *, source_context: dict[str, Any] | None 
             return _result(False, "needs_account", _BOOKMARK_SIGN_IN)
     elif not account.get("id") or not all(saved.get(name) for name in FIELDS):
         return _result(False, "needs_account",
-                       "Acting on X needs your own X account connected (the four account keys in Settings > API Keys > X). "
+                       "Acting on X needs your own X account connected (the four account keys in Settings > Connections > X). "
                        "Nothing was proposed.")
     if not policy['enabled']:
         return _result(False, 'disabled', 'X calls are off. Choose your features and limits in Settings first.')
@@ -401,13 +401,13 @@ def propose(arguments: dict[str, Any], *, source_context: dict[str, Any] | None 
         _expire(state, now)
         if sum(1 for a in state["actions"].values() if a.get("state") == "pending") >= MAX_PENDING:
             return _result(False, "busy", f"{MAX_PENDING} X actions are already waiting for approval. "
-                           "Approve or decline some in Settings > API Keys > X first. Nothing was proposed.")
+                           "Approve or decline some in Settings > Connections > X first. Nothing was proposed.")
         state["actions"][action["id"]] = action
         _save(state)
     _notify_chat_proposal(action, source_context or {})
     note = x_usage.action_refusal()
     message = (f"{action['summary']} is ready and waiting for your approval. Nothing has been sent to X. "
-               "Approve or decline it in Settings > API Keys > X.")
+               "Approve or decline it in Settings > Connections > X.")
     if note:
         message += " Note: " + note
     return _result(True, "awaiting_approval", message, public(action))

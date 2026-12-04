@@ -324,3 +324,34 @@ invariants:
       - tests/test_prediction_markets_setup.py
     surfaces:
       - core/prediction_markets_setup.py
+
+  - id: INV-SKILL-KEYS-ARE-WRITE-ONLY-AND-THE-SKILLS-OWN
+    statement: >
+      A key the owner pastes for an installed skill goes only into the Keychain entry that skill
+      declared under its own name, and is never read back, returned, listed or shown. A skill
+      cannot name VOOL's own entries, another skill's or an unrelated app's; two skills claiming
+      one entry both get nothing; without a real Keychain the save is refused and nothing falls
+      back to a file.
+    scenario: "A local helper skill asks for its odds-feed key: the owner pastes it once in Connections and it never appears again."
+    severity: blocker
+    kill: >
+      Let save write any service a header names (drop the own-name or reserved check), return the
+      value in the reply or listing, or fall back to a file when the Keychain is missing.
+    proofs:
+      - tests/test_skill_keys.py
+    surfaces:
+      - core/skill_keys.py
+
+  - id: INV-CONNECTIONS-STATE-IS-WHAT-VOOL-USES
+    statement: >
+      Settings > Connections and VOOL's own tool list read the same truth: a service shows as
+      connected, working or needing attention from the saved key and its last test answer, and
+      VOOL's tool navigator lists it as live from the moment it is connected and as unavailable,
+      with where to connect it, from the moment it is disconnected.
+    scenario: "The owner adds a Brave key, tests it, sees Working, and VOOL lists Brave as a live search source; Disconnect removes it from both."
+    severity: major
+    proofs:
+      - tests/test_provider_key_guide.py
+    surfaces:
+      - core/provider_cards.py
+      - core/connection_checks.py

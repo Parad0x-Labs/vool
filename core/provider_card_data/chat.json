@@ -1,0 +1,20 @@
+{
+  "telegram": {
+    "label": "Telegram", "order": 1, "access": "bot_token",
+    "connect": {"kind": "page", "page": "phone"},
+    "what": "Chat with VOOL in Telegram.",
+    "serves": [],
+    "best_use": "The user can talk to VOOL from Telegram.",
+    "limits": "Only the paired user can talk to the bot.",
+    "terms": "Telegram can read messages sent through it."
+  },
+  "discord": {
+    "label": "Discord", "order": 2, "access": "bot_token",
+    "connect": {"kind": "page", "page": "phone"},
+    "what": "Chat with VOOL in Discord.",
+    "serves": [],
+    "best_use": "The user can talk to VOOL from a private Discord chat.",
+    "limits": "Only the paired user can talk to the bot.",
+    "terms": "Discord can read messages sent through it."
+  }
+}

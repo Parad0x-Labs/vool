@@ -120,7 +120,7 @@ BOUNDARIES: tuple[FailureBoundary, ...] = (
         codespace=BoundaryCodeSpace(kind="vool.fault.v1 + attempt evidence", codes=("credential_failure", "provider_credential_unavailable"), declared_in="core/faults/catalog.py + core/agent_runtime/memory_runtime.py"),
         mapped_at="per-attempt evidence; local refusal vs wire attempt distinguished before wording",
         user_surface="core/agent_runtime/memory_runtime.py:730 _provider_auth_failure_hint ('stopped before sending... nothing was charged' vs the both-facts wording)",
-        recovery="Restore the key under Settings -> API Keys, then send again; the message never words a local refusal as a provider rejection.",
+        recovery="Restore the key under Settings -> Connections, then send again; the message never words a local refusal as a provider rejection.",
         files_fault_records=True,
     ),
     FailureBoundary(

@@ -48,12 +48,13 @@ def handle_list_tools(
     operator family's availability truth; the table itself is the whole runtime.
     """
     del intent, session_id
-    from core.tool_navigator import catalog_family_table, render_family_table
+    from core.tool_navigator import catalog_family_table, render_family_table, render_source_table, source_table
 
     ledger = operator_capability_ledger_fn()
     available = [entry for entry in ledger if entry.get("supported")]
     unavailable = [entry for entry in ledger if not entry.get("supported")]
     families = catalog_family_table()
+    sources = source_table()
     audit_log_fn(
         "operator_action_list_tools",
         target_id=task_id,
@@ -73,9 +74,10 @@ def handle_list_tools(
     return OperatorActionResult(
         ok=True,
         status="reported",
-        response_text=render_family_table(families),
+        response_text=render_family_table(families) + "\n" + render_source_table(sources),
         details={
             "families": families,
+            "sources": sources,
             # Operator-lane detail preserved for callers that read the ledger
             # shape (Activity attribution, capability truth probes).
             "available_tools": available,

@@ -29,7 +29,8 @@ channel into the graph.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 from core.runtime_tool_contracts import RuntimeToolContract, runtime_tool_contracts
 
@@ -213,6 +214,10 @@ def reset() -> None:
 
     with _lock:
         _extra.clear()
+        # Builtin sources (VOOL's own provider cards) stay, like the command projection below;
+        # a plugin's or skill's sources leave with its tools.
+        for sid in [sid for sid, item in _sources.items() if item.source != "builtin"]:
+            del _sources[sid]
         try:
             from core.blackbox.coverage import registry as coverage_registry
 
@@ -264,6 +269,161 @@ def contracts_from_source(prefix: str) -> tuple[RuntimeToolContract, ...]:
         )
 
 
+# ---------------------------------------------------------------------------------------------
+# Sources: the outside services that back a tool (a search key, a chain-data key, a market
+# account). A tool says WHAT it does; a source says WHERE the data comes from, whether it is
+# connected right now, what it is best at and what it costs. A source never adds a tool and never
+# grants anything: it names tools that are already registered, and the navigator and the tool
+# offer read it so the model knows which sources it has and how to use each one.
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSource:
+    """One outside service and the registered tools it backs.
+
+    ``state`` is read at call time (connected or not, and why), so connecting or disconnecting
+    in Settings changes what the navigator says on the next read with no re-registration.
+    """
+
+    id: str
+    label: str
+    serves: tuple[str, ...]
+    best_use: str
+    limits: str
+    terms: str
+    state: Callable[[], tuple[bool, str]]
+    source: str = "builtin"
+    #: Built into VOOL (no key, nothing to connect): listed, never "connected" by the user.
+    built_in: bool = False
+
+
+_sources: dict[str, ToolSource] = {}
+
+
+def validate_source(item: ToolSource, *, known_sources: Iterable[str] = ()) -> None:
+    sid = str(getattr(item, "id", "") or "").strip()
+    if not sid:
+        raise ToolRegistrationError("a tool source must declare an id")
+    if sid in set(known_sources):
+        raise ToolRegistrationError(f"source {sid!r} is already registered")
+    origin = str(getattr(item, "source", "builtin") or "builtin")
+    if origin != "builtin":
+        owner = origin.split(":", 1)[-1]
+        if not sid.startswith(owner + "."):
+            raise ToolRegistrationError(
+                f"source {sid!r}: a {origin} source must use its own name as the prefix ({owner}.)"
+            )
+    known = _all_intents_locked()
+    for intent in item.serves:
+        if intent not in known:
+            raise ToolRegistrationError(f"source {sid!r} names {intent!r}, which is not a registered tool")
+    if not callable(item.state):
+        raise ToolRegistrationError(f"source {sid!r} has no state reader")
+
+
+def register_sources(items: Iterable[ToolSource]) -> tuple[ToolSource, ...]:
+    """Register several sources atomically: if any is rejected, none are added."""
+
+    batch = list(items)
+    with _lock:
+        known = set(_sources)
+        for item in batch:
+            validate_source(item, known_sources=known)
+            known.add(item.id)
+        for item in batch:
+            _sources[item.id] = item
+        if batch:
+            _bump_locked()
+    return tuple(batch)
+
+
+def unregister_source(source_id: str) -> bool:
+    with _lock:
+        removed = _sources.pop(str(source_id), None) is not None
+        if removed:
+            _bump_locked()
+        return removed
+
+
+def unregister_sources_from(origin: str) -> int:
+    """Remove every source a plugin or skill registered (``origin`` is its ``source`` value)."""
+
+    with _lock:
+        gone = [sid for sid, item in _sources.items() if item.source == origin]
+        for sid in gone:
+            del _sources[sid]
+        if gone:
+            _bump_locked()
+        return len(gone)
+
+
+_builtin_sources_seated = False
+
+
+def _ensure_builtin_sources() -> None:
+    """Seat VOOL's own provider cards (core/provider_card_data) once, on first read."""
+
+    global _builtin_sources_seated
+    if _builtin_sources_seated:
+        return
+    from core.provider_cards import builtin_sources
+
+    with _lock:
+        if _builtin_sources_seated:
+            return
+        # A malformed card raises here, loudly, and nothing is seated (register_sources is atomic).
+        register_sources(item for item in builtin_sources() if item.id not in _sources)
+        _builtin_sources_seated = True
+
+
+def registered_sources() -> tuple[ToolSource, ...]:
+    _ensure_builtin_sources()
+    with _lock:
+        return tuple(_sources.values())
+
+
+def source_state(item: ToolSource) -> tuple[bool, str]:
+    """(connected, reason). A state reader that fails reads as not connected, with the reason."""
+
+    try:
+        connected, reason = item.state()
+        return bool(connected), str(reason or "")
+    except Exception as exc:  # a broken reader must never offer a source as live
+        return False, f"its state could not be read ({type(exc).__name__})"
+
+
+def sources_for_intent(intent: str) -> tuple[ToolSource, ...]:
+    clean = str(intent or "").strip()
+    return tuple(item for item in registered_sources() if clean in item.serves)
+
+
+def source_guidance(intent: str) -> str:
+    """One line per CONNECTED, user-added source behind a tool that more than one source can back:
+    what each is best at and its limits, so the model picks the right one.
+
+    Built-in sources are left out: they are the tool's default and its description already covers
+    them. Empty when the user connected nothing for this tool, so a fresh install's offer is
+    unchanged.
+    """
+
+    behind = sources_for_intent(intent)
+    if len(behind) < 2:
+        # One source only (a Kalshi tool, an X tool): there is nothing to choose between, and its
+        # description already says what it reads. Its limits are in the navigator's source table.
+        return ""
+    lines = []
+    for item in behind:
+        if item.built_in:
+            continue
+        connected, _reason = source_state(item)
+        if connected:
+            lines.append(f"{item.label}: {item.best_use} Limits: {item.limits}")
+    if not lines:
+        return ""
+    return "Connected sources for this tool: " + " | ".join(lines)
+
+
 def tool_for_intent(intent: str) -> RuntimeToolContract | None:
     return registry_map().get(str(intent or "").strip())
 
@@ -277,15 +437,24 @@ def claim_for_intent(intent: str):
 
 __all__ = [
     "ToolRegistrationError",
+    "ToolSource",
     "claim_for_intent",
     "contracts_from_source",
     "register",
     "register_all",
+    "register_sources",
+    "registered_sources",
     "registered_tools",
     "registry_epoch",
     "registry_map",
     "reset",
+    "source_guidance",
+    "source_state",
+    "sources_for_intent",
     "tool_for_intent",
     "unregister",
+    "unregister_source",
+    "unregister_sources_from",
     "validate_contract",
+    "validate_source",
 ]

@@ -306,7 +306,18 @@ def cancel_account(session_id: object) -> dict[str, Any]:
 
 
 def test_saved() -> dict[str, Any]:
-    """The Settings Test button: the same read-only check(s) Save used, for each saved part."""
+    """The Settings Test button: the same read-only check(s) Save used, for each saved part.
+
+    Its verdict on the keys is kept for the Connections page and the tool navigator
+    (``core.connection_checks``)."""
+    result = _test_saved()
+    from core.connection_checks import record
+
+    record("x.api.default", result)
+    return result
+
+
+def _test_saved() -> dict[str, Any]:
     saved = _read_saved()
     token = str(saved.get("bearer_token") or "").strip()
     keys = _saved_keys(saved)

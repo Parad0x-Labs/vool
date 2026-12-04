@@ -209,7 +209,7 @@ def test_the_no_route_notice_names_the_fix_and_keeps_the_failure_lead(home) -> N
 
     no_cloud = chat_surface_honest_degraded_response(None, _Execution())
     assert no_cloud.startswith("I couldn't get a live model response in this run")
-    assert "Settings → API Keys" in no_cloud
+    assert "Settings → Connections" in no_cloud
     _register_cloud()
     with_cloud = chat_surface_honest_degraded_response(None, _Execution())
     assert with_cloud.startswith("I couldn't get a live model response in this run")

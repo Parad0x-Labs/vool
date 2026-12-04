@@ -133,8 +133,8 @@ def test_the_setup_pointer_names_the_keys_group_by_its_real_title() -> None:
     en = _messages("en")
     pointer = en["setup.step.thinking.later"]
     # the pointer names groups by their real titles, so the keys group title and it must agree
-    assert en["settings.group.keys.title"] == "API Keys"
-    assert en["settings.group.keys.title"] in pointer, f"the setup pointer must point at Settings → API Keys: {pointer!r}"
+    assert en["settings.group.keys.title"] == "Connections"
+    assert en["settings.group.keys.title"] in pointer, f"the setup pointer must point at Settings → Connections: {pointer!r}"
     assert en["settings.group.models.title"] == "Models & Providers", "the models group title was not this job's to rename"
     for loc in LOCALES:
         title = _messages(loc)["settings.group.keys.title"]

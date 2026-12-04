@@ -508,6 +508,7 @@ def store_credential(name: str, value: str, *, label: str = "") -> None:
         _vault_drop(name)  # if a legacy ciphertext existed, the value now lives only in the Keychain
     else:
         _vault_store(name, value, label)
+    _forget_check(name)
 
 
 def get_credential(name: str) -> str | None:
@@ -658,7 +659,18 @@ def delete_credential(name: str) -> bool:
             removed = True
     if _vault_drop(name):
         removed = True
+    _forget_check(name)
     return removed
+
+
+def _forget_check(name: str) -> None:
+    """A stored or deleted credential is a new key, or none: its last Test verdict no longer applies."""
+    try:
+        from core.connection_checks import forget
+
+        forget(name)
+    except Exception:
+        pass  # the record is a remembered light, never a reason to fail a credential write
 
 
 def export_diagnostics() -> dict[str, object]:
