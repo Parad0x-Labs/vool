@@ -5898,7 +5898,12 @@
     "settings.kit.model_auto": "VOOL picks for each chat",
     "settings.kit.local_none": "None on this computer",
     "settings.kit.local_ready": "{ready} of {total} ready",
-    "settings.kit.held": "Held, cost not known yet"
+    "settings.kit.held": "Held, cost not known yet",
+    "settings.kit.memory": "Memory",
+    "settings.kit.memory_paused": "Paused",
+    "settings.kit.name": "What VOOL calls you",
+    "settings.kit.name_unset": "Not set",
+    "settings.kit.remembered": "Remembered about you"
   },
   "html_keys": [
     "bypass.modal_limits",
