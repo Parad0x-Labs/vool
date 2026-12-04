@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Rezervuoti užklausai (USD)",
     "xfull.no_features": "Atitinkančių funkcijų nėra.",
     "xfull.save": "Išsaugoti funkcijas ir ribas",
-    "xfull.disable_now": "Išjungti užklausas",
+    "xfull.disable_now": "Sustabdyti X užklausas",
     "xfull.reload": "Iš naujo įkelti išsaugotas nuostatas",
     "xfull.device_note": "Norint įjungti arba keisti aktyvias funkcijas, reikia patvirtinti įrenginyje.",
     "xfull.billing_note": "X mokesčius skaičiuoja jūsų kūrėjo paskyrai. Mokamų užklausų rezervacijos lieka sulaikytos, kol sutikrinama sąskaita. Dienos ir mėnesio ribos apima ir kitas VOOL užregistruotas išlaidas.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Greitieji nustatymai",
     "settings.row.quick_settings.help": "Kiekvienas įrašas atidaro patį nustatymą su jo paaiškinimu.",
     "settings.quick.app_language": "Programos kalba",
-    "settings.quick.app_language_hint": "Meniu ir mygtukų kalba."
+    "settings.quick.app_language_hint": "Meniu ir mygtukų kalba.",
+    "xfull.advanced": "Išplėstiniai: X funkcijos, kainos ir ribos",
+    "xfull.count": "Leidžiamos X funkcijos: {count}."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

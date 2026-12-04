@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "1回あたりの予約額（USD）",
     "xfull.no_features": "一致する機能はありません。",
     "xfull.save": "機能と上限を保存",
-    "xfull.disable_now": "呼び出しを無効にする",
+    "xfull.disable_now": "X へのリクエストを停止",
     "xfull.reload": "保存済み設定を再読み込み",
     "xfull.device_note": "有効な機能の追加や変更には、端末での承認が必要です。",
     "xfull.billing_note": "Xは開発者アカウントに請求します。有料の予約額は、請求の照合が済むまで確保されます。 1日と1か月の上限には、VOOLが記録したほかの支出も含まれます。",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "クイック設定",
     "settings.row.quick_settings.help": "各項目は、その設定自体を説明付きで開きます。",
     "settings.quick.app_language": "アプリの言語",
-    "settings.quick.app_language_hint": "メニューとボタンの言語です。"
+    "settings.quick.app_language_hint": "メニューとボタンの言語です。",
+    "xfull.advanced": "詳細：X の機能、費用、上限",
+    "xfull.count": "許可された X の機能：{count} 件。"
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

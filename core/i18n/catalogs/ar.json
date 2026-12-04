@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "المبلغ المحجوز لكل استدعاء (USD)",
     "xfull.no_features": "لا توجد ميزات مطابقة.",
     "xfull.save": "حفظ الميزات والحدود",
-    "xfull.disable_now": "إيقاف الاستدعاءات",
+    "xfull.disable_now": "إيقاف طلبات X",
     "xfull.reload": "إعادة تحميل الإعدادات المحفوظة",
     "xfull.device_note": "يلزم الإقرار على الجهاز لتفعيل الميزات النشطة أو تغييرها.",
     "xfull.billing_note": "تُحصّل X الرسوم من حساب المطوّر لديك. تبقى المبالغ المدفوعة محجوزة حتى مطابقة الفوترة. تشمل الحدود اليومية والشهرية أيضًا النفقات الأخرى المسجلة في VOOL.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "إعدادات سريعة",
     "settings.row.quick_settings.help": "كل عنصر يفتح الإعداد نفسه مع شرحه.",
     "settings.quick.app_language": "لغة التطبيق",
-    "settings.quick.app_language_hint": "لغة القوائم والأزرار."
+    "settings.quick.app_language_hint": "لغة القوائم والأزرار.",
+    "xfull.advanced": "متقدم: ميزات X وتكاليفها وحدودها",
+    "xfull.count": "ميزات X المسموح بها: {count}."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

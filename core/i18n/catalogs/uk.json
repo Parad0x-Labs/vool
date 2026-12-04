@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Резерв на виклик (USD)",
     "xfull.no_features": "Відповідних функцій немає.",
     "xfull.save": "Зберегти функції та обмеження",
-    "xfull.disable_now": "Вимкнути виклики",
+    "xfull.disable_now": "Зупинити запити до X",
     "xfull.reload": "Завантажити збережені налаштування",
     "xfull.device_note": "Для ввімкнення або зміни активних функцій потрібне підтвердження на пристрої.",
     "xfull.billing_note": "X виставляє рахунки вашому обліковому запису розробника. Платні резерви утримуються до звіряння нарахувань. Денні та місячні обмеження враховують також інші витрати, записані у VOOL.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Швидкі налаштування",
     "settings.row.quick_settings.help": "Кожен пункт відкриває саме налаштування з його поясненням.",
     "settings.quick.app_language": "Мова застосунку",
-    "settings.quick.app_language_hint": "Мова меню й кнопок."
+    "settings.quick.app_language_hint": "Мова меню й кнопок.",
+    "xfull.advanced": "Додатково: функції X, вартість і ліміти",
+    "xfull.count": "Дозволено функцій X: {count}."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

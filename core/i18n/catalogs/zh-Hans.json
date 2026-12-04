@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "每次调用预留金额（USD）",
     "xfull.no_features": "没有匹配的功能。",
     "xfull.save": "保存功能和限额",
-    "xfull.disable_now": "关闭调用",
+    "xfull.disable_now": "停止 X 请求",
     "xfull.reload": "重新加载已保存的设置",
     "xfull.device_note": "启用或更改已启用的功能需要在设备上批准。",
     "xfull.billing_note": "X 向你的开发者账号收费。付费预留金额将保持冻结，直到完成账单核对。 每日和每月限额也包括 VOOL 记录的其他支出。",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "快捷设置",
     "settings.row.quick_settings.help": "每一项都会打开设置本身，并附带说明。",
     "settings.quick.app_language": "应用语言",
-    "settings.quick.app_language_hint": "菜单和按钮的语言。"
+    "settings.quick.app_language_hint": "菜单和按钮的语言。",
+    "xfull.advanced": "高级：X 功能、费用和上限",
+    "xfull.count": "已允许 {count} 项 X 功能。"
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
