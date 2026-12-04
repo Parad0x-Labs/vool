@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "असामान्य राशि: मंज़ूरी देने से पहले राशि जाँचें।",
     "phone.right.computer_tools": "मेरे कंप्यूटर पर टूल इस्तेमाल करें",
     "phone.right.paid_services": "ऑनलाइन जानकारी खोजें",
+    "phone.right.manage_chats": "चैट का नाम बदलें, संग्रहित करें और हटाएँ",
     "phone.tools_help": "टूल: इस कंप्यूटर पर फ़ाइलें, ऐप, कमांड और आपके खाते। ऑनलाइन खोज: केवल मुफ़्त वेब स्रोत — आपके सशुल्क मॉडल और सशुल्क खोज कभी फ़ोन से नहीं चलते। इनमें से कोई पैसे नहीं भेज सकता; भुगतान फ़ोन के वॉलेट टैब में ही रहते हैं। फ़ोन जो सेट करता है, जैसे वॉच या सहेजी गई फ़ाइलें, अनुमति बंद करने के बाद भी रहता है।",
     "phone.setup.connected": "आपका फ़ोन जुड़ गया है। चुनें कि वह क्या कर सकता है, फिर हो गया दबाएँ।",
     "phone.setup.models": "खोज",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
     "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

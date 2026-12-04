@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Importe inusual: comprueba el importe antes de aprobarlo.",
     "phone.right.computer_tools": "Usar herramientas en mi ordenador",
     "phone.right.paid_services": "Buscar en internet",
+    "phone.right.manage_chats": "Renombrar, archivar y eliminar chats",
     "phone.tools_help": "Herramientas: archivos, apps, comandos y tus cuentas en este ordenador. Búsquedas en línea: solo fuentes web gratuitas; tus modelos y búsquedas de pago nunca se ejecutan desde el teléfono. Ninguno puede enviar dinero; los pagos siguen en la pestaña Monedero del teléfono. Lo que el teléfono configure, como alertas de seguimiento o archivos guardados, se mantiene aunque desactives un permiso.",
     "phone.setup.connected": "Tu teléfono está conectado. Elige lo que puede hacer y pulsa Hecho.",
     "phone.setup.models": "Búsquedas",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

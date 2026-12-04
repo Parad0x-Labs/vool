@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Alışılmadık tutar: onaylamadan önce tutarı kontrol edin.",
     "phone.right.computer_tools": "Bilgisayarımdaki araçları kullan",
     "phone.right.paid_services": "İnternette ara",
+    "phone.right.manage_chats": "Sohbetleri yeniden adlandır, arşivle ve sil",
     "phone.tools_help": "Araçlar: bu bilgisayardaki dosyalar, uygulamalar, komutlar ve hesaplarınız. Çevrimiçi aramalar: yalnızca ücretsiz web kaynakları — ücretli modelleriniz ve ücretli arama telefonda asla çalışmaz. Hiçbiri para gönderemez; ödemeler telefondaki Cüzdan sekmesinde kalır. Telefonun kurduğu şeyler, örneğin takipler veya kaydedilen dosyalar, bir izni kapattıktan sonra da kalır.",
     "phone.setup.connected": "Telefonunuz bağlandı. Neler yapabileceğini seçin, sonra Bitti’ye basın.",
     "phone.setup.models": "Arama",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
     "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

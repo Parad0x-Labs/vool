@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Montant inhabituel : vérifiez ce montant avant d’approuver.",
     "phone.right.computer_tools": "Utiliser les outils de mon ordinateur",
     "phone.right.paid_services": "Chercher sur internet",
+    "phone.right.manage_chats": "Renommer, archiver et supprimer des discussions",
     "phone.tools_help": "Outils : fichiers, apps, commandes et vos comptes sur cet ordinateur. Recherches en ligne : sources web gratuites uniquement — vos modèles et recherches payants ne tournent jamais depuis le téléphone. Aucun ne peut envoyer d’argent ; les paiements restent dans l’onglet Portefeuille du téléphone. Ce que le téléphone met en place, comme des surveillances ou des fichiers enregistrés, reste après la désactivation d’un droit.",
     "phone.setup.connected": "Votre téléphone est connecté. Choisissez ce qu’il peut faire, puis appuyez sur Terminé.",
     "phone.setup.models": "Recherches",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
     "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

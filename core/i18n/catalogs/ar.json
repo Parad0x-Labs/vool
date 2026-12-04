@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "مبلغ غير معتاد: تحقّق من هذا المبلغ قبل الموافقة.",
     "phone.right.computer_tools": "استخدام الأدوات على حاسوبي",
     "phone.right.paid_services": "البحث عبر الإنترنت",
+    "phone.right.manage_chats": "إعادة تسمية المحادثات وأرشفتها وحذفها",
     "phone.tools_help": "الأدوات: الملفات والتطبيقات والأوامر وحساباتك على هذا الحاسوب. عمليات البحث عبر الإنترنت: مصادر ويب مجانية فقط — نماذجك المدفوعة والبحث المدفوع لا يعملان من الهاتف أبدًا. لا يمكن لأي منهما إرسال المال؛ تبقى المدفوعات في تبويب المحفظة على الهاتف. ما يُعدّه الهاتف، مثل المراقبات أو الملفات المحفوظة، يبقى بعد إيقاف الإذن.",
     "phone.setup.connected": "تم ربط هاتفك. اختر ما يمكنه فعله، ثم اضغط تم.",
     "phone.setup.models": "البحث عبر الإنترنت",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

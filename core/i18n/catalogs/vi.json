@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Số tiền bất thường: kiểm tra số tiền trước khi phê duyệt.",
     "phone.right.computer_tools": "Dùng công cụ trên máy tính của tôi",
     "phone.right.paid_services": "Tra cứu trên mạng",
+    "phone.right.manage_chats": "Đổi tên, lưu trữ và xóa cuộc trò chuyện",
     "phone.tools_help": "Công cụ: tệp, ứng dụng, lệnh và tài khoản của bạn trên máy tính này. Tra cứu trực tuyến: chỉ dùng nguồn web miễn phí — các mô hình và tìm kiếm trả phí của bạn không bao giờ chạy từ điện thoại. Không cái nào gửi được tiền; thanh toán vẫn ở thẻ Ví trên điện thoại. Những gì điện thoại thiết lập, như theo dõi hay tệp đã lưu, vẫn còn sau khi bạn tắt quyền.",
     "phone.setup.connected": "Điện thoại của bạn đã được kết nối. Hãy chọn những gì nó được phép làm, rồi nhấn Xong.",
     "phone.setup.models": "Tra cứu",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

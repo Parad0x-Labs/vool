@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Ungewöhnlicher Betrag: Prüfe den Betrag vor der Freigabe.",
     "phone.right.computer_tools": "Werkzeuge auf meinem Computer nutzen",
     "phone.right.paid_services": "Im Internet nachschlagen",
+    "phone.right.manage_chats": "Chats umbenennen, archivieren und löschen",
     "phone.tools_help": "Werkzeuge: Dateien, Apps, Befehle und deine Konten auf diesem Computer. Online-Abfragen: nur kostenlose Webquellen — deine bezahlten Modelle und die bezahlte Suche laufen nie vom Telefon aus. Beides kann kein Geld senden; Zahlungen bleiben im Tab Wallet auf dem Telefon. Was das Telefon einrichtet, etwa Beobachtungen oder gespeicherte Dateien, bleibt auch nach dem Abschalten eines Rechts bestehen.",
     "phone.setup.connected": "Dein Telefon ist verbunden. Wähle, was es tun darf, und tippe dann auf Fertig.",
     "phone.setup.models": "Nachschlagen",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
     "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

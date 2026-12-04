@@ -9,6 +9,10 @@ import time
 RIGHTS = (
     "chat",
     "history",
+    # Renaming, archiving and deleting the owner's chats from the phone. It was part of "history" (read), so a
+    # phone that could read could also delete (SETTINGS-AUDIT 2026-12-04). A phone paired before this right
+    # existed keeps what its history right gave it (see enabled()).
+    "manage_chats",
     "attachments",
     "tool_approval",
     "alerts",
@@ -48,9 +52,9 @@ ACTIONS = {
     "chats.progress": "chat",
     "chats.cancel": "chat",
     # Managing the owner's chats (the computer's own sidebar rules): only a phone that may see them.
-    "chats.rename": "history",
-    "chats.archive": "history",
-    "chats.delete": "history",
+    "chats.rename": "manage_chats",
+    "chats.archive": "manage_chats",
+    "chats.delete": "manage_chats",
     "proof.get": "history",
     "attachments.limits": "attachments",
     "attachments.upload": "attachments",
@@ -112,7 +116,7 @@ def defaults():
 #: What a phone or tablet may do once its owner scans the pairing code at this computer: the same four
 #: that quick setup's Done switches on. Strong rights, files, payments and online lookups stay off until
 #: chosen on the computer. Chat bots are linked another way and still start with everything off.
-PAIRED_BASICS = ("chat", "history", "attachments", "alerts")
+PAIRED_BASICS = ("chat", "history", "manage_chats", "attachments", "alerts")
 
 
 def paired_defaults():
@@ -121,6 +125,9 @@ def paired_defaults():
 
 def enabled(device, right, now=None):
     rules = device.get("rules") or {}
+    if right == "manage_chats" and "manage_chats" not in rules:
+        # A phone paired before managing chats was its own right: reading carried it, and still does.
+        right = "history"
     expiry = (device.get("right_expiry") or {}).get(right, 0)
     if type(expiry) not in (int, float) or not math.isfinite(expiry) or expiry < 0:
         return False

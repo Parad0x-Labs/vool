@@ -6020,7 +6020,7 @@ function widgetPhoneAccess(host) {
     const button = el('button','btn',T('phone.unfreeze','Unfreeze payments')); button.type='button'; form.append(account, credential, button); stack.appendChild(form);
     button.onclick = () => {const secret=credential.value; credential.value=''; button.disabled=true; save({operation:'unfreeze',wallet_id:account.value,credential:secret}).catch(e=>{note.textContent=phoneFailWords(e);button.disabled=false;});};
   };
-  const names = {chat:'Chat', history:'Read chat history', attachments:'Send attachments', tool_approval:'Approve actions', alerts:'Alerts',
+  const names = {chat:'Chat', history:'Read chat history', manage_chats:'Rename, archive and delete chats', attachments:'Send attachments', tool_approval:'Approve actions', alerts:'Alerts',
     wallet_view:'Wallet balances and receipts', payment_propose:'Propose payments', payment_approve:'Approve payments', camera:'Camera', photos:'Photos', location:'Location', microphone:'Voice', media:'See protected media (VOOL Vault)',
     computer_tools:'Use tools on my computer', paid_services:'Look things up online'};
   const noticeNames={task_completed:'Task finished',task_failed:'Task failed',task_pending_approval:'VOOL needs an approval',
@@ -6199,10 +6199,10 @@ function widgetPhoneAccess(host) {
     }
     if (isBot && (device.binding_state!=='bound' || device.platform!==phoneBotTab)) return;
     const boxes={}, expiryInputs={}; Object.entries(names).forEach(([name,label])=> {
-      if (isBot && ['camera','photos','location','microphone','media','tool_approval','payment_approve','computer_tools','paid_services','everyday_tools','mail','cloud_models'].includes(name)) return;
+      if (isBot && ['manage_chats','camera','photos','location','microphone','media','tool_approval','payment_approve','computer_tools','paid_services','everyday_tools','mail','cloud_models'].includes(name)) return;
       const line=el('label','phone-right'); const box=el('input'); box.type='checkbox';
       /* An expired right shows as off, so saving anything else never sends it back on. */
-      const until=(device.right_expiry || {})[name]; box.checked=!!(device.rules || {})[name] && !(until && until*1000<=Date.now());
+      const ruleName=name==='manage_chats'&&!('manage_chats' in (device.rules || {}))?'history':name; const until=(device.right_expiry || {})[ruleName]; box.checked=!!(device.rules || {})[ruleName] && !(until && until*1000<=Date.now());
       box.dataset.right=name; box.disabled=name==='tool_approval' || name==='payment_approve'; boxes[name]=box;
       line.append(box, document.createTextNode(' '+T('phone.right.'+name,label))); rightsGrid.appendChild(line);
       const expiry=el('input','inp');expiry.type='datetime-local';expiry.setAttribute('aria-label',T('phone.right_expiry','Expires')+' · '+T('phone.right.'+name,label));

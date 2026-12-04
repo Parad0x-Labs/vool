@@ -4189,6 +4189,7 @@
     "wallet.mobile.unusual_amount": "Unusual amount: check this amount before approving.",
     "phone.right.computer_tools": "Use tools on my computer",
     "phone.right.paid_services": "Look things up online",
+    "phone.right.manage_chats": "Rename, archive and delete chats",
     "phone.tools_help": "Tools: files, apps, commands and your accounts on this computer. Online lookups: free web sources only — your paid models and paid search never run from the phone. Neither can send money; payments stay in the phone’s Wallet tab. What the phone sets up, like watches or saved files, stays after you switch a right off.",
     "phone.setup.connected": "Your phone is connected. Choose what it may do, then press Done.",
     "phone.setup.models": "Online lookups",

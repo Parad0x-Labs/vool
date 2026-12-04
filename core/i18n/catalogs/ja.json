@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "通常と異なる金額：承認前に金額を確認してください。",
     "phone.right.computer_tools": "このコンピューターのツールを使う",
     "phone.right.paid_services": "オンラインで調べる",
+    "phone.right.manage_chats": "チャットの名前変更・アーカイブ・削除",
     "phone.tools_help": "ツール：このコンピューターのファイル、アプリ、コマンド、アカウント。ネットでの調べもの：無料のウェブ情報源だけが使われ、有料モデルと有料検索がスマホから実行されることはありません。どちらも送金はできません。支払いはスマホのウォレットタブで行います。ウォッチや保存したファイルなど、スマホで設定したものは権限をオフにしても残ります。",
     "phone.setup.connected": "スマホが接続されました。できることを選んで、「完了」を押してください。",
     "phone.setup.models": "調べもの",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

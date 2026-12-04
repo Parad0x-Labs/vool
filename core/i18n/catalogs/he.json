@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "סכום חריג: יש לבדוק את הסכום לפני האישור.",
     "phone.right.computer_tools": "שימוש בכלים במחשב שלי",
     "phone.right.paid_services": "חיפוש באינטרנט",
+    "phone.right.manage_chats": "לשנות שם, להעביר לארכיון ולמחוק צ'אטים",
     "phone.tools_help": "כלים: קבצים, אפליקציות, פקודות והחשבונות שלך במחשב הזה. חיפושים ברשת: מקורות אינטרנט חינמיים בלבד — המודלים והחיפוש בתשלום שלך לעולם לא רצים מהטלפון. אף אחד מהם לא יכול לשלוח כסף; תשלומים נשארים בלשונית הארנק בטלפון. מה שהטלפון מגדיר, כמו מעקבים או קבצים שמורים, נשאר גם אחרי שמכבים הרשאה.",
     "phone.setup.connected": "הטלפון שלך מחובר. בחרו מה מותר לו לעשות ולחצו על סיום.",
     "phone.setup.models": "חיפוש",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

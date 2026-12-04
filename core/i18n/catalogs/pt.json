@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Valor incomum: confira o valor antes de aprovar.",
     "phone.right.computer_tools": "Usar ferramentas no meu computador",
     "phone.right.paid_services": "Pesquisar na internet",
+    "phone.right.manage_chats": "Renomear, arquivar e excluir conversas",
     "phone.tools_help": "Ferramentas: ficheiros, apps, comandos e as suas contas neste computador. Pesquisas online: apenas fontes web gratuitas — os seus modelos e pesquisas pagos nunca correm a partir do telemóvel. Nenhum pode enviar dinheiro; os pagamentos ficam no separador Carteira do telemóvel. O que o telemóvel configurar, como alertas de acompanhamento ou ficheiros guardados, mantém-se depois de desligar uma permissão.",
     "phone.setup.connected": "O seu telemóvel está ligado. Escolha o que ele pode fazer e prima Concluir.",
     "phone.setup.models": "Pesquisas",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "listar os mercados abertos da Kalshi",
     "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

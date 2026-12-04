@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "Nietypowa kwota: sprawdź ją przed zatwierdzeniem.",
     "phone.right.computer_tools": "Używaj narzędzi na moim komputerze",
     "phone.right.paid_services": "Szukaj w internecie",
+    "phone.right.manage_chats": "Zmieniaj nazwy, archiwizuj i usuwaj czaty",
     "phone.tools_help": "Narzędzia: pliki, aplikacje, polecenia i Twoje konta na tym komputerze. Wyszukiwania w sieci: tylko darmowe źródła — Twoje płatne modele i płatne wyszukiwanie nigdy nie działają z telefonu. Żadne nie może wysłać pieniędzy; płatności zostają w karcie Portfel w telefonie. To, co telefon ustawi, na przykład obserwacje lub zapisane pliki, zostaje po wyłączeniu uprawnienia.",
     "phone.setup.connected": "Twój telefon jest połączony. Wybierz, co może robić, i naciśnij Gotowe.",
     "phone.setup.models": "Wyszukiwanie",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
     "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

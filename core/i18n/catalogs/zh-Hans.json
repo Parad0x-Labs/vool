@@ -4158,6 +4158,7 @@
     "wallet.mobile.unusual_amount": "金额异常：批准前请核对金额。",
     "phone.right.computer_tools": "使用我电脑上的工具",
     "phone.right.paid_services": "在网上查找",
+    "phone.right.manage_chats": "重命名、归档和删除聊天",
     "phone.tools_help": "工具：这台电脑上的文件、应用、命令和你的账户。在线查询：仅使用免费的网络来源——你的付费模型和付费搜索绝不会在手机上运行。两者都不能转账；付款仍在手机的钱包标签页中进行。手机设置的内容（如监控或保存的文件）在关闭权限后仍会保留。",
     "phone.setup.connected": "你的手机已连接。选择它可以做什么，然后点按“完成”。",
     "phone.setup.models": "查找",
@@ -5859,7 +5860,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "270f84f1d52cc66bc667942c00c06ae03cd6c9fbbe660312f1cdf4ea75421f0f",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
