@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "캘린더 계정",
     "settings.kit.away_failed": "시작할 수 없음",
     "settings.kit.phones": "페어링된 휴대폰",
-    "settings.kit.chat_apps": "채팅 앱"
+    "settings.kit.chat_apps": "채팅 앱",
+    "settings.kit.notifications": "알림",
+    "settings.kit.mac_alerts": "Mac 알림",
+    "settings.kit.mac_refused": "macOS에서 거부됨",
+    "settings.kit.quiet_hours": "방해 금지 시간",
+    "settings.kit.mail_alerts": "새 메일 알림",
+    "settings.kit.mail_paused": "일시 중지: 온라인 꺼짐",
+    "settings.kit.mail_reconnect": "다시 로그인",
+    "settings.kit.mail_not_checked": "확인할 수 없음",
+    "settings.kit.sound": "소리"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

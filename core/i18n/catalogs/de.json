@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "Kalenderkonten",
     "settings.kit.away_failed": "Konnte nicht starten",
     "settings.kit.phones": "Gekoppelte Telefone",
-    "settings.kit.chat_apps": "Chat-Apps"
+    "settings.kit.chat_apps": "Chat-Apps",
+    "settings.kit.notifications": "Hinweise",
+    "settings.kit.mac_alerts": "Mac-Mitteilungen",
+    "settings.kit.mac_refused": "Von macOS abgelehnt",
+    "settings.kit.quiet_hours": "Ruhezeiten",
+    "settings.kit.mail_alerts": "Hinweise auf neue E-Mails",
+    "settings.kit.mail_paused": "Pausiert: online ist aus",
+    "settings.kit.mail_reconnect": "Erneut anmelden",
+    "settings.kit.mail_not_checked": "Prüfung fehlgeschlagen",
+    "settings.kit.sound": "Ton"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

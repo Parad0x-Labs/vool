@@ -5914,7 +5914,16 @@
     "settings.kit.calendar_accounts": "Calendar accounts",
     "settings.kit.away_failed": "Could not start",
     "settings.kit.phones": "Paired phones",
-    "settings.kit.chat_apps": "Chat apps"
+    "settings.kit.chat_apps": "Chat apps",
+    "settings.kit.notifications": "Alerts",
+    "settings.kit.mac_alerts": "Mac notifications",
+    "settings.kit.mac_refused": "Refused by macOS",
+    "settings.kit.quiet_hours": "Quiet hours",
+    "settings.kit.mail_alerts": "New mail alerts",
+    "settings.kit.mail_paused": "Paused: online is off",
+    "settings.kit.mail_reconnect": "Sign in again",
+    "settings.kit.mail_not_checked": "Could not check",
+    "settings.kit.sound": "Sound"
   },
   "html_keys": [
     "bypass.modal_limits",

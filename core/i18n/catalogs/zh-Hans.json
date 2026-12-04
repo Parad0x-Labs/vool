@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "日历账户",
     "settings.kit.away_failed": "无法启动",
     "settings.kit.phones": "已配对的手机",
-    "settings.kit.chat_apps": "聊天应用"
+    "settings.kit.chat_apps": "聊天应用",
+    "settings.kit.notifications": "提醒",
+    "settings.kit.mac_alerts": "Mac 通知",
+    "settings.kit.mac_refused": "被 macOS 拒绝",
+    "settings.kit.quiet_hours": "免打扰时段",
+    "settings.kit.mail_alerts": "新邮件提醒",
+    "settings.kit.mail_paused": "已暂停:联网已关闭",
+    "settings.kit.mail_reconnect": "重新登录",
+    "settings.kit.mail_not_checked": "无法检查",
+    "settings.kit.sound": "声音"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
