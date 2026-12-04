@@ -968,7 +968,7 @@ def _memory_items(
                 turn_id=str(getattr(profile_item, "source_turn_id", "") or ""),
                 kind=f"profile_item:{getattr(profile_item, 'category', '')}",
                 outcome=status,
-                confidence="exact" if origin == "explicit" else "partial",
+                confidence="exact" if origin in ("explicit", "settings") else "partial",
             )
             items.append(_finish_item(item, value_text, scan))
     except Exception as exc:

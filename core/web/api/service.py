@@ -7202,8 +7202,10 @@ def _dispatch_post_inner(
 
         try:
             if action == "remember":
+                # This door serves the owner's own Settings and setup pages (owner-local, same-origin, above):
+                # what is saved here is a setting the owner typed, not something VOOL learned.
                 return _reply(_op.remember(_principal, _str("category"), body.get("value"), scope=_str("scope", "global") or "global",
-                                           scope_key=_str("scope_key"), session_id=_str("session_id"), origin="explicit",
+                                           scope_key=_str("scope_key"), session_id=_str("session_id"), origin="settings",
                                            actor="operator", replace=bool(body.get("replace", False))))
             if action == "item":
                 expected = _rev()

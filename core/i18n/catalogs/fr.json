@@ -5883,9 +5883,13 @@
     "bets.need_limits": "Fixez les deux limites au-dessus de 0 pour activer les paris.",
     "bets.limits_saved_plain": "Limites enregistrées.",
     "bets.turned_off": "Les paris sont désactivés. Aucun pari n’est placé, et aucune autorisation ne peut en placer.",
-    "phone.setup.files_everything": "Tous mes fichiers, plus les apps, les commandes et les comptes"
+    "phone.setup.files_everything": "Tous mes fichiers, plus les apps, les commandes et les comptes",
+    "settings.profile.default_email_change": "Le changer dans E-mail",
+    "settings.row.email_signature.label": "Signature des e-mails",
+    "settings.row.email_signature.hint": "Ajoutée à la fin des e-mails que VOOL écrit pour vous.",
+    "settings.row.email_signature.help": "Ajoutée à la fin de chaque e-mail que VOOL écrit pour vous. C’est votre propre réglage : il reste et peut être modifié même quand la mémoire est en pause. Laissez la case vide pour ne plus en ajouter."
   },
-  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
+  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
