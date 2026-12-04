@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL은 보낸 내용의 사본을 남기지 않습니다. 미리 보기는 최대 5분 동안 열려 있습니다.",
     "settings.profile.signature_label": "이메일 서명",
     "settings.profile.signature_hint": "VOOL이 대신 쓰는 이메일 끝에 붙습니다.",
+    "settings.profile.default_email_change": "이메일에서 변경",
     "settings.models.exact_name": "정확한 이름",
     "proof.route.local": "이 컴퓨터에서",
     "proof.route.own_network": "내 네트워크에서",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "사용자를 위해 Kalshi 베팅을 요청하기",
     "approval.action.kalshi.market": "Kalshi 시장 읽기",
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
-    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
+    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기",
+    "settings.row.email_signature.label": "이메일 서명",
+    "settings.row.email_signature.hint": "VOOL이 대신 쓰는 이메일 끝에 붙습니다.",
+    "settings.row.email_signature.help": "VOOL이 대신 쓰는 모든 이메일 끝에 붙습니다. 직접 정한 설정이라 기억을 일시 중지해도 유지되고 바꿀 수 있습니다. 붙이지 않으려면 칸을 비워 두세요."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

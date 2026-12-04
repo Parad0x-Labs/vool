@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL भेजी गई चीज़ की कोई प्रति नहीं रखता। पूर्वावलोकन पाँच मिनट तक खुला रहता है।",
     "settings.profile.signature_label": "ईमेल हस्ताक्षर",
     "settings.profile.signature_hint": "VOOL आपके लिए जो ईमेल लिखता है, उनके अंत में जोड़ा जाता है।",
+    "settings.profile.default_email_change": "ईमेल में बदलें",
     "settings.models.exact_name": "सटीक नाम",
     "proof.route.local": "इसी कंप्यूटर पर",
     "proof.route.own_network": "आपके अपने नेटवर्क पर",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "आपके लिए Kalshi दांव का अनुरोध करना",
     "approval.action.kalshi.market": "एक Kalshi बाज़ार पढ़ना",
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
-    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
+    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना",
+    "settings.row.email_signature.label": "ईमेल हस्ताक्षर",
+    "settings.row.email_signature.hint": "VOOL आपके लिए जो ईमेल लिखता है, उनके अंत में जोड़ा जाता है।",
+    "settings.row.email_signature.help": "VOOL आपके लिए जो भी ईमेल लिखता है, उसके अंत में जोड़ा जाता है। यह आपकी अपनी सेटिंग है, इसलिए मेमोरी रुकी होने पर भी बनी रहती है और बदली जा सकती है। हस्ताक्षर न जोड़ने के लिए बॉक्स खाली छोड़ें।"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

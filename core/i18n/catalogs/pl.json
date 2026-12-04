@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL nie zachowuje kopii tego, co wysłano. Podgląd pozostaje otwarty do pięciu minut.",
     "settings.profile.signature_label": "Podpis e-mail",
     "settings.profile.signature_hint": "Dodawany na końcu e-maili, które VOOL pisze za ciebie.",
+    "settings.profile.default_email_change": "Zmień w sekcji E-mail",
     "settings.models.exact_name": "Dokładna nazwa",
     "proof.route.local": "Na tym komputerze",
     "proof.route.own_network": "W Twojej własnej sieci",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "poprosić o zakład w Kalshi w Twoim imieniu",
     "approval.action.kalshi.market": "odczytać rynek Kalshi",
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
-    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
+    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi",
+    "settings.row.email_signature.label": "Podpis e-mail",
+    "settings.row.email_signature.hint": "Dodawany na końcu e-maili, które VOOL pisze za ciebie.",
+    "settings.row.email_signature.help": "Dodawany na końcu każdego e-maila, który VOOL pisze za ciebie. To twoje własne ustawienie, więc zostaje i można je zmieniać, nawet gdy pamięć jest wstrzymana. Zostaw pole puste, aby go nie dodawać."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

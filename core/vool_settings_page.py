@@ -561,6 +561,18 @@ def _settings_groups() -> list[dict]:
                     ),
                 ),
                 _row(
+                    id="email_signature",
+                    hint="Added at the end of emails VOOL writes for you.",
+                    label="Email signature",
+                    kind="custom",
+                    widget="email_signature",
+                    help=(
+                        "Added at the end of every email VOOL writes for you. It is your own setting, so it "
+                        "stays and can be changed while memory is paused. Leave the box empty to stop adding one."
+                    ),
+                    keywords="email signature sign off closing regards footer name",
+                ),
+                _row(
                     id="email_recovery",
                     hint="Holds new emails if VOOL isn’t sure one went out.",
                     label="Sending hold",
@@ -2389,6 +2401,7 @@ function renderWidget(row, host) {
   if (w === 'local_models') return widgetLocalModels(stack);
   if (w === 'profile') return widgetProfile(stack);
   if (w === 'email_accounts') return widgetEmailAccounts(stack);
+  if (w === 'email_signature') return widgetEmailSignature(stack);
   if (w === 'email_recovery') return widgetEmailRecovery(stack);
   if (w === 'answer_language') return widgetAnswerLanguage(stack);
   if (w === 'live_browser') return widgetLiveBrowser(stack);
@@ -6775,6 +6788,52 @@ const EMAIL_SOURCE_TEXT = {
 function emailSourceText(source) {
   return EMAIL_SOURCE_TEXT[source] ? EMAIL_SOURCE_TEXT[source]() : T('emailadd.source.other', 'chosen another way');
 }
+  /* Email > Email signature: the signature the email tools add (core/user_preferences.email_signature reads the Operator Profile).
+   It is set here through the same profile door as any remembered item (POST /api/profile/remember, replace);
+   an empty box forgets it. It lives with Email, its one home (SETTINGS-AUDIT 2026-12-04): under Memory, pausing
+   memory switched it off, though it is the owner's own setting, not something VOOL learned. */
+function emailSignatureField(items, draw) {
+  const wrap = el('div', 'stack profile-signature');
+  const sigItem = items.find(it => it.category === 'email_signature' && (it.scope || 'global') === 'global');
+  const box = document.createElement('textarea'); box.className = 'inp'; box.id = 'profileSignatureInput'; box.rows = 3;
+  box.maxLength = 400; box.setAttribute('aria-label', T('settings.profile.signature_label', 'Email signature'));
+  box.value = sigItem ? String(sigItem.value_text || sigItem.value || '') : '';
+  const line = el('div', 'inline');
+  const save = el('button', 'btn', T('notif.save', 'Save')); save.type = 'button'; save.id = 'profileSignatureSave';
+  const st = el('span', 'state idle'); st.setAttribute('role', 'status');
+  save.addEventListener('click', async () => {
+    const value = box.value.trim();
+    save.disabled = true; st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
+    let res;
+    try {
+      const body = value
+        ? { url: '/api/profile/remember', payload: { category: 'email_signature', value, scope: 'global', replace: true } }
+        : (sigItem ? { url: '/api/profile/forget', payload: { item_id: sigItem.item_id, expected_revision: sigItem.revision } } : null);
+      if (body) {
+        const r = await fetch(body.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body.payload) });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j || j.ok === false) { console.warn('signature save refused:', r.status, j); throw new Error('refused'); }
+      }
+      widgetCache.profileSigNote = T('settings.profile.saved', 'Saved.');
+      await draw();
+    } catch (e) { save.disabled = false; st.className = 'state failed'; st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
+  });
+  if (widgetCache.profileSigNote) { st.className = 'state saved'; st.textContent = widgetCache.profileSigNote; widgetCache.profileSigNote = ''; }
+  line.appendChild(save); line.appendChild(st);
+  wrap.appendChild(box); wrap.appendChild(line);
+  return wrap;
+}
+
+function widgetEmailSignature(stack) {
+  const host = el('div', 'stack'); stack.appendChild(host);
+  const draw = async () => {
+    let p;
+    try { p = await getJSON('/api/profile'); } catch (e) { host.replaceChildren(el('div', 'empty', T('settings.row_unavailable', "Couldn\u2019t load this right now. Try again."))); return; }
+    state.sources['/api/profile'] = p; delete state.sourceErr['/api/profile'];
+    host.replaceChildren(emailSignatureField((p.items || []).filter(it => it.status !== 'deleted'), draw));
+  };
+  draw();
+}
 function widgetEmailAccounts(stack) {
   const src = state.sources['/api/email/accounts'];
   const err = state.sourceErr['/api/email/accounts'];
@@ -7073,7 +7132,6 @@ function widgetProfile(stack) {
     body.appendChild(out);
     const items = (p.items || []).filter(it => it.status !== 'deleted');
     body.appendChild(profileNameField(items, !!p.paused));
-    body.appendChild(profileSignatureField(items, !!p.paused));
     if (!items.length) { body.appendChild(el('div', 'empty', T('settings.profile.empty', 'Nothing remembered yet. As you chat, what VOOL learns about you is listed here, and you can edit or forget any of it.'))); return; }
     /* Scopes an item can be moved to from here. A chat- or project-scoped move needs the chat or
        project it belongs to, which Settings does not have -- those two are done where they apply. */
@@ -7117,45 +7175,6 @@ function widgetProfile(stack) {
     if (widgetCache.profileNote) { st.className = 'state saved'; st.textContent = widgetCache.profileNote; widgetCache.profileNote = ''; }
     line.appendChild(input); line.appendChild(save); line.appendChild(st);
     wrap.appendChild(line);
-    return wrap;
-  }
-
-  /* The email signature the email tools add (core/user_preferences.email_signature reads the Operator Profile).
-     It is set here through the same profile door as any remembered item (POST /api/profile/remember, replace);
-     an empty box forgets it. Before this field existed, Settings only said the signature "is kept here" with
-     no way to set it. */
-  function profileSignatureField(items, paused) {
-    const wrap = el('div', 'stack profile-signature');
-    const sigItem = items.find(it => it.category === 'email_signature' && (it.scope || 'global') === 'global');
-    wrap.appendChild(el('div', 'row-label', T('settings.profile.signature_label', 'Email signature')));
-    wrap.appendChild(el('div', 'subtle', T('settings.profile.signature_hint', 'Added at the end of emails VOOL writes for you.')));
-    const box = document.createElement('textarea'); box.className = 'inp'; box.id = 'profileSignatureInput'; box.rows = 3;
-    box.maxLength = 400; box.setAttribute('aria-label', T('settings.profile.signature_label', 'Email signature'));
-    box.value = sigItem ? String(sigItem.value_text || sigItem.value || '') : '';
-    const line = el('div', 'inline');
-    const save = el('button', 'btn', T('notif.save', 'Save')); save.type = 'button'; save.id = 'profileSignatureSave';
-    const st = el('span', 'state idle'); st.setAttribute('role', 'status');
-    if (paused) { box.disabled = true; save.disabled = true; }
-    save.addEventListener('click', async () => {
-      const value = box.value.trim();
-      save.disabled = true; st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
-      let res;
-      try {
-        const body = value
-          ? { url: '/api/profile/remember', payload: { category: 'email_signature', value, scope: 'global', replace: true } }
-          : (sigItem ? { url: '/api/profile/forget', payload: { item_id: sigItem.item_id, expected_revision: sigItem.revision } } : null);
-        if (body) {
-          const r = await fetch(body.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body.payload) });
-          const j = await r.json().catch(() => null);
-          if (!r.ok || !j || j.ok === false) { console.warn('signature save refused:', r.status, j); throw new Error('refused'); }
-        }
-        widgetCache.profileSigNote = T('settings.profile.saved', 'Saved.');
-        await draw();
-      } catch (e) { save.disabled = false; st.className = 'state failed'; st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
-    });
-    if (widgetCache.profileSigNote) { st.className = 'state saved'; st.textContent = widgetCache.profileSigNote; widgetCache.profileSigNote = ''; }
-    line.appendChild(save); line.appendChild(st);
-    wrap.appendChild(box); wrap.appendChild(line);
     return wrap;
   }
 
@@ -7229,7 +7248,14 @@ function widgetProfile(stack) {
     const restore = el('button', 'btn profile-restore', T('settings.profile.restore', 'Restore previous')); restore.type = 'button';
     restore.hidden = Number(it.revision || 1) <= 1;   /* a first version has nothing earlier to restore */
     restore.addEventListener('click', () => run('Restore previous', 'restore', { item_id: it.item_id }, T('settings.profile.restored', 'Restored.')));
-    acts.appendChild(edit); acts.appendChild(forget); acts.appendChild(scopeSel); acts.appendChild(move); acts.appendChild(restore);
+    /* The default mailbox has one home, Email, where it is chosen from the connected mailboxes; here it is only
+       shown, forgotten or restored (an address typed by hand here could name no mailbox at all). */
+    if (it.category === 'default_account.email') {
+      const there = el('a', 'btn', T('settings.profile.default_email_change', 'Change it in Email')); there.href = '#email';
+      there.addEventListener('click', e => { e.preventDefault(); go('email', 'email_accounts'); });
+      acts.appendChild(there);
+    } else acts.appendChild(edit);
+    acts.appendChild(forget); acts.appendChild(scopeSel); acts.appendChild(move); acts.appendChild(restore);
     rowEl.appendChild(acts);
     rowEl.appendChild(editor);
     return rowEl;

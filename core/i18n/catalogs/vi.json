@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL không giữ bản sao những gì đã gửi. Bản xem trước mở tối đa năm phút.",
     "settings.profile.signature_label": "Chữ ký email",
     "settings.profile.signature_hint": "Được thêm vào cuối email VOOL viết thay bạn.",
+    "settings.profile.default_email_change": "Đổi trong Email",
     "settings.models.exact_name": "Tên chính xác",
     "proof.route.local": "Trên máy tính này",
     "proof.route.own_network": "Trong mạng của bạn",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "yêu cầu một lần cược Kalshi cho bạn",
     "approval.action.kalshi.market": "đọc một thị trường Kalshi",
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
-    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
+    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn",
+    "settings.row.email_signature.label": "Chữ ký email",
+    "settings.row.email_signature.hint": "Được thêm vào cuối email VOOL viết cho bạn.",
+    "settings.row.email_signature.help": "Được thêm vào cuối mỗi email VOOL viết cho bạn. Đây là cài đặt của riêng bạn nên vẫn giữ và có thể đổi ngay cả khi bộ nhớ đang tạm dừng. Để trống ô để không thêm chữ ký nữa."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

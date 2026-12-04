@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "‏VOOL לא שומר עותק של מה שנשלח. תצוגה מקדימה נשארת פתוחה עד חמש דקות.",
     "settings.profile.signature_label": "חתימת דוא״ל",
     "settings.profile.signature_hint": "נוספת בסוף הודעות הדוא״ל ש-VOOL כותב בשבילכם.",
+    "settings.profile.default_email_change": "לשנות בדוא״ל",
     "settings.models.exact_name": "השם המדויק",
     "proof.route.local": "במחשב הזה",
     "proof.route.own_network": "ברשת שלך",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "settings.row.email_signature.label": "חתימת דוא״ל",
+    "settings.row.email_signature.hint": "נוספת בסוף הודעות הדוא״ל ש-VOOL כותב בשבילך.",
+    "settings.row.email_signature.help": "נוספת בסוף כל הודעת דוא״ל ש-VOOL כותב בשבילך. זו הגדרה שלך, ולכן היא נשמרת ואפשר לשנות אותה גם כשהזיכרון מושהה. השאר את התיבה ריקה כדי להפסיק להוסיף חתימה."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL は送ったものの写しを残しません。プレビューは最長 5 分間開いたままです。",
     "settings.profile.signature_label": "メールの署名",
     "settings.profile.signature_hint": "VOOL が代わりに書くメールの最後に付きます。",
+    "settings.profile.default_email_change": "「メール」で変更",
     "settings.models.exact_name": "正確な名前",
     "proof.route.local": "このコンピューター上",
     "proof.route.own_network": "あなた自身のネットワーク上",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "あなたの代わりに Kalshi の賭けを依頼する",
     "approval.action.kalshi.market": "Kalshi の市場を読む",
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
-    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
+    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む",
+    "settings.row.email_signature.label": "メールの署名",
+    "settings.row.email_signature.hint": "VOOL が代わりに書くメールの最後に付けられます。",
+    "settings.row.email_signature.help": "VOOL が代わりに書くすべてのメールの最後に付けられます。あなた自身の設定なので、メモリーを一時停止していても残り、変更できます。付けないようにするには、欄を空にしてください。"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

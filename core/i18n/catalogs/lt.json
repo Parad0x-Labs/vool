@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL nesaugo to, kas išsiųsta, kopijos. Peržiūra lieka atverta iki penkių minučių.",
     "settings.profile.signature_label": "El. laiško parašas",
     "settings.profile.signature_hint": "Pridedamas VOOL už jus rašomų laiškų pabaigoje.",
+    "settings.profile.default_email_change": "Pakeisti skiltyje „El. paštas“",
     "settings.models.exact_name": "Tikslus pavadinimas",
     "proof.route.local": "Šiame kompiuteryje",
     "proof.route.own_network": "Jūsų tinkle",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "paprašyti Kalshi statymo už jus",
     "approval.action.kalshi.market": "perskaityti Kalshi rinką",
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
-    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
+    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas",
+    "settings.row.email_signature.label": "El. laiško parašas",
+    "settings.row.email_signature.hint": "Pridedamas laiškų, kuriuos VOOL rašo už jus, pabaigoje.",
+    "settings.row.email_signature.help": "Pridedamas kiekvieno laiško, kurį VOOL rašo už jus, pabaigoje. Tai jūsų pačių nustatymas, todėl jis išlieka ir gali būti keičiamas net pristabdžius atmintį. Palikite laukelį tuščią, kad parašas nebūtų pridedamas."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

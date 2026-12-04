@@ -5259,6 +5259,7 @@
     "disclosure.copies_never_kept": "VOOL 不保留已发送内容的副本。预览最多保持打开五分钟。",
     "settings.profile.signature_label": "邮件签名",
     "settings.profile.signature_hint": "添加在 VOOL 替你写的邮件末尾。",
+    "settings.profile.default_email_change": "在“电子邮件”中更改",
     "settings.models.exact_name": "完整名称",
     "proof.route.local": "在这台电脑上",
     "proof.route.own_network": "在你自己的网络中",
@@ -5857,9 +5858,12 @@
     "approval.action.kalshi.bet": "为你申请一笔 Kalshi 下注",
     "approval.action.kalshi.market": "读取一个 Kalshi 市场",
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
-    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
+    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓",
+    "settings.row.email_signature.label": "电子邮件签名",
+    "settings.row.email_signature.hint": "添加在 VOOL 替你撰写的邮件末尾。",
+    "settings.row.email_signature.help": "添加在 VOOL 替你撰写的每封邮件末尾。这是你自己的设置，即使记忆已暂停也会保留并可更改。留空则不再添加签名。"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bf39951062075c72f06819cd8f9bb30d5eb7f3671596f65f5e01e1d1d138e383",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
