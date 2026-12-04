@@ -1014,6 +1014,9 @@ def _settings_groups() -> list[dict]:
                     kind="toggle",
                     read={"url": PREFS, "field": "wallet_enabled"},
                     write={"url": PREFS, "field": "wallet_enabled", "type": "bool"},
+                    # The switch is the saved choice; VOOL_WALLET_ENABLED can override it. Rows that follow this
+                    # setting go by the wallet's own state, so an operator-enabled wallet still shows its setup.
+                    effective={"url": "/api/wallet/status", "field": "status.enabled"},
                     keywords=["wallet", "crypto", "pilot", "enable", "solana", "base", "ethereum", "bnb", "robinhood", "arbitrum"],
                 ),
                 _row(
@@ -1715,14 +1718,34 @@ function valueOf(row) {
   return row.read.field ? src[row.read.field] : src;
 }
 /* A row that follows another setting (wallet setup follows Enable Crypto) is drawn only while that setting is on. */
+function effectiveOf(owner) {
+  /* The state the setting is in after any operator override; undefined until that source has been read. */
+  const eff = owner && owner.effective;
+  if (!eff) return undefined;
+  const src = state.sources[eff.url];
+  if (src === undefined) return undefined;
+  return eff.field.split('.').reduce((v, k) => (v == null ? v : v[k]), src);
+}
 function rowShown(r) {
   if (!r.shown_when) return true;
   const owner = ALL_ROWS.find(x => x.id === r.shown_when);
-  return !!(owner && valueOf(owner) === true);
+  if (!owner) return false;
+  const eff = effectiveOf(owner);
+  return (eff === undefined ? valueOf(owner) : eff) === true;
+}
+/* Read the effective state a shown row follows, once, then draw the pane again with it. */
+function readShownSources(g) {
+  const urls = new Set();
+  g.rows.forEach(r => { const o = r.shown_when && ALL_ROWS.find(x => x.id === r.shown_when); if (o && o.effective && state.sources[o.effective.url] === undefined) urls.add(o.effective.url); });
+  urls.forEach(url => readSource(url).then(ok => { if (ok && state.group === g.id) renderPane(); }));
 }
 document.addEventListener('vool:setting-saved', e => {
   const field = e && e.detail && e.detail.field;
-  if (field && MODEL.some(g => g.id === state.group && g.rows.some(r => r.shown_when && (ALL_ROWS.find(x => x.id === r.shown_when) || {}).write && ALL_ROWS.find(x => x.id === r.shown_when).write.field === field))) renderPane();
+  if (!field) return;
+  const owners = ALL_ROWS.filter(x => x.write && x.write.field === field && MODEL.some(g => g.id === state.group && g.rows.some(r => r.shown_when === x.id)));
+  if (!owners.length) return;
+  owners.forEach(o => { if (o.effective) delete state.sources[o.effective.url]; });
+  renderPane();
 });
 function rowState(id) { return state.rows[id] || (state.rows[id] = { status: 'idle', message: '', dirty: undefined }); }
 function shownValue(row) {
@@ -2292,6 +2315,7 @@ function renderPane() {
     body.appendChild(c);
     return (cardNodes[spec.id] = c);
   };
+  readShownSources(g);
   g.rows.forEach(r => {
     if (state.onlyRow && r.id !== state.onlyRow) return;
     if (!rowShown(r)) return;
