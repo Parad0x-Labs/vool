@@ -5911,9 +5911,12 @@
     "settings.kit.sending": "보내기",
     "settings.kit.sending_held": "보류됨",
     "settings.kit.sending_ok": "보류 없음",
-    "settings.kit.calendar_accounts": "캘린더 계정"
+    "settings.kit.calendar_accounts": "캘린더 계정",
+    "settings.kit.away_failed": "시작할 수 없음",
+    "settings.kit.phones": "페어링된 휴대폰",
+    "settings.kit.chat_apps": "채팅 앱"
   },
-  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
+  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

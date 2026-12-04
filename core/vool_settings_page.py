@@ -2551,6 +2551,24 @@ SECTION_STATUS.calendars = () => {
     return { label: String(a.label || a.provider || ''), row: 'calendar_accounts_panel', tone: fine ? 'on' : 'warn', value: word };
   });
 };
+/* Phone and chat apps at a glance: whether the phone door is open, away from home too, and what is paired. */
+SECTION_STATUS_READS.phone = ['/api/mobile/settings'];
+SECTION_STATUS.phone = () => {
+  const src = state.sources['/api/mobile/settings'];
+  const ok = src && src.ok !== false;
+  const onOff = (v) => v ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off');
+  const active = ok ? (src.devices || []).filter(d => d.status === 'active') : [];
+  const phones = active.filter(d => d.kind !== 'bot').length;
+  const apps = active.filter(d => d.kind === 'bot').length;
+  const awayBroken = ok && src.away && !src.away_address;
+  return [
+    { label: T('settings.row.phone_access.label', 'Use VOOL from my phone'), value: ok ? onOff(src.enabled) : undefined, tone: ok && src.enabled ? 'on' : 'off', row: 'phone_access' },
+    { label: T('phone.away.label', 'Also use VOOL away from home'), row: 'phone_access', tone: awayBroken ? 'warn' : (ok && src.away ? 'on' : 'off'),
+      value: !ok ? undefined : awayBroken ? T('settings.kit.away_failed', 'Could not start') : onOff(src.away) },
+    { label: T('settings.kit.phones', 'Paired phones'), value: ok ? String(phones) : undefined, tone: 'info', row: 'phone_access' },
+    { label: T('settings.kit.chat_apps', 'Chat apps'), value: ok ? String(apps) : undefined, tone: 'info', row: 'phone_access' },
+  ];
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));
