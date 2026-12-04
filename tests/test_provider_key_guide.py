@@ -80,16 +80,18 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             page=browser.new_page(viewport={'width':1120,'height':900})
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(f'http://127.0.0.1:{server.server_port}/settings#keys')
-            page.get_by_role('searchbox',name='Find a provider',exact=True).wait_for()
+            page.get_by_role('searchbox',name='Find a service',exact=True).wait_for()
             assert provider.request_count == 0
-            assert page.locator('.key-guide-category').count() == 7  # 4 key groups, then X, chat apps and prediction markets
-            assert page.locator('.key-guide-category').filter(has_text='Market data').count() == 1
-            assert page.locator('.key-guide-category[open]').count() == 0
-            search=page.get_by_role('searchbox',name='Find a provider',exact=True)
-            search.fill('Brave Search')
-            assert page.locator('.key-guide-category[open]').count() == 1
-            assert page.get_by_role('link',name='Brave Search official site').get_attribute('href') == 'https://api-dashboard.search.brave.com/'
-            page.get_by_role('button',name='Add Brave Search key',exact=True).click()
+            # Every category is on the page, each one a chip; nothing is connected yet.
+            assert page.locator('.conn-cat').count() == 6
+            assert page.locator('.conn-chip').count() == 7  # All, then the six categories
+            assert page.get_by_text('Nothing connected yet.',exact=False).is_visible()
+            # Search shows only Brave Search, under Search and browsing.
+            search=page.get_by_role('searchbox',name='Find a service',exact=True)
+            search.fill('Brave')
+            assert page.locator('.conn-cat').count() == 1
+            assert page.locator('.conn-results .conn-tile').count() == 1
+            page.get_by_role('button',name='Connect Brave Search',exact=True).click()
             assert page.get_by_role('combobox',name='Provider',exact=True).input_value() == 'brave'
             page.locator('.key-entry-form input[type=password]').fill('fixture-brave-not-real-0123456789')
             page.get_by_role('button',name='Save key',exact=True).click()
@@ -100,25 +102,29 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             assert (policy.read_bytes() if policy.exists() else None) == before_policy
             assert page.locator('.key-entry-form input[type=password]').input_value() == ''
             page.reload()
-            page.locator('button.key-test[data-provider=brave]').wait_for()
+            # The Connected card now holds Brave Search; reading the page sent nothing.
+            tile=page.locator('.conn-connected .conn-tile[data-provider=brave]')
+            tile.wait_for()
+            assert tile.get_attribute('data-state') == 'unchecked'
             assert provider.request_count == 1
-            search=page.get_by_role('searchbox',name='Find a provider',exact=True)
-            search.fill('brave')
-            assert page.get_by_text('Key saved',exact=True).is_visible()
             page.on('dialog',lambda d:d.accept())
             page.locator('button.key-test[data-provider=brave]').click()
             page.locator('.key-test-state[data-provider=brave]').filter(has_text='accepted').wait_for()
+            assert tile.get_attribute('data-state') == 'working'
             assert provider.request_count == 2
-            security_row=page.locator('.inline').filter(has=page.locator('button.key-test[data-provider=brave]'))
-            security_row.get_by_role('button',name='Remove',exact=True).click()
-            page.locator('button.key-test[data-provider=brave]').wait_for(state='detached')
+            # The same verdict reaches VOOL itself: the navigator lists Brave Search as connected.
+            from core.tool_navigator import source_table
+            assert next(r for r in source_table() if r['id'] == 'brave')['connected'] is True
+            tile.get_by_role('button',name='Disconnect',exact=True).click()
+            tile.wait_for(state='detached')
             assert not credential_store.has_credential('search.web.brave')
+            assert next(r for r in source_table() if r['id'] == 'brave')['connected'] is False
             assert provider.request_count == 2
-            search=page.get_by_role('searchbox',name='Find a provider',exact=True)
+            search=page.get_by_role('searchbox',name='Find a service',exact=True)
             search.fill('no-such-provider')
             assert page.get_by_text('No matching provider.',exact=True).is_visible()
             search.fill('brave')
-            page.get_by_role('button',name='Add Brave Search key',exact=True).click()
+            page.get_by_role('button',name='Connect Brave Search',exact=True).click()
             assert page.get_by_role('combobox',name='Provider',exact=True).input_value() == 'brave'
             assert not errors, errors
         finally:
@@ -134,6 +140,7 @@ def test_security_category_cannot_make_runtime_keys_removable():
     from tests.chat_page_js_harness import run_node
     source=render_vool_settings_html()
     start=source.index('const KEY_FAMILIES')
-    helpers=source[start:source.index('function widgetKeys',start)]
-    result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:isOperatorKey('security.eyebrow'),runtime:isOperatorKey('security.internal'),cas:isOperatorKey('blackbox.cas.keys')}));")
-    assert result == {'eyebrow':False, 'runtime':False, 'cas':False}
+    helpers=source[start:source.index('function keyTestMessage',start)]
+    # A runtime key falls in the "managed" family, which is listed with no Remove button.
+    result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:keyFamilyOf('security.eyebrow'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
+    assert result == {'eyebrow':'managed', 'runtime':'managed', 'cas':'managed'}

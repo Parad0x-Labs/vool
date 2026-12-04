@@ -63,7 +63,21 @@ def _label(provider_id: str) -> str:
 
 
 def probe_search_provider(provider_id: str, *, now: float | None = None) -> dict[str, Any]:
-    """Run one live search with the stored key. Returns a status dict, never any key material."""
+    """Run one live search with the stored key. Returns a status dict, never any key material.
+
+    Its verdict on the key is kept for the Connections page and the tool navigator
+    (``core.connection_checks``)."""
+    result = _probe_search_provider(provider_id, now=now)
+    from core.connection_checks import record
+    from core.search_providers import config_for
+
+    cfg = config_for(str(result.get("provider") or ""))
+    if cfg is not None:
+        record(cfg.credential_slot, result)
+    return result
+
+
+def _probe_search_provider(provider_id: str, *, now: float | None = None) -> dict[str, Any]:
     ts = time.time() if now is None else now
     provider = str(provider_id or "").strip().lower()
     base = {"provider": provider, "label": _label(provider)}

@@ -12,7 +12,7 @@ held reads live in the meter file next to the counts, under a lock file shared b
 process, so two processes cannot each hold the same reads. A read whose answer was lost or cut off
 after it went out keeps its whole held amount as an unsettled read (``record_uncertain_read``), and
 so does a hold left behind by a process that ended before it settled.
-The user sets a monthly limit on items read, posts and accounts together (Settings > API Keys > X). Reads are refused BEFORE the
+The user sets a monthly limit on items read, posts and accounts together (Settings > Connections > X). Reads are refused BEFORE the
 request is sent once the limit is reached, and page sizes are clamped to what is left, so VOOL can
 never run past the number the user chose. A missing or unreadable meter fails closed: VOOL refuses
 reads rather than guess the count is zero. ``0`` means "no reads at all"; ``None`` means no limit.
@@ -173,7 +173,7 @@ def snapshot() -> dict[str, Any]:
             state = _load()
         except UsageUnreadable:
             return {"ok": False, "state": "unreadable",
-                    "message": "VOOL could not read its X usage meter, so X reads are paused. Reset the meter in Settings > API Keys > X."}
+                    "message": "VOOL could not read its X usage meter, so X reads are paused. Reset the meter in Settings > Connections > X."}
     limits = state["limits"]
     read_limit = _limit(limits.get("monthly_reads", DEFAULT_MONTHLY_READS))
     reads = sum(int(state.get(k) or 0) for k in _READ_KEYS) + _held(state)
@@ -207,7 +207,7 @@ def refusal() -> str:
     if snap["reads_left"] is not None and snap["reads_left"] <= 0:
         return (f"Your X read limit for {snap['month']} is used up ({snap['reads']} of "
                 f"{snap['monthly_reads']} posts and accounts read). Nothing was sent to X. You can raise the limit in "
-                "Settings > API Keys > X.")
+                "Settings > Connections > X.")
     return ""
 
 
@@ -217,7 +217,7 @@ def action_refusal() -> str:
         return snap["message"]
     if snap["actions_left"] is not None and snap["actions_left"] <= 0:
         return (f"Your X send limit for {snap['month']} is used up ({snap['actions']} of "
-                f"{snap['monthly_actions']}). Nothing was sent to X. You can raise it in Settings > API Keys > X.")
+                f"{snap['monthly_actions']}). Nothing was sent to X. You can raise it in Settings > Connections > X.")
     return ""
 
 
@@ -291,7 +291,7 @@ def reserve_reads(worst_case: int) -> str:
                 if left <= 0:
                     return refusal() or "Your X read limit for this month is used up. Nothing was sent to X."
                 return (f"That X read could return up to {worst_case} posts and accounts, and only {left} are left under "
-                        "your monthly limit. Nothing was sent to X. Ask for fewer, or raise the limit in Settings > API Keys > X.")
+                        "your monthly limit. Nothing was sent to X. Ask for fewer, or raise the limit in Settings > Connections > X.")
             holds = state.setdefault("holds", {})
             mine = holds.get(str(os.getpid())) if isinstance(holds.get(str(os.getpid())), dict) else {}
             holds[str(os.getpid())] = {"n": max(0, int(mine.get("n") or 0)) + worst_case, "at": time.time()}

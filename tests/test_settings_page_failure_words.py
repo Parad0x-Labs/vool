@@ -17,7 +17,7 @@ SETTINGS_SRC = "\n".join(settings_scripts())
 
 
 def test_the_keys_group_keeps_the_title_every_direction_names() -> None:
-    assert "API Keys" in SETTINGS_HTML, "the keys group lost the 'API Keys' title the directions point at"
+    assert "Connections" in SETTINGS_HTML, "the keys group lost the 'Connections' title the directions point at"
 
 
 def test_no_row_composes_http_status_or_raw_server_detail_into_person_visible_text() -> None:

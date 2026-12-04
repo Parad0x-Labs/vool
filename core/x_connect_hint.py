@@ -7,7 +7,7 @@ fell through to the research lane; and an X tool named anyway answered with its 
 which for trending reads "set x.trending_enabled and configure a bearer token".
 
 Both paths now give one plain reply in the app language: X isn't connected yet, the real Settings
-place to connect it (the same catalog words the Settings page shows: Settings > API Keys > X
+place to connect it (the same catalog words the Settings page shows: Settings > Connections > X
 (Twitter) > Connect X), and that drafting posts still works. Nothing is sent to X.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ X_NOT_CONNECTED_EN = (
 #: The Settings words the reply names, read from the catalog the Settings page itself uses.
 _PLACE_KEYS = (
     ("settings", "sidebar.settings", "Settings"),
-    ("keys", "settings.group.keys.title", "API Keys"),
+    ("keys", "settings.group.keys.title", "Connections"),
     ("x_row", "xsetup.title", "X (Twitter)"),
     ("connect", "xsetup.open", "Connect X"),
 )

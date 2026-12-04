@@ -7,7 +7,7 @@ App bugs 2026-11-12, seen on the real app (247124ed, a local model behind a faul
       substituted. Retry the turn." The card offered only View activity and Report a problem.
   C3  a 401 from the LOCAL model was explained as a cloud key problem: "ollama-local rejected the
       stored API key (authentication failed), so no cloud model could run this turn ... Check the
-      key in Settings → API Keys". A model on this computer has no key to check.
+      key in Settings → Connections". A model on this computer has no key to check.
 
 One real daemon (``apps.vool_api_server``) in a disposable VOOL_HOME, one Ollama-dialect loopback
 provider behind the real HTTP door with a fault queue for the answer call, the model certified
@@ -20,7 +20,7 @@ through the daemon's own probe, and Chromium on the real chat page's composer:
   S2  Try again on that card sends the same question once more through the composer, and the
       healthy model answers it in the same chat;
   S3  the local model answers 401: the reply says the model app on this computer asked for a
-      sign-in, and never mentions an API key, a cloud model or Settings → API Keys.
+      sign-in, and never mentions an API key, a cloud model or Settings → Connections.
 
 The faults are scripted loopback statuses: this proves what the person reads and can do on the
 real served path, not any provider's reliability.
@@ -149,7 +149,7 @@ def test_a_failed_turn_reads_plainly_and_its_card_offers_try_again(served: dict[
         assert _outcomes(home, after=mark) == ["failed"]
         assert "the model app on this computer would not run" in refused, refused
         assert MODEL in refused and "sign in" in refused, refused
-        for cloud_wording in ("API key", "API Keys", "cloud", "ollama-local", "authentication failed"):
+        for cloud_wording in ("API key", "Connections", "cloud", "ollama-local", "authentication failed"):
             assert cloud_wording not in refused, f"{cloud_wording!r} in a local model's refusal: {refused!r}"
         _assert_plain(refused)
         page.locator("#log .task-card").last.locator(".tc-actions .tc-retry").wait_for(state="visible", timeout=10000)

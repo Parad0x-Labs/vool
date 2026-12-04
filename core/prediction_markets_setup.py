@@ -321,7 +321,25 @@ def connect_polymarket(address: object) -> dict[str, Any]:
 
 
 def test_saved(provider: object) -> dict[str, Any]:
-    """The Settings Test button: the same read-only check the connection used."""
+    """The Settings Test button: the same read-only check the connection used.
+
+    Its verdict is kept for the Connections page and the tool navigator (``core.connection_checks``);
+    a check that raised is recorded with the state the page words."""
+    from core.connection_checks import record
+
+    slot = {"kalshi": KALSHI_SLOT, "polymarket": POLYMARKET_SLOT}.get(provider)  # type: ignore[arg-type]
+    try:
+        result = _test_saved(provider)
+    except MarketSetupError as exc:
+        if slot:
+            record(slot, {"state": exc.state, "http_status": exc.http_status})
+        raise
+    if slot:
+        record(slot, result)
+    return result
+
+
+def _test_saved(provider: object) -> dict[str, Any]:
     if provider == "kalshi":
         key = _saved_kalshi()
         if key is None:

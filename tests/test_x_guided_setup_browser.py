@@ -49,7 +49,7 @@ def test_connect_x_with_both_paths_then_test_and_remove(vault_home, monkeypatch)
             page = browser.new_page(viewport={"width": 1120, "height": 900})
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{server.server_port}/settings#keys")
-            # X sits in its own fold on API Keys; open the fold first.
+            # X sits in its own fold on Connections; open the fold first.
             page.locator('#xFold > summary').wait_for()
             page.evaluate("document.getElementById('xFold').open = true")
             page.get_by_role("button", name="Connect X", exact=True).click()
@@ -80,15 +80,15 @@ def test_connect_x_with_both_paths_then_test_and_remove(vault_home, monkeypatch)
             assert len(fake.requests) == 2
             dialog.get_by_role("button", name="Close", exact=True).click()
 
-            test_button = page.locator("button.key-test[data-provider=default]")
+            test_button = page.locator("button.key-test[data-provider=x]")
             test_button.wait_for()
             test_button.click()
-            page.locator(".key-test-state[data-provider=default]").filter(has_text="accepted").wait_for()
+            page.locator(".key-test-state[data-provider=x]").filter(has_text="accepted").wait_for()
             assert [r["path"] for r in fake.requests[2:]] == ["/2/users/by/username/XDevelopers", "/2/users/me"]
             assert all(r["method"] == "GET" for r in fake.requests)
             page.on("dialog", lambda d: d.accept())
-            row = page.locator(".inline").filter(has=test_button)
-            row.get_by_role("button", name="Remove", exact=True).click()
+            tile = page.locator(".conn-connected .conn-tile[data-provider=x]")
+            tile.get_by_role("button", name="Disconnect", exact=True).click()
             test_button.wait_for(state="detached")
             assert not credential_store.has_credential("x.api.default")
             assert not errors, errors

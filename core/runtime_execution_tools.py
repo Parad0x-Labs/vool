@@ -786,14 +786,20 @@ def runtime_execution_capability_ledger() -> list[dict[str, Any]]:
 
 
 def runtime_execution_tool_specs(*, web_available_fn: Any = None) -> list[dict[str, Any]]:
+    from core.tool_registry import source_guidance
+
     specs: list[dict[str, Any]] = []
     for contract in runtime_tool_contracts(web_available_fn=web_available_fn):
         if not contract.supported:
             continue
+        # The sources the user connected behind this tool (core/provider_cards): what each is best
+        # at and its limits, so the model picks the right one and spends quota with care. Empty
+        # when nothing is connected for it.
+        guidance = source_guidance(contract.intent)
         specs.append(
             {
                 "intent": contract.intent,
-                "description": contract.description,
+                "description": f"{contract.description} {guidance}".strip() if guidance else contract.description,
                 "read_only": contract.read_only,
                 "arguments": dict(contract.input_schema),
                 "json_schema": dict(contract.json_schema),

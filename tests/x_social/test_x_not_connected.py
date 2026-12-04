@@ -25,7 +25,7 @@ CATALOGS = Path(__file__).resolve().parents[2] / 'core' / 'i18n' / 'catalogs'
 def _plain(text: str) -> None:
     lowered = text.lower()
     assert 'X is not connected yet' in text, text
-    assert 'Settings > API Keys > X (Twitter)' in text and 'Connect X' in text, text
+    assert 'Settings > Connections > X (Twitter)' in text and 'Connect X' in text, text
     assert 'draft posts' in text, text
     assert not [word for word in ENGINEERING if word in lowered], text
 
@@ -47,7 +47,7 @@ def test_the_reply_speaks_the_app_language_with_the_settings_page_words(isolated
     agent = VoolAgent(backend_name='test-backend', device='channel-test', persona_id='default')
     result = agent.run_once(ASKS[0], source_context={'surface': 'desktop', 'platform': 'api', 'ui_locale': 'de'})
     text = str(result.get('response') or '')
-    assert 'Einstellungen > API-Schlüssel > X (ehemals Twitter)' in text and 'X verbinden' in text, text
+    assert 'Einstellungen > Verbindungen > X (ehemals Twitter)' in text and 'X verbinden' in text, text
 
 
 @pytest.mark.parametrize('intent', ['x.trending', 'x.search', 'x.usage'])
@@ -74,7 +74,7 @@ def test_the_runtime_tool_door_and_the_local_x_catalog_say_it_too(isolated_home)
     assert refused is not None and not refused.ok
     _plain(refused.response_text)
     catalog = run_x_tool('x.api.catalog', {'query': 'trends'}, {'surface': 'desktop', 'platform': 'api'})
-    assert catalog.ok and 'Settings > API Keys > X (Twitter)' in catalog.response_text, catalog.response_text
+    assert catalog.ok and 'Settings > Connections > X (Twitter)' in catalog.response_text, catalog.response_text
 
 
 def test_drafting_and_a_connected_x_are_left_alone(isolated_home, monkeypatch):
@@ -131,4 +131,4 @@ def test_the_reply_is_in_all_17_catalogs_and_names_the_settings_page_words():
             assert data['messages'].get(key), (path.stem, key)
     page = (Path(__file__).resolve().parents[2] / 'core' / 'vool_settings_page.py').read_text()
     assert "T('xsetup.title', 'X (Twitter)')" in page and "T('xsetup.open', 'Connect X')" in page
-    assert '"title": "API Keys"' in page
+    assert '"title": "Connections"' in page

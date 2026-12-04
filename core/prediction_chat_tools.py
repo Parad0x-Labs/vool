@@ -14,9 +14,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 KALSHI_INTENTS = frozenset({"kalshi.market", "kalshi.markets", "kalshi.portfolio", "kalshi.bet", "kalshi.bet.status"})
-NOT_CONNECTED = "Kalshi is not connected. Connect it in Settings > API Keys > Prediction markets."
+NOT_CONNECTED = "Kalshi is not connected. Connect it in Settings > Connections > Prediction markets."
 _STATE_WORDS = {
-    "pending": "The bet is waiting for the user's approval in Settings > API Keys > Prediction markets. Nothing was sent yet.",
+    "pending": "The bet is waiting for the user's approval in Settings > Connections > Prediction markets. Nothing was sent yet.",
     "placed": "The bet was placed on the user's Kalshi account under the permission they gave.",
     "not_filled": "Kalshi did not fill the bet at that price, so nothing was spent.",
     "failed": "Kalshi refused the bet. Nothing was spent.",
@@ -24,7 +24,7 @@ _STATE_WORDS = {
 }
 _REFUSAL_WORDS = {
     "not_connected": NOT_CONNECTED,
-    "betting_off": "Betting is off. The user turns it on by setting limits in Settings > API Keys > Prediction markets.",
+    "betting_off": "Betting is off. The user turns it on by setting limits in Settings > Connections > Prediction markets.",
     "over_per_bet": "That bet is above the user's limit per bet. Nothing was saved or sent.",
     "over_daily": "That bet would go past the user's limit for the day. Nothing was saved or sent.",
     "market_closed": "That market is not open for trading.",

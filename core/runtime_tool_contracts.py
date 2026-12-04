@@ -105,7 +105,7 @@ def _has_image_service() -> bool:
 
 
 def _x_reads_available() -> bool:
-    """The user's connected X keys are the opt-in for the X tools (Settings > API Keys > X).
+    """The user's connected X keys are the opt-in for the X tools (Settings > Connections > X).
 
     Disk-index presence only: no key read and no keychain prompt while building the tool list.
     Local Only and the per-turn veto still refuse every request at the outbound door."""
@@ -3512,7 +3512,7 @@ def plain_action_label(intent: str) -> str:
     return plain_action_phrase(intent) or _GENERAL_ACTION_LABEL
 
 
-_X_UNSUPPORTED = "X is not connected. Add your X keys in Settings > API Keys > X to turn the X tools on."
+_X_UNSUPPORTED = "X is not connected. Add your X keys in Settings > Connections > X to turn the X tools on."
 _X_READ_ACTIONS = ("use_network_access", "access_external_providers")
 
 
@@ -3529,7 +3529,7 @@ def _x_read_contract(intent: str, description: str, capability_id: str, claim: s
     )
 
 
-_KALSHI_UNSUPPORTED = "Kalshi is not connected. Connect it in Settings > API Keys > Prediction markets."
+_KALSHI_UNSUPPORTED = "Kalshi is not connected. Connect it in Settings > Connections > Prediction markets."
 
 
 def _kalshi_contracts() -> list[RuntimeToolContract]:
@@ -3574,7 +3574,7 @@ def _kalshi_contracts() -> list[RuntimeToolContract]:
             description="Ask for one Kalshi bet for the user: buy Yes or No contracts in a market, by count or by a dollar "
                         "amount, at the current price or a limit price in cents. It is refused outside the user's betting "
                         "limits. It is placed at once only if the user gave a standing permission in Settings that covers "
-                        "it; otherwise it waits for the user's approval in Settings > API Keys > Prediction markets. Say "
+                        "it; otherwise it waits for the user's approval in Settings > Connections > Prediction markets. Say "
                         "which happened. Never claim a bet was placed unless the result says placed.",
             capability_id="kalshi.bet", capability_claim="ask for a Kalshi bet the user approves or pre-approved",
             input_schema={"ticker": "string", "side": "string (yes|no)", "count": "int optional",
@@ -3792,10 +3792,10 @@ def _x_contracts(connected: bool) -> list[RuntimeToolContract]:
         RuntimeToolContract(
             intent="x.bookmarks",
             description="Propose reading, adding or removing the signed-in user's X bookmarks. Nothing is sent "
-                        "until the user approves that exact request in Settings > API Keys > X. After approval, "
+                        "until the user approves that exact request in Settings > Connections > X. After approval, "
                         "x.action.status returns the posts and next_token from a read. Each next page needs approval.",
             tool_surface="x", capability_id="x.propose_action", capability_claim="propose an X bookmark request",
-            supported=bookmarks_connected, unsupported_reason="Sign in for bookmarks in Settings > API Keys > X.",
+            supported=bookmarks_connected, unsupported_reason="Sign in for bookmarks in Settings > Connections > X.",
             input_schema={"operation": "string (read|add|remove)", "post": "string (post link or id, add/remove)",
                           "max_results": "int optional (1-100, read)", "next_token": "string optional (read)"},
             output_schema={"action": "object (id, kind, state)"}, side_effect_class="creative_state",
