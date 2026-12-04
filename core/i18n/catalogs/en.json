@@ -3947,7 +3947,7 @@
     "phone.bot_connected_to": "Connected to {name}. Only this account can use this bot.",
     "phone.bot_step1": "Step 1 of 3: make your bot",
     "phone.bot_step2": "Step 2 of 3: bring the key here",
-    "phone.bot_step2_help": "Copy the key, then come back here. VOOL picks it up from the clipboard when your browser allows it, or paste it below.",
+    "phone.bot_step2_help": "Copy the key, then come back here and press Paste from clipboard, or paste it below. Then press Connect chat app.",
     "phone.bot_paste_button": "Paste from clipboard",
     "phone.bot_clip_empty": "The clipboard does not hold a bot key yet. Copy the whole key, then try again.",
     "phone.bot_clip_blocked": "The browser did not allow reading the clipboard. Paste the key into the box instead.",

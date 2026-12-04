@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Conectado con {name}. Solo esta cuenta puede usar este bot.",
     "phone.bot_step1": "Paso 1 de 3: crea tu bot",
     "phone.bot_step2": "Paso 2 de 3: trae la clave aquí",
-    "phone.bot_step2_help": "Copia la clave y vuelve aquí. VOOL la toma del portapapeles si tu navegador lo permite, o pégala abajo.",
+    "phone.bot_step2_help": "Copia la clave, vuelve aquí y pulsa «Pegar del portapapeles», o pégala abajo. Después pulsa «Conectar aplicación de chat».",
     "phone.bot_paste_button": "Pegar del portapapeles",
     "phone.bot_clip_empty": "El portapapeles aún no tiene una clave de bot. Copia la clave completa y vuelve a intentarlo.",
     "phone.bot_clip_blocked": "El navegador no permitió leer el portapapeles. Pega la clave en el cuadro.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

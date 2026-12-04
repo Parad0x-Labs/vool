@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Verbunden mit {name}. Nur dieses Konto kann den Bot nutzen.",
     "phone.bot_step1": "Schritt 1 von 3: Bot erstellen",
     "phone.bot_step2": "Schritt 2 von 3: Schlüssel hierher holen",
-    "phone.bot_step2_help": "Kopiere den Schlüssel und komm hierher zurück. VOOL übernimmt ihn aus der Zwischenablage, wenn dein Browser es erlaubt, oder füge ihn unten ein.",
+    "phone.bot_step2_help": "Kopiere den Schlüssel, komm dann hierher zurück und drücke „Aus Zwischenablage einfügen“ oder füge ihn unten ein. Drücke dann „Chat-App verbinden“.",
     "phone.bot_paste_button": "Aus Zwischenablage einfügen",
     "phone.bot_clip_empty": "In der Zwischenablage ist noch kein Bot-Schlüssel. Kopiere den ganzen Schlüssel und versuche es erneut.",
     "phone.bot_clip_blocked": "Der Browser hat das Lesen der Zwischenablage nicht erlaubt. Füge den Schlüssel stattdessen ins Feld ein.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
     "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

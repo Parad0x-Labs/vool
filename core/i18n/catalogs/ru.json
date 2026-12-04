@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Подключено к {name}. Только этот аккаунт может пользоваться ботом.",
     "phone.bot_step1": "Шаг 1 из 3: создайте бота",
     "phone.bot_step2": "Шаг 2 из 3: принесите ключ сюда",
-    "phone.bot_step2_help": "Скопируйте ключ и вернитесь сюда. VOOL возьмёт его из буфера обмена, если браузер разрешит, или вставьте его ниже.",
+    "phone.bot_step2_help": "Скопируйте ключ, вернитесь сюда и нажмите «Вставить из буфера обмена» или вставьте его ниже. Затем нажмите «Подключить чат-приложение».",
     "phone.bot_paste_button": "Вставить из буфера обмена",
     "phone.bot_clip_empty": "В буфере обмена пока нет ключа бота. Скопируйте ключ целиком и попробуйте снова.",
     "phone.bot_clip_blocked": "Браузер не разрешил читать буфер обмена. Вставьте ключ в поле.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
     "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

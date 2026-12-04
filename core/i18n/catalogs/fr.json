@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Connecté à {name}. Seul ce compte peut utiliser ce bot.",
     "phone.bot_step1": "Étape 1 sur 3 : créez votre bot",
     "phone.bot_step2": "Étape 2 sur 3 : apportez la clé ici",
-    "phone.bot_step2_help": "Copiez la clé, puis revenez ici. VOOL la récupère dans le presse-papiers si votre navigateur le permet, sinon collez-la ci-dessous.",
+    "phone.bot_step2_help": "Copiez la clé, puis revenez ici et appuyez sur « Coller depuis le presse-papiers », ou collez-la ci-dessous. Appuyez ensuite sur « Connecter la messagerie ».",
     "phone.bot_paste_button": "Coller depuis le presse-papiers",
     "phone.bot_clip_empty": "Le presse-papiers ne contient pas encore de clé de bot. Copiez la clé entière, puis réessayez.",
     "phone.bot_clip_blocked": "Le navigateur n’a pas autorisé la lecture du presse-papiers. Collez la clé dans le champ.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
     "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

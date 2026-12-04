@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Połączono z {name}. Tylko to konto może używać tego bota.",
     "phone.bot_step1": "Krok 1 z 3: utwórz bota",
     "phone.bot_step2": "Krok 2 z 3: przynieś tu klucz",
-    "phone.bot_step2_help": "Skopiuj klucz i wróć tutaj. VOOL weźmie go ze schowka, jeśli przeglądarka pozwoli, albo wklej go poniżej.",
+    "phone.bot_step2_help": "Skopiuj klucz, wróć tutaj i naciśnij „Wklej ze schowka” albo wklej go poniżej. Potem naciśnij „Połącz aplikację czatu”.",
     "phone.bot_paste_button": "Wklej ze schowka",
     "phone.bot_clip_empty": "W schowku nie ma jeszcze klucza bota. Skopiuj cały klucz i spróbuj ponownie.",
     "phone.bot_clip_blocked": "Przeglądarka nie pozwoliła odczytać schowka. Wklej klucz do pola.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
     "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "{name} と接続しました。このボットを使えるのはこのアカウントだけです。",
     "phone.bot_step1": "ステップ 1/3：ボットを作る",
     "phone.bot_step2": "ステップ 2/3：キーをここに持ってくる",
-    "phone.bot_step2_help": "キーをコピーしてここに戻ってください。ブラウザーが許可すれば VOOL がクリップボードから読み取ります。だめなら下に貼り付けてください。",
+    "phone.bot_step2_help": "キーをコピーしてここに戻り、「クリップボードから貼り付け」を押すか、下に貼り付けてください。その後「チャットアプリを接続」を押します。",
     "phone.bot_paste_button": "クリップボードから貼り付け",
     "phone.bot_clip_empty": "クリップボードにまだボットのキーがありません。キー全体をコピーしてもう一度試してください。",
     "phone.bot_clip_blocked": "ブラウザーがクリップボードの読み取りを許可しませんでした。キーを欄に貼り付けてください。",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

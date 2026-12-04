@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Conectado a {name}. Só esta conta pode usar este bot.",
     "phone.bot_step1": "Passo 1 de 3: crie seu bot",
     "phone.bot_step2": "Passo 2 de 3: traga a chave para cá",
-    "phone.bot_step2_help": "Copie a chave e volte aqui. O VOOL pega da área de transferência se o navegador permitir, ou cole abaixo.",
+    "phone.bot_step2_help": "Copie a chave, volte aqui e toque em \"Colar da área de transferência\", ou cole-a abaixo. Depois toque em \"Ligar aplicação de mensagens\".",
     "phone.bot_paste_button": "Colar da área de transferência",
     "phone.bot_clip_empty": "A área de transferência ainda não tem uma chave de bot. Copie a chave inteira e tente de novo.",
     "phone.bot_clip_blocked": "O navegador não permitiu ler a área de transferência. Cole a chave no campo.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "listar os mercados abertos da Kalshi",
     "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

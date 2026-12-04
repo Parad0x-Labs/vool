@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "تم الربط مع {name}. هذا الحساب وحده يمكنه استخدام البوت.",
     "phone.bot_step1": "الخطوة 1 من 3: أنشئ البوت",
     "phone.bot_step2": "الخطوة 2 من 3: أحضر المفتاح إلى هنا",
-    "phone.bot_step2_help": "انسخ المفتاح ثم عُد إلى هنا. يأخذه VOOL من الحافظة إذا سمح المتصفح، أو الصقه أدناه.",
+    "phone.bot_step2_help": "انسخ المفتاح، ثم عد إلى هنا واضغط لصق من الحافظة، أو الصقه أدناه. ثم اضغط توصيل تطبيق المحادثة.",
     "phone.bot_paste_button": "لصق من الحافظة",
     "phone.bot_clip_empty": "لا تحتوي الحافظة على مفتاح بوت بعد. انسخ المفتاح كاملًا ثم حاول مرة أخرى.",
     "phone.bot_clip_blocked": "لم يسمح المتصفح بقراءة الحافظة. الصق المفتاح في الحقل بدلًا من ذلك.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

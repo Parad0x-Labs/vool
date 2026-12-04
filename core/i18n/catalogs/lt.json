@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "Prijungta prie {name}. Tik ši paskyra gali naudotis šiuo botu.",
     "phone.bot_step1": "1 žingsnis iš 3: sukurkite botą",
     "phone.bot_step2": "2 žingsnis iš 3: atneškite raktą čia",
-    "phone.bot_step2_help": "Nukopijuokite raktą ir grįžkite čia. VOOL paims jį iš iškarpinės, jei naršyklė leis, arba įklijuokite žemiau.",
+    "phone.bot_step2_help": "Nukopijuokite raktą, grįžkite čia ir paspauskite „Įklijuoti iš iškarpinės“ arba įklijuokite jį žemiau. Tada paspauskite „Prijungti pokalbių programą“.",
     "phone.bot_paste_button": "Įklijuoti iš iškarpinės",
     "phone.bot_clip_empty": "Iškarpinėje dar nėra boto rakto. Nukopijuokite visą raktą ir bandykite dar kartą.",
     "phone.bot_clip_blocked": "Naršyklė neleido skaityti iškarpinės. Įklijuokite raktą į laukelį.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
     "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

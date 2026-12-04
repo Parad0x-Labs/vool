@@ -5958,21 +5958,21 @@ function widgetPhoneAccess(host) {
     const one=el('p','help',T(guide.stepKey,guide.stepText)); botSteps.appendChild(one);
     const open=el('a','btn',T(guide.openKey,guide.openText)); open.href=guide.open; open.target='_blank'; open.rel='noopener noreferrer'; botSteps.appendChild(open);
     botSteps.appendChild(el('h4','phone-bot-step',T('phone.bot_step2','Step 2 of 3: bring the key here')));
-    botSteps.appendChild(el('p','help',T('phone.bot_step2_help','Copy the key, then come back here. VOOL picks it up from the clipboard when your browser allows it, or paste it below.')));
+    botSteps.appendChild(el('p','help',T('phone.bot_step2_help','Copy the key, then come back here and press Paste from clipboard, or paste it below. Then press Connect chat app.')));
     const keyLabel=el('label','phone-cap',T('phone.bot_token','Bot key (from Telegram or Discord)'));const key=el('input','inp');key.type='password';key.autocomplete='off';
     key.placeholder=T('phone.bot_paste','Paste the key here');keyLabel.appendChild(key);botSteps.appendChild(keyLabel);
     const fromClip=el('button','btn',T('phone.bot_paste_button','Paste from clipboard'));fromClip.type='button';botSteps.appendChild(fromClip);
-    /* The clipboard is read only when it holds a whole key of this app's shape; anything else is left alone and never shown. */
+    /* The clipboard is read only when the owner presses Paste, and kept only when it holds a whole key of this app's
+       shape; anything else is left alone and never shown. Pasting fills the box: connecting is the owner's own press
+       of Connect (SETTINGS-AUDIT fix 4: a focus handler used to read the clipboard and connect on its own). */
     async function takeClipboard(asked){
       if(busy||!navigator.clipboard||!navigator.clipboard.readText)return;
       try{const value=(await navigator.clipboard.readText()||'').trim();
-        if(guide.shape.test(value)){key.value=value;connect();}
+        if(guide.shape.test(value)){key.value=value;botSay.textContent='';go.focus();}
         else if(asked)botSay.textContent=T('phone.bot_clip_empty','The clipboard does not hold a bot key yet. Copy the whole key, then try again.');
       }catch(_){if(asked)botSay.textContent=T('phone.bot_clip_blocked','The browser did not allow reading the clipboard. Paste the key into the box instead.');}
     }
     fromClip.onclick=()=>takeClipboard(true);
-    const onBack=()=>{if(document.visibilityState!=='hidden'&&key.isConnected&&!key.value)takeClipboard(false);};
-    window.addEventListener('focus',onBack);
     let link=null;
     if(platform==='discord'){
       const other=el('details','phone-bot-other');other.appendChild(el('summary','',T('phone.bot_other_way','Another way')));
@@ -5980,7 +5980,7 @@ function widgetPhoneAccess(host) {
     }
     const go=el('button','btn primary',T('phone.bot_connect','Connect chat app'));go.type='button';actions.appendChild(go);
     const stop=el('button','btn',T('dialog.cancel','Cancel'));stop.type='button';actions.appendChild(stop);
-    stop.onclick=()=>{window.removeEventListener('focus',onBack);phoneBotOpen='';redrawPhoneSettings();};
+    stop.onclick=()=>{phoneBotOpen='';redrawPhoneSettings();};
     let busy=false;
     async function connect(){
       if(busy)return; const token=key.value.trim(); if(!token){botSay.textContent=T('phone.bot_need_key','Paste the bot key first.');return;}
@@ -5988,7 +5988,7 @@ function widgetPhoneAccess(host) {
       try{
         const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'bot_connect',platform,token,channel_link:link?link.value:''})});
         const j=await r.json();if(!r.ok||!j.ok)throw phoneFail(j.error);
-        key.value='';window.removeEventListener('focus',onBack);
+        key.value='';
         phoneBotPairing[j.platform]={code:j.code,start:j.start_link||'',invite:j.invite_url||'',expires:Date.now()+j.expires_in*1000};
         phoneBotOpen=''; state.sources[url]=await getJSON(url); redrawPhoneSettings(); phoneBotWatch();
       }catch(e){botSay.classList.add('failed');botSay.textContent=phoneFailWords(e);busy=false;go.disabled=false;key.disabled=false;key.focus();}

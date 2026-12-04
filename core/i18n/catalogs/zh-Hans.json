@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "已连接到 {name}。只有此账号可以使用这个机器人。",
     "phone.bot_step1": "第 1 步（共 3 步）：创建机器人",
     "phone.bot_step2": "第 2 步（共 3 步）：把密钥带回这里",
-    "phone.bot_step2_help": "复制密钥后回到这里。浏览器允许时 VOOL 会从剪贴板读取，否则请粘贴到下方。",
+    "phone.bot_step2_help": "复制密钥，然后回到这里点按“从剪贴板粘贴”，或粘贴到下方。然后点按“连接聊天应用”。",
     "phone.bot_paste_button": "从剪贴板粘贴",
     "phone.bot_clip_empty": "剪贴板里还没有机器人密钥。请复制完整密钥后重试。",
     "phone.bot_clip_blocked": "浏览器不允许读取剪贴板。请把密钥粘贴到输入框。",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

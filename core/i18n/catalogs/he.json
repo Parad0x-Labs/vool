@@ -5452,7 +5452,7 @@
     "phone.bot_connected_to": "מחובר אל {name}. רק החשבון הזה יכול להשתמש בבוט.",
     "phone.bot_step1": "שלב 1 מתוך 3: יצירת הבוט",
     "phone.bot_step2": "שלב 2 מתוך 3: הבאת המפתח לכאן",
-    "phone.bot_step2_help": "העתיקו את המפתח וחזרו לכאן. VOOL ייקח אותו מהלוח אם הדפדפן מאפשר, או הדביקו אותו למטה.",
+    "phone.bot_step2_help": "העתק את המפתח, חזור לכאן ולחץ על \"הדבקה מהלוח\", או הדבק אותו למטה. אחר כך לחץ על \"חיבור יישום צ׳אט\".",
     "phone.bot_paste_button": "הדבקה מהלוח",
     "phone.bot_clip_empty": "בלוח עדיין אין מפתח בוט. העתיקו את המפתח המלא ונסו שוב.",
     "phone.bot_clip_blocked": "הדפדפן לא אפשר לקרוא את הלוח. הדביקו את המפתח בתיבה.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0fded256648d887e6977bec74ba2520ae4bbfd80ae77931132ff931df8df26b6",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
