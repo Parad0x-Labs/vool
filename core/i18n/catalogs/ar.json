@@ -5923,9 +5923,12 @@
     "settings.kit.mail_paused": "متوقف: الاتصال بالإنترنت مغلق",
     "settings.kit.mail_reconnect": "سجّل الدخول مجددًا",
     "settings.kit.mail_not_checked": "تعذّر الفحص",
-    "settings.kit.sound": "الصوت"
+    "settings.kit.sound": "الصوت",
+    "settings.kit.update_ready": "{version} متاح",
+    "settings.kit.up_to_date": "محدّث",
+    "settings.kit.not_checked": "لم يُفحص"
   },
-  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
+  "source_catalog_sha256": "d706f6fa1579ab2641f6162046479f59e0729366a84fdf16e9fa9cda3131227e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
