@@ -2543,7 +2543,7 @@ SECTION_STATUS.budgets = (g) => {
   if (g.rows.some(r => r.id === 'spend')) {
     const got = state.sources['/api/spend'];
     const win = (w) => w && typeof w.counted_usd === 'number'
-      ? tfmt('spend.of_limit', '{used} of {limit}', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd) }) : undefined;
+      ? tfmt('spend.of_limit', '{used} counted of {limit} · {left} left', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd), left: spendMoney(Math.max(0, Number(w.left_usd != null ? w.left_usd : (w.limit_usd - w.counted_usd)) || 0)) }) : undefined;
     const tone = (w) => w && (w.state === 'near' || w.state === 'reached') ? 'warn' : 'info';
     items.push({ label: T('spend.today', 'Today'), value: win(got && got.today), tone: tone(got && got.today), row: 'spend' });
     items.push({ label: T('spend.month', 'This month'), value: win(got && got.month), tone: tone(got && got.month), row: 'spend' });
