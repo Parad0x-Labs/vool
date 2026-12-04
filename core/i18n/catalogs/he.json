@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "הבחירה נשמרת רק במחשב הזה. היא לא משנה את המודל שבשימוש.",
     "disclosure.settings_failed": "לא נשמר. יש לרענן ולנסות שוב.",
     "disclosure.folder": "תיקייה",
-    "disclosure.attachments": "קבצים שצורפו כאן",
-    "disclosure.memory": "מידע שנשמר בזיכרון",
+    "disclosure.attachments": "קבצים מצורפים בפרויקט הזה",
+    "disclosure.memory": "עובדות שמורות בפרויקט הזה",
     "disclosure.tools": "תוצאות כלים",
     "disclosure.stays_local": "נשאר במחשב הזה",
     "disclosure.ask": "לשאול בכל פעם",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "disclosure.attachments_switch": "לאפשר למודלי ענן לראות קבצים שצורפו בפרויקט הזה",
+    "disclosure.attachments_ask_note": "VOOL שואל בכל פעם לפני שקובץ מצורף נשלח למודל ענן.",
+    "disclosure.attachments_off_also": "כל עוד זה כבוי, גם עובדות שמורות ותוצאות כלים בפרויקט הזה נשארים במחשב הזה.",
+    "disclosure.attachments_off_unmatched": "כל עוד זה כבוי, גם מקורות בלי כלל משלהם תחת \"מתקדם\" נשארים במחשב הזה.",
+    "disclosure.advanced_rules": "מתקדם: כללים לתיקיות, לעובדות שמורות ולתוצאות כלים",
+    "disclosure.projects_heading": "פרויקטים"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

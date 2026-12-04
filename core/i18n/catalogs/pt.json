@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "A sua escolha é guardada apenas neste computador. Não altera o modelo utilizado.",
     "disclosure.settings_failed": "Não foi guardado. Atualize e tente novamente.",
     "disclosure.folder": "Pasta",
-    "disclosure.attachments": "Ficheiros anexados aqui",
-    "disclosure.memory": "Informação memorizada",
+    "disclosure.attachments": "Anexos deste projeto",
+    "disclosure.memory": "Fatos salvos neste projeto",
     "disclosure.tools": "Resultados de ferramentas",
     "disclosure.stays_local": "Fica neste computador",
     "disclosure.ask": "Perguntar sempre",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "pedir uma aposta na Kalshi por si",
     "approval.action.kalshi.market": "ler um mercado da Kalshi",
     "approval.action.kalshi.markets": "listar os mercados abertos da Kalshi",
-    "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi"
+    "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi",
+    "disclosure.attachments_switch": "Permitir que os modelos na nuvem vejam os arquivos anexados neste projeto",
+    "disclosure.attachments_ask_note": "O VOOL pergunta sempre antes de um anexo ir para um modelo na nuvem.",
+    "disclosure.attachments_off_also": "Enquanto isto estiver desligado, os fatos salvos e os resultados de ferramentas deste projeto também ficam neste computador.",
+    "disclosure.attachments_off_unmatched": "Enquanto isto estiver desligado, as fontes sem regra própria em Avançado também ficam neste computador.",
+    "disclosure.advanced_rules": "Avançado: regras para pastas, fatos salvos e resultados de ferramentas",
+    "disclosure.projects_heading": "Projetos"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

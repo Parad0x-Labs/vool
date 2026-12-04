@@ -4743,8 +4743,8 @@
     "disclosure.preference_note": "يُحفظ اختيارك على هذا الكمبيوتر فقط. لا يغيّر النموذج المستخدم.",
     "disclosure.settings_failed": "لم يُحفظ. حدّث الصفحة وحاول مجددًا.",
     "disclosure.folder": "مجلد",
-    "disclosure.attachments": "الملفات المرفقة هنا",
-    "disclosure.memory": "المعلومات المتذكّرة",
+    "disclosure.attachments": "المرفقات في هذا المشروع",
+    "disclosure.memory": "الحقائق المحفوظة في هذا المشروع",
     "disclosure.tools": "نتائج الأدوات",
     "disclosure.stays_local": "يبقى على هذا الكمبيوتر",
     "disclosure.ask": "اسأل في كل مرة",
@@ -5853,9 +5853,15 @@
     "approval.action.kalshi.bet": "طلب رهان على Kalshi نيابةً عنك",
     "approval.action.kalshi.market": "قراءة سوق على Kalshi",
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
-    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
+    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi",
+    "disclosure.attachments_switch": "السماح لنماذج السحابة برؤية الملفات المرفقة في هذا المشروع",
+    "disclosure.attachments_ask_note": "يسألك VOOL في كل مرة قبل إرسال مرفق إلى نموذج سحابي.",
+    "disclosure.attachments_off_also": "ما دام هذا الخيار متوقفًا، تبقى الحقائق المحفوظة ونتائج الأدوات في هذا المشروع على هذا الكمبيوتر أيضًا.",
+    "disclosure.attachments_off_unmatched": "ما دام هذا الخيار متوقفًا، تبقى المصادر التي ليس لها قاعدة خاصة ضمن «متقدم» على هذا الكمبيوتر أيضًا.",
+    "disclosure.advanced_rules": "متقدم: قواعد للمجلدات والحقائق المحفوظة ونتائج الأدوات",
+    "disclosure.projects_heading": "المشاريع"
   },
-  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
+  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
