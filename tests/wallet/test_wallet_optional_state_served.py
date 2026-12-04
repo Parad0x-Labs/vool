@@ -145,15 +145,15 @@ def test_off_refusals_enable_create_disable_reenable_without_loss(served):
         _prefs(daemon, False)
         # the integrated Settings page (the current Home/Settings pattern) hosts the wallet section
         page.goto(daemon.base_url + "/settings#wallet", wait_until="domcontentloaded")
-        # the other ways to add a wallet start folded; a same-page visit keeps it open, so open it only when it is closed
-        if not page.locator("#walletMore").evaluate("d => d.open"):
-            page.locator("#walletMore > summary").click()
-        page.wait_for_selector("#vwSec", timeout=15_000)
-        page.wait_for_function("document.getElementById('vwEnableBtn') !== null", timeout=10_000)
-        assert page.locator("#vwActions").is_hidden(), "creation entries wait for the enabled state"
-        enable = page.locator("#vwEnableBtn")
-        enable.click()
-        page.wait_for_function("document.getElementById('vwActions') !== null && !document.getElementById('vwActions').hidden", timeout=10_000)
+        # While Crypto is off its switch is the only entry shown: the wallet setup rows wait for it (#365).
+        page.wait_for_selector('[data-row="wallet_enabled"]', timeout=15_000)
+        assert not page.locator("#walletMore").is_visible(), "the other ways to add a wallet wait for the enabled state"
+        assert not page.locator("#vwActions").is_visible(), "creation entries wait for the enabled state"
+        switch = page.locator('[data-row="wallet_enabled"] button.sw[role="switch"]')
+        assert switch.get_attribute("aria-checked") == "false"
+        with page.expect_response(lambda r: r.url.endswith("/api/settings/prefs") and r.request.method == "POST"):
+            switch.click()
+        page.wait_for_selector("#walletMore", state="visible", timeout=15_000)
         _, status = _get(daemon, "/api/wallet/status")
         assert status["status"]["enabled"] is True, "the Enable entry drove the real preference authority"
         assert [e for e in errors if "vw" in e] == [], errors
