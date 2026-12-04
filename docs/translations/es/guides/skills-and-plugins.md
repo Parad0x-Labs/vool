@@ -118,11 +118,7 @@ las pruebas de conexión y la actualización de la lista de modelos son acciones
 Desactivar quita las herramientas y detiene las llamadas en curso. Desinstalar primero desactiva, elimina los archivos propios
 y el espacio temporal, borra por defecto las claves guardadas y conserva el historial. Las actualizaciones y reinstalaciones
 requieren una revisión nueva y empiezan desactivadas. Una actualización desde otro repositorio o de otro editor
-no conserva las claves guardadas. UsePod y Eyebrow ya no forman parte de VOOL, y VOOL
-no ofrece ningún plugin para ninguno de los dos. Una clave guardada de UsePod o de Eyebrow sigue en este ordenador y VOOL
-no la usa; Complementos lo indica hasta que cierres el aviso. Los chats que usaban un modelo de UsePod
-no tienen ningún modelo seleccionado tras la actualización, y Auto no cambia a un modelo en la nube en esos
-chats; un aviso lo indica hasta que lo cierres.
+no conserva las claves guardadas.
 
 Consulta [Crear plugins](../../../guides/plugin-authoring.md) y [Comprobaciones de complementos](addon-security.md).
 

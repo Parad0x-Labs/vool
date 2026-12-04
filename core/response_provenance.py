@@ -285,8 +285,8 @@ def read_turn_provenance(
     tokens = _int(metered.get("prompt_tokens")) + _int(metered.get("output_tokens"))
     execution = payload.get("model_execution")
     execution = dict(execution) if isinstance(execution, dict) else {}
-    # No lane reports a typed pre-send refusal since the UsePod adapter left VOOL in 0.8; the field
-    # stays so a footer never adds "model attempted" over a request that never left.
+    # No lane in this build reports a typed pre-send refusal; the field stays so a footer never adds
+    # "model attempted" over a request that never left.
     refused_before_send = ""
     # Provider calls entered this turn: the ledger's own count where it has one, otherwise the
     # number the result reports. Not the same thing as authorship -- see below.

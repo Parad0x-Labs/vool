@@ -164,8 +164,8 @@ _EVM_HEX64_RE = re.compile(r"\b0[xX][0-9a-fA-F]{64}\b")
 # "Bearer <token>" with a SPACE (Authorization headers, OAuth) — the labelled rule below only
 # catches label:value / label=value, so a space-separated bearer token would otherwise persist.
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE)
-# A credential that lives in a URL PATH instead of a header. UsePod authenticates a prepaid call
-# with ``https://api.usepod.ai/proxy/<token>/v1``: the path segment after ``/proxy/`` IS the key, so
+# A credential that lives in a URL PATH instead of a header. A prepaid proxy can authenticate a call
+# with ``https://<host>/proxy/<token>/v1``: the path segment after ``/proxy/`` IS the key, so
 # the URL itself is a secret, and an HTTP library's own error text ("... for url: <url>"), a log
 # line or a stored base URL carries it verbatim. No vendor-shape rule above can see it (a UUID has
 # no prefix), and the exact-value registry only knows a token once something has resolved it. The

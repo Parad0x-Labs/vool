@@ -97,7 +97,7 @@ def test_outer():
 
 def test_shared_fake_clock_suite_completes_and_cannot_falsify_a_stall(tmp_path):
     """A test that simulates a business clock by patching the shared stdlib
-    ``time`` module (the usepod price-wait pattern) must complete normally, and
+    ``time`` module (a price-wait pattern) must complete normally, and
     its fake timestamps must never drive the stall decision. On main CI
     (artifact 10902318921) the teardown progress carried the fake ``at``
     1000.2 while the child's real clock read 2967.6 and it had already advanced

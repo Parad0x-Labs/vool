@@ -37,9 +37,9 @@ def credential_values(plugin_id: str, declaration: dict, names, *, for_plugin_co
         value = get_credential(f"plugin.{plugin_id}.{slots[name]}")
         if not value:
             raise ServiceRefused("Connect your service key in Add-ons before using this plugin.")
-        if for_plugin_code and value in _retired_values():
-            # A key carried over from an earlier VOOL service setting is for VOOL's own
-            # requests only. It never enters plugin code, even after an update adds code.
+        if for_plugin_code and value in _left_over_values():
+            # A key an older VOOL saved for one of its own lanes that this build does not have is for VOOL's
+            # own requests only. It never enters plugin code, even after an update adds code.
             raise ServiceRefused("This key was carried over from an earlier VOOL setting and is used only by VOOL's own "
                                  "requests. Connect a key for this plugin in Add-ons.")
         register_exact_secret(value)
@@ -49,12 +49,15 @@ def credential_values(plugin_id: str, declaration: dict, names, *, for_plugin_co
     return result
 
 
-def _retired_values() -> frozenset[str]:
-    from core.credential_store import credential_is_indexed, get_credential
-    from core.plugin_migration import retired_slots
+def _left_over_values() -> frozenset[str]:
+    """The values of keys an older VOOL saved for its own lanes that this build reads for nothing: a cloud slot
+    outside this build's provider table, or a built-in scanner slot (this build has no built-in scanner)."""
+    from core.cloud_providers import left_over_slot
+    from core.credential_store import get_credential, list_credentials
 
-    return frozenset(value for value in (get_credential(slot) for slot in retired_slots() if credential_is_indexed(slot))
-                     if value)
+    names = [str(row.get("name") or "") for row in list_credentials()]
+    left_over = [name for name in names if left_over_slot(name) or name.startswith("security.")]
+    return frozenset(value for value in (get_credential(name) for name in left_over) if value)
 
 
 def safe_data(value):

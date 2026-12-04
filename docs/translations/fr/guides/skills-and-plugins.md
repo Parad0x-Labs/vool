@@ -119,11 +119,7 @@ les tests de connexion et l’actualisation de la liste des modèles sont des ac
 La désactivation retire les outils et arrête les appels en cours. La désinstallation désactive d’abord, supprime les fichiers propres
 et la zone temporaire, supprime par défaut les clés enregistrées et conserve l’historique. Les mises à jour et les réinstallations
 exigent un nouvel examen et démarrent désactivées. Une mise à jour provenant d’un autre dépôt ou d’un autre éditeur
-ne conserve pas les clés enregistrées. UsePod et Eyebrow ne font plus partie de VOOL, et VOOL
-ne propose de plugin pour aucun des deux. Une clé UsePod ou Eyebrow enregistrée reste sur cet ordinateur et VOOL
-ne l’utilise pas ; Modules l’indique jusqu’à ce que vous fermiez l’avis. Les discussions qui utilisaient un modèle UsePod
-n’ont plus de modèle sélectionné après la mise à niveau, et Auto ne passe pas à un modèle cloud dans ces
-discussions ; un avis l’indique jusqu’à ce que vous le fermiez.
+ne conserve pas les clés enregistrées.
 
 Voir [Créer un plugin](../../../guides/plugin-authoring.md) et [Vérifications des modules](addon-security.md).
 

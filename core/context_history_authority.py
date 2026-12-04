@@ -122,7 +122,10 @@ _RUNTIME_FAILURE_NOTICE_RE = re.compile(
     # are notices, not answers, and a wall of them replayed as assistant history taught the
     # next model that every earlier turn had failed (measured live 2026-09-17: twenty
     # consecutive retry turns' 402 notices made claude deny an artifact riding its own prompt).
-    r"|usepod\s+answered\s+http\s+\d+"
+    # A paid lane's 402 notice, "<Provider> answered HTTP 402 <code>: ..." or "... payment or balance
+    # required": older chats hold them for lanes this build no longer has, so the shape is matched
+    # whatever single word names the provider.
+    r"|[\w.-]+\s+answered\s+http\s+\d{3}\s+(?:[a-z]+_[a-z_]+\s*:|payment\s+or\s+balance\s+required)"
     r"|`[^`\n]+`\s+was\s+the\s+only\s+model\s+this\s+turn\s+was\s+allowed\s+to\s+use"
     r"|`[^`\n]+`\s+failed,\s+and\s+this\s+turn's\s+fallback\s+time\s+budget\s+ran\s+out"
     # The plain-words notices (memory_runtime NO_ANSWER_LEAD / UNFINISHED_ANSWER_LEAD, app bugs

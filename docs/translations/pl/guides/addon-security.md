@@ -56,9 +56,7 @@ Aby go dodać, zainstaluj wtyczkę skanera od jej twórcy w sekcji Wtyczki, zapi
 klucz, przejrzyj dostęp i ją włącz. Jej deklaracja podaje ścieżkę do wyraźnego testu połączenia
 i ścieżkę do zleconego skanowania, a te żądania wykonuje wspólny natywny transport wtyczek.
 VOOL nie ma wbudowanego klienta skanera ani centralnego ustawienia klucza skanera i nie oferuje własnej
-wtyczki skanera. Klucz Eyebrow zapisany w starszym VOOL pozostaje na tym komputerze i nie jest używany.
-Identyfikatory `vool-plugin-eyebrow` i `vool-plugin-usepod` są zarezerwowane; inny pakiet, który rości sobie
-jeden z nich, jest odrzucany przed przeglądem.
+wtyczki skanera.
 
 Własna kontrola VOOL na tym urządzeniu działa zawsze. Raport wtyczki skanera jest dodawany obok niej:
 jeśli którakolwiek z nich znajdzie problem, instalacja jest blokowana, a raport wtyczki musi wskazywać dokładną

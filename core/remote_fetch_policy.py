@@ -49,8 +49,8 @@ class _FetchLedger:
             if len(self._entries) >= self._MAX_ENTRIES:
                 self._truncated = True
                 return
-            # The address is evidence, and a credential can live IN the address (UsePod's token is a
-            # path segment). The turn ledger keeps where a call went, never the key it carried.
+            # The address is evidence, and a credential can live IN the address (a token in a
+            # path segment or a query). The turn ledger keeps where a call went, never the key it carried.
             from core.secret_redaction import redact_secrets
 
             self._entries.append(

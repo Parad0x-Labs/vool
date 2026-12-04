@@ -314,8 +314,6 @@ def _diagnostics_info(event: dict[str, Any]) -> dict[str, Any] | None:
 # raw event_type -> (typed type, stage or None, status or None). stage=None means
 # "do not change the card's current stage" (e.g. a model swap mid-work).
 _DIRECT_MAP: dict[str, tuple[str, str | None, str | None]] = {
-    "usepod_price_paused": ("task.price_paused", "Waiting for price", "paused"),
-    "usepod_price_resumed": ("task.price_resumed", "Resuming", "running"),
     "task_classified": ("task.stage_changed", STAGE_UNDERSTANDING, "running"),
     "task_received": ("task.started", STAGE_UNDERSTANDING, "running"),
     "model_routing_started": ("task.stage_changed", STAGE_PLANNING, "running"),

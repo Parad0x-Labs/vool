@@ -242,7 +242,7 @@ def _card_answer(details: dict, files: dict | None = None) -> str:
 
 
 def names_kept_back() -> str:
-    from core import plugin_identity, plugin_migration, skill_tools
+    from core import plugin_identity, skill_tools
     from core.registry import checks
     from core.registry.artifact import metadata
     from core.registry.codec import RegistryError
@@ -262,7 +262,7 @@ def names_kept_back() -> str:
         "Parcel desk", "VOOL parcel desk", "V00L parcel desk", "Parcel desk (Official)", "Verified parcel desk",
         "Parcel desk, tested by the editors", "Editor's Choice parcel desk", "Parcel desk ✓", "Parcel desk ★",
         "Parcel desk www.example.com", "Parcel dеsk")]
-    id_examples = [(value, plugin_migration.reserved_refusal(value, "") or "(accepted)") for value in (
+    id_examples = [(value, plugin_identity.reserved_refusal(value) or "(accepted)") for value in (
         "parcel-desk", "vool-parcel-desk", "v00l-tools", "parad0x-tools", "email", "workspace", shipped[0] if shipped else "vool")]
 
     def said(field: str, value: str) -> str:
@@ -286,7 +286,7 @@ def names_kept_back() -> str:
          "A plugin's id (`name` and `vool.id` in its setup file) may not be: the id of a pack VOOL ships, "
          "an id that is or starts with VOOL's or its maker's name (also written with digits for letters), "
          "or a name VOOL's own tools start with. The sentence shown:", "",
-         "> " + plugin_migration.RESERVED_NAME, "",
+         "> " + plugin_identity.RESERVED_NAME, "",
          "Ids of packs VOOL ships: " + (", ".join(_code(item) for item in shipped) or "none") + ".", "",
          f"Names VOOL's own tools start with ({len(tool_names)}): " + ", ".join(_code(item) for item in tool_names)
          + ". A few more names are kept for VOOL's own use.", "",

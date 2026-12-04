@@ -30,7 +30,7 @@ Bulguları okuyun ve kurulumu ayrıca kabul edin. Rapor doğrulaması tam kapsam
 
 Uzak bir tarama aracı isteğe bağlıdır. Hiçbir tarama eklentisi etkin değilken bir becerinin kurulup kurulamayacağına VOOL'un bu cihazdaki kendi denetimi karar verir; önceki sürümler bunun yerine uzak bir tarama gerektiriyordu.
 
-Bir tane eklemek için bir tarama eklentisini yapımcısından Eklentiler bölümü aracılığıyla kurun, kendi anahtarınızı kaydedin, erişimi inceleyin ve etkinleştirin. Eklentinin bildirimi, açık bir bağlantı testi için bir yol ve istenen taramalar için bir yol adlandırır; bu istekleri ortak yerleşik eklenti taşıması yapar. VOOL'un yerleşik bir tarama istemcisi ya da merkezi bir tarama anahtarı ayarı yoktur ve kendine ait bir tarama eklentisi sunmaz. Eski bir VOOL'dan kalan kayıtlı bir Eyebrow anahtarı bu bilgisayarda kalır ve kullanılmaz. `vool-plugin-eyebrow` ve `vool-plugin-usepod` kimlikleri ayrılmıştır; bunlardan birini sahiplenen başka bir paket inceleme öncesinde reddedilir.
+Bir tane eklemek için bir tarama eklentisini yapımcısından Eklentiler bölümü aracılığıyla kurun, kendi anahtarınızı kaydedin, erişimi inceleyin ve etkinleştirin. Eklentinin bildirimi, açık bir bağlantı testi için bir yol ve istenen taramalar için bir yol adlandırır; bu istekleri ortak yerleşik eklenti taşıması yapar. VOOL'un yerleşik bir tarama istemcisi ya da merkezi bir tarama anahtarı ayarı yoktur ve kendine ait bir tarama eklentisi sunmaz.
 
 VOOL'un bu cihazdaki kendi denetimi her zaman çalışır. Bir tarama eklentisinin raporu onun yanına eklenir: ikisinden birinin bir sorun bulması kurulumu engeller ve bir eklenti raporu denetlenen içeriği tam olarak adlandırmalıdır. Bir tarama eklentisi bir kurulumu asla tek başına onaylayamaz.
 

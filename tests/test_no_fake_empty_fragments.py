@@ -212,7 +212,7 @@ globalThis.fetch = async (url) => {
     if (globalThis.__mode === 'throw') throw new TypeError('Failed to fetch');
     if (globalThis.__mode === 'non-ok') return { ok: false, status: 503, json: async () => ({ ok: false, state: 'starting' }) };
     if (globalThis.__mode === 'no-entries') return __ok({ ok: true });
-    return __ok({ ok: true, entries: [], reviews: [], eyebrow: { configured: false } });
+    return __ok({ ok: true, entries: [], reviews: [] });
   }
   if (path === '/api/plugins') return __ok({ ok: true, plugins: [] });
   return __ok({ ok: true });

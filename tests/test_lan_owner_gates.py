@@ -109,7 +109,7 @@ OWNER_GETS = [
     "/api/runtime/receipts", "/api/reminders", "/api/runtime/unresolved-effects", "/api/chat/proof",
     "/api/adaptation/status", "/api/adaptation/loop", "/api/adaptation/jobs", "/api/adaptation/job-events",
     "/api/adaptation/evals", "/api/model-tool-certification", "/api/runtime/changes", "/api/bug-report/status",
-    "/api/cloud/usepod/discovery", "/api/cloud/usepod/x402/unresolved", "/api/oauth/status", "/api/plugins",
+    "/api/oauth/status", "/api/plugins",
     "/api/plugins/lifecycle", "/api/skills", "/api/addons", "/api/models/local", "/api/cloud/models",
     "/api/cloud/providers", "/api/search/providers", "/api/discovery", "/api/intake/quarantine/list",
     # fail closed: a door nobody has classified yet is the owner's

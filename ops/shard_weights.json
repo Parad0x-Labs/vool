@@ -3103,7 +3103,7 @@
     "tests/wallet/test_crypto_pilot_transfer_served.py": 95.301257,
     "tests/wallet/test_crypto_pilot_transfer_store.py": 11.048217,
     "tests/wallet/test_crypto_settings_onboarding_served.py": 40.404893,
-    "tests/wallet/test_dna_fee_doors_after_usepod.py": 11.744483,
+    "tests/wallet/test_dna_fee_doors.py": 11.744483,
     "tests/wallet/test_dna_fee_settings_ui_served.py": 14.85986,
     "tests/wallet/test_paid_ai_endpoints.py": 3.964074,
     "tests/wallet/test_payment_channels_settings_ui_served.py": 20.176467,

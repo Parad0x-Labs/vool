@@ -178,14 +178,8 @@ def _reservation_ceiling_usd(
     own output limit. That over-reserves a short answer, which is the safe direction -- the excess
     is released at settlement, and a reservation that is too small is the failure being fixed.
     """
-    from core.model_pricing import estimate_call_usd, reservation_price_refusal
+    from core.model_pricing import estimate_call_usd
 
-    refusal = reservation_price_refusal(provider_id, model_id)
-    if refusal:
-        # A dynamic-marketplace model with no owner-approved price bound has no defensible number to
-        # reserve against (the table ceiling can sit below a real listing). Refused, typed, before
-        # anything is reserved or sent.
-        raise PermissionError(refusal)
     per_call_ceiling = float(getattr(limits, "per_call_usd", 0.25) or 0.25)
     prompt_tokens = max(0, int(prompt_tokens or 0))
     completion_tokens = max(0, int(completion_tokens or 0))

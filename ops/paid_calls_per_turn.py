@@ -3,7 +3,7 @@
 A paid-pinned file ask goes to the clean loop first (cloud brain on by default). When the model
 answers without reading anything, the loop's answer is declined and the turn pays again on the
 tool lane: two clean_loop_step calls, then tool_intent and answer_generation (staging 23a5bf35,
-UsePod test double: 4 paid calls for one turn). Known cost for v0.8; this check shows whether real
+paid test double: 4 paid calls for one turn). Known cost for v0.8; this check shows whether real
 models trigger it.
 
 Read-only by default: it reads /api/runtime/events for the sessions you name and spends nothing.

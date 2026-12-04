@@ -125,7 +125,7 @@ class ProviderConfig:
     model_list_protocol: str = "openai_models_list"
     # A user-supplied base URL (custom endpoint) rather than a fixed vendor URL.
     user_base_url: bool = False
-    # Where the credential travels: an ``Authorization: Bearer`` header (every entry before UsePod),
+    # Where the credential travels: an ``Authorization: Bearer`` header (the usual case),
     # or a segment of the request URL path, in which case there is no key header at all and the
     # URL itself is the secret.
     auth_placement: Literal["authorization_bearer", "url_path_token"] = AUTH_BEARER
@@ -134,7 +134,7 @@ class ProviderConfig:
     # time, never stored with a token in it.
     credential_path_template: str = ""
     # The credential slot holding the endpoint this provider's key is bound to when key and endpoint
-    # are ONE committed pair: the custom endpoint's base URL, UsePod's origin. Both halves commit in
+    # are ONE committed pair (the custom endpoint's base URL). Both halves commit in
     # one credential transaction and are read by the one pair reader (``resolved_provider_pair``), so
     # a current key is never combined with an endpoint another save left behind. Empty: the key's
     # destination is the fixed ``base_url``.
@@ -286,6 +286,13 @@ def all_slots() -> frozenset[str]:
     return frozenset(cfg.credential_slot for cfg in PROVIDERS.values())
 
 
+def left_over_slot(name: str) -> bool:
+    """Whether a saved credential name is a model-provider slot an older VOOL wrote for a provider this build does
+    not have. Such a key stays on disk until the person removes it; it is never tested, used, or given to a plugin."""
+    clean = str(name or "").strip()
+    return clean.startswith("llm.cloud.") and clean not in all_slots() and clean != CUSTOM_BASE_URL_SLOT
+
+
 def uses_url_path_token(provider_id: str) -> bool:
     """Whether this provider's credential travels in the URL path (and never in a header)."""
     cfg = config_for(provider_id)
@@ -405,11 +412,11 @@ def resolved_provider_pair(provider_id: str) -> tuple[str, str]:
     transaction lock the writers hold — and COHERENCE-ADMITTED (review F1/F3).
 
     A paired provider's key commits together with the endpoint it travels to
-    (``ProviderConfig.endpoint_slot``): the custom endpoint's base URL, UsePod's origin.
+    (``ProviderConfig.endpoint_slot``): the custom endpoint's base URL.
     Verification, probing, promotion and dispatch commit the endpoint and the key together
     inside that lock (CredentialStore.save_verified); a reader that takes the two slots
     separately can observe key A beside endpoint B mid-commit. Readers that act on the pair
-    (the connection probe, the completion adapter, UsePod's dispatch) use THIS.
+    (the connection probe, the completion adapter) use THIS.
 
     Admission, checked under the same lock before anything is returned:
 
@@ -422,7 +429,7 @@ def resolved_provider_pair(provider_id: str) -> tuple[str, str]:
       bounded backend write completing LATE, after its transaction was decided.
     * a pair the ENVIRONMENT owns is returned as-is: that binding is the operator's explicit
       choice, not a store transaction. For the custom endpoint both halves come from the
-      operator's env aliases; a UsePod token from the environment is bound to the provider
+      operator's env aliases; any other paired key from the environment is bound to the provider
       table's origin, because the environment never re-points a credential-bearing request.
 
     Legacy states without a recorded endpoint (rows written before this contract, raw
