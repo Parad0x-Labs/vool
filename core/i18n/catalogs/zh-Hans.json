@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "提醒、免打扰时段、声音和系统通知。",
     "settings.row.appearance_theme.hint": "浅色、深色，或跟随这台电脑。",
     "settings.row.companion_pet_panel.hint": "可以待在桌面上的小宠物。",
-    "settings.row.phone_access.hint": "在手机上使用 VOOL。默认关闭。",
+    "settings.row.phone_access.hint": "在手机、Telegram 或 Discord 上使用 VOOL。默认关闭。",
     "settings.card.advanced.screen.title": "屏幕共享",
     "settings.card.advanced.pages.title": "额外页面",
     "settings.row.hide_name_on_screen.hint": "共享屏幕前隐藏你的名字。",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

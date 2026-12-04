@@ -1102,7 +1102,7 @@ def _settings_groups() -> list[dict]:
             "rows": [
                 _row(
                     id="phone_access",
-                    hint="Use VOOL from your phone. Off by default.",
+                    hint="Use VOOL from your phone, Telegram or Discord. Off by default.",
                     label="Use VOOL from my phone",
                     kind="custom", widget="phone_access",
                     help="Off by default. Choose your home or private network, then pair your phone. Turning this off closes phone access.",
@@ -1433,6 +1433,7 @@ h1 { margin:0 0 4px; font-size:26px; font-weight:700; letter-spacing:-.2px; }
 .row { display:flex; align-items:flex-start; gap:18px; padding:14px 16px; border-bottom:1px solid var(--border); }
 .row:last-child { border-bottom:none; }
 .row.hit { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); }
+.hit-nested { outline:2px solid var(--accent); outline-offset:3px; border-radius:6px; }
 /* A row is the setting's words beside its control. The control column takes what it needs, up to half the row
    (or 240px on a narrow row, so a field keeps its usual width), and wraps inside that; the words keep the rest.
    Sized only by its content, a control holding a sentence (the Browser switch's note, a select with a long
@@ -1619,6 +1620,9 @@ label.inline { cursor:pointer; }
 const MODEL = __SETTINGS_MODEL__;
 const LANGUAGES = __LANGUAGE_CATALOG__;
 const BUILD_COMMIT = "__PAGE_BUILD_COMMIT__";
+/* The short labels each panel draws inside itself, as catalog keys (core/settings_search_index.py),
+   so the search finds a choice inside a panel in the reader's language. */
+const PANEL_LABEL_KEYS = __PANEL_LABEL_KEYS__;
 /* Page-chrome strings resolve through the i18n bootstrap's VOOLT (it is injected before this
    script and defines it); the fallback literals are the English catalog source. The settings
    MODEL itself is localized server-side before it is embedded here. */
@@ -1923,27 +1927,72 @@ const SEARCH_SYNONYMS = {
   password: ['passphrase', 'key', 'pin'], pin: ['passphrase'], name: ['call you', 'called'],
   bitcoin: ['crypto', 'wallet'], money: ['spend', 'budget', 'wallet'], cost: ['spend', 'budget', 'price'],
   backup: ['export'], restore: ['import'], data: ['memory', 'remember', 'privacy'],
+  internet: ['online', 'offline', 'web'], offline: ['online', 'local only', 'on this computer'], online: ['cloud', 'web'],
+  alerts: ['notification', 'notify'], alert: ['notification', 'notify'], notifications: ['alerts'],
+  attachments: ['attached', 'attachment'], attachment: ['attached'], files: ['folders', 'attached'],
   /* the same everyday requests typed in German */
   löschen: ['vergessen', 'entfernen'], entfernen: ['vergessen', 'löschen'], daten: ['gedächtnis', 'merkt', 'privatsphäre'],
 };
 /* Small words carry no meaning in a settings search: "delete my data" is searched as "delete data". */
 const SEARCH_STOPWORDS = new Set(['my', 'the', 'a', 'an', 'to', 'of', 'for', 'i', 'me', 'how', 'do', 'can', 'all', 'and',
+  'turn', 'switch', 'set', 'change', 'where', 'is', 'are', 'what', 'which', 'who',
+  /* on/off words say what to do with a setting, not which one: every switch is on or off */
+  'on', 'off', 'stop', 'start', 'enable', 'disable', 'allow', 'block',
   'mein', 'meine', 'meinen', 'meiner', 'die', 'der', 'das', 'den', 'dem', 'ein', 'eine', 'einen', 'ich', 'wie', 'alle', 'und', 'zu']);
 /* Where an everyday request belongs when several rows match it. */
 const SEARCH_PREFER = { delete: 'profile_items', erase: 'profile_items', wipe: 'profile_items', forget: 'profile_items', data: 'profile_items',
   löschen: 'profile_items', vergessen: 'profile_items', daten: 'profile_items' };
 /* Words for something Settings does not have: said plainly instead of a wrong section. */
-const SEARCH_ABSENT = {
-  dark: T('settings.search.no_dark', 'VOOL has one colour scheme, so there is no light or dark setting.'),
-  light: T('settings.search.no_dark', 'VOOL has one colour scheme, so there is no light or dark setting.'),
-  theme: T('settings.search.no_theme', 'VOOL has one colour scheme, so there is no theme setting.'),
-  /* the same requests typed in German (the most used non-English app language) */
-  dunkel: T('settings.search.no_dark', 'VOOL has one colour scheme, so there is no light or dark setting.'),
-  hell: T('settings.search.no_dark', 'VOOL has one colour scheme, so there is no light or dark setting.'),
-  thema: T('settings.search.no_theme', 'VOOL has one colour scheme, so there is no theme setting.'),
-  design: T('settings.search.no_theme', 'VOOL has one colour scheme, so there is no theme setting.'),
-};
-function rowText(r) { return [r.label, r.hint, r.help, r.keywords, r.groupTitle].filter(Boolean).join(' ').toLowerCase(); }
+/* Appearance has a theme setting, so nothing is listed here today; the hook stays for the next absent thing. */
+const SEARCH_ABSENT = {};
+/* The labels a panel draws inside itself, in the reader's language. */
+function nestedText(r) {
+  if (r._nested === undefined) r._nested = (PANEL_LABEL_KEYS[r.widget] || []).map(k => T(k, '')).filter(Boolean).join(' \n ').toLowerCase();
+  return r._nested;
+}
+function rowText(r) { return [r.label, r.hint, r.help, r.keywords, r.groupTitle, nestedText(r)].filter(Boolean).join(' ').toLowerCase(); }
+/* How well a row answers the words: each word scores by the best place it is found (the row's own name 4, a
+   choice inside its panel 3, its search words 2, its help 1), and the row scores by its weakest word. */
+function rowScore(r, q) {
+  if (!q || !matches(r, q)) return 0;
+  const fields = [[String(r.label || '').toLowerCase(), 4], [nestedText(r), 3], [String(r.keywords || '').toLowerCase(), 2],
+    [[r.hint, r.help, r.groupTitle].filter(Boolean).join(' ').toLowerCase(), 1]];
+  const words = queryWords(q);
+  /* A word found as typed counts fully; found only through a synonym, a little less. */
+  const fieldScore = (t, w, s) => (t.includes(w) || t.includes(wordStem(w)) ? s : (wordHit(t, w) ? s - 0.5 : 0));
+  const weakest = Math.min(...words.map(w => Math.max(0, ...fields.map(([t, s]) => fieldScore(t, w, s)))));
+  /* The words together, as typed, in the row's name or one of its choices beat the same words scattered. */
+  const phrase = words.join(' ');
+  const together = words.length > 1 && (fields[0][0].includes(phrase) || fields[1][0].includes(phrase)) ? 0.5 : 0;
+  /* Between rows otherwise equal, the one that names the words in more places is the better home. */
+  const spread = words.reduce((sum, w) => { const hit = fields.filter(([t]) => wordHit(t, w)); return sum + Math.max(0, ...hit.map(([, s]) => s)) + hit.length / 10; }, 0) / 100;
+  return weakest + together + spread;
+}
+/* A search that found a choice inside a panel opens the panel at that choice: the folded parts around it open,
+   and it is marked and scrolled into view. Panels draw after their reads land, so this looks again briefly. */
+function revealNested(rowNode, q) {
+  const words = queryWords(q);
+  const started = Date.now();
+  document.querySelectorAll('.hit-nested').forEach(n => n.classList.remove('hit-nested'));
+  const look = () => {
+    if (!rowNode.isConnected || state.query !== q) return;
+    const candidates = [...rowNode.querySelectorAll('label, legend, summary, button, h3, h4, option, [role="tab"], .phone-right, .chat-app-tab')]
+      .filter(n => { const t = (n.textContent || '').toLowerCase(); return t.length <= 160 && words.every(w => wordHit(t, w)); });
+    const found = candidates.sort((a, b) => a.textContent.length - b.textContent.length)[0];
+    if (!found) { if (Date.now() - started < 4000) setTimeout(look, 200); return; }
+    const spot = found.tagName === 'OPTION' ? found.closest('select') || found : found;
+    for (let d = spot.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    document.querySelectorAll('.hit-nested').forEach(n => n.classList.remove('hit-nested'));
+    spot.classList.add('hit-nested');
+    try { spot.scrollIntoView({ block: 'center' }); } catch (_) { /* still marked */ }
+  };
+  look();
+}
+function bestRow(q) {
+  let best = null, top = 0;
+  ALL_ROWS.forEach(r => { const s = rowScore(r, q); if (s > top) { top = s; best = r; } });
+  return best;
+}
 function queryWords(q) {
   const words = String(q || '').split(/\s+/).filter(Boolean);
   const meaningful = words.filter(w => !SEARCH_STOPWORDS.has(w));
@@ -1955,7 +2004,9 @@ function preferredRow(q) {
   return r && matches(r, q) ? r : null;
 }
 function absentNote(q) { return queryWords(q).map(w => SEARCH_ABSENT[w]).find(Boolean) || ''; }
-function wordHit(text, w) { return text.includes(w) || (SEARCH_SYNONYMS[w] || []).some(x => text.includes(x)); }
+/* "going" also finds "Go online", "limits" also finds "limit". */
+function wordStem(w) { return w.length > 4 && w.endsWith('ing') ? w.slice(0, -3) : (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w); }
+function wordHit(text, w) { return text.includes(w) || text.includes(wordStem(w)) || (SEARCH_SYNONYMS[w] || []).some(x => text.includes(x)); }
 function matches(r, q) { if (!q) return true; const t = rowText(r); return queryWords(q).every(w => wordHit(t, w)); }
 function labelMatches(r, q) { const t = String(r.label || '').toLowerCase(); return !!q && queryWords(q).every(w => wordHit(t, w)); }
 function hitsFor(groupId, q) { return ALL_ROWS.filter(r => r.group === groupId && matches(r, q)).length; }
@@ -2295,7 +2346,9 @@ function renderPane() {
          field, so the person can type at once; a setting with no field to type in keeps the page's focus. */
       const field = target.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
       if (field) { try { field.focus({ preventScroll: true }); field.scrollIntoView({ block: 'center' }); } catch (_) { /* a frame that refuses focus still shows the setting */ } }
+      if (state.revealQuery) revealNested(target, state.revealQuery);
     }
+    state.revealQuery = '';
     state.focusRow = '';
   } else if (pane && keepTop && pane.scrollTop !== keepTop) pane.scrollTop = keepTop;
 }
@@ -7272,11 +7325,11 @@ async function reconcile() {
 /* ------------------------------------------------------------------ search + keys */
 function onSearch(value) {
   state.query = String(value || '').trim().toLowerCase();
-  const labelHit = preferredRow(state.query) || ALL_ROWS.find(r => labelMatches(r, state.query));
-  const first = labelHit ? MODEL.find(g => g.id === labelHit.group) : MODEL.find(g => hitsFor(g.id, state.query) > 0);
+  const pick = state.query ? (preferredRow(state.query) || bestRow(state.query)) : null;
+  const first = pick ? MODEL.find(g => g.id === pick.group) : null;
   if (state.query && first) {
-    const firstRow = labelHit || ALL_ROWS.find(r => r.group === first.id && matches(r, state.query));
-    go(first.id, firstRow ? firstRow.id : undefined);
+    state.revealQuery = state.query;
+    go(first.id, pick.id);
     live(ALL_ROWS.filter(r => matches(r, state.query)).length + ' settings match');
   } else {
     renderNav();
@@ -7598,6 +7651,24 @@ def _localized_settings_groups(ui_locale: str) -> list[dict]:
     return localized
 
 
+_PANEL_KEYS_CACHE: dict[str, str] = {}
+
+
+def _panel_label_keys(page: str) -> str:
+    """The page's panel label index as JSON; the page's script is the same for every language, so once per process."""
+    import hashlib
+
+    from core.i18n.catalog import catalog_for
+    from core.settings_search_index import panel_keys
+
+    digest = hashlib.sha256(page.encode("utf-8")).hexdigest()
+    if digest not in _PANEL_KEYS_CACHE:
+        english = catalog_for("en")
+        _PANEL_KEYS_CACHE.clear()
+        _PANEL_KEYS_CACHE[digest] = json.dumps(panel_keys(page, {key: english.text(key) for key in english.keys}), separators=(",", ":"))
+    return _PANEL_KEYS_CACHE[digest]
+
+
 def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", appearance: tuple[str, int] | None = None) -> str:
     """The Settings page: one declarative model, rendered by one script, bound to the authorities
     that already own each value."""
@@ -7643,7 +7714,8 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
     logo = Path(__file__).with_name("assets") / "vool-logo-dark.png"
     logo_uri = ("data:image/png;base64," + b64encode(logo.read_bytes()).decode("ascii")) if logo.is_file() else "data:,"
     return (
-        page.replace("__SETTINGS_MODEL__", model)
+        page.replace("__PANEL_LABEL_KEYS__", _panel_label_keys(page))
+        .replace("__SETTINGS_MODEL__", model)
         .replace("__VOOL_LOGO_URI__", logo_uri, 1)
         .replace("__LANGUAGE_CATALOG__", catalog)
         .replace("__PLUGIN_MANAGED_SLOTS__", json.dumps(retired_slots()))

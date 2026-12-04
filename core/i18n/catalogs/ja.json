@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "通知、おやすみ時間、サウンド、システム通知。",
     "settings.row.appearance_theme.hint": "ライト、ダーク、またはこのコンピューターに合わせる。",
     "settings.row.companion_pet_panel.hint": "デスクトップにいられる小さなペット。",
-    "settings.row.phone_access.hint": "スマートフォンから VOOL を使います。既定でオフ。",
+    "settings.row.phone_access.hint": "スマートフォン、Telegram、Discord から VOOL を使います。既定でオフ。",
     "settings.card.advanced.screen.title": "画面共有",
     "settings.card.advanced.pages.title": "追加のページ",
     "settings.row.hide_name_on_screen.hint": "画面を共有する前に名前を隠します。",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

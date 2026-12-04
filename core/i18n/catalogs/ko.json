@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "알림, 방해 금지 시간, 소리, 시스템 알림.",
     "settings.row.appearance_theme.hint": "라이트, 다크 또는 이 컴퓨터 설정 따르기.",
     "settings.row.companion_pet_panel.hint": "바탕화면에 앉아 있을 수 있는 작은 펫.",
-    "settings.row.phone_access.hint": "휴대폰에서 VOOL을 사용합니다. 기본값은 꺼짐.",
+    "settings.row.phone_access.hint": "휴대폰, Telegram 또는 Discord에서 VOOL을 사용합니다. 기본값은 꺼짐입니다.",
     "settings.card.advanced.screen.title": "화면 공유",
     "settings.card.advanced.pages.title": "추가 페이지",
     "settings.row.hide_name_on_screen.hint": "화면을 공유하기 전에 이름을 숨깁니다.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
     "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

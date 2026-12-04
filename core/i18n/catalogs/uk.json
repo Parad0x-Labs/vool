@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "Сповіщення, тихі години, звук і системні сповіщення.",
     "settings.row.appearance_theme.hint": "Світла, темна або як на цьому комп’ютері.",
     "settings.row.companion_pet_panel.hint": "Маленький улюбленець, який може сидіти на робочому столі.",
-    "settings.row.phone_access.hint": "Користуйтеся VOOL з телефона. Типово вимкнено.",
+    "settings.row.phone_access.hint": "Користуйтеся VOOL з телефона, Telegram або Discord. Типово вимкнено.",
     "settings.card.advanced.screen.title": "Показ екрана",
     "settings.card.advanced.pages.title": "Додаткові сторінки",
     "settings.row.hide_name_on_screen.hint": "Сховайте своє ім’я перед показом екрана.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
     "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

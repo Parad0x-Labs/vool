@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "التنبيهات وساعات الهدوء والصوت وإشعارات النظام.",
     "settings.row.appearance_theme.hint": "فاتح أو داكن أو مثل هذا الحاسوب.",
     "settings.row.companion_pet_panel.hint": "حيوان أليف صغير يمكنه الجلوس على سطح المكتب.",
-    "settings.row.phone_access.hint": "استخدم VOOL من هاتفك. متوقف افتراضيًا.",
+    "settings.row.phone_access.hint": "استخدم VOOL من هاتفك أو من Telegram أو Discord. متوقف افتراضيًا.",
     "settings.card.advanced.screen.title": "مشاركة الشاشة",
     "settings.card.advanced.pages.title": "صفحات إضافية",
     "settings.row.hide_name_on_screen.hint": "أخفِ اسمك قبل مشاركة شاشتك.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

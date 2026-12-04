@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "Cảnh báo, giờ yên tĩnh, âm thanh và thông báo hệ thống.",
     "settings.row.appearance_theme.hint": "Sáng, tối hoặc theo máy tính này.",
     "settings.row.companion_pet_panel.hint": "Một thú cưng nhỏ có thể ngồi trên màn hình của bạn.",
-    "settings.row.phone_access.hint": "Dùng VOOL từ điện thoại. Mặc định tắt.",
+    "settings.row.phone_access.hint": "Dùng VOOL từ điện thoại, Telegram hoặc Discord. Mặc định tắt.",
     "settings.card.advanced.screen.title": "Chia sẻ màn hình",
     "settings.card.advanced.pages.title": "Trang bổ sung",
     "settings.row.hide_name_on_screen.hint": "Ẩn tên bạn trước khi chia sẻ màn hình.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

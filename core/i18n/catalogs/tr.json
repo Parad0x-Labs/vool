@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "Uyarılar, sessiz saatler, ses ve sistem bildirimleri.",
     "settings.row.appearance_theme.hint": "Açık, koyu veya bu bilgisayardaki gibi.",
     "settings.row.companion_pet_panel.hint": "Masaüstünüzde durabilen küçük bir evcil hayvan.",
-    "settings.row.phone_access.hint": "VOOL'u telefonunuzdan kullanın. Varsayılan olarak kapalı.",
+    "settings.row.phone_access.hint": "VOOL'u telefonunuzdan, Telegram'dan veya Discord'dan kullanın. Varsayılan olarak kapalı.",
     "settings.card.advanced.screen.title": "Ekran paylaşımı",
     "settings.card.advanced.pages.title": "Ek sayfalar",
     "settings.row.hide_name_on_screen.hint": "Ekranınızı paylaşmadan önce adınızı gizleyin.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
     "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

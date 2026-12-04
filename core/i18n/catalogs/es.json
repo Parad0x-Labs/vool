@@ -5045,7 +5045,7 @@
     "settings.row.notifications_panel.hint": "Avisos, horas de silencio, sonido y notificaciones del sistema.",
     "settings.row.appearance_theme.hint": "Claro, oscuro o igual que este ordenador.",
     "settings.row.companion_pet_panel.hint": "Una pequeña mascota que puede estar en tu escritorio.",
-    "settings.row.phone_access.hint": "Usa VOOL desde tu teléfono. Desactivado por defecto.",
+    "settings.row.phone_access.hint": "Usa VOOL desde tu teléfono, Telegram o Discord. Desactivado de forma predeterminada.",
     "settings.card.advanced.screen.title": "Compartir pantalla",
     "settings.card.advanced.pages.title": "Páginas extra",
     "settings.row.hide_name_on_screen.hint": "Oculta tu nombre antes de compartir la pantalla.",
@@ -5859,7 +5859,7 @@
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
     "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "bcdbfa3f4e9f02bd5ba7e52552f58697b608f127c39616bd666fd46da26be5fa",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
