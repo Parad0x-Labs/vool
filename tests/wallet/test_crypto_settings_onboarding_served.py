@@ -116,7 +116,7 @@ def _open_settings(browser, daemon):
     page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(daemon.base_url) else route.abort())
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(daemon.base_url + "/settings#wallet", wait_until="networkidle")
-    page.wait_for_selector("#cryptoHost", timeout=20_000)
+    page.wait_for_selector('[data-row="wallet_enabled"]', timeout=20_000)
     return page, errors, console
 
 
@@ -173,7 +173,9 @@ def test_fresh_profile_settings_onboarding_solana_then_evm_with_every_control(se
         assert row.locator(".badge").text_content() == "Pilot"
         switch = row.locator('button.sw[role="switch"]')
         assert switch.get_attribute("aria-checked") == "false"
-        assert page.locator("#vwCxOff").count() == 1 and "Crypto is off" in page.locator("#vwCxOff").text_content()
+        # While Crypto is off the switch is the only thing shown: no wallet setup rows (#365).
+        assert not page.locator('[data-row="crypto_networks"]').is_visible()
+        assert not page.locator('[data-row="wallet_legacy"]').is_visible()
         assert page.locator("#paneBody").text_content().find("Testnets only") < 0
         status_before = _get(daemon, "/api/wallet/status")["status"]
         assert status_before["enabled"] is False and status_before.get("accounts", []) == []
@@ -340,7 +342,7 @@ def test_fresh_profile_settings_onboarding_solana_then_evm_with_every_control(se
         # --- off again: the section stays discoverable, the rows go, nothing is deleted ----------------------------------
         with page.expect_response(lambda r: r.url.endswith("/api/settings/prefs") and r.request.method == "POST"):
             page.locator('[data-row="wallet_enabled"] button.sw').click()
-        page.wait_for_selector("#vwCxOff", timeout=15_000)
+        page.wait_for_selector('[data-row="crypto_networks"]', state="hidden", timeout=15_000)
         assert page.locator("#paneTitle").text_content() == "Crypto"
         assert not any(backup in line or evm_backup in line or PIN in line or PASSWORD in line for line in console), "no secret in the console"
         assert not errors, errors
