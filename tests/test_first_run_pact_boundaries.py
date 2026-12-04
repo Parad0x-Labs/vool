@@ -71,7 +71,10 @@ def test_reopening_one_door_degrades_the_census_and_the_sentence_narrows(pact_ri
     assert census["residuals"]  # the narrow truth names its residuals
 
 
-def test_turning_the_composite_off_restores_product_defaults_and_keeps_the_wallet_frozen(pact_rig):
+def test_turning_the_composite_off_restores_what_was_on_before_and_keeps_the_wallet_frozen(pact_rig):
+    # Leaving local-only puts back exactly what was on before it, never more (SETTINGS-AUDIT 2026-12-04: it used
+    # to switch web lookups and going online on its own both ON, whatever the person had chosen).
+    policy_engine.set_operator_policy_values({"system.allow_web_fallback": True, "network.outbound_enabled": False})
     snap = pact_rig.pact()
     pact_rig.post("/api/onboarding/pact/boundary", {"key": "local_only_composite", "value": True, "expect_revision": snap["revision"]})
     snap = pact_rig.pact()
@@ -81,4 +84,4 @@ def test_turning_the_composite_off_restores_product_defaults_and_keeps_the_walle
     assert status == 200
     assert policy_engine.local_only_mode() is False
     assert policy_engine.allow_web_fallback() is True
-    assert policy_engine.get("network.outbound_enabled") is True
+    assert policy_engine.get("network.outbound_enabled") is False

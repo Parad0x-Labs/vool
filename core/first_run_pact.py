@@ -930,8 +930,10 @@ def set_boundary(key: str, value: bool, *, expect_revision: int | None = None) -
             # may flip them without taking the tour. That write touches ONLY the owning
             # policy: the pact file is left exactly as it is (LP6), and the local-only veto
             # below applies unchanged. Every other boundary key stays refused there.
+            # "Keep VOOL offline" (Settings > Privacy & Permissions) is the same composite as the tour's
+            # local-only step, so a home that predates the tour may flip it too (SETTINGS-AUDIT fix 2).
             settings_only = (
-                clean_key in {BOUNDARY_KEY_WEB, BOUNDARY_KEY_OUTBOUND}
+                clean_key in {BOUNDARY_KEY_WEB, BOUNDARY_KEY_OUTBOUND, BOUNDARY_KEY_COMPOSITE}
                 and current.get("state") == STATE_NOT_APPLICABLE
             )
             if not settings_only:
@@ -1064,10 +1066,28 @@ def set_boundary(key: str, value: bool, *, expect_revision: int | None = None) -
     }
 
 
+def _restore_path():
+    from core.runtime_paths import active_config_home_dir
+
+    return active_config_home_dir() / "offline_restore.json"
+
+
 def _set_composite(on: bool) -> None:
     from core import policy_engine
 
     if on:
+        # What was on before going offline, so leaving offline puts back exactly that and never turns on
+        # something the person had off (SETTINGS-AUDIT fix 2: "never silently restore permissions").
+        if not policy_engine.local_only_mode():
+            before = {
+                "system.allow_web_fallback": policy_engine.allow_web_fallback(),
+                "network.outbound_enabled": policy_engine.get("network.outbound_enabled", False) is True,
+            }
+            path = _restore_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(before))
+            os.replace(temporary, path)
         policy_engine.set_operator_policy_values(
             {
                 "system.local_only_mode": True,
@@ -1080,15 +1100,20 @@ def _set_composite(on: bool) -> None:
         # the wallet panic freeze is applied by the caller as its OWN named effect
         # (wallet_freeze) so a partial composite is observable and truthful
     else:
-        # Leaving the composite restores the product defaults for the three policy
-        # keys. The wallet panic freeze is deliberately NOT lifted here: unfreezing
-        # is an OS-consent-gated action (wallet law), so it stays frozen and the
-        # details view says so honestly.
+        # Leaving the composite puts web lookups and going online on their own back the way they were
+        # before it was switched on; with no record of that (a home that went local-only another way),
+        # they stay off until the person turns them on. The wallet panic freeze is deliberately NOT lifted
+        # here: unfreezing is an OS-consent-gated action (wallet law), so it stays frozen and the details
+        # view says so honestly.
+        try:
+            before = json.loads(_restore_path().read_text())
+        except (OSError, ValueError):
+            before = {}
         policy_engine.set_operator_policy_values(
             {
                 "system.local_only_mode": False,
-                "system.allow_web_fallback": True,
-                "network.outbound_enabled": True,
+                "system.allow_web_fallback": before.get("system.allow_web_fallback") is True,
+                "network.outbound_enabled": before.get("network.outbound_enabled") is True,
             }
         )
 

@@ -2612,7 +2612,7 @@
     "settings.row.show_answer_details.label": "Rodyti, kuris modelis ar įrankis atsakė",
     "settings.row.web_lookups.help": "Kai klausiate ko nors, kam reikia paieškos, VOOL gali ieškoti atsakymo internete. Numatytai išjungta: kol to neįjungsite, paieškai niekas neišeina į internetą.",
     "settings.row.web_lookups.label": "Interneto paieška",
-    "settings.row.web_lookups.local_only_note": "Režimas „Tik lokaliai“ įjungtas visam šiam kompiuteriui, todėl tai lieka išjungta. Nustatymuose nėra jungiklio režimui „Tik lokaliai“ išjungti.",
+    "settings.row.web_lookups.local_only_note": "Įjungta „Laikyti VOOL neprisijungusį“, todėl tai lieka išjungta. Pirmiausia išjunkite tai.",
     "settings.row.web_lookups.retry_note": "VOOL dabar nepavyko to pakeisti. Netrukus bandykite dar kartą.",
     "settings.row_cleared": "Išvalyta",
     "settings.row_loading": "Įkeliama…",
@@ -2866,7 +2866,7 @@
     "run.queue_reroute_failed_summary": "Šis pokalbis baigia ėjimą, o pranešimo nepavyko įdėti į eilę",
     "settings.row.automatic_checks.label": "Prisijungti prie interneto savarankiškai",
     "settings.row.automatic_checks.help": "Leidžia VOOL prisijungti prie interneto savarankiškai, jums nepaprašius. Kai tai įjungta, VOOL paleidimo metu gali atsisiųsti trūkstamą vietinį modelį, patikrinti, kurie debesijos modeliai pasiekiami, tikrinti atnaujinimus ir sinchronizuoti jūsų pasirinktus internetinius kalendorius. Jei šis kompiuteris nustatytas viešajam VOOL tinklui, VOOL taip pat praneša tam tinklui, kai yra prisijungęs. Kol tai išjungta, VOOL nieko iš to nedaro, net kai paspaudžiate „Tikrinti atnaujinimus“ ar „Sinchronizuoti dabar“. Jūsų klausimams tai neturi įtakos: interneto paieška turi savo jungiklį. Pagal numatytuosius nustatymus išjungta.",
-    "settings.row.automatic_checks.local_only_note": "Režimas „Tik lokaliai“ įjungtas visam šiam kompiuteriui, todėl tai lieka išjungta. Nustatymuose nėra jungiklio režimui „Tik lokaliai“ išjungti.",
+    "settings.row.automatic_checks.local_only_note": "Įjungta „Laikyti VOOL neprisijungusį“, todėl tai lieka išjungta. Pirmiausia išjunkite tai.",
     "settings.row.automatic_checks.retry_note": "VOOL dabar nepavyko to pakeisti. Netrukus bandykite dar kartą.",
     "settings.switch.read_failed": "VOOL nepavyko perskaityti šio nustatymo. Atidarykite Nustatymus iš naujo ir bandykite dar kartą.",
     "settings.switch.saving": "Įrašoma…",
@@ -5873,9 +5873,12 @@
     "settings.quick.app_language_hint": "Meniu ir mygtukų kalba.",
     "xfull.advanced": "Išplėstiniai: X funkcijos, kainos ir ribos",
     "xfull.count": "Leidžiamos X funkcijos: {count}.",
-    "phone.right.manage_chats": "Pervadinti, archyvuoti ir ištrinti pokalbius"
+    "phone.right.manage_chats": "Pervadinti, archyvuoti ir ištrinti pokalbius",
+    "settings.row.keep_offline.label": "Laikyti VOOL neprisijungusį",
+    "settings.row.keep_offline.hint": "Vienoje vietoje sustabdykite viską, kas jungiasi prie interneto.",
+    "settings.row.keep_offline.help": "Kol tai įjungta, VOOL visai nesijungia prie interneto: jokių paieškų internete, naršyklės, debesijos modelių ar savarankiškų patikrų. Viskas veikia šiame kompiuteryje. Jei turite piniginę, jos mokėjimai taip pat įšaldomi; atšaldyti galima skiltyje „Kriptovaliuta“. Išjungus, paieškos internete ir savarankiškas jungimasis grąžinami į ankstesnę būseną."
   },
-  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
+  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

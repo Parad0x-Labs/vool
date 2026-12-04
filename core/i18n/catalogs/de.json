@@ -2612,7 +2612,7 @@
     "settings.row.show_answer_details.label": "Zeigen, welches Modell oder Werkzeug geantwortet hat",
     "settings.row.web_lookups.help": "Wenn du etwas fragst, das eine Recherche braucht, kann VOOL dafür im Web suchen. Standardmäßig aus: Für Suchen geht nichts online, bis du das einschaltest.",
     "settings.row.web_lookups.label": "Websuchen",
-    "settings.row.web_lookups.local_only_note": "Der Nur-lokal-Modus ist für diesen ganzen Computer an, deshalb bleibt das aus. In den Einstellungen gibt es keinen Schalter, um den Nur-lokal-Modus auszuschalten.",
+    "settings.row.web_lookups.local_only_note": "„VOOL offline halten“ ist an, deshalb bleibt das aus. Schalte das zuerst aus.",
     "settings.row.web_lookups.retry_note": "VOOL konnte das gerade nicht ändern. Versuche es gleich noch einmal.",
     "settings.row_cleared": "Gelöscht",
     "settings.row_loading": "Wird geladen…",
@@ -2866,7 +2866,7 @@
     "run.queue_reroute_failed_summary": "Dieser Chat beendet gerade einen Zug, und die Nachricht konnte nicht in die Warteschlange gestellt werden",
     "settings.row.automatic_checks.label": "Von selbst online gehen",
     "settings.row.automatic_checks.help": "Erlaubt VOOL, von selbst online zu gehen, ohne dass du fragst. Wenn das an ist, kann VOOL beim Start ein fehlendes lokales Modell herunterladen, prüfen, welche Cloud-Modelle verfügbar sind, nach Updates suchen und die Online-Kalender synchronisieren, die du gewählt hast. Wenn dieser Computer für das öffentliche VOOL-Netz eingerichtet ist, meldet VOOL diesem Netz außerdem, wann es online ist. Solange das aus ist, tut VOOL nichts davon, auch nicht, wenn du „Nach Updates suchen“ oder „Jetzt synchronisieren“ drückst. Deine Fragen sind davon nicht betroffen: Websuchen haben einen eigenen Schalter. Standardmäßig aus.",
-    "settings.row.automatic_checks.local_only_note": "Der Nur-lokal-Modus ist für diesen ganzen Computer an, deshalb bleibt das aus. In den Einstellungen gibt es keinen Schalter, um den Nur-lokal-Modus auszuschalten.",
+    "settings.row.automatic_checks.local_only_note": "„VOOL offline halten“ ist an, deshalb bleibt das aus. Schalte das zuerst aus.",
     "settings.row.automatic_checks.retry_note": "VOOL konnte das gerade nicht ändern. Versuche es gleich noch einmal.",
     "settings.switch.read_failed": "VOOL konnte diese Einstellung nicht lesen. Öffne die Einstellungen erneut, um es noch einmal zu versuchen.",
     "settings.switch.saving": "Wird gespeichert…",
@@ -5873,9 +5873,12 @@
     "settings.quick.app_language_hint": "Die Sprache von Menüs und Schaltflächen.",
     "xfull.advanced": "Erweitert: X-Funktionen, Kosten und Limits",
     "xfull.count": "{count} X-Funktionen erlaubt.",
-    "phone.right.manage_chats": "Chats umbenennen, archivieren und löschen"
+    "phone.right.manage_chats": "Chats umbenennen, archivieren und löschen",
+    "settings.row.keep_offline.label": "VOOL offline halten",
+    "settings.row.keep_offline.hint": "Alles, was online geht, an einer Stelle pausieren.",
+    "settings.row.keep_offline.help": "Solange dies an ist, geht VOOL gar nicht online: keine Websuchen, kein Browser, keine Cloud-Modelle und keine Prüfungen von selbst. Alles läuft auf diesem Computer. Wallet-Zahlungen werden ebenfalls eingefroren, falls du eine Wallet hast; das Auftauen bleibt unter Krypto. Ausschalten stellt Websuchen und das selbstständige Online-Gehen so wieder her, wie sie vorher waren."
   },
-  "source_catalog_sha256": "2e3e9180f2144885e2659d8a459ddecd0b5753e43605ab25dfcb4af1de565270",
+  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
