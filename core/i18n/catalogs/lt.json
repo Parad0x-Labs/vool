@@ -5863,7 +5863,7 @@
     "chat.link_check.open": "Atidaryti",
     "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
   },
-  "source_catalog_sha256": "227ad7c0b4d534b7c6f2b631c285c71c15fc9201a89a60872748cc6b7d8208da",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
