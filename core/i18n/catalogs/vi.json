@@ -5798,7 +5798,7 @@
     "bets.side_no": "Không",
     "bets.line": "{title}: {side}, {count} hợp đồng, mỗi hợp đồng {price}. Tối đa {max}.",
     "bets.title": "Cược Kalshi",
-    "bets.off_note": "Đặt cược đang tắt. Để VOOL đặt cược trên Kalshi, hãy đặt mức tối đa nó được cược ở bên dưới. Mỗi lệnh cược vẫn chờ bạn phê duyệt, trừ khi bạn cấp quyền.",
+    "bets.off_note": "Đặt cược đang tắt. Bật lên để đặt mức VOOL được cược. Mỗi lần cược vẫn chờ bạn duyệt, trừ khi bạn cấp quyền.",
     "bets.used_today": "Đã dùng trong 24 giờ qua: {spent} trên {daily}.",
     "bets.per_bet": "Tối đa mỗi lần cược ($)",
     "bets.per_day": "Tối đa mỗi ngày ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Đổi tên, lưu trữ và xóa cuộc trò chuyện",
     "settings.row.keep_offline.label": "Giữ VOOL ngoại tuyến",
     "settings.row.keep_offline.hint": "Tạm dừng mọi thứ kết nối mạng, ở một nơi.",
-    "settings.row.keep_offline.help": "Khi bật mục này, VOOL hoàn toàn không kết nối mạng: không tìm kiếm web, không trình duyệt, không mô hình đám mây và không tự kiểm tra. Mọi thứ chạy trên máy tính này. Thanh toán từ ví cũng bị đóng băng nếu bạn có ví; bỏ đóng băng vẫn nằm trong Tiền mã hóa. Tắt mục này sẽ đưa tìm kiếm web và tự kết nối mạng về như trước."
+    "settings.row.keep_offline.help": "Khi bật mục này, VOOL hoàn toàn không kết nối mạng: không tìm kiếm web, không trình duyệt, không mô hình đám mây và không tự kiểm tra. Mọi thứ chạy trên máy tính này. Thanh toán từ ví cũng bị đóng băng nếu bạn có ví; bỏ đóng băng vẫn nằm trong Tiền mã hóa. Tắt mục này sẽ đưa tìm kiếm web và tự kết nối mạng về như trước.",
+    "bets.switch": "Cho phép đặt cược bằng tiền thật trên Kalshi",
+    "bets.active_permissions": "Đặt cược không cần hỏi: {count} quyền đang bật, liệt kê bên dưới.",
+    "bets.turn_on": "Bật với các giới hạn này",
+    "bets.need_limits": "Đặt cả hai giới hạn lớn hơn 0 để bật đặt cược.",
+    "bets.limits_saved_plain": "Đã lưu giới hạn.",
+    "bets.turned_off": "Đặt cược đã tắt. Không lần cược nào được đặt, và không quyền nào có thể đặt cược."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5798,7 +5798,7 @@
     "bets.side_no": "Por el no",
     "bets.line": "{title}: {side}, {count} contratos a {price} cada uno. Como máximo {max}.",
     "bets.title": "Apuestas en Kalshi",
-    "bets.off_note": "Las apuestas están desactivadas. Para que VOOL pueda apostar en Kalshi, indica abajo lo máximo que puede apostar. Cada apuesta sigue esperando tu aprobación, salvo que des un permiso.",
+    "bets.off_note": "Las apuestas están desactivadas. Actívalas para fijar cuánto puede apostar VOOL. Cada apuesta sigue esperando tu aprobación salvo que des un permiso.",
     "bets.used_today": "Usado en las últimas 24 horas: {spent} de {daily}.",
     "bets.per_bet": "Máximo por apuesta ($)",
     "bets.per_day": "Máximo por día ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Renombrar, archivar y eliminar chats",
     "settings.row.keep_offline.label": "Mantener VOOL sin conexión",
     "settings.row.keep_offline.hint": "Pausa todo lo que se conecta a internet, en un solo lugar.",
-    "settings.row.keep_offline.help": "Mientras esté activado, VOOL no se conecta a internet en absoluto: ni búsquedas web, ni navegador, ni modelos en la nube, ni comprobaciones por su cuenta. Todo funciona en este ordenador. Los pagos del monedero también se congelan, si tienes uno; descongelarlos sigue en Cripto. Al desactivarlo, las búsquedas web y las conexiones por su cuenta vuelven a como estaban."
+    "settings.row.keep_offline.help": "Mientras esté activado, VOOL no se conecta a internet en absoluto: ni búsquedas web, ni navegador, ni modelos en la nube, ni comprobaciones por su cuenta. Todo funciona en este ordenador. Los pagos del monedero también se congelan, si tienes uno; descongelarlos sigue en Cripto. Al desactivarlo, las búsquedas web y las conexiones por su cuenta vuelven a como estaban.",
+    "bets.switch": "Permitir apuestas con dinero real en Kalshi",
+    "bets.active_permissions": "Apuestas sin preguntar: {count} permiso(s) activo(s), abajo.",
+    "bets.turn_on": "Activar con estos límites",
+    "bets.need_limits": "Pon los dos límites por encima de 0 para activar las apuestas.",
+    "bets.limits_saved_plain": "Límites guardados.",
+    "bets.turned_off": "Las apuestas están desactivadas. No se hace ninguna apuesta y ningún permiso puede hacerla."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

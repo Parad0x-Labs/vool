@@ -5798,7 +5798,7 @@
     "bets.side_no": "いいえ",
     "bets.line": "{title}: {side}、{count} 契約、各 {price}。最大 {max}。",
     "bets.title": "Kalshi のベット",
-    "bets.off_note": "ベットはオフです。VOOL に Kalshi でベットさせるには、下でベットできる上限を設定してください。許可を与えない限り、どのベットもあなたの承認を待ちます。",
+    "bets.off_note": "賭けはオフです。VOOL が賭けてよい金額を決めるにはオンにしてください。許可を与えない限り、どの賭けもあなたの承認を待ちます。",
     "bets.used_today": "過去 24 時間の使用額: {daily} 中 {spent}。",
     "bets.per_bet": "1 回あたりの上限($)",
     "bets.per_day": "1 日あたりの上限($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "チャットの名前変更・アーカイブ・削除",
     "settings.row.keep_offline.label": "VOOL をオフラインに保つ",
     "settings.row.keep_offline.hint": "オンラインに接続するものすべてを、1 か所で一時停止します。",
-    "settings.row.keep_offline.help": "オンの間、VOOL はまったくオンラインに接続しません。ウェブ検索、ブラウザー、クラウドモデル、自動の確認はすべて行いません。すべてこのコンピューター上で動きます。ウォレットをお持ちなら、ウォレットの支払いも凍結されます（凍結の解除は「暗号資産」で行います）。オフにすると、ウェブ検索と自動のオンライン接続は元の状態に戻ります。"
+    "settings.row.keep_offline.help": "オンの間、VOOL はまったくオンラインに接続しません。ウェブ検索、ブラウザー、クラウドモデル、自動の確認はすべて行いません。すべてこのコンピューター上で動きます。ウォレットをお持ちなら、ウォレットの支払いも凍結されます（凍結の解除は「暗号資産」で行います）。オフにすると、ウェブ検索と自動のオンライン接続は元の状態に戻ります。",
+    "bets.switch": "Kalshi で実際のお金を使った賭けを許可",
+    "bets.active_permissions": "確認なしの賭け：有効な許可 {count} 件（下に表示）。",
+    "bets.turn_on": "この上限でオンにする",
+    "bets.need_limits": "賭けをオンにするには、両方の上限を 0 より大きくしてください。",
+    "bets.limits_saved_plain": "上限を保存しました。",
+    "bets.turned_off": "賭けはオフです。賭けは行われず、どの許可でも賭けることはできません。"
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

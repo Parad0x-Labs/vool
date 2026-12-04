@@ -5798,7 +5798,7 @@
     "bets.side_no": "Non",
     "bets.line": "{title} : {side}, {count} contrats à {price} chacun. Au maximum {max}.",
     "bets.title": "Paris Kalshi",
-    "bets.off_note": "Les paris sont désactivés. Pour que VOOL puisse parier sur Kalshi, indiquez ci-dessous le montant maximal qu’il peut miser. Chaque pari attend quand même votre approbation, sauf si vous donnez une permission.",
+    "bets.off_note": "Les paris sont désactivés. Activez-les pour fixer combien VOOL peut parier. Chaque pari attend toujours votre accord, sauf si vous donnez une autorisation.",
     "bets.used_today": "Utilisé ces dernières 24 heures : {spent} sur {daily}.",
     "bets.per_bet": "Maximum par pari ($)",
     "bets.per_day": "Maximum par jour ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Renommer, archiver et supprimer des discussions",
     "settings.row.keep_offline.label": "Garder VOOL hors ligne",
     "settings.row.keep_offline.hint": "Mettre en pause tout ce qui va en ligne, en un seul endroit.",
-    "settings.row.keep_offline.help": "Tant que c’est activé, VOOL ne va pas du tout en ligne : ni recherches web, ni navigateur, ni modèles cloud, ni vérifications de lui-même. Tout fonctionne sur cet ordinateur. Les paiements du portefeuille sont aussi gelés, si vous en avez un ; le dégel reste dans Crypto. Le désactiver remet les recherches web et les connexions automatiques comme elles étaient."
+    "settings.row.keep_offline.help": "Tant que c’est activé, VOOL ne va pas du tout en ligne : ni recherches web, ni navigateur, ni modèles cloud, ni vérifications de lui-même. Tout fonctionne sur cet ordinateur. Les paiements du portefeuille sont aussi gelés, si vous en avez un ; le dégel reste dans Crypto. Le désactiver remet les recherches web et les connexions automatiques comme elles étaient.",
+    "bets.switch": "Autoriser les paris en argent réel sur Kalshi",
+    "bets.active_permissions": "Paris sans demander : {count} autorisation(s) active(s), listée(s) ci-dessous.",
+    "bets.turn_on": "Activer avec ces limites",
+    "bets.need_limits": "Fixez les deux limites au-dessus de 0 pour activer les paris.",
+    "bets.limits_saved_plain": "Limites enregistrées.",
+    "bets.turned_off": "Les paris sont désactivés. Aucun pari n’est placé, et aucune autorisation ne peut en placer."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
