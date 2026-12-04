@@ -5041,7 +5041,7 @@
     "settings.row.notifications_panel.hint": "Сповіщення, тихі години, звук і системні сповіщення.",
     "settings.row.appearance_theme.hint": "Світла, темна або як на цьому комп’ютері.",
     "settings.row.companion_pet_panel.hint": "Маленький улюбленець, який може сидіти на робочому столі.",
-    "settings.row.phone_access.hint": "Користуйтеся VOOL з телефона. Типово вимкнено.",
+    "settings.row.phone_access.hint": "Користуйтеся VOOL з телефона, Telegram або Discord. Типово вимкнено.",
     "settings.card.advanced.screen.title": "Показ екрана",
     "settings.card.advanced.pages.title": "Додаткові сторінки",
     "settings.row.hide_name_on_screen.hint": "Сховайте своє ім’я перед показом екрана.",
@@ -5864,7 +5864,7 @@
     "disclosure.allow_project_files": "Дозволити для цього проєкту",
     "disclosure.project_files_allowed": "Дозволено для цього проєкту. Готую запит із файлами…"
   },
-  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
+  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
