@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "一時停止中",
     "settings.kit.name": "VOOL での呼び名",
     "settings.kit.name_unset": "未設定",
-    "settings.kit.remembered": "あなたについて記憶"
+    "settings.kit.remembered": "あなたについて記憶",
+    "settings.kit.email_accounts": "メールアカウント",
+    "settings.kit.none_yet": "まだありません",
+    "settings.kit.accounts_broken": "{n} 件の確認が必要",
+    "settings.kit.sends_from": "送信元",
+    "settings.kit.sending": "送信",
+    "settings.kit.sending_held": "保留中",
+    "settings.kit.sending_ok": "保留なし",
+    "settings.kit.calendar_accounts": "カレンダーアカウント"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

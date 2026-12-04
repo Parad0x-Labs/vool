@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "일시 중지됨",
     "settings.kit.name": "VOOL이 부르는 이름",
     "settings.kit.name_unset": "설정 안 됨",
-    "settings.kit.remembered": "기억하는 내용"
+    "settings.kit.remembered": "기억하는 내용",
+    "settings.kit.email_accounts": "이메일 계정",
+    "settings.kit.none_yet": "아직 없음",
+    "settings.kit.accounts_broken": "{n}개 확인 필요",
+    "settings.kit.sends_from": "보내는 계정",
+    "settings.kit.sending": "보내기",
+    "settings.kit.sending_held": "보류됨",
+    "settings.kit.sending_ok": "보류 없음",
+    "settings.kit.calendar_accounts": "캘린더 계정"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

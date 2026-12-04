@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "Призупинено",
     "settings.kit.name": "Як VOOL вас називає",
     "settings.kit.name_unset": "Не задано",
-    "settings.kit.remembered": "Запам’ятовано про вас"
+    "settings.kit.remembered": "Запам’ятовано про вас",
+    "settings.kit.email_accounts": "Поштові акаунти",
+    "settings.kit.none_yet": "Поки немає",
+    "settings.kit.accounts_broken": "Перевірити: {n}",
+    "settings.kit.sends_from": "Надсилає з",
+    "settings.kit.sending": "Надсилання",
+    "settings.kit.sending_held": "Призупинено",
+    "settings.kit.sending_ok": "Не призупинено",
+    "settings.kit.calendar_accounts": "Акаунти календаря"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
