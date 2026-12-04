@@ -656,6 +656,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="model_own_tools",
+                    advanced=True,
                     card="online",
                     hint="A cloud model uses its own web search. Off by default.",
                     label="Use the model's own tools",
@@ -2458,6 +2459,26 @@ SECTION_STATUS.permissions = () => {
   /* Offline for the whole computer is the one state that changes every other item, so it leads when on. */
   if (offline) items.unshift({ label: T('settings.kit.offline', 'Offline for this whole computer'), value: T('settings.switch.on', 'On'), tone: 'info', row: 'web_lookups' });
   return items;
+};
+/* Models & Providers at a glance: the model asked first, the local models ready to answer, and the cloud tools switch. */
+SECTION_STATUS_READS.models = ['/api/cloud/model', '/api/models/local', '/api/settings/prefs'];
+SECTION_STATUS.models = () => {
+  const pin = state.sources['/api/cloud/model'];
+  const local = state.sources['/api/models/local'];
+  const prefs = state.sources['/api/settings/prefs'] || {};
+  const pinned = pin && pin.ok !== false ? (pin.model ? String(pin.model) : T('settings.kit.model_auto', 'VOOL picks for each chat')) : undefined;
+  let localWord;
+  if (local && Array.isArray(local.models)) {
+    const ready = local.models.filter(m => m.readiness === 'ready').length;
+    localWord = !local.models.length ? T('settings.kit.local_none', 'None on this computer')
+      : tfmt('settings.kit.local_ready', '{ready} of {total} ready', { ready, total: local.models.length });
+  }
+  const tools = typeof prefs.model_own_tools === 'boolean' ? prefs.model_own_tools : undefined;
+  return [
+    { label: T('settings.row.model_pin.label', 'Model'), value: pinned, tone: 'info', row: 'model_pin' },
+    { label: T('settings.row.local_models.label', 'Local models'), value: localWord, tone: 'info', row: 'local_models' },
+    { label: T('settings.row.model_own_tools.label', "Use the model's own tools"), value: tools === undefined ? undefined : (tools ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off')), tone: tools ? 'on' : 'off', row: 'model_own_tools' },
+  ];
 };
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
