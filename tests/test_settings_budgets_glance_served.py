@@ -6,6 +6,8 @@ status card reads the same spending answer as the Paid models card and flags onl
 """
 from __future__ import annotations
 
+import math
+import secrets
 import uuid
 
 import pytest
@@ -24,11 +26,16 @@ def rig(tmp_path_factory):
 def test_budgets_glance_flags_a_day_nearly_used(rig):
     daemon, service = rig.daemon, rig.service
     assert _limits(daemon, {"daily": 4.0, "monthly": 40.0})[0] == 200
-    service.reply = _priced(0.012)
-    _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} calm", _session(f"glance-{uuid.uuid4()}"))
+    service.reply = _priced(0.12)
+    # Letters only: a hex tag can spell a model size ("135b") and send the turn down another lane.
+    tag = "".join(secrets.choice("cdfghjkmnpqrstvwxz") for _ in range(4))
+    _turn(daemon, f"[spend] one word for {tag} calm", _session(f"glance-{uuid.uuid4()}"))
     counted = _spend(daemon)["today"]["counted_usd"]
     assert counted > 0
-    assert _limits(daemon, {"daily": round(counted * 1.05, 4), "per_call": round(counted * 1.05, 4)})[0] == 200
+    # Limits are kept in whole cents: round up, so the day is nearly used and not already at its limit.
+    near = math.ceil(counted * 105) / 100
+    assert counted / near >= 0.8
+    assert _limits(daemon, {"daily": near, "per_call": near})[0] == 200
     day = _spend(daemon)
     assert day["today"]["state"] == "near" and day["month"]["state"] == "ok", day
 
