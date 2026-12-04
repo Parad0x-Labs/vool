@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "chat.link_check.body": "הקישור הזה נושא יותר ממה שהטקסט שלו מראה. כל מה שבכתובת נשלח לאתר הזה כשהוא נפתח. הכתובת המלאה:",
+    "chat.link_check.cancel": "ביטול",
+    "chat.link_check.open": "פתיחה",
+    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

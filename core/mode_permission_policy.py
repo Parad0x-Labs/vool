@@ -92,6 +92,13 @@ class PermissionAction(str, Enum):
     # (`_web_tool_is_public_read_only`, mode_permission_policy.py) -- never by matching a word like
     # "weather" or "price" in the user's prompt, which would be a keyword exception, not a policy.
     PUBLIC_READ_ONLY_RETRIEVAL = "public_read_only_retrieval"
+    # Words or an address the MODEL wrote, about to be sent to a website: a fetch of an address the
+    # person did not write and no search returned on this turn, or a search whose words are neither
+    # the person's nor the public web's (core.egress_provenance). The model's context always holds
+    # private data (the chat, recalled memory, tool reads), so this is an outbound message in all but
+    # name, and like mail and money it keeps its card in every mode that allows the web, Bypass
+    # included (local-model leak check G1, 2026-11-26).
+    MODEL_WRITTEN_EGRESS = "model_written_egress"
 
 
 class PermissionEffect(str, Enum):
@@ -190,6 +197,7 @@ MODE_PERMISSION_MATRIX: dict[OperatingMode, dict[PermissionAction, PermissionEff
             PermissionAction.SEND_EXTERNAL_MESSAGES,
             PermissionAction.FINANCIAL_ACTION,
             PermissionAction.CHANGE_SETTINGS,
+            PermissionAction.MODEL_WRITTEN_EGRESS,
         },
     ),
     OperatingMode.BYPASS_PERMISSIONS: _matrix_row(
@@ -200,11 +208,18 @@ MODE_PERMISSION_MATRIX: dict[OperatingMode, dict[PermissionAction, PermissionEff
             PermissionAction.CHANGE_SECURITY_SETTINGS,
             PermissionAction.UNKNOWN_SIDE_EFFECT,
             PermissionAction.SEND_EXTERNAL_MESSAGES,
+            PermissionAction.MODEL_WRITTEN_EGRESS,
         },
         # Money retains its own explicit consent boundary even in bypass mode, and so does anything sent to a
         # person (mail, a reply, Drop, a chat app): with no card, a bad model's words or the person's private data
         # could leave in someone else's inbox unseen (local-model leak check G3, 2026-11-26).
-        prompt={PermissionAction.FINANCIAL_ACTION, PermissionAction.SEND_EXTERNAL_MESSAGES},
+        # Words the model wrote into a web address or a search keep it too (G1): they are the same kind
+        # of send, to a website instead of a person.
+        prompt={
+            PermissionAction.FINANCIAL_ACTION,
+            PermissionAction.SEND_EXTERNAL_MESSAGES,
+            PermissionAction.MODEL_WRITTEN_EGRESS,
+        },
     ),
 }
 
@@ -2644,6 +2659,48 @@ def actions_for_tool(
     *,
     code_task_id: str = "",
 ) -> tuple[PermissionAction, ...]:
+    actions = _actions_for_tool(intent, arguments, source_context, code_task_id=code_task_id)
+    # Whatever the tool's class or declaration, words the model wrote that would leave for a website
+    # add their own action (core.egress_provenance): a declaration cannot make that cheaper.
+    name = str(intent or "").strip().lower()
+    try:
+        from core.egress_provenance import ADDRESS_INTENTS, QUERY_INTENTS, model_written_part
+
+        written = (
+            model_written_part(name, arguments, source_context)
+            if name in ADDRESS_INTENTS | QUERY_INTENTS
+            else ""
+        )
+    except Exception:
+        # Provenance that cannot be read is unknown: the destination is treated as model-written.
+        written = "unknown" if name in {"web.fetch", "browser.render", "web.search", "web.research"} else ""
+    if written and _web_door_is_open(source_context) and PermissionAction.MODEL_WRITTEN_EGRESS not in actions:
+        actions = tuple(
+            sorted((*actions, PermissionAction.MODEL_WRITTEN_EGRESS), key=lambda item: item.value)
+        )
+    return actions
+
+
+def _web_door_is_open(source_context: dict[str, Any] | None) -> bool:
+    """Whether a lookup could leave this machine now. With Web lookups off, or under Local Only, the
+    door refuses every lookup with its own plain reason, so a card asking about model-written words
+    would ask the person to approve something that cannot happen, then refuse it anyway. Unknown is
+    open: a reading that fails keeps the card."""
+    try:
+        from core.remote_fetch_policy import _web_lookups_switched_on, local_only_active
+
+        return not local_only_active(source_context) and _web_lookups_switched_on()
+    except Exception:
+        return True
+
+
+def _actions_for_tool(
+    intent: str,
+    arguments: dict[str, Any] | None = None,
+    source_context: dict[str, Any] | None = None,
+    *,
+    code_task_id: str = "",
+) -> tuple[PermissionAction, ...]:
     name = str(intent or "").strip().lower()
     args = dict(arguments or {})
     actions: set[PermissionAction] = set()
@@ -3334,7 +3391,8 @@ def _affected_resources(arguments: dict[str, Any]) -> list[str]:
     # "to"/"cc"/"bcc": an email send or reply names WHO receives it. Measured 2026-11-10 on 0.7.8:
     # the Manual-mode card for email.send said "Affects: No specific path reported" while the
     # model had addressed it to an invented address -- the one fact the person needed was absent.
-    for key in ("path", "paths", "cwd", "resource", "url", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
+    # "query": a web search sends its words to a search site; a card for one shows them (G1).
+    for key in ("path", "paths", "cwd", "resource", "url", "query", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
         value = arguments.get(key)
         if isinstance(value, list):
             resources.extend(str(item) for item in value[:12] if isinstance(item, str) and item.strip())

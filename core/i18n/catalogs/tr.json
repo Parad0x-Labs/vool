@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "sizin için bir Kalshi bahsi istemek",
     "approval.action.kalshi.market": "bir Kalshi piyasasını okumak",
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
-    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
+    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak",
+    "chat.link_check.body": "Bu bağlantı, metninin gösterdiğinden fazlasını taşıyor. Adresteki her şey, açıldığında o siteye gider. Tam adres:",
+    "chat.link_check.cancel": "İptal",
+    "chat.link_check.open": "Aç",
+    "chat.link_check.title": "Açmadan önce bu adresi kontrol edin"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

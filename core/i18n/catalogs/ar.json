@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "طلب رهان على Kalshi نيابةً عنك",
     "approval.action.kalshi.market": "قراءة سوق على Kalshi",
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
-    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
+    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi",
+    "chat.link_check.body": "يحمل هذا الرابط أكثر مما يظهره نصه. كل ما في العنوان يذهب إلى ذلك الموقع عند فتحه. العنوان الكامل:",
+    "chat.link_check.cancel": "إلغاء",
+    "chat.link_check.open": "فتح",
+    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

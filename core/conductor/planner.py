@@ -3045,6 +3045,7 @@ __all__ = [
     "conductor_system_prompt",
     "parse_clauses",
     "plan_conductor_turn",
+    "plan_reaches_the_web",
     "without_sentences_that_ask_nothing",
 ]
 
@@ -3092,6 +3093,20 @@ def _normalized_demand_text(value: str) -> str:
     import re as _re
 
     return " ".join(_re.findall(r"[0-9a-z]+", str(value or "").casefold()))
+
+
+def plan_reaches_the_web(plan: Any) -> bool:
+    """Whether any node of `plan` looks something up on the web (its tool is a web lookup).
+
+    The conductor has no general web operation: a clause asking to search the web for something
+    no typed operation observes (reviews of a company, recall notices, a club's next match) is
+    planned as a knowledge answer or left unresolved, so a plan for a turn the person asked to look
+    up online can hold no web node at all. Pure; a plan exposing no nodes reaches nothing."""
+    for node in getattr(plan, "nodes", ()) or ():
+        intent = str(getattr(node, "tool_intent", "") or "").strip().lower()
+        if intent.startswith(("web.", "browser.", "vool-browser.")):
+            return True
+    return False
 
 
 def demands_this_plan_cannot_execute(plan: Any, canonical_units: Any) -> tuple[tuple[str, str], ...]:

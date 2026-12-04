@@ -18,7 +18,9 @@ from tests.test_advice_beside_prices_served_web_off_v08 import _SEED, ASK, MODEL
 
 REPLY = ("Based on the latest 2026 reviews, the Peak Design Travel Tripod (from $380) and the Manfrotto Befree Advanced "
          "(around $180) balance portability and stability. Budget carbon fiber options start at $20.")
-CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "best travel tripod 2026"}}}
+# The query is the person's own words: words the model adds ("best", "2026") ask first (G1,
+# core.egress_provenance), and this row is about what the answer keeps, not about that card.
+CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "good tripod for travel"}}}
 RESULTS = {"results": [
     {"title": "12 Best Travel Tripods (November 2026): Tested & Reviewed", "url": "https://example.org/travel-tripods",
      "content": "We tested the Peak Design Travel Tripod, the Manfrotto Befree Advanced and budget carbon fiber tripods, "

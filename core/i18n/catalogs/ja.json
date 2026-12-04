@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "あなたの代わりに Kalshi の賭けを依頼する",
     "approval.action.kalshi.market": "Kalshi の市場を読む",
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
-    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
+    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む",
+    "chat.link_check.body": "このリンクには表示されている文字以上の内容が含まれています。開くと、アドレスに含まれるものはすべてそのサイトに送られます。完全なアドレス:",
+    "chat.link_check.cancel": "キャンセル",
+    "chat.link_check.open": "開く",
+    "chat.link_check.title": "開く前にこのアドレスを確認してください"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

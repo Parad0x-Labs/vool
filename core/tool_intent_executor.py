@@ -1650,6 +1650,14 @@ def _execute_tool_intent_impl(
 
     if intent in _WEB_TOOL_INTENTS:
         execution = _execute_web_tool(intent, arguments, task_id=task_id, source_context=source_context)
+        # What the public web returned on this turn (its addresses and words) may be sent on without a
+        # card; anything else the model writes into an address or a query asks (core.egress_provenance).
+        try:
+            from core.egress_provenance import note_public_result
+
+            note_public_result(intent, execution)
+        except Exception:
+            pass
         _maybe_store_tool_receipt(
             execution,
             receipt_key=receipt_key,

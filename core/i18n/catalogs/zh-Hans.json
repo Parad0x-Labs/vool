@@ -5857,9 +5857,13 @@
     "approval.action.kalshi.bet": "为你申请一笔 Kalshi 下注",
     "approval.action.kalshi.market": "读取一个 Kalshi 市场",
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
-    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
+    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓",
+    "chat.link_check.body": "此链接包含的内容比显示的文字更多。打开时，地址中的所有内容都会发送给该网站。完整地址：",
+    "chat.link_check.cancel": "取消",
+    "chat.link_check.open": "打开",
+    "chat.link_check.title": "打开前请检查此地址"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "570220f7c30af630a834302432d8ba9a37ce45d2b720d69b62b6247a071b16bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

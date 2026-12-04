@@ -22,6 +22,18 @@ from core.tool_memo import invalidate_tool
 _UNSHARE_AVAILABLE = os.system("unshare -r true >/dev/null 2>&1") == 0
 
 
+
+
+def _person_wrote(text: str, context: dict) -> dict:
+    """The context with the server-built turn request carrying the person's own message."""
+    from core.turn_contract import TurnRequest
+
+    context = dict(context)
+    context["turn_request"] = TurnRequest.from_ingress(
+        user_text=text, source_context=context, request_id="req", turn_id="turn", session_id="s-browser"
+    )
+    return context
+
 class RuntimeExecutionToolsTests(unittest.TestCase):
     def test_a_near_miss_argument_name_targets_what_the_user_asked_for(self) -> None:
         """`directory` is bound to the contract's `path`, not refused and not defaulted to Desktop.
@@ -236,7 +248,11 @@ class RuntimeExecutionToolsTests(unittest.TestCase):
                 {"intent": "browser.render", "arguments": {"url": "https://example.com/"}},
                 task_id="t-browser",
                 session_id="s-browser",
-                source_context={"runtime_session_id": "s-browser", "session_id": "s-browser", "surface": "api"},
+                # The person wrote the address (a model-written one asks first: leak check G1).
+                source_context=_person_wrote(
+                    "render https://example.com/ for me",
+                    {"runtime_session_id": "s-browser", "session_id": "s-browser", "surface": "api"},
+                ),
                 hive_activity_tracker=HiveActivityTracker(
                     config=HiveActivityTrackerConfig(enabled=False, watcher_api_url=None)
                 ),

@@ -69,6 +69,8 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-sy
 
 .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.72); display:flex; align-items:center; justify-content:center; z-index:50; }
 .modal-overlay[hidden] { display:none; }
+.link-check-address { margin:10px 0 4px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; line-height:1.45; word-break:break-all; overflow-wrap:anywhere; max-height:40vh; overflow:auto; user-select:all; }
+.link-check-address b { font-weight:700; }
 .modal { width:min(520px,92vw); max-height:86vh; overflow:auto; background:var(--panel-solid); border:1px solid var(--border); border-radius:14px; box-shadow:0 12px 40px rgba(0,0,0,.5); }
 .modal-head { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--border); font-weight:700; }
 .modal-x { background:transparent; border:none; color:var(--muted); font-size:22px; line-height:1; cursor:pointer; }
@@ -656,7 +658,7 @@ footer { background:linear-gradient(transparent,var(--chat) 24%); padding:10px 2
   #voiceModeBtn { padding: 0 4px; }
   #send { padding: 0 10px; }
 }
-.perm-bar { display:flex; align-items:flex-start; gap:10px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--warn); border-radius:12px; background:color-mix(in srgb, var(--warn) 10%, var(--field)); font-size:13px; color:var(--ink); }
+.perm-bar { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--warn); border-radius:12px; background:color-mix(in srgb, var(--warn) 10%, var(--field)); font-size:13px; color:var(--ink); }
 .perm-bar[hidden] { display:none; }
 /* OPERATOR-ANSWER SURFACES OUTRANK THE COMPANION LAYER. #companionLayer is a fixed overlay at
    z-index 30 whose 112px sprite takes pointer events, and `footer` (container-type) establishes
@@ -668,11 +670,15 @@ footer { background:linear-gradient(transparent,var(--chat) 24%); padding:10px 2
    draggable everywhere else. */
 body.answer-pending footer { position: relative; z-index: 35; }
 .perm-ico { font-size:15px; flex:0 0 auto; }
-.perm-copy { flex:1 1 auto; min-width:0; }
+/* The words and the buttons share the bar while both fit, and the buttons take their own line when
+   they do not. The button group used to be `flex:0 0 auto`: its basis was every button on one row,
+   it could never shrink, so a narrow window squeezed the words to a sliver and pushed Deny off
+   screen (Mac check, 800px wide, 2026-11-30). Now it may shrink and its buttons wrap. */
+.perm-copy { flex:1 1 240px; min-width:0; }
 .perm-msg { font-weight:650; }
 .perm-meta { color:var(--muted); font-size:11px; line-height:1.45; margin-top:2px; overflow-wrap:anywhere; }
 .perm-detail { margin-top:7px; padding:7px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--muted); font-size:11px; white-space:pre-wrap; max-height:160px; overflow:auto; }
-.perm-actions { flex:0 0 auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.perm-actions { flex:1 1 240px; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
 .perm-btn { font:inherit; font-size:12.5px; border:1px solid var(--border); background:var(--field); color:var(--ink); border-radius:8px; padding:5px 11px; cursor:pointer; white-space:nowrap; }
 .perm-btn:hover { border-color:var(--accent); }
 .perm-btn.primary { background:var(--grad); color:var(--accent-ink); border:none; font-weight:600; }
@@ -1553,6 +1559,22 @@ body:not(.panel-open) #xpanel { display:none; }
       <button type="button" id="pinClose" class="modal-x" title="Close" aria-label="Close pinned">&times;</button>
     </div>
     <div class="modal-body" id="pinBody"></div>
+  </div>
+</div>
+<div id="linkCheckOverlay" class="modal-overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="linkCheckTitle">
+    <div class="modal-head">
+      <span id="linkCheckTitle" data-i18n="chat.link_check.title">Check this address before opening it</span>
+      <button type="button" id="linkCheckClose" class="modal-x" title="Close" aria-label="Close" data-i18n-title="chat.link_check.cancel" data-i18n-aria-label="chat.link_check.cancel">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div data-i18n="chat.link_check.body">This link carries more than its text shows. Anything in the address goes to that site when it opens. The full address:</div>
+      <div class="link-check-address" id="linkCheckAddress"></div>
+      <div class="export-actions">
+        <button type="button" id="linkCheckCancel" class="set-btn" data-i18n="chat.link_check.cancel">Cancel</button>
+        <button type="button" id="linkCheckOpen" class="set-btn" style="background:var(--accent);color:var(--accent-ink);border-color:var(--accent)" data-i18n="chat.link_check.open">Open</button>
+      </div>
+    </div>
   </div>
 </div>
 <div id="exportOverlay" class="modal-overlay" hidden>
@@ -5167,9 +5189,85 @@ function deliverableLink(target) {
     return { href: url.href, id: id, session: session };
   } catch (e) { return null; }
 }
+// [address, trailing text] for an address as written at the end of a sentence (already-escaped text:
+// an escaped quote "&quot;" or "&#39;" counts as punctuation too).
+function splitAddressTail(raw) {
+  let value = String(raw || ''), tail = '';
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  for (;;) {
+    const entity = /(&quot;|&#39;|&#x27;)$/.exec(value);
+    if (entity) { tail = entity[0] + tail; value = value.slice(0, -entity[0].length); continue; }
+    const last = value.slice(-1);
+    if (!last) break;
+    const count = (ch) => value.split(ch).length - 1;
+    if ('.,;:!?"\''.indexOf(last) !== -1 || (pairs[last] && count(pairs[last]) < count(last))) {
+      tail = last + tail; value = value.slice(0, -1);
+    } else break;
+  }
+  return [value, tail];
+}
 function safeUrl(u) {
   try { const url = new URL(String(u), location.origin); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : ''; }
   catch (e) { return ''; }
+}
+// A link in an answer is model text: a bad model can hide data in an address (a query, a fragment, a
+// long path) behind a short label or a shortened display, and it leaves this computer the moment the
+// link opens (local-model leak check G4). A link whose whole address is what the person reads opens
+// at once; one that hides a part that can carry data, or whose label names another site, first shows
+// the full address. Judged on the address itself, never on its words.
+function linkHidesAddress(href, shown) {
+  let u;
+  try { u = new URL(String(href)); } catch (e) { return true; }
+  const full = u.href.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  const seen = String(shown || '').trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  if (seen && seen === full) return false;
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const named = seen.toLowerCase().match(/(?:[a-z0-9-]+\.)+[a-z]{2,}/g) || [];
+  if (named.some((n) => { const h = n.replace(/^www\./, ''); return h !== host && !host.endsWith('.' + h); })) return true;
+  const rest = (u.pathname === '/' ? '' : u.pathname) + u.search + u.hash;
+  return Boolean(u.username || u.password || u.search.length > 1 || u.hash.length > 1 || rest.length > 40);
+}
+let linkCheckPending = '';
+function showLinkCheck(href) {
+  const o = document.getElementById('linkCheckOverlay');
+  const box = document.getElementById('linkCheckAddress');
+  if (!o || !box) return false;
+  let u;
+  try { u = new URL(String(href)); } catch (e) { return false; }
+  linkCheckPending = u.href;
+  // The site in bold, then everything after it as a person reads it (%20 shown as a space), so data
+  // hidden in it is legible. Text nodes only: nothing in the address can become markup.
+  const head = u.protocol + '//';
+  const at = u.href.indexOf(u.host, head.length);
+  let tail = at < 0 ? u.href : u.href.slice(at + u.host.length);
+  try { tail = decodeURIComponent(tail.replace(/\+/g, ' ')); } catch (e) {}
+  box.textContent = '';
+  if (at < 0) { box.textContent = tail; }
+  else {
+    box.appendChild(document.createTextNode(u.href.slice(0, at)));
+    const b = document.createElement('b'); b.textContent = u.host; box.appendChild(b);
+    box.appendChild(document.createTextNode(tail));
+  }
+  o.hidden = false;
+  const cancel = document.getElementById('linkCheckCancel'); if (cancel) cancel.focus();
+  return true;
+}
+function closeLinkCheck() { const o = document.getElementById('linkCheckOverlay'); if (o) o.hidden = true; linkCheckPending = ''; }
+function openCheckedLink() {
+  const url = linkCheckPending; closeLinkCheck();
+  if (!safeUrl(url)) return;
+  // A plain target=_blank link outside the chat log: the desktop window hands it to the system browser.
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function guardAnswerLink(e) {
+  const link = e.target.closest && e.target.closest('a.chat-ext');
+  if (!link || !linkHidesAddress(link.href, link.textContent)) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  showLinkCheck(link.href);
+  return true;
 }
 // Render assistant text with clickable links: markdown [label](url) becomes a short clickable
 // source, bare URLs are auto-linked (truncated). Everything is HTML-escaped first, and only
@@ -5205,15 +5303,20 @@ function renderInline(html) {
   });
   html = html.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, url) => {
     const safe = safeUrl(url.replace(/&amp;/g, '&'));
-    return safe ? '<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
+    return safe ? '<a href="' + esc(safe) + '" class="chat-ext" target="_blank" rel="noopener noreferrer">' + label + '</a>' : m;
   });
   html = html.replace(/(^|[^"'>=])(https?:\/\/[^\s<]+)/g, (m, pre, url) => {
-    const clean = url.replace(/&amp;/g, '&');
+    // The sentence's own punctuation after an address is not part of it: "see https://x.org/a." links
+    // https://x.org/a and leaves the full stop as text. Same rule the browser uses for an address in the
+    // person's words (core.vool_browser.live_requests._trim): trailing .,;:!?'" and any closing bracket
+    // the address did not open. Without it every bare link ending a sentence pointed at the wrong page.
+    const [kept, tail] = splitAddressTail(url);
+    const clean = kept.replace(/&amp;/g, '&');
     const safe = safeUrl(clean);
-    if (!safe) return m;
+    if (!safe || !kept) return m;
     let disp = clean.replace(/^https?:\/\//, '').replace(/\/$/, '');
     if (disp.length > 48) disp = disp.slice(0, 45) + '…';
-    return pre + '<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>';
+    return pre + '<a href="' + esc(safe) + '" class="chat-ext" target="_blank" rel="noopener noreferrer">' + esc(disp) + '</a>' + tail;
   });
   // Inline code is lifted out FIRST, so a `**` or a `_` inside a code span stays literal.
   const codes = [];
@@ -6264,6 +6367,7 @@ if (logEl) {
       inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
       return;
     }
+    if (guardAnswerLink(e)) return;
     const img = e.target.closest && e.target.closest('img.chat-img');
     if (img && img.dataset.local) { e.preventDefault(); openImageNative(img.dataset.local); }
     // A built file: the desktop app saves it through its native save sheet (its web view does not
@@ -6296,6 +6400,8 @@ if (logEl) {
       }
     }
   });
+  // A middle click opens a link in a new tab without a click event: the same check applies.
+  logEl.addEventListener('auxclick', (e) => { if (e.button === 1) guardAnswerLink(e); });
   logEl.addEventListener('contextmenu', (e) => {
     const img = e.target.closest && e.target.closest('img.chat-img');
     if (img) { e.preventDefault(); openImageMenu(img, e.clientX, e.clientY); }
@@ -7119,6 +7225,17 @@ function finishRun(run, kind, summaryText, tsIso) {
   }
 }
 
+// A turn that paused on an approval is not over until the person answers. When they deny it, its card
+// ends the way a turn denied before its stream closed ends (failed, "Permission denied"): it kept
+// "Waiting for your approval" beside the denial because the paused card was painted once and never
+// again (Mac check of PR #283, 2026-11-30).
+function settleDeniedRun(run) {
+  if (!run || !run.ended || run.status !== 'awaiting_approval') return;
+  run.status = 'failed';
+  run.endSummary = runSummaryWords(pageT('run.permission_denied', 'Permission denied'));
+  if (run.card) run.card.classList.remove('awaiting_approval');
+  paintFinishedCard(run);
+}
 // The terminal look of a finished run's card. Called by finishRun, and again by attachRunDom when a
 // chat is re-opened after its turn ended off screen -- so a completion the user never watched shows
 // exactly what it would have shown had they been looking.
@@ -8003,8 +8120,18 @@ function activityFieldLabel(field, englishLabel) {
 
 function activityCategoryFor(toolName) {
   const lowered = String(toolName || '').toLowerCase();
-  for (const [needles, key, label] of ACTIVITY_CATEGORY_RULES) {
-    if (needles.some((n) => lowered.indexOf(n) !== -1)) return [key, label];
+  // What a tool DOES is named by its last part ("web.fetch" reads a page, "web.search" searches);
+  // the part before it only names where it works. Matching the whole name first let the "web" of
+  // "web.fetch" file a page read under searches, so a failed fetch said "Search failed" (Mac check
+  // of PR #283, 2026-11-30). The browser rule still reads the whole name: every vool-browser.* step
+  // is a browser step whatever its verb. A verb no rule knows falls back to the whole name.
+  const verb = lowered.slice(lowered.lastIndexOf('.') + 1);
+  const [browserNeedles, browserKey, browserLabel] = ACTIVITY_CATEGORY_RULES[0];
+  if (browserNeedles.some((n) => lowered.indexOf(n) !== -1)) return [browserKey, browserLabel];
+  for (const text of [verb, lowered]) {
+    for (const [needles, key, label] of ACTIVITY_CATEGORY_RULES) {
+      if (needles.some((n) => text.indexOf(n) !== -1)) return [key, label];
+    }
   }
   return ACTIVITY_CATEGORY_FALLBACK;
 }
@@ -15694,7 +15821,7 @@ async function resolvePermission(decision, scope) {
       releaseApprovalTokenFor(chatId);
       // A denial answers its own request; an allowed one from an earlier turn still resumes.
       if (!owner.approvalResume || owner.approvalResume.token === approval.approval_id) { owner.resumeApprovedTurn = false; owner.approvalResume = null; }
-      if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); }
+      if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); settleDeniedRun(owner.run); }
       toast(pageT('permissions.denied_toast', 'Denied. The action did not run.'));
     }
   } catch (e) { toast(pageT('permissions.resolve_failed', 'This approval could not be answered. Please try again.')); }
@@ -15742,6 +15869,14 @@ if (permBarEl) {
 
 panelBtnEl.addEventListener('click', togglePanel);
 (function wirePins() {
+  const lcOpen = document.getElementById('linkCheckOpen'); if (lcOpen) lcOpen.addEventListener('click', openCheckedLink);
+  const lcCancel = document.getElementById('linkCheckCancel'); if (lcCancel) lcCancel.addEventListener('click', closeLinkCheck);
+  const lcClose = document.getElementById('linkCheckClose'); if (lcClose) lcClose.addEventListener('click', closeLinkCheck);
+  const lcOverlay = document.getElementById('linkCheckOverlay');
+  if (lcOverlay) {
+    lcOverlay.addEventListener('click', (e) => { if (e.target === lcOverlay) closeLinkCheck(); });
+    lcOverlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLinkCheck(); });
+  }
   const pb = document.getElementById('pinBtn'); if (pb) pb.addEventListener('click', openPinPanel);
   const pc = document.getElementById('pinClose'); if (pc) pc.addEventListener('click', closePinPanel);
   const po = document.getElementById('pinOverlay'); if (po) po.addEventListener('click', (e) => { if (e.target === po) closePinPanel(); });

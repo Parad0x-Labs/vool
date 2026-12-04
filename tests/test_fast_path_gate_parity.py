@@ -735,9 +735,11 @@ def test_currency_live_rate_in_manual_fetches_like_the_model_route_allows(
     decision = _model_route_decision(
         "web.fetch", {"url": "https://api.frankfurter.dev/"}, session="s1", context=_ctx("manual")
     )
-    assert decision.effect is PermissionEffect.ALLOW, (
-        "public read-only retrieval is allowed in Manual on the model route"
-    )
+    # Manual allows public read-only retrieval. On the model route an address the MODEL wrote asks
+    # first (it could carry the chat's data, leak check G1); it is never refused, as Plan refuses.
+    # The front door's address is VOOL's own, not model text, so it fetches without a card.
+    assert decision.effect is PermissionEffect.REQUIRE_APPROVAL, decision.reason
+    assert "model_written_egress" in [action.value for action in decision.actions]
 
     reply = turn_frontdoor._currency_reply(
         "Convert 100 USD to EUR", session_id="s1", source_context=_fx_context("manual", fetches)
