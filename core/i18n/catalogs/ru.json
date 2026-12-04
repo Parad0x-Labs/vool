@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "Насколько VOOL может ругаться, если вообще может, когда этого требует тон. 0% означает никогда.",
     "settings.row.profanity_level.label": "Ругательства",
     "settings.row.profile_items.effect": "Действует со следующего сообщения. Ответ, который уже пишется, сохраняет старую настройку.",
-    "settings.row.profile_items.help": "Каждый элемент показывает значение, охват, происхождение и последнее использование. Редактировать, Забыть, Перенести охват и Вернуть прежнее действуют на один элемент за раз; Пауза останавливает запоминание нового, пока не продолжите; Экспорт выдаёт все активные элементы одним документом. Ничто из запомненного здесь не даёт VOOL права читать, отправлять, публиковать или тратить.",
+    "settings.row.profile_items.help": "Каждый пункт показывает своё значение, где он действует, откуда взялся и когда использовался в последний раз. Кнопки рядом с пунктом меняют только этот пункт. Пауза останавливает любое новое обучение VOOL, пока вы не продолжите; Экспорт выдаёт все активные пункты одним документом. Ничто из запомненного здесь не даёт VOOL права читать, отправлять, публиковать или тратить.",
     "settings.row.profile_items.label": "Что VOOL помнит",
     "settings.row.provider_guide.help": "Выберите категорию, откройте официальный сайт провайдера и добавьте ключ ниже.",
     "settings.row.provider_guide.label": "Найти провайдера",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "Не удалось отменить.",
     "settings.retry": "Повторить",
     "settings.profile.scope_for": "Где действует {item}",
-    "settings.profile.move": "Перенести область",
+    "settings.profile.move": "Изменить, где это действует",
     "settings.profile.already_there": "Это уже действует там.",
     "settings.profile.moved": "Перенесено.",
     "settings.profile.restore": "Вернуть предыдущее",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Проекты",
     "disclosure.project_files_off": "Файлы, прикреплённые в этом проекте, остаются на этом компьютере, поэтому их нет в этом запросе.",
     "disclosure.allow_project_files": "Разрешить для этого проекта",
-    "disclosure.project_files_allowed": "Разрешено для этого проекта. Готовлю запрос с файлами…"
+    "disclosure.project_files_allowed": "Разрешено для этого проекта. Готовлю запрос с файлами…",
+    "settings.profile.default_email_value": "почтовый ящик, выбранный в настройках почты"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

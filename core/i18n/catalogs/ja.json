@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "口調に合うとき、VOOL がどの程度くだけた悪い言葉を使ってよいか。0% は使わないという意味です。",
     "settings.row.profanity_level.label": "汚い言葉",
     "settings.row.profile_items.effect": "次のメッセージから適用されます。すでに書かれている途中の回答は前の設定のままです。",
-    "settings.row.profile_items.help": "各項目は値・範囲・由来・最終使用を表示します。編集・忘れる・範囲移動・以前の値に戻すは一度に1項目に作用します。一時停止は再開するまで新しい学習を止め、書き出しは有効な全項目を1つの文書として渡します。ここで覚えられたものは、読み取り・送信・投稿・支出の権限をVOOLに与えません。",
+    "settings.row.profile_items.help": "各項目には、値、適用範囲、出どころ、最後に使われた日時が表示されます。項目の横のボタンは、その項目だけを変更します。一時停止すると、再開するまで VOOL は新しいことを覚えません。エクスポートすると、有効な項目すべてを 1 つの文書で受け取れます。ここに記憶された内容が、VOOL に読む・送る・投稿する・支払う権限を与えることはありません。",
     "settings.row.profile_items.label": "VOOLが覚えること",
     "settings.row.provider_guide.help": "カテゴリを選び、プロバイダーの公式サイトを開いてから、下でキーを追加してください。",
     "settings.row.provider_guide.label": "プロバイダーを探す",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "元に戻せませんでした。",
     "settings.retry": "再試行",
     "settings.profile.scope_for": "{item} が適用される範囲",
-    "settings.profile.move": "範囲を移動",
+    "settings.profile.move": "適用範囲を変更",
     "settings.profile.already_there": "すでにそこに適用されています。",
     "settings.profile.moved": "移動しました。",
     "settings.profile.restore": "前の状態に戻す",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "プロジェクト",
     "disclosure.project_files_off": "このプロジェクトで添付したファイルはこのコンピューターに残るため、このリクエストには含まれていません。",
     "disclosure.allow_project_files": "このプロジェクトで許可",
-    "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…"
+    "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…",
+    "settings.profile.default_email_value": "メール設定で選んだメールボックス"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "VOOL được chửi thề đến mức nào, nếu có, khi giọng văn cần. 0% nghĩa là không bao giờ.",
     "settings.row.profanity_level.label": "Nói tục",
     "settings.row.profile_items.effect": "Áp dụng từ tin nhắn tiếp theo của bạn. Câu trả lời đang được viết vẫn giữ cài đặt cũ.",
-    "settings.row.profile_items.help": "Mỗi mục hiện giá trị, phạm vi, nguồn gốc và lần dùng cuối. Sửa, Quên, Chuyển phạm vi và Phục hồi cái trước tác động một mục mỗi lần; Tạm dừng khiến VOOL không học gì mới cho tới khi bạn tiếp tục; Xuất đưa bạn mọi mục còn hiệu lực thành một tài liệu. Không gì nhớ ở đây cho VOOL quyền đọc, gửi, đăng hay chi tiêu.",
+    "settings.row.profile_items.help": "Mỗi mục hiện giá trị, nơi áp dụng, nguồn gốc và lần dùng gần nhất. Các nút bên cạnh một mục chỉ thay đổi mục đó. Tạm dừng khiến VOOL ngừng học điều mới cho đến khi bạn tiếp tục; Xuất cho bạn mọi mục đang dùng trong một tài liệu. Không gì được ghi nhớ ở đây cho phép VOOL đọc, gửi, đăng hay chi tiền.",
     "settings.row.profile_items.label": "VOOL nhớ gì",
     "settings.row.provider_guide.help": "Chọn danh mục, mở trang chính thức của nhà cung cấp rồi thêm khóa bên dưới.",
     "settings.row.provider_guide.label": "Tìm nhà cung cấp",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "Không hoàn tác được.",
     "settings.retry": "Thử lại",
     "settings.profile.scope_for": "{item} áp dụng ở đâu",
-    "settings.profile.move": "Chuyển phạm vi",
+    "settings.profile.move": "Đổi nơi áp dụng",
     "settings.profile.already_there": "Nó đã áp dụng ở đó rồi.",
     "settings.profile.moved": "Đã chuyển.",
     "settings.profile.restore": "Khôi phục bản trước",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Dự án",
     "disclosure.project_files_off": "Các tệp đính kèm trong dự án này ở lại trên máy tính này, nên không có trong yêu cầu này.",
     "disclosure.allow_project_files": "Cho phép trong dự án này",
-    "disclosure.project_files_allowed": "Đã cho phép trong dự án này. Đang chuẩn bị yêu cầu kèm tệp…"
+    "disclosure.project_files_allowed": "Đã cho phép trong dự án này. Đang chuẩn bị yêu cầu kèm tệp…",
+    "settings.profile.default_email_value": "hộp thư đã chọn trong cài đặt Email"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

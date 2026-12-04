@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "어조에 어울릴 때 VOOL이 욕을 얼마나 해도 되는지. 0%는 절대 안 함을 뜻합니다.",
     "settings.row.profanity_level.label": "욕설",
     "settings.row.profile_items.effect": "다음 메시지부터 적용됩니다. 이미 작성 중인 답변은 이전 설정을 유지합니다.",
-    "settings.row.profile_items.help": "각 항목은 값, 범위, 출처, 마지막 사용을 보여 줍니다. 편집, 잊기, 범위 옮기기, 이전 복원은 한 번에 한 항목에 작용합니다; 일시정지는 다시 시작할 때까지 새로 배우는 것을 멈춥니다; 내보내기는 활성 항목 전체를 문서 하나로 줍니다. 여기 기억된 그 무엇도 VOOL에게 읽기, 보내기, 게시, 지출의 권한을 주지 않습니다.",
+    "settings.row.profile_items.help": "각 항목에는 값, 적용 범위, 출처, 마지막 사용 시점이 표시됩니다. 항목 옆의 버튼은 그 항목만 바꿉니다. 일시 중지하면 다시 시작할 때까지 VOOL이 새로운 것을 배우지 않습니다. 내보내기는 활성 항목 전체를 문서 하나로 드립니다. 여기에 기억된 어떤 것도 VOOL에게 읽기, 보내기, 게시, 지출 권한을 주지 않습니다.",
     "settings.row.profile_items.label": "VOOL이 기억하는 것",
     "settings.row.provider_guide.help": "카테고리를 선택하고 제공업체의 공식 사이트를 연 다음 아래에 키를 추가하세요.",
     "settings.row.provider_guide.label": "제공업체 찾기",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "되돌릴 수 없었습니다.",
     "settings.retry": "다시 시도",
     "settings.profile.scope_for": "{item}이(가) 적용되는 곳",
-    "settings.profile.move": "범위 옮기기",
+    "settings.profile.move": "적용 범위 바꾸기",
     "settings.profile.already_there": "이미 거기에 적용됩니다.",
     "settings.profile.moved": "옮겼습니다.",
     "settings.profile.restore": "이전으로 복원",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "프로젝트",
     "disclosure.project_files_off": "이 프로젝트에 첨부한 파일은 이 컴퓨터에 남으므로 이 요청에 포함되지 않습니다.",
     "disclosure.allow_project_files": "이 프로젝트에 허용",
-    "disclosure.project_files_allowed": "이 프로젝트에 허용했습니다. 파일을 포함해 요청을 준비하는 중…"
+    "disclosure.project_files_allowed": "이 프로젝트에 허용했습니다. 파일을 포함해 요청을 준비하는 중…",
+    "settings.profile.default_email_value": "이메일 설정에서 고른 메일함"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
