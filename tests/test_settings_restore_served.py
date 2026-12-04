@@ -139,7 +139,7 @@ def test_memory_pause_export_edit_restore_scope_and_forget_act_on_the_owning_aut
     # Move scope -> the authority reports the new scope.
     page.select_option(f"[data-profile-item='{item_id}'] .profile-scope-select", "work")
     page.click(f"[data-profile-item='{item_id}'] .profile-scope-move")
-    page.wait_for_function(f"() => {{ const r = document.querySelector(\"[data-profile-item='{item_id}'] .profile-scope-pill\"); return r && r.textContent.trim() === 'work'; }}", timeout=15000)
+    page.wait_for_function(f"() => {{ const r = document.querySelector(\"[data-profile-item='{item_id}'] .profile-scope-pill\"); return r && r.textContent.trim() === 'Work'; }}", timeout=15000)
     assert _profile_item(base, item_id)["scope"] == "work"
 
     # Forget -> the item leaves the listing.

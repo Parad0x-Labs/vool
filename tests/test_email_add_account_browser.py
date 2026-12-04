@@ -108,6 +108,18 @@ def test_add_an_email_account_from_settings_then_remove_it(mail, monkeypatch, va
 
         row.get_by_role("button", name="Use as default", exact=True).click()
         page.locator(f".email-account[data-email-account='{SLOT}'] .email-default-badge").wait_for()
+        # The mailbox is named by its address wherever the page names it, never by its generated id.
+        summary = page.locator("#emailDefaultSummary").inner_text()
+        assert ADDRESS in summary and SLOT not in summary, summary
+        # Memory names the same default by its address, not the credential reference it is stored as.
+        page.locator(".nav-item[data-group='memory']").click()
+        item = page.locator(".profile-item").filter(has_text="Default email account")
+        item.wait_for()
+        assert ADDRESS in item.inner_text() and "credential:" not in item.inner_text() and SLOT not in item.inner_text(), item.inner_text()
+        assert item.locator(".profile-scope-pill").inner_text() == "Everywhere"
+        page.locator(".nav-item[data-group='email']").click()
+        row = page.locator(f".email-account[data-email-account='{SLOT}']")
+        row.wait_for()
 
         confirms: list[str] = []
         page.on("dialog", lambda d: (confirms.append(d.message), d.accept()))
