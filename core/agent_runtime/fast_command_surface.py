@@ -256,7 +256,7 @@ def _cloud_status_text(cep: Any, policy: Any, *, prefix: str = "") -> str:
         lines.append(
             "Note: no cloud key is configured yet, so nothing will burst to cloud. Give me your "
             "OpenRouter key with `cloud key <your-key>` — I seal it in the encrypted credential "
-            "store on this machine and mask it out of the chat log (the API Keys group in "
+            "store on this machine and mask it out of the chat log (the Connections group in "
             "Settings, or OPENROUTER_API_KEY, also work)."
         )
     try:
@@ -319,7 +319,7 @@ def maybe_handle_cloud_key_command(user_input: str, *, owner_local: bool = False
         return (
             f"{state} You can give it to me right here — type cloud key followed by your key and "
             "I keep it locked and safe on this computer, and hide it from the chat history. "
-            "You can also open Settings, choose API Keys, and save the key there. "
+            "You can also open Settings, choose Connections, and save the key there. "
             "Type cloud key forget to remove it."
         )
 
@@ -375,7 +375,7 @@ def maybe_handle_cloud_key_command(user_input: str, *, owner_local: bool = False
         "I could not tell which provider that key belongs to from its shape, so I stored "
         "nothing. If you know it, add the provider after the key — `cloud key <your-key> "
         "openai` (or openrouter, groq, deepseek, moonshot, anthropic) — or open Settings, "
-        "choose API Keys, and under 'Your keys' paste it into the Key box and pick the "
+        "choose Connections, and under 'Paste a key' paste it into the Key box and pick the "
         "provider."
     )
 
@@ -661,7 +661,7 @@ def maybe_handle_bare_secret(user_input: str, *, owner_local: bool = False) -> s
         "That looks like a secret, so I did not pass it to any model and will not repeat it — the "
         "chat log keeps only a masked copy. If it is your cloud provider key, paste it as "
         "`cloud key <key>` (or on its own — I detect the provider). For any other credential, use "
-        "Settings → API Keys so it is sealed in the encrypted store."
+        "Settings → Connections so it is sealed in the encrypted store."
     )
 
 

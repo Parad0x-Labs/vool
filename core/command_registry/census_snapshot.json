@@ -1618,6 +1618,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/settings/connections": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/settings/connections",
+      "note": "Settings Connections feed: each provider card's state from the key index and the last Test verdict, loopback only, nothing read or sent",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/settings/credentials": {
       "classification": "GENERATED_ADAPTER",
       "name": "GET /api/settings/credentials",
@@ -1630,6 +1637,13 @@
       "name": "GET /api/settings/prefs",
       "note": "legacy surface forwards through execute_command",
       "registry_command_id": "settings.prefs.list",
+      "surface": "http"
+    },
+    "http:GET:/api/settings/skill-keys": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/settings/skill-keys",
+      "note": "Settings skill keys feed: the Keychain entries installed skills declare and whether each exists, names only, loopback only",
+      "registry_command_id": "",
       "surface": "http"
     },
     "http:GET:/api/setup/state": {
@@ -3004,6 +3018,13 @@
       "registry_command_id": "settings.prefs.set",
       "surface": "http"
     },
+    "http:POST:/api/settings/skill-keys": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/settings/skill-keys",
+      "note": "Settings skill keys: the owner's write-only paste into a declared Keychain entry (or its removal), loopback JSON only, never echoed",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/show": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/show",
@@ -3742,7 +3763,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 349,
+    "EXTERNAL_TRANSPORT_ONLY": 352,
     "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8

@@ -262,7 +262,7 @@ def _credential_unavailable(credential_key: str, state: str, cause: str = "") ->
     detail = f" ({cause})" if cause else ""
     return ProviderCredentialUnavailableError(
         f"provider_credential_unavailable: saved credential '{credential_key}' is {state}{detail}; "
-        "nothing was sent — restore it under Settings → API Keys, then send the request again"
+        "nothing was sent — restore it under Settings → Connections, then send the request again"
     )
 
 

@@ -1,4 +1,4 @@
-"""Settings → API Keys can TEST a stored key, and Settings → Models & Providers can PICK and PIN a model.
+"""Settings → Connections can TEST a stored key, and Settings → Models & Providers can PICK and PIN a model.
 
 Both controls existed in the old in-chat settings modal and were lost in the Settings redesign; the operator found
 the gap on 2026-09-07 ("api key added but models not listed? … don't see the TEST button"). The served proof runs a

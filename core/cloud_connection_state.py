@@ -212,7 +212,18 @@ def connection_status(*, provider: str | None = None, probe: bool = False, now: 
 
 
 def run_auth_probe(*, provider: str | None = None, now: float | None = None) -> dict[str, Any]:
-    """Live auth check for a provider. Rate-limited per connection; returns the status shape."""
+    """Live auth check for a provider. Rate-limited per connection; returns the status shape.
+
+    Its verdict on the key is kept for the Connections page and the tool navigator
+    (``core.connection_checks``)."""
+    result = _run_auth_probe(provider=provider, now=now)
+    from core.connection_checks import record
+
+    record(f"llm.cloud.{result.get('provider') or ''}", result)
+    return result
+
+
+def _run_auth_probe(*, provider: str | None = None, now: float | None = None) -> dict[str, Any]:
     ts = time.time() if now is None else now
     prov = provider or _resolve_active_provider()
     base = {"provider": prov, "label": _label(prov)}

@@ -131,7 +131,7 @@ def record_read_ok(account_id: str, *, at: str, get_connection_fn: Callable[[], 
 RECOVERY: dict[str, str] = {
     "configured": "Refresh the calendar list, choose calendars, then turn on sync.",
     "connected": "",
-    "revoked": "The provider no longer accepts this account's sign-in. Check the sign-in under API Keys, then refresh the calendar list. Alerts already scheduled stay, but VOOL cannot see changes until then.",
+    "revoked": "The provider no longer accepts this account's sign-in. Check the sign-in under Connections, then refresh the calendar list. Alerts already scheduled stay, but VOOL cannot see changes until then.",
     "denied": "The provider refused access to this calendar. Check the account's calendar permission, then refresh the calendar list.",
     "rate_limited": "The provider asked VOOL to slow down. VOOL tries again later on its own.",
     "offline": "The provider could not be reached. VOOL tries again on its own; check the network or the server address.",
@@ -690,7 +690,7 @@ def remove_account(
     Any account can be removed, in whatever state the last attempt left it: a half-made or broken account must not
     have to be disconnected first, and removing does everything a disconnect does. VOOL only forgets its own copy.
     Nothing is sent to the provider, so the real calendar is never changed, and the credential binding the account
-    named is left alone: the binding belongs to API Keys and may serve other accounts. Alerts already shown stay in
+    named is left alone: the binding belongs to Connections and may serve other accounts. Alerts already shown stay in
     the bell as history; pending ones are cancelled first (so a macOS notification VOOL scheduled is withdrawn) and
     then deleted. An account that is being synced right now is not removed; the caller is asked to try again.
     """

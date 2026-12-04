@@ -641,11 +641,11 @@ def _local_attempt_models(details: Any) -> dict[str, str]:
 def _local_model_refusal_hint(details: Any, records: list[dict[str, str]], evidence: str) -> str:
     """Plain words when the model app on THIS computer refused the request (401, 403 or 429), else "".
 
-    The cloud wording names an account, an API key and Settings → API Keys; a local model has none
+    The cloud wording names an account, an API key and Settings → Connections; a local model has none
     of those, so it is used only when a refusing attempt was a cloud one. App bugs 2026-11-12 (real
     app, C3): a 401 from a local model was told "ollama-local rejected the stored API key
     (authentication failed), so no cloud model could run this turn ... Check the key in Settings →
-    API Keys". A 401 from a model app on this computer means it asked for a sign-in (an account-run
+    Connections". A 401 from a model app on this computer means it asked for a sign-in (an account-run
     model in Ollama, or a password set in front of it).
     """
 
@@ -746,7 +746,7 @@ def _provider_auth_failure_hint(model_execution: Any) -> str:
         return (
             f"{who} could not run this turn: its saved API key was not available, so the request "
             "was stopped before sending. Nothing was sent and nothing was charged. Restore the key "
-            "under Settings → API Keys, then send your message again."
+            "under Settings → Connections, then send your message again."
         )
     if local_refusals and wire_attempts:
         first_wire = wire_attempts[0]
@@ -757,14 +757,14 @@ def _provider_auth_failure_hint(model_execution: Any) -> str:
             f"({wire_kind}); the follow-up attempt was then stopped before sending because the saved "
             "API key was not available. Because a call did reach the provider, this is not a "
             "nothing-was-sent turn -- the failed call's cost, if any, is between you and that "
-            "provider's billing. Restore the key under Settings → API Keys, then send your message "
+            "provider's billing. Restore the key under Settings → Connections, then send your message "
             "again."
         )
     if not per_attempt_detail and local_in_evidence and not remote_in_evidence:
         return (
             f"{who} could not run this turn: its saved API key was not available, so the request "
             "was stopped before sending. Nothing was sent and nothing was charged. Restore the key "
-            "under Settings → API Keys, then send your message again."
+            "under Settings → Connections, then send your message again."
         )
     if details.get("model_was_attempted") is False:
         # A remote status answer presupposes a sent request. The authority that built this
@@ -801,14 +801,14 @@ def _provider_auth_failure_hint(model_execution: Any) -> str:
     if _REMOTE_AUTH_REJECTED_RE.search(evidence):
         return (
             f"{who} rejected the stored API key (authentication failed), so no cloud model could run "
-            "this turn. Nothing was answered from cache or memory. Check the key in Settings → API "
-            "Keys — it has most likely expired, been revoked, or been replaced."
+            "this turn. Nothing was answered from cache or memory. Check the key in Settings → "
+            "Connections — it has most likely expired, been revoked, or been replaced."
         )
     if _REMOTE_ACCESS_REFUSED_RE.search(evidence):
         return (
             f"{who} refused the request (access denied). The request reached the provider, and this "
             "can be the key's permissions or an account policy — it is not necessarily a wrong key. "
-            "Check the key and its permissions under Settings → API Keys, then send your message again."
+            "Check the key and its permissions under Settings → Connections, then send your message again."
         )
     return ""
 

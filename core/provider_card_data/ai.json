@@ -1,0 +1,74 @@
+{
+  "openrouter": {
+    "label": "OpenRouter", "order": 1, "access": "free_key", "recommended": true,
+    "connect": {"kind": "key", "group": "models", "provider": "openrouter", "slot": "llm.cloud.openrouter"},
+    "what": "Recommended. Hundreds of models with one key.",
+    "serves": [],
+    "best_use": "One key that reaches many hosted models; the model picker lists them with their prices.",
+    "limits": "Paid models spend the account's credit; free models have low daily request caps.",
+    "terms": "OpenRouter's terms and each model maker's terms apply."
+  },
+  "anthropic": {
+    "label": "Anthropic (Claude)", "order": 2, "access": "paid",
+    "connect": {"kind": "key", "group": "models", "provider": "anthropic", "slot": "llm.cloud.anthropic"},
+    "what": "Your own Claude key.",
+    "serves": [],
+    "best_use": "Claude models billed to the user's own Anthropic account.",
+    "limits": "Every request spends the account's credit.",
+    "terms": "Anthropic's API terms apply."
+  },
+  "openai": {
+    "label": "OpenAI (GPT)", "order": 3, "access": "paid",
+    "connect": {"kind": "key", "group": "models", "provider": "openai", "slot": "llm.cloud.openai"},
+    "what": "Your own OpenAI key.",
+    "serves": [],
+    "best_use": "GPT models billed to the user's own OpenAI account.",
+    "limits": "Every request spends the account's credit.",
+    "terms": "OpenAI's API terms apply."
+  },
+  "google": {
+    "label": "Google (Gemini)", "order": 4, "access": "free_key",
+    "connect": {"kind": "key", "group": "models", "provider": "google", "slot": "llm.cloud.google"},
+    "what": "Gemini models from Google AI Studio.",
+    "serves": [],
+    "best_use": "Gemini models through the user's Google AI Studio key.",
+    "limits": "The free tier has per-minute and per-day request caps.",
+    "terms": "Google's Gemini API terms apply; free-tier prompts may be used by Google to improve its products."
+  },
+  "groq": {
+    "label": "Groq", "order": 5, "access": "free_key",
+    "connect": {"kind": "key", "group": "models", "provider": "groq", "slot": "llm.cloud.groq"},
+    "what": "Fast open models.",
+    "serves": [],
+    "best_use": "Fast answers from open models hosted by Groq.",
+    "limits": "The free tier has per-minute and per-day request caps.",
+    "terms": "Groq's terms apply."
+  },
+  "deepseek": {
+    "label": "DeepSeek", "order": 6, "access": "paid",
+    "connect": {"kind": "key", "group": "models", "provider": "deepseek", "slot": "llm.cloud.deepseek"},
+    "what": "DeepSeek models.",
+    "serves": [],
+    "best_use": "DeepSeek models billed to the user's own account.",
+    "limits": "Every request spends the account's credit.",
+    "terms": "DeepSeek's terms apply."
+  },
+  "moonshot": {
+    "label": "Kimi / Moonshot", "order": 7, "access": "paid",
+    "connect": {"kind": "key", "group": "models", "provider": "moonshot", "slot": "llm.cloud.moonshot"},
+    "what": "Kimi models.",
+    "serves": [],
+    "best_use": "Kimi models billed to the user's own Moonshot account.",
+    "limits": "Every request spends the account's credit.",
+    "terms": "Moonshot's terms apply."
+  },
+  "custom": {
+    "label": "Custom server", "order": 8, "access": "address",
+    "connect": {"kind": "key", "group": "models", "provider": "custom", "slot": "llm.cloud.custom"},
+    "what": "Any OpenAI-compatible address.",
+    "serves": [],
+    "best_use": "A model server the user runs or chose, at the address they gave.",
+    "limits": "Whatever that server allows.",
+    "terms": "That server's own terms apply."
+  }
+}

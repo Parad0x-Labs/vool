@@ -113,6 +113,42 @@ def catalog_family_table() -> list[dict[str, Any]]:
     return table
 
 
+def source_table() -> list[dict[str, Any]]:
+    """Every registered source (core/provider_cards, plus any a skill brought): connected or not,
+    why not, the tools it backs, and how to use it best. Read live, so a connection made or removed
+    in Settings shows on the next read."""
+    from core.tool_registry import registered_sources, source_state
+
+    rows: list[dict[str, Any]] = []
+    for item in registered_sources():
+        connected, reason = source_state(item)
+        rows.append({
+            "id": item.id, "label": item.label, "connected": connected, "reason": reason,
+            "built_in": item.built_in, "serves": list(item.serves), "best_use": item.best_use,
+            "limits": item.limits, "terms": item.terms, "source": item.source,
+        })
+    return rows
+
+
+def render_source_table(rows: list[dict[str, Any]] | None = None) -> str:
+    """Connected sources with their best use and limits; the rest one short line each, with why."""
+    table = rows if rows is not None else source_table()
+    live = [r for r in table if r["connected"]]
+    off = [r for r in table if not r["connected"]]
+    lines = ["Outside services behind these tools:"]
+    for r in live:
+        tools = ", ".join(r["serves"]) or "no chat tool"
+        tag = "built in" if r["built_in"] else "connected"
+        lines.append(f"- {r['label']} ({tag}; {tools}): {r['best_use']} Limits: {r['limits']} Terms: {r['terms']}")
+    # Grouped by reason, so twenty unconnected services cost one line, not twenty.
+    by_reason: dict[str, list[str]] = {}
+    for r in off:
+        by_reason.setdefault(r["reason"] or "not available", []).append(r["label"])
+    for reason, labels in by_reason.items():
+        lines.append(f"- Not available ({reason}): {', '.join(labels)}")
+    return "\n".join(lines)
+
+
 def render_family_table(table: list[dict[str, Any]] | None = None) -> str:
     """Compact navigator text: one line per family plus the escalation instruction."""
     rows = table if table is not None else catalog_family_table()
@@ -140,4 +176,6 @@ def render_family_table(table: list[dict[str, Any]] | None = None) -> str:
 __all__ = [
     "catalog_family_table",
     "render_family_table",
+    "render_source_table",
+    "source_table",
 ]

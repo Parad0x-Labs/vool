@@ -371,12 +371,16 @@ def test_a_runtime_minted_key_is_listed_but_never_removable() -> None:
     assert not KEYRING_CREDENTIAL_NAME.startswith(("llm.cloud.", "search.web."))
 
     html = render_vool_settings_html()
-    assert "function isOperatorKey" in html
-    # The guard returns BEFORE the Remove button is built.
-    guard = html.split("if (!isOperatorKey(c.name)) {", 1)[1].split("}", 1)[0]
-    assert "return;" in guard, "a managed key would fall through to the Remove button"
-    assert "'system'" in guard, "a managed key is not marked as one"
-    assert html.index("function isOperatorKey") < html.index("btn key-remove")
+    # Keys VOOL keeps for itself are listed in the Managed keys fold, which builds no Remove at all.
+    body = html.split("function widgetKeys(stack) {", 1)[1].split("\nfunction ", 1)[0]
+    assert "keyFamilyOf(c.name) === 'managed'" in body
+    managed = body.split("keyFamilyOf(c.name) === 'managed'", 1)[1].split("stack.appendChild(list);", 1)[0]
+    assert "key-remove" not in managed and "delete: true" not in managed, "a managed key got a Remove control"
+    assert "'system'" in managed, "a managed key is not marked as one"
+    # The only Disconnect on the page is on a provider card, and no provider card is a key VOOL minted.
+    from core.provider_cards import cards
+
+    assert KEYRING_CREDENTIAL_NAME not in {c.slot for c in cards()}
 
 
 @pytest.mark.parametrize("ui_locale", ["en", "ar"])

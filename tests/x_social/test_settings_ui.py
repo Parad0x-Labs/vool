@@ -38,7 +38,7 @@ def test_rating_voice_pause_forget_on_the_served_settings_page(fake_x, vault_hom
         page=browser.new_page(viewport={'width':1100,'height':1050})
         errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
         page.goto(f'http://127.0.0.1:{server.server_port}/settings#keys')
-        # X sits in its own fold on API Keys; open the fold first.
+        # X sits in its own fold on Connections; open the fold first.
         page.locator('#xFold > summary').wait_for()
         page.evaluate("document.getElementById('xFold').open = true")
         card=page.locator('.x-action-card').filter(has_text='A precise release note.')

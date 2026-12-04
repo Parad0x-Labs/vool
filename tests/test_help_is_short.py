@@ -25,7 +25,7 @@ BANNED_SUBSTRINGS = ("VOOL_", "Arweave", "Solana", "token", "lane")
 SETTINGS_PLACES = (
     "Privacy & Permissions",
     "Web lookups",
-    "API Keys",
+    "Connections",
     "General",
     "Models & Providers",
     "Notifications",

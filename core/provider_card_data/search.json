@@ -1,0 +1,74 @@
+{
+  "builtin_search": {
+    "label": "Built-in search", "order": 1, "access": "built_in",
+    "connect": {"kind": "builtin"},
+    "what": "Works without a key.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Keyless web search for everyday lookups; used when no search key is connected.",
+    "limits": "Fewer and less fresh results than a keyed search service.",
+    "terms": "Public search pages; nothing is stored on any account."
+  },
+  "brave": {
+    "label": "Brave Search", "order": 2, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "brave", "slot": "search.web.brave"},
+    "what": "Its own independent web index.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "General web and news search from an independent index.",
+    "limits": "Each search uses one request from the plan's monthly allowance.",
+    "terms": "Brave Search API terms for the user's plan apply."
+  },
+  "tavily": {
+    "label": "Tavily", "order": 3, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "tavily", "slot": "search.web.tavily"},
+    "what": "Search made for AI answers.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Research questions that need several sources with clean page extracts.",
+    "limits": "Each search uses credits from the plan's monthly allowance.",
+    "terms": "Tavily's terms for the user's plan apply."
+  },
+  "exa": {
+    "label": "Exa", "order": 4, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "exa", "slot": "search.web.exa"},
+    "what": "Finds pages by meaning.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Finding pages by meaning: similar companies, papers or articles on a topic.",
+    "limits": "Each search uses credits from the account.",
+    "terms": "Exa's terms for the user's plan apply."
+  },
+  "serper": {
+    "label": "Serper", "order": 5, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "serper", "slot": "search.web.serper"},
+    "what": "Google search results.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Google-style results for local businesses, places and broad queries.",
+    "limits": "Each search uses one credit.",
+    "terms": "Serper's terms for the user's plan apply."
+  },
+  "firecrawl": {
+    "label": "Firecrawl", "order": 6, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "firecrawl", "slot": "search.web.firecrawl"},
+    "what": "Search that reads whole pages.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Search where the answer needs the full text of the pages found.",
+    "limits": "Each search uses credits; reading pages costs more than a plain search.",
+    "terms": "Firecrawl's terms for the user's plan apply."
+  },
+  "jina": {
+    "label": "Jina", "order": 7, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "jina", "slot": "search.web.jina"},
+    "what": "Search with readable page text.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Search results that come back as readable page text.",
+    "limits": "Each search uses tokens from the account's allowance.",
+    "terms": "Jina's terms for the user's plan apply."
+  },
+  "you": {
+    "label": "You.com", "order": 8, "access": "free_key",
+    "connect": {"kind": "key", "group": "search", "provider": "you", "slot": "search.web.you"},
+    "what": "Web and news search.",
+    "serves": ["web.search", "web.research"],
+    "best_use": "Web and news results with short snippets.",
+    "limits": "Each search uses one request from the plan.",
+    "terms": "You.com's API terms for the user's plan apply."
+  }
+}

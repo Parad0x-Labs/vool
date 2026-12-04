@@ -1,0 +1,29 @@
+{
+  "x": {
+    "label": "X (Twitter)", "order": 1, "access": "paid",
+    "connect": {"kind": "x", "slot": "x.api.default"},
+    "what": "Read posts and bookmarks; post only with your OK.",
+    "serves": ["x.search", "x.user", "x.user_posts", "x.post", "x.trending", "x.api.request", "x.usage", "x.action.propose", "x.bookmarks"],
+    "best_use": "Reading X posts, accounts and trends with the user's own X app keys; anything that acts as the user is only proposed.",
+    "limits": "Most X reads need a paid X developer plan, and every read counts against the user's X usage limit.",
+    "terms": "X developer terms for the user's app apply."
+  },
+  "email": {
+    "label": "Email", "order": 2, "access": "sign_in",
+    "connect": {"kind": "page", "page": "email"},
+    "what": "Read, draft and send mail you approve.",
+    "serves": ["email.read", "email.open", "email.draft.save", "email.reply", "email.send"],
+    "best_use": "The user's own mailboxes: find and read mail, draft replies; sending waits for the user's approval.",
+    "limits": "Only the mailboxes the user connected.",
+    "terms": "The mail provider's terms apply."
+  },
+  "github": {
+    "label": "GitHub", "order": 3, "access": "sign_in",
+    "connect": {"kind": "soon"},
+    "what": "Repos, issues and pull requests.",
+    "serves": [],
+    "best_use": "Not available yet.",
+    "limits": "Not available yet.",
+    "terms": "GitHub's terms apply."
+  }
+}
