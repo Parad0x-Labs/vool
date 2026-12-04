@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "VOOL wybiera dla każdego czatu",
     "settings.kit.local_none": "Brak na tym komputerze",
     "settings.kit.local_ready": "Gotowe: {ready} z {total}",
-    "settings.kit.held": "Zablokowane, koszt jeszcze nieznany"
+    "settings.kit.held": "Zablokowane, koszt jeszcze nieznany",
+    "settings.kit.memory": "Pamięć",
+    "settings.kit.memory_paused": "Wstrzymana",
+    "settings.kit.name": "Jak VOOL cię nazywa",
+    "settings.kit.name_unset": "Nie ustawiono",
+    "settings.kit.remembered": "Zapamiętane o tobie"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "हर चैट के लिए VOOL चुनता है",
     "settings.kit.local_none": "इस कंप्यूटर पर कोई नहीं",
     "settings.kit.local_ready": "{total} में से {ready} तैयार",
-    "settings.kit.held": "रोका गया, लागत अभी पता नहीं"
+    "settings.kit.held": "रोका गया, लागत अभी पता नहीं",
+    "settings.kit.memory": "मेमोरी",
+    "settings.kit.memory_paused": "रुका हुआ",
+    "settings.kit.name": "VOOL आपको क्या कहता है",
+    "settings.kit.name_unset": "सेट नहीं",
+    "settings.kit.remembered": "आपके बारे में याद"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
