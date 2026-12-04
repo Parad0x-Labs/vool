@@ -4201,20 +4201,37 @@ function widgetMarketBets(host, openFold) {
     if (!res.ok) { host.appendChild(el('p', 'subtle', T('settings.row_unavailable', "Couldn’t load this right now. Try again."))); return; }
     const v = res.j;
     const off = !v.limits.per_bet_cents;
+    /* One plain switch says whether VOOL may place real-money bets at all; the limits are set when it is turned on and
+       show only while it is on. Before, the two amount fields were the only way to turn betting on, and the permissions
+       that skip asking sat further down (SETTINGS-AUDIT fix 5). Off is the server's own "both limits 0". */
+    const livePermissions = v.permissions.filter(p => p.live).length;
+    const switchLine = el('label', 'inline bets-switch');
+    const allow = document.createElement('input'); allow.type = 'checkbox'; allow.className = 'bets-allow'; allow.checked = !off;
+    switchLine.appendChild(allow); switchLine.appendChild(el('span', 'row-label', T('bets.switch', 'Allow real-money bets on Kalshi')));
+    host.appendChild(switchLine);
+    if (!off && livePermissions) host.appendChild(el('p', 'subtle bets-active-permissions', tfmt('bets.active_permissions', 'Bets without asking: {count} permission(s) active, listed below.', { count: livePermissions })));
     host.appendChild(el('p', 'subtle', off
-      ? T('bets.off_note', 'Betting is off. To let VOOL place Kalshi bets, set the most it may bet below. Every bet still waits for your approval unless you give a permission.')
+      ? T('bets.off_note', 'Betting is off. Turn it on to set how much VOOL may bet. Every bet still waits for your approval unless you give a permission.')
       : tfmt('bets.used_today', 'Used in the last 24 hours: {spent} of {daily}.', { spent: marketMoney(v.spent_today_cents / 100), daily: marketMoney(v.limits.daily_cents / 100) })));
     /* Limits */
-    const limits = el('div', 'inline bets-limits');
+    const limits = el('div', 'inline bets-limits'); limits.hidden = off;
     const num = (value, aria) => { const i = document.createElement('input'); i.type = 'number'; i.min = '0'; i.step = '1'; i.className = 'inp'; i.style.width = '7em'; i.value = String(value); i.setAttribute('aria-label', aria); return i; };
     const perBet = num(v.limits.per_bet_cents / 100, T('bets.per_bet', 'Most per bet ($)'));
     const daily = num(v.limits.daily_cents / 100, T('bets.per_day', 'Most per day ($)'));
     limits.appendChild(el('span', 'row-label', T('bets.per_bet', 'Most per bet ($)'))); limits.appendChild(perBet);
     limits.appendChild(el('span', 'row-label', T('bets.per_day', 'Most per day ($)'))); limits.appendChild(daily);
-    const saveLimits = el('button', 'btn bets-save-limits', T('bets.save_limits', 'Save limits')); saveLimits.type = 'button';
+    const saveLimits = el('button', 'btn bets-save-limits', off ? T('bets.turn_on', 'Turn on with these limits') : T('bets.save_limits', 'Save limits')); saveLimits.type = 'button';
     saveLimits.addEventListener('click', async () => {
+      if (!(Number(perBet.value) > 0 && Number(daily.value) > 0)) { note.textContent = T('bets.need_limits', 'Set both limits above 0 to turn betting on.'); return; }
       const r = await betCall({ action: 'set_limits', per_bet_usd: Number(perBet.value || 0), daily_usd: Number(daily.value || 0) });
-      draw(r.ok ? T('bets.limits_saved', 'Limits saved. Set both to 0 to turn betting off.') : marketBetText(r.j));
+      draw(r.ok ? T('bets.limits_saved_plain', 'Limits saved.') : marketBetText(r.j));
+    });
+    allow.addEventListener('change', async () => {
+      if (allow.checked) { limits.hidden = false; perBet.focus(); return; }
+      if (off) { limits.hidden = true; return; }
+      allow.disabled = true;
+      const r = await betCall({ action: 'set_limits', per_bet_usd: 0, daily_usd: 0 });
+      draw(r.ok ? T('bets.turned_off', 'Betting is off. No bet is placed, and no permission can place one.') : marketBetText(r.j));
     });
     limits.appendChild(saveLimits); host.appendChild(limits);
     /* Pending bets: the owner's approve or decline of one exact bet. */
