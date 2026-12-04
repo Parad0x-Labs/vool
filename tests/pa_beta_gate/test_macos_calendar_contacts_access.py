@@ -288,8 +288,12 @@ def test_the_bundle_ships_both_bindings_pinned_by_the_lock():
 
     lean = {re.sub(r"[-_.]+", "-", name).lower() for name in prov.lean_requirements()}
     lock = prov.lock_artifacts()
+    # The pin is read from pyproject, not copied here: a bump moves it in one place and the lock must follow.
+    pyproject = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8")
     for package in ("pyobjc-framework-eventkit", "pyobjc-framework-contacts"):
         assert package in lean, f"the bundle's lean install dropped {package}"
-        assert lock[package]["__version__"] == "13.0", f"{package} is not pinned in uv.lock"
+        pins = re.findall(rf'"{re.escape(package)}==([^;"]+)', pyproject, flags=re.IGNORECASE)
+        assert len(pins) == 1, f"{package} has no single exact pin in pyproject.toml"
+        assert lock[package]["__version__"] == pins[0].strip(), f"{package} is not pinned in uv.lock at {pins[0]}"
         # The bundle embeds CPython 3.11 for arm64 and x86_64: a universal2 or pure wheel serves both.
         assert any(("cp311" in name and "universal2" in name) or name.endswith("-none-any.whl") for name in lock[package]), package
