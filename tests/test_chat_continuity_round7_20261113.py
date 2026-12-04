@@ -102,7 +102,9 @@ def test_t12_a_claim_outside_the_evidence_forces_a_listing_and_the_true_answer_g
     assert "Screenshot 2026-11-12 at 09.15.40.png" in r2["response"]
     steps = r2["clean_local_loop"]["steps"]
     assert any(s.get("tool") == "list_dir" and s.get("by") == "claim_guard" for s in steps), steps
-    assert model_calls == 3  # the claim, the loop's look-first reminder, then one answer after the forced listing
+    # The claim, then one answer after the forced listing. The follow-up carries the listing the last turn read, so
+    # the loop no longer reminds the model to look first (that reminder was a paid call on a cloud model).
+    assert model_calls == 2
 
 
 def test_t12_when_it_cannot_be_checked_the_reply_says_so(turn_setup, monkeypatch):
