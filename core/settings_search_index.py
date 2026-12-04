@@ -123,7 +123,7 @@ def _keys_in(code: str, catalog: set[str]) -> set[str]:
 
 
 def _scripts(page: str) -> list[str]:
-    return re.findall(r"<script[^>]*>(.*?)</script>", page, flags=re.S)
+    return re.findall(r"<script\b[^>]*>(.*?)</script\s*>", page, flags=re.S | re.I)
 
 
 def _mounted(code: str) -> set[str]:
