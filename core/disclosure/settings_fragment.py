@@ -13,13 +13,18 @@ def render_settings_fragment() -> str:
 .disclosure-settings .disclosure-rule{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-block:8px;border-bottom:1px solid #8884}
 .disclosure-settings .disclosure-review{padding:14px;border:1px solid #8888;border-radius:8px;margin-block:12px}
 .disclosure-settings [role=status]{min-height:1.4em;overflow-wrap:anywhere}
+.disclosure-settings .disclosure-project{padding-block:10px;border-top:1px solid #8884}
+.disclosure-settings .disclosure-project-name{font-weight:600}
+.disclosure-settings .disclosure-switch-note{margin:0 0 6px 28px;opacity:.85}
+.disclosure-settings details.disclosure-advanced{margin-left:28px}
+.disclosure-settings details.disclosure-advanced>summary{cursor:pointer;margin-block:6px}
 </style>
 <script>
 (() => {
   const tr=(key,fallback)=>{try{const value=window.VOOLT?.('disclosure.'+key);return value&&value!=='disclosure.'+key?value:fallback;}catch(_){return fallback;}};
   const node=(tag,text)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;return item;};
   async function api(path,value){const response=await fetch('/api/disclosure/'+path,{cache:'no-store',...(value===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})});const data=await response.json();if(!response.ok)throw new Error(tr('settings_failed','Not saved. Refresh and try again.'));return data;}
-  const kinds={folder:()=>tr('folder','Folder'),attachment:()=>tr('attachments','Files attached here'),memory:()=>tr('memory','Remembered information'),tool:()=>tr('tools','Tool results')};
+  const kinds={folder:()=>tr('folder','Folder'),attachment:()=>tr('attachments','Attachments in this project'),memory:()=>tr('memory','Saved facts in this project'),tool:()=>tr('tools','Tool results')};
   const modes={local:()=>tr('stays_local','Stays on this computer'),ask:()=>tr('ask','Ask each time'),allow:()=>tr('allow','May go to cloud')};
   function picker(values,current){const select=node('select');for(const [value,label] of Object.entries(values)){const option=node('option',label());option.value=value;select.append(option);}select.value=current;return select;}
   async function mount(host){
@@ -30,7 +35,7 @@ def render_settings_fragment() -> str:
     host.append(node('p',tr('setting_note','Sensitive content and project rules may still require a preview when this is off.')));
     // Copies of what was sent are never kept, so there is no switch for them: a box that can never be ticked only misleads.
     const copyNote=node('p',tr('copies_never_kept','VOOL keeps no copy of what was sent. A preview stays open for up to five minutes.'));copyNote.id='disclosureCopiesNote';host.append(copyNote,status);
-    const projects=node('div');projects.id='disclosureProjectRules';host.append(node('h3',tr('project_rules','Project cloud rules')),projects);
+    const projects=node('div');projects.id='disclosureProjectRules';host.append(node('h3',tr('projects_heading','Projects')),projects);
     try{
       const [settings,data]=await Promise.all([api('settings'),api('projects')]);check.checked=settings.preview_enabled;check.disabled=false;status.textContent='';
       check.onchange=async()=>{const wanted=check.checked;check.disabled=true;try{await api('settings',{preview_enabled:wanted});const saved=await api('settings');if(saved.preview_enabled!==wanted)throw new Error();check.checked=saved.preview_enabled;status.textContent=tr('saved','Saved.');}catch(_){check.checked=!wanted;status.textContent=tr('settings_failed','Not saved. Refresh and try again.');}finally{check.disabled=false;}};
@@ -38,9 +43,31 @@ def render_settings_fragment() -> str:
       for(const project of data.projects)mountProject(projects,project);
     }catch(_){status.textContent=tr('settings_unreadable','Privacy settings could not be read. Nothing changed.');}
   }
+  /* What cloud models may do with this project's attachments, read from its confirmed rules. No rules: the
+     ordinary path, where attachments may go (previews still apply). Rules without one for attachments: they stay. */
+  function attachmentMode(rules){const rule=rules.find(item=>item.kind==='attachment'&&item.source==='*');return rule?rule.mode:(rules.length?'local':'allow');}
   function mountProject(host,project){
-    const section=node('details');section.dataset.disclosureProject=project.project_id;section.append(node('summary',project.name));host.append(section);
-    const rows=node('div'),review=node('div'),status=node('p');status.setAttribute('role','status');let rules=project.rules.map(rule=>({...rule})),proposal=null;
+    const section=node('div');section.className='disclosure-project';section.dataset.disclosureProject=project.project_id;host.append(section);
+    const rows=node('div'),review=node('div'),status=node('p');status.setAttribute('role','status');let rules=project.rules.map(rule=>({...rule})),saved=project.rules.map(rule=>({...rule})),proposal=null;
+    /* One plain switch per project. It writes through the same propose and confirm doors as the rules below;
+       the owner's own press is the confirmation. */
+    section.append(node('div',project.name));section.lastChild.className='disclosure-project-name';
+    const switchLine=node('label'),attach=node('input');attach.type='checkbox';attach.className='disclosure-attachments-switch';
+    switchLine.append(attach,node('span',tr('attachments_switch','Let cloud models see files attached in this project')));
+    const note=node('p');note.className='disclosure-switch-note';section.append(switchLine,note);
+    function drawSwitch(){const mode=attachmentMode(saved);attach.checked=mode!=='local';
+      const others=saved.filter(rule=>rule.kind!=='attachment');
+      note.textContent=mode==='ask'?tr('attachments_ask_note','VOOL asks each time before an attachment goes to a cloud model.')
+        :mode!=='local'?'':!others.some(rule=>rule.kind==='memory'||rule.kind==='tool')?tr('attachments_off_also','While this is off, saved facts and tool results in this project also stay on this computer.')
+        :tr('attachments_off_unmatched','While this is off, sources without their own rule under Advanced also stay on this computer.');note.hidden=!note.textContent;}
+    async function apply(next){const proposed=await api('rules/propose',{project_id:project.project_id,rules:next});await api('rules/confirm',{id:proposed.id,sha256:proposed.sha256});
+      const data=await api('projects');const fresh=data.projects.find(item=>item.project_id===project.project_id);if(!fresh||JSON.stringify(fresh.rules)!==JSON.stringify(proposed.rules))throw new Error();
+      saved=fresh.rules.map(rule=>({...rule}));rules=fresh.rules.map(rule=>({...rule}));invalidate();draw();drawSwitch();}
+    attach.onchange=async()=>{const wanted=attach.checked;attach.disabled=true;status.textContent='';
+      const rest=saved.filter(rule=>!(rule.kind==='attachment'&&rule.source==='*'));
+      /* On with no other rule goes back to no rules at all, the ordinary path, rather than leaving a rule behind. */
+      const next=wanted?(rest.length?[...rest,{kind:'attachment',source:'*',mode:'allow'}]:[]):[...rest,{kind:'attachment',source:'*',mode:'local'}];
+      try{await apply(next);status.textContent=tr('saved','Saved.');}catch(_){status.textContent=tr('settings_failed','Not saved. Refresh and try again.');drawSwitch();}finally{attach.disabled=false;}};
     const invalidate=()=>{proposal=null;review.replaceChildren();};
     function draw(){rows.replaceChildren();for(const rule of rules){const row=node('div');row.className='disclosure-rule';
       const source=rule.kind==='folder'?rule.source:rule.kind==='attachment'&&rule.source!=='*'?tr('selected_attachment','Selected attachment'):(kinds[rule.kind]?.()||tr('source','Source'));
@@ -61,10 +88,12 @@ def render_settings_fragment() -> str:
     save.onclick=async()=>{save.disabled=true;try{proposal=await api('rules/propose',{project_id:project.project_id,rules});review.replaceChildren();review.className='disclosure-review';review.append(node('h4',tr('confirm_rules','Confirm these cloud rules')));
       for(const rule of proposal.rules)review.append(node('p',(kinds[rule.kind]?.()||tr('source','Source'))+' · '+(rule.kind==='folder'?rule.source:rule.source==='*'?tr('all_sources','All of this kind'):tr('selected_attachment','Selected attachment'))+' · '+modes[rule.mode]()));
       if(!proposal.rules.length)review.append(node('p',tr('default_rules','No project rules. Normal disclosure previews still apply.')));
-      const confirm=node('button',tr('confirm','Confirm'));confirm.type='button';confirm.onclick=async()=>{if(!proposal)return;confirm.disabled=true;try{await api('rules/confirm',{id:proposal.id,sha256:proposal.sha256});const data=await api('projects');const saved=data.projects.find(item=>item.project_id===project.project_id);if(!saved||JSON.stringify(saved.rules)!==JSON.stringify(proposal.rules))throw new Error();rules=saved.rules.map(rule=>({...rule}));invalidate();draw();status.textContent=tr('rules_saved','Project rules saved.');}catch(_){status.textContent=tr('settings_failed','Not saved. Refresh and try again.');confirm.disabled=false;}};
+      const confirm=node('button',tr('confirm','Confirm'));confirm.type='button';confirm.onclick=async()=>{if(!proposal)return;confirm.disabled=true;try{await api('rules/confirm',{id:proposal.id,sha256:proposal.sha256});const data=await api('projects');const fresh=data.projects.find(item=>item.project_id===project.project_id);if(!fresh||JSON.stringify(fresh.rules)!==JSON.stringify(proposal.rules))throw new Error();saved=fresh.rules.map(rule=>({...rule}));rules=fresh.rules.map(rule=>({...rule}));invalidate();draw();drawSwitch();status.textContent=tr('rules_saved','Project rules saved.');}catch(_){status.textContent=tr('settings_failed','Not saved. Refresh and try again.');confirm.disabled=false;}};
       const cancel=node('button',tr('cancel_changes','Cancel changes'));cancel.type='button';cancel.onclick=()=>{invalidate();status.textContent=tr('not_applied','Changes were not applied.');};review.append(confirm,cancel);status.textContent=tr('review_needed','Review and confirm to apply these changes.');
     }catch(_){status.textContent=tr('choose_folder','Choose a folder inside this project.');}finally{save.disabled=false;}};
-    section.append(node('p',tr('unknown_sources','When a project has rules, sources without a matching rule stay on this computer.')),rows,add,save,review,status);draw();
+    const advanced=node('details');advanced.className='disclosure-advanced';advanced.append(node('summary',tr('advanced_rules','Advanced: rules for folders, saved facts and tool results')));
+    advanced.append(node('p',tr('unknown_sources','When a project has rules, sources without a matching rule stay on this computer.')),rows,add,save,review);
+    section.append(advanced,status);draw();drawSwitch();
   }
   window.VoolDisclosureSettings=Object.freeze({mount});
   document.querySelectorAll('[data-disclosure-settings]').forEach(mount);

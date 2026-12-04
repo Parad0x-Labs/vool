@@ -468,7 +468,7 @@ def _settings_groups() -> list[dict]:
                     id="cloud_disclosure",
                     card="data", label="Before files go to cloud", kind="custom", widget="cloud_disclosure",
                     help="Review outgoing requests and choose which project sources cloud models may see.",
-                    keywords="cloud privacy preview disclosure files folders project rules personal details",
+                    keywords="cloud privacy preview disclosure files folders project rules personal details attachments attached online ai see share",
                 ),
                 _row(
                     id="privacy_disclosure",

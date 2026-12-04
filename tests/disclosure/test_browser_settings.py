@@ -55,6 +55,18 @@ def test_settings_readback_and_owner_confirmed_project_rules(tmp_path):
             rules.get_by_text('Project rules saved.',exact=True).wait_for()
             assert _json(daemon.base_url+'/api/disclosure/projects')['projects'][0]['rules'] == [
                 {'kind':'folder','source':'public-specs','mode':'allow'}]
+            # The plain switch tells the truth about the rules: with a folder rule and none for attachments,
+            # attachments stay here, and so do saved facts and tool results.
+            switch = rules.get_by_role('checkbox',name='Let cloud models see files attached in this project')
+            assert not switch.is_checked()
+            assert rules.locator('.disclosure-switch-note').inner_text() == 'While this is off, saved facts and tool results in this project also stay on this computer.'
+            switch.check()
+            rules.get_by_role('status').get_by_text('Saved.',exact=True).wait_for()
+            assert _json(daemon.base_url+'/api/disclosure/projects')['projects'][0]['rules'] == [
+                {'kind':'folder','source':'public-specs','mode':'allow'},{'kind':'attachment','source':'*','mode':'allow'}]
+            switch.uncheck()
+            page.wait_for_function("() => document.querySelector('.disclosure-switch-note') && !document.querySelector('.disclosure-switch-note').hidden")
+            assert _json(daemon.base_url+'/api/disclosure/projects')['projects'][0]['rules'][-1] == {'kind':'attachment','source':'*','mode':'local'}
             page.reload(wait_until='networkidle')
             page.locator('#search').fill('Before files go to cloud')
             page.wait_for_function("() => { const input=document.getElementById('disclosurePreviewSetting'); return input && !input.disabled; }")
