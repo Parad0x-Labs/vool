@@ -21,7 +21,9 @@ from tests.test_advice_beside_prices_served_web_off_v08 import _SEED, ASK, MODEL
 GUIDE = "12 Best Travel Tripods (November 2026)"
 RESULTS = {"results": [{"title": GUIDE, "url": "https://guides.example.test/best-travel-tripods",
                         "content": "We tested the Peak Design Travel Tripod and budget tripods from $20 to $600."}]}
-CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "best travel tripod 2026"}}}
+# The query is the person's own words: words the model adds ("best", "2026") ask first (G1,
+# core.egress_provenance), and this row is about the answer, not about that card.
+CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "good tripod for travel"}}}
 
 
 class _SearXNG(BaseHTTPRequestHandler):

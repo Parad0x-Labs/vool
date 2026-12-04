@@ -22,7 +22,9 @@ from tests.test_advice_beside_prices_served_web_off_v08 import _SEED, ASK, MODEL
 
 REPLY = ("Here are good travel tripods today: the Peak Design Travel Tripod currently costs $379.95. For ultra-portable needs, the **Gitzo V10** (from $200) balances weight and durability. Budget options start at **$20** (e.g., cheap carbon fiber tripods), but most "
          "reliable travel tripods range **$30–$600** depending on your camera and use case.")
-CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "best travel tripod 2026"}}}
+# The query is the person's own words: words the model adds ("best", "2026") ask first (G1,
+# core.egress_provenance), and this row is about how a lookup that ran is named, not about that card.
+CALL = {"id": "call-1", "type": "function", "function": {"name": "web__search", "arguments": {"query": "good tripod for travel"}}}
 RESULTS = {"results": [
     {"title": "12 Best Travel Tripods (November 2026): Tested & Reviewed", "url": "https://revellphotography.com/travel-tripods",
      "content": "We tested 12 of the best travel tripods for 2026 from $20 to $600, from budget carbon fiber to the Gitzo."},
