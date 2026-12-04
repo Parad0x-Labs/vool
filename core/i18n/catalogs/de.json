@@ -5798,7 +5798,7 @@
     "bets.side_no": "Nein",
     "bets.line": "{title}: {side}, {count} Kontrakte zu je {price}. Höchstens {max}.",
     "bets.title": "Kalshi-Wetten",
-    "bets.off_note": "Wetten ist ausgeschaltet. Damit VOOL bei Kalshi wetten kann, lege unten fest, wie viel es höchstens setzen darf. Jede Wette wartet trotzdem auf deine Freigabe, außer du erteilst eine Berechtigung.",
+    "bets.off_note": "Wetten ist aus. Schalte es ein, um festzulegen, wie viel VOOL setzen darf. Jede Wette wartet weiter auf deine Freigabe, außer du erteilst eine Erlaubnis.",
     "bets.used_today": "In den letzten 24 Stunden genutzt: {spent} von {daily}.",
     "bets.per_bet": "Höchstens pro Wette ($)",
     "bets.per_day": "Höchstens pro Tag ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Chats umbenennen, archivieren und löschen",
     "settings.row.keep_offline.label": "VOOL offline halten",
     "settings.row.keep_offline.hint": "Alles, was online geht, an einer Stelle pausieren.",
-    "settings.row.keep_offline.help": "Solange dies an ist, geht VOOL gar nicht online: keine Websuchen, kein Browser, keine Cloud-Modelle und keine Prüfungen von selbst. Alles läuft auf diesem Computer. Wallet-Zahlungen werden ebenfalls eingefroren, falls du eine Wallet hast; das Auftauen bleibt unter Krypto. Ausschalten stellt Websuchen und das selbstständige Online-Gehen so wieder her, wie sie vorher waren."
+    "settings.row.keep_offline.help": "Solange dies an ist, geht VOOL gar nicht online: keine Websuchen, kein Browser, keine Cloud-Modelle und keine Prüfungen von selbst. Alles läuft auf diesem Computer. Wallet-Zahlungen werden ebenfalls eingefroren, falls du eine Wallet hast; das Auftauen bleibt unter Krypto. Ausschalten stellt Websuchen und das selbstständige Online-Gehen so wieder her, wie sie vorher waren.",
+    "bets.switch": "Echtgeld-Wetten auf Kalshi erlauben",
+    "bets.active_permissions": "Wetten ohne Nachfrage: {count} Erlaubnis(se) aktiv, unten aufgeführt.",
+    "bets.turn_on": "Mit diesen Limits einschalten",
+    "bets.need_limits": "Setze beide Limits über 0, um Wetten einzuschalten.",
+    "bets.limits_saved_plain": "Limits gespeichert.",
+    "bets.turned_off": "Wetten ist aus. Es wird keine Wette platziert, und keine Erlaubnis kann eine platzieren."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5798,7 +5798,7 @@
     "bets.side_no": "아니요",
     "bets.line": "{title}: {side}, 계약 {count}건, 건당 {price}. 최대 {max}.",
     "bets.title": "Kalshi 베팅",
-    "bets.off_note": "베팅이 꺼져 있습니다. VOOL이 Kalshi에서 베팅하게 하려면 아래에서 베팅할 수 있는 최대 금액을 정하세요. 권한을 주지 않는 한 모든 베팅은 여전히 승인을 기다립니다.",
+    "bets.off_note": "베팅이 꺼져 있습니다. VOOL이 베팅할 수 있는 금액을 정하려면 켜세요. 권한을 주지 않는 한 모든 베팅은 승인을 기다립니다.",
     "bets.used_today": "지난 24시간 사용액: {daily} 중 {spent}.",
     "bets.per_bet": "베팅당 최대 ($)",
     "bets.per_day": "하루 최대 ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "채팅 이름 바꾸기, 보관, 삭제",
     "settings.row.keep_offline.label": "VOOL 오프라인 유지",
     "settings.row.keep_offline.hint": "온라인에 연결되는 모든 것을 한곳에서 멈춥니다.",
-    "settings.row.keep_offline.help": "이 설정이 켜져 있는 동안 VOOL은 전혀 온라인에 연결되지 않습니다. 웹 검색, 브라우저, 클라우드 모델, 자동 확인이 모두 멈춥니다. 모든 것이 이 컴퓨터에서 실행됩니다. 지갑이 있다면 지갑 결제도 동결되며, 동결 해제는 암호화폐에서 합니다. 끄면 웹 검색과 자동 온라인 연결이 이전 상태로 돌아갑니다."
+    "settings.row.keep_offline.help": "이 설정이 켜져 있는 동안 VOOL은 전혀 온라인에 연결되지 않습니다. 웹 검색, 브라우저, 클라우드 모델, 자동 확인이 모두 멈춥니다. 모든 것이 이 컴퓨터에서 실행됩니다. 지갑이 있다면 지갑 결제도 동결되며, 동결 해제는 암호화폐에서 합니다. 끄면 웹 검색과 자동 온라인 연결이 이전 상태로 돌아갑니다.",
+    "bets.switch": "Kalshi에서 실제 돈으로 베팅 허용",
+    "bets.active_permissions": "묻지 않고 베팅: 활성 권한 {count}개, 아래에 표시.",
+    "bets.turn_on": "이 한도로 켜기",
+    "bets.need_limits": "베팅을 켜려면 두 한도를 모두 0보다 크게 설정하세요.",
+    "bets.limits_saved_plain": "한도를 저장했습니다.",
+    "bets.turned_off": "베팅이 꺼졌습니다. 어떤 베팅도 하지 않으며, 어떤 권한으로도 베팅할 수 없습니다."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

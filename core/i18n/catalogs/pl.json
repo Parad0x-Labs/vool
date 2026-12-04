@@ -5798,7 +5798,7 @@
     "bets.side_no": "Nie",
     "bets.line": "{title}: {side}, liczba kontraktów: {count} po {price}. Maksymalnie {max}.",
     "bets.title": "Zakłady Kalshi",
-    "bets.off_note": "Zakłady są wyłączone. Aby VOOL mógł obstawiać na Kalshi, ustaw poniżej, ile najwyżej może postawić. Każdy zakład i tak czeka na twoją zgodę, chyba że dasz uprawnienie.",
+    "bets.off_note": "Zakłady są wyłączone. Włącz je, aby ustalić, ile VOOL może postawić. Każdy zakład nadal czeka na twoją zgodę, chyba że dasz pozwolenie.",
     "bets.used_today": "Wykorzystano w ostatnich 24 godzinach: {spent} z {daily}.",
     "bets.per_bet": "Najwyżej na zakład ($)",
     "bets.per_day": "Najwyżej dziennie ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Zmieniaj nazwy, archiwizuj i usuwaj czaty",
     "settings.row.keep_offline.label": "Trzymaj VOOL offline",
     "settings.row.keep_offline.hint": "Wstrzymaj wszystko, co łączy się z internetem, w jednym miejscu.",
-    "settings.row.keep_offline.help": "Gdy to jest włączone, VOOL w ogóle nie łączy się z internetem: żadnych wyszukiwań w sieci, przeglądarki, modeli w chmurze ani samodzielnych sprawdzeń. Wszystko działa na tym komputerze. Płatności z portfela też są zamrożone, jeśli masz portfel; odmrożenie pozostaje w sekcji Krypto. Wyłączenie przywraca wyszukiwania w sieci i samodzielne łączenie do stanu sprzed włączenia."
+    "settings.row.keep_offline.help": "Gdy to jest włączone, VOOL w ogóle nie łączy się z internetem: żadnych wyszukiwań w sieci, przeglądarki, modeli w chmurze ani samodzielnych sprawdzeń. Wszystko działa na tym komputerze. Płatności z portfela też są zamrożone, jeśli masz portfel; odmrożenie pozostaje w sekcji Krypto. Wyłączenie przywraca wyszukiwania w sieci i samodzielne łączenie do stanu sprzed włączenia.",
+    "bets.switch": "Zezwól na zakłady za prawdziwe pieniądze na Kalshi",
+    "bets.active_permissions": "Zakłady bez pytania: aktywne zgody: {count}, lista poniżej.",
+    "bets.turn_on": "Włącz z tymi limitami",
+    "bets.need_limits": "Ustaw oba limity powyżej 0, aby włączyć zakłady.",
+    "bets.limits_saved_plain": "Zapisano limity.",
+    "bets.turned_off": "Zakłady są wyłączone. Żaden zakład nie zostanie postawiony i żadne pozwolenie tego nie zmieni."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

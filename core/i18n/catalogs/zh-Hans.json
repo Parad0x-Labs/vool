@@ -5798,7 +5798,7 @@
     "bets.side_no": "否",
     "bets.line": "{title}：{side}，{count} 份合约，每份 {price}。最多 {max}。",
     "bets.title": "Kalshi 下注",
-    "bets.off_note": "下注已关闭。要让 VOOL 在 Kalshi 下注，请在下方设置它最多可下注的金额。除非你给予许可，否则每笔下注仍会等待你的批准。",
+    "bets.off_note": "下注已关闭。开启后可设置 VOOL 最多能下注多少。除非你给予许可，每次下注仍需你批准。",
     "bets.used_today": "过去 24 小时已用：{spent}，上限 {daily}。",
     "bets.per_bet": "每笔最多 ($)",
     "bets.per_day": "每天最多 ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "重命名、归档和删除聊天",
     "settings.row.keep_offline.label": "让 VOOL 保持离线",
     "settings.row.keep_offline.hint": "在一个地方暂停所有联网的功能。",
-    "settings.row.keep_offline.help": "开启期间，VOOL 完全不联网：没有网页查询、没有浏览器、没有云端模型，也不会自行检查。一切都在这台电脑上运行。如果你有钱包，钱包付款也会被冻结；解冻仍在“加密货币”中进行。关闭后，网页查询和自行联网会恢复到之前的状态。"
+    "settings.row.keep_offline.help": "开启期间，VOOL 完全不联网：没有网页查询、没有浏览器、没有云端模型，也不会自行检查。一切都在这台电脑上运行。如果你有钱包，钱包付款也会被冻结；解冻仍在“加密货币”中进行。关闭后，网页查询和自行联网会恢复到之前的状态。",
+    "bets.switch": "允许在 Kalshi 上用真钱下注",
+    "bets.active_permissions": "无需询问的下注：{count} 项许可生效，见下方。",
+    "bets.turn_on": "按这些上限开启",
+    "bets.need_limits": "请把两个上限都设为大于 0 才能开启下注。",
+    "bets.limits_saved_plain": "已保存上限。",
+    "bets.turned_off": "下注已关闭。不会下任何注，任何许可也无法下注。"
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

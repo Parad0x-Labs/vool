@@ -5798,7 +5798,7 @@
     "bets.side_no": "Hayır",
     "bets.line": "{title}: {side}, tanesi {price} olan {count} sözleşme. En fazla {max}.",
     "bets.title": "Kalshi bahisleri",
-    "bets.off_note": "Bahis kapalı. VOOL’un Kalshi’de bahis yapabilmesi için aşağıda en fazla ne kadar bahis yapabileceğini belirleyin. Bir izin vermediğiniz sürece her bahis yine de onayınızı bekler.",
+    "bets.off_note": "Bahis kapalı. VOOL'un ne kadar bahis yapabileceğini belirlemek için açın. İzin vermedikçe her bahis onayınızı bekler.",
     "bets.used_today": "Son 24 saatte kullanılan: {spent} / {daily}.",
     "bets.per_bet": "Bahis başına en fazla ($)",
     "bets.per_day": "Günlük en fazla ($)",
@@ -5876,9 +5876,15 @@
     "phone.right.manage_chats": "Sohbetleri yeniden adlandır, arşivle ve sil",
     "settings.row.keep_offline.label": "VOOL'u çevrimdışı tut",
     "settings.row.keep_offline.hint": "Çevrimiçi olan her şeyi tek yerden duraklatın.",
-    "settings.row.keep_offline.help": "Bu açıkken VOOL hiç çevrimiçi olmaz: web araması, tarayıcı, bulut modeli ya da kendiliğinden kontrol yoktur. Her şey bu bilgisayarda çalışır. Cüzdanınız varsa cüzdan ödemeleri de dondurulur; dondurmayı kaldırmak Kripto bölümündedir. Kapatınca web aramaları ve kendiliğinden çevrimiçi olma önceki hâline döner."
+    "settings.row.keep_offline.help": "Bu açıkken VOOL hiç çevrimiçi olmaz: web araması, tarayıcı, bulut modeli ya da kendiliğinden kontrol yoktur. Her şey bu bilgisayarda çalışır. Cüzdanınız varsa cüzdan ödemeleri de dondurulur; dondurmayı kaldırmak Kripto bölümündedir. Kapatınca web aramaları ve kendiliğinden çevrimiçi olma önceki hâline döner.",
+    "bets.switch": "Kalshi'de gerçek parayla bahse izin ver",
+    "bets.active_permissions": "Sormadan bahis: {count} izin etkin, aşağıda listelendi.",
+    "bets.turn_on": "Bu sınırlarla aç",
+    "bets.need_limits": "Bahsi açmak için iki sınırı da 0'ın üzerine ayarlayın.",
+    "bets.limits_saved_plain": "Sınırlar kaydedildi.",
+    "bets.turned_off": "Bahis kapalı. Hiçbir bahis yapılmaz ve hiçbir izin bahis yapamaz."
   },
-  "source_catalog_sha256": "f61397725a7a65aeff186630a655a5d5d9d965ae5a0ee3eb8a8fc50a630e02e3",
+  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
