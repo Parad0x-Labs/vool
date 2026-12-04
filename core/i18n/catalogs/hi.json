@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "इस प्रोजेक्ट के लिए अनुमति दें",
     "disclosure.project_files_allowed": "इस प्रोजेक्ट के लिए अनुमति दी गई। फ़ाइलों के साथ अनुरोध तैयार हो रहा है…",
     "settings.profile.default_email_value": "ईमेल सेटिंग्स में चुना गया मेलबॉक्स",
-    "settings.usage.money_elsewhere": "भुगतान वाले जवाबों की लागत 'सशुल्क मॉडलों पर खर्च' में है।"
+    "settings.usage.money_elsewhere": "भुगतान वाले जवाबों की लागत 'सशुल्क मॉडलों पर खर्च' में है।",
+    "settings.group.quick.title": "त्वरित सेटिंग्स",
+    "settings.group.quick.blurb": "वे सेटिंग्स जिन्हें लोग सबसे ज़्यादा बदलते हैं। हर एक वहीं खुलती है जहाँ वह रहती है।",
+    "settings.row.quick_settings.label": "त्वरित सेटिंग्स",
+    "settings.row.quick_settings.help": "हर प्रविष्टि सेटिंग को उसकी अपनी व्याख्या के साथ खोलती है।",
+    "settings.quick.app_language": "ऐप की भाषा",
+    "settings.quick.app_language_hint": "मेनू और बटनों की भाषा।"
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

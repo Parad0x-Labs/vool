@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Permitir en este proyecto",
     "disclosure.project_files_allowed": "Permitido en este proyecto. Preparando la solicitud con sus archivos…",
     "settings.profile.default_email_value": "el buzón elegido en los ajustes de Correo",
-    "settings.usage.money_elsewhere": "Lo que cuestan las respuestas de pago está en Gasto en modelos de pago."
+    "settings.usage.money_elsewhere": "Lo que cuestan las respuestas de pago está en Gasto en modelos de pago.",
+    "settings.group.quick.title": "Ajustes rápidos",
+    "settings.group.quick.blurb": "Los ajustes que más se cambian. Cada uno se abre donde vive.",
+    "settings.row.quick_settings.label": "Ajustes rápidos",
+    "settings.row.quick_settings.help": "Cada entrada abre el propio ajuste, con su explicación.",
+    "settings.quick.app_language": "Idioma de la app",
+    "settings.quick.app_language_hint": "El idioma de menús y botones."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

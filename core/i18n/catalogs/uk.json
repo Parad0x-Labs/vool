@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Дозволити для цього проєкту",
     "disclosure.project_files_allowed": "Дозволено для цього проєкту. Готую запит із файлами…",
     "settings.profile.default_email_value": "поштова скринька, вибрана в налаштуваннях пошти",
-    "settings.usage.money_elsewhere": "Вартість платних відповідей — у розділі «Витрати на платні моделі»."
+    "settings.usage.money_elsewhere": "Вартість платних відповідей — у розділі «Витрати на платні моделі».",
+    "settings.group.quick.title": "Швидкі налаштування",
+    "settings.group.quick.blurb": "Налаштування, які змінюють найчастіше. Кожне відкривається там, де воно розміщене.",
+    "settings.row.quick_settings.label": "Швидкі налаштування",
+    "settings.row.quick_settings.help": "Кожен пункт відкриває саме налаштування з його поясненням.",
+    "settings.quick.app_language": "Мова застосунку",
+    "settings.quick.app_language_hint": "Мова меню й кнопок."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

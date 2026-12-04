@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "이 프로젝트에 허용",
     "disclosure.project_files_allowed": "이 프로젝트에 허용했습니다. 파일을 포함해 요청을 준비하는 중…",
     "settings.profile.default_email_value": "이메일 설정에서 고른 메일함",
-    "settings.usage.money_elsewhere": "유료 답변 비용은 '유료 모델 지출'에서 볼 수 있습니다."
+    "settings.usage.money_elsewhere": "유료 답변 비용은 '유료 모델 지출'에서 볼 수 있습니다.",
+    "settings.group.quick.title": "빠른 설정",
+    "settings.group.quick.blurb": "사람들이 가장 자주 바꾸는 설정입니다. 각각 원래 자리에서 열립니다.",
+    "settings.row.quick_settings.label": "빠른 설정",
+    "settings.row.quick_settings.help": "각 항목은 설명과 함께 해당 설정을 엽니다.",
+    "settings.quick.app_language": "앱 언어",
+    "settings.quick.app_language_hint": "메뉴와 버튼의 언어입니다."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
