@@ -117,8 +117,23 @@ def _amount(text: str) -> str:
     return value
 
 
+# A long run of letters and digits together is an identifier, not a figure: a receipt id, a hash, a session id.
+# CI on #345 (2026-12-04): the web step's observation carries "receipt_id": "tool-receipt-<64 hex>", and a hex
+# digest that happened to hold the run "180" made the model's own "(around $180)" read as a price the page stated.
+_IDENTIFIER_RE = re.compile(r"[A-Za-z0-9_-]{12,}")
+
+
+def _without_identifiers(text: str) -> str:
+    def blank(match: re.Match[str]) -> str:
+        token = match.group(0)
+        mixed = any(ch.isalpha() for ch in token) and any(ch.isdigit() for ch in token)
+        return " " if mixed else token
+
+    return _IDENTIFIER_RE.sub(blank, text)
+
+
 def _stated_amounts(text: str) -> set[str]:
-    return {_amount(match.group(0)) for match in _AMOUNT_RE.finditer(str(text or ""))}
+    return {_amount(match.group(0)) for match in _AMOUNT_RE.finditer(_without_identifiers(str(text or "")))}
 
 
 # One amount written as money: a currency sign right before it, or a currency word right after it. Each number
