@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "Afficher les détails de la réponse",
     "settings.row.web_lookups.help": "Quand vous posez une question qui nécessite une recherche, VOOL peut consulter le web pour y répondre. Désactivé par défaut : rien ne part en ligne pour des recherches tant que vous ne l'activez pas.",
     "settings.row.web_lookups.label": "Recherches web",
-    "settings.row.web_lookups.local_only_note": "Le mode local uniquement est activé pour tout cet ordinateur, donc ceci reste désactivé. Les Réglages n'ont pas d'interrupteur pour désactiver le mode local uniquement.",
+    "settings.row.web_lookups.local_only_note": "« Garder VOOL hors ligne » est activé, donc ceci reste désactivé. Désactivez-le d’abord.",
     "settings.row.web_lookups.retry_note": "VOOL n'a pas pu modifier ce réglage pour le moment. Réessayez dans un instant.",
     "settings.row_cleared": "Effacé",
     "settings.row_loading": "Chargement…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "Cette conversation termine un tour et le message n’a pas pu être mis en file d’attente",
     "settings.row.automatic_checks.label": "Se connecter de lui-même",
     "settings.row.automatic_checks.help": "Permet à VOOL de se connecter de lui-même, sans que vous le demandiez. Quand cette option est activée, VOOL peut télécharger au démarrage un modèle local manquant, vérifier quels modèles cloud sont disponibles, rechercher des mises à jour et synchroniser les agendas en ligne que vous avez choisis. Si cet ordinateur est configuré pour le réseau public VOOL, VOOL signale aussi à ce réseau quand il est en ligne. Tant qu’elle est désactivée, VOOL ne fait rien de tout cela, même si vous appuyez sur Rechercher des mises à jour ou Synchroniser maintenant. Vos questions ne sont pas concernées : les recherches web ont leur propre interrupteur. Désactivé par défaut.",
-    "settings.row.automatic_checks.local_only_note": "Le mode local uniquement est activé pour tout cet ordinateur, donc ceci reste désactivé. Les Réglages n'ont pas d'interrupteur pour désactiver le mode local uniquement.",
+    "settings.row.automatic_checks.local_only_note": "« Garder VOOL hors ligne » est activé, donc ceci reste désactivé. Désactivez-le d’abord.",
     "settings.row.automatic_checks.retry_note": "VOOL n'a pas pu modifier ce réglage pour le moment. Réessayez dans un instant.",
     "settings.switch.read_failed": "VOOL n'a pas pu lire ce réglage. Rouvrez les Réglages pour réessayer.",
     "settings.switch.saving": "Enregistrement…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "demander un pari Kalshi pour vous",
     "approval.action.kalshi.market": "lire un marché Kalshi",
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
-    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
+    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi",
+    "settings.row.keep_offline.label": "Garder VOOL hors ligne",
+    "settings.row.keep_offline.hint": "Mettre en pause tout ce qui va en ligne, en un seul endroit.",
+    "settings.row.keep_offline.help": "Tant que c’est activé, VOOL ne va pas du tout en ligne : ni recherches web, ni navigateur, ni modèles cloud, ni vérifications de lui-même. Tout fonctionne sur cet ordinateur. Les paiements du portefeuille sont aussi gelés, si vous en avez un ; le dégel reste dans Crypto. Le désactiver remet les recherches web et les connexions automatiques comme elles étaient."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

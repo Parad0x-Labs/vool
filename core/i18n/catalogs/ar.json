@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "إظهار تفاصيل الإجابة",
     "settings.row.web_lookups.help": "عندما تسأل عن شيء يحتاج إلى بحث، قد يبحث VOOL في الويب للإجابة. متوقف افتراضيًا: لا يتصل شيء بالإنترنت لأجل البحث حتى تشغّل هذا الخيار.",
     "settings.row.web_lookups.label": "عمليات البحث في الويب",
-    "settings.row.web_lookups.local_only_note": "وضع المحلي فقط مفعّل لهذا الكمبيوتر بالكامل، لذا يبقى هذا الخيار معطّلًا. لا يوجد في الإعدادات مفتاح لإيقاف وضع المحلي فقط.",
+    "settings.row.web_lookups.local_only_note": "خيار «إبقاء VOOL دون اتصال» مفعّل، لذا يبقى هذا متوقفًا. أوقفه أولًا.",
     "settings.row.web_lookups.retry_note": "تعذّر على VOOL تغيير هذا الآن. حاول مرة أخرى بعد قليل.",
     "settings.row_cleared": "تم المسح",
     "settings.row_loading": "جارٍ التحميل…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "هذه المحادثة تُنهي دورًا ولم يمكن وضع الرسالة في قائمة الانتظار",
     "settings.row.automatic_checks.label": "الاتصال بالإنترنت تلقائيًا",
     "settings.row.automatic_checks.help": "يتيح لـ VOOL الاتصال بالإنترنت من تلقاء نفسه دون أن تطلب ذلك. عند تشغيل هذا الخيار، قد ينزّل VOOL عند بدء التشغيل نموذجًا محليًا ناقصًا، ويتحقق من نماذج السحابة المتاحة، ويتحقق من التحديثات، ويزامن تقاويم الإنترنت التي اخترتها. إذا كان هذا الكمبيوتر مُعدًّا لشبكة VOOL العامة، فإن VOOL يُعلم تلك الشبكة أيضًا عندما يكون متصلًا. عند إيقاف هذا الخيار لا يفعل VOOL أيًّا من ذلك، حتى عند الضغط على «التحقق من التحديثات» أو «زامن الآن». لا يؤثر ذلك في الأسئلة التي تطرحها: لعمليات البحث في الويب مفتاحها الخاص. مُتوقف افتراضيًا.",
-    "settings.row.automatic_checks.local_only_note": "وضع المحلي فقط مفعّل لهذا الكمبيوتر بالكامل، لذا يبقى هذا الخيار معطّلًا. لا يوجد في الإعدادات مفتاح لإيقاف وضع المحلي فقط.",
+    "settings.row.automatic_checks.local_only_note": "خيار «إبقاء VOOL دون اتصال» مفعّل، لذا يبقى هذا متوقفًا. أوقفه أولًا.",
     "settings.row.automatic_checks.retry_note": "تعذّر على VOOL تغيير هذا الآن. حاول مرة أخرى بعد قليل.",
     "settings.switch.read_failed": "تعذّر على VOOL قراءة هذا الإعداد. أعد فتح الإعدادات للمحاولة مرة أخرى.",
     "settings.switch.saving": "جارٍ الحفظ…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "طلب رهان على Kalshi نيابةً عنك",
     "approval.action.kalshi.market": "قراءة سوق على Kalshi",
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
-    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
+    "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi",
+    "settings.row.keep_offline.label": "إبقاء VOOL دون اتصال",
+    "settings.row.keep_offline.hint": "أوقف كل ما يتصل بالإنترنت، من مكان واحد.",
+    "settings.row.keep_offline.help": "ما دام هذا مفعّلًا، لا يتصل VOOL بالإنترنت إطلاقًا: لا بحث على الويب ولا متصفح ولا نماذج سحابية ولا فحوص من تلقاء نفسه. كل شيء يعمل على هذا الكمبيوتر. وتُجمَّد مدفوعات المحفظة أيضًا إن كانت لديك محفظة؛ ويبقى إلغاء التجميد في قسم العملات المشفرة. إيقاف هذا يعيد البحث على الويب والاتصال التلقائي إلى ما كانا عليه."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

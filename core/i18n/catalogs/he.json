@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "הצגת פרטי התשובה",
     "settings.row.web_lookups.help": "כשאתם שואלים משהו שדורש חיפוש, VOOL יכול לחפש באינטרנט כדי לענות. כבוי כברירת מחדל: שום דבר לא יוצא לאינטרנט לצורך חיפוש עד שתפעילו זאת.",
     "settings.row.web_lookups.label": "חיפושים באינטרנט",
-    "settings.row.web_lookups.local_only_note": "מצב מקומי בלבד מופעל עבור כל המחשב הזה, ולכן זה נשאר כבוי. אין בהגדרות מתג לכיבוי מצב מקומי בלבד.",
+    "settings.row.web_lookups.local_only_note": "\"להשאיר את VOOL במצב לא מקוון\" פועל, ולכן זה נשאר כבוי. כבה אותו קודם.",
     "settings.row.web_lookups.retry_note": "VOOL לא הצליח לשנות את זה כרגע. נסו שוב בעוד רגע.",
     "settings.row_cleared": "נמחק",
     "settings.row_loading": "טוען…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "הצ׳אט הזה מסיים סבב ולא ניתן היה להכניס את ההודעה לתור",
     "settings.row.automatic_checks.label": "יציאה לאינטרנט באופן עצמאי",
     "settings.row.automatic_checks.help": "מאפשר ל-VOOL לצאת לאינטרנט מעצמו, בלי שתבקשו. כשזה מופעל, VOOL עשוי להוריד בעת ההפעלה מודל מקומי חסר, לבדוק אילו מודלי ענן זמינים, לבדוק עדכונים ולסנכרן את לוחות השנה המקוונים שבחרתם. אם המחשב הזה מוגדר לרשת VOOL הציבורית, VOOL גם מודיע לרשת הזו כשהוא מחובר. כשזה כבוי, VOOL לא עושה אף אחד מאלה, גם כשלוחצים על בדיקת עדכונים או סנכרון עכשיו. השאלות שאתם שואלים אינן מושפעות מכך: לחיפושים באינטרנט יש מתג משלהם. כבוי כברירת מחדל.",
-    "settings.row.automatic_checks.local_only_note": "מצב מקומי בלבד מופעל עבור כל המחשב הזה, ולכן זה נשאר כבוי. אין בהגדרות מתג לכיבוי מצב מקומי בלבד.",
+    "settings.row.automatic_checks.local_only_note": "\"להשאיר את VOOL במצב לא מקוון\" פועל, ולכן זה נשאר כבוי. כבה אותו קודם.",
     "settings.row.automatic_checks.retry_note": "VOOL לא הצליח לשנות את זה כרגע. נסו שוב בעוד רגע.",
     "settings.switch.read_failed": "VOOL לא הצליח לקרוא את ההגדרה הזו. פתחו את ההגדרות מחדש כדי לנסות שוב.",
     "settings.switch.saving": "שומר…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "settings.row.keep_offline.label": "להשאיר את VOOL במצב לא מקוון",
+    "settings.row.keep_offline.hint": "להשהות כל מה שמתחבר לאינטרנט, במקום אחד.",
+    "settings.row.keep_offline.help": "כל עוד זה פועל, VOOL לא מתחבר לאינטרנט בכלל: בלי חיפושים ברשת, בלי דפדפן, בלי מודלי ענן ובלי בדיקות מיוזמתו. הכול רץ במחשב הזה. גם תשלומי הארנק מוקפאים, אם יש לך ארנק; ביטול ההקפאה נשאר בקריפטו. כיבוי מחזיר את החיפושים ברשת ואת ההתחברות העצמאית למצב שבו היו."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

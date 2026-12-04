@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "Hiện chi tiết câu trả lời",
     "settings.row.web_lookups.help": "Khi bạn hỏi điều gì đó cần tra cứu, VOOL có thể tìm trên web để trả lời. Mặc định tắt: không có gì lên mạng để tra cứu cho đến khi bạn bật tính năng này.",
     "settings.row.web_lookups.label": "Tra cứu web",
-    "settings.row.web_lookups.local_only_note": "Chế độ chỉ cục bộ đang bật cho toàn bộ máy tính này, nên mục này vẫn tắt. Cài đặt không có công tắc để tắt chế độ chỉ cục bộ.",
+    "settings.row.web_lookups.local_only_note": "\"Giữ VOOL ngoại tuyến\" đang bật nên mục này vẫn tắt. Hãy tắt mục đó trước.",
     "settings.row.web_lookups.retry_note": "VOOL chưa thể thay đổi mục này lúc này. Hãy thử lại sau giây lát.",
     "settings.row_cleared": "Đã xóa",
     "settings.row_loading": "Đang tải…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "Cuộc trò chuyện này đang kết thúc một lượt và không thể đưa tin nhắn vào hàng đợi",
     "settings.row.automatic_checks.label": "Tự lên mạng",
     "settings.row.automatic_checks.help": "Cho phép VOOL tự lên mạng mà không cần bạn yêu cầu. Khi bật, VOOL có thể tải về một mô hình cục bộ còn thiếu khi khởi động, kiểm tra những mô hình đám mây nào đang có, kiểm tra bản cập nhật và đồng bộ các lịch trực tuyến bạn đã chọn. Nếu máy tính này được thiết lập cho mạng VOOL công khai, VOOL cũng báo cho mạng đó khi nó trực tuyến. Khi tắt, VOOL không làm bất kỳ việc nào trong số này, kể cả khi bạn nhấn Kiểm tra bản cập nhật hoặc Đồng bộ ngay. Các câu hỏi bạn đặt ra không bị ảnh hưởng: Tra cứu web có công tắc riêng. Mặc định là tắt.",
-    "settings.row.automatic_checks.local_only_note": "Chế độ chỉ cục bộ đang bật cho toàn bộ máy tính này, nên mục này vẫn tắt. Cài đặt không có công tắc để tắt chế độ chỉ cục bộ.",
+    "settings.row.automatic_checks.local_only_note": "\"Giữ VOOL ngoại tuyến\" đang bật nên mục này vẫn tắt. Hãy tắt mục đó trước.",
     "settings.row.automatic_checks.retry_note": "VOOL chưa thể thay đổi mục này lúc này. Hãy thử lại sau giây lát.",
     "settings.switch.read_failed": "VOOL không đọc được cài đặt này. Hãy mở lại Cài đặt để thử lại.",
     "settings.switch.saving": "Đang lưu…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "yêu cầu một lần cược Kalshi cho bạn",
     "approval.action.kalshi.market": "đọc một thị trường Kalshi",
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
-    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
+    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn",
+    "settings.row.keep_offline.label": "Giữ VOOL ngoại tuyến",
+    "settings.row.keep_offline.hint": "Tạm dừng mọi thứ kết nối mạng, ở một nơi.",
+    "settings.row.keep_offline.help": "Khi bật mục này, VOOL hoàn toàn không kết nối mạng: không tìm kiếm web, không trình duyệt, không mô hình đám mây và không tự kiểm tra. Mọi thứ chạy trên máy tính này. Thanh toán từ ví cũng bị đóng băng nếu bạn có ví; bỏ đóng băng vẫn nằm trong Tiền mã hóa. Tắt mục này sẽ đưa tìm kiếm web và tự kết nối mạng về như trước."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

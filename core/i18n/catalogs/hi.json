@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "उत्तर का विवरण दिखाएँ",
     "settings.row.web_lookups.help": "जब आप कुछ ऐसा पूछते हैं जिसके लिए खोज ज़रूरी हो, तो VOOL जवाब देने के लिए वेब पर खोज सकता है। डिफ़ॉल्ट रूप से बंद: जब तक आप इसे चालू नहीं करते, खोज के लिए कुछ भी ऑनलाइन नहीं जाता।",
     "settings.row.web_lookups.label": "वेब खोज",
-    "settings.row.web_lookups.local_only_note": "इस पूरे कंप्यूटर के लिए केवल-लोकल मोड चालू है, इसलिए यह बंद रहता है। सेटिंग्स में केवल-लोकल मोड बंद करने का कोई स्विच नहीं है।",
+    "settings.row.web_lookups.local_only_note": "\"VOOL को ऑफ़लाइन रखें\" चालू है, इसलिए यह बंद रहता है। पहले उसे बंद करें।",
     "settings.row.web_lookups.retry_note": "VOOL अभी इसे बदल नहीं सका। थोड़ी देर में फिर कोशिश करें।",
     "settings.row_cleared": "हटाया गया",
     "settings.row_loading": "लोड हो रहा है…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "यह चैट एक बारी पूरी कर रही है और संदेश कतार में नहीं रखा जा सका",
     "settings.row.automatic_checks.label": "अपने आप ऑनलाइन जाना",
     "settings.row.automatic_checks.help": "VOOL को आपके कहे बिना अपने आप ऑनलाइन जाने देता है। यह चालू होने पर VOOL शुरू होते समय कोई छूटा हुआ लोकल मॉडल डाउनलोड कर सकता है, जाँच सकता है कि कौन-से क्लाउड मॉडल उपलब्ध हैं, अपडेट जाँच सकता है और आपके चुने हुए ऑनलाइन कैलेंडर सिंक कर सकता है। अगर यह कंप्यूटर सार्वजनिक VOOL नेटवर्क के लिए सेट है, तो VOOL उस नेटवर्क को यह भी बताता है कि वह कब ऑनलाइन है। यह बंद रहने पर VOOL इनमें से कुछ नहीं करता, तब भी नहीं जब आप अपडेट जाँचें या अभी सिंक करें दबाते हैं। आपके पूछे गए सवालों पर इसका असर नहीं पड़ता: वेब खोज का अपना स्विच है। डिफ़ॉल्ट रूप से बंद।",
-    "settings.row.automatic_checks.local_only_note": "इस पूरे कंप्यूटर के लिए केवल-लोकल मोड चालू है, इसलिए यह बंद रहता है। सेटिंग्स में केवल-लोकल मोड बंद करने का कोई स्विच नहीं है।",
+    "settings.row.automatic_checks.local_only_note": "\"VOOL को ऑफ़लाइन रखें\" चालू है, इसलिए यह बंद रहता है। पहले उसे बंद करें।",
     "settings.row.automatic_checks.retry_note": "VOOL अभी इसे बदल नहीं सका। थोड़ी देर में फिर कोशिश करें।",
     "settings.switch.read_failed": "VOOL यह सेटिंग नहीं पढ़ सका। फिर से कोशिश करने के लिए सेटिंग्स दोबारा खोलें।",
     "settings.switch.saving": "सहेजा जा रहा है…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "आपके लिए Kalshi दांव का अनुरोध करना",
     "approval.action.kalshi.market": "एक Kalshi बाज़ार पढ़ना",
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
-    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
+    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना",
+    "settings.row.keep_offline.label": "VOOL को ऑफ़लाइन रखें",
+    "settings.row.keep_offline.hint": "ऑनलाइन जाने वाली हर चीज़ को एक ही जगह से रोकें।",
+    "settings.row.keep_offline.help": "जब तक यह चालू है, VOOL बिल्कुल ऑनलाइन नहीं जाता: न वेब खोज, न ब्राउज़र, न क्लाउड मॉडल और न अपने आप कोई जाँच। सब कुछ इसी कंप्यूटर पर चलता है। अगर आपके पास वॉलेट है तो वॉलेट भुगतान भी रोक दिए जाते हैं; उन्हें फिर से चालू करना क्रिप्टो में ही है। इसे बंद करने पर वेब खोज और अपने आप ऑनलाइन जाना पहले जैसे हो जाते हैं।"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "Pokazuj szczegóły odpowiedzi",
     "settings.row.web_lookups.help": "Gdy zapytasz o coś, co wymaga wyszukania, VOOL może poszukać odpowiedzi w sieci. Domyślnie wyłączone: dopóki tego nie włączysz, nic nie łączy się z internetem w celu wyszukiwania.",
     "settings.row.web_lookups.label": "Wyszukiwanie w sieci",
-    "settings.row.web_lookups.local_only_note": "Tryb tylko lokalny jest włączony dla całego tego komputera, więc to pozostaje wyłączone. W Ustawieniach nie ma przełącznika, który wyłącza tryb tylko lokalny.",
+    "settings.row.web_lookups.local_only_note": "„Trzymaj VOOL offline” jest włączone, więc to pozostaje wyłączone. Najpierw je wyłącz.",
     "settings.row.web_lookups.retry_note": "VOOL nie mógł teraz tego zmienić. Spróbuj ponownie za chwilę.",
     "settings.row_cleared": "Wyczyszczono",
     "settings.row_loading": "Ładowanie…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "Ten czat kończy turę i nie udało się dodać wiadomości do kolejki",
     "settings.row.automatic_checks.label": "Samodzielne łączenie z internetem",
     "settings.row.automatic_checks.help": "Pozwala VOOL samodzielnie łączyć się z internetem, bez Twojej prośby. Gdy ta opcja jest włączona, VOOL może przy starcie pobrać brakujący model lokalny, sprawdzić, które modele w chmurze są dostępne, sprawdzić aktualizacje i synchronizować wybrane przez Ciebie kalendarze online. Jeśli ten komputer jest skonfigurowany do publicznej sieci VOOL, VOOL informuje też tę sieć, kiedy jest online. Gdy ta opcja jest wyłączona, VOOL nie robi niczego z tych rzeczy, nawet gdy naciśniesz Sprawdź aktualizacje lub Synchronizuj teraz. Nie wpływa to na zadawane przez Ciebie pytania: wyszukiwanie w sieci ma własny przełącznik. Domyślnie wyłączone.",
-    "settings.row.automatic_checks.local_only_note": "Tryb tylko lokalny jest włączony dla całego tego komputera, więc to pozostaje wyłączone. W Ustawieniach nie ma przełącznika, który wyłącza tryb tylko lokalny.",
+    "settings.row.automatic_checks.local_only_note": "„Trzymaj VOOL offline” jest włączone, więc to pozostaje wyłączone. Najpierw je wyłącz.",
     "settings.row.automatic_checks.retry_note": "VOOL nie mógł teraz tego zmienić. Spróbuj ponownie za chwilę.",
     "settings.switch.read_failed": "VOOL nie mógł odczytać tego ustawienia. Otwórz Ustawienia ponownie, aby spróbować jeszcze raz.",
     "settings.switch.saving": "Zapisywanie…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "poprosić o zakład w Kalshi w Twoim imieniu",
     "approval.action.kalshi.market": "odczytać rynek Kalshi",
     "approval.action.kalshi.markets": "wyświetlić otwarte rynki Kalshi",
-    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi"
+    "approval.action.kalshi.portfolio": "odczytać Twoje saldo i pozycje w Kalshi",
+    "settings.row.keep_offline.label": "Trzymaj VOOL offline",
+    "settings.row.keep_offline.hint": "Wstrzymaj wszystko, co łączy się z internetem, w jednym miejscu.",
+    "settings.row.keep_offline.help": "Gdy to jest włączone, VOOL w ogóle nie łączy się z internetem: żadnych wyszukiwań w sieci, przeglądarki, modeli w chmurze ani samodzielnych sprawdzeń. Wszystko działa na tym komputerze. Płatności z portfela też są zamrożone, jeśli masz portfel; odmrożenie pozostaje w sekcji Krypto. Wyłączenie przywraca wyszukiwania w sieci i samodzielne łączenie do stanu sprzed włączenia."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

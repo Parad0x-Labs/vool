@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "显示回答详情",
     "settings.row.web_lookups.help": "当你的问题需要查询时，VOOL 可能会上网搜索来回答。默认关闭：在你开启之前，不会为查询连接网络。",
     "settings.row.web_lookups.label": "网络查询",
-    "settings.row.web_lookups.local_only_note": "整台电脑已开启仅本地模式，因此此项保持关闭。设置中没有关闭仅本地模式的开关。",
+    "settings.row.web_lookups.local_only_note": "“让 VOOL 保持离线”已开启，因此此项保持关闭。请先关闭它。",
     "settings.row.web_lookups.retry_note": "VOOL 暂时无法更改此项。请稍后再试。",
     "settings.row_cleared": "已清除",
     "settings.row_loading": "加载中…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "此对话正在结束一轮，消息未能加入队列",
     "settings.row.automatic_checks.label": "自行联网",
     "settings.row.automatic_checks.help": "允许 VOOL 在你没有要求时自行联网。开启后，VOOL 可能会在启动时下载缺少的本地模型、检查有哪些云端模型可用、检查更新，并同步你选择的在线日历。如果这台电脑已设置为加入公共 VOOL 网络，VOOL 还会在联网时告知该网络。关闭期间，VOOL 不会做其中任何一件事，即使你点击“检查更新”或“立即同步”也一样。你提出的问题不受影响：网络查询有自己的开关。默认关闭。",
-    "settings.row.automatic_checks.local_only_note": "整台电脑已开启仅本地模式，因此此项保持关闭。设置中没有关闭仅本地模式的开关。",
+    "settings.row.automatic_checks.local_only_note": "“让 VOOL 保持离线”已开启，因此此项保持关闭。请先关闭它。",
     "settings.row.automatic_checks.retry_note": "VOOL 暂时无法更改此项。请稍后再试。",
     "settings.switch.read_failed": "VOOL 无法读取此设置。请重新打开设置再试一次。",
     "settings.switch.saving": "保存中…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "为你申请一笔 Kalshi 下注",
     "approval.action.kalshi.market": "读取一个 Kalshi 市场",
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
-    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
+    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓",
+    "settings.row.keep_offline.label": "让 VOOL 保持离线",
+    "settings.row.keep_offline.hint": "在一个地方暂停所有联网的功能。",
+    "settings.row.keep_offline.help": "开启期间，VOOL 完全不联网：没有网页查询、没有浏览器、没有云端模型，也不会自行检查。一切都在这台电脑上运行。如果你有钱包，钱包付款也会被冻结；解冻仍在“加密货币”中进行。关闭后，网页查询和自行联网会恢复到之前的状态。"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

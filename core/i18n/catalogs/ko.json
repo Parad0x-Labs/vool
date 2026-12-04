@@ -2614,7 +2614,7 @@
     "settings.row.show_answer_details.label": "답변 세부 정보 표시",
     "settings.row.web_lookups.help": "조회가 필요한 질문을 하면 VOOL이 답하기 위해 웹을 검색할 수 있습니다. 기본값은 꺼짐입니다. 이 설정을 켜기 전에는 조회를 위해 온라인에 연결하지 않습니다.",
     "settings.row.web_lookups.label": "웹 검색",
-    "settings.row.web_lookups.local_only_note": "이 컴퓨터 전체에 로컬 전용 모드가 켜져 있어 이 설정은 꺼진 채로 유지됩니다. 설정에는 로컬 전용 모드를 끄는 스위치가 없습니다.",
+    "settings.row.web_lookups.local_only_note": "'VOOL 오프라인 유지'가 켜져 있어 이 설정은 꺼진 상태로 유지됩니다. 먼저 그것을 끄세요.",
     "settings.row.web_lookups.retry_note": "VOOL이 지금 이 설정을 바꾸지 못했습니다. 잠시 후 다시 시도하십시오.",
     "settings.row_cleared": "지웠습니다",
     "settings.row_loading": "불러오는 중…",
@@ -2870,7 +2870,7 @@
     "run.queue_reroute_failed_summary": "이 채팅이 턴을 마무리하는 중이라 메시지를 대기열에 넣지 못했습니다",
     "settings.row.automatic_checks.label": "스스로 온라인 연결",
     "settings.row.automatic_checks.help": "요청하지 않아도 VOOL이 스스로 온라인에 연결하도록 허용합니다. 켜져 있으면 VOOL은 시작할 때 빠진 로컬 모델을 내려받고, 사용할 수 있는 클라우드 모델을 확인하고, 업데이트를 확인하고, 선택한 온라인 캘린더를 동기화할 수 있습니다. 이 컴퓨터가 공개 VOOL 네트워크용으로 설정되어 있으면 VOOL은 온라인 상태일 때 그 네트워크에도 알립니다. 꺼져 있는 동안에는 업데이트 확인이나 지금 동기화를 눌러도 VOOL은 이 중 어느 것도 하지 않습니다. 사용자가 하는 질문에는 영향이 없습니다. 웹 검색에는 별도의 스위치가 있습니다. 기본값은 꺼짐입니다.",
-    "settings.row.automatic_checks.local_only_note": "이 컴퓨터 전체에 로컬 전용 모드가 켜져 있어 이 설정은 꺼진 채로 유지됩니다. 설정에는 로컬 전용 모드를 끄는 스위치가 없습니다.",
+    "settings.row.automatic_checks.local_only_note": "'VOOL 오프라인 유지'가 켜져 있어 이 설정은 꺼진 상태로 유지됩니다. 먼저 그것을 끄세요.",
     "settings.row.automatic_checks.retry_note": "VOOL이 지금 이 설정을 바꾸지 못했습니다. 잠시 후 다시 시도하십시오.",
     "settings.switch.read_failed": "VOOL이 이 설정을 읽지 못했습니다. 다시 시도하려면 설정을 다시 여세요.",
     "settings.switch.saving": "저장하는 중…",
@@ -5857,9 +5857,12 @@
     "approval.action.kalshi.bet": "사용자를 위해 Kalshi 베팅을 요청하기",
     "approval.action.kalshi.market": "Kalshi 시장 읽기",
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
-    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
+    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기",
+    "settings.row.keep_offline.label": "VOOL 오프라인 유지",
+    "settings.row.keep_offline.hint": "온라인에 연결되는 모든 것을 한곳에서 멈춥니다.",
+    "settings.row.keep_offline.help": "이 설정이 켜져 있는 동안 VOOL은 전혀 온라인에 연결되지 않습니다. 웹 검색, 브라우저, 클라우드 모델, 자동 확인이 모두 멈춥니다. 모든 것이 이 컴퓨터에서 실행됩니다. 지갑이 있다면 지갑 결제도 동결되며, 동결 해제는 암호화폐에서 합니다. 끄면 웹 검색과 자동 온라인 연결이 이전 상태로 돌아갑니다."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "0450f222f5afc343866e38b2349d8b42449dc4465f5ad4c36824597f577b8d15",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
