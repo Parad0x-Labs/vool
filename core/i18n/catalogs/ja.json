@@ -5041,7 +5041,7 @@
     "settings.row.notifications_panel.hint": "通知、おやすみ時間、サウンド、システム通知。",
     "settings.row.appearance_theme.hint": "ライト、ダーク、またはこのコンピューターに合わせる。",
     "settings.row.companion_pet_panel.hint": "デスクトップにいられる小さなペット。",
-    "settings.row.phone_access.hint": "スマートフォンから VOOL を使います。既定でオフ。",
+    "settings.row.phone_access.hint": "スマートフォン、Telegram、Discord から VOOL を使います。既定でオフ。",
     "settings.card.advanced.screen.title": "画面共有",
     "settings.card.advanced.pages.title": "追加のページ",
     "settings.row.hide_name_on_screen.hint": "画面を共有する前に名前を隠します。",
@@ -5864,7 +5864,7 @@
     "disclosure.allow_project_files": "このプロジェクトで許可",
     "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…"
   },
-  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
+  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5041,7 +5041,7 @@
     "settings.row.notifications_panel.hint": "התראות, שעות שקט, צליל והתראות מערכת.",
     "settings.row.appearance_theme.hint": "בהיר, כהה, או כמו במחשב הזה.",
     "settings.row.companion_pet_panel.hint": "חיית מחמד קטנה שיכולה לשבת על שולחן העבודה.",
-    "settings.row.phone_access.hint": "השתמשו ב־VOOL מהטלפון. כבוי כברירת מחדל.",
+    "settings.row.phone_access.hint": "להשתמש ב-VOOL מהטלפון, מ-Telegram או מ-Discord. כבוי כברירת מחדל.",
     "settings.card.advanced.screen.title": "שיתוף מסך",
     "settings.card.advanced.pages.title": "דפים נוספים",
     "settings.row.hide_name_on_screen.hint": "הסתירו את שמכם לפני שאתם משתפים את המסך.",
@@ -5864,7 +5864,7 @@
     "disclosure.allow_project_files": "לאפשר לפרויקט הזה",
     "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…"
   },
-  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
+  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

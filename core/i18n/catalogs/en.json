@@ -5072,7 +5072,7 @@
     "settings.row.notifications_panel.hint": "Alerts, quiet hours, sound and system notifications.",
     "settings.row.appearance_theme.hint": "Light, dark, or match this computer.",
     "settings.row.companion_pet_panel.hint": "A small pet that can sit on your desktop.",
-    "settings.row.phone_access.hint": "Use VOOL from your phone. Off by default.",
+    "settings.row.phone_access.hint": "Use VOOL from your phone, Telegram or Discord. Off by default.",
     "settings.card.advanced.screen.title": "Screen sharing",
     "settings.card.advanced.pages.title": "Extra pages",
     "settings.row.hide_name_on_screen.hint": "Hide your name before you share your screen.",
