@@ -108,12 +108,19 @@ async function widgetXFeatures(host) {
   enabled.className = 'x-features-enabled'; enabledLabel.appendChild(enabled);
   enabledLabel.appendChild(document.createTextNode(T('xfull.enable', 'Allow the selected X features')));
   form.appendChild(enabledLabel);
+  /* Everyday view: whether X calls are on, how many features are allowed, and the off switch. The full list of X's
+     developer operations, their per-call costs, the access profile and the spending limits sit under Advanced
+     (SETTINGS-AUDIT fix 6: 231 operations and 227 cost fields in everyday setup). Moving them grants nothing. */
+  const allowedCount = el('p', 'subtle x-features-count'); form.appendChild(allowedCount);
+  const advanced = el('details', 'x-features-advanced');
+  advanced.appendChild(el('summary', null, T('xfull.advanced', 'Advanced: X features, costs and limits')));
+  form.appendChild(advanced);
   const named = el('label', 'stack'); named.appendChild(el('span', null, T('xfull.access', 'Your X access profile')));
   const access = el('input', 'inp x-features-access'); access.type = 'text'; access.maxLength = 80;
-  access.value = config.access_label || ''; named.appendChild(access); form.appendChild(named);
-  form.appendChild(el('p', 'subtle', T('xfull.access_note', 'Select only features your X access allows. Unselected features cannot run.')));
-  form.appendChild(el('p', 'subtle', T('xfull.price_note', 'Use the highest cost a call can incur. A reservation is a limit, not proof of the final charge.')));
-  form.appendChild(el('p', 'subtle', T('xfull.free_note', 'Enter zero only when your X access makes the feature free.')));
+  access.value = config.access_label || ''; named.appendChild(access); advanced.appendChild(named);
+  advanced.appendChild(el('p', 'subtle', T('xfull.access_note', 'Select only features your X access allows. Unselected features cannot run.')));
+  advanced.appendChild(el('p', 'subtle', T('xfull.price_note', 'Use the highest cost a call can incur. A reservation is a limit, not proof of the final charge.')));
+  advanced.appendChild(el('p', 'subtle', T('xfull.free_note', 'Enter zero only when your X access makes the feature free.')));
   const limits = el('div', 'x-limits');
   const limitFields = {};
   const makeLimit = (name, key, words) => {
@@ -126,15 +133,16 @@ async function widgetXFeatures(host) {
   makeLimit('per_task_microusd', 'xfull.chat_cap', 'Maximum per chat (USD)');
   makeLimit('daily_microusd', 'xfull.day_cap', 'Maximum per day (USD)');
   makeLimit('monthly_microusd', 'xfull.month_cap', 'Maximum per month (USD)');
-  form.appendChild(limits);
-  form.appendChild(el('strong', null, T('xfull.select', 'Allowed features')));
+  advanced.appendChild(limits);
+  advanced.appendChild(el('strong', null, T('xfull.select', 'Allowed features')));
   const search = el('input', 'inp x-features-search'); search.type = 'search';
   search.setAttribute('aria-label', T('xfull.search', 'Find a feature')); search.placeholder = T('xfull.search', 'Find a feature');
-  form.appendChild(search);
+  advanced.appendChild(search);
   const selected = new Map(Object.entries(config.operations || {}).map(([key, value]) => [key, xAmountText(value)]));
   const list = el('div', 'stack x-features-list'); list.style.maxHeight = '24rem'; list.style.overflowY = 'auto';
-  form.appendChild(list);
+  advanced.appendChild(list);
   const draw = () => {
+    allowedCount.textContent = tfmt('xfull.count', '{count} X features allowed.', { count: selected.size });
     list.replaceChildren();
     const query = search.value.toLocaleLowerCase();
     features.filter(feature => (T('xop.' + feature.id, feature.summary) + ' ' + feature.summary + ' ' + feature.id + ' ' + feature.path).toLocaleLowerCase().includes(query))
@@ -154,6 +162,7 @@ async function widgetXFeatures(host) {
           check.addEventListener('change', () => {
             price.disabled = !check.checked;
             if (check.checked) { selected.set(feature.id, price.value); price.focus(); } else selected.delete(feature.id);
+            allowedCount.textContent = tfmt('xfull.count', '{count} X features allowed.', { count: selected.size });
           });
           price.addEventListener('input', () => { if (check.checked) selected.set(feature.id, price.value); });
         }
@@ -164,7 +173,7 @@ async function widgetXFeatures(host) {
   search.addEventListener('input', draw); draw();
   const actions = el('div', 'inline');
   const save = el('button', 'btn primary x-features-save', T('xfull.save', 'Save features and limits')); save.type = 'button';
-  const off = el('button', 'btn x-features-off', T('xfull.disable_now', 'Turn calls off')); off.type = 'button'; off.disabled = !config.enabled;
+  const off = el('button', 'btn x-features-off', T('xfull.disable_now', 'Stop X requests')); off.type = 'button'; off.disabled = !config.enabled;
   const reload = el('button', 'btn x-features-reload', T('xfull.reload', 'Reload saved settings')); reload.type = 'button';
   reload.addEventListener('click', () => widgetXFeatures(host));
   actions.appendChild(save); actions.appendChild(off); actions.appendChild(reload); form.appendChild(actions);

@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Pro Aufruf reservieren (USD)",
     "xfull.no_features": "Keine passenden Funktionen.",
     "xfull.save": "Funktionen und Grenzen speichern",
-    "xfull.disable_now": "Aufrufe deaktivieren",
+    "xfull.disable_now": "X-Anfragen stoppen",
     "xfull.reload": "Gespeicherte Einstellungen neu laden",
     "xfull.device_note": "Zum Aktivieren oder Ändern aktiver Funktionen ist eine Bestätigung am Gerät erforderlich.",
     "xfull.billing_note": "X rechnet über Ihr Entwicklerkonto ab. Reservierungen für kostenpflichtige Aufrufe bleiben bis zum Abgleich der Abrechnung bestehen. Tages- und Monatsgrenzen berücksichtigen auch andere in VOOL erfasste Ausgaben.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Schnelleinstellungen",
     "settings.row.quick_settings.help": "Jeder Eintrag öffnet die Einstellung selbst, mit ihrer eigenen Erklärung.",
     "settings.quick.app_language": "App-Sprache",
-    "settings.quick.app_language_hint": "Die Sprache von Menüs und Schaltflächen."
+    "settings.quick.app_language_hint": "Die Sprache von Menüs und Schaltflächen.",
+    "xfull.advanced": "Erweitert: X-Funktionen, Kosten und Limits",
+    "xfull.count": "{count} X-Funktionen erlaubt."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

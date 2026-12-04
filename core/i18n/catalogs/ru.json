@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Резерв на вызов (USD)",
     "xfull.no_features": "Подходящих функций нет.",
     "xfull.save": "Сохранить функции и ограничения",
-    "xfull.disable_now": "Выключить вызовы",
+    "xfull.disable_now": "Остановить запросы к X",
     "xfull.reload": "Загрузить сохранённые настройки",
     "xfull.device_note": "Для включения или изменения активных функций требуется подтверждение на устройстве.",
     "xfull.billing_note": "X выставляет счёт вашей учётной записи разработчика. Платные резервы удерживаются до сверки начислений. Дневные и месячные ограничения учитывают и другие расходы, записанные в VOOL.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Быстрые настройки",
     "settings.row.quick_settings.help": "Каждый пункт открывает саму настройку с её пояснением.",
     "settings.quick.app_language": "Язык приложения",
-    "settings.quick.app_language_hint": "Язык меню и кнопок."
+    "settings.quick.app_language_hint": "Язык меню и кнопок.",
+    "xfull.advanced": "Дополнительно: функции X, стоимость и лимиты",
+    "xfull.count": "Разрешено функций X: {count}."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

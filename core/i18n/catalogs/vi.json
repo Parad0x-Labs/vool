@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Giữ chỗ cho mỗi lệnh gọi (USD)",
     "xfull.no_features": "Không có tính năng phù hợp.",
     "xfull.save": "Lưu tính năng và giới hạn",
-    "xfull.disable_now": "Tắt các lệnh gọi",
+    "xfull.disable_now": "Dừng yêu cầu tới X",
     "xfull.reload": "Tải lại cài đặt đã lưu",
     "xfull.device_note": "Cần phê duyệt trên thiết bị để bật hoặc thay đổi các tính năng đang hoạt động.",
     "xfull.billing_note": "X tính phí vào tài khoản nhà phát triển của bạn. Các khoản giữ chỗ có phí được giữ lại cho đến khi đối soát hóa đơn. Giới hạn hằng ngày và hằng tháng bao gồm cả chi tiêu khác được VOOL ghi nhận.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Cài đặt nhanh",
     "settings.row.quick_settings.help": "Mỗi mục mở chính cài đặt đó, kèm lời giải thích.",
     "settings.quick.app_language": "Ngôn ngữ ứng dụng",
-    "settings.quick.app_language_hint": "Ngôn ngữ của menu và nút."
+    "settings.quick.app_language_hint": "Ngôn ngữ của menu và nút.",
+    "xfull.advanced": "Nâng cao: tính năng X, chi phí và giới hạn",
+    "xfull.count": "Đã cho phép {count} tính năng X."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
