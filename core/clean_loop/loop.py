@@ -228,12 +228,18 @@ def run_loop(
     prior_evidence: str = "",
     max_steps: int = DEFAULT_MAX_STEPS,
     looked: bool = False,
+    first_look: str = "",
 ) -> LoopResult:
     max_steps = max(1, int(max_steps))
     messages: list[dict[str, str]] = [{"role": "system", "content": build_system_prompt(registry)}]
     messages.extend({"role": m["role"], "content": m["content"]} for m in history)
     before_staging = len(ctx.receipts)
     staged = _staged_evidence(ask, registry, ctx)
+    if first_look.strip():
+        # The caller already searched the owner's files for this ask (core.clean_loop.hook): what it found is
+        # staged evidence like a pre-step's, and the model is not reminded to look again.
+        staged = "\n\n".join(part for part in (f"[find]\n{first_look[:_TOOL_RESULT_CHARS]}", staged) if part)
+        looked = True
     user = ask if not staged else f"{ask}\n\n{STAGED_EVIDENCE_HEADING}\n{staged}"
     if prior_evidence.strip():
         user += f"\n\n{PRIOR_EVIDENCE_HEADING}\n"
@@ -244,6 +250,8 @@ def run_loop(
         result.seen.append(staged)
         result.staged = staged
         result.staged_tools = [str(r.get("tool_name") or "") for r in ctx.receipts[before_staging:] if r.get("tool_name")]
+        if first_look.strip():
+            result.staged_tools.insert(0, "find")
     nudged = bool(looked)  # the caller already ran the look (its text is the prior evidence): no reminder to look
     question_nudged = False
     own_search_done = False

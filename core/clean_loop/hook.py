@@ -603,6 +603,31 @@ def maybe_answer(
         loop_ask = f"{text}\n[Look only in {ctx.scope}.]"
         if carried and carried != text:
             loop_ask = f"{text}\n[The earlier ask, now in {ctx.scope}: {carried}]\n[Look only in {ctx.scope}.]"
+    # Admitted only because a word of the ask is in a file's name or a document's text, and not an ask about the
+    # owner's own things, a follow-up, or a judge's reading: the files are searched here first, with no model call.
+    # Finding nothing, the turn is not this loop's and goes on with no model call spent on it; finding something,
+    # the model gets it at once and answers in one call. Before, the model was asked first: a general question that
+    # merely shared a word with a file ("one word for happy" beside a file named for Word) got an answer, a reminder
+    # to look and the same answer again, then fell through to the normal answer: three paid calls for one question
+    # on a paid cloud model (measured 2026-12-04, served, three billed requests for one turn).
+    first_look = ""
+    if not (explicit_own or decision.by_judgement or prior_evidence or route.asks_about_own_files_or_computer(text)
+            or route.is_privacy_ask(text)):
+        from core.clean_loop.loop import _run_tool
+
+        try:
+            outcome = _run_tool(default_registry(), {"tool": "find", "query": loop_ask}, ctx)
+        except BoundaryStop:
+            raise
+        except Exception:
+            _LOG.exception("clean loop: first search failed")
+            outcome = None
+        if outcome is None or not outcome.ok or outcome.empty or str(outcome.status or "") in _EMPTY_STATUSES or not str(outcome.text or "").strip():
+            context["clean_local_loop_route"] = "searched_first_found_nothing"
+            _LOG.info("clean loop fell through: %s", "searched_first_found_nothing")
+            _clear_evidence(session_id)
+            return None
+        first_look = str(outcome.text)
     try:
         loop_result = run_loop(
             loop_ask,
@@ -611,8 +636,12 @@ def maybe_answer(
             ctx=ctx,
             history=_history(context, text),
             prior_evidence=prior_evidence,
+            first_look=first_look,
+            # Evidence the last turn read is a look already: a follow-up answered from it needs no reminder to look.
+            looked=bool(prior_evidence.strip()),
         )
-        read_nothing = not productive_steps(loop_result)
+        # The first search this hook ran for the ask is a find the loop's model was given: it counts as one.
+        read_nothing = not productive_steps(loop_result) and not first_look
         # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
         # decoy as easily as on the document asked about (iMac gate73 on 9cd9f2095: "by when must the family car pass
         # its next roadworthy test?" found "Next hearing test: September 2027" in a hearing scan and answered with it;
@@ -625,9 +654,9 @@ def maybe_answer(
         # it (iMac gate75 on a06575674, on llama.cpp's server: "how much was our last gas bill?" found "Gas bill
         # October 2026", the head line of Documents/Home/gas-bill.txt, and answered that the file gives no amount; it
         # says 71.60 EUR two lines down). Found but not opened, it chooses by meaning too.
-        found_unopened = not read_nothing and opened_nothing and any(
+        found_unopened = not read_nothing and opened_nothing and (bool(first_look) or any(
             loop_result.steps[i].get("tool") == "find" for i in productive_steps(loop_result)
-        )
+        ))
         eligible = (decision.by_meaning or found_unopened) and loop_result.stopped == "answered" and (
             not loop_result.proposals)
         fresh = not follow_up or route.stands_alone(text)
@@ -670,6 +699,8 @@ def maybe_answer(
                     ctx=ctx,
                     history=_history(context, text),
                     prior_evidence=prior_evidence,
+                    first_look=first_look,
+                    looked=bool(prior_evidence.strip()),
                 )
                 loop_result.model_calls += first_calls + 1
                 loop_result.think_ms += first_ms
