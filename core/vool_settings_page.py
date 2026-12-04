@@ -412,6 +412,22 @@ def _settings_groups() -> list[dict]:
                     keywords="boundaries content limits safe relaxed standard strict subject matter",
                 ),
                 _row(
+                    id="keep_offline",
+                    card="online",
+                    hint="Pause everything that goes online, in one place.",
+                    label="Keep VOOL offline",
+                    kind="custom",
+                    widget="keep_offline",
+                    help=(
+                        "While this is on, VOOL does not go online at all: no web lookups, no browser, no cloud "
+                        "models and no checks on its own. Everything runs on this computer. Wallet payments are "
+                        "frozen too, if you have a wallet; unfreezing them stays in Crypto. Turning this off puts "
+                        "web lookups and going online on its own back the way they were."
+                    ),
+                    read={"url": WEB_LOOKUPS_READ},
+                    keywords="offline local only no internet disconnect airplane private stay offline cut off network pause online",
+                ),
+                _row(
                     id="web_lookups",
                     card="online",
                     hint="Search the web to answer. Off by default.",
@@ -2469,7 +2485,7 @@ function widgetAdopt(stack, id, tries) {
   node.querySelectorAll('a[href]').forEach(a => { a.classList.add('vs-btn'); });
   stack.appendChild(node);
 }
-const SIDE_WIDGETS = new Set(['web_lookups', 'automatic_checks', 'live_browser', 'private_web', 'my_things', 'routines']);
+const SIDE_WIDGETS = new Set(['keep_offline', 'web_lookups', 'automatic_checks', 'live_browser', 'private_web', 'my_things', 'routines']);
 const LEGACY_GROUPS = new Set(['wallet', 'network']);
 
 /* Quick settings: the ways in to the settings people change most. Each entry is the setting's own name and short line,
@@ -2524,6 +2540,7 @@ function renderWidget(row, host) {
   if (w === 'live_browser') return widgetLiveBrowser(stack);
   if (w === 'private_web') return widgetPrivateWeb(stack);
   if (w === 'web_lookups') return widgetWebLookups(stack);
+  if (w === 'keep_offline') return widgetKeepOffline(stack);
   if (w === 'automatic_checks') return widgetAutomaticChecks(stack);
   if (w === 'phone_access') return widgetPhoneAccess(stack);
   if (w === 'web0') return widgetWeb0(stack);
@@ -5639,7 +5656,37 @@ function boundarySwitchWidget(stack, cfg) {
     }
   });
 }
-const LOCAL_ONLY_NOTE_EN = 'Local-only mode is on for this whole computer, so this stays off. Settings has no switch to turn local-only mode off.';
+const LOCAL_ONLY_NOTE_EN = 'Keep VOOL offline is on, so this stays off. Turn that off first.';
+/* "Keep VOOL offline": the one switch for going offline (the tour's local-only composite, through the same boundary
+   command). On, every lane that goes online refuses; off, what was on before comes back, nothing more. */
+function widgetKeepOffline(stack) {
+  const read = () => { const src = state.sources[WEB_LOOKUPS_URL]; return src && typeof src.local_only_mode === 'boolean' ? src.local_only_mode : null; };
+  if (state.sourceErr[WEB_LOOKUPS_URL] || read() === null) { stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return; }
+  const line = el('div', 'inline'); const sw = el('button', 'sw'); sw.type = 'button'; sw.setAttribute('role', 'switch');
+  sw.setAttribute('aria-label', T('settings.row.keep_offline.label', 'Keep VOOL offline'));
+  const st = el('div', 'state idle'); st.setAttribute('role', 'status');
+  line.appendChild(sw); stack.appendChild(line); stack.appendChild(st);
+  const paint = () => { const on = read(); sw.setAttribute('aria-checked', on ? 'true' : 'false'); };
+  paint();
+  sw.addEventListener('click', async () => {
+    if (sw.disabled) return;
+    const want = !read(); sw.disabled = true;
+    st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
+    try {
+      const r = await fetch('/api/onboarding/pact/boundary', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'local_only_composite', value: want }) });
+      const j = await r.json().catch(() => null);
+      await readSource(WEB_LOOKUPS_URL);
+      document.dispatchEvent(new CustomEvent('vool:boundary-changed', {detail: {key: 'local_only_composite'}}));
+      if (!r.ok || !j || j.ok === false || read() !== want) {
+        st.className = 'state failed'; st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); paint(); return;
+      }
+      st.className = 'state saved'; st.textContent = T('settings.switch.saved', 'Saved');
+      renderPane();
+    } catch (e) { st.className = 'state failed'; st.textContent = T('settings.switch.no_answer', 'Not saved — VOOL did not answer.'); }
+    finally { sw.disabled = false; paint(); }
+  });
+}
 function widgetLiveBrowser(stack) {
   const data = state.sources['/api/browser/settings'];
   if (!data || typeof data.enabled !== 'boolean') { stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return; }

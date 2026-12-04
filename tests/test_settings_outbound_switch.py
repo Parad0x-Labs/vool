@@ -271,10 +271,8 @@ def _serve_settings(pact_rig):
     return server
 
 
-LOCAL_ONLY_NOTE = (
-    "Local-only mode is on for this whole computer, so this stays off. "
-    "Settings has no switch to turn local-only mode off."
-)
+# Local-only mode is "Keep VOOL offline" on the same page now (SETTINGS-AUDIT 2026-12-04), and the note says so.
+LOCAL_ONLY_NOTE = "Keep VOOL offline is on, so this stays off. Turn that off first."
 # Both boundary switches on Privacy & Permissions share one widget; each must hold the same
 # promises. (row id, accessible name, live field, policy key, help sentence that must show)
 ROWS = [

@@ -146,11 +146,12 @@ def test_a_home_from_before_the_tour_still_gets_the_local_only_refusal(pact_rig)
 
 
 def test_a_home_from_before_the_tour_still_cannot_flip_the_other_boundaries(pact_rig) -> None:
-    """Only the web switch is a plain Settings switch; the tour's other boundaries stay refused."""
+    """Web lookups, going online on its own and "Keep VOOL offline" (the local-only composite) are plain Settings
+    switches; the tour's other boundaries stay refused."""
     from core import first_run_pact, policy_engine
 
     _pre_tour_home()
-    for key in ("local_only_composite", "memory_paused"):
+    for key in ("memory_paused",):
         with pytest.raises(first_run_pact.PactFault) as excinfo:
             first_run_pact.set_boundary(key, True)
         assert excinfo.value.code == "not_applicable_readonly"
