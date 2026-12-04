@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "E-posta'da değiştir",
     "settings.row.email_signature.label": "E-posta imzası",
     "settings.row.email_signature.hint": "VOOL'un sizin için yazdığı e-postaların sonuna eklenir.",
-    "settings.row.email_signature.help": "VOOL'un sizin için yazdığı her e-postanın sonuna eklenir. Kendi ayarınız olduğu için bellek duraklatılmışken de kalır ve değiştirilebilir. Eklenmesin diye kutuyu boş bırakın."
+    "settings.row.email_signature.help": "VOOL'un sizin için yazdığı her e-postanın sonuna eklenir. Kendi ayarınız olduğu için bellek duraklatılmışken de kalır ve değiştirilebilir. Eklenmesin diye kutuyu boş bırakın.",
+    "settings.kit.more": "Diğer ayarlar",
+    "settings.kit.jump": "Bu sayfanın bölümleri",
+    "settings.kit.glance": "Bir bakışta",
+    "settings.kit.unknown": "Okunamadı",
+    "settings.kit.needs": "Bakılacak {n} şey",
+    "settings.kit.all_set": "Her şey hazır"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

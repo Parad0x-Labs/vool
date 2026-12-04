@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "Alterar em E-mail",
     "settings.row.email_signature.label": "Assinatura de e-mail",
     "settings.row.email_signature.hint": "Adicionada ao final dos e-mails que o VOOL escreve por você.",
-    "settings.row.email_signature.help": "Adicionada ao final de cada e-mail que o VOOL escreve por você. É uma configuração sua, então continua e pode ser alterada mesmo com a memória pausada. Deixe a caixa vazia para não adicionar mais."
+    "settings.row.email_signature.help": "Adicionada ao final de cada e-mail que o VOOL escreve por você. É uma configuração sua, então continua e pode ser alterada mesmo com a memória pausada. Deixe a caixa vazia para não adicionar mais.",
+    "settings.kit.more": "Mais configurações",
+    "settings.kit.jump": "Partes desta página",
+    "settings.kit.glance": "Visão rápida",
+    "settings.kit.unknown": "Não foi possível ler",
+    "settings.kit.needs": "{n} para ver",
+    "settings.kit.all_set": "Tudo pronto"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

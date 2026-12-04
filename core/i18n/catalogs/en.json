@@ -5887,7 +5887,13 @@
     "settings.profile.default_email_change": "Change it in Email",
     "settings.row.email_signature.label": "Email signature",
     "settings.row.email_signature.hint": "Added at the end of emails VOOL writes for you.",
-    "settings.row.email_signature.help": "Added at the end of every email VOOL writes for you. It is your own setting, so it stays and can be changed while memory is paused. Leave the box empty to stop adding one."
+    "settings.row.email_signature.help": "Added at the end of every email VOOL writes for you. It is your own setting, so it stays and can be changed while memory is paused. Leave the box empty to stop adding one.",
+    "settings.kit.more": "More settings",
+    "settings.kit.jump": "Parts of this page",
+    "settings.kit.glance": "At a glance",
+    "settings.kit.unknown": "Could not read",
+    "settings.kit.needs": "{n} to look at",
+    "settings.kit.all_set": "All set"
   },
   "html_keys": [
     "bypass.modal_limits",

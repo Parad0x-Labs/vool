@@ -100,3 +100,29 @@ SETTINGS_KIT_CSS += """
 .inline > .vs-learn[open] { flex-basis:100%; }
 .inline > .vs-learn { align-self:center; }
 """
+SETTINGS_KIT_CSS += """
+/* ---- section kit: status card, jump chips, "More settings" fold ---- */
+.vs-jump { display:flex; flex-wrap:wrap; gap:6px; margin:-6px 0 14px; }
+.vs-jump-chip { font:inherit; font-size:12.5px; font-weight:600; color:var(--ink); background:var(--bg); border:1px solid var(--border);
+  border-radius:999px; padding:5px 12px; cursor:pointer; }
+.vs-jump-chip:hover, .vs-jump-chip:focus-visible { border-color:var(--accent); color:var(--accent); }
+.vs-card.vs-flash { box-shadow:0 0 0 2px rgba(var(--accent-rgb),.45); transition:box-shadow .6s; }
+.vs-status .vs-status-sum { margin-inline-start:auto; }
+.vs-status-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; padding:14px 16px; }
+.vs-status-item { display:flex; flex-direction:column; align-items:flex-start; gap:7px; font:inherit; font-size:12.5px; color:var(--muted);
+  background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 12px; text-align:start; cursor:pointer; min-height:44px; }
+.vs-status-item:hover:not(:disabled), .vs-status-item:focus-visible { border-color:var(--accent); }
+.vs-status-item:disabled { cursor:default; }
+.vs-status-label { min-width:0; font-weight:600; }
+.vs-status-item .vs-chip { white-space:normal; max-width:100%; text-align:start; }
+.vs-adv-card .vs-adv > summary { padding:13px 16px; font-size:13.5px; }
+.vs-adv > summary { display:flex; align-items:center; gap:8px; padding:11px 16px; cursor:pointer; list-style:none; color:var(--accent);
+  font-size:12.5px; font-weight:600; }
+.vs-adv > summary::-webkit-details-marker { display:none; }
+.vs-adv > summary::after { content:''; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg) translate(-1px,-1px); transition:transform .14s; }
+.vs-adv[open] > summary::after { transform:rotate(-135deg) translate(-1px,-1px); }
+.vs-adv-count:not(:empty) { color:var(--muted); font-weight:500; }
+.vs-adv-count:not(:empty)::before { content:'('; } .vs-adv-count:not(:empty)::after { content:')'; }
+.vs-adv-body { border-top:1px solid var(--border); }
+"""

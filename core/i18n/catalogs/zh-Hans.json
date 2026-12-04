@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "在“电子邮件”中更改",
     "settings.row.email_signature.label": "电子邮件签名",
     "settings.row.email_signature.hint": "添加在 VOOL 替你撰写的邮件末尾。",
-    "settings.row.email_signature.help": "添加在 VOOL 替你撰写的每封邮件末尾。这是你自己的设置，即使记忆已暂停也会保留并可更改。留空则不再添加签名。"
+    "settings.row.email_signature.help": "添加在 VOOL 替你撰写的每封邮件末尾。这是你自己的设置，即使记忆已暂停也会保留并可更改。留空则不再添加签名。",
+    "settings.kit.more": "更多设置",
+    "settings.kit.jump": "本页各部分",
+    "settings.kit.glance": "概览",
+    "settings.kit.unknown": "无法读取",
+    "settings.kit.needs": "{n} 项需要查看",
+    "settings.kit.all_set": "一切就绪"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
