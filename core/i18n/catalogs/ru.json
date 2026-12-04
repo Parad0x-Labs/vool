@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "Изменить в разделе «Почта»",
     "settings.row.email_signature.label": "Подпись в письмах",
     "settings.row.email_signature.hint": "Добавляется в конце писем, которые VOOL пишет за вас.",
-    "settings.row.email_signature.help": "Добавляется в конце каждого письма, которое VOOL пишет за вас. Это ваша собственная настройка: она сохраняется и меняется, даже когда память на паузе. Оставьте поле пустым, чтобы подпись не добавлялась."
+    "settings.row.email_signature.help": "Добавляется в конце каждого письма, которое VOOL пишет за вас. Это ваша собственная настройка: она сохраняется и меняется, даже когда память на паузе. Оставьте поле пустым, чтобы подпись не добавлялась.",
+    "settings.kit.more": "Другие настройки",
+    "settings.kit.jump": "Разделы страницы",
+    "settings.kit.glance": "Коротко",
+    "settings.kit.unknown": "Не удалось прочитать",
+    "settings.kit.needs": "Проверить: {n}",
+    "settings.kit.all_set": "Всё в порядке"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

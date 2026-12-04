@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "לשנות בדוא״ל",
     "settings.row.email_signature.label": "חתימת דוא״ל",
     "settings.row.email_signature.hint": "נוספת בסוף הודעות הדוא״ל ש-VOOL כותב בשבילך.",
-    "settings.row.email_signature.help": "נוספת בסוף כל הודעת דוא״ל ש-VOOL כותב בשבילך. זו הגדרה שלך, ולכן היא נשמרת ואפשר לשנות אותה גם כשהזיכרון מושהה. השאר את התיבה ריקה כדי להפסיק להוסיף חתימה."
+    "settings.row.email_signature.help": "נוספת בסוף כל הודעת דוא״ל ש-VOOL כותב בשבילך. זו הגדרה שלך, ולכן היא נשמרת ואפשר לשנות אותה גם כשהזיכרון מושהה. השאר את התיבה ריקה כדי להפסיק להוסיף חתימה.",
+    "settings.kit.more": "הגדרות נוספות",
+    "settings.kit.jump": "חלקי הדף",
+    "settings.kit.glance": "במבט מהיר",
+    "settings.kit.unknown": "לא ניתן לקרוא",
+    "settings.kit.needs": "{n} לבדיקה",
+    "settings.kit.all_set": "הכול מוכן"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

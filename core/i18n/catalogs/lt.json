@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "Pakeisti skiltyje „El. paštas“",
     "settings.row.email_signature.label": "El. laiško parašas",
     "settings.row.email_signature.hint": "Pridedamas laiškų, kuriuos VOOL rašo už jus, pabaigoje.",
-    "settings.row.email_signature.help": "Pridedamas kiekvieno laiško, kurį VOOL rašo už jus, pabaigoje. Tai jūsų pačių nustatymas, todėl jis išlieka ir gali būti keičiamas net pristabdžius atmintį. Palikite laukelį tuščią, kad parašas nebūtų pridedamas."
+    "settings.row.email_signature.help": "Pridedamas kiekvieno laiško, kurį VOOL rašo už jus, pabaigoje. Tai jūsų pačių nustatymas, todėl jis išlieka ir gali būti keičiamas net pristabdžius atmintį. Palikite laukelį tuščią, kad parašas nebūtų pridedamas.",
+    "settings.kit.more": "Daugiau nustatymų",
+    "settings.kit.jump": "Šio puslapio dalys",
+    "settings.kit.glance": "Trumpai",
+    "settings.kit.unknown": "Nepavyko nuskaityti",
+    "settings.kit.needs": "Peržiūrėti: {n}",
+    "settings.kit.all_set": "Viskas paruošta"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

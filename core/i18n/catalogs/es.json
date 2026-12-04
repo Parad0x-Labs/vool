@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "Cámbialo en Correo",
     "settings.row.email_signature.label": "Firma de correo",
     "settings.row.email_signature.hint": "Se añade al final de los correos que VOOL escribe por ti.",
-    "settings.row.email_signature.help": "Se añade al final de cada correo que VOOL escribe por ti. Es un ajuste tuyo, así que se mantiene y puede cambiarse aunque la memoria esté en pausa. Deja el cuadro vacío para no añadirla."
+    "settings.row.email_signature.help": "Se añade al final de cada correo que VOOL escribe por ti. Es un ajuste tuyo, así que se mantiene y puede cambiarse aunque la memoria esté en pausa. Deja el cuadro vacío para no añadirla.",
+    "settings.kit.more": "Más ajustes",
+    "settings.kit.jump": "Partes de esta página",
+    "settings.kit.glance": "De un vistazo",
+    "settings.kit.unknown": "No se pudo leer",
+    "settings.kit.needs": "{n} por revisar",
+    "settings.kit.all_set": "Todo listo"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
