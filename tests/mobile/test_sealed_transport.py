@@ -246,7 +246,7 @@ def test_a_new_phone_gets_only_the_chat_basics_and_every_other_right_waits_for_t
     # location and the microphone stay off until the computer grants them.
     from core.mobile_companion.policy import PAIRED_BASICS, RIGHTS, STRONG
     from tests.mobile.test_phone_notifications import call
-    assert set(PAIRED_BASICS) == {"chat", "history", "attachments", "alerts"} and not set(PAIRED_BASICS) & STRONG
+    assert set(PAIRED_BASICS) == {"chat", "history", "manage_chats", "attachments", "alerts"} and not set(PAIRED_BASICS) & STRONG
     phone = pair(desktop, activate_chat=False)
     status, record = call(*phone, "devices.me")
     rules = record["result"]["rules"]
