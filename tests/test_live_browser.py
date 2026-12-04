@@ -362,7 +362,7 @@ def test_live_view_in_chromium_keyboard_takeover_and_upload(world, tmp_path):
             policy_engine.set_operator_policy_values({'system.allow_web_fallback':False})
             page.goto(f'http://127.0.0.1:{server.server_port}/settings#permissions')
             web_switch=page.get_by_role('switch',name='Web lookups',exact=True)
-            browser_switch=page.get_by_role('switch',name='Browser',exact=True)
+            browser_switch=page.get_by_role('switch',name='Allow VOOL to open web pages',exact=True)
             expect(browser_switch).to_be_disabled()
             web_switch.click()
             expect(web_switch).to_have_attribute('aria-checked','true')
