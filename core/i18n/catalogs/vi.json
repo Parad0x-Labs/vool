@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "Khi tắt mục này, các nguồn không có quy tắc riêng trong Nâng cao cũng ở lại trên máy tính này.",
     "disclosure.advanced_rules": "Nâng cao: quy tắc cho thư mục, thông tin đã lưu và kết quả công cụ",
     "disclosure.projects_heading": "Dự án",
+    "disclosure.project_files_off": "Các tệp đính kèm trong dự án này ở lại trên máy tính này, nên không có trong yêu cầu này.",
+    "disclosure.allow_project_files": "Cho phép trong dự án này",
+    "disclosure.project_files_allowed": "Đã cho phép trong dự án này. Đang chuẩn bị yêu cầu kèm tệp…",
     "settings.profile.signature_label": "Chữ ký email",
     "settings.profile.signature_hint": "Được thêm vào cuối email VOOL viết thay bạn.",
     "settings.models.exact_name": "Tên chính xác",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

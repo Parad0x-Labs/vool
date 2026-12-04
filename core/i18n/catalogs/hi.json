@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "जब तक यह बंद है, उन्नत में बिना अपने नियम वाले स्रोत भी इसी कंप्यूटर पर रहते हैं।",
     "disclosure.advanced_rules": "उन्नत: फ़ोल्डर, सहेजे गए तथ्यों और टूल परिणामों के नियम",
     "disclosure.projects_heading": "प्रोजेक्ट",
+    "disclosure.project_files_off": "इस प्रोजेक्ट में जोड़ी गई फ़ाइलें इसी कंप्यूटर पर रहती हैं, इसलिए वे इस अनुरोध में नहीं हैं।",
+    "disclosure.allow_project_files": "इस प्रोजेक्ट के लिए अनुमति दें",
+    "disclosure.project_files_allowed": "इस प्रोजेक्ट के लिए अनुमति दी गई। फ़ाइलों के साथ अनुरोध तैयार हो रहा है…",
     "settings.profile.signature_label": "ईमेल हस्ताक्षर",
     "settings.profile.signature_hint": "VOOL आपके लिए जो ईमेल लिखता है, उनके अंत में जोड़ा जाता है।",
     "settings.models.exact_name": "सटीक नाम",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
     "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

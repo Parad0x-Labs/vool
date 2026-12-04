@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "Bu kapalıyken, Gelişmiş altında kendi kuralı olmayan kaynaklar da bu bilgisayarda kalır.",
     "disclosure.advanced_rules": "Gelişmiş: klasörler, kayıtlı bilgiler ve araç sonuçları için kurallar",
     "disclosure.projects_heading": "Projeler",
+    "disclosure.project_files_off": "Bu projede eklenen dosyalar bu bilgisayarda kalır, bu yüzden bu istekte yer almazlar.",
+    "disclosure.allow_project_files": "Bu proje için izin ver",
+    "disclosure.project_files_allowed": "Bu proje için izin verildi. İstek dosyalarıyla hazırlanıyor…",
     "settings.profile.signature_label": "E-posta imzası",
     "settings.profile.signature_hint": "VOOL’un sizin için yazdığı e-postaların sonuna eklenir.",
     "settings.models.exact_name": "Tam adı",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
     "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

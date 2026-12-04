@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "Пока это выключено, источники без собственного правила в разделе «Дополнительно» тоже остаются на этом компьютере.",
     "disclosure.advanced_rules": "Дополнительно: правила для папок, сохранённых фактов и результатов инструментов",
     "disclosure.projects_heading": "Проекты",
+    "disclosure.project_files_off": "Файлы, прикреплённые в этом проекте, остаются на этом компьютере, поэтому их нет в этом запросе.",
+    "disclosure.allow_project_files": "Разрешить для этого проекта",
+    "disclosure.project_files_allowed": "Разрешено для этого проекта. Готовлю запрос с файлами…",
     "settings.profile.signature_label": "Подпись в письмах",
     "settings.profile.signature_hint": "Добавляется в конце писем, которые VOOL пишет за вас.",
     "settings.models.exact_name": "Точное название",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "показать открытые рынки Kalshi",
     "approval.action.kalshi.portfolio": "прочитать ваш баланс и позиции в Kalshi"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

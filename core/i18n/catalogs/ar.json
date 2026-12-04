@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "ما دام هذا الخيار متوقفًا، تبقى المصادر التي ليس لها قاعدة خاصة ضمن «متقدم» على هذا الكمبيوتر أيضًا.",
     "disclosure.advanced_rules": "متقدم: قواعد للمجلدات والحقائق المحفوظة ونتائج الأدوات",
     "disclosure.projects_heading": "المشاريع",
+    "disclosure.project_files_off": "تبقى الملفات المرفقة في هذا المشروع على هذا الكمبيوتر، لذا فهي ليست في هذا الطلب.",
+    "disclosure.allow_project_files": "السماح لهذا المشروع",
+    "disclosure.project_files_allowed": "تم السماح لهذا المشروع. يجري تجهيز الطلب مع ملفاته…",
     "settings.profile.signature_label": "توقيع البريد الإلكتروني",
     "settings.profile.signature_hint": "يُضاف في نهاية الرسائل التي يكتبها VOOL لك.",
     "settings.models.exact_name": "الاسم الدقيق",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "عرض أسواق Kalshi المفتوحة",
     "approval.action.kalshi.portfolio": "قراءة رصيدك ومراكزك على Kalshi"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

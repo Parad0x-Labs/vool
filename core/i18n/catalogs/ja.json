@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "オフの間は、「詳細」で独自のルールがないソースもこのコンピューターに残ります。",
     "disclosure.advanced_rules": "詳細：フォルダー、保存済みの情報、ツールの結果のルール",
     "disclosure.projects_heading": "プロジェクト",
+    "disclosure.project_files_off": "このプロジェクトで添付したファイルはこのコンピューターに残るため、このリクエストには含まれていません。",
+    "disclosure.allow_project_files": "このプロジェクトで許可",
+    "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…",
     "settings.profile.signature_label": "メールの署名",
     "settings.profile.signature_hint": "VOOL が代わりに書くメールの最後に付きます。",
     "settings.models.exact_name": "正確な名前",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
     "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "Tant que c’est désactivé, les sources sans règle propre dans Avancé restent aussi sur cet ordinateur.",
     "disclosure.advanced_rules": "Avancé : règles pour les dossiers, les informations enregistrées et les résultats d’outils",
     "disclosure.projects_heading": "Projets",
+    "disclosure.project_files_off": "Les fichiers joints dans ce projet restent sur cet ordinateur : ils ne font pas partie de cette requête.",
+    "disclosure.allow_project_files": "Autoriser pour ce projet",
+    "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…",
     "settings.profile.signature_label": "Signature d’e-mail",
     "settings.profile.signature_hint": "Ajoutée à la fin des e-mails que VOOL écrit pour vous.",
     "settings.models.exact_name": "Nom exact",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
     "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

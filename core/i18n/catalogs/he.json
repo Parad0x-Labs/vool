@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "כל עוד זה כבוי, גם מקורות בלי כלל משלהם תחת \"מתקדם\" נשארים במחשב הזה.",
     "disclosure.advanced_rules": "מתקדם: כללים לתיקיות, לעובדות שמורות ולתוצאות כלים",
     "disclosure.projects_heading": "פרויקטים",
+    "disclosure.project_files_off": "קבצים שצורפו בפרויקט הזה נשארים במחשב הזה, ולכן הם לא בבקשה הזו.",
+    "disclosure.allow_project_files": "לאפשר לפרויקט הזה",
+    "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…",
     "settings.profile.signature_label": "חתימת דוא״ל",
     "settings.profile.signature_hint": "נוספת בסוף הודעות הדוא״ל ש-VOOL כותב בשבילכם.",
     "settings.models.exact_name": "השם המדויק",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
     "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -26,6 +26,8 @@ def render_disclosure_fragment() -> str:
   <fieldset id="cloudDisclosureParts"><legend data-disclosure-text="sections">Sections to send</legend></fieldset>
   <details><summary>Complete request</summary><pre id="cloudDisclosureBody" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto"></pre></details>
   <p id="cloudDisclosureNote" role="status"></p>
+  <p id="cloudDisclosureProjectFiles" hidden><span data-disclosure-text="project_files_off">Files attached in this project stay on this computer, so they are not in this request.</span>
+    <button type="button" id="cloudDisclosureAllowProject" data-disclosure-text="allow_project_files">Allow for this project</button></p>
   <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:18px">
     <select id="cloudDisclosureLocal" hidden aria-label="Local model"></select>
     <button type="button" data-disclosure-action="local" data-disclosure-text="use_local" hidden>Use a local model instead</button>
@@ -152,6 +154,15 @@ def render_disclosure_fragment() -> str:
     }catch(error){note.textContent=error.message;}finally{busy=false;}
   }
   dialog.querySelectorAll('[data-disclosure-action]').forEach(button=>button.addEventListener('click',()=>choose(button.dataset.disclosureAction)));
+  document.getElementById('cloudDisclosureAllowProject').addEventListener('click',async()=>{
+    if(!current||busy||!current.project_id)return; busy=true;
+    try{
+      /* Allowed for the project from now on; the same request comes back with its files, for one more look. */
+      await api('decision',{id:current.id,sha256:current.sha256,action:'allow_project_files'});
+      current=null; document.getElementById('cloudDisclosureProjectFiles').hidden=true;
+      note.textContent=tr('project_files_allowed','Allowed for this project. Preparing the request with its files…');
+    }catch(error){note.textContent=error.message;}finally{busy=false;}
+  });
   dialog.addEventListener('cancel',event=>{event.preventDefault();choose('cancel');});
   async function poll(){
     try{
@@ -170,6 +181,8 @@ def render_disclosure_fragment() -> str:
       title.textContent=tr('destination','Destination')+': '+next.provider+' · '+new URL(next.destination).host;
       body.textContent=next.body;note.textContent=(next.omitted_sections?tr('omitted','Privacy rules kept some content on your computer. This request excludes it.')+' ':'')+tr('best_effort','Best effort: check the preview. Unrecognized details may still be present.');
       document.getElementById('cloudDisclosureFilesNote').hidden=!next.attachments.length;
+      /* A project whose attachments stay here: one press allows them for the project and sends the same message again. */
+      document.getElementById('cloudDisclosureProjectFiles').hidden=!(next.attachments_withheld>0&&next.project_id);
       const files=document.getElementById('cloudDisclosureFiles');files.replaceChildren();
       for(const file of next.attachments){const row=document.createElement('p');row.textContent=file.name+' · '+(file.size===null||file.size===undefined?tr('unknown','Unknown'):new Intl.NumberFormat().format(file.size)+' '+tr('bytes','bytes'));files.append(row);}
       parts.replaceChildren(); const legend=document.createElement('legend');legend.textContent=tr('sections','Sections to send');parts.append(legend);

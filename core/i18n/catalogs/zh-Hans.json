@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "关闭期间，在“高级”中没有单独规则的来源也会留在这台电脑上。",
     "disclosure.advanced_rules": "高级：文件夹、已保存信息和工具结果的规则",
     "disclosure.projects_heading": "项目",
+    "disclosure.project_files_off": "此项目中附加的文件会留在这台电脑上，因此不在这次请求中。",
+    "disclosure.allow_project_files": "允许此项目",
+    "disclosure.project_files_allowed": "已允许此项目。正在准备包含文件的请求…",
     "settings.profile.signature_label": "邮件签名",
     "settings.profile.signature_hint": "添加在 VOOL 替你写的邮件末尾。",
     "settings.models.exact_name": "完整名称",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
     "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -173,6 +173,14 @@ def _create_project(name: str, root: str, *, _import: dict | None = None) -> tup
             "color": existing.get("color") or "",   # an optional accent colour (#rrggbb) tinting the sidebar + context bar
             "created_at": existing.get("created_at") or utcnow(),
         }
+        # A project made from now on keeps its attachments on this computer until the owner allows cloud
+        # models to see them (the project's switch, or the one-tap allow on a preview: sls 2026-12-04, "safe
+        # but not annoying"). A project made before keeps what it had: no field, cloud allowed as before.
+        if existing:
+            if "cloud_attachments" in existing:
+                entry["cloud_attachments"] = existing["cloud_attachments"]
+        else:
+            entry["cloud_attachments"] = "local"
         if existing.get("import_origin"):
             entry["import_origin"] = existing["import_origin"]
         elif _import:

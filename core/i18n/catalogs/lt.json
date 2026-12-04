@@ -5263,6 +5263,9 @@
     "disclosure.attachments_off_unmatched": "Kol tai išjungta, šaltiniai be savo taisyklės skiltyje „Išplėstiniai“ taip pat lieka šiame kompiuteryje.",
     "disclosure.advanced_rules": "Išplėstiniai: taisyklės aplankams, išsaugotiems faktams ir įrankių rezultatams",
     "disclosure.projects_heading": "Projektai",
+    "disclosure.project_files_off": "Šiame projekte prisegti failai lieka šiame kompiuteryje, todėl jų šioje užklausoje nėra.",
+    "disclosure.allow_project_files": "Leisti šiam projektui",
+    "disclosure.project_files_allowed": "Leista šiam projektui. Ruošiama užklausa su jos failais…",
     "settings.profile.signature_label": "El. laiško parašas",
     "settings.profile.signature_hint": "Pridedamas VOOL už jus rašomų laiškų pabaigoje.",
     "settings.models.exact_name": "Tikslus pavadinimas",
@@ -5865,7 +5868,7 @@
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
     "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
   },
-  "source_catalog_sha256": "a9219588850744f99d9a2c79c93a952b1a45b8168c5eb160ff3c3f69134a937e",
+  "source_catalog_sha256": "7191aef44d2c553d595d0a435722236106fe4c66676420f01d92eba596eadbd9",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
