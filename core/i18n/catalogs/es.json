@@ -5893,9 +5893,10 @@
     "settings.kit.glance": "De un vistazo",
     "settings.kit.unknown": "No se pudo leer",
     "settings.kit.needs": "{n} por revisar",
-    "settings.kit.all_set": "Todo listo"
+    "settings.kit.all_set": "Todo listo",
+    "settings.kit.offline": "Sin conexión en todo este ordenador"
   },
-  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
+  "source_catalog_sha256": "618195aaede6a12c54182c97e804923fd7473e611fd90bf10b630e8365901c35",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
