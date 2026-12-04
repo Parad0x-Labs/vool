@@ -341,7 +341,8 @@ invariants:
       Settings > Connections and VOOL's own tool list read the same truth: a service shows as
       connected, working or needing attention from the saved key and its last test answer, and
       VOOL's tool navigator lists it as live from the moment it is connected and as unavailable,
-      with where to connect it, from the moment it is disconnected.
+      with where to connect it, from the moment it is disconnected. The tool offer the model reads
+      names each connected source's best use and limits, and drops it on disconnect.
     scenario: "The owner adds a Brave key, tests it, sees Working, and VOOL lists Brave as a live search source; Disconnect removes it from both."
     severity: major
     proofs:
@@ -349,3 +350,4 @@ invariants:
     surfaces:
       - core/provider_cards.py
       - core/connection_checks.py
+      - core/runtime_execution_tools.py::runtime_execution_tool_specs
