@@ -113,6 +113,10 @@ function mountInto(host){
     return Promise.all([request('GET', '/api/notifications/preferences'), request('GET', '/api/notifications/native/status').catch(function(){return {ok:false};}), request('GET', '/api/market/watches').catch(function(){return {ok:false};}), request('GET', '/api/mail/alerts').catch(function(){return {ok:false};})]).then(function(r){
       if (!r[0].ok) { say(NT('vns.status.unavailable', 'Notification settings are unavailable right now.'), true); return; }
       prefs = r[0].preferences; native = r[1].ok ? r[1] : {supported:false}; watches = r[2].ok ? (r[2].watches || []) : null; mail = r[3].ok ? r[3] : null; paint();
+      /* Settings' status card reads the same answers. */
+      [['/api/notifications/preferences', r[0]], ['/api/notifications/native/status', r[1]], ['/api/mail/alerts', r[3]]].forEach(function(p){
+        try { document.dispatchEvent(new CustomEvent('vool:source-read', {detail: {url: p[0], data: p[1]}})); } catch (e) {}
+      });
       if (status.textContent === NT('vns.status.loading', 'Loading…')) say('');   /* loaded: no "Loading…" above a drawn panel */
     }).catch(function(){ say(NT('notif.no_answer', 'VOOL did not answer; nothing was changed.'), true); });
   }
