@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Підключено до {name}. Лише цей обліковий запис може користуватися ботом.",
     "phone.bot_step1": "Крок 1 з 3: створіть бота",
     "phone.bot_step2": "Крок 2 з 3: принесіть ключ сюди",
-    "phone.bot_step2_help": "Скопіюйте ключ і поверніться сюди. VOOL візьме його з буфера обміну, якщо браузер дозволить, або вставте його нижче.",
+    "phone.bot_step2_help": "Скопіюйте ключ, поверніться сюди й натисніть «Вставити з буфера обміну» або вставте його нижче. Потім натисніть «Підключити чат-застосунок».",
     "phone.bot_paste_button": "Вставити з буфера обміну",
     "phone.bot_clip_empty": "У буфері обміну ще немає ключа бота. Скопіюйте ключ повністю й спробуйте ще раз.",
     "phone.bot_clip_blocked": "Браузер не дозволив читати буфер обміну. Вставте ключ у поле.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Мова застосунку",
     "settings.quick.app_language_hint": "Мова меню й кнопок."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

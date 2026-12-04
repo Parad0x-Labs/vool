@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Đã kết nối với {name}. Chỉ tài khoản này dùng được bot.",
     "phone.bot_step1": "Bước 1/3: tạo bot",
     "phone.bot_step2": "Bước 2/3: mang khóa về đây",
-    "phone.bot_step2_help": "Sao chép khóa rồi quay lại đây. VOOL lấy từ bộ nhớ tạm nếu trình duyệt cho phép, hoặc dán vào bên dưới.",
+    "phone.bot_step2_help": "Sao chép khóa, quay lại đây và bấm \"Dán từ bộ nhớ tạm\", hoặc dán vào bên dưới. Sau đó bấm \"Kết nối ứng dụng trò chuyện\".",
     "phone.bot_paste_button": "Dán từ bộ nhớ tạm",
     "phone.bot_clip_empty": "Bộ nhớ tạm chưa có khóa bot. Hãy sao chép toàn bộ khóa rồi thử lại.",
     "phone.bot_clip_blocked": "Trình duyệt không cho đọc bộ nhớ tạm. Hãy dán khóa vào ô.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Ngôn ngữ ứng dụng",
     "settings.quick.app_language_hint": "Ngôn ngữ của menu và nút."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "{name} と接続しました。このボットを使えるのはこのアカウントだけです。",
     "phone.bot_step1": "ステップ 1/3：ボットを作る",
     "phone.bot_step2": "ステップ 2/3：キーをここに持ってくる",
-    "phone.bot_step2_help": "キーをコピーしてここに戻ってください。ブラウザーが許可すれば VOOL がクリップボードから読み取ります。だめなら下に貼り付けてください。",
+    "phone.bot_step2_help": "キーをコピーしてここに戻り、「クリップボードから貼り付け」を押すか、下に貼り付けてください。その後「チャットアプリを接続」を押します。",
     "phone.bot_paste_button": "クリップボードから貼り付け",
     "phone.bot_clip_empty": "クリップボードにまだボットのキーがありません。キー全体をコピーしてもう一度試してください。",
     "phone.bot_clip_blocked": "ブラウザーがクリップボードの読み取りを許可しませんでした。キーを欄に貼り付けてください。",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "アプリの言語",
     "settings.quick.app_language_hint": "メニューとボタンの言語です。"
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Prijungta prie {name}. Tik ši paskyra gali naudotis šiuo botu.",
     "phone.bot_step1": "1 žingsnis iš 3: sukurkite botą",
     "phone.bot_step2": "2 žingsnis iš 3: atneškite raktą čia",
-    "phone.bot_step2_help": "Nukopijuokite raktą ir grįžkite čia. VOOL paims jį iš iškarpinės, jei naršyklė leis, arba įklijuokite žemiau.",
+    "phone.bot_step2_help": "Nukopijuokite raktą, grįžkite čia ir paspauskite „Įklijuoti iš iškarpinės“ arba įklijuokite jį žemiau. Tada paspauskite „Prijungti pokalbių programą“.",
     "phone.bot_paste_button": "Įklijuoti iš iškarpinės",
     "phone.bot_clip_empty": "Iškarpinėje dar nėra boto rakto. Nukopijuokite visą raktą ir bandykite dar kartą.",
     "phone.bot_clip_blocked": "Naršyklė neleido skaityti iškarpinės. Įklijuokite raktą į laukelį.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Programos kalba",
     "settings.quick.app_language_hint": "Meniu ir mygtukų kalba."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "{name} से जुड़ा है। सिर्फ़ यही खाता इस बॉट का इस्तेमाल कर सकता है।",
     "phone.bot_step1": "चरण 3 में से 1: अपना बॉट बनाएँ",
     "phone.bot_step2": "चरण 3 में से 2: कुंजी यहाँ लाएँ",
-    "phone.bot_step2_help": "कुंजी कॉपी करें और यहाँ वापस आएँ। ब्राउज़र अनुमति दे तो VOOL उसे क्लिपबोर्ड से ले लेगा, नहीं तो नीचे चिपकाएँ।",
+    "phone.bot_step2_help": "कुंजी कॉपी करें, फिर यहाँ लौटकर \"क्लिपबोर्ड से चिपकाएँ\" दबाएँ या उसे नीचे पेस्ट करें। फिर \"चैट ऐप जोड़ें\" दबाएँ।",
     "phone.bot_paste_button": "क्लिपबोर्ड से चिपकाएँ",
     "phone.bot_clip_empty": "क्लिपबोर्ड में अभी बॉट की कुंजी नहीं है। पूरी कुंजी कॉपी करके फिर कोशिश करें।",
     "phone.bot_clip_blocked": "ब्राउज़र ने क्लिपबोर्ड पढ़ने नहीं दिया। कुंजी बॉक्स में चिपकाएँ।",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "ऐप की भाषा",
     "settings.quick.app_language_hint": "मेनू और बटनों की भाषा।"
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
