@@ -5894,9 +5894,12 @@
     "settings.kit.unknown": "Nicht lesbar",
     "settings.kit.needs": "{n} zum Ansehen",
     "settings.kit.all_set": "Alles bereit",
-    "settings.kit.offline": "Offline für diesen ganzen Computer"
+    "settings.kit.offline": "Offline für diesen ganzen Computer",
+    "settings.kit.model_auto": "VOOL wählt pro Chat",
+    "settings.kit.local_none": "Keine auf diesem Computer",
+    "settings.kit.local_ready": "{ready} von {total} bereit"
   },
-  "source_catalog_sha256": "618195aaede6a12c54182c97e804923fd7473e611fd90bf10b630e8365901c35",
+  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
