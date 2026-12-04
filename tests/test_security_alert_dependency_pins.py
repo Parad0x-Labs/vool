@@ -30,12 +30,28 @@ def test_frozen_dependencies_meet_the_advisory_patch_floor(package, patched):
 # The phone app's tooling lock. A merge that takes an older branch's mobile/package-lock.json puts
 # patched releases back without touching package.json, and the scheduled Security Audit is the only
 # other check that reads this file. Each row: package, first affected release, first patched release.
-#   node-forge  21 advisories up to 1.4.2, e.g. GHSA-86w9-cpqp-85rv, GHSA-6889-vf6x-f3g5
-#   glob        GHSA-3g3m-2fjr-6pw4, 9.0.0 - 14.0.1 (the 7.x line React Native uses is outside it)
+#   node-forge  21 advisories up to 1.4.2, e.g. GHSA-86w9-cpqp-85rv, GHSA-6889-vf6x-f3g5; then GHSA-w73w-hhm4-q25p
+#   glob        GHSA-3g3m-2fjr-6pw4, 9.0.0 - 14.0.1, then GHSA-qxr8-q827-836c (the 7.x line React Native uses
+#               is outside both)
 #   minimatch   GHSA-g3hv-75wg-m249, 7.0.0 - 11.0.0 (the 3.x line is outside it)
+#   tar         16 advisories on the 7.x line, e.g. GHSA-3wwj-8j6r-q339; 8.x needs Node 22 (android-app.yml)
+#   ws          GHSA-37g9-w4hg-h9qr, patched per line in 6.2.7, 7.5.14 and 8.23.0
+#   cross-spawn GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh, patched per line in 6.0.7 and 7.1.0
+#   terser      GHSA-6jpm-p5cq-9q44
 @pytest.mark.parametrize(
     ("package", "affected_from", "patched"),
-    [("node-forge", "0", "1.4.3"), ("glob", "9.0.0", "14.0.2"), ("minimatch", "7.0.0", "11.0.1")],
+    [
+        ("node-forge", "0", "1.4.4"),
+        ("glob", "9.0.0", "14.0.6"),
+        ("minimatch", "7.0.0", "11.0.1"),
+        ("tar", "0", "8.0.2"),
+        ("ws", "6.0.0", "6.2.7"),
+        ("ws", "7.0.0", "7.5.14"),
+        ("ws", "8.0.0", "8.23.0"),
+        ("cross-spawn", "6.0.0", "6.0.7"),
+        ("cross-spawn", "7.0.0", "7.1.0"),
+        ("terser", "5.0.0", "5.51.3"),
+    ],
 )
 def test_mobile_tooling_lock_meets_the_advisory_patch_floor(package, affected_from, patched):
     lock = json.loads((ROOT / "mobile" / "package-lock.json").read_text())
