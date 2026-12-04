@@ -1025,6 +1025,8 @@ def _settings_groups() -> list[dict]:
                     ),
                     kind="custom",
                     widget="crypto",
+                    # Wallet setup appears once Crypto is on; the switch above is the only thing shown while it is off.
+                    shown_when="wallet_enabled",
                     keywords=["wallet", "crypto", "payment", "payments", "solana", "base", "ethereum", "bnb", "robinhood", "arbitrum", "pin", "backup", "receipt", "testnet", "devnet", "mainnet", "developer"],
                 ),
                 _row(
@@ -1036,6 +1038,7 @@ def _settings_groups() -> list[dict]:
                     ),
                     kind="custom",
                     widget="wallet",
+                    shown_when="wallet_enabled",
                     keywords=["watch-only", "phantom", "evm", "external", "connect", "legacy", "pocket", "phrase"],
                 ),
                 _row(
@@ -1718,6 +1721,16 @@ function valueOf(row) {
   if (!src) return undefined;
   return row.read.field ? src[row.read.field] : src;
 }
+/* A row that follows another setting (wallet setup follows Enable Crypto) is drawn only while that setting is on. */
+function rowShown(r) {
+  if (!r.shown_when) return true;
+  const owner = ALL_ROWS.find(x => x.id === r.shown_when);
+  return !!(owner && valueOf(owner) === true);
+}
+document.addEventListener('vool:setting-saved', e => {
+  const field = e && e.detail && e.detail.field;
+  if (field && MODEL.some(g => g.id === state.group && g.rows.some(r => r.shown_when && (ALL_ROWS.find(x => x.id === r.shown_when) || {}).write && ALL_ROWS.find(x => x.id === r.shown_when).write.field === field))) renderPane();
+});
 function rowState(id) { return state.rows[id] || (state.rows[id] = { status: 'idle', message: '', dirty: undefined }); }
 function shownValue(row) {
   const st = rowState(row.id);
@@ -2241,6 +2254,7 @@ function renderPane() {
   };
   g.rows.forEach(r => {
     if (state.onlyRow && r.id !== state.onlyRow) return;
+    if (!rowShown(r)) return;
     const row = { ...r, group: g.id, groupTitle: g.title };
     if (q && !matches(row, q)) return;
     shown++;
@@ -5754,6 +5768,13 @@ function redrawPhoneSettings() {
   const host = phoneSettingsNode && phoneSettingsNode.parentElement;
   if (host) {phoneSettingsNode=null; host.replaceChildren(); widgetPhoneAccess(host);}
 }
+/* Crypto on or off changes which money controls the phone panel shows: read the phone settings again. */
+document.addEventListener('vool:setting-saved', e => {
+  if (!(e && e.detail && e.detail.field === 'wallet_enabled') || state.sources['/api/mobile/settings'] === undefined) return;
+  /* Dropped first, so opening the phone page before this read lands waits for a fresh one. */
+  phoneSettingsReady = false; delete state.sources['/api/mobile/settings'];
+  readSource('/api/mobile/settings').then(() => { if (phoneSettingsNode && phoneSettingsNode.isConnected) redrawPhoneSettings(); });
+});
 function widgetPhoneAccess(host) {
   const url = '/api/mobile/settings';
   const src = state.sources[url];
@@ -5847,7 +5868,10 @@ function widgetPhoneAccess(host) {
      ticked in that moment would be drawn over and silently lost (CI on #304: "Files in chosen folders"). */
   refresh.onclick=async()=>{refresh.disabled=true;stack.inert=true;stack.setAttribute('aria-busy','true');try{state.sources[url]=await getJSON(url);redrawPhoneSettings();if(stack.isConnected){stack.inert=false;stack.removeAttribute('aria-busy');refresh.disabled=false;}}catch(e){console.warn(e);stack.inert=false;stack.removeAttribute('aria-busy');note.textContent=T('fault.unknown.message','Something went wrong on this machine while handling that. You can try again.');refresh.disabled=false;}};
   const frozen = el('button', 'btn', src.frozen ? T('phone.unfreeze', 'Unfreeze payments') : T('phone.freeze', 'Freeze payments'));
-  frozen.type = 'button'; frozen.hidden = !phoneLive && !src.frozen; stack.appendChild(frozen);
+  /* Crypto is off by default. While it is off, the phone and chat-app money controls stay out of sight, except a
+     money right a device still holds or a freeze still in force: those stay visible until they are switched off. */
+  const moneyShown = device => !!src.crypto_enabled || !!((device && device.rules) || {}).payment_propose || !!((device && device.rules) || {}).wallet_view;
+  frozen.type = 'button'; frozen.hidden = (!phoneLive || !src.crypto_enabled) && !src.frozen; stack.appendChild(frozen);
   const accounts = (src.wallet_accounts || []).filter(a => a.seal_policy === 'pilot-v3' && a.setup_state === 'ready');
   function accountSelect(value) {
     const select = el('select', 'inp'); select.setAttribute('aria-label', T('phone.account', 'Wallet account'));
@@ -6063,7 +6087,7 @@ function widgetPhoneAccess(host) {
       done.appendChild(el('p','phone-quick-lead',T('phone.setup.is_ready','Ready to use.')));
       done.appendChild(el('p','help',[T('phone.setup.models','Online lookups')+': '+(on('paid_services')?T('phone.setup.models_cloud','Look things up online'):T('phone.setup.models_local','Off')),
         T('phone.setup.files','Files')+': '+files,
-        T('phone.setup.payments','Payments')+': '+(on('payment_propose')?T('phone.setup.payments_on','On, with limits'):T('phone.setup.payments_off','Off'))].join(' · ')));
+        ...(moneyShown(device)?[T('phone.setup.payments','Payments')+': '+(on('payment_propose')?T('phone.setup.payments_on','On, with limits'):T('phone.setup.payments_off','Off'))]:[])].join(' · ')));
       const change=el('button','btn',T('phone.setup.change','Change'));change.type='button';
       change.onclick=()=>{phoneEditing[device.device_id]=true;delete phonePrepared[device.device_id];redrawPhoneSettings();};
       const changeRow=el('div','phone-actions');changeRow.appendChild(change);done.appendChild(changeRow);
@@ -6090,7 +6114,7 @@ function widgetPhoneAccess(host) {
     const quickAdd=el('div','phone-actions');['~/Documents','~/Desktop','~/Downloads'].forEach(path=>{const add=el('button','btn',path);add.type='button';add.onclick=()=>{const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.includes(path))list.push(path);folders.value=list.join('\n');};quickAdd.appendChild(add);});
     files.set.appendChild(quickAdd);
     files.set.appendChild(el('p','help',T('phone.setup.files_help','Only the folders I choose: the phone can open and change files there, and nothing else. Everything: files, apps, commands and your accounts on this computer.')));
-    const pays=group(T('phone.setup.payments','Payments'),[['off',T('phone.setup.payments_off','Off')],['on',T('phone.setup.payments_on','On, with limits')]],on('payment_propose')?'on':'off');
+    const pays=!moneyShown(device)?{set:el('fieldset'),radios:{},value:()=>on('payment_propose')?'on':'off'}:group(T('phone.setup.payments','Payments'),[['off',T('phone.setup.payments_off','Off')],['on',T('phone.setup.payments_on','On, with limits')]],on('payment_propose')?'on':'off');
     const payBox=el('div','phone-quick-pay');pays.set.appendChild(payBox);
     const payAccount=accountSelect((device.payment_cap || {}).wallet_id);payBox.appendChild(payAccount);
     const cap=device.payment_cap_display || {};
@@ -6200,6 +6224,7 @@ function widgetPhoneAccess(host) {
     if (isBot && (device.binding_state!=='bound' || device.platform!==phoneBotTab)) return;
     const boxes={}, expiryInputs={}; Object.entries(names).forEach(([name,label])=> {
       if (isBot && ['camera','photos','location','microphone','media','tool_approval','payment_approve','computer_tools','paid_services','everyday_tools','mail','cloud_models'].includes(name)) return;
+      if (['wallet_view','payment_propose','payment_approve'].includes(name) && !moneyShown(device)) return;
       const line=el('label','phone-right'); const box=el('input'); box.type='checkbox';
       /* An expired right shows as off, so saving anything else never sends it back on. */
       const until=(device.right_expiry || {})[name]; box.checked=!!(device.rules || {})[name] && !(until && until*1000<=Date.now());
@@ -6257,7 +6282,7 @@ function widgetPhoneAccess(host) {
     holder.appendChild(el('p','help',isBot?T('phone.bot_approve_pc','Bots can never approve payments or actions. Approve on your computer.'):T('phone.setup.approvals','Payments are approved on your computer. Actions your phone asked for can be allowed on the phone.')));
     const noticeChoices=isBot?botNotices(row,device):null;
     /* A chat app's payment limits only matter once it may propose payments, so they show with that box. */
-    const payHolder=isBot?el('div','chat-app-pay'):holder; if(isBot)holder.appendChild(payHolder);
+    const payHolder=isBot?el('div','chat-app-pay'):(moneyShown(device)?holder:el('div')); if(isBot && moneyShown(device))holder.appendChild(payHolder);
     const account=accountSelect((device.payment_cap || {}).wallet_id); payHolder.appendChild(account);
     function amount(label,value) {const line=el('label','phone-cap',label); const input=el('input','inp'); input.inputMode='decimal'; input.value=value || ''; line.appendChild(input); payHolder.appendChild(line); return input;}
     const cap=device.payment_cap_display || {};
