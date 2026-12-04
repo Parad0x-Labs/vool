@@ -144,3 +144,25 @@ def test_security_category_cannot_make_runtime_keys_removable():
     # A runtime key falls in the "managed" family, which is listed with no Remove button.
     result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:keyFamilyOf('security.eyebrow'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
     assert result == {'eyebrow':'managed', 'runtime':'managed', 'cas':'managed'}
+
+
+def test_the_tool_offer_names_what_a_connected_source_is_best_at(vault_home):
+    """The model is told which connected source backs a tool and its limits, from the moment the key
+    is saved, and the line is gone the moment it is removed. Nothing connected: the offer is unchanged."""
+    from core import credential_store
+    from core.provider_cards import card
+    from core.runtime_execution_tools import runtime_execution_tool_specs
+
+    def search_description() -> str:
+        spec = next(s for s in runtime_execution_tool_specs(web_available_fn=lambda: True) if s["intent"] == "web.search")
+        return spec["description"]
+
+    plain = search_description()
+    assert "Connected sources for this tool" not in plain
+    brave = card("brave")
+    credential_store.store_credential(brave.slot, "fixture-brave-not-real-0123456789", label=brave.label)
+    told = search_description()
+    assert told.startswith(plain)
+    assert f"{brave.label}: {brave.best_use} Limits: {brave.limits}" in told
+    credential_store.delete_credential(brave.slot)
+    assert search_description() == plain
