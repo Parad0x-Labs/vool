@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "eine Kalshi-Wette für dich anfragen",
     "approval.action.kalshi.market": "einen Kalshi-Markt lesen",
     "approval.action.kalshi.markets": "offene Kalshi-Märkte auflisten",
-    "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen"
+    "approval.action.kalshi.portfolio": "deinen Kalshi-Kontostand und deine Positionen lesen",
+    "settings.group.quick.title": "Schnelleinstellungen",
+    "settings.group.quick.blurb": "Die Einstellungen, die am häufigsten geändert werden. Jede öffnet sich dort, wo sie zu Hause ist.",
+    "settings.row.quick_settings.label": "Schnelleinstellungen",
+    "settings.row.quick_settings.help": "Jeder Eintrag öffnet die Einstellung selbst, mit ihrer eigenen Erklärung.",
+    "settings.quick.app_language": "App-Sprache",
+    "settings.quick.app_language_hint": "Die Sprache von Menüs und Schaltflächen."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

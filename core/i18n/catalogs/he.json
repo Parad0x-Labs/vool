@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "לבקש הימור ב-Kalshi בשבילך",
     "approval.action.kalshi.market": "לקרוא שוק ב-Kalshi",
     "approval.action.kalshi.markets": "להציג את השווקים הפתוחים ב-Kalshi",
-    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi"
+    "approval.action.kalshi.portfolio": "לקרוא את היתרה והפוזיציות שלך ב-Kalshi",
+    "settings.group.quick.title": "הגדרות מהירות",
+    "settings.group.quick.blurb": "ההגדרות שאנשים משנים הכי הרבה. כל אחת נפתחת במקום שבו היא נמצאת.",
+    "settings.row.quick_settings.label": "הגדרות מהירות",
+    "settings.row.quick_settings.help": "כל פריט פותח את ההגדרה עצמה, עם ההסבר שלה.",
+    "settings.quick.app_language": "שפת האפליקציה",
+    "settings.quick.app_language_hint": "השפה של התפריטים והכפתורים."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

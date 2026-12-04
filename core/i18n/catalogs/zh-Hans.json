@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "为你申请一笔 Kalshi 下注",
     "approval.action.kalshi.market": "读取一个 Kalshi 市场",
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
-    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
+    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓",
+    "settings.group.quick.title": "快捷设置",
+    "settings.group.quick.blurb": "最常更改的设置。每一项都会在它原本所在的位置打开。",
+    "settings.row.quick_settings.label": "快捷设置",
+    "settings.row.quick_settings.help": "每一项都会打开设置本身，并附带说明。",
+    "settings.quick.app_language": "应用语言",
+    "settings.quick.app_language_hint": "菜单和按钮的语言。"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

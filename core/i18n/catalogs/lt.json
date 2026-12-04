@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "paprašyti Kalshi statymo už jus",
     "approval.action.kalshi.market": "perskaityti Kalshi rinką",
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
-    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
+    "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas",
+    "settings.group.quick.title": "Greitieji nustatymai",
+    "settings.group.quick.blurb": "Dažniausiai keičiami nustatymai. Kiekvienas atsidaro savo vietoje.",
+    "settings.row.quick_settings.label": "Greitieji nustatymai",
+    "settings.row.quick_settings.help": "Kiekvienas įrašas atidaro patį nustatymą su jo paaiškinimu.",
+    "settings.quick.app_language": "Programos kalba",
+    "settings.quick.app_language_hint": "Meniu ir mygtukų kalba."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

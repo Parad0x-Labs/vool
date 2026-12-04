@@ -180,6 +180,24 @@ def _settings_groups() -> list[dict]:
             ],
         },
         {
+            # The settings people change most, each opening where it lives (SETTINGS-AUDIT 2026-12-04, section 2).
+            # Nothing is set here: one home per setting, these are the ways in.
+            "id": "quick",
+            "icon": "★",
+            "title": "Quick settings",
+            "blurb": "The settings people change most. Each one opens where it lives.",
+            "rows": [
+                _row(
+                    id="quick_settings",
+                    label="Quick settings",
+                    help="Each entry opens the setting itself, with its own explanation.",
+                    kind="custom",
+                    widget="quick_settings",
+                    keywords="quick common popular shortcuts main favourite favorite most used",
+                ),
+            ],
+        },
+        {
             "id": "general",
             "icon": "⚙",
             "title": "General",
@@ -1433,6 +1451,11 @@ h1 { margin:0 0 4px; font-size:26px; font-weight:700; letter-spacing:-.2px; }
 .row { display:flex; align-items:flex-start; gap:18px; padding:14px 16px; border-bottom:1px solid var(--border); }
 .row:last-child { border-bottom:none; }
 .row.hit { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); }
+.quick-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; }
+.quick-item { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:start; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; cursor:pointer; }
+.quick-item:hover, .quick-item:focus-visible { border-color:var(--accent); outline:none; }
+.quick-label { font-weight:600; }
+.quick-hint { color:var(--muted); font-size:12px; }
 /* A row is the setting's words beside its control. The control column takes what it needs, up to half the row
    (or 240px on a narrow row, so a field keeps its usual width), and wraps inside that; the words keep the rest.
    Sized only by its content, a control holding a sentence (the Browser switch's note, a select with a long
@@ -1962,7 +1985,7 @@ function hitsFor(groupId, q) { return ALL_ROWS.filter(r => r.group === groupId &
 
 /* ------------------------------------------------------------------ render */
 const SETTINGS_NAV_ICONS = {
-  setup: 'check', general: 'settings', permissions: 'shield', keys: 'key', email: 'mail', models: 'models',
+  setup: 'check', quick: 'home', general: 'settings', permissions: 'shield', keys: 'key', email: 'mail', models: 'models',
   memory: 'memory', backup: 'backup', network: 'globe', budgets: 'budgets', calendars: 'calendar',
   notifications: 'bell', wallet: 'wallet', companion: 'appearance', phone: 'phone', advanced: 'advanced', about: 'about',
 };
@@ -2369,11 +2392,38 @@ function widgetAdopt(stack, id, tries) {
 const SIDE_WIDGETS = new Set(['web_lookups', 'automatic_checks', 'live_browser', 'private_web', 'my_things', 'routines']);
 const LEGACY_GROUPS = new Set(['wallet', 'network']);
 
+/* Quick settings: the ways in to the settings people change most. Each entry is the setting's own name and short line,
+   in the reader's language, and opens that setting where it lives; a setting this copy of VOOL does not show (paid
+   spending on a computer with no paid models) is left out. */
+const QUICK_SETTINGS = ['autonomy_mode', 'web_lookups', 'cloud_disclosure', 'profile_items', '@app_language', 'answer_language',
+  'appearance_theme', 'notifications_panel', 'spend'];
+function widgetQuickSettings(stack) {
+  const list = el('div', 'quick-list');
+  QUICK_SETTINGS.forEach(id => {
+    const b = el('button', 'quick-item'); b.type = 'button';
+    if (id === '@app_language') {
+      b.appendChild(el('span', 'quick-label', T('settings.quick.app_language', 'App language')));
+      b.appendChild(el('span', 'quick-hint', T('settings.quick.app_language_hint', 'The language of menus and buttons.')));
+      b.addEventListener('click', () => { const s = $('#uiLocaleSelect'); if (s) { s.scrollIntoView({ block: 'center' }); s.focus(); } });
+    } else {
+      const row = ALL_ROWS.find(r => r.id === id);
+      if (!row) return;
+      b.dataset.target = id;
+      b.appendChild(el('span', 'quick-label', row.label));
+      const line = row.hint || '';
+      if (line) b.appendChild(el('span', 'quick-hint', line));
+      b.addEventListener('click', () => { state.onlyRow = ''; go(row.group, row.id); });
+    }
+    list.appendChild(b);
+  });
+  stack.appendChild(list);
+}
 function renderWidget(row, host) {
   host.textContent = '';
   const stack = el('div', 'stack');
   host.appendChild(stack);
   const w = row.widget;
+  if (w === 'quick_settings') return widgetQuickSettings(stack);
   if (w === 'my_things') return widgetAdopt(stack, 'myThingsSetting');
   if (w === 'routines') return widgetAdopt(stack, 'routinesSetting');
   if (w === 'build') return widgetBuild(stack);

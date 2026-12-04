@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "사용자를 위해 Kalshi 베팅을 요청하기",
     "approval.action.kalshi.market": "Kalshi 시장 읽기",
     "approval.action.kalshi.markets": "열린 Kalshi 시장 목록 보기",
-    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기"
+    "approval.action.kalshi.portfolio": "내 Kalshi 잔액과 포지션 읽기",
+    "settings.group.quick.title": "빠른 설정",
+    "settings.group.quick.blurb": "사람들이 가장 자주 바꾸는 설정입니다. 각각 원래 자리에서 열립니다.",
+    "settings.row.quick_settings.label": "빠른 설정",
+    "settings.row.quick_settings.help": "각 항목은 설명과 함께 해당 설정을 엽니다.",
+    "settings.quick.app_language": "앱 언어",
+    "settings.quick.app_language_hint": "메뉴와 버튼의 언어입니다."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

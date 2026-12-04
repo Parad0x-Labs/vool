@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "आपके लिए Kalshi दांव का अनुरोध करना",
     "approval.action.kalshi.market": "एक Kalshi बाज़ार पढ़ना",
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
-    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
+    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना",
+    "settings.group.quick.title": "त्वरित सेटिंग्स",
+    "settings.group.quick.blurb": "वे सेटिंग्स जिन्हें लोग सबसे ज़्यादा बदलते हैं। हर एक वहीं खुलती है जहाँ वह रहती है।",
+    "settings.row.quick_settings.label": "त्वरित सेटिंग्स",
+    "settings.row.quick_settings.help": "हर प्रविष्टि सेटिंग को उसकी अपनी व्याख्या के साथ खोलती है।",
+    "settings.quick.app_language": "ऐप की भाषा",
+    "settings.quick.app_language_hint": "मेनू और बटनों की भाषा।"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

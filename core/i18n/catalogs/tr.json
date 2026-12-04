@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "sizin için bir Kalshi bahsi istemek",
     "approval.action.kalshi.market": "bir Kalshi piyasasını okumak",
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
-    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
+    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak",
+    "settings.group.quick.title": "Hızlı ayarlar",
+    "settings.group.quick.blurb": "En çok değiştirilen ayarlar. Her biri bulunduğu yerde açılır.",
+    "settings.row.quick_settings.label": "Hızlı ayarlar",
+    "settings.row.quick_settings.help": "Her öğe, ayarın kendisini açıklamasıyla birlikte açar.",
+    "settings.quick.app_language": "Uygulama dili",
+    "settings.quick.app_language_hint": "Menülerin ve düğmelerin dili."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

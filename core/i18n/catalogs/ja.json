@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "あなたの代わりに Kalshi の賭けを依頼する",
     "approval.action.kalshi.market": "Kalshi の市場を読む",
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
-    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
+    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む",
+    "settings.group.quick.title": "クイック設定",
+    "settings.group.quick.blurb": "よく変更される設定です。それぞれ本来の場所で開きます。",
+    "settings.row.quick_settings.label": "クイック設定",
+    "settings.row.quick_settings.help": "各項目は、その設定自体を説明付きで開きます。",
+    "settings.quick.app_language": "アプリの言語",
+    "settings.quick.app_language_hint": "メニューとボタンの言語です。"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "demander un pari Kalshi pour vous",
     "approval.action.kalshi.market": "lire un marché Kalshi",
     "approval.action.kalshi.markets": "lister les marchés Kalshi ouverts",
-    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi"
+    "approval.action.kalshi.portfolio": "lire votre solde et vos positions Kalshi",
+    "settings.group.quick.title": "Réglages rapides",
+    "settings.group.quick.blurb": "Les réglages que l’on change le plus. Chacun s’ouvre là où il se trouve.",
+    "settings.row.quick_settings.label": "Réglages rapides",
+    "settings.row.quick_settings.help": "Chaque entrée ouvre le réglage lui-même, avec son explication.",
+    "settings.quick.app_language": "Langue de l’app",
+    "settings.quick.app_language_hint": "La langue des menus et des boutons."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

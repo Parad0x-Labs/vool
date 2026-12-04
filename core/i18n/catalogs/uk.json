@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "запросити ставку на Kalshi для вас",
     "approval.action.kalshi.market": "прочитати ринок Kalshi",
     "approval.action.kalshi.markets": "показати відкриті ринки Kalshi",
-    "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi"
+    "approval.action.kalshi.portfolio": "прочитати ваш баланс і позиції в Kalshi",
+    "settings.group.quick.title": "Швидкі налаштування",
+    "settings.group.quick.blurb": "Налаштування, які змінюють найчастіше. Кожне відкривається там, де воно розміщене.",
+    "settings.row.quick_settings.label": "Швидкі налаштування",
+    "settings.row.quick_settings.help": "Кожен пункт відкриває саме налаштування з його поясненням.",
+    "settings.quick.app_language": "Мова застосунку",
+    "settings.quick.app_language_hint": "Мова меню й кнопок."
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "58196b420e7eb2f1d30d3529c738c318602a8d9e881cc0971ef1bd64c43318d8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
