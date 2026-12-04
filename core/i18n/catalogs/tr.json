@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "Bir bakışta",
     "settings.kit.unknown": "Okunamadı",
     "settings.kit.needs": "Bakılacak {n} şey",
-    "settings.kit.all_set": "Her şey hazır"
+    "settings.kit.all_set": "Her şey hazır",
+    "settings.kit.notifications": "Uyarılar",
+    "settings.kit.mac_alerts": "Mac bildirimleri",
+    "settings.kit.mac_refused": "macOS reddetti",
+    "settings.kit.quiet_hours": "Sessiz saatler",
+    "settings.kit.mail_alerts": "Yeni posta uyarıları",
+    "settings.kit.mail_paused": "Duraklatıldı: çevrimiçi kapalı",
+    "settings.kit.mail_reconnect": "Yeniden oturum açın",
+    "settings.kit.mail_not_checked": "Kontrol edilemedi",
+    "settings.kit.sound": "Ses"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "190431caa6ee4d0d127defa754a14b8eef413d05d7cee12c248c99bcb02fb69a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5863,7 +5863,16 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.notifications": "Alerts",
+    "settings.kit.mac_alerts": "Mac notifications",
+    "settings.kit.mac_refused": "Refused by macOS",
+    "settings.kit.quiet_hours": "Quiet hours",
+    "settings.kit.mail_alerts": "New mail alerts",
+    "settings.kit.mail_paused": "Paused: online is off",
+    "settings.kit.mail_reconnect": "Sign in again",
+    "settings.kit.mail_not_checked": "Could not check",
+    "settings.kit.sound": "Sound"
   },
   "html_keys": [
     "bypass.modal_limits",

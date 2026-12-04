@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "En un coup d’œil",
     "settings.kit.unknown": "Lecture impossible",
     "settings.kit.needs": "{n} à vérifier",
-    "settings.kit.all_set": "Tout est prêt"
+    "settings.kit.all_set": "Tout est prêt",
+    "settings.kit.notifications": "Alertes",
+    "settings.kit.mac_alerts": "Notifications du Mac",
+    "settings.kit.mac_refused": "Refusées par macOS",
+    "settings.kit.quiet_hours": "Heures calmes",
+    "settings.kit.mail_alerts": "Alertes de nouveaux e-mails",
+    "settings.kit.mail_paused": "En pause : en ligne désactivé",
+    "settings.kit.mail_reconnect": "Reconnectez-vous",
+    "settings.kit.mail_not_checked": "Vérification impossible",
+    "settings.kit.sound": "Son"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "190431caa6ee4d0d127defa754a14b8eef413d05d7cee12c248c99bcb02fb69a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

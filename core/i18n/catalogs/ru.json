@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "Коротко",
     "settings.kit.unknown": "Не удалось прочитать",
     "settings.kit.needs": "Проверить: {n}",
-    "settings.kit.all_set": "Всё в порядке"
+    "settings.kit.all_set": "Всё в порядке",
+    "settings.kit.notifications": "Оповещения",
+    "settings.kit.mac_alerts": "Уведомления Mac",
+    "settings.kit.mac_refused": "Отклонено macOS",
+    "settings.kit.quiet_hours": "Тихие часы",
+    "settings.kit.mail_alerts": "Оповещения о новых письмах",
+    "settings.kit.mail_paused": "Приостановлено: сеть выключена",
+    "settings.kit.mail_reconnect": "Войдите снова",
+    "settings.kit.mail_not_checked": "Не удалось проверить",
+    "settings.kit.sound": "Звук"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "190431caa6ee4d0d127defa754a14b8eef413d05d7cee12c248c99bcb02fb69a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

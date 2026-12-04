@@ -2305,6 +2305,35 @@ const STATUS_FOLLOW = new Set();
     if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
     Array.from(STATUS_FOLLOW).forEach(f => f());
   }));
+/* Notifications at a glance: the Mac copy of alerts, quiet hours, new-mail alerts and sound. */
+SECTION_STATUS_READS.notifications = ['/api/notifications/preferences', '/api/notifications/native/status', '/api/mail/alerts'];
+SECTION_STATUS.notifications = () => {
+  const pr = state.sources['/api/notifications/preferences'];
+  const p = pr && pr.ok !== false ? pr.preferences : null;
+  const nat = state.sources['/api/notifications/native/status'];
+  const mail = state.sources['/api/mail/alerts'];
+  const onOff = (v) => v ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off');
+  if (!p) return [{ label: T('settings.kit.notifications', 'Alerts'), value: undefined, row: 'notifications_panel' }];
+  const items = [];
+  if (!nat || nat.supported !== false) {
+    const refused = p.native_notifications && nat && nat.authorization === 'denied';
+    items.push({ label: T('settings.kit.mac_alerts', 'Mac notifications'), row: 'notifications_panel', tone: refused ? 'warn' : (p.native_notifications ? 'on' : 'off'),
+      value: refused ? T('settings.kit.mac_refused', 'Refused by macOS') : onOff(p.native_notifications) });
+  }
+  const q = p.quiet_hours || {};
+  items.push({ label: T('settings.kit.quiet_hours', 'Quiet hours'), row: 'notifications_panel', tone: q.enabled ? 'on' : 'off',
+    value: q.enabled ? String(q.start || '') + '\u2013' + String(q.end || '') : T('settings.switch.off', 'Off') });
+  const mailWord = !p.check_new_mail || !mail || mail.ok === false ? '' : {
+    online_access_off: T('settings.kit.mail_paused', 'Paused: online is off'),
+    needs_reconnect: T('settings.kit.mail_reconnect', 'Sign in again'),
+    unreachable: T('settings.kit.mail_not_checked', 'Could not check'),
+    error: T('settings.kit.mail_not_checked', 'Could not check'),
+  }[mail.state] || '';
+  items.push({ label: T('settings.kit.mail_alerts', 'New mail alerts'), row: 'notifications_panel', tone: mailWord ? 'warn' : (p.check_new_mail ? 'on' : 'off'),
+    value: mailWord || onOff(p.check_new_mail) });
+  items.push({ label: T('settings.kit.sound', 'Sound'), row: 'notifications_panel', tone: p.sound ? 'on' : 'off', value: onOff(p.sound) });
+  return items;
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));

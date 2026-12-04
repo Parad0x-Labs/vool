@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "Trumpai",
     "settings.kit.unknown": "Nepavyko nuskaityti",
     "settings.kit.needs": "Peržiūrėti: {n}",
-    "settings.kit.all_set": "Viskas paruošta"
+    "settings.kit.all_set": "Viskas paruošta",
+    "settings.kit.notifications": "Įspėjimai",
+    "settings.kit.mac_alerts": "Mac pranešimai",
+    "settings.kit.mac_refused": "macOS atmetė",
+    "settings.kit.quiet_hours": "Tylos valandos",
+    "settings.kit.mail_alerts": "Naujų laiškų įspėjimai",
+    "settings.kit.mail_paused": "Pristabdyta: prisijungimas išjungtas",
+    "settings.kit.mail_reconnect": "Prisijunkite iš naujo",
+    "settings.kit.mail_not_checked": "Nepavyko patikrinti",
+    "settings.kit.sound": "Garsas"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "190431caa6ee4d0d127defa754a14b8eef413d05d7cee12c248c99bcb02fb69a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

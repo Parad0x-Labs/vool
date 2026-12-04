@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "概要",
     "settings.kit.unknown": "読み取れません",
     "settings.kit.needs": "確認が必要: {n}",
-    "settings.kit.all_set": "問題なし"
+    "settings.kit.all_set": "問題なし",
+    "settings.kit.notifications": "アラート",
+    "settings.kit.mac_alerts": "Mac の通知",
+    "settings.kit.mac_refused": "macOS が拒否",
+    "settings.kit.quiet_hours": "おやすみ時間",
+    "settings.kit.mail_alerts": "新着メールのアラート",
+    "settings.kit.mail_paused": "一時停止中: オンラインがオフ",
+    "settings.kit.mail_reconnect": "再度サインイン",
+    "settings.kit.mail_not_checked": "確認できませんでした",
+    "settings.kit.sound": "サウンド"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "190431caa6ee4d0d127defa754a14b8eef413d05d7cee12c248c99bcb02fb69a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
