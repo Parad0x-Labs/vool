@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "שריון לכל קריאה (USD)",
     "xfull.no_features": "לא נמצאו תכונות מתאימות.",
     "xfull.save": "שמירת תכונות ומגבלות",
-    "xfull.disable_now": "כיבוי קריאות",
+    "xfull.disable_now": "לעצור בקשות ל-X",
     "xfull.reload": "טעינה מחדש של ההגדרות השמורות",
     "xfull.device_note": "הפעלה או שינוי של תכונות פעילות דורשים אישור במכשיר.",
     "xfull.billing_note": "X מחייבת את חשבון המפתח שלך. סכומים ששוריינו לקריאות בתשלום נשארים מוחזקים עד להתאמת החיובים. המגבלות היומיות והחודשיות כוללות גם הוצאות אחרות שנרשמו ב-VOOL.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "הגדרות מהירות",
     "settings.row.quick_settings.help": "כל פריט פותח את ההגדרה עצמה, עם ההסבר שלה.",
     "settings.quick.app_language": "שפת האפליקציה",
-    "settings.quick.app_language_hint": "השפה של התפריטים והכפתורים."
+    "settings.quick.app_language_hint": "השפה של התפריטים והכפתורים.",
+    "xfull.advanced": "מתקדם: תכונות X, עלויות ומגבלות",
+    "xfull.count": "{count} תכונות X מותרות."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

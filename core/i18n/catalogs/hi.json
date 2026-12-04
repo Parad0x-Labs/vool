@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "प्रति कॉल आरक्षित राशि (USD)",
     "xfull.no_features": "कोई मिलती सुविधा नहीं।",
     "xfull.save": "सुविधाएँ और सीमाएँ सहेजें",
-    "xfull.disable_now": "कॉल बंद करें",
+    "xfull.disable_now": "X अनुरोध रोकें",
     "xfull.reload": "सहेजी गई सेटिंग फिर लोड करें",
     "xfull.device_note": "सक्रिय सुविधाएँ चालू करने या बदलने के लिए डिवाइस पर मंज़ूरी ज़रूरी है।",
     "xfull.billing_note": "X आपके डेवलपर खाते से शुल्क लेता है। बिल का मिलान होने तक सशुल्क आरक्षित राशि रोककर रखी जाती है। दैनिक और मासिक सीमाओं में VOOL में दर्ज दूसरे खर्च भी शामिल हैं।",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "त्वरित सेटिंग्स",
     "settings.row.quick_settings.help": "हर प्रविष्टि सेटिंग को उसकी अपनी व्याख्या के साथ खोलती है।",
     "settings.quick.app_language": "ऐप की भाषा",
-    "settings.quick.app_language_hint": "मेनू और बटनों की भाषा।"
+    "settings.quick.app_language_hint": "मेनू और बटनों की भाषा।",
+    "xfull.advanced": "उन्नत: X सुविधाएँ, लागत और सीमाएँ",
+    "xfull.count": "{count} X सुविधाओं की अनुमति है।"
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

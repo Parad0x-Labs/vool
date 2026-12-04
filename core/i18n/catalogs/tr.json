@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Çağrı başına rezerv (USD)",
     "xfull.no_features": "Eşleşen özellik yok.",
     "xfull.save": "Özellikleri ve sınırları kaydet",
-    "xfull.disable_now": "Çağrıları kapat",
+    "xfull.disable_now": "X isteklerini durdur",
     "xfull.reload": "Kayıtlı ayarları yeniden yükle",
     "xfull.device_note": "Etkin özellikleri açmak veya değiştirmek için cihazda onay gerekir.",
     "xfull.billing_note": "X, geliştirici hesabınıza ücret yansıtır. Ücretli rezervler fatura mutabakatına kadar tutulur. Günlük ve aylık sınırlar, VOOL tarafından kaydedilen diğer harcamaları da içerir.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Hızlı ayarlar",
     "settings.row.quick_settings.help": "Her öğe, ayarın kendisini açıklamasıyla birlikte açar.",
     "settings.quick.app_language": "Uygulama dili",
-    "settings.quick.app_language_hint": "Menülerin ve düğmelerin dili."
+    "settings.quick.app_language_hint": "Menülerin ve düğmelerin dili.",
+    "xfull.advanced": "Gelişmiş: X özellikleri, maliyetler ve sınırlar",
+    "xfull.count": "İzin verilen X özelliği: {count}."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

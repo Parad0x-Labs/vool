@@ -3155,7 +3155,7 @@
     "xfull.feature_cost": "Reserva por llamada (USD)",
     "xfull.no_features": "No hay funciones coincidentes.",
     "xfull.save": "Guardar funciones y límites",
-    "xfull.disable_now": "Desactivar llamadas",
+    "xfull.disable_now": "Detener las solicitudes a X",
     "xfull.reload": "Recargar los ajustes guardados",
     "xfull.device_note": "Se necesita aprobación en el dispositivo para activar o cambiar funciones activas.",
     "xfull.billing_note": "X factura a tu cuenta de desarrollador. Las reservas de pago se mantienen hasta conciliar la facturación. Los límites diarios y mensuales incluyen otros gastos registrados por VOOL.",
@@ -5870,9 +5870,11 @@
     "settings.row.quick_settings.label": "Ajustes rápidos",
     "settings.row.quick_settings.help": "Cada entrada abre el propio ajuste, con su explicación.",
     "settings.quick.app_language": "Idioma de la app",
-    "settings.quick.app_language_hint": "El idioma de menús y botones."
+    "settings.quick.app_language_hint": "El idioma de menús y botones.",
+    "xfull.advanced": "Avanzado: funciones de X, costes y límites",
+    "xfull.count": "{count} funciones de X permitidas."
   },
-  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
+  "source_catalog_sha256": "e90f73b66434e02dd9d5aa8715307c329a860292efdc9e340bd310edc32da733",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
