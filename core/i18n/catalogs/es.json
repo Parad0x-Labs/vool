@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "Cuánto puede decir palabrotas VOOL, si es que puede, cuando el tono lo pide. 0 % significa nunca.",
     "settings.row.profanity_level.label": "Palabrotas",
     "settings.row.profile_items.effect": "Se aplica desde tu próximo mensaje. Una respuesta que ya se está escribiendo mantiene el ajuste anterior.",
-    "settings.row.profile_items.help": "Cada elemento muestra su valor, alcance, origen y último uso. Editar, Olvidar, Mover alcance y Restaurar anterior actúan sobre un elemento a la vez; Pausa detiene el aprendizaje de nada nuevo hasta que reanudes; Exportar te da cada elemento activo como un documento. Nada recordado aquí otorga a VOOL permiso para leer, enviar, publicar ni gastar.",
+    "settings.row.profile_items.help": "Cada elemento muestra su valor, dónde se aplica, de dónde viene y cuándo se usó por última vez. Los botones junto a un elemento cambian solo ese elemento. Pausa detiene todo aprendizaje nuevo hasta que reanudes; Exportar te da todos los elementos activos en un solo documento. Nada de lo recordado aquí da permiso a VOOL para leer, enviar, publicar o gastar.",
     "settings.row.profile_items.label": "Lo que VOOL recuerda",
     "settings.row.provider_guide.help": "Elige una categoría, abre el sitio oficial del proveedor y añade tu clave abajo.",
     "settings.row.provider_guide.label": "Buscar un proveedor",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "No se pudo deshacer.",
     "settings.retry": "Reintentar",
     "settings.profile.scope_for": "Dónde se aplica {item}",
-    "settings.profile.move": "Cambiar ámbito",
+    "settings.profile.move": "Cambiar dónde se aplica",
     "settings.profile.already_there": "Ya se aplica ahí.",
     "settings.profile.moved": "Movido.",
     "settings.profile.restore": "Restaurar el anterior",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Proyectos",
     "disclosure.project_files_off": "Los archivos adjuntos en este proyecto se quedan en este ordenador, así que no van en esta solicitud.",
     "disclosure.allow_project_files": "Permitir en este proyecto",
-    "disclosure.project_files_allowed": "Permitido en este proyecto. Preparando la solicitud con sus archivos…"
+    "disclosure.project_files_allowed": "Permitido en este proyecto. Preparando la solicitud con sus archivos…",
+    "settings.profile.default_email_value": "el buzón elegido en los ajustes de Correo"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

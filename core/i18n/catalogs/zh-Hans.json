@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "语气需要时，VOOL 可以说多少粗话（如果可以的话）。0% 表示从不。",
     "settings.row.profanity_level.label": "说脏话",
     "settings.row.profile_items.effect": "从你的下一条消息开始生效。正在撰写的回答仍保留旧设置。",
-    "settings.row.profile_items.help": "每个条目显示它的值、范围、来源和上次使用。编辑、遗忘、移动范围和恢复上一个每次作用于一个条目；暂停会阻止 VOOL 学习新内容，直到你恢复；导出会把你所有活动条目合成一份文档。这里记住的任何内容都不会授予 VOOL 读取、发送、发布或花钱的权限。",
+    "settings.row.profile_items.help": "每个条目都显示其值、适用范围、来源和最近一次使用时间。条目旁的按钮只更改该条目。暂停会让 VOOL 停止学习任何新内容，直到你恢复；导出会把所有有效条目作为一个文档给你。此处记住的任何内容都不会授予 VOOL 读取、发送、发布或花钱的权限。",
     "settings.row.profile_items.label": "VOOL 记住的内容",
     "settings.row.provider_guide.help": "选择类别，打开服务商官方网站，然后在下方添加密钥。",
     "settings.row.provider_guide.label": "查找服务商",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "无法撤销。",
     "settings.retry": "重试",
     "settings.profile.scope_for": "{item} 适用的范围",
-    "settings.profile.move": "移动范围",
+    "settings.profile.move": "更改适用范围",
     "settings.profile.already_there": "它已经适用于那里。",
     "settings.profile.moved": "已移动。",
     "settings.profile.restore": "恢复上一版本",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "项目",
     "disclosure.project_files_off": "此项目中附加的文件会留在这台电脑上，因此不在这次请求中。",
     "disclosure.allow_project_files": "允许此项目",
-    "disclosure.project_files_allowed": "已允许此项目。正在准备包含文件的请求…"
+    "disclosure.project_files_allowed": "已允许此项目。正在准备包含文件的请求…",
+    "settings.profile.default_email_value": "在电子邮件设置中选择的邮箱"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

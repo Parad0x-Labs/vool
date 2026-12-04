@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "Na ile VOOL może przeklinać, jeśli w ogóle, gdy ton tego wymaga. 0% oznacza nigdy.",
     "settings.row.profanity_level.label": "Przekleństwa",
     "settings.row.profile_items.effect": "Działa od twojej następnej wiadomości. Odpowiedź, która już się pisze, zachowuje stare ustawienie.",
-    "settings.row.profile_items.help": "Każdy element pokazuje swoją wartość, zasięg, pochodzenie i ostatnie użycie. Edytuj, Zapomnij, Przenieś zasięg i Przywróć poprzednie działają na jednym elemencie naraz; Pauza zatrzymuje uczenie się czegokolwiek nowego, dopóki nie wznowisz; Eksport oddaje Ci każdy aktywny element jako jeden dokument. Nic zapamiętanego tutaj nie daje VOOL uprawnienia do czytania, wysyłania, publikowania ani wydawania.",
+    "settings.row.profile_items.help": "Każdy element pokazuje swoją wartość, gdzie obowiązuje, skąd pochodzi i kiedy był ostatnio użyty. Przyciski obok elementu zmieniają tylko ten element. Pauza wstrzymuje każdą nową naukę VOOL, dopóki nie wznowisz; Eksport daje ci wszystkie aktywne elementy w jednym dokumencie. Nic, co jest tu zapamiętane, nie daje VOOL uprawnień do czytania, wysyłania, publikowania ani wydawania.",
     "settings.row.profile_items.label": "Co VOOL pamięta",
     "settings.row.provider_guide.help": "Wybierz kategorię, otwórz oficjalną stronę dostawcy i dodaj klucz poniżej.",
     "settings.row.provider_guide.label": "Znajdź dostawcę",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "Nie udało się cofnąć.",
     "settings.retry": "Ponów",
     "settings.profile.scope_for": "Gdzie obowiązuje {item}",
-    "settings.profile.move": "Przenieś zakres",
+    "settings.profile.move": "Zmień, gdzie obowiązuje",
     "settings.profile.already_there": "To już tam obowiązuje.",
     "settings.profile.moved": "Przeniesiono.",
     "settings.profile.restore": "Przywróć poprzednie",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "Projekty",
     "disclosure.project_files_off": "Pliki załączone w tym projekcie zostają na tym komputerze, więc nie ma ich w tym żądaniu.",
     "disclosure.allow_project_files": "Zezwól dla tego projektu",
-    "disclosure.project_files_allowed": "Zezwolono dla tego projektu. Przygotowuję żądanie z plikami…"
+    "disclosure.project_files_allowed": "Zezwolono dla tego projektu. Przygotowuję żądanie z plikami…",
+    "settings.profile.default_email_value": "skrzynka wybrana w ustawieniach poczty"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

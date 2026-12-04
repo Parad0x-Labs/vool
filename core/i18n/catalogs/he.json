@@ -1942,7 +1942,7 @@
     "settings.row.profanity_level.help": "כמה VOOL רשאי לקלל, אם בכלל, כשהטון מתאים לכך. 0% פירושו אף פעם.",
     "settings.row.profanity_level.label": "קללות",
     "settings.row.profile_items.effect": "חל מההודעה הבאה שלך. תשובה שכבר נכתבת שומרת על ההגדרה הקודמת.",
-    "settings.row.profile_items.help": "כל פריט מציג את ערכו, היקפו, מקורו ושימושו האחרון. עריכה, שכחה, העברת היקף ושחזור הקודם פועלים על פריט אחד בכל פעם; השהיה עוצרת את למידת החדש עד שתמשיכו; ייצוא נותן לכם כל פריט פעיל כמסמך אחד. שום דבר שנזכר כאן אינו מעניק ל-VOOL רשות לקרוא, לשלוח, לפרסם או להוציא.",
+    "settings.row.profile_items.help": "כל פריט מציג את הערך שלו, איפה הוא חל, מאיפה הגיע ומתי נעשה בו שימוש לאחרונה. הכפתורים ליד פריט משנים רק את הפריט הזה. השהיה עוצרת כל למידה חדשה של VOOL עד שתמשיך; ייצוא נותן לך כל פריט פעיל כמסמך אחד. שום דבר שנשמר כאן לא נותן ל-VOOL הרשאה לקרוא, לשלוח, לפרסם או להוציא כסף.",
     "settings.row.profile_items.label": "מה VOOL זוכר",
     "settings.row.provider_guide.help": "בחרו קטגוריה, פתחו את האתר הרשמי של הספק והוסיפו את המפתח למטה.",
     "settings.row.provider_guide.label": "מציאת ספק",
@@ -2766,7 +2766,7 @@
     "settings.profile.undo_failed": "לא ניתן היה לבטל.",
     "settings.retry": "נסה שוב",
     "settings.profile.scope_for": "איפה {item} חל",
-    "settings.profile.move": "העבר היקף",
+    "settings.profile.move": "לשנות איפה זה חל",
     "settings.profile.already_there": "זה כבר חל שם.",
     "settings.profile.moved": "הועבר.",
     "settings.profile.restore": "שחזר את הקודם",
@@ -5862,9 +5862,10 @@
     "disclosure.projects_heading": "פרויקטים",
     "disclosure.project_files_off": "קבצים שצורפו בפרויקט הזה נשארים במחשב הזה, ולכן הם לא בבקשה הזו.",
     "disclosure.allow_project_files": "לאפשר לפרויקט הזה",
-    "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…"
+    "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…",
+    "settings.profile.default_email_value": "תיבת הדואר שנבחרה בהגדרות הדוא\"ל"
   },
-  "source_catalog_sha256": "ad7be49dc1a60d4a30f7c5d47aae0cbc2d942f7640d9b2675b6e11fd8fce5ca7",
+  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
