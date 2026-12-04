@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "حسابات التقويم",
     "settings.kit.away_failed": "تعذّر البدء",
     "settings.kit.phones": "الهواتف المقترنة",
-    "settings.kit.chat_apps": "تطبيقات الدردشة"
+    "settings.kit.chat_apps": "تطبيقات الدردشة",
+    "settings.kit.notifications": "التنبيهات",
+    "settings.kit.mac_alerts": "إشعارات Mac",
+    "settings.kit.mac_refused": "رفضها macOS",
+    "settings.kit.quiet_hours": "ساعات الهدوء",
+    "settings.kit.mail_alerts": "تنبيهات البريد الجديد",
+    "settings.kit.mail_paused": "متوقف: الاتصال بالإنترنت مغلق",
+    "settings.kit.mail_reconnect": "سجّل الدخول مجددًا",
+    "settings.kit.mail_not_checked": "تعذّر الفحص",
+    "settings.kit.sound": "الصوت"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "カレンダーアカウント",
     "settings.kit.away_failed": "開始できませんでした",
     "settings.kit.phones": "ペアリング済みの電話",
-    "settings.kit.chat_apps": "チャットアプリ"
+    "settings.kit.chat_apps": "チャットアプリ",
+    "settings.kit.notifications": "アラート",
+    "settings.kit.mac_alerts": "Mac の通知",
+    "settings.kit.mac_refused": "macOS が拒否",
+    "settings.kit.quiet_hours": "おやすみ時間",
+    "settings.kit.mail_alerts": "新着メールのアラート",
+    "settings.kit.mail_paused": "一時停止中: オンラインがオフ",
+    "settings.kit.mail_reconnect": "再度サインイン",
+    "settings.kit.mail_not_checked": "確認できませんでした",
+    "settings.kit.sound": "サウンド"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

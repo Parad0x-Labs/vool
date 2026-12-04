@@ -5914,9 +5914,18 @@
     "settings.kit.calendar_accounts": "Tài khoản lịch",
     "settings.kit.away_failed": "Không khởi động được",
     "settings.kit.phones": "Điện thoại đã ghép",
-    "settings.kit.chat_apps": "Ứng dụng chat"
+    "settings.kit.chat_apps": "Ứng dụng chat",
+    "settings.kit.notifications": "Cảnh báo",
+    "settings.kit.mac_alerts": "Thông báo trên Mac",
+    "settings.kit.mac_refused": "macOS đã từ chối",
+    "settings.kit.quiet_hours": "Giờ yên tĩnh",
+    "settings.kit.mail_alerts": "Cảnh báo thư mới",
+    "settings.kit.mail_paused": "Tạm dừng: đang tắt trực tuyến",
+    "settings.kit.mail_reconnect": "Đăng nhập lại",
+    "settings.kit.mail_not_checked": "Không kiểm tra được",
+    "settings.kit.sound": "Âm thanh"
   },
-  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
+  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
