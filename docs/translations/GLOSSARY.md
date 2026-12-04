@@ -37,7 +37,7 @@ Written right to left; code, commands and paths stay left to right.
 | Settings | الإعدادات | app: `sidebar.settings` |
 | Models & Providers | النماذج والمزودون | app: `settings.group.models.title` |
 | Local models | النماذج المحلية | app: `settings.row.local_models.label` |
-| API Keys | مفاتيح API | app: `settings.group.keys.title` |
+| Connections | الاتصالات | app: `settings.group.keys.title` |
 | Privacy & Permissions | الخصوصية والأذونات | app: `settings.group.permissions.title` |
 | Go online on its own | الاتصال بالإنترنت تلقائيًا | app: `settings.row.automatic_checks.label` |
 | Check for updates | التحقق من التحديثات | app: `update.action_check` |
@@ -83,7 +83,7 @@ Addresses the reader as du, like the app and Apple.
 | Settings | Einstellungen | app: `sidebar.settings` |
 | Models & Providers | Modelle & Anbieter | app: `settings.group.models.title` |
 | Local models | Lokale Modelle | app: `settings.row.local_models.label` |
-| API Keys | API-Schlüssel | app: `settings.group.keys.title` |
+| Connections | Verbindungen | app: `settings.group.keys.title` |
 | Privacy & Permissions | Privatsphäre & Berechtigungen | app: `settings.group.permissions.title` |
 | Go online on its own | Von selbst online gehen | app: `settings.row.automatic_checks.label` |
 | Check for updates | Nach Updates suchen | app: `update.action_check` |
@@ -129,7 +129,7 @@ Spanish as in Spain (Apple es-ES), addressing the reader as tú like the app.
 | Settings | Ajustes | app: `sidebar.settings` |
 | Models & Providers | Modelos y proveedores | app: `settings.group.models.title` |
 | Local models | Modelos locales | app: `settings.row.local_models.label` |
-| API Keys | Claves API | app: `settings.group.keys.title` |
+| Connections | Conexiones | app: `settings.group.keys.title` |
 | Privacy & Permissions | Privacidad y permisos | app: `settings.group.permissions.title` |
 | Go online on its own | Conectarse por su cuenta | app: `settings.row.automatic_checks.label` |
 | Check for updates | Buscar actualizaciones | app: `update.action_check` |
@@ -175,7 +175,7 @@ Addresses the reader as vous, like the app and Apple.
 | Settings | Réglages | app: `sidebar.settings` |
 | Models & Providers | Modèles et fournisseurs | app: `settings.group.models.title` |
 | Local models | Modèles locaux | app: `settings.row.local_models.label` |
-| API Keys | Clés API | app: `settings.group.keys.title` |
+| Connections | Connexions | app: `settings.group.keys.title` |
 | Privacy & Permissions | Confidentialité et permissions | app: `settings.group.permissions.title` |
 | Go online on its own | Se connecter de lui-même | app: `settings.row.automatic_checks.label` |
 | Check for updates | Rechercher des mises à jour | app: `update.action_check` |
@@ -221,7 +221,7 @@ Written right to left. Addresses the reader in the plural (בחרו, לחצו) l
 | Settings | הגדרות | app: `sidebar.settings` |
 | Models & Providers | דגמים וספקים | app: `settings.group.models.title` |
 | Local models | דגמים מקומיים | app: `settings.row.local_models.label` |
-| API Keys | מפתחות API | app: `settings.group.keys.title` |
+| Connections | חיבורים | app: `settings.group.keys.title` |
 | Privacy & Permissions | פרטיות והרשאות | app: `settings.group.permissions.title` |
 | Go online on its own | יציאה לאינטרנט באופן עצמאי | app: `settings.row.automatic_checks.label` |
 | Check for updates | בדיקת עדכונים | app: `update.action_check` |
@@ -265,7 +265,7 @@ Written right to left. Addresses the reader in the plural (בחרו, לחצו) l
 | Settings | सेटिंग्स | app: `sidebar.settings` |
 | Models & Providers | मॉडल और प्रदाता | app: `settings.group.models.title` |
 | Local models | स्थानीय मॉडल | app: `settings.row.local_models.label` |
-| API Keys | API कुंजियाँ | app: `settings.group.keys.title` |
+| Connections | कनेक्शन | app: `settings.group.keys.title` |
 | Privacy & Permissions | गोपनीयता और अनुमतियाँ | app: `settings.group.permissions.title` |
 | Go online on its own | अपने आप ऑनलाइन जाना | app: `settings.row.automatic_checks.label` |
 | Check for updates | अपडेट जाँचें | app: `update.action_check` |
@@ -311,7 +311,7 @@ Polite desu/masu style.
 | Settings | 設定 | app: `sidebar.settings` |
 | Models & Providers | モデルとプロバイダ | app: `settings.group.models.title` |
 | Local models | ローカルモデル | app: `settings.row.local_models.label` |
-| API Keys | APIキー | app: `settings.group.keys.title` |
+| Connections | 接続 | app: `settings.group.keys.title` |
 | Privacy & Permissions | プライバシーと権限 | app: `settings.group.permissions.title` |
 | Go online on its own | 自動でオンラインに接続 | app: `settings.row.automatic_checks.label` |
 | Check for updates | 更新を確認 | app: `update.action_check` |
@@ -355,7 +355,7 @@ Polite desu/masu style.
 | Settings | 설정 | app: `sidebar.settings` |
 | Models & Providers | 모델과 공급자 | app: `settings.group.models.title` |
 | Local models | 로컬 모델 | app: `settings.row.local_models.label` |
-| API Keys | API 키 | app: `settings.group.keys.title` |
+| Connections | 연결 | app: `settings.group.keys.title` |
 | Privacy & Permissions | 개인정보와 권한 | app: `settings.group.permissions.title` |
 | Go online on its own | 스스로 온라인 연결 | app: `settings.row.automatic_checks.label` |
 | Check for updates | 업데이트 확인 | app: `update.action_check` |
@@ -401,7 +401,7 @@ macOS has no Lithuanian interface: its words stay in English.
 | Settings | Nustatymai | app: `sidebar.settings` |
 | Models & Providers | Modeliai ir tiekėjai | app: `settings.group.models.title` |
 | Local models | Vietiniai modeliai | app: `settings.row.local_models.label` |
-| API Keys | API raktai | app: `settings.group.keys.title` |
+| Connections | Ryšiai | app: `settings.group.keys.title` |
 | Privacy & Permissions | Privatumas ir leidimai | app: `settings.group.permissions.title` |
 | Go online on its own | Prisijungti prie interneto savarankiškai | app: `settings.row.automatic_checks.label` |
 | Check for updates | Tikrinti atnaujinimus | app: `update.action_check` |
@@ -445,7 +445,7 @@ macOS has no Lithuanian interface: its words stay in English.
 | Settings | Ustawienia | app: `sidebar.settings` |
 | Models & Providers | Modele i dostawcy | app: `settings.group.models.title` |
 | Local models | Modele lokalne | app: `settings.row.local_models.label` |
-| API Keys | Klucze API | app: `settings.group.keys.title` |
+| Connections | Połączenia | app: `settings.group.keys.title` |
 | Privacy & Permissions | Prywatność i uprawnienia | app: `settings.group.permissions.title` |
 | Go online on its own | Samodzielne łączenie z internetem | app: `settings.row.automatic_checks.label` |
 | Check for updates | Sprawdź aktualizacje | app: `update.action_check` |
@@ -491,7 +491,7 @@ Brazilian Portuguese (Apple pt-BR), addressing the reader as você like the app.
 | Settings | Configurações | app: `sidebar.settings` |
 | Models & Providers | Modelos e provedores | app: `settings.group.models.title` |
 | Local models | Modelos locais | app: `settings.row.local_models.label` |
-| API Keys | Chaves de API | app: `settings.group.keys.title` |
+| Connections | Ligações | app: `settings.group.keys.title` |
 | Privacy & Permissions | Privacidade e permissões | app: `settings.group.permissions.title` |
 | Go online on its own | Ligar-se à internet por conta própria | app: `settings.row.automatic_checks.label` |
 | Check for updates | Verificar atualizações | app: `update.action_check` |
@@ -537,7 +537,7 @@ Addresses the reader as вы, like the app.
 | Settings | Настройки | app: `sidebar.settings` |
 | Models & Providers | Модели и провайдеры | app: `settings.group.models.title` |
 | Local models | Локальные модели | app: `settings.row.local_models.label` |
-| API Keys | Ключи API | app: `settings.group.keys.title` |
+| Connections | Подключения | app: `settings.group.keys.title` |
 | Privacy & Permissions | Конфиденциальность и разрешения | app: `settings.group.permissions.title` |
 | Go online on its own | Выходить в интернет самостоятельно | app: `settings.row.automatic_checks.label` |
 | Check for updates | Проверить обновления | app: `update.action_check` |
@@ -581,7 +581,7 @@ Addresses the reader as вы, like the app.
 | Settings | Ayarlar | app: `sidebar.settings` |
 | Models & Providers | Modeller ve sağlayıcılar | app: `settings.group.models.title` |
 | Local models | Yerel modeller | app: `settings.row.local_models.label` |
-| API Keys | API anahtarları | app: `settings.group.keys.title` |
+| Connections | Bağlantılar | app: `settings.group.keys.title` |
 | Privacy & Permissions | Gizlilik ve İzinler | app: `settings.group.permissions.title` |
 | Go online on its own | Kendi başına çevrimiçi olma | app: `settings.row.automatic_checks.label` |
 | Check for updates | Güncellemeleri kontrol et | app: `update.action_check` |
@@ -627,7 +627,7 @@ Addresses the reader as ви, like the app.
 | Settings | Налаштування | app: `sidebar.settings` |
 | Models & Providers | Моделі і провайдери | app: `settings.group.models.title` |
 | Local models | Локальні моделі | app: `settings.row.local_models.label` |
-| API Keys | Ключі API | app: `settings.group.keys.title` |
+| Connections | Підключення | app: `settings.group.keys.title` |
 | Privacy & Permissions | Приватність і дозволи | app: `settings.group.permissions.title` |
 | Go online on its own | Виходити в інтернет самостійно | app: `settings.row.automatic_checks.label` |
 | Check for updates | Перевірити оновлення | app: `update.action_check` |
@@ -671,7 +671,7 @@ Addresses the reader as ви, like the app.
 | Settings | Cài đặt | app: `sidebar.settings` |
 | Models & Providers | Mô hình và nhà cung cấp | app: `settings.group.models.title` |
 | Local models | Mô hình cục bộ | app: `settings.row.local_models.label` |
-| API Keys | Khóa API | app: `settings.group.keys.title` |
+| Connections | Kết nối | app: `settings.group.keys.title` |
 | Privacy & Permissions | Riêng tư và Quyền | app: `settings.group.permissions.title` |
 | Go online on its own | Tự lên mạng | app: `settings.row.automatic_checks.label` |
 | Check for updates | Kiểm tra bản cập nhật | app: `update.action_check` |
@@ -717,7 +717,7 @@ Simplified Chinese.
 | Settings | 设置 | app: `sidebar.settings` |
 | Models & Providers | 模型与提供方 | app: `settings.group.models.title` |
 | Local models | 本地模型 | app: `settings.row.local_models.label` |
-| API Keys | API 密钥 | app: `settings.group.keys.title` |
+| Connections | 连接 | app: `settings.group.keys.title` |
 | Privacy & Permissions | 隐私与权限 | app: `settings.group.permissions.title` |
 | Go online on its own | 自行联网 | app: `settings.row.automatic_checks.label` |
 | Check for updates | 检查更新 | app: `update.action_check` |
