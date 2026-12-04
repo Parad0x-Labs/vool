@@ -2305,6 +2305,21 @@ const STATUS_FOLLOW = new Set();
     if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
     Array.from(STATUS_FOLLOW).forEach(f => f());
   }));
+/* Memory & Personalisation at a glance: whether VOOL is learning, the name it calls you, and how much it keeps. */
+SECTION_STATUS_READS.memory = ['/api/profile'];
+SECTION_STATUS.memory = () => {
+  const p = state.sources['/api/profile'];
+  const ok = p && p.ok !== false && Array.isArray(p.items);
+  const items = ok ? p.items.filter(it => it.status !== 'deleted') : [];
+  const name = items.find(it => it.category === 'preferred_name' && (it.scope || 'global') === 'global');
+  return [
+    { label: T('settings.kit.memory', 'Memory'), value: ok ? (p.paused ? T('settings.kit.memory_paused', 'Paused') : T('settings.switch.on', 'On')) : undefined,
+      tone: ok && !p.paused ? 'on' : 'off', row: 'profile_items' },
+    { label: T('settings.kit.name', 'What VOOL calls you'), value: ok ? (name ? String(name.value_text || name.value || '') : T('settings.kit.name_unset', 'Not set')) : undefined,
+      tone: 'info', row: 'profile_items' },
+    { label: T('settings.kit.remembered', 'Remembered about you'), value: ok ? String(items.length) : undefined, tone: 'info', row: 'profile_items' },
+  ];
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));

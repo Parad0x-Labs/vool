@@ -5863,7 +5863,12 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.memory": "Memory",
+    "settings.kit.memory_paused": "Paused",
+    "settings.kit.name": "What VOOL calls you",
+    "settings.kit.name_unset": "Not set",
+    "settings.kit.remembered": "Remembered about you"
   },
   "html_keys": [
     "bypass.modal_limits",

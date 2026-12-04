@@ -5863,9 +5863,14 @@
     "settings.kit.glance": "Auf einen Blick",
     "settings.kit.unknown": "Nicht lesbar",
     "settings.kit.needs": "{n} zum Ansehen",
-    "settings.kit.all_set": "Alles bereit"
+    "settings.kit.all_set": "Alles bereit",
+    "settings.kit.memory": "Gedächtnis",
+    "settings.kit.memory_paused": "Pausiert",
+    "settings.kit.name": "Wie VOOL dich nennt",
+    "settings.kit.name_unset": "Nicht festgelegt",
+    "settings.kit.remembered": "Über dich gemerkt"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5863,9 +5863,14 @@
     "settings.kit.glance": "概要",
     "settings.kit.unknown": "読み取れません",
     "settings.kit.needs": "確認が必要: {n}",
-    "settings.kit.all_set": "問題なし"
+    "settings.kit.all_set": "問題なし",
+    "settings.kit.memory": "メモリー",
+    "settings.kit.memory_paused": "一時停止中",
+    "settings.kit.name": "VOOL での呼び名",
+    "settings.kit.name_unset": "未設定",
+    "settings.kit.remembered": "あなたについて記憶"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "f08c80be1a5a17ed0a0f92bc504964536763e20b0c8af85d4fe7f1cb3aaaa2be",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
