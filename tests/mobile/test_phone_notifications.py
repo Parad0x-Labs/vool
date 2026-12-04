@@ -260,3 +260,59 @@ def test_hide_my_name_covers_the_recent_alerts_feed_as_well_as_poll(desktop, mon
     assert call(phone, key, shared, claim, "notifications.preferences.set",
                 {"types": {"desktop_inbox": {"details": False}}})[0] == 200
     assert not any(shown("notifications.feed", {"records": True}))                   # details off: no detail at all
+
+
+
+def test_masking_changes_only_the_shown_text_never_where_a_tap_goes(desktop, monkeypatch, tmp_path):
+    """The owner's name can equal a value the phone acts on. With the name "notifications" (the target screen of an
+    inbox item), masking must leave target, ids, event type, cursors and flags exactly as they are. Audit 2026-12-04."""
+    from core import screen_privacy
+    from core.operator.local_app_notify import notify
+    from core.user_preferences import load_preferences, save_preferences
+    from core.web.api.mobile_companion_api import mobile_companion_service
+
+    monkeypatch.setattr(screen_privacy, "_machine_identity", lambda: (str(tmp_path / "notifications"), ("notifications",), ()))
+    phone, key, shared, claim = ready(desktop)
+    mobile_companion_service().store.mark_device(claim["device_id"], rules={"alerts": True, "history": True})
+    settings = {"preset": "off", "types": {"desktop_inbox": {"enabled": True, "details": True}}}
+    assert call(phone, key, shared, claim, "notifications.preferences.set", settings)[0] == 200
+    notify({"app": "Desk", "title": "notifications for today", "key": "route:1"})
+
+    def read(verb, params):
+        status, response = call(phone, key, shared, claim, verb, params)
+        assert status == 200, response
+        return response["result"]
+
+    reads = (("notifications.poll", {"after": 0}), ("notifications.feed", {"records": True}), ("notifications.feed", {}))
+    plain = [read(verb, params) for verb, params in reads]
+    prefs = load_preferences()
+    prefs.hide_name_on_screen = True
+    save_preferences(prefs)
+    masked = [read(verb, params) for verb, params in reads]
+    for before, after in zip(plain, masked):
+        assert {k: v for k, v in before.items() if k != "events"} == {k: v for k, v in after.items() if k != "events"}
+        assert len(before["events"]) == len(after["events"]) >= 1
+        for one, two in zip(before["events"], after["events"]):
+            shown = {"message", "detail"}
+            assert {k: v for k, v in one.items() if k not in shown} == {k: v for k, v in two.items() if k not in shown}
+            assert two["target"]["screen"] == "notifications"
+            assert "notifications" in one.get("detail", "") and "notifications" not in two.get("detail", "")
+
+
+def test_chat_progress_masks_its_message_and_keeps_the_rest(monkeypatch, tmp_path):
+    """chats.progress was drawn on the phone unmasked. Only each event's message is shown text."""
+    from core import screen_privacy
+    from core.user_preferences import load_preferences, save_preferences
+    from core.web.api.mobile_companion_api import _DISPLAY_TEXT_FIELDS, _mask_display_text
+
+    monkeypatch.setattr(screen_privacy, "_machine_identity", lambda: (str(tmp_path / "rivermaple"), ("rivermaple",), ()))
+    prefs = load_preferences()
+    prefs.hide_name_on_screen = True
+    save_preferences(prefs)
+    result = {"events": [{"seq": 7, "event_type": "rivermaple", "client_turn_id": "rivermaple-1",
+                          "message": "Reading rivermaple notes"}], "next_after": 7}
+    shown = _mask_display_text(result, _DISPLAY_TEXT_FIELDS["chats.progress"])
+    [event] = shown["events"]
+    assert "rivermaple" not in event["message"].lower()
+    assert {k: v for k, v in event.items() if k != "message"} == {k: v for k, v in result["events"][0].items() if k != "message"}
+    assert shown["next_after"] == 7 and result["events"][0]["message"] == "Reading rivermaple notes"

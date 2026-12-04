@@ -41,6 +41,9 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 _SPACES_RE = re.compile(r"[ ]{2,}")
 
 _LOCK = threading.Lock()
+# Held across "is it already in the bell?", the cap and the insert, so two copies of one notice arriving at the
+# same moment add one item and use one slot of the cap.
+_CREATE_LOCK = threading.Lock()
 _SENT: dict[str, deque[float]] = {}
 
 
@@ -106,15 +109,16 @@ def notify(body: Any, *, clock: Callable[[], float] = time.monotonic, **center_k
     from core.operator import notification_center
 
     dedupe_key = f"{SOURCE_KIND}:{app.lower()}:{key}"
-    existing = _existing(dedupe_key, center_kwargs.get("get_connection_fn"))
-    if existing:
-        # A replay of a notice already in the bell: nothing is added, and it does not count against the app's cap.
-        return {"ok": True, "notification_id": existing, "created": False}
-    _admit(app, clock)
-    item = notification_center.record_item(
-        dedupe_key=dedupe_key, source_kind=SOURCE_KIND, title=f"{app}: {title}", body=text,
-        payload={"app": app, "key": key}, **center_kwargs,
-    )
+    with _CREATE_LOCK:
+        existing = _existing(dedupe_key, center_kwargs.get("get_connection_fn"))
+        if existing:
+            # A replay of a notice already in the bell: nothing is added, and it does not count against the cap.
+            return {"ok": True, "notification_id": existing, "created": False}
+        _admit(app, clock)
+        item = notification_center.record_item(
+            dedupe_key=dedupe_key, source_kind=SOURCE_KIND, title=f"{app}: {title}", body=text,
+            payload={"app": app, "key": key}, **center_kwargs,
+        )
     if item.get("created"):
         notification_center.record_delivery(item["notification_id"], channel="in_app", state="recorded", **center_kwargs)
     return {"ok": True, "notification_id": item["notification_id"], "created": bool(item.get("created"))}

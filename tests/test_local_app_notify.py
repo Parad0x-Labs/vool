@@ -116,3 +116,26 @@ def test_a_replay_does_not_use_up_the_cap(home):
     for n in range(MAX_PER_WINDOW - 1):
         assert _post({"app": "Retry", "title": f"new {n}", "key": f"new:{n}"})[0] == 200
     assert _post({"app": "Retry", "title": "one too many", "key": "new:last"})[0] == 429
+
+
+def test_copies_arriving_at_the_same_moment_use_one_slot(home):
+    import threading
+
+    from core.operator.local_app_notify import MAX_PER_WINDOW, notify
+
+    start = threading.Barrier(8)
+    results = []
+
+    def send():
+        start.wait()
+        results.append(notify({"app": "Race", "title": "same notice", "key": "same"}))
+
+    threads = [threading.Thread(target=send) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sum(r["created"] for r in results) == 1 and len({r["notification_id"] for r in results}) == 1
+    for n in range(MAX_PER_WINDOW - 1):
+        assert _post({"app": "Race", "title": f"new {n}", "key": f"new:{n}"})[0] == 200
+    assert _post({"app": "Race", "title": "one too many", "key": "new:last"})[0] == 429
