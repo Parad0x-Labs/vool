@@ -2357,12 +2357,15 @@ def handle_mobile_companion_get(path: str, query: dict[str, list[str]], *, runti
         from core.wallet import chains, limits
         from core.wallet.status import wallet_status
 
-        accounts = wallet_status().get("accounts", [])
+        status = wallet_status()
+        accounts = status.get("accounts", [])
         for account in accounts:
             spec = chains.resolve_network(account["network"])
             account.update(display_network=spec.display_name, native_asset=chains.native_asset(spec.network).symbol)
         return _json(200, {"ok": True, **listener_for(runtime).snapshot(), "devices": _devices_payload(service)["devices"],
                            "frozen": limits.is_frozen(), "wallet_accounts": accounts,
+                           # Settings keeps phone money controls out of sight while Crypto is off.
+                           "crypto_enabled": bool(status.get("enabled")),
                            "notification_presets": {name: notification_defaults(name) for name in sorted(PRESETS)}})
 
     if path == "/api/mobile/devices":
