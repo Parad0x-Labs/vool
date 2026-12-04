@@ -456,7 +456,7 @@ These tools exist, and a skill may name them in `allowed-tools` (the validator a
 | --- | --- | --- | --- |
 | `image.generate` | Generate an image from a text prompt via a configured image service. | `prompt`, `account?` | makes media |
 
-**Kalshi is not connected. Connect it in Settings > API Keys > Prediction markets.**
+**Kalshi is not connected. Connect it in Settings > Connections > Prediction markets.**
 
 | Tool | What it does | Inputs | Reads or changes |
 | --- | --- | --- | --- |
@@ -466,7 +466,7 @@ These tools exist, and a skill may name them in `allowed-tools` (the validator a
 | `kalshi.markets` | List open Kalshi markets, optionally for one event or series ticker, with their prices. | `event_ticker?`, `series_ticker?`, `limit?` | reads |
 | `kalshi.portfolio` | The user's own Kalshi cash and open positions (cents). | none | reads |
 
-**Sign in for bookmarks in Settings > API Keys > X.**
+**Sign in for bookmarks in Settings > Connections > X.**
 
 | Tool | What it does | Inputs | Reads or changes |
 | --- | --- | --- | --- |
@@ -528,7 +528,7 @@ These tools exist, and a skill may name them in `allowed-tools` (the validator a
 | --- | --- | --- | --- |
 | `web.fetch` | Fetch a public web page over HTTP(S) and return bounded text plus the fetch status. | `url`, `timeout_s?` | reads |
 
-**X is not connected. Add your X keys in Settings > API Keys > X to turn the X tools on.**
+**X is not connected. Add your X keys in Settings > Connections > X to turn the X tools on.**
 
 | Tool | What it does | Inputs | Reads or changes |
 | --- | --- | --- | --- |
