@@ -5923,9 +5923,12 @@
     "settings.kit.mail_paused": "Tạm dừng: đang tắt trực tuyến",
     "settings.kit.mail_reconnect": "Đăng nhập lại",
     "settings.kit.mail_not_checked": "Không kiểm tra được",
-    "settings.kit.sound": "Âm thanh"
+    "settings.kit.sound": "Âm thanh",
+    "settings.kit.update_ready": "Đã có {version}",
+    "settings.kit.up_to_date": "Đã cập nhật",
+    "settings.kit.not_checked": "Chưa kiểm tra"
   },
-  "source_catalog_sha256": "1de1e1b1a855e749b5979401ed2341d13795c2e4903abfd8c4022a15072f350a",
+  "source_catalog_sha256": "d706f6fa1579ab2641f6162046479f59e0729366a84fdf16e9fa9cda3131227e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
