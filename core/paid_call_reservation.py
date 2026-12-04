@@ -474,6 +474,24 @@ def forget_paid_attempts(model_call_id: str) -> None:
     """Drop the per-reservation attempt tally (the reservation is closed)."""
     with _ATTEMPTS_LOCK:
         _ATTEMPTS.pop(str(model_call_id or ""), None)
+        _DISPATCH_STARTED.discard(str(model_call_id or ""))
+
+
+# Paid calls whose request passed the privacy boundary and was handed to the wire at least once.
+# From then on a later failure, even a refusal on a retry, cannot prove that nothing was billed.
+_DISPATCH_STARTED: set[str] = set()
+
+
+def note_paid_dispatch_started(model_call_id: str) -> None:
+    """Record that this paid call's request was cleared to leave this computer (see the provider gateway)."""
+    if model_call_id:
+        with _ATTEMPTS_LOCK:
+            _DISPATCH_STARTED.add(str(model_call_id))
+
+
+def paid_dispatch_started(model_call_id: str) -> bool:
+    with _ATTEMPTS_LOCK:
+        return str(model_call_id or "") in _DISPATCH_STARTED
 
 
 # Reservations this process moved to billing_ambiguous ahead of a same-call correction dispatch.
