@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "概要",
     "settings.kit.unknown": "読み取れません",
     "settings.kit.needs": "確認が必要: {n}",
-    "settings.kit.all_set": "問題なし"
+    "settings.kit.all_set": "問題なし",
+    "settings.kit.away_failed": "開始できませんでした",
+    "settings.kit.phones": "ペアリング済みの電話",
+    "settings.kit.chat_apps": "チャットアプリ"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "70560cb177e0bbc6417a6dcbbb4ff81c10a8734d6f67b38b4720813c20e82f32",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

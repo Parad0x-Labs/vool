@@ -5863,7 +5863,10 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.away_failed": "Could not start",
+    "settings.kit.phones": "Paired phones",
+    "settings.kit.chat_apps": "Chat apps"
   },
   "html_keys": [
     "bypass.modal_limits",

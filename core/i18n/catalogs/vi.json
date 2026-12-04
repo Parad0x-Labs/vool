@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "Tổng quan",
     "settings.kit.unknown": "Không đọc được",
     "settings.kit.needs": "{n} mục cần xem",
-    "settings.kit.all_set": "Đã sẵn sàng"
+    "settings.kit.all_set": "Đã sẵn sàng",
+    "settings.kit.away_failed": "Không khởi động được",
+    "settings.kit.phones": "Điện thoại đã ghép",
+    "settings.kit.chat_apps": "Ứng dụng chat"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "70560cb177e0bbc6417a6dcbbb4ff81c10a8734d6f67b38b4720813c20e82f32",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

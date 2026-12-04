@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "한눈에 보기",
     "settings.kit.unknown": "읽을 수 없음",
     "settings.kit.needs": "확인 필요 {n}개",
-    "settings.kit.all_set": "모두 설정됨"
+    "settings.kit.all_set": "모두 설정됨",
+    "settings.kit.away_failed": "시작할 수 없음",
+    "settings.kit.phones": "페어링된 휴대폰",
+    "settings.kit.chat_apps": "채팅 앱"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "70560cb177e0bbc6417a6dcbbb4ff81c10a8734d6f67b38b4720813c20e82f32",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

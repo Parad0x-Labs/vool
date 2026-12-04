@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "De un vistazo",
     "settings.kit.unknown": "No se pudo leer",
     "settings.kit.needs": "{n} por revisar",
-    "settings.kit.all_set": "Todo listo"
+    "settings.kit.all_set": "Todo listo",
+    "settings.kit.away_failed": "No se pudo iniciar",
+    "settings.kit.phones": "Teléfonos vinculados",
+    "settings.kit.chat_apps": "Apps de chat"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "70560cb177e0bbc6417a6dcbbb4ff81c10a8734d6f67b38b4720813c20e82f32",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
