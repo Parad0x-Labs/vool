@@ -260,7 +260,7 @@ def _settings_groups() -> list[dict]:
                     id="character_mode",
                     card="voice",
                     hint="A role VOOL plays until you clear it.",
-                    label="Character",
+                    label="Role for VOOL to play",
                     help=(
                         "A character VOOL plays until you clear it. Leave it empty for VOOL as "
                         "itself. Saying \"act like a pirate\" in chat sets it, and only emptying "
@@ -279,7 +279,7 @@ def _settings_groups() -> list[dict]:
                     id="style_notes",
                     card="voice",
                     hint="Extra writing rules, like “be concise”.",
-                    label="Style notes",
+                    label="How to write my replies",
                     help=(
                         "Extra instructions for how VOOL writes, for example \"be concise\" or \"no "
                         "bullet lists\". Style requests you make in chat are kept in Memory & "
@@ -320,7 +320,7 @@ def _settings_groups() -> list[dict]:
                 _row(
                     id="show_workflow",
                     card="answers",
-                    label="Show VOOL's work",
+                    label="Show steps while working",
                     help="Show the steps VOOL took to reach an answer, rather than only the answer.",
                     kind="toggle",
                     read={"url": PREFS, "field": "show_workflow"},
@@ -349,7 +349,7 @@ def _settings_groups() -> list[dict]:
                 _row(
                     id="show_answer_details",
                     card="answers",
-                    label="Show answer details",
+                    label="Show which model or tool answered",
                     help="Adds a small line under each answer saying which model or tool made it.",
                     kind="toggle",
                     read={"url": PREFS, "field": "show_answer_details"},
@@ -446,7 +446,7 @@ def _settings_groups() -> list[dict]:
                 _row(
                     id="live_browser",
                     card="online",
-                    hint="VOOL can open web pages. It asks before it acts.", label="Browser", kind="custom", widget="live_browser",
+                    hint="VOOL can open web pages. It asks before it acts.", label="Allow VOOL to open web pages", kind="custom", widget="live_browser",
                     help="VOOL asks before it acts or sends anything. Use the wallet for payments.",
                     read={"url": "/api/browser/settings"}, keywords="browser live navigate forms",
                 ),
@@ -5585,7 +5585,7 @@ function widgetLiveBrowser(stack) {
   const data = state.sources['/api/browser/settings'];
   if (!data || typeof data.enabled !== 'boolean') { stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return; }
   const button = el('button', 'sw'); button.type = 'button'; button.setAttribute('role', 'switch');
-  button.setAttribute('aria-label', T('settings.row.live_browser.label', 'Browser'));
+  button.setAttribute('aria-label', T('settings.row.live_browser.label', 'Allow VOOL to open web pages'));
   const note = el('div', 'subtle'); const status = el('div', 'state idle'); status.setAttribute('role', 'status');
   const link = el('a', '', T('settings.row.live_browser.open', 'Open the browser')); link.href = '/browser?chat=browser'; link.target = '_blank'; link.rel = 'noopener';
   /* Where VOOL's own browser steps run: a tab of the person's VOOL browser window, or the separate view. */
@@ -6071,7 +6071,7 @@ function widgetPhoneAccess(host) {
     button.onclick = () => {const secret=credential.value; credential.value=''; button.disabled=true; save({operation:'unfreeze',wallet_id:account.value,credential:secret}).catch(e=>{note.textContent=phoneFailWords(e);button.disabled=false;});};
   };
   const names = {chat:'Chat', history:'Read chat history', attachments:'Send attachments', tool_approval:'Approve actions', alerts:'Alerts',
-    wallet_view:'Wallet balances and receipts', payment_propose:'Propose payments', payment_approve:'Approve payments', camera:'Camera', photos:'Photos', location:'Location', microphone:'Voice', media:'See protected media (VOOL Vault)',
+    wallet_view:'Wallet balances and receipts', payment_propose:'Propose payments', payment_approve:'Approve payments', camera:'Camera', photos:'Photos', location:'Location', microphone:'Microphone', media:'See protected media (VOOL Vault)',
     computer_tools:'Use tools on my computer', paid_services:'Look things up online'};
   const noticeNames={task_completed:'Task finished',task_failed:'Task failed',task_pending_approval:'VOOL needs an approval',
     task_cancelled:'Task stopped',payment_pending:'Payment waiting for approval',payment_done:'Payment done',payment_refused:'Payment refused or failed',
