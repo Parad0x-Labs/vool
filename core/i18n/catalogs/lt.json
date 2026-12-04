@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "Pristabdyta",
     "settings.kit.name": "Kaip jus vadina VOOL",
     "settings.kit.name_unset": "Nenustatyta",
-    "settings.kit.remembered": "Įsiminta apie jus"
+    "settings.kit.remembered": "Įsiminta apie jus",
+    "settings.kit.email_accounts": "El. pašto paskyros",
+    "settings.kit.none_yet": "Kol kas nėra",
+    "settings.kit.accounts_broken": "Peržiūrėti: {n}",
+    "settings.kit.sends_from": "Siunčia iš",
+    "settings.kit.sending": "Siuntimas",
+    "settings.kit.sending_held": "Sulaikyta",
+    "settings.kit.sending_ok": "Nesulaikyta",
+    "settings.kit.calendar_accounts": "Kalendoriaus paskyros"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

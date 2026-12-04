@@ -5903,7 +5903,15 @@
     "settings.kit.memory_paused": "Paused",
     "settings.kit.name": "What VOOL calls you",
     "settings.kit.name_unset": "Not set",
-    "settings.kit.remembered": "Remembered about you"
+    "settings.kit.remembered": "Remembered about you",
+    "settings.kit.email_accounts": "Email accounts",
+    "settings.kit.none_yet": "None yet",
+    "settings.kit.accounts_broken": "{n} need a look",
+    "settings.kit.sends_from": "Sends from",
+    "settings.kit.sending": "Sending",
+    "settings.kit.sending_held": "On hold",
+    "settings.kit.sending_ok": "Not held",
+    "settings.kit.calendar_accounts": "Calendar accounts"
   },
   "html_keys": [
     "bypass.modal_limits",

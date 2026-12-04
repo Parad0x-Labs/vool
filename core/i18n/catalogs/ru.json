@@ -5903,9 +5903,17 @@
     "settings.kit.memory_paused": "Приостановлена",
     "settings.kit.name": "Как VOOL вас называет",
     "settings.kit.name_unset": "Не задано",
-    "settings.kit.remembered": "Запомнено о вас"
+    "settings.kit.remembered": "Запомнено о вас",
+    "settings.kit.email_accounts": "Почтовые аккаунты",
+    "settings.kit.none_yet": "Пока нет",
+    "settings.kit.accounts_broken": "Проверить: {n}",
+    "settings.kit.sends_from": "Отправляет с",
+    "settings.kit.sending": "Отправка",
+    "settings.kit.sending_held": "Приостановлена",
+    "settings.kit.sending_ok": "Не приостановлена",
+    "settings.kit.calendar_accounts": "Аккаунты календаря"
   },
-  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
+  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
