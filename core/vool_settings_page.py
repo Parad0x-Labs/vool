@@ -6024,7 +6024,9 @@ function widgetPhoneAccess(host) {
     /* A phone that is set up shows one plain line and Change; the choices and Done open only for a new phone or on Change. */
     const scopeNow=device.file_scope || {}, preparedNow=phonePrepared[device.device_id];
     const settled=!preparedNow || (!preparedNow.checking && !preparedNow.failed && !(preparedNow.folders || []).some(f=>f.state!=='ready'));
-    if(on('chat') && setupFor!==device.device_id && !phoneEditing[device.device_id] && settled) {
+    /* A phone whose permissions were ever saved is set up, even with chat switched off under Advanced. */
+    const setUp=on('chat') || (device.permission_revision || 0)>0;
+    if(setUp && setupFor!==device.device_id && !phoneEditing[device.device_id] && settled) {
       const done=el('div','phone-quick phone-quick-set');
       const files=!on('computer_tools')?T('phone.setup.files_none','None'):(scopeNow.mode==='folders'?T('phone.setup.files_folders','Only the folders I choose'):T('phone.setup.files_all','Everything on this computer'));
       done.appendChild(el('p','phone-quick-lead',T('phone.setup.is_ready','Ready to use.')));
@@ -6084,8 +6086,13 @@ function widgetPhoneAccess(host) {
     done.onclick=()=>{
       say.textContent='';
       const payOn=pays.value()==='on', cloud=models.value()==='cloud', fileChoice=files.value();
-      const body={operation:'device_rules',device_id:device.device_id,expected_permission_revision:device.permission_revision || 0,
-        rules:{chat:true,history:true,attachments:true,alerts:true,paid_services:cloud,computer_tools:fileChoice!=='none',payment_propose:payOn,wallet_view:payOn || on('wallet_view')}};
+      /* Done sends only the rights its three choices changed; every other right stays as the owner left it
+         (a file-only change once switched chat history and alerts back on). The four basics are granted here
+         only on a phone whose permissions were never saved: pairing gives them, an older pairing did not. */
+      const chosen={paid_services:cloud,computer_tools:fileChoice!=='none',payment_propose:payOn,wallet_view:payOn || on('wallet_view')};
+      if(!(device.permission_revision || 0))['chat','history','attachments','alerts'].forEach(name=>{chosen[name]=true;});
+      const rules=Object.fromEntries(Object.entries(chosen).filter(([name,value])=>value!==on(name)));
+      const body={operation:'device_rules',device_id:device.device_id,expected_permission_revision:device.permission_revision || 0,rules};
       if(fileChoice==='all')body.file_scope={mode:'all'};
       if(fileChoice==='folders'){const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.length){say.textContent=T('phone.setup.need_folder','Add at least one folder.');return;}body.file_scope={mode:'folders',folders:list};}
       if(payOn && (!on('payment_propose') || per.value!==(cap.per_payment || '') || daily.value!==(cap.daily || '') || payAccount.value!==((device.payment_cap || {}).wallet_id || '') || pin.value)){
