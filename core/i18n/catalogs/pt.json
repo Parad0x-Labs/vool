@@ -1889,8 +1889,6 @@
     "settings.row.communication_style.option.cheeky": "Atrevido",
     "settings.row.companion_pet_panel.help": "O bichinho pode sentar na mesa como sua própria janelinha, acima de janelas comuns mas nunca acima de um diálogo que você precise responder. São só controles de apresentação: esconder ou mover o bichinho nunca para uma tarefa, um chat ou o runtime.",
     "settings.row.companion_pet_panel.label": "Bichinho de mesa",
-    "settings.row.seasonal_touches.help": "De 1 de dezembro a 6 de janeiro, o logotipo do VOOL no topo da janela usa um pequeno gorro de Natal. Depois disso ele some sozinho. Você pode desligá-lo aqui a qualquer momento.",
-    "settings.row.seasonal_touches.label": "Gorro de Natal",
     "settings.row.crypto_networks.help": "Cada rede que o VOOL suporta, com as suas carteiras nela. Toque em «Criar carteira» numa rede para criar uma. Cada carteira tem Receber, o saldo, o histórico de pagamentos e o backup.",
     "settings.row.crypto_networks.label": "Redes e carteiras",
     "settings.row.daily_token_budget.effect": "Vale a partir da sua próxima mensagem. Uma resposta que já está sendo escrita mantém o ajuste anterior.",
@@ -2851,8 +2849,6 @@
     "settings.appearance.theme_system": "Igual a este computador",
     "settings.appearance.unavailable": "Os controles de aparência não carregaram. Recarregue as Configurações e tente de novo.",
     "settings.appearance.unsaved": "Não foi possível salvar, então vale só para esta janela.",
-    "settings.seasonal.toggle": "Mostrar o gorro de Natal",
-    "settings.seasonal.unavailable": "O botão do gorro de Natal não carregou. Recarregue as Configurações e tente de novo.",
     "settings.row.appearance_theme.help": "Escolha Claro ou Escuro, ou \"Igual a este computador\" para seguir a definição do seu computador. O tamanho do texto torna a conversa mais fácil de ler.",
     "settings.row.appearance_theme.label": "Tema e tamanho do texto",
     "run.refused_reason": "O VOOL não executou este turno.",
@@ -5859,7 +5855,7 @@
     "approval.action.kalshi.markets": "listar os mercados abertos da Kalshi",
     "approval.action.kalshi.portfolio": "ler o seu saldo e as suas posições na Kalshi"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

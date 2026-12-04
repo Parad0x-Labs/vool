@@ -1889,8 +1889,6 @@
     "settings.row.communication_style.option.cheeky": "Tinh nghịch",
     "settings.row.companion_pet_panel.help": "Thú cưng có thể ngồi trên desktop như một cửa sổ nhỏ riêng, trên các cửa sổ thường nhưng không bao giờ trên một hộp thoại bạn phải trả lời. Đây chỉ là nút hiển thị: ẩn hay di chuyển thú cưng không bao giờ dừng một tác vụ, trò chuyện hay thời gian chạy.",
     "settings.row.companion_pet_panel.label": "Thú cưng desktop",
-    "settings.row.seasonal_touches.help": "Từ 1 tháng 12 đến 6 tháng 1, logo VOOL ở đầu cửa sổ đội một chiếc mũ Giáng sinh nhỏ. Sau đó mũ tự biến mất. Bạn có thể tắt nó ở đây bất cứ lúc nào.",
-    "settings.row.seasonal_touches.label": "Mũ Giáng sinh",
     "settings.row.crypto_networks.help": "Mỗi mạng mà VOOL hỗ trợ, cùng các ví của bạn trên đó. Bấm «Tạo ví» ở một mạng để tạo ví. Mỗi ví có Nhận, số dư, lịch sử thanh toán và bản sao lưu.",
     "settings.row.crypto_networks.label": "Mạng và ví",
     "settings.row.daily_token_budget.effect": "Áp dụng từ tin nhắn tiếp theo của bạn. Câu trả lời đang được viết vẫn giữ cài đặt cũ.",
@@ -2851,8 +2849,6 @@
     "settings.appearance.theme_system": "Giống máy tính này",
     "settings.appearance.unavailable": "Không tải được các tùy chọn giao diện. Hãy tải lại Cài đặt và thử lại.",
     "settings.appearance.unsaved": "Không lưu được, nên chỉ áp dụng cho cửa sổ này.",
-    "settings.seasonal.toggle": "Hiện mũ Giáng sinh",
-    "settings.seasonal.unavailable": "Không tải được công tắc mũ Giáng sinh. Hãy tải lại Cài đặt và thử lại.",
     "settings.row.appearance_theme.help": "Chọn Sáng hoặc Tối, hoặc \"Giống máy tính này\" để theo cài đặt của máy tính. Cỡ chữ giúp cuộc trò chuyện dễ đọc hơn.",
     "settings.row.appearance_theme.label": "Giao diện và cỡ chữ",
     "run.refused_reason": "VOOL không chạy lượt này.",
@@ -5859,7 +5855,7 @@
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
     "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "708d0177d21bce4af3df9c63e9509e37bc6030a93f14afbc89a2c340c48ee617",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
