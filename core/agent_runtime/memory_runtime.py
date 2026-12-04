@@ -204,6 +204,10 @@ def chat_surface_honest_degraded_response(
             "Retry the same question and I'll answer all parts together."
         )
 
+    heavy_hint = _unmet_size_request_hint(model_execution, user_input)
+    if heavy_hint:
+        return heavy_hint
+
     # A turn pinned to ONE model has no second candidate by design: picking a concrete model means
     # "answer with this model", and silently substituting another would be a worse failure than
     # not answering. But the operator was told only "I couldn't get a usable model response",
@@ -428,6 +432,28 @@ def _typed_model_runtime_failure_hint(model_execution: Any) -> str:
     # not start because this computer was short on free memory".
     summary = ", then ".join(f"{name} {kind}" for name, kind in attempts)
     return f"{NO_ANSWER_LEAD}: {summary}. {NOTHING_MADE_UP} {TRY_AGAIN}"
+
+
+def _unmet_size_request_hint(model_execution: Any, user_input: str) -> str:
+    """Say so when the turn asked for a model size that nothing set up here has, so nothing ran.
+
+    Without this the turn ended "I couldn't get a usable model response", which names neither the cause nor the
+    way out: the routing block (``explicit_heavy_lane_unavailable``) happens before any model is tried.
+    """
+    if str(getattr(model_execution, "source", "") or "") != "autopilot_blocked":
+        return ""
+    details = getattr(model_execution, "details", None)
+    if not isinstance(details, dict) or details.get("reason") != "explicit_heavy_lane_unavailable":
+        return ""
+    from core.local_inference_autopilot import _user_model_size_text
+
+    sizes = _user_model_size_text(str(user_input or "")).split()
+    asked = f"a {sizes[-1].upper()} model" if sizes else "a large model"
+    return (
+        f"Your message reads as asking for {asked}, and no model that size is set up here, so I didn't answer "
+        "with a smaller one. Pick a model in the selector, or send it again without the size if it wasn't "
+        "about a model."
+    )
 
 
 def _single_candidate_failure_hint(model_execution: Any) -> str:
