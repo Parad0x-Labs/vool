@@ -1703,7 +1703,8 @@ def _explicit_heavy_requested(*, user_text: str, source_context: dict[str, Any] 
     if bool((source_context or {}).get("autopilot_allow_heavy_model")):
         return True
     requested = str((source_context or {}).get("requested_model") or "")
-    text = str(user_text or "")
+    # A concrete model pin is the person's choice of model: their words do not ask for another one.
+    text = "" if _pins_a_model(requested) else str(user_text or "")
     # "heavy" counts where it names a lane: the requested model value, or the person's own words when
     # "heavy" qualifies a model or lane ("use the heavy model for this"). Elsewhere it is an ordinary
     # adjective -- "running on grass or on a treadmill for a heavy beginner?" (Mac run on 6ad18da,
@@ -1717,11 +1718,25 @@ def _explicit_heavy_requested(*, user_text: str, source_context: dict[str, Any] 
     return _largest_parameter_size_b(requested, _user_model_size_text(text)) >= _HEAVY_PARAMETER_FLOOR_B
 
 
+def _pins_a_model(requested: str) -> bool:
+    """Whether the turn's model selection is a concrete pin rather than empty or an Auto lane.
+
+    With a pin, a size in the person's sentence is not a request for a different model: picking a model means
+    "answer with this one". Measured 2026-12-04 (served spend test, about 1 run in 20): a pinned cloud
+    lane and the words "a 135b synonym for fast" made the turn demand a 135B lane, none existed, and the pinned
+    model never ran ("I couldn't get a usable model response").
+    """
+    from core.auto_local_only_mode import is_auto_selection
+
+    value = str(requested or "").strip()
+    return bool(value) and not is_auto_selection(value)
+
+
 def _requested_heavy_marker(*, user_text: str, source_context: dict[str, Any] | None) -> str | None:
     """The size marker that made this a heavy request, for the routing proof, or None."""
 
     requested = str((source_context or {}).get("requested_model") or "")
-    text = str(user_text or "")
+    text = "" if _pins_a_model(requested) else str(user_text or "")
     size = _largest_parameter_size_b(requested, _user_model_size_text(text))
     if size < _HEAVY_PARAMETER_FLOOR_B:
         return None
