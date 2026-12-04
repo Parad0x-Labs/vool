@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "VOOL בוחר לכל שיחה",
     "settings.kit.local_none": "אין במחשב הזה",
     "settings.kit.local_ready": "{ready} מתוך {total} מוכנים",
-    "settings.kit.held": "מוחזק, העלות עדיין לא ידועה"
+    "settings.kit.held": "מוחזק, העלות עדיין לא ידועה",
+    "settings.kit.memory": "זיכרון",
+    "settings.kit.memory_paused": "מושהה",
+    "settings.kit.name": "איך VOOL קורא לך",
+    "settings.kit.name_unset": "לא הוגדר",
+    "settings.kit.remembered": "נשמר עליך"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

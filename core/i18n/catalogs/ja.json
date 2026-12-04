@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "チャットごとに VOOL が選択",
     "settings.kit.local_none": "このコンピューターにはありません",
     "settings.kit.local_ready": "{total} 個中 {ready} 個が準備完了",
-    "settings.kit.held": "保留中(費用は未確定)"
+    "settings.kit.held": "保留中(費用は未確定)",
+    "settings.kit.memory": "メモリー",
+    "settings.kit.memory_paused": "一時停止中",
+    "settings.kit.name": "VOOL での呼び名",
+    "settings.kit.name_unset": "未設定",
+    "settings.kit.remembered": "あなたについて記憶"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "يختار VOOL لكل محادثة",
     "settings.kit.local_none": "لا شيء على هذا الحاسوب",
     "settings.kit.local_ready": "{ready} من {total} جاهزة",
-    "settings.kit.held": "محجوز، التكلفة غير معروفة بعد"
+    "settings.kit.held": "محجوز، التكلفة غير معروفة بعد",
+    "settings.kit.memory": "الذاكرة",
+    "settings.kit.memory_paused": "متوقفة مؤقتًا",
+    "settings.kit.name": "كيف يناديك VOOL",
+    "settings.kit.name_unset": "غير محدد",
+    "settings.kit.remembered": "ما يتذكره عنك"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

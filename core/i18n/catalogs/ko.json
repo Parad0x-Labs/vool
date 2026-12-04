@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "채팅마다 VOOL이 선택",
     "settings.kit.local_none": "이 컴퓨터에 없음",
     "settings.kit.local_ready": "{total}개 중 {ready}개 준비됨",
-    "settings.kit.held": "보류됨, 비용 미확정"
+    "settings.kit.held": "보류됨, 비용 미확정",
+    "settings.kit.memory": "기억",
+    "settings.kit.memory_paused": "일시 중지됨",
+    "settings.kit.name": "VOOL이 부르는 이름",
+    "settings.kit.name_unset": "설정 안 됨",
+    "settings.kit.remembered": "기억하는 내용"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

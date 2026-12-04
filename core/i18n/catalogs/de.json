@@ -5898,9 +5898,14 @@
     "settings.kit.model_auto": "VOOL wählt pro Chat",
     "settings.kit.local_none": "Keine auf diesem Computer",
     "settings.kit.local_ready": "{ready} von {total} bereit",
-    "settings.kit.held": "Zurückgehalten, Kosten noch unbekannt"
+    "settings.kit.held": "Zurückgehalten, Kosten noch unbekannt",
+    "settings.kit.memory": "Gedächtnis",
+    "settings.kit.memory_paused": "Pausiert",
+    "settings.kit.name": "Wie VOOL dich nennt",
+    "settings.kit.name_unset": "Nicht festgelegt",
+    "settings.kit.remembered": "Über dich gemerkt"
   },
-  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
+  "source_catalog_sha256": "1cbc2986e24d33bc75a1e4e15ce17f3218fad5e788a4587c95e55eb6f3953fc3",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
