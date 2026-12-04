@@ -218,7 +218,8 @@ assert record_execution(session_id="openclaw:setup-served", turn_key="try-find",
     page.reload(wait_until="networkidle")
     page.wait_for_selector("#paneTitle", timeout=15_000)
     assert "setup" not in page.evaluate("window.__voolSettings.groups()")
-    assert page.inner_text("#paneTitle") == "General"
+    # With setup done, Settings opens on its first page, Quick settings (the ways in to what people change most).
+    assert page.inner_text("#paneTitle") == "Quick settings"
     assert page.locator(".nav-item[data-group='setup']").count() == 0
     page.close()
 
