@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Leisti šiam projektui",
     "disclosure.project_files_allowed": "Leista šiam projektui. Ruošiama užklausa su jos failais…",
     "settings.profile.default_email_value": "El. pašto nustatymuose pasirinkta pašto dėžutė",
-    "settings.usage.money_elsewhere": "Kiek kainavo mokami atsakymai, matysite skiltyje „Išlaidos mokamiems modeliams“."
+    "settings.usage.money_elsewhere": "Kiek kainavo mokami atsakymai, matysite skiltyje „Išlaidos mokamiems modeliams“.",
+    "settings.group.quick.title": "Greitieji nustatymai",
+    "settings.group.quick.blurb": "Dažniausiai keičiami nustatymai. Kiekvienas atsidaro savo vietoje.",
+    "settings.row.quick_settings.label": "Greitieji nustatymai",
+    "settings.row.quick_settings.help": "Kiekvienas įrašas atidaro patį nustatymą su jo paaiškinimu.",
+    "settings.quick.app_language": "Programos kalba",
+    "settings.quick.app_language_hint": "Meniu ir mygtukų kalba."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

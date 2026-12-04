@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "Bu proje için izin ver",
     "disclosure.project_files_allowed": "Bu proje için izin verildi. İstek dosyalarıyla hazırlanıyor…",
     "settings.profile.default_email_value": "E-posta ayarlarında seçilen posta kutusu",
-    "settings.usage.money_elsewhere": "Ücretli yanıtların maliyeti Ücretli modellere harcama altında."
+    "settings.usage.money_elsewhere": "Ücretli yanıtların maliyeti Ücretli modellere harcama altında.",
+    "settings.group.quick.title": "Hızlı ayarlar",
+    "settings.group.quick.blurb": "En çok değiştirilen ayarlar. Her biri bulunduğu yerde açılır.",
+    "settings.row.quick_settings.label": "Hızlı ayarlar",
+    "settings.row.quick_settings.help": "Her öğe, ayarın kendisini açıklamasıyla birlikte açar.",
+    "settings.quick.app_language": "Uygulama dili",
+    "settings.quick.app_language_hint": "Menülerin ve düğmelerin dili."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

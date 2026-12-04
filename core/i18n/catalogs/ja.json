@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "このプロジェクトで許可",
     "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…",
     "settings.profile.default_email_value": "メール設定で選んだメールボックス",
-    "settings.usage.money_elsewhere": "有料の回答にかかった費用は「有料モデルへの支出」にあります。"
+    "settings.usage.money_elsewhere": "有料の回答にかかった費用は「有料モデルへの支出」にあります。",
+    "settings.group.quick.title": "クイック設定",
+    "settings.group.quick.blurb": "よく変更される設定です。それぞれ本来の場所で開きます。",
+    "settings.row.quick_settings.label": "クイック設定",
+    "settings.row.quick_settings.help": "各項目は、その設定自体を説明付きで開きます。",
+    "settings.quick.app_language": "アプリの言語",
+    "settings.quick.app_language_hint": "メニューとボタンの言語です。"
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

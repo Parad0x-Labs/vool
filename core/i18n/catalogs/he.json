@@ -5864,9 +5864,15 @@
     "disclosure.allow_project_files": "לאפשר לפרויקט הזה",
     "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…",
     "settings.profile.default_email_value": "תיבת הדואר שנבחרה בהגדרות הדוא\"ל",
-    "settings.usage.money_elsewhere": "העלות של תשובות בתשלום מופיעה תחת הוצאות על מודלים בתשלום."
+    "settings.usage.money_elsewhere": "העלות של תשובות בתשלום מופיעה תחת הוצאות על מודלים בתשלום.",
+    "settings.group.quick.title": "הגדרות מהירות",
+    "settings.group.quick.blurb": "ההגדרות שאנשים משנים הכי הרבה. כל אחת נפתחת במקום שבו היא נמצאת.",
+    "settings.row.quick_settings.label": "הגדרות מהירות",
+    "settings.row.quick_settings.help": "כל פריט פותח את ההגדרה עצמה, עם ההסבר שלה.",
+    "settings.quick.app_language": "שפת האפליקציה",
+    "settings.quick.app_language_hint": "השפה של התפריטים והכפתורים."
   },
-  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
+  "source_catalog_sha256": "147b0aeea2fd649cedecccada66d42c8ea682a3d527a59abb760659cf1d6d030",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
