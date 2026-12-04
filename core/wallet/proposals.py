@@ -504,7 +504,6 @@ def transition(proposal_id: str, new_state: str, *, detail: dict[str, Any] | Non
 __all__ = [
     "EVENT_APPROVAL_REFUSED",
     "ORIGINS",
-    "RETIRED_ORIGINS",
     "ORIGIN_MODEL",
     "ORIGIN_MPP_PAYKIT",
     "ORIGIN_PLUGIN",
@@ -514,6 +513,7 @@ __all__ = [
     "ORIGIN_X402_PAYKIT",
     "ORIGIN_X402_SDK",
     "PAYKIT_ORIGINS",
+    "RETIRED_ORIGINS",
     "STATE_APPROVED",
     "STATE_AWAITING_SIGNATURE",
     "STATE_BROADCAST",
