@@ -124,6 +124,8 @@ function mountInto(host){
     return request('GET', '/api/calendar/accounts').then(function(j){
       if (!j.ok) { say(CTF('vcs.status.unavailable', 'Calendar accounts are unavailable: {reason}', {reason: (j.error || j.detail || ('HTTP ' + j.http_status))}), true); return; }
       view = j; paint();
+      /* Settings' status card reads the same answer. */
+      try { document.dispatchEvent(new CustomEvent('vool:source-read', {detail: {url: '/api/calendar/accounts', data: j}})); } catch (e) {}
       say('');   /* loaded: the "Loading…" line must not stay above a list that is already drawn */
     }).catch(function(){ say(CT('notif.no_answer', 'VOOL did not answer; nothing was changed.'), true); });
   }

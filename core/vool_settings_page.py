@@ -2305,6 +2305,40 @@ const STATUS_FOLLOW = new Set();
     if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
     Array.from(STATUS_FOLLOW).forEach(f => f());
   }));
+/* Email at a glance: the accounts and whether each can be used, the account VOOL sends from, and whether sending is held. */
+SECTION_STATUS_READS.email = ['/api/email/accounts', '/api/email/recovery'];
+SECTION_STATUS.email = () => {
+  const acc = state.sources['/api/email/accounts'];
+  const rec = state.sources['/api/email/recovery'];
+  const list = acc && Array.isArray(acc.accounts) ? acc.accounts : null;
+  const broken = list ? list.filter(a => a.state !== 'configured' || a.error).length : 0;
+  const dflt = list && (list.find(a => a.is_default) || null);
+  const items = [
+    { label: T('settings.kit.email_accounts', 'Email accounts'), tone: broken ? 'warn' : 'info', row: 'email_accounts',
+      value: !list ? undefined : !list.length ? T('settings.kit.none_yet', 'None yet')
+        : broken ? tfmt('settings.kit.accounts_broken', '{n} need a look', { n: broken }) : String(list.length) },
+  ];
+  if (list && list.length) items.push({ label: T('settings.kit.sends_from', 'Sends from'), tone: 'info', row: 'email_accounts',
+    value: dflt ? emailAccountShown(dflt) : T('settings.kit.name_unset', 'Not set') });
+  items.push({ label: T('settings.kit.sending', 'Sending'), row: 'email_recovery', tone: rec && rec.send_hold ? 'warn' : 'on',
+    value: !rec || rec.ok === false ? undefined : rec.send_hold ? T('settings.kit.sending_held', 'On hold') : T('settings.kit.sending_ok', 'Not held') });
+  return items;
+};
+function emailAccountShown(a) { return String(a.address || a.account || ''); }
+/* Calendars at a glance: each account and its state, in the words its own card uses. */
+SECTION_STATUS_READS.calendars = ['/api/calendar/accounts'];
+SECTION_STATUS.calendars = () => {
+  const got = state.sources['/api/calendar/accounts'];
+  if (!got || got.ok === false || !Array.isArray(got.accounts)) return [{ label: T('settings.kit.calendar_accounts', 'Calendar accounts'), value: undefined, row: 'calendar_accounts_panel' }];
+  if (!got.accounts.length) return [{ label: T('settings.kit.calendar_accounts', 'Calendar accounts'), value: T('settings.kit.none_yet', 'None yet'), tone: 'info', row: 'calendar_accounts_panel' }];
+  return got.accounts.slice(0, 6).map(a => {
+    /* Connected is said only once a calendar was really read, as on the account's own card. */
+    const read = (a.calendars || []).some(c => c.present !== false);
+    const fine = a.status === 'connected' && read;
+    const word = a.status === 'connected' && !read ? T('vcs.state.unconfirmed', 'Not confirmed yet') : T('vcs.state.' + a.status, String(a.status || ''));
+    return { label: String(a.label || a.provider || ''), row: 'calendar_accounts_panel', tone: fine ? 'on' : 'warn', value: word };
+  });
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));

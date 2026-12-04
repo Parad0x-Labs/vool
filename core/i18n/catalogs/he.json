@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "במבט מהיר",
     "settings.kit.unknown": "לא ניתן לקרוא",
     "settings.kit.needs": "{n} לבדיקה",
-    "settings.kit.all_set": "הכול מוכן"
+    "settings.kit.all_set": "הכול מוכן",
+    "settings.kit.email_accounts": "חשבונות דוא״ל",
+    "settings.kit.none_yet": "עדיין אין",
+    "settings.kit.accounts_broken": "{n} דורשים בדיקה",
+    "settings.kit.sends_from": "שולח מ־",
+    "settings.kit.sending": "שליחה",
+    "settings.kit.sending_held": "מושהה",
+    "settings.kit.sending_ok": "לא מושהה",
+    "settings.kit.calendar_accounts": "חשבונות יומן",
+    "settings.kit.name_unset": "לא הוגדר"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "39e6fb467855e8bf20923c65a80f0f57342fe014870b4d9e85e4e36e01f16557",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

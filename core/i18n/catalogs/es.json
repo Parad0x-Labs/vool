@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "De un vistazo",
     "settings.kit.unknown": "No se pudo leer",
     "settings.kit.needs": "{n} por revisar",
-    "settings.kit.all_set": "Todo listo"
+    "settings.kit.all_set": "Todo listo",
+    "settings.kit.email_accounts": "Cuentas de correo",
+    "settings.kit.none_yet": "Ninguna todavía",
+    "settings.kit.accounts_broken": "{n} por revisar",
+    "settings.kit.sends_from": "Envía desde",
+    "settings.kit.sending": "Envío",
+    "settings.kit.sending_held": "En espera",
+    "settings.kit.sending_ok": "Sin retener",
+    "settings.kit.calendar_accounts": "Cuentas de calendario",
+    "settings.kit.name_unset": "Sin definir"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "39e6fb467855e8bf20923c65a80f0f57342fe014870b4d9e85e4e36e01f16557",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

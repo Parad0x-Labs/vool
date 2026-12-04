@@ -5863,7 +5863,16 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.email_accounts": "Email accounts",
+    "settings.kit.none_yet": "None yet",
+    "settings.kit.accounts_broken": "{n} need a look",
+    "settings.kit.sends_from": "Sends from",
+    "settings.kit.sending": "Sending",
+    "settings.kit.sending_held": "On hold",
+    "settings.kit.sending_ok": "Not held",
+    "settings.kit.calendar_accounts": "Calendar accounts",
+    "settings.kit.name_unset": "Not set"
   },
   "html_keys": [
     "bypass.modal_limits",

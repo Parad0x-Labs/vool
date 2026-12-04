@@ -5863,9 +5863,18 @@
     "settings.kit.glance": "한눈에 보기",
     "settings.kit.unknown": "읽을 수 없음",
     "settings.kit.needs": "확인 필요 {n}개",
-    "settings.kit.all_set": "모두 설정됨"
+    "settings.kit.all_set": "모두 설정됨",
+    "settings.kit.email_accounts": "이메일 계정",
+    "settings.kit.none_yet": "아직 없음",
+    "settings.kit.accounts_broken": "{n}개 확인 필요",
+    "settings.kit.sends_from": "보내는 계정",
+    "settings.kit.sending": "보내기",
+    "settings.kit.sending_held": "보류됨",
+    "settings.kit.sending_ok": "보류 없음",
+    "settings.kit.calendar_accounts": "캘린더 계정",
+    "settings.kit.name_unset": "설정 안 됨"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "39e6fb467855e8bf20923c65a80f0f57342fe014870b4d9e85e4e36e01f16557",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
