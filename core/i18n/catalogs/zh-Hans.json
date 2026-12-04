@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "概览",
     "settings.kit.unknown": "无法读取",
     "settings.kit.needs": "{n} 项需要查看",
-    "settings.kit.all_set": "一切就绪"
+    "settings.kit.all_set": "一切就绪",
+    "settings.kit.model_auto": "由 VOOL 为每个对话选择",
+    "settings.kit.local_none": "这台电脑上没有",
+    "settings.kit.local_ready": "{total} 个中 {ready} 个就绪"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "274588c60fdf5c072f08ea19317711374d61fb9a9eda910cbf64121730c7bc36",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

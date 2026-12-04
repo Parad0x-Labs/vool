@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "Коротко",
     "settings.kit.unknown": "Не вдалося прочитати",
     "settings.kit.needs": "Перевірити: {n}",
-    "settings.kit.all_set": "Усе гаразд"
+    "settings.kit.all_set": "Усе гаразд",
+    "settings.kit.model_auto": "VOOL обирає для кожного чату",
+    "settings.kit.local_none": "На цьому комп’ютері немає",
+    "settings.kit.local_ready": "Готово {ready} з {total}"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "274588c60fdf5c072f08ea19317711374d61fb9a9eda910cbf64121730c7bc36",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

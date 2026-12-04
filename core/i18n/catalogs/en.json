@@ -5863,7 +5863,10 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.model_auto": "VOOL picks for each chat",
+    "settings.kit.local_none": "None on this computer",
+    "settings.kit.local_ready": "{ready} of {total} ready"
   },
   "html_keys": [
     "bypass.modal_limits",
