@@ -6244,7 +6244,7 @@ function widgetPhoneAccess(host) {
     const setUp=on('chat') || (device.permission_revision || 0)>0;
     if(setUp && setupFor!==device.device_id && !phoneEditing[device.device_id] && settled) {
       const done=el('div','phone-quick phone-quick-set');
-      const files=!on('computer_tools')?T('phone.setup.files_none','None'):(scopeNow.mode==='folders'?T('phone.setup.files_folders','Only the folders I choose'):T('phone.setup.files_all','Everything on this computer'));
+      const files=!on('computer_tools')?T('phone.setup.files_none','None'):(scopeNow.mode==='folders'?T('phone.setup.files_folders','Only the folders I choose'):scopeNow.mode==='files'?T('phone.setup.files_all','All my files'):T('phone.setup.files_everything','All my files, plus apps, commands and accounts'));
       done.appendChild(el('p','phone-quick-lead',T('phone.setup.is_ready','Ready to use.')));
       done.appendChild(el('p','help',[T('phone.setup.models','Online lookups')+': '+(on('paid_services')?T('phone.setup.models_cloud','Look things up online'):T('phone.setup.models_local','Off')),
         T('phone.setup.files','Files')+': '+files,
@@ -6267,14 +6267,16 @@ function widgetPhoneAccess(host) {
     const models=group(T('phone.setup.models','Online lookups'),[['local',T('phone.setup.models_local','Off')],['cloud',T('phone.setup.models_cloud','Look things up online')]],on('paid_services')?'cloud':'local');
     models.set.appendChild(el('p','help',T('phone.setup.models_help','Lookups use free web sources only. Your paid models and keys are only used from the computer itself.')));
     const scope=device.file_scope || {};
-    const files=group(T('phone.setup.files','Files'),[['none',T('phone.setup.files_none','None')],['folders',T('phone.setup.files_folders','Only the folders I choose')],['all',T('phone.setup.files_all','Everything on this computer')]],
-      !on('computer_tools')?'none':(scope.mode==='folders'?'folders':'all'));
+    /* Files and the rest of the computer are separate choices: "All my files" opens file tools only, as chosen
+       folders do; apps, commands and accounts are the last choice of their own (SETTINGS-AUDIT 2026-12-04). */
+    const files=group(T('phone.setup.files','Files'),[['none',T('phone.setup.files_none','None')],['folders',T('phone.setup.files_folders','Only the folders I choose')],['files',T('phone.setup.files_all','All my files')],['all',T('phone.setup.files_everything','All my files, plus apps, commands and accounts')]],
+      !on('computer_tools')?'none':(scope.mode==='folders'?'folders':scope.mode==='files'?'files':'all'));
     const folders=el('textarea','inp');folders.rows=3;folders.value=(scope.folders || []).join('\n');folders.placeholder='~/Documents';
     folders.setAttribute('aria-label',T('phone.setup.folders','Folders, one per line'));
     const folderLine=field(files.set,T('phone.setup.folders','Folders, one per line'),folders,true);
     const quickAdd=el('div','phone-actions');['~/Documents','~/Desktop','~/Downloads'].forEach(path=>{const add=el('button','btn',path);add.type='button';add.onclick=()=>{const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.includes(path))list.push(path);folders.value=list.join('\n');};quickAdd.appendChild(add);});
     files.set.appendChild(quickAdd);
-    files.set.appendChild(el('p','help',T('phone.setup.files_help','Only the folders I choose: the phone can open and change files there, and nothing else. Everything: files, apps, commands and your accounts on this computer.')));
+    files.set.appendChild(el('p','help',T('phone.setup.files_help','The phone can open and change files in the folders you choose, or in all of yours. Apps, commands and your accounts on this computer only with the last choice.')));
     const pays=!moneyShown(device)?{set:el('fieldset'),radios:{},value:()=>on('payment_propose')?'on':'off'}:group(T('phone.setup.payments','Payments'),[['off',T('phone.setup.payments_off','Off')],['on',T('phone.setup.payments_on','On, with limits')]],on('payment_propose')?'on':'off');
     const payBox=el('div','phone-quick-pay');pays.set.appendChild(payBox);
     const payAccount=accountSelect((device.payment_cap || {}).wallet_id);payBox.appendChild(payAccount);
@@ -6310,6 +6312,7 @@ function widgetPhoneAccess(host) {
       const rules=Object.fromEntries(Object.entries(chosen).filter(([name,value])=>value!==on(name)));
       const body={operation:'device_rules',device_id:device.device_id,expected_permission_revision:device.permission_revision || 0,rules};
       if(fileChoice==='all')body.file_scope={mode:'all'};
+      if(fileChoice==='files')body.file_scope={mode:'files'};
       if(fileChoice==='folders'){const list=folders.value.split('\n').map(v=>v.trim()).filter(Boolean);if(!list.length){say.textContent=T('phone.setup.need_folder','Add at least one folder.');return;}body.file_scope={mode:'folders',folders:list};}
       if(payOn && (!on('payment_propose') || per.value!==(cap.per_payment || '') || daily.value!==(cap.daily || '') || payAccount.value!==((device.payment_cap || {}).wallet_id || '') || pin.value)){
         const selected=accounts.find(a=>a.wallet_id===payAccount.value);if(!selected){say.textContent=T('phone.setup_wallet','Set up a wallet on your computer first.');return;}

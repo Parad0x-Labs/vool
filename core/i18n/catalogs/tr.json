@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Dosyalar",
     "phone.setup.files_none": "Hiçbiri",
     "phone.setup.files_folders": "Yalnızca seçtiğim klasörler",
-    "phone.setup.files_all": "Bu bilgisayardaki her şey",
+    "phone.setup.files_all": "Tüm dosyalarım",
     "phone.setup.folders": "Klasörler, her satıra bir tane",
-    "phone.setup.files_help": "Yalnızca seçtiğim klasörler: telefon yalnızca oradaki dosyaları açıp değiştirebilir. Her şey: bu bilgisayardaki dosyalar, uygulamalar, komutlar ve hesaplarınız.",
+    "phone.setup.files_help": "Telefon, seçtiğiniz klasörlerdeki ya da tüm klasörlerinizdeki dosyaları açıp değiştirebilir. Bu bilgisayardaki uygulamalar, komutlar ve hesaplarınız yalnızca son seçenekle.",
     "phone.setup.payments": "Ödemeler",
     "phone.setup.payments_off": "Kapalı",
     "phone.setup.payments_on": "Açık, sınırlarla",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Bu sınırlarla aç",
     "bets.need_limits": "Bahsi açmak için iki sınırı da 0'ın üzerine ayarlayın.",
     "bets.limits_saved_plain": "Sınırlar kaydedildi.",
-    "bets.turned_off": "Bahis kapalı. Hiçbir bahis yapılmaz ve hiçbir izin bahis yapamaz."
+    "bets.turned_off": "Bahis kapalı. Hiçbir bahis yapılmaz ve hiçbir izin bahis yapamaz.",
+    "phone.setup.files_everything": "Tüm dosyalarım, ayrıca uygulamalar, komutlar ve hesaplar"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

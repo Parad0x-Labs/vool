@@ -4166,9 +4166,9 @@
     "phone.setup.files": "फ़ाइलें",
     "phone.setup.files_none": "कोई नहीं",
     "phone.setup.files_folders": "सिर्फ़ मेरे चुने हुए फ़ोल्डर",
-    "phone.setup.files_all": "इस कंप्यूटर पर सब कुछ",
+    "phone.setup.files_all": "मेरी सभी फ़ाइलें",
     "phone.setup.folders": "फ़ोल्डर, हर पंक्ति में एक",
-    "phone.setup.files_help": "सिर्फ़ मेरे चुने हुए फ़ोल्डर: फ़ोन वहाँ की फ़ाइलें खोल और बदल सकता है, और कुछ नहीं। सब कुछ: इस कंप्यूटर की फ़ाइलें, ऐप, कमांड और आपके खाते।",
+    "phone.setup.files_help": "फ़ोन आपके चुने फ़ोल्डरों में, या आपके सभी फ़ोल्डरों में फ़ाइलें खोल और बदल सकता है। इस कंप्यूटर के ऐप, कमांड और आपके खाते केवल आख़िरी विकल्प के साथ।",
     "phone.setup.payments": "भुगतान",
     "phone.setup.payments_off": "बंद",
     "phone.setup.payments_on": "चालू, सीमाओं के साथ",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "इन सीमाओं के साथ चालू करें",
     "bets.need_limits": "दांव चालू करने के लिए दोनों सीमाएँ 0 से ऊपर रखें।",
     "bets.limits_saved_plain": "सीमाएँ सहेजी गईं।",
-    "bets.turned_off": "दांव बंद है। कोई दांव नहीं लगता, और कोई अनुमति भी दांव नहीं लगा सकती।"
+    "bets.turned_off": "दांव बंद है। कोई दांव नहीं लगता, और कोई अनुमति भी दांव नहीं लगा सकती।",
+    "phone.setup.files_everything": "मेरी सभी फ़ाइलें, साथ ही ऐप, कमांड और खाते"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

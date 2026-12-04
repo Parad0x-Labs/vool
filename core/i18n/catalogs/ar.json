@@ -4166,9 +4166,9 @@
     "phone.setup.files": "الملفات",
     "phone.setup.files_none": "لا شيء",
     "phone.setup.files_folders": "المجلدات التي أختارها فقط",
-    "phone.setup.files_all": "كل شيء على هذا الكمبيوتر",
+    "phone.setup.files_all": "كل ملفاتي",
     "phone.setup.folders": "المجلدات، مجلد في كل سطر",
-    "phone.setup.files_help": "المجلدات التي أختارها فقط: يستطيع الهاتف فتح الملفات وتغييرها هناك، ولا شيء غير ذلك. كل شيء: الملفات والتطبيقات والأوامر وحساباتك على هذا الكمبيوتر.",
+    "phone.setup.files_help": "يمكن للهاتف فتح الملفات وتغييرها في المجلدات التي تختارها، أو في كل مجلداتك. التطبيقات والأوامر وحساباتك على هذا الكمبيوتر مع الخيار الأخير فقط.",
     "phone.setup.payments": "المدفوعات",
     "phone.setup.payments_off": "متوقفة",
     "phone.setup.payments_on": "مفعّلة، مع حدود",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "تشغيل بهذه الحدود",
     "bets.need_limits": "اضبط الحدّين فوق 0 لتشغيل الرهان.",
     "bets.limits_saved_plain": "تم حفظ الحدود.",
-    "bets.turned_off": "الرهان متوقف. لا يُوضع أي رهان، ولا يمكن لأي إذن أن يضع رهانًا."
+    "bets.turned_off": "الرهان متوقف. لا يُوضع أي رهان، ولا يمكن لأي إذن أن يضع رهانًا.",
+    "phone.setup.files_everything": "كل ملفاتي، إضافةً إلى التطبيقات والأوامر والحسابات"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

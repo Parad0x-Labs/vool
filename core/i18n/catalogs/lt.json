@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Failai",
     "phone.setup.files_none": "Nieko",
     "phone.setup.files_folders": "Tik mano pasirinkti aplankai",
-    "phone.setup.files_all": "Viskas šiame kompiuteryje",
+    "phone.setup.files_all": "Visi mano failai",
     "phone.setup.folders": "Aplankai, po vieną eilutėje",
-    "phone.setup.files_help": "Tik mano pasirinkti aplankai: telefonas gali ten atverti ir keisti failus, bet nieko daugiau. Viskas: failai, programos, komandos ir jūsų paskyros šiame kompiuteryje.",
+    "phone.setup.files_help": "Telefonas gali atidaryti ir keisti failus jūsų pasirinktuose aplankuose arba visuose jūsų aplankuose. Šio kompiuterio programos, komandos ir paskyros – tik su paskutiniu pasirinkimu.",
     "phone.setup.payments": "Mokėjimai",
     "phone.setup.payments_off": "Išjungta",
     "phone.setup.payments_on": "Įjungta, su ribomis",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Įjungti su šiomis ribomis",
     "bets.need_limits": "Kad įjungtumėte statymus, nustatykite abi ribas didesnes nei 0.",
     "bets.limits_saved_plain": "Ribos išsaugotos.",
-    "bets.turned_off": "Statymai išjungti. Nedaromas joks statymas, ir joks leidimas negali jo atlikti."
+    "bets.turned_off": "Statymai išjungti. Nedaromas joks statymas, ir joks leidimas negali jo atlikti.",
+    "phone.setup.files_everything": "Visi mano failai, taip pat programos, komandos ir paskyros"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

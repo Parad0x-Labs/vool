@@ -4166,9 +4166,9 @@
     "phone.setup.files": "파일",
     "phone.setup.files_none": "없음",
     "phone.setup.files_folders": "내가 고른 폴더만",
-    "phone.setup.files_all": "이 컴퓨터의 모든 것",
+    "phone.setup.files_all": "내 모든 파일",
     "phone.setup.folders": "폴더, 한 줄에 하나씩",
-    "phone.setup.files_help": "내가 고른 폴더만: 휴대폰이 그 폴더의 파일을 열고 바꿀 수 있으며, 그 외에는 아무것도 할 수 없습니다. 모든 것: 이 컴퓨터의 파일, 앱, 명령, 계정.",
+    "phone.setup.files_help": "휴대폰은 선택한 폴더 또는 모든 폴더의 파일을 열고 바꿀 수 있습니다. 이 컴퓨터의 앱, 명령, 계정은 마지막 선택에서만 허용됩니다.",
     "phone.setup.payments": "결제",
     "phone.setup.payments_off": "끔",
     "phone.setup.payments_on": "켬(한도 있음)",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "이 한도로 켜기",
     "bets.need_limits": "베팅을 켜려면 두 한도를 모두 0보다 크게 설정하세요.",
     "bets.limits_saved_plain": "한도를 저장했습니다.",
-    "bets.turned_off": "베팅이 꺼졌습니다. 어떤 베팅도 하지 않으며, 어떤 권한으로도 베팅할 수 없습니다."
+    "bets.turned_off": "베팅이 꺼졌습니다. 어떤 베팅도 하지 않으며, 어떤 권한으로도 베팅할 수 없습니다.",
+    "phone.setup.files_everything": "내 모든 파일과 앱, 명령, 계정"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
