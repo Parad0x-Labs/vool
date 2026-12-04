@@ -1,7 +1,7 @@
 """Settings search finds a choice drawn inside a panel, and opens the panel at it.
 
 Before: the search read only each row's own name, help and search words. A choice drawn inside a
-panel ("Files attached here" in the project cloud rules, "Quiet hours" in notifications, the
+panel ("Attachments in this project" in the project cloud rules, "Quiet hours" in notifications, the
 Telegram tab of the phone page) was not found, so "attachments", "email alerts" or "turn off the
 internet" said nothing matched, and "Telegram" opened API Keys instead of the phone page.
 
@@ -50,7 +50,7 @@ def test_search_reaches_choices_inside_panels(tmp_path):
 
                 found = _search(page, "attachments")
                 assert found["row"] == "cloud_disclosure", found
-                assert found["nested"] and "attached" in found["nested"].lower(), found
+                assert found["nested"] and "attachments in this project" in found["nested"].lower(), found
 
                 found = _search(page, "quiet hours")
                 assert found["row"] == "notifications_panel", found
@@ -58,7 +58,8 @@ def test_search_reaches_choices_inside_panels(tmp_path):
 
                 assert _search(page, "Telegram")["row"] == "phone_access"
                 assert _search(page, "stop going online")["row"] == "automatic_checks"
-                assert _search(page, "turn off the internet")["row"] in {"web_lookups", "automatic_checks"}
+                # "Keep VOOL offline" is the one switch for it.
+                assert _search(page, "turn off the internet")["row"] == "keep_offline"
                 assert _search(page, "email alerts")["row"] == "notifications_panel"
                 # A choice inside a panel, typed in another app language: found by its German label.
                 with page.expect_navigation(wait_until="networkidle"):
