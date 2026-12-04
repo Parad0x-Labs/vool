@@ -5870,7 +5870,7 @@
     "approval.action.kalshi.markets": "išvardyti atviras Kalshi rinkas",
     "approval.action.kalshi.portfolio": "perskaityti jūsų Kalshi likutį ir pozicijas"
   },
-  "source_catalog_sha256": "51a7acd3002cee7e573da887398301bb0a7da2690d5fa119dda91cdb0bf516e9",
+  "source_catalog_sha256": "d12565bdfa560886baf17f125ffa4f07700edc5553e05b2f9d4aae717491c6fe",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
