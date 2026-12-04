@@ -5911,9 +5911,12 @@
     "settings.kit.sending": "送信",
     "settings.kit.sending_held": "保留中",
     "settings.kit.sending_ok": "保留なし",
-    "settings.kit.calendar_accounts": "カレンダーアカウント"
+    "settings.kit.calendar_accounts": "カレンダーアカウント",
+    "settings.kit.away_failed": "開始できませんでした",
+    "settings.kit.phones": "ペアリング済みの電話",
+    "settings.kit.chat_apps": "チャットアプリ"
   },
-  "source_catalog_sha256": "3076557f32d7196d39b6068ec80dabdc1feef19dae2be75be723ab2b3cccdec5",
+  "source_catalog_sha256": "5789a8250cab468659697cbdfc38d27360561be997839b999f5cf5b4cd0cc8bc",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

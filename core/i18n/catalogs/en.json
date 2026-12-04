@@ -5911,7 +5911,10 @@
     "settings.kit.sending": "Sending",
     "settings.kit.sending_held": "On hold",
     "settings.kit.sending_ok": "Not held",
-    "settings.kit.calendar_accounts": "Calendar accounts"
+    "settings.kit.calendar_accounts": "Calendar accounts",
+    "settings.kit.away_failed": "Could not start",
+    "settings.kit.phones": "Paired phones",
+    "settings.kit.chat_apps": "Chat apps"
   },
   "html_keys": [
     "bypass.modal_limits",
