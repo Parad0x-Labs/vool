@@ -5893,9 +5893,10 @@
     "settings.kit.glance": "한눈에 보기",
     "settings.kit.unknown": "읽을 수 없음",
     "settings.kit.needs": "확인 필요 {n}개",
-    "settings.kit.all_set": "모두 설정됨"
+    "settings.kit.all_set": "모두 설정됨",
+    "settings.kit.offline": "이 컴퓨터 전체 오프라인"
   },
-  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
+  "source_catalog_sha256": "618195aaede6a12c54182c97e804923fd7473e611fd90bf10b630e8365901c35",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
