@@ -14,7 +14,7 @@ short, label-like messages are kept: sentences of help and error text would make
 from __future__ import annotations
 
 import re
-from functools import lru_cache
+from functools import cache
 
 _DECLARATION = re.compile(r"(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(")
 _CALL = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(")
@@ -160,7 +160,7 @@ def panel_keys(page: str, english: dict[str, str]) -> dict[str, list[str]]:
         end = _block_end(render, start) if match.group(2) == "{" else render.find(";", start) + 1
         roots[match.group(1)] = render[start:end]
 
-    @lru_cache(maxsize=None)
+    @cache
     def reach(name: str) -> frozenset[str]:
         seen: set[str] = set()
         keys: set[str] = set()
