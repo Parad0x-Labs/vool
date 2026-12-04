@@ -5897,7 +5897,8 @@
     "settings.kit.offline": "Offline for this whole computer",
     "settings.kit.model_auto": "VOOL picks for each chat",
     "settings.kit.local_none": "None on this computer",
-    "settings.kit.local_ready": "{ready} of {total} ready"
+    "settings.kit.local_ready": "{ready} of {total} ready",
+    "settings.kit.held": "Held, cost not known yet"
   },
   "html_keys": [
     "bypass.modal_limits",

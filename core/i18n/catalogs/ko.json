@@ -5897,9 +5897,10 @@
     "settings.kit.offline": "이 컴퓨터 전체 오프라인",
     "settings.kit.model_auto": "채팅마다 VOOL이 선택",
     "settings.kit.local_none": "이 컴퓨터에 없음",
-    "settings.kit.local_ready": "{total}개 중 {ready}개 준비됨"
+    "settings.kit.local_ready": "{total}개 중 {ready}개 준비됨",
+    "settings.kit.held": "보류됨, 비용 미확정"
   },
-  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
+  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

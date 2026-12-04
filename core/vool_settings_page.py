@@ -948,6 +948,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="ram_reserve_pct",
+                    advanced=True,
                     card="limits",
                     hint="Memory VOOL always leaves free for you.",
                     label="Memory kept free for your other apps",
@@ -970,6 +971,7 @@ def _settings_groups() -> list[dict]:
                 ),
                 _row(
                     id="daily_token_budget",
+                    advanced=True,
                     card="limits",
                     hint="A daily guide for cloud use. Not a hard stop.",
                     label="Daily cloud use guide",
@@ -2479,6 +2481,26 @@ SECTION_STATUS.models = () => {
     { label: T('settings.row.local_models.label', 'Local models'), value: localWord, tone: 'info', row: 'local_models' },
     { label: T('settings.row.model_own_tools.label', "Use the model's own tools"), value: tools === undefined ? undefined : (tools ? T('settings.switch.on', 'On') : T('settings.switch.off', 'Off')), tone: tools ? 'on' : 'off', row: 'model_own_tools' },
   ];
+};
+/* Usage & Budgets at a glance: paid spending against its limits (when paid models can be used at all), and the
+   memory VOOL leaves free. A limit nearly or fully used is the one thing here that needs a look. */
+SECTION_STATUS_READS.budgets = (g) => ['/api/settings/prefs'].concat(g.rows.some(r => r.id === 'spend') ? ['/api/spend'] : []);
+SECTION_STATUS.budgets = (g) => {
+  const items = [];
+  if (g.rows.some(r => r.id === 'spend')) {
+    const got = state.sources['/api/spend'];
+    const win = (w) => w && typeof w.counted_usd === 'number'
+      ? tfmt('spend.of_limit', '{used} of {limit}', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd) }) : undefined;
+    const tone = (w) => w && (w.state === 'near' || w.state === 'reached') ? 'warn' : 'info';
+    items.push({ label: T('spend.today', 'Today'), value: win(got && got.today), tone: tone(got && got.today), row: 'spend' });
+    items.push({ label: T('spend.month', 'This month'), value: win(got && got.month), tone: tone(got && got.month), row: 'spend' });
+    const held = got && got.today && got.today.held_usd > 0 ? got.today.held_usd : 0;
+    if (held) items.push({ label: T('settings.kit.held', 'Held, cost not known yet'), value: spendMoney(held), tone: 'info', row: 'spend' });
+  }
+  const prefs = state.sources['/api/settings/prefs'] || {};
+  items.push({ label: T('settings.row.ram_reserve_pct.label', 'Memory kept free for your other apps'),
+    value: typeof prefs.ram_reserve_pct === 'number' ? prefs.ram_reserve_pct + '%' : undefined, tone: 'info', row: 'ram_reserve_pct' });
+  return items;
 };
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);

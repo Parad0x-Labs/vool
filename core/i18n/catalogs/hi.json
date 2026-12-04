@@ -5897,9 +5897,10 @@
     "settings.kit.offline": "इस पूरे कंप्यूटर के लिए ऑफ़लाइन",
     "settings.kit.model_auto": "हर चैट के लिए VOOL चुनता है",
     "settings.kit.local_none": "इस कंप्यूटर पर कोई नहीं",
-    "settings.kit.local_ready": "{total} में से {ready} तैयार"
+    "settings.kit.local_ready": "{total} में से {ready} तैयार",
+    "settings.kit.held": "रोका गया, लागत अभी पता नहीं"
   },
-  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
+  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

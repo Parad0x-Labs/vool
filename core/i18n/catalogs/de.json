@@ -5897,9 +5897,10 @@
     "settings.kit.offline": "Offline für diesen ganzen Computer",
     "settings.kit.model_auto": "VOOL wählt pro Chat",
     "settings.kit.local_none": "Keine auf diesem Computer",
-    "settings.kit.local_ready": "{ready} von {total} bereit"
+    "settings.kit.local_ready": "{ready} von {total} bereit",
+    "settings.kit.held": "Zurückgehalten, Kosten noch unbekannt"
   },
-  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
+  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

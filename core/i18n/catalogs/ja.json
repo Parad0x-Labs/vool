@@ -5897,9 +5897,10 @@
     "settings.kit.offline": "このコンピューター全体でオフライン",
     "settings.kit.model_auto": "チャットごとに VOOL が選択",
     "settings.kit.local_none": "このコンピューターにはありません",
-    "settings.kit.local_ready": "{total} 個中 {ready} 個が準備完了"
+    "settings.kit.local_ready": "{total} 個中 {ready} 個が準備完了",
+    "settings.kit.held": "保留中(費用は未確定)"
   },
-  "source_catalog_sha256": "9965235f8da646f9db32b7a45c4448db919a22e5fd41fa5e3ff4dceba43c4725",
+  "source_catalog_sha256": "79dc238108a821f7e567bdd9345204be551c3127eeb546ebd579e60249effc1c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
