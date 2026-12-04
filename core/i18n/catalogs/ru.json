@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Файлы",
     "phone.setup.files_none": "Нет",
     "phone.setup.files_folders": "Только выбранные мной папки",
-    "phone.setup.files_all": "Всё на этом компьютере",
+    "phone.setup.files_all": "Все мои файлы",
     "phone.setup.folders": "Папки, по одной в строке",
-    "phone.setup.files_help": "Только выбранные мной папки: телефон сможет открывать и менять файлы в них, и больше ничего. Всё: файлы, приложения, команды и ваши аккаунты на этом компьютере.",
+    "phone.setup.files_help": "Телефон может открывать и менять файлы в выбранных вами папках или во всех ваших. Приложения, команды и ваши аккаунты на этом компьютере — только с последним вариантом.",
     "phone.setup.payments": "Платежи",
     "phone.setup.payments_off": "Выключены",
     "phone.setup.payments_on": "Включены, с лимитами",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Включить с этими лимитами",
     "bets.need_limits": "Чтобы включить ставки, задайте оба лимита больше 0.",
     "bets.limits_saved_plain": "Лимиты сохранены.",
-    "bets.turned_off": "Ставки выключены. Ни одна ставка не делается, и никакое разрешение не может её сделать."
+    "bets.turned_off": "Ставки выключены. Ни одна ставка не делается, и никакое разрешение не может её сделать.",
+    "phone.setup.files_everything": "Все мои файлы, а также приложения, команды и аккаунты"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

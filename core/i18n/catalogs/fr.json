@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Fichiers",
     "phone.setup.files_none": "Aucun",
     "phone.setup.files_folders": "Seulement les dossiers que je choisis",
-    "phone.setup.files_all": "Tout sur cet ordinateur",
+    "phone.setup.files_all": "Tous mes fichiers",
     "phone.setup.folders": "Dossiers, un par ligne",
-    "phone.setup.files_help": "Seulement les dossiers que je choisis : le téléphone peut y ouvrir et modifier des fichiers, rien d’autre. Tout : fichiers, apps, commandes et vos comptes sur cet ordinateur.",
+    "phone.setup.files_help": "Le téléphone peut ouvrir et modifier les fichiers des dossiers que vous choisissez, ou de tous les vôtres. Les apps, les commandes et vos comptes sur cet ordinateur, seulement avec le dernier choix.",
     "phone.setup.payments": "Paiements",
     "phone.setup.payments_off": "Désactivés",
     "phone.setup.payments_on": "Activés, avec limites",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Activer avec ces limites",
     "bets.need_limits": "Fixez les deux limites au-dessus de 0 pour activer les paris.",
     "bets.limits_saved_plain": "Limites enregistrées.",
-    "bets.turned_off": "Les paris sont désactivés. Aucun pari n’est placé, et aucune autorisation ne peut en placer."
+    "bets.turned_off": "Les paris sont désactivés. Aucun pari n’est placé, et aucune autorisation ne peut en placer.",
+    "phone.setup.files_everything": "Tous mes fichiers, plus les apps, les commandes et les comptes"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4166,9 +4166,9 @@
     "phone.setup.files": "文件",
     "phone.setup.files_none": "无",
     "phone.setup.files_folders": "仅我选择的文件夹",
-    "phone.setup.files_all": "这台电脑上的全部内容",
+    "phone.setup.files_all": "我的所有文件",
     "phone.setup.folders": "文件夹，每行一个",
-    "phone.setup.files_help": "仅我选择的文件夹：手机可以打开和修改那里的文件，其他都不行。全部内容：这台电脑上的文件、应用、命令和你的账户。",
+    "phone.setup.files_help": "手机可以打开和修改你所选文件夹中的文件，或你所有文件夹中的文件。这台电脑上的应用、命令和账户仅在选择最后一项时可用。",
     "phone.setup.payments": "付款",
     "phone.setup.payments_off": "关闭",
     "phone.setup.payments_on": "开启，有上限",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "按这些上限开启",
     "bets.need_limits": "请把两个上限都设为大于 0 才能开启下注。",
     "bets.limits_saved_plain": "已保存上限。",
-    "bets.turned_off": "下注已关闭。不会下任何注，任何许可也无法下注。"
+    "bets.turned_off": "下注已关闭。不会下任何注，任何许可也无法下注。",
+    "phone.setup.files_everything": "我的所有文件，以及应用、命令和账户"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

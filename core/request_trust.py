@@ -389,6 +389,10 @@ PHONE_FOLDERS_ONLY_TEXT = (
     "This phone can only open and change files in the folders you chose: {folders}. Apps, commands "
     "and accounts stay off. Change this in VOOL Settings on your computer."
 )
+PHONE_FILES_ONLY_TEXT = (
+    "This phone can open and change your files, but apps, commands and accounts stay off. Change this "
+    "in VOOL Settings on your computer."
+)
 PHONE_SYSTEM_AREA_TEXT = (
     "Your phone can't open the system's own folders or your home Library, where keychains, mail and "
     "app settings live. Everything else you allowed stays open to it."
@@ -663,9 +667,9 @@ def remote_turn_folders(source_context: Any) -> tuple[str, ...] | None:
     scope = device.get("file_scope")
     if scope is None:
         return None
-    if not isinstance(scope, dict) or scope.get("mode") not in {"all", "folders"}:
+    if not isinstance(scope, dict) or scope.get("mode") not in {"all", "files", "folders"}:
         return ()
-    if scope["mode"] == "all":
+    if scope["mode"] in {"all", "files"}:
         return None
     folders = scope.get("folders")
     if not isinstance(folders, list) or not all(isinstance(item, str) and item for item in folders):
@@ -792,6 +796,8 @@ def remote_turn_refusal_text(intent: str, source_context: Any = None) -> str:
         return REMOTE_KEYED_TEXT
     if (grant == REMOTE_GRANT_COMPUTER and remote_turn_has_grant(sc, grant)
             and _outside_folder_tools(intent, sc)):
+        if _phone_scope_mode(sc) == "files":
+            return PHONE_FILES_ONLY_TEXT
         return phone_folders_text(remote_turn_folders(sc) or ())
     return REMOTE_GRANT_REFUSAL_TEXT[grant]
 
@@ -912,10 +918,18 @@ def remote_standing_grant(intent: str, actions: Any, source_context: Any) -> str
 
 
 def _outside_folder_tools(intent: str, source_context: Any) -> bool:
-    """A phone limited to chosen folders may run only the file tools whose paths are checked
-    against those folders (core.runtime_execution_tools.phone_folder_refusal)."""
+    """A phone limited to files (chosen folders, or all its files) may run only the file tools whose
+    paths are checked (core.runtime_execution_tools.phone_folder_refusal): apps, commands and accounts
+    need "everything"."""
 
-    return remote_turn_folders(source_context) is not None and str(intent or "").strip() not in PHONE_FOLDER_TOOLS
+    files_only = remote_turn_folders(source_context) is not None or _phone_scope_mode(source_context) == "files"
+    return files_only and str(intent or "").strip() not in PHONE_FOLDER_TOOLS
+
+
+def _phone_scope_mode(source_context: Any) -> str:
+    device = remote_turn_device(source_context)
+    scope = (device or {}).get("file_scope")
+    return str(scope.get("mode") or "") if isinstance(scope, dict) else ""
 
 
 def strip_reserved_trust_keys(source_context: Any) -> dict[str, Any]:
