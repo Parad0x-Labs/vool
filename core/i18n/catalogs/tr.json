@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Bu kapalıyken, bu projedeki kayıtlı bilgiler ve araç sonuçları da bu bilgisayarda kalır.",
     "disclosure.attachments_off_unmatched": "Bu kapalıyken, Gelişmiş altında kendi kuralı olmayan kaynaklar da bu bilgisayarda kalır.",
     "disclosure.advanced_rules": "Gelişmiş: klasörler, kayıtlı bilgiler ve araç sonuçları için kurallar",
-    "disclosure.projects_heading": "Projeler"
+    "disclosure.projects_heading": "Projeler",
+    "disclosure.project_files_off": "Bu projede eklenen dosyalar bu bilgisayarda kalır, bu yüzden bu istekte yer almazlar.",
+    "disclosure.allow_project_files": "Bu proje için izin ver",
+    "disclosure.project_files_allowed": "Bu proje için izin verildi. İstek dosyalarıyla hazırlanıyor…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

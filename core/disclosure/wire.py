@@ -112,6 +112,8 @@ class Preview:
     council_scope: Any = field(default=None, repr=False)
     detached: bool = False
     has_files: bool = False
+    #: Attachment pieces kept back because the project's switch is off (offered as a one-tap allow).
+    attachments_withheld: int = 0
     binding: Any = field(default=None, repr=False)
     event: threading.Event = field(default_factory=threading.Event, repr=False)
 
@@ -124,6 +126,7 @@ class Preview:
                 "provider": self.provider, "destination": self.url, "sha256": self.digest,
                 "body": self.body.decode("utf-8"), "attachments": list(self.attachments),
                 "omitted_sections": self.omitted, "project_id": self.project_id,
+                "attachments_withheld": self.attachments_withheld,
                 "can_transform": self.can_transform,
                 "council_run_id": self.council_scope.run_id if self.council_scope is not None else "",
                 "can_compare": self.ready and self.sent, "detached": self.detached,
@@ -340,7 +343,7 @@ def get_preview(preview_id: str) -> Preview:
 
 def decide(preview_id: str, digest: str, action: str, *, indices: list[int] | None = None,
            sections: list[str] | None = None) -> None:
-    if action not in {"send", "cancel", "local", "parts", "replace"}:
+    if action not in {"send", "cancel", "local", "parts", "replace", "allow_project_files"}:
         raise ValueError("unknown choice")
     with _LOCK:
         _prune()
@@ -351,10 +354,17 @@ def decide(preview_id: str, digest: str, action: str, *, indices: list[int] | No
             raise ValueError("request changed; review it again")
         if action in {"parts", "replace"} and not item.can_transform:
             raise ValueError("This internal request can be sent, stopped, or retried locally.")
+        if action == "allow_project_files" and not (item.attachments_withheld > 0 and item.project_id):
+            raise ValueError("This request kept no project files back.")
         if item.detached:
             # No turn is waiting on this preview. Sending approves exactly these bytes for the
             # owner's next send of the same request; nothing goes out now.
-            if action not in {"send", "cancel"}:
+            if action == "allow_project_files":
+                # No turn waits on this preview: the project's files are allowed, and the owner's next
+                # send of the message carries them.
+                from core.disclosure.rules import set_attachments
+                set_attachments(item.project_id, True)
+            elif action not in {"send", "cancel"}:
                 raise ValueError("This request can be approved or stopped here. Send the message again to change it.")
             if action == "send":
                 _DETACHED_APPROVED[(item.home, item.chat_id, item.binding)] = time.monotonic()
@@ -774,6 +784,15 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
         body["messages"] = messages
         if not messages:
             raise DisclosureRefused("Project rules kept this request on your computer. No cloud request was sent.")
+    attachments_withheld = 0
+    if not local and not rules["rules"] and rules.get("attachments") == "local" and not projected_source:
+        # The project's switch is off: its attachments stay here; nothing else changes.
+        from core.disclosure.sources import withhold_attachments
+        messages = body.get("messages")
+        if isinstance(messages, list):
+            messages_with_files = copy.deepcopy(messages)
+            body["messages"], attachments_withheld = withhold_attachments(messages, catalog=context.get("catalog"))
+            omitted += attachments_withheld
     if not local and privacy_scope is not None:
         try:
             # The ordinary initial call has the same hard privacy boundary as
@@ -791,6 +810,7 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
                        wire, context["attachments"])
         item.request_format = context.get("request_format", "ollama" if url.rstrip("/").endswith("/api/chat") else "openai")
         item.omitted = omitted
+        item.attachments_withheld = attachments_withheld
         item.project_id = project_id
         item.rule_revision = rules["revision"]
         item.scope_version = scope_version
@@ -874,6 +894,16 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
                 if action == "local":
                     raise LocalModelRequested("Use a local model instead. Nothing was sent.")
                 raise DisclosureCancelled("Nothing was sent.")
+            if action == "allow_project_files":
+                # The owner allowed this project's files from the preview: the switch is on from now on,
+                # and this same request is prepared again with its files and shown for review once more.
+                from core.disclosure.rules import read_rules, set_attachments
+                set_attachments(project_id, True)
+                rules = read_rules(project_id)
+                body["messages"] = messages_with_files
+                omitted -= attachments_withheld
+                attachments_withheld = 0
+                continue
             if action == "parts":
                 local_context_allowed = False
                 indices = choice["indices"]

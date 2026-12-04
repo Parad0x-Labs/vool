@@ -51,6 +51,9 @@ def handle_post(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         if path == "/api/disclosure/rules/propose":
             from core.disclosure.rules import propose
             return 200, propose(str(body.get("project_id") or ""), body.get("rules"))
+        if path == "/api/disclosure/attachments":
+            from core.disclosure.rules import set_attachments
+            return 200, set_attachments(str(body.get("project_id") or ""), body.get("allow"))
         if path == "/api/disclosure/rules/confirm":
             from core.disclosure.rules import confirm
             return 200, confirm(str(body.get("id") or ""), str(body.get("sha256") or ""))

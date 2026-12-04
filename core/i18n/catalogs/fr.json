@@ -5859,9 +5859,12 @@
     "disclosure.attachments_off_also": "Tant que c’est désactivé, les informations enregistrées et les résultats d’outils de ce projet restent aussi sur cet ordinateur.",
     "disclosure.attachments_off_unmatched": "Tant que c’est désactivé, les sources sans règle propre dans Avancé restent aussi sur cet ordinateur.",
     "disclosure.advanced_rules": "Avancé : règles pour les dossiers, les informations enregistrées et les résultats d’outils",
-    "disclosure.projects_heading": "Projets"
+    "disclosure.projects_heading": "Projets",
+    "disclosure.project_files_off": "Les fichiers joints dans ce projet restent sur cet ordinateur : ils ne font pas partie de cette requête.",
+    "disclosure.allow_project_files": "Autoriser pour ce projet",
+    "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…"
   },
-  "source_catalog_sha256": "33646d871f3ba4cc08a0acbf7510c04ac0f7d71c66ba9f1869c78221a8a6c753",
+  "source_catalog_sha256": "de03b3be5dfbc35436d6cdc8cb15bfd8fe19db1419e599a5322d3b4f1606a1e2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
