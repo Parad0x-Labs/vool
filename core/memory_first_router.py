@@ -87,6 +87,7 @@ from core.ordinary_chat_response_guard import (
 )
 from core.output_validator import validate_provider_output
 from core.paid_call_reservation import (
+    paid_dispatch_started,
     release_owner_pick_paid_call,
     reserve_owner_pick_paid_call,
     settle_owner_pick_paid_call,
@@ -1201,6 +1202,36 @@ def _paid_terms(manifest: Any) -> tuple[str, str, str, bool]:
         provider_cost_class(manifest),
         bool(is_verified_free_cloud_manifest(manifest)),
     )
+
+
+def _refused_before_sending(exc: BaseException) -> bool:
+    """Whether a failed call was stopped by the privacy boundary before any byte left this computer.
+
+    The disclosure boundary (core.disclosure.wire) and the egress gate (core.egress_gate) refuse a
+    request while it is being prepared or handed to the wire, never after it was sent, so a refusal
+    that is the failure itself, or its explicit cause (``raise ... from``), means the provider never
+    saw the request. An implicit context is not followed: a refusal caught earlier and followed by
+    a send that then failed must keep its hold.
+    """
+    from core.disclosure.wire import DisclosureRefused
+    from core.egress_gate import EgressRefused
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, (DisclosureRefused, EgressRefused)):
+            return True
+        seen.add(id(current))
+        current = current.__cause__
+    return False
+
+
+def _paid_failure_release_reason(exc: BaseException, authorization: Any) -> str:
+    """How a failed paid call ends: handed back when provably unsent, otherwise held as possibly billed."""
+    model_call_id = str(getattr(authorization, "model_call_id", "") or "")
+    if _refused_before_sending(exc) and not paid_dispatch_started(model_call_id):
+        return "not_sent_privacy_boundary"
+    return "call_failed"
 
 
 def _release_undispatched_pin_reservation(
@@ -5014,7 +5045,10 @@ class MemoryFirstRouter:
             if paid_authorization is not None:
                 release_owner_pick_paid_call(
                     paid_authorization,
-                    reason="call_failed",
+                    # A request the privacy boundary stopped before any attempt of this call passed it
+                    # never left this computer, so nothing can be billed: hand the hold back. Any other
+                    # failure may have reached the provider and keeps its hold until the charge is known.
+                    reason=_paid_failure_release_reason(exc, paid_authorization),
                     source_context=source_context,
                     call_role=str((source_context or {}).get("model_call_role") or ""),
                 )
