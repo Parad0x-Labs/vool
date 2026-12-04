@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os as _os
+import secrets
 import uuid
 from urllib.request import Request, urlopen
 
@@ -70,6 +71,16 @@ def _turn(daemon, text: str, session: str) -> tuple[str, dict]:
     return str(commit.get("canonical_content") or answer), proof
 
 
+#: Letters only, with no "b" and no vowel: a fresh tag per turn that can never read as a model size. A hex tag did
+#: ("a 135b synonym for fast" asked for a 135B model; the pinned lane is not heavy, so the turn found no model and
+#: ended "I couldn't get a usable model response" with no spend: CI on #350, about 1 run in 20).
+_TAG_LETTERS = "cdfghjkmnpqrstvwxz"
+
+
+def _tag() -> str:
+    return "".join(secrets.choice(_TAG_LETTERS) for _ in range(4))
+
+
 def _priced(cost: float):
     def reply(body):
         done = _or_scripted(body)
@@ -96,6 +107,15 @@ def _no_spend_evidence(daemon, session: str, answer: str, proof: dict) -> str:
                        "log": log[-30:]}, indent=1, default=str)
 
 
+def test_a_turn_tag_never_reads_as_a_model_size():
+    from core.local_inference_autopilot import _user_model_size_text
+
+    assert _user_model_size_text("[spend] a 135b synonym for fast") == "135b"   # the hex tag that failed
+    for _ in range(2000):
+        for text in (f"[spend] name a {_tag()} colour", f"[spend] a {_tag()} synonym for fast"):
+            assert _user_model_size_text(text) == "", text
+
+
 def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     daemon, service = rig.daemon, rig.service
     fresh = _spend(daemon)
@@ -112,14 +132,14 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     assert _limits(daemon, {"daily": 0.01})[0] == 200
     session = _session(f"spend-{uuid.uuid4()}")
     before = len(service.inference_requests())
-    answer, _proof = _turn(daemon, f"[spend] name a {uuid.uuid4().hex[:4]} colour", session)
+    answer, _proof = _turn(daemon, f"[spend] name a {_tag()} colour", session)
     assert len(service.inference_requests()) == before, "a call that would pass the limit is never sent"
     assert "spend cap" in answer.lower() or "limit" in answer.lower(), answer
 
     # Room for answers again. The provider prices nothing: the answer and the day say "estimate".
     assert _limits(daemon, {"daily": 4.0})[0] == 200
     service.reply = _or_scripted
-    answer, proof = _turn(daemon, f"[plain] which {uuid.uuid4().hex[:4]} fruit is yellow?", session)
+    answer, proof = _turn(daemon, f"[plain] which {_tag()} fruit is yellow?", session)
     spend = proof["compact"]["spend"]
     assert spend is not None, _no_spend_evidence(daemon, session, answer, proof)
     assert spend["estimated_usd"] > 0 and spend["billed_usd"] == 0, spend
@@ -131,7 +151,7 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
 
     # The provider bills this one.
     service.reply = _priced(0.012)
-    answer, proof = _turn(daemon, f"[spend] one word for {uuid.uuid4().hex[:4]} happy", session)
+    answer, proof = _turn(daemon, f"[spend] one word for {_tag()} happy", session)
     assert proof.get("compact", {}).get("spend") is not None, _no_spend_evidence(daemon, session, answer, proof)
     assert proof["compact"]["spend"]["billed_usd"] == pytest.approx(0.012), proof["compact"]["spend"]
     assert _spend(daemon)["today"]["billed_usd"] == pytest.approx(0.012)
@@ -146,13 +166,13 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
     limit = round(counted + ceiling + 0.01, 2)
     assert _limits(daemon, {"daily": limit})[0] == 200
     service.reply = _priced(round(limit * 0.9 - counted, 4))
-    _answer, proof = _turn(daemon, f"[spend] a {uuid.uuid4().hex[:4]} synonym for fast", session)
+    _answer, proof = _turn(daemon, f"[spend] a {_tag()} synonym for fast", session)
     alerts = proof["compact"]["spend"]["alerts"]
     assert alerts and alerts[0]["window"] == "today" and alerts[0]["state"] in {"near", "reached"}, (alerts, held)
 
     # The next paid answer would pass the day: not sent.
     before = len(service.inference_requests())
-    answer, _proof = _turn(daemon, f"[spend] spell {uuid.uuid4().hex[:4]} backwards", session)
+    answer, _proof = _turn(daemon, f"[spend] spell {_tag()} backwards", session)
     assert len(service.inference_requests()) == before, answer
 
     # Settings shows the day against its limit, billed apart from estimated.
