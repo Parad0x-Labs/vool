@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Maximum pour une réponse",
     "spend.limit.daily": "Maximum par jour",
     "spend.limit.monthly": "Maximum par mois",
-    "spend.of_limit": "{used} sur {limit}",
+    "spend.of_limit": "{used} comptés sur {limit} · reste {left}",
     "spend.billed": "{amount} facturé par le fournisseur",
     "spend.estimated": "{amount} estimé par VOOL d'après les mots envoyés et reçus",
-    "spend.held": "{amount} réservé pour des réponses dont le coût n'est pas encore connu",
+    "spend.held": "{amount} comptés pour des réponses au coût inconnu : encore en cours, ou jamais indiqué par le fournisseur. VOOL compte chacune à sa limite complète pour ne jamais dépasser une limite par erreur ; le coût réel peut être plus bas.",
     "spend.nothing": "Aucune dépense en modèles payants.",
     "spend.near": "Presque atteinte. VOOL n'enverra pas de réponse payante qui dépasserait cette limite.",
     "spend.reached": "Atteinte. Aucune réponse payante n'est envoyée avant qu'elle ne reparte ou que vous ne l'augmentiez.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Les fichiers joints dans ce projet restent sur cet ordinateur : ils ne font pas partie de cette requête.",
     "disclosure.allow_project_files": "Autoriser pour ce projet",
     "disclosure.project_files_allowed": "Autorisé pour ce projet. Préparation de la requête avec ses fichiers…",
-    "settings.profile.default_email_value": "la boîte mail choisie dans les réglages E-mail"
+    "settings.profile.default_email_value": "la boîte mail choisie dans les réglages E-mail",
+    "settings.usage.money_elsewhere": "Le coût des réponses payantes se trouve sous Dépenses en modèles payants."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

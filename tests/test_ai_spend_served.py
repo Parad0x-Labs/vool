@@ -166,6 +166,16 @@ def test_spending_is_enforced_counted_told_apart_and_warned_about(rig):
             page.wait_for_selector("[data-window=today]", timeout=30000)
             today = page.inner_text("[data-window=today]")
             assert "billed by the provider" in today and "estimated by VOOL" in today, today
+            # The head says what counts against the limit and what is left, from the same numbers the limit uses.
+            got = _spend(daemon)["today"]
+            head = page.inner_text("[data-window=today] .spend-of")
+            assert "counted of" in head and "left" in head, head
+            assert f"${got['limit_usd']:.2f}" in head or f"{got['limit_usd']:.2f}" in head, (head, got)
+            # Usage counts words; it shows no second dollar figure that could disagree with the one above.
+            page.goto(f"{daemon.base_url}/settings#budgets/usage", wait_until="domcontentloaded")
+            page.wait_for_selector("[data-row=usage] dl.kv", timeout=30000)
+            usage = page.inner_text("[data-row=usage]")
+            assert "$" not in usage and "Spending on paid models" in usage, usage
             assert page.get_attribute("[data-window=today]", "data-state") in {"near", "reached"}
             assert page.input_value("[data-limit=daily]") == f"{limit:.2f}"
             # The link names the limits: the cursor is in the first of them, and that field still got the limit in

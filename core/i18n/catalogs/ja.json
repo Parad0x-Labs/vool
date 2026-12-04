@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "1 回の回答の上限",
     "spend.limit.daily": "1 日の上限",
     "spend.limit.monthly": "1 か月の上限",
-    "spend.of_limit": "{limit} 中 {used}",
+    "spend.of_limit": "{limit} のうち {used} を計上 · 残り {left}",
     "spend.billed": "{amount} はプロバイダーの請求額",
     "spend.estimated": "{amount} は送受信した語から VOOL が見積もった額",
-    "spend.held": "{amount} は費用がまだ分からない回答のために確保",
+    "spend.held": "{amount} は費用が不明な回答の分として計上されています（まだ実行中、または提供元が報告しなかったもの）。上限を誤って超えないよう、VOOL は各回答を上限いっぱいで計上します。実際の請求額はもっと低い場合があります。",
     "spend.nothing": "有料モデルへの支出はありません。",
     "spend.near": "ほぼ上限です。この上限を超える有料の回答は VOOL が送信しません。",
     "spend.reached": "上限に達しました。リセットされるか上限を上げるまで、有料の回答は送信されません。",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "このプロジェクトで添付したファイルはこのコンピューターに残るため、このリクエストには含まれていません。",
     "disclosure.allow_project_files": "このプロジェクトで許可",
     "disclosure.project_files_allowed": "このプロジェクトで許可しました。ファイルを含めてリクエストを準備しています…",
-    "settings.profile.default_email_value": "メール設定で選んだメールボックス"
+    "settings.profile.default_email_value": "メール設定で選んだメールボックス",
+    "settings.usage.money_elsewhere": "有料の回答にかかった費用は「有料モデルへの支出」にあります。"
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

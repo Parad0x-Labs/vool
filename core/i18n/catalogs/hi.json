@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "एक उत्तर के लिए अधिकतम",
     "spend.limit.daily": "एक दिन में अधिकतम",
     "spend.limit.monthly": "एक महीने में अधिकतम",
-    "spend.of_limit": "{limit} में से {used}",
+    "spend.of_limit": "{limit} में से {used} गिने गए · {left} बाकी",
     "spend.billed": "{amount} प्रदाता ने बिल किया",
     "spend.estimated": "{amount} भेजे और पाए गए शब्दों से VOOL का अनुमान",
-    "spend.held": "{amount} उन उत्तरों के लिए रोका गया जिनकी लागत अभी पता नहीं",
+    "spend.held": "{amount} उन जवाबों के लिए गिने गए जिनकी लागत पता नहीं: अभी चल रहे हैं, या प्रदाता ने कभी नहीं बताई। VOOL हर एक को उसकी पूरी सीमा पर गिनता है ताकि कोई सीमा गलती से पार न हो; असली शुल्क कम हो सकता है।",
     "spend.nothing": "सशुल्क मॉडलों पर कुछ खर्च नहीं हुआ।",
     "spend.near": "लगभग पूरा। VOOL ऐसा सशुल्क उत्तर नहीं भेजेगा जो इस सीमा से आगे जाए।",
     "spend.reached": "पूरा हो गया। जब तक यह फिर से शुरू न हो या आप इसे न बढ़ाएँ, सशुल्क उत्तर नहीं भेजे जाते।",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "इस प्रोजेक्ट में जोड़ी गई फ़ाइलें इसी कंप्यूटर पर रहती हैं, इसलिए वे इस अनुरोध में नहीं हैं।",
     "disclosure.allow_project_files": "इस प्रोजेक्ट के लिए अनुमति दें",
     "disclosure.project_files_allowed": "इस प्रोजेक्ट के लिए अनुमति दी गई। फ़ाइलों के साथ अनुरोध तैयार हो रहा है…",
-    "settings.profile.default_email_value": "ईमेल सेटिंग्स में चुना गया मेलबॉक्स"
+    "settings.profile.default_email_value": "ईमेल सेटिंग्स में चुना गया मेलबॉक्स",
+    "settings.usage.money_elsewhere": "भुगतान वाले जवाबों की लागत 'सशुल्क मॉडलों पर खर्च' में है।"
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

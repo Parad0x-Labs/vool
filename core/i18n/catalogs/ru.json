@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Не больше чем за один ответ",
     "spend.limit.daily": "Не больше за день",
     "spend.limit.monthly": "Не больше за месяц",
-    "spend.of_limit": "{used} из {limit}",
+    "spend.of_limit": "Учтено {used} из {limit} · осталось {left}",
     "spend.billed": "{amount} выставлено поставщиком",
     "spend.estimated": "{amount} оценка VOOL по отправленным и полученным словам",
-    "spend.held": "{amount} зарезервировано для ответов, стоимость которых ещё неизвестна",
+    "spend.held": "{amount} учтено за ответы с неизвестной стоимостью: ещё выполняются или провайдер её не сообщил. VOOL учитывает каждый по полному лимиту, чтобы лимит никогда не был превышен по ошибке; реальное списание может быть меньше.",
     "spend.nothing": "На платные модели ничего не потрачено.",
     "spend.near": "Почти исчерпан. VOOL не отправит платный ответ, который превысит этот лимит.",
     "spend.reached": "Исчерпан. Платные ответы не отправляются, пока лимит не начнётся заново или вы его не поднимете.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Файлы, прикреплённые в этом проекте, остаются на этом компьютере, поэтому их нет в этом запросе.",
     "disclosure.allow_project_files": "Разрешить для этого проекта",
     "disclosure.project_files_allowed": "Разрешено для этого проекта. Готовлю запрос с файлами…",
-    "settings.profile.default_email_value": "почтовый ящик, выбранный в настройках почты"
+    "settings.profile.default_email_value": "почтовый ящик, выбранный в настройках почты",
+    "settings.usage.money_elsewhere": "Стоимость платных ответов — в разделе «Расходы на платные модели»."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

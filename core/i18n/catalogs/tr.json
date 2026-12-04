@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Bir yanıt için en fazla",
     "spend.limit.daily": "Bir günde en fazla",
     "spend.limit.monthly": "Bir ayda en fazla",
-    "spend.of_limit": "{limit} içinden {used}",
+    "spend.of_limit": "{limit} içinden {used} sayıldı · {left} kaldı",
     "spend.billed": "{amount} sağlayıcının faturası",
     "spend.estimated": "{amount} gönderilen ve alınan kelimelerden VOOL'un tahmini",
-    "spend.held": "{amount} maliyeti henüz bilinmeyen yanıtlar için ayrıldı",
+    "spend.held": "{amount}, maliyeti bilinmeyen yanıtlar için sayıldı: hâlâ sürüyor ya da sağlayıcı hiç bildirmedi. Bir sınır yanlışlıkla aşılmasın diye VOOL her birini tam sınırından sayar; gerçek ücret daha düşük olabilir.",
     "spend.nothing": "Ücretli modellere hiçbir şey harcanmadı.",
     "spend.near": "Neredeyse doldu. VOOL bu sınırı aşacak ücretli bir yanıt göndermez.",
     "spend.reached": "Doldu. Sınır yeniden başlayana ya da siz artırana kadar ücretli yanıt gönderilmez.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Bu projede eklenen dosyalar bu bilgisayarda kalır, bu yüzden bu istekte yer almazlar.",
     "disclosure.allow_project_files": "Bu proje için izin ver",
     "disclosure.project_files_allowed": "Bu proje için izin verildi. İstek dosyalarıyla hazırlanıyor…",
-    "settings.profile.default_email_value": "E-posta ayarlarında seçilen posta kutusu"
+    "settings.profile.default_email_value": "E-posta ayarlarında seçilen posta kutusu",
+    "settings.usage.money_elsewhere": "Ücretli yanıtların maliyeti Ücretli modellere harcama altında."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

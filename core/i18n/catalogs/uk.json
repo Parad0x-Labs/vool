@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Не більше за одну відповідь",
     "spend.limit.daily": "Не більше за день",
     "spend.limit.monthly": "Не більше за місяць",
-    "spend.of_limit": "{used} з {limit}",
+    "spend.of_limit": "Зараховано {used} з {limit} · залишилося {left}",
     "spend.billed": "{amount} виставлено постачальником",
     "spend.estimated": "{amount} оцінка VOOL за надісланими й отриманими словами",
-    "spend.held": "{amount} зарезервовано для відповідей, вартість яких ще невідома",
+    "spend.held": "{amount} зараховано за відповіді з невідомою вартістю: ще тривають або постачальник її не повідомив. VOOL рахує кожну за повним лімітом, щоб ліміт ніколи не перевищити помилково; справжня оплата може бути меншою.",
     "spend.nothing": "На платні моделі нічого не витрачено.",
     "spend.near": "Майже вичерпано. VOOL не надішле платну відповідь, що перевищить цей ліміт.",
     "spend.reached": "Вичерпано. Платні відповіді не надсилаються, доки ліміт не почнеться знову або ви його не піднімете.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Файли, прикріплені в цьому проєкті, лишаються на цьому комп’ютері, тому їх немає в цьому запиті.",
     "disclosure.allow_project_files": "Дозволити для цього проєкту",
     "disclosure.project_files_allowed": "Дозволено для цього проєкту. Готую запит із файлами…",
-    "settings.profile.default_email_value": "поштова скринька, вибрана в налаштуваннях пошти"
+    "settings.profile.default_email_value": "поштова скринька, вибрана в налаштуваннях пошти",
+    "settings.usage.money_elsewhere": "Вартість платних відповідей — у розділі «Витрати на платні моделі»."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

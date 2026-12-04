@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Najwyżej na jedną odpowiedź",
     "spend.limit.daily": "Najwyżej w ciągu dnia",
     "spend.limit.monthly": "Najwyżej w ciągu miesiąca",
-    "spend.of_limit": "{used} z {limit}",
+    "spend.of_limit": "Policzono {used} z {limit} · zostało {left}",
     "spend.billed": "{amount} naliczone przez dostawcę",
     "spend.estimated": "{amount} oszacowane przez VOOL na podstawie wysłanych i otrzymanych słów",
-    "spend.held": "{amount} zarezerwowane na odpowiedzi o jeszcze nieznanym koszcie",
+    "spend.held": "{amount} policzono za odpowiedzi o nieznanym koszcie: wciąż trwające albo niezgłoszone przez dostawcę. VOOL liczy każdą według pełnego limitu, żeby nigdy przez pomyłkę nie przekroczyć limitu; rzeczywisty koszt może być niższy.",
     "spend.nothing": "Nic nie wydano na płatne modele.",
     "spend.near": "Prawie wykorzystany. VOOL nie wyśle płatnej odpowiedzi, która przekroczyłaby ten limit.",
     "spend.reached": "Wykorzystany. Płatne odpowiedzi nie są wysyłane, dopóki limit się nie odnowi albo go nie podniesiesz.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Pliki załączone w tym projekcie zostają na tym komputerze, więc nie ma ich w tym żądaniu.",
     "disclosure.allow_project_files": "Zezwól dla tego projektu",
     "disclosure.project_files_allowed": "Zezwolono dla tego projektu. Przygotowuję żądanie z plikami…",
-    "settings.profile.default_email_value": "skrzynka wybrana w ustawieniach poczty"
+    "settings.profile.default_email_value": "skrzynka wybrana w ustawieniach poczty",
+    "settings.usage.money_elsewhere": "Koszt płatnych odpowiedzi znajdziesz w sekcji Wydatki na płatne modele."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
