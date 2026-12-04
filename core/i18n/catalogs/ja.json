@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "「メール」で変更",
     "settings.row.email_signature.label": "メールの署名",
     "settings.row.email_signature.hint": "VOOL が代わりに書くメールの最後に付けられます。",
-    "settings.row.email_signature.help": "VOOL が代わりに書くすべてのメールの最後に付けられます。あなた自身の設定なので、メモリーを一時停止していても残り、変更できます。付けないようにするには、欄を空にしてください。"
+    "settings.row.email_signature.help": "VOOL が代わりに書くすべてのメールの最後に付けられます。あなた自身の設定なので、メモリーを一時停止していても残り、変更できます。付けないようにするには、欄を空にしてください。",
+    "settings.kit.more": "その他の設定",
+    "settings.kit.jump": "このページの項目",
+    "settings.kit.glance": "概要",
+    "settings.kit.unknown": "読み取れません",
+    "settings.kit.needs": "確認が必要: {n}",
+    "settings.kit.all_set": "問題なし"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

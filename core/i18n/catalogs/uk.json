@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "Змінити в розділі «Пошта»",
     "settings.row.email_signature.label": "Підпис листів",
     "settings.row.email_signature.hint": "Додається в кінці листів, які VOOL пише за вас.",
-    "settings.row.email_signature.help": "Додається в кінці кожного листа, який VOOL пише за вас. Це ваше власне налаштування, тож воно лишається й змінюється навіть тоді, коли пам’ять на паузі. Залиште поле порожнім, щоб підпис не додавався."
+    "settings.row.email_signature.help": "Додається в кінці кожного листа, який VOOL пише за вас. Це ваше власне налаштування, тож воно лишається й змінюється навіть тоді, коли пам’ять на паузі. Залиште поле порожнім, щоб підпис не додавався.",
+    "settings.kit.more": "Інші налаштування",
+    "settings.kit.jump": "Розділи сторінки",
+    "settings.kit.glance": "Коротко",
+    "settings.kit.unknown": "Не вдалося прочитати",
+    "settings.kit.needs": "Перевірити: {n}",
+    "settings.kit.all_set": "Усе гаразд"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

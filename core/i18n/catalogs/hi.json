@@ -5887,9 +5887,15 @@
     "settings.profile.default_email_change": "ईमेल में बदलें",
     "settings.row.email_signature.label": "ईमेल हस्ताक्षर",
     "settings.row.email_signature.hint": "VOOL आपके लिए जो ईमेल लिखता है, उनके अंत में जोड़ा जाता है।",
-    "settings.row.email_signature.help": "VOOL आपके लिए जो भी ईमेल लिखता है, उसके अंत में जोड़ा जाता है। यह आपकी अपनी सेटिंग है, इसलिए मेमोरी रुकी होने पर भी बनी रहती है और बदली जा सकती है। हस्ताक्षर न जोड़ने के लिए बॉक्स खाली छोड़ें।"
+    "settings.row.email_signature.help": "VOOL आपके लिए जो भी ईमेल लिखता है, उसके अंत में जोड़ा जाता है। यह आपकी अपनी सेटिंग है, इसलिए मेमोरी रुकी होने पर भी बनी रहती है और बदली जा सकती है। हस्ताक्षर न जोड़ने के लिए बॉक्स खाली छोड़ें।",
+    "settings.kit.more": "और सेटिंग्स",
+    "settings.kit.jump": "इस पेज के हिस्से",
+    "settings.kit.glance": "एक नज़र में",
+    "settings.kit.unknown": "पढ़ा नहीं जा सका",
+    "settings.kit.needs": "{n} देखने लायक",
+    "settings.kit.all_set": "सब ठीक है"
   },
-  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
+  "source_catalog_sha256": "122c424a5e53ff7f252f97376105f6a012b2943fe2042da954e12c6c26b592bd",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
