@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "الحد الأقصى لإجابة واحدة",
     "spend.limit.daily": "الحد الأقصى في يوم واحد",
     "spend.limit.monthly": "الحد الأقصى في شهر واحد",
-    "spend.of_limit": "{used} من {limit}",
+    "spend.of_limit": "{used} محسوبة من {limit} · المتبقي {left}",
     "spend.billed": "{amount} فوترها المزوّد",
     "spend.estimated": "{amount} قدّرها VOOL من الكلمات المرسلة والمستلمة",
-    "spend.held": "{amount} محجوزة لإجابات لم تُعرف تكلفتها بعد",
+    "spend.held": "{amount} محسوبة لإجابات تكلفتها غير معروفة: لا تزال جارية، أو لم يُبلغ المزوّد عنها. يحسب VOOL كل واحدة بحدها الكامل حتى لا يُتجاوز أي حد بالخطأ؛ وقد تكون التكلفة الفعلية أقل.",
     "spend.nothing": "لم يُنفق شيء على النماذج المدفوعة.",
     "spend.near": "أوشك على النفاد. لن يرسل VOOL إجابة مدفوعة تتجاوز هذا الحد.",
     "spend.reached": "نفد. لا تُرسل إجابات مدفوعة حتى يبدأ من جديد أو ترفعه.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "تبقى الملفات المرفقة في هذا المشروع على هذا الكمبيوتر، لذا فهي ليست في هذا الطلب.",
     "disclosure.allow_project_files": "السماح لهذا المشروع",
     "disclosure.project_files_allowed": "تم السماح لهذا المشروع. يجري تجهيز الطلب مع ملفاته…",
-    "settings.profile.default_email_value": "صندوق البريد المختار في إعدادات البريد الإلكتروني"
+    "settings.profile.default_email_value": "صندوق البريد المختار في إعدادات البريد الإلكتروني",
+    "settings.usage.money_elsewhere": "تكلفة الإجابات المدفوعة موجودة ضمن الإنفاق على النماذج المدفوعة."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

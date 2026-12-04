@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "Daugiausia vienam atsakymui",
     "spend.limit.daily": "Daugiausia per dieną",
     "spend.limit.monthly": "Daugiausia per mėnesį",
-    "spend.of_limit": "{used} iš {limit}",
+    "spend.of_limit": "Įskaičiuota {used} iš {limit} · liko {left}",
     "spend.billed": "{amount} sąskaitoje iš tiekėjo",
     "spend.estimated": "{amount} VOOL įvertino pagal išsiųstus ir gautus žodžius",
-    "spend.held": "{amount} rezervuota atsakymams, kurių kaina dar nežinoma",
+    "spend.held": "{amount} įskaičiuota už atsakymus, kurių kaina nežinoma: jie dar vykdomi arba teikėjas jos nepranešė. VOOL kiekvieną skaičiuoja pagal visą ribą, kad riba niekada nebūtų viršyta per klaidą; tikroji kaina gali būti mažesnė.",
     "spend.nothing": "Mokamiems modeliams nieko neišleista.",
     "spend.near": "Beveik išnaudota. VOOL nesiųs mokamo atsakymo, kuris viršytų šią ribą.",
     "spend.reached": "Išnaudota. Mokami atsakymai nesiunčiami, kol riba neprasidės iš naujo arba jūs jos nepadidinsite.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "Šiame projekte prisegti failai lieka šiame kompiuteryje, todėl jų šioje užklausoje nėra.",
     "disclosure.allow_project_files": "Leisti šiam projektui",
     "disclosure.project_files_allowed": "Leista šiam projektui. Ruošiama užklausa su jos failais…",
-    "settings.profile.default_email_value": "El. pašto nustatymuose pasirinkta pašto dėžutė"
+    "settings.profile.default_email_value": "El. pašto nustatymuose pasirinkta pašto dėžutė",
+    "settings.usage.money_elsewhere": "Kiek kainavo mokami atsakymai, matysite skiltyje „Išlaidos mokamiems modeliams“."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

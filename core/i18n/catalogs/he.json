@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "מקסימום לתשובה אחת",
     "spend.limit.daily": "מקסימום ביום אחד",
     "spend.limit.monthly": "מקסימום בחודש אחד",
-    "spend.of_limit": "{used} מתוך {limit}",
+    "spend.of_limit": "{used} נספרו מתוך {limit} · נותרו {left}",
     "spend.billed": "{amount} חויב על ידי הספק",
     "spend.estimated": "{amount} בהערכת VOOL לפי המילים שנשלחו והתקבלו",
-    "spend.held": "{amount} שמור לתשובות שעלותן עדיין לא ידועה",
+    "spend.held": "{amount} נספרו עבור תשובות שעלותן לא ידועה: עדיין רצות, או שהספק לא דיווח עליהן. VOOL סופר כל אחת לפי המגבלה המלאה שלה כדי שאף מגבלה לא תיחצה בטעות; החיוב האמיתי עשוי להיות נמוך יותר.",
     "spend.nothing": "לא הוצא דבר על מודלים בתשלום.",
     "spend.near": "כמעט נוצל. VOOL לא ישלח תשובה בתשלום שתחרוג מהמגבלה הזו.",
     "spend.reached": "נוצל. תשובות בתשלום לא נשלחות עד שהוא מתחיל מחדש או שתגדיל אותו.",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "קבצים שצורפו בפרויקט הזה נשארים במחשב הזה, ולכן הם לא בבקשה הזו.",
     "disclosure.allow_project_files": "לאפשר לפרויקט הזה",
     "disclosure.project_files_allowed": "אושר לפרויקט הזה. מכין את הבקשה עם הקבצים שלה…",
-    "settings.profile.default_email_value": "תיבת הדואר שנבחרה בהגדרות הדוא\"ל"
+    "settings.profile.default_email_value": "תיבת הדואר שנבחרה בהגדרות הדוא\"ל",
+    "settings.usage.money_elsewhere": "העלות של תשובות בתשלום מופיעה תחת הוצאות על מודלים בתשלום."
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

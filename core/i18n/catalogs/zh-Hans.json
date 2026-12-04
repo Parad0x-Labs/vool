@@ -5371,10 +5371,10 @@
     "spend.limit.per_call": "单个回答上限",
     "spend.limit.daily": "每日上限",
     "spend.limit.monthly": "每月上限",
-    "spend.of_limit": "{used} / {limit}",
+    "spend.of_limit": "已计入 {used}，限额 {limit} · 剩余 {left}",
     "spend.billed": "{amount} 由提供方计费",
     "spend.estimated": "{amount} 由 VOOL 按收发字数估算",
-    "spend.held": "{amount} 为费用尚未确定的回答预留",
+    "spend.held": "{amount} 计入了费用未知的回答：仍在进行，或提供方从未报告。为了不会误超限额，VOOL 按每次的完整上限计算；实际扣费可能更低。",
     "spend.nothing": "尚未在付费模型上花钱。",
     "spend.near": "快用完了。会超出此上限的付费回答，VOOL 不会发送。",
     "spend.reached": "已用完。在重新开始计算或你调高上限之前，不会发送付费回答。",
@@ -5863,9 +5863,10 @@
     "disclosure.project_files_off": "此项目中附加的文件会留在这台电脑上，因此不在这次请求中。",
     "disclosure.allow_project_files": "允许此项目",
     "disclosure.project_files_allowed": "已允许此项目。正在准备包含文件的请求…",
-    "settings.profile.default_email_value": "在电子邮件设置中选择的邮箱"
+    "settings.profile.default_email_value": "在电子邮件设置中选择的邮箱",
+    "settings.usage.money_elsewhere": "付费回答的费用请看“付费模型支出”。"
   },
-  "source_catalog_sha256": "63389639f26c382b8f09a2b434d90c390ecbeda027785925c0579e021b4eecd8",
+  "source_catalog_sha256": "bf610e4e010856902f2a0910cdbfd1d695e245c3707037b53d376dba456a8e64",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
