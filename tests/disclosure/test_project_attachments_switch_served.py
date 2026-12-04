@@ -33,7 +33,7 @@ def _attach(daemon, session):
 def test_a_new_project_keeps_attachments_here_until_allowed(tmp_path):
     with recording_daemon(tmp_path) as (daemon, _provider, raw):
         project_id, session = _project_chat(daemon, tmp_path, "Garden")
-        state = [p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id][0]
+        state = next(p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id)
         assert state["attachments"] == "local" and state["rules"] == [], state
 
         raw.clear()
@@ -92,7 +92,7 @@ def test_the_preview_allows_the_project_and_sends_the_same_message_with_its_file
             page.locator("#cloudDisclosure [data-disclosure-action=send]").click()
             page.wait_for_function("() => view.run && view.run.released", timeout=60000)
             assert any(b"GARDEN_NOTE_5521" in body for body in raw), raw
-            state = [p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id][0]
+            state = next(p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id)
             assert state["attachments"] == "allow", state
             assert page.locator(".msg.user").count() == 1, "the message is sent again, never shown twice"
             assert errors == [], errors
