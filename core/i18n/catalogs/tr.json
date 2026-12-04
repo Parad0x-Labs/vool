@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "{name} ile bağlandı. Bu botu yalnızca bu hesap kullanabilir.",
     "phone.bot_step1": "Adım 1/3: botunuzu oluşturun",
     "phone.bot_step2": "Adım 2/3: anahtarı buraya getirin",
-    "phone.bot_step2_help": "Anahtarı kopyalayıp buraya gelin. Tarayıcınız izin verirse VOOL onu panodan alır; yoksa aşağıya yapıştırın.",
+    "phone.bot_step2_help": "Anahtarı kopyalayın, buraya dönüp \"Panodan yapıştır\" düğmesine basın ya da aşağıya yapıştırın. Sonra \"Sohbet uygulamasını bağla\" düğmesine basın.",
     "phone.bot_paste_button": "Panodan yapıştır",
     "phone.bot_clip_empty": "Panoda henüz bot anahtarı yok. Anahtarın tamamını kopyalayıp yeniden deneyin.",
     "phone.bot_clip_blocked": "Tarayıcı panoyu okumaya izin vermedi. Anahtarı kutuya yapıştırın.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Uygulama dili",
     "settings.quick.app_language_hint": "Menülerin ve düğmelerin dili."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

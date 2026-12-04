@@ -95,6 +95,10 @@ def world(pact_rig, request, monkeypatch):
     _quiet_test_engine(monkeypatch, request.getfixturevalue("tmp_path"))
     policy_engine.set_operator_policy_values({"system.allow_web_fallback": True})
     status, data = pact_rig.post("/api/browser/settings", {"enabled": True})
+    # Turned on for the first time, VOOL keeps to the separate view: working with the person's signed-in sites is
+    # their own choice (sls 2026-12-04). These tests are about that window, so the person chooses it.
+    assert status == 200 and data["agent_in_window"] is False, data
+    status, data = pact_rig.post("/api/browser/settings", {"agent_in_window": True})
     assert status == 200 and data["agent_in_window"] is True, data
     status, data = pact_rig.post("/api/chat/session", {"session_id": CHAT, "operation": "create"})
     assert status == 201, data

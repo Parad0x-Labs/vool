@@ -48,8 +48,10 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     # connected, and it goes online only where every other background check may (the outbound switch).
     "check_new_mail": True,
     # Whether a new-mail alert names the sender and subject. Off: it says only how many emails arrived, and the
-    # headers are not stored in the alert at all.
-    "mail_alert_details": True,
+    # headers are not stored in the alert at all. Off until the person turns it on (sls 2026-12-04, SETTINGS-AUDIT
+    # fix 4: count-only alerts by default); a computer whose mailbox was already watched before keeps the named
+    # alerts it has been showing (see _load_preferences_conn).
+    "mail_alert_details": False,
 }
 _CLOCK_TEXT = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
@@ -439,11 +441,22 @@ def unread_count(*, get_connection_fn: Callable[[], Any] = _default_connection) 
 # ---------------------------------------------------------------------------------------------
 
 
+def _mail_was_already_watched(conn: Any) -> bool:
+    try:
+        return conn.execute("SELECT 1 FROM mail_watch_accounts LIMIT 1").fetchone() is not None
+    except Exception:  # no watcher table yet: nothing was ever watched here
+        return False
+
+
 def _load_preferences_conn(conn: Any) -> dict[str, Any]:
     """Read the typed preference authority inside an existing delivery transaction."""
     preferences = copy.deepcopy(DEFAULT_PREFERENCES)
     row = conn.execute("SELECT value_json FROM notification_preferences WHERE pref_key = 'global'").fetchone()
     stored = _decode(row["value_json"]) if row is not None else {}
+    if "mail_alert_details" not in (stored if isinstance(stored, dict) else {}) and _mail_was_already_watched(conn):
+        # Not chosen yet, on a computer that already watched a mailbox: it keeps naming sender and subject,
+        # as it did before the default changed. A new install starts with count-only alerts.
+        preferences["mail_alert_details"] = True
     with contextlib.suppress(ValueError):
         preferences.update(_validated_preferences(stored, base=preferences))
     return preferences

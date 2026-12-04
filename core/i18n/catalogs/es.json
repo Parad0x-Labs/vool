@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Conectado con {name}. Solo esta cuenta puede usar este bot.",
     "phone.bot_step1": "Paso 1 de 3: crea tu bot",
     "phone.bot_step2": "Paso 2 de 3: trae la clave aquí",
-    "phone.bot_step2_help": "Copia la clave y vuelve aquí. VOOL la toma del portapapeles si tu navegador lo permite, o pégala abajo.",
+    "phone.bot_step2_help": "Copia la clave, vuelve aquí y pulsa «Pegar del portapapeles», o pégala abajo. Después pulsa «Conectar aplicación de chat».",
     "phone.bot_paste_button": "Pegar del portapapeles",
     "phone.bot_clip_empty": "El portapapeles aún no tiene una clave de bot. Copia la clave completa y vuelve a intentarlo.",
     "phone.bot_clip_blocked": "El navegador no permitió leer el portapapeles. Pega la clave en el cuadro.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Idioma de la app",
     "settings.quick.app_language_hint": "El idioma de menús y botones."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

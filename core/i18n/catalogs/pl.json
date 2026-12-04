@@ -5448,7 +5448,7 @@
     "phone.bot_connected_to": "Połączono z {name}. Tylko to konto może używać tego bota.",
     "phone.bot_step1": "Krok 1 z 3: utwórz bota",
     "phone.bot_step2": "Krok 2 z 3: przynieś tu klucz",
-    "phone.bot_step2_help": "Skopiuj klucz i wróć tutaj. VOOL weźmie go ze schowka, jeśli przeglądarka pozwoli, albo wklej go poniżej.",
+    "phone.bot_step2_help": "Skopiuj klucz, wróć tutaj i naciśnij „Wklej ze schowka” albo wklej go poniżej. Potem naciśnij „Połącz aplikację czatu”.",
     "phone.bot_paste_button": "Wklej ze schowka",
     "phone.bot_clip_empty": "W schowku nie ma jeszcze klucza bota. Skopiuj cały klucz i spróbuj ponownie.",
     "phone.bot_clip_blocked": "Przeglądarka nie pozwoliła odczytać schowka. Wklej klucz do pola.",
@@ -5872,7 +5872,7 @@
     "settings.quick.app_language": "Język aplikacji",
     "settings.quick.app_language_hint": "Język menu i przycisków."
   },
-  "source_catalog_sha256": "6d53163fb92d2d61818e652a451a45584dfb6844256c8894b53ca3b2ae2dd92b",
+  "source_catalog_sha256": "b89ed5bd962cba3769a1e19492fd9e3afec5a9f843bf0bc3ce20c375c9894a37",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
