@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "Коротко",
     "settings.kit.unknown": "Не удалось прочитать",
     "settings.kit.needs": "Проверить: {n}",
-    "settings.kit.all_set": "Всё в порядке"
+    "settings.kit.all_set": "Всё в порядке",
+    "settings.kit.update_ready": "Доступна {version}",
+    "settings.kit.up_to_date": "Актуальна",
+    "settings.kit.not_checked": "Не проверено"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "d6b0731d4e8ea284aa4af91ee23142121dff3f128c50dc60dd2c327f348f1a18",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

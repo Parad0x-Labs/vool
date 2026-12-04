@@ -5863,9 +5863,12 @@
     "settings.kit.glance": "한눈에 보기",
     "settings.kit.unknown": "읽을 수 없음",
     "settings.kit.needs": "확인 필요 {n}개",
-    "settings.kit.all_set": "모두 설정됨"
+    "settings.kit.all_set": "모두 설정됨",
+    "settings.kit.update_ready": "{version} 사용 가능",
+    "settings.kit.up_to_date": "최신 상태",
+    "settings.kit.not_checked": "확인 안 함"
   },
-  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
+  "source_catalog_sha256": "d6b0731d4e8ea284aa4af91ee23142121dff3f128c50dc60dd2c327f348f1a18",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

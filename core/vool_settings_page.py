@@ -2305,6 +2305,31 @@ const STATUS_FOLLOW = new Set();
     if (name === 'vool:source-read' && d && d.url && d.data && typeof d.data === 'object') { state.sources[d.url] = d.data; delete state.sourceErr[d.url]; }
     Array.from(STATUS_FOLLOW).forEach(f => f());
   }));
+/* About & Diagnostics at a glance: VOOL Doctor's result part by part (the check runs when the page opens, on this
+   computer only), then the version and updates. */
+SECTION_STATUS.about = () => {
+  const doc = state.sources['/api/doctor'];
+  const items = [];
+  if (doc && Array.isArray(doc.checks)) {
+    doc.checks.forEach(c => {
+      const title = DOCTOR_TITLES[c.id] || ['', c.id];
+      const st = DOCTOR_STATES[c.state] || DOCTOR_STATES.unknown;
+      items.push({ label: T(title[0], title[1]), value: T(st[0], st[1]), row: 'doctor',
+        tone: c.state === 'ok' ? 'on' : c.state === 'off' ? 'off' : 'warn' });
+    });
+  } else {
+    items.push({ label: T('settings.row.doctor.label', 'Check VOOL'), value: T('doctor.running', 'Checking…'), tone: 'off', row: 'doctor' });
+  }
+  const up = state.sources['/api/update/status'];
+  if (up && up.ok !== false && up.installed_version) {
+    items.push({ label: T('addons.listing_version', 'Version'), value: String(up.installed_version), tone: 'info', row: 'build' });
+    const ready = up.phase !== 'up_to_date' && up.target_version;
+    items.push({ label: T('settings.row.updates.label', 'App updates'), row: 'updates', tone: ready ? 'info' : (up.phase === 'up_to_date' ? 'on' : 'off'),
+      value: ready ? tfmt('settings.kit.update_ready', '{version} available', { version: up.target_version })
+        : up.phase === 'up_to_date' ? T('settings.kit.up_to_date', 'Up to date') : T('settings.kit.not_checked', 'Not checked') });
+  }
+  return items;
+};
 function optionLabel(groupId, rowId, value) {
   const g = MODEL.find(x => x.id === groupId); const r = g && g.rows.find(x => x.id === rowId);
   const o = r && (r.options || []).find(x => String(x.value) === String(value));

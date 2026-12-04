@@ -5863,7 +5863,10 @@
     "settings.kit.glance": "At a glance",
     "settings.kit.unknown": "Could not read",
     "settings.kit.needs": "{n} to look at",
-    "settings.kit.all_set": "All set"
+    "settings.kit.all_set": "All set",
+    "settings.kit.update_ready": "{version} available",
+    "settings.kit.up_to_date": "Up to date",
+    "settings.kit.not_checked": "Not checked"
   },
   "html_keys": [
     "bypass.modal_limits",
