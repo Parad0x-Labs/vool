@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "あなたの代わりに Kalshi の賭けを依頼する",
     "approval.action.kalshi.market": "Kalshi の市場を読む",
     "approval.action.kalshi.markets": "開いている Kalshi の市場を一覧にする",
-    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む"
+    "approval.action.kalshi.portfolio": "あなたの Kalshi の残高とポジションを読む",
+    "settings.kit.more": "その他の設定",
+    "settings.kit.jump": "このページの項目",
+    "settings.kit.glance": "概要",
+    "settings.kit.unknown": "読み取れません",
+    "settings.kit.needs": "確認が必要: {n}",
+    "settings.kit.all_set": "問題なし"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

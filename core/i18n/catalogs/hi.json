@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "आपके लिए Kalshi दांव का अनुरोध करना",
     "approval.action.kalshi.market": "एक Kalshi बाज़ार पढ़ना",
     "approval.action.kalshi.markets": "खुले Kalshi बाज़ारों की सूची बनाना",
-    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना"
+    "approval.action.kalshi.portfolio": "आपका Kalshi बैलेंस और पोज़िशन पढ़ना",
+    "settings.kit.more": "और सेटिंग्स",
+    "settings.kit.jump": "इस पेज के हिस्से",
+    "settings.kit.glance": "एक नज़र में",
+    "settings.kit.unknown": "पढ़ा नहीं जा सका",
+    "settings.kit.needs": "{n} देखने लायक",
+    "settings.kit.all_set": "सब ठीक है"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

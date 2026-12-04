@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "pedir una apuesta en Kalshi por ti",
     "approval.action.kalshi.market": "leer un mercado de Kalshi",
     "approval.action.kalshi.markets": "listar los mercados abiertos de Kalshi",
-    "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi"
+    "approval.action.kalshi.portfolio": "leer tu saldo y tus posiciones en Kalshi",
+    "settings.kit.more": "Más ajustes",
+    "settings.kit.jump": "Partes de esta página",
+    "settings.kit.glance": "De un vistazo",
+    "settings.kit.unknown": "No se pudo leer",
+    "settings.kit.needs": "{n} por revisar",
+    "settings.kit.all_set": "Todo listo"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

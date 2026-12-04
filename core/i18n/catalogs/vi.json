@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "yêu cầu một lần cược Kalshi cho bạn",
     "approval.action.kalshi.market": "đọc một thị trường Kalshi",
     "approval.action.kalshi.markets": "liệt kê các thị trường Kalshi đang mở",
-    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn"
+    "approval.action.kalshi.portfolio": "đọc số dư và vị thế Kalshi của bạn",
+    "settings.kit.more": "Thêm cài đặt",
+    "settings.kit.jump": "Các phần của trang này",
+    "settings.kit.glance": "Tổng quan",
+    "settings.kit.unknown": "Không đọc được",
+    "settings.kit.needs": "{n} mục cần xem",
+    "settings.kit.all_set": "Đã sẵn sàng"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
