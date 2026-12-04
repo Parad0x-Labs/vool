@@ -78,6 +78,12 @@ governed_scope:
   - core/prediction_markets_setup.py
 
 exemptions:
+  - unit: core/settings_search_index.py
+    reason: >
+      The Settings search index: reads the settings page's own script once and lists the catalog
+      keys each panel draws, so a search finds a choice inside a panel. It reads no setting, saves
+      nothing and sends nothing; what it finds is held by
+      tests/test_settings_search_finds_panel_choices_served.py.
   - unit: core/connect_help.py
     reason: >
       The words of the Help to connect guides: steps, checks and troubleshooting text for each
