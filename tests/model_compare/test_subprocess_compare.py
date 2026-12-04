@@ -55,9 +55,9 @@ def test_configured_stdio_provider_replays_complete_input_on_served_comparison(t
     backend.write_text('''import json,sys,time,os
 from pathlib import Path
 body=json.load(sys.stdin)
+Path(sys.argv[1]).write_text(json.dumps(body))
 import psutil
 Path(sys.argv[1]+'.process').write_text(json.dumps({'pid':os.getpid(),'created':psutil.Process().create_time()}))
-Path(sys.argv[1]).write_text(json.dumps(body))
 time.sleep(2 if sys.argv[2] in {'timeout','cancel'} else .25)
 reply={'output_text':'The workshop opens at noon.','usage':{'prompt_tokens':53,'completion_tokens':9}}
 if sys.argv[2]!='unknown': reply['finish_reason']='stop'
@@ -68,9 +68,11 @@ print(json.dumps(reply))
         session = rig.canonical_session('stdio-compare')
         reviewed_chat(daemon, 'Summarize this public fact: a repair workshop opens at noon.', session_id=session)
         source = [p for p in _json(daemon.base_url+'/api/disclosure/pending')['requests'] if p.get('can_compare')][-1]
+        # The timeout case needs the provider to start and record its input before the limit ends it (its sleep is
+        # 2 s): a 0.5 s limit was shorter than a cold Python start with psutil on a busy runner (main 05903100).
         config = {'command': [sys.executable, str(backend), str(received), mode],
                   'comparison_request_format': 'openai_messages_v1',
-                  'model_path': str(tmp_path), 'timeout_seconds': .5 if mode == 'timeout' else 3}
+                  'model_path': str(tmp_path), 'timeout_seconds': 1.5 if mode == 'timeout' else 3}
         script = '''
 from core.model_registry import ModelRegistry
 from storage.model_provider_manifest import get_provider_manifest
