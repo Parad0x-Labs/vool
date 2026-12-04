@@ -2553,16 +2553,18 @@ function widgetSpend(stack) {
     const box = el('div', 'spend-window spend-' + w.state); box.dataset.window = title[0]; box.dataset.state = w.state;
     const head = el('div', 'spend-head');
     head.appendChild(el('b', null, title[1]));
-    head.appendChild(el('span', 'spend-of', tfmt('spend.of_limit', '{used} of {limit}', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd) })));
+    /* What counts against the limit, and what is left of it. Below it, what that count is made of: charged by the
+       provider, estimated by VOOL, and counted at the limit for answers whose cost was never reported. */
+    head.appendChild(el('span', 'spend-of', tfmt('spend.of_limit', '{used} counted of {limit} · {left} left', { used: spendMoney(w.counted_usd), limit: spendMoney(w.limit_usd), left: spendMoney(Math.max(0, Number(w.left_usd != null ? w.left_usd : (w.limit_usd - w.counted_usd)) || 0)) })));
     box.appendChild(head);
     const bar = el('div', 'spend-bar'); const fill = el('div', 'spend-fill');
     fill.style.width = Math.min(100, Math.round((Number(w.share) || 0) * 100)) + '%'; bar.appendChild(fill); box.appendChild(bar);
     const parts = [];
     if (w.billed_usd > 0) parts.push(tfmt('spend.billed', '{amount} billed by the provider', { amount: spendMoney(w.billed_usd) }));
     if (w.estimated_usd > 0) parts.push(tfmt('spend.estimated', '{amount} estimated by VOOL from the words sent and received', { amount: spendMoney(w.estimated_usd) }));
-    if (w.held_usd > 0) parts.push(tfmt('spend.held', '{amount} held for answers whose cost is not known yet', { amount: spendMoney(w.held_usd) }));
-    if (!parts.length) parts.push(T('spend.nothing', 'Nothing spent on paid models.'));
-    box.appendChild(el('div', 'subtle', parts.join(' \u00b7 ')));
+    if (!parts.length && !(w.held_usd > 0)) parts.push(T('spend.nothing', 'Nothing spent on paid models.'));
+    if (parts.length) box.appendChild(el('div', 'subtle', parts.join(' \u00b7 ')));
+    if (w.held_usd > 0) box.appendChild(el('div', 'subtle spend-held', tfmt('spend.held', '{amount} counted for answers whose cost is not known: still running, or never reported by the provider. VOOL counts each at its full limit so a limit is never passed by mistake; the real charge may be lower.', { amount: spendMoney(w.held_usd) })));
     if (w.state === 'near') box.appendChild(el('div', 'spend-warn', T('spend.near', 'Nearly used. VOOL will not send a paid answer that would go past this limit.')));
     if (w.state === 'reached') box.appendChild(el('div', 'spend-warn', T('spend.reached', 'Used up. Paid answers are not sent until it starts again or you raise it.')));
     return box;
@@ -3426,16 +3428,15 @@ function widgetUsage(stack) {
     };
     line(T('settings.usage.free_local', 'Free, on this computer'), data.free_local);
     line(T('settings.usage.free_online', 'Free, online'), data.free_cloud);
+    /* Usage counts words; money has one home, Spending on paid models, so this card shows no second dollar figure. */
     const paid = data.paid_cloud || {};
-    const est = paid.usd_estimate != null ? Number(paid.usd_estimate) : null;
-    const usd = est == null ? '' : (est > 0 && est < 0.01 ? ' · ' + T('settings.usage.under_cent', 'less than $0.01') : ' · ' + tfmt('settings.usage.about_usd', 'about ${amount}', { amount: est.toFixed(2) }));
-    line(T('settings.usage.paid_online', 'Paid, online'), paid, usd);
+    line(T('settings.usage.paid_online', 'Paid, online'), paid);
     line(T('settings.usage.other', 'Other'), data.remote_unknown);
     dl.appendChild(el('dt', null, T('settings.usage.total_word_pieces', 'Total word pieces')));
     dl.appendChild(el('dd', null, (data.total_tokens || 0).toLocaleString()));
     if (!data.total_tokens) body.appendChild(el('div', 'subtle', T('settings.usage.none_yet', 'Nothing used in this period yet.')));
     body.appendChild(dl);
-    (data.notices || []).forEach(n => body.appendChild(el('div', 'subtle', typeof n === 'string' ? n : (n.message || ''))));
+    if ((paid.total_tokens || 0) > 0) body.appendChild(el('div', 'subtle', T('settings.usage.money_elsewhere', 'What paid answers cost is under Spending on paid models.')));
   };
   ranges.forEach(([val, label]) => {
     const b = el('button', 'btn' + (val === active ? ' primary' : ''), label);
