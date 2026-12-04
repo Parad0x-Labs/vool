@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "为你申请一笔 Kalshi 下注",
     "approval.action.kalshi.market": "读取一个 Kalshi 市场",
     "approval.action.kalshi.markets": "列出开放的 Kalshi 市场",
-    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓"
+    "approval.action.kalshi.portfolio": "读取你的 Kalshi 余额和持仓",
+    "settings.kit.more": "更多设置",
+    "settings.kit.jump": "本页各部分",
+    "settings.kit.glance": "概览",
+    "settings.kit.unknown": "无法读取",
+    "settings.kit.needs": "{n} 项需要查看",
+    "settings.kit.all_set": "一切就绪"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

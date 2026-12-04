@@ -5857,9 +5857,15 @@
     "approval.action.kalshi.bet": "sizin için bir Kalshi bahsi istemek",
     "approval.action.kalshi.market": "bir Kalshi piyasasını okumak",
     "approval.action.kalshi.markets": "açık Kalshi piyasalarını listelemek",
-    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak"
+    "approval.action.kalshi.portfolio": "Kalshi bakiyenizi ve pozisyonlarınızı okumak",
+    "settings.kit.more": "Diğer ayarlar",
+    "settings.kit.jump": "Bu sayfanın bölümleri",
+    "settings.kit.glance": "Bir bakışta",
+    "settings.kit.unknown": "Okunamadı",
+    "settings.kit.needs": "Bakılacak {n} şey",
+    "settings.kit.all_set": "Her şey hazır"
   },
-  "source_catalog_sha256": "d7db06f43432ded65bc07cc3a4331e14badf88925aef431f682651debf559d0a",
+  "source_catalog_sha256": "906ffc0ad1f317ab279bb4c3c497f89e2db74f794d9eef4bff9d9d4600479f59",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
