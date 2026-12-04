@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Файли",
     "phone.setup.files_none": "Немає",
     "phone.setup.files_folders": "Лише вибрані мною теки",
-    "phone.setup.files_all": "Усе на цьому комп’ютері",
+    "phone.setup.files_all": "Усі мої файли",
     "phone.setup.folders": "Теки, по одній у рядку",
-    "phone.setup.files_help": "Лише вибрані мною теки: телефон зможе відкривати й змінювати там файли, і більше нічого. Усе: файли, застосунки, команди та ваші облікові записи на цьому комп’ютері.",
+    "phone.setup.files_help": "Телефон може відкривати й змінювати файли у вибраних вами теках або в усіх ваших. Застосунки, команди й облікові записи на цьому комп’ютері — лише з останнім варіантом.",
     "phone.setup.payments": "Платежі",
     "phone.setup.payments_off": "Вимкнено",
     "phone.setup.payments_on": "Увімкнено, з лімітами",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Увімкнути з цими лімітами",
     "bets.need_limits": "Щоб увімкнути ставки, задайте обидва ліміти більше 0.",
     "bets.limits_saved_plain": "Ліміти збережено.",
-    "bets.turned_off": "Ставки вимкнено. Жодна ставка не робиться, і жоден дозвіл не може її зробити."
+    "bets.turned_off": "Ставки вимкнено. Жодна ставка не робиться, і жоден дозвіл не може її зробити.",
+    "phone.setup.files_everything": "Усі мої файли, а також застосунки, команди й облікові записи"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

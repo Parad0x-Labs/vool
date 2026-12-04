@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Ficheiros",
     "phone.setup.files_none": "Nenhum",
     "phone.setup.files_folders": "Só as pastas que eu escolher",
-    "phone.setup.files_all": "Tudo neste computador",
+    "phone.setup.files_all": "Todos os meus arquivos",
     "phone.setup.folders": "Pastas, uma por linha",
-    "phone.setup.files_help": "Só as pastas que eu escolher: o telemóvel pode abrir e alterar ficheiros aí, e nada mais. Tudo: ficheiros, apps, comandos e as suas contas neste computador.",
+    "phone.setup.files_help": "O telefone pode abrir e alterar arquivos nas pastas que você escolher, ou em todas as suas. Apps, comandos e suas contas neste computador só com a última opção.",
     "phone.setup.payments": "Pagamentos",
     "phone.setup.payments_off": "Desativados",
     "phone.setup.payments_on": "Ativados, com limites",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Ligar com estes limites",
     "bets.need_limits": "Defina os dois limites acima de 0 para ligar as apostas.",
     "bets.limits_saved_plain": "Limites salvos.",
-    "bets.turned_off": "As apostas estão desligadas. Nenhuma aposta é feita, e nenhuma permissão pode fazer uma."
+    "bets.turned_off": "As apostas estão desligadas. Nenhuma aposta é feita, e nenhuma permissão pode fazer uma.",
+    "phone.setup.files_everything": "Todos os meus arquivos, mais apps, comandos e contas"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

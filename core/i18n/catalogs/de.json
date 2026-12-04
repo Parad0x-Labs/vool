@@ -4166,9 +4166,9 @@
     "phone.setup.files": "Dateien",
     "phone.setup.files_none": "Keine",
     "phone.setup.files_folders": "Nur die Ordner, die ich wähle",
-    "phone.setup.files_all": "Alles auf diesem Computer",
+    "phone.setup.files_all": "Alle meine Dateien",
     "phone.setup.folders": "Ordner, einer pro Zeile",
-    "phone.setup.files_help": "Nur die Ordner, die ich wähle: Das Telefon kann dort Dateien öffnen und ändern, sonst nichts. Alles: Dateien, Apps, Befehle und deine Konten auf diesem Computer.",
+    "phone.setup.files_help": "Das Handy kann Dateien in den Ordnern öffnen und ändern, die du wählst, oder in allen deinen. Apps, Befehle und deine Konten auf diesem Computer nur mit der letzten Wahl.",
     "phone.setup.payments": "Zahlungen",
     "phone.setup.payments_off": "Aus",
     "phone.setup.payments_on": "An, mit Grenzen",
@@ -5882,9 +5882,10 @@
     "bets.turn_on": "Mit diesen Limits einschalten",
     "bets.need_limits": "Setze beide Limits über 0, um Wetten einzuschalten.",
     "bets.limits_saved_plain": "Limits gespeichert.",
-    "bets.turned_off": "Wetten ist aus. Es wird keine Wette platziert, und keine Erlaubnis kann eine platzieren."
+    "bets.turned_off": "Wetten ist aus. Es wird keine Wette platziert, und keine Erlaubnis kann eine platzieren.",
+    "phone.setup.files_everything": "Alle meine Dateien, dazu Apps, Befehle und Konten"
   },
-  "source_catalog_sha256": "5fa21d351e26cbe560b5de33d80065d8b7c4d5eea0c609314317d9ca534e45da",
+  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
