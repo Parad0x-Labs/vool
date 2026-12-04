@@ -19,7 +19,10 @@ from core.runtime_paths import configure_runtime_home
 
 CHAT = "chat-forget"
 SECRET = "4417"
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+# Random ids can spell the code by chance: dashed UUIDs (occurrence ids) and bare hex runs of 16 or more
+# (receipt ids "r:" + 16 hex, erasure operation ids = uuid4().hex). Words and numbers a person said are neither.
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?<![0-9a-z])[0-9a-f]{16,}(?![0-9a-z])",
+                   re.IGNORECASE)
 
 
 def _epoch(y, m, d):
@@ -100,7 +103,7 @@ def test_after_the_forget_no_retrieval_surface_carries_the_value(home):
                                        f"AND CAST({col} AS TEXT) LIKE ?", (f"%{SECRET}%",)).fetchall()
                 except sqlite3.Error:
                     continue
-                # A random UUID can spell the digits by chance too (occurrence id ...-4417-...): look for the
+                # A random id can spell the digits by chance too (occurrence id ...-4417-..., operation id ...4417...): look for the
                 # code in what is left once the UUIDs are taken out, so stored words still count.
                 n = sum(1 for (value,) in rows if SECRET in _UUID.sub("", str(value)))
                 if n:
