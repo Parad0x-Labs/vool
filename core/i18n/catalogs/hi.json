@@ -5883,9 +5883,13 @@
     "bets.need_limits": "दांव चालू करने के लिए दोनों सीमाएँ 0 से ऊपर रखें।",
     "bets.limits_saved_plain": "सीमाएँ सहेजी गईं।",
     "bets.turned_off": "दांव बंद है। कोई दांव नहीं लगता, और कोई अनुमति भी दांव नहीं लगा सकती।",
-    "phone.setup.files_everything": "मेरी सभी फ़ाइलें, साथ ही ऐप, कमांड और खाते"
+    "phone.setup.files_everything": "मेरी सभी फ़ाइलें, साथ ही ऐप, कमांड और खाते",
+    "settings.profile.default_email_change": "ईमेल में बदलें",
+    "settings.row.email_signature.label": "ईमेल हस्ताक्षर",
+    "settings.row.email_signature.hint": "VOOL आपके लिए जो ईमेल लिखता है, उनके अंत में जोड़ा जाता है।",
+    "settings.row.email_signature.help": "VOOL आपके लिए जो भी ईमेल लिखता है, उसके अंत में जोड़ा जाता है। यह आपकी अपनी सेटिंग है, इसलिए मेमोरी रुकी होने पर भी बनी रहती है और बदली जा सकती है। हस्ताक्षर न जोड़ने के लिए बॉक्स खाली छोड़ें।"
   },
-  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
+  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

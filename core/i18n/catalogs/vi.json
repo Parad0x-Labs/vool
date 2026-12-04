@@ -5883,9 +5883,13 @@
     "bets.need_limits": "Đặt cả hai giới hạn lớn hơn 0 để bật đặt cược.",
     "bets.limits_saved_plain": "Đã lưu giới hạn.",
     "bets.turned_off": "Đặt cược đã tắt. Không lần cược nào được đặt, và không quyền nào có thể đặt cược.",
-    "phone.setup.files_everything": "Tất cả tệp của tôi, cùng ứng dụng, lệnh và tài khoản"
+    "phone.setup.files_everything": "Tất cả tệp của tôi, cùng ứng dụng, lệnh và tài khoản",
+    "settings.profile.default_email_change": "Đổi trong Email",
+    "settings.row.email_signature.label": "Chữ ký email",
+    "settings.row.email_signature.hint": "Được thêm vào cuối email VOOL viết cho bạn.",
+    "settings.row.email_signature.help": "Được thêm vào cuối mỗi email VOOL viết cho bạn. Đây là cài đặt của riêng bạn nên vẫn giữ và có thể đổi ngay cả khi bộ nhớ đang tạm dừng. Để trống ô để không thêm chữ ký nữa."
   },
-  "source_catalog_sha256": "222e0ba8c020c3102c51e84c5260f30baa067050c3472548c65eb83b79903e38",
+  "source_catalog_sha256": "db50cde6b964b044cf5d84b6b2756b60e3564e673f0f417e29657263a50ac413",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
