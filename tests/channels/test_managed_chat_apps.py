@@ -265,10 +265,10 @@ def test_settings_connect_and_rules_in_chromium(bots,tmp_path):
             assert row.locator('.chat-app-saved').inner_text()==''  # a new change is not yet saved
             row.get_by_role('button',name='Save permissions',exact=True).click()
             wait_for(lambda:not record(base,'telegram')['notification_preferences']['types']['task_completed']['enabled'])
-            # Proposing payments with no wallet is refused beside the button, and nothing changes.
-            row=page.locator('[data-device="bot:telegram"]');row.locator('[data-right="payment_propose"]').check()
-            row.get_by_role('button',name='Save permissions',exact=True).click()
-            expect(row.locator('.chat-app-saved.failed')).to_contain_text('wallet')
+            # With Crypto off the payment rights are not offered at all (#365), and nothing changes.
+            row=page.locator('[data-device="bot:telegram"]')
+            assert row.locator('[data-right="payment_propose"]').count()==0
+            assert row.locator('[data-right="wallet_view"]').count()==0
             assert not record(base,'telegram')['rules'].get('payment_propose')
             refresh_permissions(page,row=page.locator('[data-device="bot:telegram"]'))
             # "All my folders": its warning shows only once ticked, the folder list steps aside, and Save keeps "all".
