@@ -1009,6 +1009,11 @@ def seal_provider_invocation(
 
         disclosure_wire = prepare(payload, url=destination_url, request=request,
                                   context=request_context(request, provider=provider_id, cloud=cloud_destination))
+        # Past the privacy boundary: this request may now leave, so a paid hold for it can no longer
+        # be handed back on a later refusal (core.paid_call_reservation).
+        from core.paid_call_reservation import note_paid_dispatch_started
+
+        note_paid_dispatch_started(str(getattr(request, "model_call_id", "") or ""))
         payload.clear()
         payload.update(disclosure_wire)
         _finalize_request_evidence_payload(request, payload)
