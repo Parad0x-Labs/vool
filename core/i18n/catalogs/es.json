@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "Este ordenador no tiene un Llavero en el que VOOL pueda escribir, así que la clave no se guardó.",
     "skillkeys.err.write_failed": "El Llavero no aceptó la clave. No se guardó nada.",
     "skillkeys.err.remove_failed": "El Llavero no quitó la clave.",
-    "settings.row.skill_keys.effect": "Se aplica de inmediato."
+    "settings.row.skill_keys.effect": "Se aplica de inmediato.",
+    "keys.remove_confirm": "¿Quitar la clave guardada «{name}»?\n\nSe elimina de esta máquina. No se envía nada a ningún sitio. VOOL sigue funcionando sin ella."
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

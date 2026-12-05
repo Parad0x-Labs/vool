@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "이 컴퓨터에는 VOOL이 쓸 수 있는 키체인이 없어 키를 저장하지 않았습니다.",
     "skillkeys.err.write_failed": "키체인이 키를 받아들이지 않았습니다. 아무것도 저장하지 않았습니다.",
     "skillkeys.err.remove_failed": "키체인이 키를 삭제하지 않았습니다.",
-    "settings.row.skill_keys.effect": "즉시 적용됩니다."
+    "settings.row.skill_keys.effect": "즉시 적용됩니다.",
+    "keys.remove_confirm": "저장된 키 “{name}”을(를) 제거할까요?\n\n이 컴퓨터에서 삭제됩니다. 어디에도 아무 것도 보내지 않습니다. VOOL은 그 키 없이 실행을 이어갑니다."
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
