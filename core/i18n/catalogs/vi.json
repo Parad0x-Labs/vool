@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "Máy tính này không có Chuỗi khóa mà VOOL ghi vào được, nên khóa chưa được lưu.",
     "skillkeys.err.write_failed": "Chuỗi khóa không nhận khóa. Chưa lưu gì.",
     "skillkeys.err.remove_failed": "Chuỗi khóa không xóa khóa.",
-    "settings.row.skill_keys.effect": "Áp dụng ngay."
+    "settings.row.skill_keys.effect": "Áp dụng ngay.",
+    "keys.remove_confirm": "Xóa khóa đã lưu “{name}”?\n\nNó sẽ bị xóa khỏi máy này. Không gửi gì đi đâu cả. VOOL quay về chạy mà không có nó."
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

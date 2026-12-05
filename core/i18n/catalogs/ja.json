@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "このコンピュータには VOOL が書き込めるキーチェーンがないため、キーは保存されていません。",
     "skillkeys.err.write_failed": "キーチェーンがキーを受け付けませんでした。何も保存していません。",
     "skillkeys.err.remove_failed": "キーチェーンがキーを削除しませんでした。",
-    "settings.row.skill_keys.effect": "即時に適用されます。"
+    "settings.row.skill_keys.effect": "即時に適用されます。",
+    "keys.remove_confirm": "保存済みのキー「{name}」を削除しますか？\n\nこのマシンから削除されます。どこにも何も送信しません。VOOLはそのキーなしで動作を続けます。"
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "Dieser Computer hat keinen Schlüsselbund, in den VOOL schreiben kann, deshalb wurde der Schlüssel nicht gespeichert.",
     "skillkeys.err.write_failed": "Der Schlüsselbund hat den Schlüssel nicht angenommen. Es wurde nichts gespeichert.",
     "skillkeys.err.remove_failed": "Der Schlüsselbund hat den Schlüssel nicht entfernt.",
-    "settings.row.skill_keys.effect": "Wirkt sofort."
+    "settings.row.skill_keys.effect": "Wirkt sofort.",
+    "keys.remove_confirm": "Den gespeicherten Schlüssel „{name}“ entfernen?\n\nEr wird von diesem Rechner gelöscht. Es wird nirgends etwas gesendet. VOOL läuft dann ohne ihn weiter."
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

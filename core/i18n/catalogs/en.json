@@ -5961,7 +5961,8 @@
     "skillkeys.err.no_keychain": "This computer has no Keychain VOOL can write to, so the key was not saved.",
     "skillkeys.err.write_failed": "The Keychain did not take the key. Nothing was saved.",
     "skillkeys.err.remove_failed": "The Keychain did not remove the key.",
-    "settings.row.skill_keys.effect": "Applies immediately."
+    "settings.row.skill_keys.effect": "Applies immediately.",
+    "keys.remove_confirm": "Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it."
   },
   "html_keys": [
     "bypass.modal_limits",

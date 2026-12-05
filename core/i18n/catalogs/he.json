@@ -5961,9 +5961,10 @@
     "skillkeys.err.no_keychain": "במחשב הזה אין מחזיק מפתחות ש-VOOL יכול לכתוב אליו, ולכן המפתח לא נשמר.",
     "skillkeys.err.write_failed": "מחזיק המפתחות לא קיבל את המפתח. שום דבר לא נשמר.",
     "skillkeys.err.remove_failed": "מחזיק המפתחות לא הסיר את המפתח.",
-    "settings.row.skill_keys.effect": "חל מיד."
+    "settings.row.skill_keys.effect": "חל מיד.",
+    "keys.remove_confirm": "להסיר את המפתח השמור «{name}»?\n\nהוא נמחק מהמחשב הזה. שום דבר לא נשלח לשום מקום. VOOL חוזר לפעול בלעדיו."
   },
-  "source_catalog_sha256": "f7abd7614ce25e63def446cba5463490028a8c78b251c6743d72c7cf865592ea",
+  "source_catalog_sha256": "1e698e60666b346b65ac375e897af393e206497366e93921b18c51caa2b3ba9c",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
