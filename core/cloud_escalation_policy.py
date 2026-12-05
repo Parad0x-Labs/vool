@@ -400,6 +400,47 @@ def save_chat_model_selection(session_id: str, *, model: str, provider: str, rev
         return _write_raw(raw)
 
 
+def _provider_known(provider: Any) -> bool:
+    """Whether this build has the provider a saved pin names: a provider in its table, a plugin's provider (kept
+    even while that plugin is off), or a chat's local pin."""
+    from core.cloud_providers import PROVIDERS
+    from core.plugin_providers import is_provider_id
+
+    clean = str(provider or "").strip().lower()
+    return clean in {"", "local"} or clean in PROVIDERS or is_provider_id(clean)
+
+
+def clear_unknown_provider_pins() -> bool:
+    """Clear every saved pin an older VOOL left on a provider this build does not have. True when one was cleared.
+
+    Such a pin is never moved onto another provider: a paid choice is only ever made through the model picker and
+    its spending confirmation. The global pin's mode goes to "off" with it, because a mode with no provider would
+    otherwise resolve to whichever key happens to be saved. What was cleared is kept beside the store, so nothing
+    the owner chose is lost. Reads and writes only this store and calls no provider.
+    """
+    with _COUNTER_LOCK, _counter_file_lock():
+        raw = _read_raw()
+        settings = raw.get("policy", {})
+        chats = raw.get("chat_models", {})
+        if not isinstance(settings, dict) or not isinstance(chats, dict):
+            return False
+        stale_policy = not _provider_known(settings.get("provider"))
+        stale_chats = [session for session, row in chats.items() if isinstance(row, dict) and not _provider_known(row.get("provider"))]
+        if not stale_policy and not stale_chats:
+            return False
+        cleared = raw.setdefault("cleared_pins", {})
+        if not isinstance(cleared, dict):
+            cleared = raw["cleared_pins"] = {}
+        if stale_policy:
+            cleared.setdefault("policy", dict(settings))
+            settings.update(provider="", model="", mode="off")
+        for session in stale_chats:
+            row = chats[session]
+            cleared.setdefault("chats", {}).setdefault(session, dict(row))
+            row.update(provider="", model="", revision=int(row.get("revision", 0) or 0) + 1)
+        return _write_raw(raw)
+
+
 def available_import_models() -> list[str]:
     """Configured local lanes only; this inventory performs no health or provider calls."""
     from core.auto_local_only_mode import manifest_is_device_local

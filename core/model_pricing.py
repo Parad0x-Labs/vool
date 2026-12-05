@@ -74,9 +74,6 @@ BASIS_PROVIDER_REPORTED = "provider_reported"  # the provider told us what it ch
 BASIS_PUBLISHED_PRICE = "published_price"  # tokens x a price we can point at a source for
 BASIS_UNKNOWN_CEILING = "unknown_ceiling"  # tokens x the conservative ceiling; not a bill
 BASIS_NO_USAGE = "no_usage"  # provider returned neither a cost nor any token count
-# Tokens x a ceiling the OWNER approved for a dynamic marketplace (UsePod, in an older VOOL; its rows still
-# read). An upper bound: the serving route billed its own listed price, at or below the ceiling.
-BASIS_APPROVED_CEILING = "approved_price_ceiling"
 
 
 # --- the direct-provider price table ---------------------------------------------------------
@@ -218,8 +215,6 @@ class CostEstimate:
             return f"Cost unknown — {self.provider_id} reported no usage for {self.model_id}"
         tokens = f"{self.prompt_tokens:,} in / {self.completion_tokens:,} out"
         attempts = f" x{self.attempts} attempts" if self.attempts > 1 else ""
-        if self.basis == BASIS_APPROVED_CEILING:
-            return f"up to {money} for {tokens}{attempts} at the approved price ceiling for {self.model_id}"
         if self.known:
             return f"{money} for {tokens}{attempts} at {self.model_id}'s published rate"
         return f"up to {money} for {tokens}{attempts} — no published price for {self.model_id}"
@@ -336,9 +331,7 @@ def provider_slot(provider_hint: str) -> str:
     try:
         from core.cloud_providers import PROVIDERS
 
-        # Historical monetary identities outlive the selectable provider catalog.
-        # Recognition restores their existing refusal/ceiling rules, never selection.
-        known = set(PROVIDERS) | {"usepod"}
+        known = set(PROVIDERS)
     except Exception:  # pragma: no cover - defensive
         known = set(_DIRECT_PRICE_TABLE) | {"openrouter"}
     return candidate if candidate in known else ""
@@ -405,17 +398,6 @@ def unpriced_builtin_tools(provider_hint: str, model_id: str) -> bool:
     """Whether this direct-provider model runs paid tools of its own that VOOL cannot price."""
     pattern = _UNPRICED_BUILTIN_TOOL_MODELS.get(provider_slot(provider_hint))
     return bool(pattern and pattern.search(str(model_id or "").strip()))
-
-
-def reservation_price_refusal(provider_id: str, model_id: str) -> str:
-    """Why a paid reservation for this provider/model must not be sized at all, or "".
-
-    The UsePod marketplace priced each call against an owner-approved bound. That lane left VOOL in 0.8,
-    so a reservation for its historical provider identity is refused instead of sized on a guess.
-    """
-    if provider_slot(provider_id) == "usepod":
-        return "payment_lane_removed"
-    return ""
 
 
 def lookup_model_price(provider_id: str, model_id: str, *, prompt_tokens: int = 0) -> ModelPrice:
@@ -667,7 +649,6 @@ def settlement_usd(
 
 
 __all__ = [
-    "BASIS_APPROVED_CEILING",
     "BASIS_NO_USAGE",
     "BASIS_PROVIDER_REPORTED",
     "BASIS_PUBLISHED_PRICE",
@@ -679,7 +660,6 @@ __all__ = [
     "estimate_call_usd",
     "lookup_model_price",
     "provider_reported_usd",
-    "reservation_price_refusal",
     "settlement_usd",
     "unknown_price_ceiling",
     "unpriced_builtin_tools",

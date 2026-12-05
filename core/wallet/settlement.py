@@ -259,9 +259,10 @@ def request_cancel(proposal_id: str) -> dict[str, Any]:
         else:
             rejected = None
     if rejected is not None:
-        if origin == proposals.ORIGIN_USEPOD:
-            # the collection planned to ride this payment's approval goes back to accrued (its own proposal expires);
-            # after the commit, under the ledger's fence: a companion already claimed with the payment is the lane's
+        if not proposals.known_origin(origin):
+            # a payment an older VOOL parked on a lane this build does not have may carry a collection planned to ride
+            # its approval: that goes back to accrued (its own proposal expires); after the commit, under the ledger's
+            # fence: a companion already claimed with the payment is the lane's
             from core.wallet import dna_fees
 
             rejected["dna_fee_collection"] = dna_fees.release_companion_for_payment(proposal_id, reason="payment_rejected")

@@ -437,7 +437,7 @@ def test_a_streamed_exhaustion_is_typed_and_widenable() -> None:
 
 
 def test_observed_reasoning_teaches_the_next_sizing_without_invention() -> None:
-    """The UsePod-lane repair: a feed that publishes no capability still teaches the shared
+    """The undeclared-lane repair: a feed that publishes no capability still teaches the shared
     owner from the provider's own terminal facts. The first exhausted call records the
     observation; the SECOND sizing for that exact lane/model carries the thinking reserve —
     and a DIFFERENT model on the same lane is untouched (no blind ceiling growth)."""
@@ -461,7 +461,7 @@ def test_observed_reasoning_teaches_the_next_sizing_without_invention() -> None:
             runtime_family="openai-compatible",
         )
         manifest = _paid_manifest()
-        # An undeclared lane is the UsePod shape: no supported_parameters, no marker name.
+        # An undeclared lane has this shape: no supported_parameters, no marker name.
         manifest.metadata = {"cost_class": "paid_cloud"}
         manifest.model_name = "gemini-3-8-flash"
         assert manifest_declares_reasoning(manifest) is False
@@ -500,7 +500,7 @@ def test_observed_reasoning_teaches_the_next_sizing_without_invention() -> None:
 
 def test_an_undeclared_lane_still_gets_the_widened_retry_on_typed_exhaustion(paid_home, tmp_path) -> None:
     """The gate no longer depends on a capability DECLARATION: the exhaustion's own typed
-    diagnostics (reasoning present) are the evidence — the UsePod marketplace publishes no
+    diagnostics (reasoning present) are the evidence — a marketplace may publish no
     supported_parameters, and its first exhausted chat turn must still recover."""
     agent, manifest, wire = _agent_with_adapter_lane(
         paid_home,

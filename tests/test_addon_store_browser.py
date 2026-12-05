@@ -190,7 +190,7 @@ def test_discover_scan_review_install_reopen_and_security(rig, source, monkeypat
             page.get_by_text('Advanced: install despite findings',exact=True).click()
             assert not page.get_by_role('checkbox',name='I reviewed the scan findings and accept the risks of enabling this exact version.',exact=True).is_checked()
             assert not page.get_by_role('button',name='Accept risks and enable this version').is_enabled()
-            page.screenshot(path=str(tmp_path/'eyebrow-attribution-risk-review.png'))
+            page.screenshot(path=str(tmp_path/'attribution-risk-review.png'))
             page.get_by_role('checkbox',name='I reviewed the scan findings and accept the risks of enabling this exact version.',exact=True).check()
             assert page.get_by_role('button',name='Accept risks and enable this version').is_enabled()
             assert calls.count('install')==0
@@ -267,11 +267,9 @@ def test_discover_scan_review_install_reopen_and_security(rig, source, monkeypat
         assert page.locator('#pluginsBody').evaluate('(el) => el.scrollWidth <= el.clientWidth')
         page.locator('#addonNav').get_by_role('button', name='Security', exact=True).click()
         page.get_by_role('button', name='Manage scanner plugins', exact=True).wait_for()
-        assert page.get_by_label('Eyebrow API key', exact=True).count() == 0
         assert calls.count('scan') == 1
         page.goto(f"http://127.0.0.1:{server.server_port}/settings#keys", wait_until="domcontentloaded")
         page.get_by_label('API key', exact=True).wait_for()
-        assert page.get_by_label('Eyebrow API key', exact=True).count() == 0
         page.screenshot(path=str(tmp_path / 'security-settings.png'))
     finally:
         release_catalog.set()

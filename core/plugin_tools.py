@@ -376,8 +376,7 @@ def parse_manifest(raw: dict, *, path: Path) -> LoadedPlugin:
     # A plugin's tools are named <its id>.<tool>, so its id may not be a name VOOL's own tools start
     # with ("email", "skill", "workspace" ...): the model would read those tools as VOOL's. The
     # registry kept back a fixed handful of such names; this reads them from the tools themselves.
-    from core.plugin_identity import builtin_tool_names
-    from core.plugin_migration import RESERVED_NAME
+    from core.plugin_identity import RESERVED_NAME, builtin_tool_names
 
     _require(plugin_id.casefold() not in builtin_tool_names(), RESERVED_NAME)
 

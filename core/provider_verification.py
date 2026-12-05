@@ -6,7 +6,6 @@ No upstream attestation verifier is enabled by default.
 """
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import time
@@ -116,15 +115,11 @@ def _build_verification_receipt(*, call_id: str, request_id: str, requested_mode
                                outcome: str = 'completed', timestamp: float | None = None) -> dict[str, Any]:
     now = time.time() if timestamp is None else timestamp
     metadata = _mapping(getattr(response, 'provider_metadata', None) or getattr(response, 'provider_evidence', None))
-    usepod = _mapping(metadata.get('usepod'))
-    receipt = _mapping(metadata.get('receipt'))
-    body = response_body_facts(usepod.get('response_metadata') or metadata.get('response_metadata'))
+    body = response_body_facts(metadata.get('response_metadata'))
     body.update(response_body_facts(getattr(response, 'raw_response', None)))
-    returned = _text(getattr(response, 'provider_attested_model', None)) or body.get('model') or _text(usepod.get('provider_attested_model'))
-    route = _mapping(receipt.get('route'))
-    price_policy = _mapping(usepod.get('route_policy'))
+    returned = _text(getattr(response, 'provider_attested_model', None)) or body.get('model')
     cost = response_usage_details(response)
-    safe_headers = response_header_facts(usepod.get('response_headers') or metadata.get('response_headers'))
+    safe_headers = response_header_facts(metadata.get('response_headers'))
     upstream_id = body.get('id') or safe_headers.get('x-request-id') or safe_headers.get('request-id')
     facts = {
         'schema': 'vool.provider-verification.v1',
@@ -135,32 +130,13 @@ def _build_verification_receipt(*, call_id: str, request_id: str, requested_mode
         'returned_model': returned,
         'model_match': 'unreported' if returned is None else ('matches_selected' if returned == selected_model else 'different_identifier'),
         'gateway_provider_id': _text(provider_id),
-        'provider_id': _text(route.get('provider_id')) or body.get('provider') or safe_headers.get('x-pod-provider-id'),
-        'route': _text(route.get('class')) or safe_headers.get('x-pod-route'),
+        'provider_id': body.get('provider'),
         'provider_request_id': upstream_id,
-        'operation_id': _text(receipt.get('operation_id')),
-        'quoted_price': {
-            'state': 'recorded_listing_snapshot' if price_policy.get('eligible_prices') else 'not_reported',
-            # These are eligible listing prices, not a claim of the serving provider's exact bill.
-            'eligible_prices': _public_prices(price_policy.get('eligible_prices')),
-            'approved_ceiling': {k: v for k, v in _mapping(receipt.get('price_ceiling_microunits_per_million')).items() if k in {'input', 'output'} and type(v) is int and v >= 0},
-            'unit': 'usdc_microunits_per_million_tokens' if usepod else None,
-            'snapshot_sha256': _text(receipt.get('price_snapshot_sha256')),
-            'observed_at': _text(_mapping(price_policy.get('price_source')).get('fetched_at')),
-        },
         'actual_cost': {'state': 'reported' if cost.get('cost_state') == 'exact' else 'not_reported',
                         'amount': cost.get('amount') if cost.get('cost_state') == 'exact' else None,
                         'currency': cost.get('currency')},
-        'cost_bound': {'amount': cost.get('amount') if cost.get('cost_state') == 'upper_bound' else None,
-                       'currency': cost.get('currency'), 'state': cost.get('cost_state')},
         'upstream_metadata': {'response': body, 'headers': safe_headers},
-        'verification_context': ({
-            'source': 'https://docs.usepod.ai/marketplace/trust/',
-            'mechanisms': ['provider bonds', 'reputation', 'benchmark canaries'],
-            'scope': 'Published marketplace mechanisms; no call-specific verification coverage established.',
-        } if usepod else None),
     }
-    facts['request_payload_sha256'] = _text(_mapping(usepod.get('envelope')).get('body_sha256'))
     raw_response = getattr(response, 'raw_response', None)
     facts['response_payload_sha256'] = (hashlib.sha256(json.dumps(raw_response, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
                                         if raw_response is not None else None)
@@ -183,25 +159,6 @@ def _build_verification_receipt(*, call_id: str, request_id: str, requested_mode
                                 'independent_model_proof': finding.status is VerificationStatus.UPSTREAM_VERIFIED}
         except Exception:
             verification['explanation'] = 'Verification could not be completed; provider claims remain unverified.'
-    # A dispatch the adapter refused BEFORE anything was sent has NO response: reporting its
-    # identity as "CLAIMED — provider response claims only" asserts a claim nobody made. The
-    # refusal's own evidence (usepod.status == refused_before_send, the adapter's typed
-    # pre-send refusal) is the fact; the receipt says so and stops.
-    with contextlib.suppress(Exception):
-        if str(usepod.get('status') or '') == 'refused_before_send':
-            verification = {
-                'status': VerificationStatus.NO_RESPONSE.value,
-                'verifier': None, 'evidence_references': [], 'independent_model_proof': False,
-                'explanation': 'No provider response exists: the request was refused before anything was sent; no model identity was claimed by anyone.',
-            }
     facts['verification'] = verification
     return facts
 
-
-def _public_prices(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    allowed = {'route_class', 'provider', 'provider_id', 'input_microunits_per_million', 'output_microunits_per_million',
-               'input_rate', 'output_rate', 'source', 'kind'}
-    return [{k: v for k, v in row.items() if k in allowed and _text(v) is not None}
-            for row in value[:32] if isinstance(row, dict)]

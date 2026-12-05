@@ -311,12 +311,11 @@ def catalog() -> dict:
     # VOOL's own skills come first; the rest keep their catalogue order.
     rows.sort(key=lambda row: not row["first_party"])
     from core.plugin_manager import inventory
-    from core.plugin_migration import notices
     from core.plugin_tools import plugin_tools_on
 
     plugins = inventory()
     _team_badges(rows, plugins)
-    return {"entries": rows, "reviews": pending, "plugins": plugins, "plugin_notices": notices(),
+    return {"entries": rows, "reviews": pending, "plugins": plugins,
             "scanners": scanners(), "plugin_tools_enabled": plugin_tools_on(), "registry_recall": _recall_status(),
             "supported": "Skills and explicitly reviewed plugins."}
 

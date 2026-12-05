@@ -2,7 +2,7 @@
 browser (the actual wallet fragment composed into the actual chat page; every wallet answer intercepted and answered
 with typed facts; no daemon, no chain, no funds). Labelled as such. Proven: a fee paid in another asset is labelled
 apart from the amount; a service purpose names provider, resource, charge scope and the attributed description; a
-credit purpose says payment accepted is not service delivered; an unknown purpose stays unknown; a dust fee is never
+request on a lane this build lacks is never reviewed; an unknown purpose stays unknown; a dust fee is never
 shown as zero; the sheet renders the server's strings verbatim and never computes money.
 """
 from __future__ import annotations
@@ -58,10 +58,6 @@ SERVICE = {"kind": "service", "headline": "Pay api.example.test for GET https://
            "beneficiary": RECIPIENT, "charge_scope": "one paid response for this resource", "provider": "api.example.test",
            "provider_source": "the resource's own origin (not a verified merchant identity)", "resource": "https://api.example.test/v1/summaries/42", "resource_method": "GET",
            "description": "Premium summary of document 42", "description_source": "the provider's own description (untrusted)", "recipient_label": "", "recipient_label_source": "", "note": ""}
-CREDIT = {"kind": "credit", "headline": "Prepay usepod.example credit for https://usepod.example/models/summarize", "mechanism_label": "Provider credit · UsePod top-up",
-          "beneficiary": RECIPIENT, "charge_scope": "prepayment: credit held by the provider, spent by later requests", "provider": "usepod.example",
-          "provider_source": "the UsePod requirement's provider (not a verified merchant identity)", "resource": "https://usepod.example/models/summarize", "resource_method": "",
-          "description": "", "description_source": "", "recipient_label": "", "recipient_label_source": "", "note": "Payment accepted is not service delivered: this buys credit the provider spends on later requests."}
 UNKNOWN = {"kind": "unknown", "headline": f"Pay 0.001 ETH to {RECIPIENT} — purpose unknown", "mechanism_label": "Purpose unknown", "beneficiary": RECIPIENT, "charge_scope": "",
            "provider": "", "provider_source": "", "resource": "", "resource_method": "", "description": "", "description_source": "", "recipient_label": "", "recipient_label_source": "", "note": "No record explains this request (origin 'mystery')."}
 
@@ -116,7 +112,7 @@ def test_purposes_fee_asset_and_dust_render_from_typed_facts(browser):
     pending = [
         _pending("pay-direct", _fields()["purpose"]),
         _pending("pay-service", SERVICE, pilot_transfer=False, origin="x402", asset="USDC", amount_minor=10_000),
-        _pending("pay-credit", CREDIT, origin="usepod"),
+        _pending("pay-gone", UNKNOWN, origin="a-lane-this-build-lacks", lane_available=False),
         _pending("pay-unknown", UNKNOWN, origin="mystery"),
         _pending("pay-dust", _fields()["purpose"]),
     ]
@@ -140,20 +136,17 @@ def test_purposes_fee_asset_and_dust_render_from_typed_facts(browser):
         assert "Resource: GET https://api.example.test/v1/summaries/42" in text
         assert "Charge: one paid response for this resource" in text
         assert "Says: “Premium summary of document 42” (the provider's own description (untrusted))" in text
-        credit = page.locator('.vw-card[data-proposal="pay-credit"]')
-        assert credit.locator(".vw-title").text_content() == "Provider credit request"
-        assert credit.locator(".vw-mechanism").text_content() == "Provider credit · UsePod top-up"
-        assert "Payment accepted is not service delivered" in credit.locator(".vw-purpose-note").text_content()
+        gone = page.locator('.vw-card[data-proposal="pay-gone"]')
         unknown = page.locator('.vw-card[data-proposal="pay-unknown"]')
         assert unknown.locator(".vw-mechanism").text_content() == "Purpose unknown" and "purpose unknown" in unknown.locator(".vw-purpose-headline").text_content()
-        # a credit request an older VOOL left pending keeps its card; the UsePod lane left VOOL in 0.8, so it is never
-        # quoted again (core.wallet.quotes refuses it: payment_lane_removed): no review, the plain fact, and Dismiss
-        assert credit.locator(".vw-review").count() == 0
-        assert credit.locator("[data-service-removed]").text_content() == "This service was removed from VOOL. Nothing was paid."
+        # a request an older VOOL left pending on a lane this build does not have keeps its card; it is never quoted
+        # again (core.wallet.quotes refuses it: unknown_origin): no review, the plain fact, and Dismiss
+        assert gone.locator(".vw-review").count() == 0
+        assert gone.locator("[data-service-removed]").text_content() == "This service was removed from VOOL. Nothing was paid."
         with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/wallet/reject")) as dismissed:
-            credit.locator(".vw-dismiss").click()
-        assert json.loads(dismissed.value.post_data) == {"proposal_id": "pay-credit"}
-        page.wait_for_selector('.vw-card[data-proposal="pay-credit"]', state="detached", timeout=10_000)
+            gone.locator(".vw-dismiss").click()
+        assert json.loads(dismissed.value.post_data) == {"proposal_id": "pay-gone"}
+        page.wait_for_selector('.vw-card[data-proposal="pay-gone"]', state="detached", timeout=10_000)
         # the dust sheet: the fee asset differs from the sent asset and is labelled so; dust is exact, never 0
         page.locator('.vw-card[data-proposal="pay-dust"] .vw-review').click()
         page.wait_for_function("!document.getElementById('vwSheetApprove').disabled", timeout=10_000)

@@ -24,9 +24,6 @@ ORIGIN_MODEL = "model"
 ORIGIN_SKILL = "skill"
 ORIGIN_PLUGIN = "plugin"
 ORIGIN_X402 = "x402"
-#: The UsePod payment lane, removed from VOOL in 0.8. Its rows from an older VOOL still load, so their history and
-#: receipts read as before, but nothing new is proposed on it and none of its open requests can be quoted or paid.
-ORIGIN_USEPOD = "usepod"
 #: A collection of accrued DNA service fees to the designated treasury (core.wallet.dna_fees): minted only by the
 #: runtime from the fee ledger's own position, approved on its own sheet, never proposed by a model, skill or plugin.
 ORIGIN_DNA_FEE = "dna_fee"
@@ -44,9 +41,27 @@ PAYKIT_ORIGINS = (ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT)
 #: Pilot wallet: an EIP-3009 authorization signed only after it proves it moves exactly the approved amount of the
 #: registry's token to the approved payee, which the resource's facilitator submits. The wallet broadcasts nothing.
 ORIGIN_X402_SDK = "x402_sdk"
-ORIGINS = (ORIGIN_USER, ORIGIN_MODEL, ORIGIN_SKILL, ORIGIN_PLUGIN, ORIGIN_X402, ORIGIN_USEPOD, ORIGIN_DNA_FEE, ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT, ORIGIN_X402_SDK)
-#: Origins whose lane is gone: stored rows load, new proposals are refused and open ones are never quoted or signed.
-RETIRED_ORIGINS = (ORIGIN_USEPOD, ORIGIN_MPP_PAYKIT)
+ORIGINS = (ORIGIN_USER, ORIGIN_MODEL, ORIGIN_SKILL, ORIGIN_PLUGIN, ORIGIN_X402, ORIGIN_DNA_FEE, ORIGIN_X402_PAYKIT, ORIGIN_MPP_PAYKIT, ORIGIN_X402_SDK)
+#: Origins whose lane is gone but whose name this build still knows: stored rows load, new proposals are refused and
+#: open ones are never quoted, approved or signed.
+RETIRED_ORIGINS = (ORIGIN_MPP_PAYKIT,)
+#: A stored row whose origin is not one of ``ORIGINS`` was written by an older VOOL for a lane this build does not
+#: have: it loads, so its history reads, but it is never quoted, approved or signed either (``known_origin``).
+
+
+def known_origin(origin: Any) -> bool:
+    """Whether this build has a live lane for the origin a proposal names; a request on any other is never paid."""
+    name = str(origin or "")
+    return name in ORIGINS and name not in RETIRED_ORIGINS
+
+
+def lane_refusal(origin: Any) -> str:
+    """Why a proposal on this origin is never paid: ``payment_lane_removed`` (retired), ``unknown_origin`` (a lane this
+    build does not have), or "" when its lane is live."""
+    name = str(origin or "")
+    if name in RETIRED_ORIGINS:
+        return "payment_lane_removed"
+    return "" if name in ORIGINS else "unknown_origin"
 
 STATE_PROPOSED = "proposed"
 STATE_SIMULATED = "simulated"
@@ -515,6 +530,8 @@ __all__ = [
     "TransactionProposal",
     "approval_refusals",
     "get_proposal",
+    "known_origin",
+    "lane_refusal",
     "list_proposals",
     "proposal_events",
     "propose_transaction",

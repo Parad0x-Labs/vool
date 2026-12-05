@@ -6,7 +6,7 @@ import pytest
 
 from core import addon_store as store
 from core import plugin_lifecycle as lifecycle
-from core import plugin_scanners as eb
+from core import plugin_scanners as scanners
 from core.web.api.addon_api import handle_addon_post
 from tests.test_addon_store import LICENCE, SKILL, _install_scanner, _skill_records, offline_rig, report
 
@@ -45,11 +45,11 @@ def malicious_rig(monkeypatch, tmp_path):
     return tmp_path, calls
 
 
-def test_local_check_needs_no_key_and_spends_no_eyebrow_scan(rig, monkeypatch):
+def test_local_check_needs_no_key_and_spends_no_scanner_plugin_scan(rig, monkeypatch):
     root, downloads, scans = rig
     from core import credential_store
     monkeypatch.setattr(credential_store, "has_credential", lambda name: False)
-    monkeypatch.setattr(eb, "request_api", lambda *a, **k: pytest.fail("local check must not call Eyebrow"))
+    monkeypatch.setattr(scanners, "request_api", lambda *a, **k: pytest.fail("local check must not call a scanner plugin"))
     result = store.local_check("example")
     assert result["ok"] and result["state"] == "current"
     report_value = result["local_check"]
@@ -68,7 +68,7 @@ def test_local_check_is_read_only_for_permissions_and_reviews(rig, monkeypatch):
     rows_before = [{k: v for k, v in row.items() if k != "reviews"} for row in before["entries"]]
     rows_after = [{k: v for k, v in row.items() if k != "reviews"} for row in after["entries"]]
     assert rows_before == rows_after, "scan status, installation and verdicts are unchanged by a local check"
-    assert after["reviews"] == [], "a local check is not an Eyebrow review"
+    assert after["reviews"] == [], "a local check is not a scanner plugin review"
     assert not lifecycle.records()
 
 
@@ -94,7 +94,7 @@ def test_unavailable_local_engine_never_falls_back_to_cloud(rig, monkeypatch):
     def broken(name, content, **kwargs):
         raise RuntimeError("local engine fixture failure")
     monkeypatch.setattr(local_scan, "scan_bytes", broken)
-    monkeypatch.setattr(eb, "request_api", lambda *a, **k: pytest.fail("a broken local engine must not trigger a cloud scan"))
+    monkeypatch.setattr(scanners, "request_api", lambda *a, **k: pytest.fail("a broken local engine must not trigger a cloud scan"))
     with pytest.raises(Exception):
         store.local_check("example")
     assert not scans and not lifecycle.records()
@@ -102,9 +102,9 @@ def test_unavailable_local_engine_never_falls_back_to_cloud(rig, monkeypatch):
 
 def test_local_check_refuses_unsupported_and_unknown_entries(rig):
     store.CATALOG[0]["import_ready"] = False
-    with pytest.raises(eb.AddonError, match="compatibility"):
+    with pytest.raises(scanners.AddonError, match="compatibility"):
         store.local_check(store.CATALOG[0]["id"])
-    with pytest.raises(eb.AddonError):
+    with pytest.raises(scanners.AddonError):
         store.local_check("https://private.invalid/")
 
 
@@ -130,20 +130,20 @@ def test_local_actions_keep_owner_origin_and_field_laws(rig):
     assert status == 404 and none["error"] == "addon_unknown"
 
 
-def test_local_pass_does_not_suppress_eyebrow_findings(rig, monkeypatch):
+def test_local_pass_does_not_suppress_scanner_plugin_findings(rig, monkeypatch):
     """One scanner's clean result never hides the other scanner's warning."""
     root, downloads, scans = rig
     value = report()
     value["verdict"] = "fail"
     value["findings"] = [{"ruleId": "SENSITIVE-PATH-READ", "severity": "high", "explanation": "Fixture risk."}]
-    monkeypatch.setattr(eb, "request_api", lambda *a, **k: (value, "18"))
+    monkeypatch.setattr(scanners, "request_api", lambda *a, **k: (value, "18"))
     local = store.local_check("example")["local_check"]
     assert local["status"] == "clean", "the fixture SKILL.md is genuinely clean locally"
     _install_scanner()
     review = store.prepare("example", approved=True)
     assert not review["can_install"], "a clean local check must not clear the scanner's findings"
     assert review["report"]["findings"][0]["ruleId"] == "SENSITIVE-PATH-READ"
-    with pytest.raises(eb.AddonError):
+    with pytest.raises(scanners.AddonError):
         store.install_review(review["review_id"], accepted=True)
     assert not _skill_records()
 
@@ -172,7 +172,7 @@ def test_saved_local_report_invalidates_on_scanner_or_ruleset_version(rig):
     assert store.local_report_saved("example")["state"] == "current"
 
 
-def test_version_invalidation_preserves_eyebrow_and_installation_state(rig, monkeypatch):
+def test_version_invalidation_preserves_the_scanner_plugin_review_and_installation_state(rig, monkeypatch):
     """Scanner staleness touches only the advisory local record."""
     review = store.prepare("example", approved=True)
     pid = store.install_review(review["review_id"], accepted=True)["plugin_id"]
@@ -183,7 +183,7 @@ def test_version_invalidation_preserves_eyebrow_and_installation_state(rig, monk
     record["report"]["scanner_version"] += 1
     store._write(path, record)
     assert store.local_report_saved(store.CATALOG[0]["id"])["reason"] == "scanner_updated"
-    # The separate Eyebrow receipt and the owner's installation decision survive.
+    # The separate scanner plugin receipt and the owner's installation decision survive.
     assert store.available(pid, pack) and store.reviewed_skill(pid, pack)
     row = store.catalog()["entries"][0]
     assert row["installed"] and row["scan"] == "checked" and row["scan_verdict"] == "pass"

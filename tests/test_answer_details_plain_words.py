@@ -44,8 +44,6 @@ LOCAL_USAGE = {"prompt_tokens": 900, "output_tokens": 30, "cost_class": "local",
 TOOL_TURN = {"model_execution": {"source": "fast_path", "used_model": False}, "route_reason": "workspace_runtime_fast_path"}
 EXACT_CALL = {"input_tokens": 1000, "output_tokens": 200, "request_seconds": 2.0, "cost_state": "exact",
               "currency": "USDC", "amount": "0.0042"}
-BOUNDED_CALL = {"input_tokens": 1000, "output_tokens": 200, "cost_state": "upper_bound", "currency": "SOL",
-                "amount": "0.01"}
 
 
 def _footer(result: dict, usage: dict | None = None, accounting: dict | None = None) -> str:
@@ -80,7 +78,12 @@ def _cases(cat, grouped) -> list[tuple[str, str, str]]:
         ("model_usage_details", _footer({"model_calls": 1}, None, {
             "calls": 2, "lanes": ["cloud"], "models": ["m"], "completed_calls": 2, "failed_calls": 0, "pending_calls": 0,
             "served_usage": {"prompt_tokens": 1000, "output_tokens": 200, "cost_class": "cloud", "model_id": "m"},
-            "usage_details": [EXACT_CALL, BOUNDED_CALL], "verification_receipts": [{"verification": {"status": "VERIFIED"}}]}),
+            "usage_details": [EXACT_CALL, EXACT_CALL], "verification_receipts": [{"verification": {"status": "VERIFIED"}}]}),
+         " · ".join([_t(cat, "cloud"), "m", _t(cat, "tokens", n=2400, count=grouped(2400)),
+                     _t(cat, "charged", amount="0.0084 USDC")])),
+        # Stored history, not a live shape: no lane in this build reports an upper bound instead of a charge, but
+        # chats an older VOOL saved still carry "≤x (upper bound)", and the page must still read it truthfully.
+        ("upper_bound_stored", f"cloud | m | 2,400 tok | 0.0042 USDC charged | ≤0.01 SOL (upper bound) | {BUILD}",
          " · ".join([_t(cat, "cloud"), "m", _t(cat, "tokens", n=2400, count=grouped(2400)),
                      _t(cat, "charged", amount="0.0042 USDC"), _t(cat, "up_to", amount="0.01 SOL")])),
         ("model_cost_partly_unreported", _footer({"model_calls": 1}, None, {
@@ -106,8 +109,8 @@ def _cases(cat, grouped) -> list[tuple[str, str, str]]:
         ("attempted_no_answer", _footer({"model_calls": 1, "model_execution": {"source": "x", "used_model": False}}, None, {
             "calls": 1, "failed_calls": 1, "completed_calls": 0, "pending_calls": 0, "models": ["p/m1"], "lanes": ["cloud"]}),
          " · ".join([_t(cat, "no_answer"), _t(cat, "try_failed_cloud")])),
-        # Stored history, not a live shape: only the UsePod adapter counted a dispatch it refused
-        # before sending, and that lane left in 0.8. Chats saved before then still carry this exact
+        # Stored history, not a live shape: only a payment-lane adapter of an older VOOL counted a
+        # dispatch it refused before sending, and that lane is gone. Chats saved before then still carry this exact
         # line (format_provenance_footer at a411c935 printed it for this turn), and history stays
         # readable, so the page must still read it truthfully.
         ("refused_before_send_stored",

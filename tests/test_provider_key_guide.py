@@ -34,7 +34,6 @@ def test_guide_projects_supported_catalogues_and_pins_official_links():
             assert not row['url'] or row['url'].startswith('https://')
     from core.coingecko_auth import PLANS
     assert {r['provider'] for r in groups[3]['providers']} == set(PLANS)
-    assert registry.get('eyebrow') is None
     from core.vool_settings_page import render_vool_settings_html
     html = render_vool_settings_html()
     assert 'Getting a web-search key' not in html
@@ -120,6 +119,17 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             assert not credential_store.has_credential('search.web.brave')
             assert next(r for r in source_table() if r['id'] == 'brave')['connected'] is False
             assert provider.request_count == 2
+            # A key an older VOOL saved for a model provider this build does not have: listed, nothing to test,
+            # and Remove really removes it.
+            credential_store.store_credential('llm.cloud.gone-lane', 'fixture-gone-lane-not-real-0123456789')
+            page.reload()
+            gone_row=page.locator('.inline').filter(has=page.get_by_text('llm.cloud.gone-lane',exact=True))
+            gone_row.get_by_role('button',name='Remove',exact=True).wait_for()
+            assert gone_row.locator('button.key-test').count() == 0
+            gone_row.get_by_role('button',name='Remove',exact=True).click()
+            page.get_by_text('llm.cloud.gone-lane',exact=True).wait_for(state='detached')
+            assert not credential_store.has_credential('llm.cloud.gone-lane')
+            assert provider.request_count == 2
             search=page.get_by_role('searchbox',name='Find a service',exact=True)
             search.fill('no-such-provider')
             assert page.get_by_text('No matching provider.',exact=True).is_visible()
@@ -142,8 +152,8 @@ def test_security_category_cannot_make_runtime_keys_removable():
     start=source.index('const KEY_FAMILIES')
     helpers=source[start:source.index('function keyTestMessage',start)]
     # A runtime key falls in the "managed" family, which is listed with no Remove button.
-    result=run_node(helpers + "\nconsole.log(JSON.stringify({eyebrow:keyFamilyOf('security.eyebrow'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
-    assert result == {'eyebrow':'managed', 'runtime':'managed', 'cas':'managed'}
+    result=run_node(helpers + "\nconsole.log(JSON.stringify({scanner:keyFamilyOf('security.scanner'),runtime:keyFamilyOf('security.internal'),cas:keyFamilyOf('blackbox.cas.keys')}));")
+    assert result == {'scanner':'managed', 'runtime':'managed', 'cas':'managed'}
 
 
 def test_the_tool_offer_names_what_a_connected_source_is_best_at(vault_home):

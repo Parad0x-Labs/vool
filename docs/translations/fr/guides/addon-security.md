@@ -56,9 +56,7 @@ Pour en ajouter un, installez un plugin d’analyse de son créateur via la sect
 clé, examinez les accès et activez-le. Sa déclaration nomme un chemin pour un test de connexion explicite
 et un chemin pour les analyses demandées, et le transport natif commun des plugins effectue ces requêtes.
 VOOL n’a ni client d’analyse intégré ni réglage central de clé d’analyseur, et ne propose aucun plugin d’analyse
-à lui. Une clé Eyebrow enregistrée par une ancienne version de VOOL reste sur cet ordinateur et n’est pas utilisée. Les
-identifiants `vool-plugin-eyebrow` et `vool-plugin-usepod` sont réservés ; un autre paquet qui revendique
-l’un d’eux est refusé avant l’examen.
+à lui.
 
 La vérification propre à VOOL sur cet appareil s’exécute toujours. Le rapport d’un plugin d’analyse s’y ajoute :
 si l’un ou l’autre trouve un problème, l’installation est bloquée, et le rapport d’un plugin doit nommer le contenu exact

@@ -3992,12 +3992,11 @@ const PROVIDER_LABELS = {};
    endpoint, whose address the user supplies. */
 const PROVIDER_META = {};
 const KEY_GROUP_ORDER = ['models', 'search', 'chain'];
-const PLUGIN_MANAGED_SLOTS = __PLUGIN_MANAGED_SLOTS__;
 function keyFamilyOf(name) {
   /* A key saved for later lives in its own "Saved for later" list below; listing it here as well
      would show the person's own key twice, once as if it were VOOL's. */
   if (String(name || '').startsWith('quarantine.')) return 'quarantine';
-  if (PLUGIN_MANAGED_SLOTS.includes(String(name || '')) || String(name || '').startsWith('security.')) return 'managed';
+  if (String(name || '').startsWith('security.')) return 'managed';
   const hit = KEY_FAMILIES.find(f => String(name || '').startsWith(f));
   return hit || 'managed';
 }
@@ -4031,6 +4030,32 @@ function keyTestMessage(label, j) {
   return tfmt('keys.test.unconfirmed', 'Could not confirm the key with {label}; the key itself was not judged{detail}.',
     { label: label, detail: j.detail ? tfmt('keys.test.refused_detail', ' ({detail})', { detail: j.detail }) : '' });
 }
+/* A key an older VOOL saved for a model provider this build does not have: no card in Connections, so it is
+   listed with Remove only (nothing to test, never used). */
+function leftOverKeyRows(creds, list) {
+  creds.filter(c => c.lane_available === false).forEach(c => {
+    const rowEl = el('div', 'inline');
+    const pill = el('span', 'pill');
+    pill.appendChild(el('span', 'dot'));
+    pill.appendChild(el('span', null, c.label || c.name));
+    rowEl.appendChild(pill);
+    const st = el('span', 'subtle key-test-state', '');
+    const rm = el('button', 'btn key-remove', T('keys.remove', 'Remove')); rm.type = 'button';
+    rm.addEventListener('click', async () => {
+      if (!confirm(tfmt('keys.remove_confirm', 'Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.', { name: (c.label || c.name) }))) return;
+      rm.disabled = true; st.textContent = T('keys.removing', 'Removing…');
+      try {
+        const r = await fetch('/api/settings/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: c.name, delete: true }) });
+        const j = await r.json().catch(() => null);
+        if (!r.ok || (j && j.error)) { console.warn('key removal refused:', r.status, (j && j.error) || ''); throw new Error('refused'); }
+        await readSource('/api/settings/credentials');
+        renderPane();
+      } catch (e) { rm.disabled = false; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
+    });
+    rowEl.appendChild(rm); rowEl.appendChild(st);
+    list.appendChild(rowEl);
+  });
+}
 function widgetKeys(stack) {
   const src = state.sources['/api/settings/credentials'];
   const err = state.sourceErr['/api/settings/credentials'];
@@ -4043,6 +4068,7 @@ function widgetKeys(stack) {
        with nothing to do: they are not the person's keys and are not removable here. */
     const creds = (src.credentials || src.items || []).filter(c => c.name !== 'x.oauth2.default');
     const rows = creds.filter(c => keyFamilyOf(c.name) === 'managed');
+    leftOverKeyRows(creds, list);
     if (rows.length) {
       const fold = el('details', 'key-system-keys');
       fold.appendChild(el('summary', 'subtle', T('keys.plugin_managed_title', 'Managed keys') + ' (' + rows.length + ')'));
@@ -4054,7 +4080,7 @@ function widgetKeys(stack) {
         pill.appendChild(el('span', 'dot'));
         pill.appendChild(el('span', null, c.label || c.name));
         rowEl.appendChild(pill);
-        const pluginKey = String(c.name).startsWith('plugin.') || PLUGIN_MANAGED_SLOTS.includes(String(c.name));
+        const pluginKey = String(c.name).startsWith('plugin.');
         rowEl.appendChild(el('span', 'pill', pluginKey ? T('keys.plugin_managed_label', 'managed') : 'system'));
         fold.appendChild(rowEl);
       });
@@ -8470,7 +8496,6 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
     from core.my_things_fragment import render_my_things_fragment
     from core.notification_settings_fragment import render_notification_settings_fragment
     from core.page_poll_scheduler import POLL_SCHEDULER_JS
-    from core.plugin_migration import retired_slots
     from core.provider_cards import connections_catalog
     from core.provider_key_guide import provider_key_guide
     from core.routines_fragment import render_routines_fragment
@@ -8501,7 +8526,6 @@ def render_vool_settings_html(*, build_commit: str = "", ui_locale: str = "en", 
         .replace("__SETTINGS_MODEL__", model)
         .replace("__VOOL_LOGO_URI__", logo_uri, 1)
         .replace("__LANGUAGE_CATALOG__", catalog)
-        .replace("__PLUGIN_MANAGED_SLOTS__", json.dumps(retired_slots()))
         .replace("__KEY_PROVIDER_GUIDE__", json.dumps(provider_key_guide(tag), ensure_ascii=False).replace("<", "\\u003c"))
         .replace("__CONNECTIONS__", json.dumps(connections_catalog(tag), ensure_ascii=False).replace("<", "\\u003c"))
         .replace("__PAGE_BUILD_COMMIT__", str(build_commit or "").strip())

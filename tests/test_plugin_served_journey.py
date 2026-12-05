@@ -25,9 +25,6 @@ from playwright.sync_api import expect
 from tests.test_plugin_services_v1 import https_service
 
 ROOT = Path(__file__).resolve().parents[1]
-# VOOL ships no UsePod or Eyebrow plugin (owner decision, Nov 12 and 13), and the UsePod payment lane left core
-# in 0.8. Core still knows their exact old package bytes (the reserved names), so the journey that pins those rules installs a test-only copy. Every other journey uses neutral sample packages.
-RETIRED = ROOT / "tests/fixtures/retired_first_party_plugins"
 SAMPLE_SCANNER = ROOT / "tests/fixtures/plugins/sample-scanner"
 
 
@@ -274,7 +271,7 @@ def test_native_provider_and_confined_template_in_normal_served_chat(tmp_path, h
         daemon.stop()
 
 
-def test_upgrade_notice_decline_and_no_saved_key_reaches_a_retired_package(tmp_path, https_service):
+def test_an_older_pin_is_cleared_on_start_and_no_saved_key_reaches_a_plugin(tmp_path, https_service):
     from tests.served_browser import launch_chromium
 
     daemon = PluginDaemon(tmp_path / "upgrade", https_service, upgrade=True).start()
@@ -283,43 +280,24 @@ def test_upgrade_notice_decline_and_no_saved_key_reaches_a_retired_package(tmp_p
     page.set_default_timeout(10000)
     try:
         plugins_page(page, daemon)
-        page.get_by_text("UsePod is no longer part of VOOL. Your saved UsePod key stays on this computer and VOOL does not use it.", exact=True).wait_for()
-        page.get_by_text("Eyebrow is no longer part of VOOL. Your saved Eyebrow key stays on this computer and VOOL does not use it.", exact=True).wait_for()
         assert page.get_by_text("No plugins installed.", exact=True).is_visible()
         assert not daemon.routes.exists() and not https_service["log"].exists()
-        page.screenshot(path=str(tmp_path / "upgrade-notices.png"), full_page=True)
+        # The pin on a provider this build lacks was cleared on start, never moved onto the saved paid key:
+        # a chat says a model has to be chosen, and nothing is sent anywhere.
         page.goto(daemon.origin + "/chat", wait_until="domcontentloaded")
         send_chat(page, "Hello " + secrets.token_hex(8), "cloud models only answer once you choose one")
         assert not daemon.routes.exists() and not https_service["log"].exists()
         saved = json.loads((daemon.home / "data/cloud_escalation.json").read_text())
         assert saved["policy"]["provider"] == "" and saved["policy"]["mode"] == "off"
+        assert saved["cleared_pins"]["policy"]["provider"] == "gone-lane"
         assert saved["usage"]["count"] == 3
+        # A key an older VOOL saved for a scanner goes to no maker's scanner: enabling one saves nothing.
         plugins_page(page, daemon)
-        card = install_folder(page, RETIRED / "vool-plugin-usepod", "vool-plugin-usepod")
-        assert not card.get_by_text("Key saved.", exact=True).count()
-        card.get_by_role("button", name="Review access and enable", exact=True).click()
-        page.get_by_role("button", name="Keep disabled", exact=True).click()
-        assert not daemon.routes.exists()
-        accept_access(page, card)
-        # UsePod left VOOL in 0.8: the old package is an ordinary model plugin with no wallet lane.
-        # The saved UsePod token stays in its own slot and is never copied into it, and nothing
-        # is fetched until the person connects a key of their own and asks.
-        card.get_by_role("button", name="Refresh model list", exact=True).wait_for()
-        assert not card.get_by_text("Key saved.", exact=True).count()
-        assert not card.get_by_text("wallet approvals", exact=False).count()
-        assert not daemon.routes.exists() and not https_service["log"].exists()
-        # A saved scanner key goes to no other maker's scanner: enabling a neutral one saves nothing.
         card = install_folder(page, SAMPLE_SCANNER, "sample-scanner")
         accept_access(page, card)
         assert not card.get_by_text("Key saved.", exact=True).count()
         card.get_by_role("button", name="Disable", exact=True).click()
         card.get_by_text("Disabled", exact=True).wait_for()
-        assert not daemon.routes.exists() and not https_service["log"].exists()
-        # Eyebrow left VOOL in 0.8 (sls, Nov 12): the old package gets no saved Eyebrow key either.
-        card = install_folder(page, RETIRED / "vool-plugin-eyebrow", "vool-plugin-eyebrow")
-        accept_access(page, card)
-        card.get_by_role("button", name="Disable", exact=True).wait_for()
-        assert not card.get_by_text("Key saved.", exact=True).count()
         assert not daemon.routes.exists() and not https_service["log"].exists()
         assert https_service["access"] not in page.locator("body").inner_text()
         assert https_service["access"] not in daemon.log.read_text(errors="replace")

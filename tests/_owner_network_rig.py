@@ -158,7 +158,7 @@ class NetworkDaemon(ServedDaemon):
     def env(self):
         env = super().env()
         for key in list(env):
-            if key.endswith(("_API_KEY", "_ACCESS_TOKEN")) or key.startswith(("DISCORD_", "TELEGRAM_", "SLACK_", "USEPOD_")):
+            if key.endswith(("_API_KEY", "_ACCESS_TOKEN")) or key.startswith(("DISCORD_", "TELEGRAM_", "SLACK_")):
                 env.pop(key, None)
         bootstrap = self.home / "fixture-bootstrap"
         bootstrap.mkdir(parents=True, exist_ok=True)

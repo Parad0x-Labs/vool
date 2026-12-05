@@ -14,8 +14,7 @@ import pytest
 
 from core import plugin_catalog
 from core import plugin_lifecycle as lifecycle
-from core.plugin_identity import OWN_NAME, VOUCHING
-from core.plugin_migration import RESERVED_NAME
+from core.plugin_identity import OWN_NAME, RESERVED_NAME, VOUCHING
 from core.registry.admission import admit
 from core.registry.artifact import inspect, native_identity, pack
 from core.registry.codec import RegistryError
