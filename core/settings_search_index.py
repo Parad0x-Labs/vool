@@ -59,6 +59,49 @@ def _skip_comment(text: str, i: int) -> int:
     return i
 
 
+# A "/" after one of these (or after `return`/`typeof`, or at the start) opens a regex literal, not a division.
+_REGEX_BEFORE = frozenset("(,=:[!&|?{};+-*%<>~^")
+
+
+def _skip_regex(text: str, i: int) -> int:
+    """The index after a regex literal starting at ``i``, or ``i`` when none starts there.
+
+    Without this, ``.replace(/^https?:\\/\\//, '')`` reads as a ``//`` comment that eats the rest of the line, its
+    closing braces with it, and the function's text runs on into the next ones (CI on #405: the phone panel's
+    keys were indexed under the local models panel)."""
+    if text[i] != "/" or text.startswith(("//", "/*"), i):
+        return i
+    j = i - 1
+    while j >= 0 and text[j] in " \t\r\n":
+        j -= 1
+    if j >= 0 and text[j] not in _REGEX_BEFORE:
+        word_end = j + 1
+        while j >= 0 and (text[j].isalnum() or text[j] in "_$"):
+            j -= 1
+        if text[j + 1:word_end] not in {"return", "typeof", "case", "in", "of"}:
+            return i
+    k = i + 1
+    in_class = False
+    while k < len(text):
+        ch = text[k]
+        if ch == "\\":
+            k += 2
+            continue
+        if ch == "\n":
+            return i
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            k += 1
+            while k < len(text) and text[k].isalpha():
+                k += 1
+            return k
+        k += 1
+    return i
+
+
 def _block_end(text: str, open_brace: int) -> int:
     """The index after the brace that closes ``text[open_brace]``, stepping over strings and comments."""
     depth = 0
@@ -69,6 +112,8 @@ def _block_end(text: str, open_brace: int) -> int:
             i = _skip_string(text, i)
             continue
         after = _skip_comment(text, i)
+        if after == i:
+            after = _skip_regex(text, i)
         if after != i:
             i = after
             continue
@@ -93,6 +138,8 @@ def _functions(script: str) -> dict[str, str]:
             i = _skip_string(script, i)
             continue
         after = _skip_comment(script, i)
+        if after == i:
+            after = _skip_regex(script, i)
         if after != i:
             i = after
             continue
