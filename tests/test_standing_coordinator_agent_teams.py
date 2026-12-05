@@ -166,11 +166,34 @@ def test_stopping_a_waiting_agent_through_the_port_withdraws_its_question(home):
     assert port.answer(team_id, agent.agent_id, agent.request.request_id, "yes", "dec-1").effect == "refused"
 
 
+def _wait_for_still_progress_mark(team_id, still=1.0):
+    """Wait for the sleeper's first status line, then for the mark it moves (the file and the team's read of it,
+    one team tick later) to stay put for ``still`` seconds."""
+    from core.runtime_paths import active_data_dir
+    from core.standing_coordinator.ports import resolve_port
+
+    _wait_for(lambda: list((active_data_dir() / "agent_teams").glob("*/agents/*/status.jsonl")))
+    port = resolve_port(team_id)
+    deadline = time.monotonic() + 40.0
+    marks = None
+    while time.monotonic() < deadline:
+        now = tuple(a.progress_mark() for a in port.snapshot(team_id).agents)
+        if now == marks:
+            return
+        marks = now
+        time.sleep(still)
+    raise AssertionError(f"the progress mark kept moving: {marks}")
+
+
 def test_a_stuck_agent_is_put_to_the_user_with_a_stop_and_never_paused(home):
     from core.standing_coordinator import api as coordinator_api
 
     _start(home, [_agent("slow", "Archive import", "normal", ["a"], "sleeper", "30")])
     _wait_for(lambda: _states() == {"Archive import · normal": "running"})
+    # The nudge and the escalation are keyed to the agent's last progress mark. The sleeper writes its first
+    # status line just after it starts running; on a slow runner that landed between the two ticks below, the
+    # mark moved, and the second tick nudged afresh instead of escalating. Tick only once the mark is still.
+    _wait_for_still_progress_mark(_watched()[0]["team_id"])
     coordinator = coordinator_api.default_coordinator()
     later = time.time() + 700
     coordinator.tick(later)  # nudge: an agent process cannot take a message
