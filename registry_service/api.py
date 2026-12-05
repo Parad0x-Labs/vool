@@ -340,6 +340,15 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
         require(not request.query_params, "unknown ratings query")
         return JSONResponse(await run_in_threadpool(ratings.summaries, store, now=now()))
 
+    def badge_owner():
+        """The badge owner key this build pins, or None: then no listing shows a badge."""
+        from core.registry import badges
+
+        try:
+            return badges.pinned_owner()
+        except RegistryError:
+            return None
+
     async def listing_object(request):
         # One object for the website and for VOOL. A route of its own: /catalog rows and /presentation keep their shape.
         from registry_service.listing import badge_facts, document
@@ -355,8 +364,8 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
         namespace = package_id.split("/")[0]
         row["origin"] = "official" if row["origin"] == "official" or namespace in marks["teams"] else "community"
         kept = await run_in_threadpool(store.listing_facts, row["sha256"])
-        badge = badge_facts(await run_in_threadpool(store.badges), catalog.root, package_id, row["version"], row["sha256"],
-                            row["kind"], now=now())
+        badge = badge_facts(await run_in_threadpool(store.badges), catalog.root, badge_owner(), package_id, row["version"],
+                            row["sha256"], row["kind"], now=now())
         if row.get("downloads_paused"):
             badge = {"editors_choice": False, "tested_by_vool": False}  # a paused listing shows no badge
         summary = (await run_in_threadpool(ratings.listing, store, package_id, None, now=now()))["summary"]
@@ -589,7 +598,10 @@ def create_app(store: Store, auth: Auth, catalog, target: dict, *, clock=time.ti
         # The signer only passes the document on. Its request signature opens the door; the two people's
         # signatures inside are what count, and the store checks them.
         value = decode(await signed(request, limit=2 * 1024 * 1024), 2 * 1024 * 1024)
-        return JSONResponse(await run_in_threadpool(store.set_badges, value, catalog.root, now=now()))
+        # Only the badge owner key this build pins can appoint the people; without it nothing is taken.
+        from core.registry import badges
+
+        return JSONResponse(await run_in_threadpool(store.set_badges, value, catalog.root, badges.pinned_owner(), now=now()))
 
     async def authority_moderation(request):
         from registry_service.operations import pending

@@ -1,16 +1,18 @@
 """The two team badges, issued by hand: "Tested by VOOL" and "Editor's Choice".
 
     python -m registry_service.badges keygen  --out FILE
-    python -m registry_service.badges issuers --root-key root.pem --trusted-root trusted-root.json \\
+    python -m registry_service.badges issuers --owner-key owner.pem --owner badge-owner.json \\
         --key PUBLIC-LINE --key PUBLIC-LINE [--key ...] --out badge-issuers.json [--previous badge-issuers.json]
     python -m registry_service.badges propose --file badges.txt --issuers badge-issuers.json --state authority/state.json \\
         --by KEY-ID --by KEY-ID --out badges.json [--previous badges.json] [--renew NAME ...]
     python -m registry_service.badges propose --retest VOOL-VERSION --previous badges.json
     python -m registry_service.badges sign    --key FILE badges.json [--issuers badge-issuers.json]
-    python -m registry_service.badges check   badges.json --issuers badge-issuers.json --trusted-root trusted-root.json
+    python -m registry_service.badges check   badges.json --issuers badge-issuers.json --owner badge-owner.json
 
-The owner holds the main (root) key offline and uses it here only to sign the list of people he
-appoints (`issuers`). Each appointed person makes a key of their own (`keygen`), protected by a
+The owner holds the badge owner key offline and uses it here only to sign the list of people he
+appoints (`issuers`). Its public half is pinned in every release as core/registry/badge-owner.json;
+the registry's own (root) key signs no issuer list. `--trusted-root` (default: the one this release
+ships) is read only to refuse a badge key that is also one of the registry's own keys. Each appointed person makes a key of their own (`keygen`), protected by a
 passphrase, and keeps it on their own computer. A badge document (`propose`) counts once two of them
 have signed it (`sign`), each on their own computer. The signer job and the service only pass the
 signed file on: no badge key is ever in a workflow, an environment variable or on the server.
@@ -119,26 +121,39 @@ def keygen(out: Path) -> str:
 
 # ---- issuers ----
 
-def make_issuers(args, now: int) -> str:
-    root_envelope = _read(args.trusted_root, 65536)
-    root = root_document(root_envelope.get("signed") if isinstance(root_envelope, dict) else None, now)
+def _owner(args) -> dict:
+    return badges.pinned_owner(args.owner)
+
+
+def _root(args, now: int) -> dict:
+    """The registry's own keys, so a badge key that is also one of them is refused. Read only for that."""
+    path = args.trusted_root or Path(__file__).resolve().parent.parent / "core" / "registry" / "trusted-root.json"
+    root_envelope = _read(path, 65536)
+    root = root_document(root_envelope.get("signed") if isinstance(root_envelope, dict) else None, now,
+                         allow_expired=True)
     verify(root_envelope, root, "root")
+    return root
+
+
+def make_issuers(args, now: int) -> str:
+    owner = _owner(args)
+    root = _root(args, now)
     require(len(args.key) >= 2, "name at least two people's public lines with --key; a badge always takes two")
     version = 1
     if args.previous:
         version = badges.issuer_list(_read(args.previous, 65536).get("signed"), now=now, allow_expired=True)["version"] + 1
     envelope = badges.new_issuers(args.key, version=version, now=now, lifetime=args.days * 86400)
-    key = _unlock(args.root_key)
-    require(_keyid(key) in root["roles"]["root"]["keyids"], "that is not the main (root) key of this trust root")
+    key = _unlock(args.owner_key)
+    require(_keyid(key) in owner["roles"]["badge_owner"]["keyids"], f"that is not the badge owner key {args.owner.name} pins")
     envelope = add_signature(envelope, key)
     lines = [f"Issuer list {version}, good until {_day(envelope['signed']['expires'])}. Appointed keys:"]
     lines += ["  " + keyid for keyid in envelope["signed"]["keys"]]
     try:
-        badges.issuers(envelope, root, now=now)
-        lines.append(f"Signed with the main key and written to {args.out.name}.")
+        badges.issuers(envelope, owner, root, now=now)
+        lines.append(f"Signed with the badge owner key and written to {args.out.name}.")
     except RegistryError as exc:
         require(str(exc) == "signature threshold not met", str(exc))
-        lines.append(f"Written to {args.out.name} with one main-key signature. This trust root needs more: add each with "
+        lines.append(f"Written to {args.out.name} with one owner signature. {args.owner.name} needs more: add each with "
                      "python -m core.registry.publisher FILE --encrypted-key KEY --output NEW-FILE")
     _put(args.out, canonical(envelope))
     return "\n".join(lines)
@@ -292,10 +307,7 @@ def sign(args, now: int) -> str:
 
 
 def check(args, now: int) -> str:
-    root_envelope = _read(args.trusted_root, 65536)
-    root = root_document(root_envelope.get("signed") if isinstance(root_envelope, dict) else None, now)
-    verify(root_envelope, root, "root")
-    issuer = badges.issuers(_read(args.issuers, 65536), root, now=now)
+    issuer = badges.issuers(_read(args.issuers, 65536), _owner(args), _root(args, now), now=now)
     envelope = _read(args.document)
     require(isinstance(envelope, dict) and isinstance(envelope.get("signatures"), list), f"{args.document.name} is not a badge document")
     count = len({item.get("keyid") for item in envelope["signatures"] if isinstance(item, dict)} & set(issuer["keys"]))
@@ -320,7 +332,8 @@ def main(argv=None, *, clock=time.time) -> int:
     parser.add_argument("document", nargs="?", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--key", action="append", default=[])
-    parser.add_argument("--root-key", type=Path)
+    parser.add_argument("--owner-key", type=Path)
+    parser.add_argument("--owner", type=Path)
     parser.add_argument("--trusted-root", type=Path)
     parser.add_argument("--issuers", type=Path)
     parser.add_argument("--previous", type=Path)
@@ -337,8 +350,8 @@ def main(argv=None, *, clock=time.time) -> int:
             require(args.out is not None, "give the new key file with --out")
             print(keygen(args.out))
         elif args.command == "issuers":
-            require(args.root_key is not None and args.trusted_root is not None and args.out is not None,
-                    "give --root-key, --trusted-root and --out")
+            require(args.owner_key is not None and args.owner is not None and args.out is not None,
+                    "give --owner-key, --owner and --out")
             require(0 < args.days <= 730, "--days is between 1 and 730")
             print(make_issuers(args, now))
         elif args.command == "propose":
@@ -349,8 +362,8 @@ def main(argv=None, *, clock=time.time) -> int:
             args.key = Path(args.key[0])
             print(sign(args, now))
         else:
-            require(args.document is not None and args.issuers is not None and args.trusted_root is not None,
-                    "give the badge document, --issuers and --trusted-root")
+            require(args.document is not None and args.issuers is not None and args.owner is not None,
+                    "give the badge document, --issuers and --owner")
             print(check(args, now))
         return 0
     except (RegistryError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

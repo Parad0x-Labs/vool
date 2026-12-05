@@ -15,7 +15,8 @@ recursive nesting. Popularity never grants admission.
 
 Draw the two team badges, "Tested by VOOL" and "Editor's Choice", only from the verified badge
 document at `GET /badges` (shape and checks: [SKILL-CODEX.md](SKILL-CODEX.md#team-badges)). Verify the
-issuer list against a pinned copy of the trust root, the two signatures and the stamp, in the page or
+issuer list against a pinned copy of the badge owner key (`core/registry/badge-owner.json`), the two
+signatures, and the stamp against a pinned copy of the trust root, in the page or
 at its render step, then match each row by kind, id, version and `sha256`. Draw no badge from a row
 field (`tested`, `highlighted`, `featured`, `editors_pick`, `origin`), a title, a summary or a picture:
 `featured` and `editors_pick` may order a home-page row, worded as a list ("Picked this week") and

@@ -3,17 +3,20 @@
 A badge is a line in one signed document, never a flag on a row or a word an author wrote. Three
 signed pieces make it hold:
 
-- the issuer list: the public keys of the people the owner appointed, signed with the offline root key;
+- the issuer list: the public keys of the people the owner appointed, signed with the owner's badge key,
+  whose public half every release pins in core/registry/badge-owner.json;
 - the badge document: which exact package (kind, id, version, checksum) carries which badge and until
   when, signed by two different people from that list with their own keys;
 - the stamp: "this document, still current", signed by the signer's admission key and good for a week.
 
-The admission key can only stamp. It cannot issue a badge, and neither can one person, a key that is
+The badge owner key signs nothing but the issuer list, and the catalog's own roles sign no issuer list:
+a release without the pinned owner key shows no badge at all. The admission key can only stamp. It cannot issue a badge, and neither can one person, a key that is
 not on the list, or anyone who can write to the signer's repository. A badge matches one checksum, so
 a new version shows none until two people sign for it. Anything that does not verify shows nothing.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -22,6 +25,9 @@ from core.registry.trust import root_document, verify
 
 SCHEMA = "vool.registry.badges.v1"
 ISSUERS_SCHEMA = "vool.registry.badge_issuers.v1"
+OWNER_SCHEMA = "vool.registry.badge_owner.v1"
+OWNER_NAME = "badge-owner.json"
+OWNER_FILE_ENV = "VOOL_REGISTRY_BADGE_OWNER_FILE"
 STAMP_SCHEMA = "vool.registry.badges_stamp.v1"
 # The order the chips are drawn in.
 BADGES = ("tested", "editors_choice")
@@ -53,6 +59,35 @@ def _times(value: dict, limit: int) -> bool:
             0 < value["issued_at"] < value["expires"] <= value["issued_at"] + limit)
 
 
+# ---- the owner who appoints the issuers ----
+
+def owner_anchor(value) -> dict:
+    """The pinned badge owner key(s), shaped as the one role they hold. Anything else is refused."""
+    require(isinstance(value, dict) and set(value) == {"schema", "keys", "threshold"} and
+            value["schema"] == OWNER_SCHEMA, "unknown badge owner key")
+    keys = value["keys"]
+    require(isinstance(keys, dict) and 1 <= len(keys) <= 8 and
+            all(isinstance(key, str) and isinstance(public, str) and HEX.fullmatch(key) and HEX.fullmatch(public) and
+                key == digest({"ed25519": public}) for key, public in keys.items()), "invalid badge owner key")
+    require(type(value["threshold"]) is int and 1 <= value["threshold"] <= len(keys), "invalid badge owner threshold")
+    return {"roles": {"badge_owner": {"keyids": sorted(keys), "threshold": value["threshold"]}}, "keys": dict(keys)}
+
+
+def owner_file() -> Path:
+    from core.runtime_paths import PROJECT_ROOT
+
+    return Path(os.environ.get(OWNER_FILE_ENV) or Path(PROJECT_ROOT) / "core" / "registry" / OWNER_NAME)
+
+
+def pinned_owner(path: Path | None = None) -> dict:
+    """The badge owner key this release pins. Missing or malformed: refused, and no badge can show."""
+    try:
+        value = decode((path or owner_file()).read_bytes(), 65536)
+    except OSError:
+        raise RegistryError("no badge owner key is pinned in this release") from None
+    return owner_anchor(value)
+
+
 # ---- the issuer list ----
 
 def issuer_list(value, *, now: int, allow_expired: bool = False) -> dict:
@@ -69,17 +104,21 @@ def issuer_list(value, *, now: int, allow_expired: bool = False) -> dict:
     return value
 
 
-def issuers(envelope, root: dict, *, now: int, allow_expired: bool = False) -> dict:
-    """The appointed people's keys, as the offline root key signed them."""
+def issuers(envelope, owner: dict, root: dict, *, now: int, allow_expired: bool = False) -> dict:
+    """The appointed people's keys, as the pinned badge owner key signed them. No other key can sign this list."""
+    require(isinstance(owner, dict) and set(owner) == {"roles", "keys"} and set(owner["roles"]) == {"badge_owner"},
+            "no badge owner key is pinned in this release")
     require(isinstance(envelope, dict) and len(canonical(envelope)) <= 65536, "invalid badge issuer list")
-    value = issuer_list(verify(envelope, root, "root"), now=now, allow_expired=allow_expired)
-    # A key that already signs uploads, reviews or the list is never also a badge key.
+    value = issuer_list(verify(envelope, owner, "badge_owner"), now=now, allow_expired=allow_expired)
+    # A key that already signs uploads, reviews or the catalog is never also a badge key.
     require(not set(value["keys"]) & set(root["keys"]), "a badge key must not be one of the registry's own keys")
+    # Nor is the owner one of the people: appointing and issuing stay two different keys.
+    require(not set(value["keys"]) & set(owner["keys"]), "a badge key must not be the badge owner key")
     return value
 
 
 def new_issuers(public_keys: list[str], *, version: int, now: int, lifetime: int) -> dict:
-    """The unsigned list. The root holder signs it with core.registry.publisher.add_signature."""
+    """The unsigned list. The badge owner signs it with core.registry.publisher.add_signature."""
     require(len(set(public_keys)) == len(public_keys), "the same key is named twice")
     require(all(isinstance(public, str) and HEX.fullmatch(public) for public in public_keys), "invalid badge issuer key")
     value = {"schema": ISSUERS_SCHEMA, "version": version, "expires": now + lifetime,
@@ -180,11 +219,11 @@ def stamp(envelope, root: dict, signed_document: dict, *, now: int) -> dict:
     return value
 
 
-def verify_all(value, root: dict, *, now: int) -> tuple[dict, dict, dict]:
+def verify_all(value, root: dict, owner: dict, *, now: int) -> tuple[dict, dict, dict]:
     """(issuer list, badge document, stamp) from what the service serves, or a refusal. All three must hold now."""
     require(isinstance(value, dict) and set(value) == set(_NOTHING) and
             all(isinstance(value[key], dict) for key in _NOTHING), "no badge document")
-    issuer = issuers(value["issuers"], root, now=now)
+    issuer = issuers(value["issuers"], owner, root, now=now)
     signed = verify_document(value["badges"], issuer, now=now)
     return issuer, signed, stamp(value["stamp"], root, signed, now=now)
 
@@ -232,14 +271,14 @@ def _tables(db) -> None:
     db.execute("CREATE TABLE IF NOT EXISTS badge_withdrawn (sha256 TEXT PRIMARY KEY)")
 
 
-def keep(catalog, value, *, now: int) -> dict:
+def keep(catalog, value, *, owner: dict, now: int) -> dict:
     """Verify what the service served and keep it as this device's badge document. Returns the document.
 
     The sequence never goes back, the issuer list never goes back, and a checksum that was ever
     withdrawn stays withdrawn here, whatever a later answer says.
     """
     root = root_document(catalog.root, now)
-    issuer, signed, _ = verify_all(value, root, now=now)
+    issuer, signed, _ = verify_all(value, root, owner, now=now)
     encoded = canonical(value)
     with catalog.lock:
         try:
@@ -268,13 +307,13 @@ def _kept(db) -> tuple[int, dict | None, frozenset]:
     return (row[0], decode(row[1], 2 * MAX_BYTES), withdrawn) if row else (0, None, withdrawn)
 
 
-def held(catalog, *, now: int, target: dict | None) -> dict:
+def held(catalog, *, owner: dict, now: int, target: dict | None) -> dict:
     """What the kept document grants right now. Verified again on every read, so time alone takes badges away."""
     with catalog.lock:
         _, value, withdrawn = _kept(catalog.db)
     if value is None:
         return {}
-    issuer, signed, _ = verify_all(value, root_document(catalog.root, now), now=now)
+    issuer, signed, _ = verify_all(value, root_document(catalog.root, now), owner, now=now)
     return shown(signed, issuer, now=now, target=target, withdrawn=withdrawn)
 
 
@@ -287,7 +326,7 @@ def shipped(folder: Path) -> dict | None:
         return None
 
 
-def local(root: dict, state: Path, folder: Path, *, now: int, target: dict | None) -> dict:
+def local(root: dict, owner: dict, state: Path, folder: Path, *, now: int, target: dict | None) -> dict:
     """Badges for what is already on this device (bundled skills, installed plugins). No network, no writes.
 
     The document that came with the release counts for them past its own date, until this device has
@@ -303,7 +342,7 @@ def local(root: dict, state: Path, folder: Path, *, now: int, target: dict | Non
     try:
         released = shipped(folder)
         if released is not None:
-            issuer = issuers(released["issuers"], root, now=now, allow_expired=True)
+            issuer = issuers(released["issuers"], owner, root, now=now, allow_expired=True)
             signed = verify_document(released["badges"], issuer, now=now, allow_expired=True)
             if signed["sequence"] > sequence:
                 return shown(signed, issuer, now=now, target=target, withdrawn=withdrawn)
@@ -312,7 +351,7 @@ def local(root: dict, state: Path, folder: Path, *, now: int, target: dict | Non
     if value is None:
         return {}
     try:
-        issuer, signed, _ = verify_all(value, root, now=now)
+        issuer, signed, _ = verify_all(value, root, owner, now=now)
     except RegistryError:
         return {}  # the kept document ran out or its stamp is stale: nothing, until the next check verifies one
     return shown(signed, issuer, now=now, target=target, withdrawn=withdrawn)

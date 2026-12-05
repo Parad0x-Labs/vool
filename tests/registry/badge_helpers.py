@@ -50,7 +50,13 @@ def by(value, people):
     return signed(value, {keyid: private for keyid, private, _ in people})
 
 
-def issuer_list(people, keys, *, version=1, expires=NOW + 365 * DAY, role="root"):
+def owner_anchor(owner, path):
+    """The pinned badge owner file for `owner` (a person()), written where the app and service read it."""
+    path.write_text(json.dumps({"schema": badges.OWNER_SCHEMA, "keys": {owner[0]: owner[2]}, "threshold": 1}))
+    return path
+
+
+def issuer_list(people, keys, *, version=1, expires=NOW + 365 * DAY, role="badge_owner"):
     value = {"schema": badges.ISSUERS_SCHEMA, "version": version, "expires": expires,
              "keys": {keyid: public for keyid, _, public in people}, "threshold": 2}
     return signed(value, keys[role])
@@ -72,6 +78,10 @@ def world(tmp_path, monkeypatch, *, versions=("1.0.0",)):
         manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "version": version}))
         raws.append(pack(root, {**info, "version": version}, tmp_path / "scratch"))
     policy, keys, trust_root = trust_fixture()
+    # The badge owner key: its own pinned anchor, never one of the catalog's roles.
+    owner = person()
+    keys["badge_owner"] = {owner[0]: owner[1]}
+    monkeypatch.setenv(badges.OWNER_FILE_ENV, str(owner_anchor(owner, tmp_path / "badge-owner.json")))
     trust = TrustedCatalog(trust_root, tmp_path / "server/trust", now=NOW)
     trust.accept(catalog_fixture(raws[-1], policy, keys), now=NOW)
     store = Store(tmp_path / "server/accounts")
@@ -79,7 +89,7 @@ def world(tmp_path, monkeypatch, *, versions=("1.0.0",)):
     http = TestClient(create_app(store, Auth(store, ORIGIN, []), trust, TARGET, clock=lambda: NOW, authority=object()),
                       base_url=ORIGIN)
     w = SimpleNamespace(tmp=tmp_path, keys=keys, policy=policy, root=trust_root, trust=trust, store=store, http=http, served=None,
-                        people=[person(), person(), person()], sha=[inspect(raw)["sha256"] for raw in raws], fetched=[])
+                        owner=owner, people=[person(), person(), person()], sha=[inspect(raw)["sha256"] for raw in raws], fetched=[])
     w.issuers = issuer_list(w.people, keys)
 
     def request(url, *, limit):
@@ -96,7 +106,7 @@ def world(tmp_path, monkeypatch, *, versions=("1.0.0",)):
 
 
 def payload(w, document, signers=None, *, issuers=None, stamp=None):
-    """What the service serves for one document: by default two appointed people, the root's list, a fresh stamp."""
+    """What the service serves for one document: by default two appointed people, the owner's list, a fresh stamp."""
     envelope = by(document, w.people[:2] if signers is None else signers)
     return {"issuers": w.issuers if issuers is None else issuers, "badges": envelope,
             "stamp": stamp_for(document, w.keys) if stamp is None else stamp}

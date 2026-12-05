@@ -77,27 +77,30 @@ def test_anything_short_of_two_different_appointed_people_gives_no_badge(w, case
     assert PREFIX + "/badges" in w.fetched
 
 
-@pytest.mark.parametrize("case", ["expired", "signed by the admission keys", "signed by one root key", "names a registry key",
-                                  "one person only"])
-def test_an_issuer_list_that_is_out_of_date_or_not_the_roots_gives_no_badge(w, case):
+@pytest.mark.parametrize("case", ["expired", "signed by the admission keys", "signed by the root keys", "names a registry key",
+                                  "names the owner key", "one person only"])
+def test_an_issuer_list_that_is_out_of_date_or_not_the_owners_gives_no_badge(w, case):
     document = raw_document(both(w))
     if case == "expired":
         issuers = issuer_list(w.people, w.keys, expires=NOW - 1)
     elif case == "signed by the admission keys":
         issuers = issuer_list(w.people, w.keys, role="admission")
-    elif case == "signed by one root key":
-        whole = issuer_list(w.people, w.keys)
-        issuers = {"signed": whole["signed"], "signatures": whole["signatures"][:1]}  # this root needs two
+    elif case == "signed by the root keys":
+        issuers = issuer_list(w.people, w.keys, role="root")  # the catalog's main key appoints no one now
     elif case == "names a registry key":
         keyid, private = next(iter(w.keys["admission"].items()))
         own = (keyid, private, w.root["signed"]["keys"][keyid])
         issuers = issuer_list([w.people[0], own], w.keys)
         w.people[1] = own
         document = raw_document(both(w))
+    elif case == "names the owner key":
+        issuers = issuer_list([w.people[0], w.owner], w.keys)
+        w.people[1] = w.owner
+        document = raw_document(both(w))
     else:
         value = {"schema": badges.ISSUERS_SCHEMA, "version": 1, "expires": NOW + DAY,
                  "keys": {w.people[0][0]: w.people[0][2]}, "threshold": 1}
-        issuers = signed(value, w.keys["root"])
+        issuers = signed(value, w.keys["badge_owner"])
     value = payload(w, document, issuers=issuers)
     assert relay(w, value).status_code == 400
     w.served = value
@@ -237,9 +240,9 @@ def test_a_kept_document_stops_counting_when_its_stamp_runs_out(w):
 
     app = Client(w.root, TARGET, origin=ORIGIN, request=offline, now=NOW + 60)
     try:
-        assert badges.held(app.catalog, now=NOW + 59, target=TARGET)
+        assert badges.held(app.catalog, owner=badges.pinned_owner(), now=NOW + 59, target=TARGET)
         with pytest.raises(RegistryError):
-            badges.held(app.catalog, now=NOW + 60, target=TARGET)
+            badges.held(app.catalog, owner=badges.pinned_owner(), now=NOW + 60, target=TARGET)
     finally:
         app.close()
 
@@ -269,7 +272,7 @@ def test_the_daily_check_carries_a_withdrawal_without_a_browse(w):
         assert w.fetched == [PREFIX + "/snapshot", PREFIX + "/badges"]  # two public reads, nothing about the person
         w.served = payload(w, first)
         assert app.recall(now=NOW)["status"] == "ok"  # a replay does not stop the check for removed add-ons
-        assert badges.held(app.catalog, now=NOW, target=TARGET) == {}
+        assert badges.held(app.catalog, owner=badges.pinned_owner(), now=NOW, target=TARGET) == {}
     finally:
         app.close()
 
