@@ -33,11 +33,22 @@ def _rules(daemon) -> dict:
     return state["devices"][daemon.device_id]["rules"]
 
 
-def _switch_off_under_advanced(page, device, rights):
+def _switch_off_under_advanced(page, device, device_id, rights):
     device.locator("details.phone-advanced > summary").click()
     for right in rights:
         device.locator(f"input[data-right='{right}']").uncheck()
     device.get_by_role("button", name="Save permissions").click()
+    # The save is done only once the page has reloaded the device and drawn it again: the button is
+    # disabled until then. A set-up phone already shows its ready line, so waiting for that line alone
+    # let Change open the quick setup on the old permission revision, and Done then lost to the save.
+    page.wait_for_function(
+        """id => {
+            const row = document.querySelector(`section.phone-device[data-device='${id}']`);
+            const button = row && [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save permissions');
+            return !!button && !button.disabled;
+        }""",
+        arg=device_id,
+    )
 
 
 def test_done_changes_only_what_its_choices_changed(phone):
@@ -48,7 +59,7 @@ def test_done_changes_only_what_its_choices_changed(phone):
         device = page.locator(f"section.phone-device[data-device='{phone.device_id}']")
         assert all(_rules(phone)[name] for name in ("chat", "history", "attachments", "alerts")), "pairing gives the basics"
 
-        _switch_off_under_advanced(page, device, ("history", "alerts"))
+        _switch_off_under_advanced(page, device, phone.device_id, ("history", "alerts"))
         page.wait_for_function("() => document.querySelector('.phone-quick-set')")
         assert not _rules(phone)["history"] and not _rules(phone)["alerts"]
 
@@ -66,7 +77,7 @@ def test_done_changes_only_what_its_choices_changed(phone):
         # Chat itself off: the phone still counts as set up, and a models change leaves chat off.
         page.goto(f"{phone.base_url}/settings#phone", wait_until="networkidle")
         device = page.locator(f"section.phone-device[data-device='{phone.device_id}']")
-        _switch_off_under_advanced(page, device, ("chat",))
+        _switch_off_under_advanced(page, device, phone.device_id, ("chat",))
         page.wait_for_function("() => document.querySelector('.phone-quick-set')")
         device.get_by_role("button", name="Change").click()
         device.get_by_role("radio", name="Look things up online").check()
