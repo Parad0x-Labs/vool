@@ -62,9 +62,9 @@ def handle_post(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                    str(body.get("action") or ""), indices=body.get("indices"), sections=body.get("sections"))
             return 200, {"ok": True}
         if path == "/api/disclosure/settings":
-            if body.get("file_tip_seen") is True and "preview_enabled" not in body:
-                from core.disclosure.settings import mark_file_tip_seen
-                return 200, mark_file_tip_seen()
+            if body.get("cloud_notice_seen") is True and "preview_enabled" not in body:
+                from core.disclosure.settings import mark_cloud_notice_seen
+                return 200, mark_cloud_notice_seen()
             return 200, save_settings(preview_enabled=body.get("preview_enabled"))
         if path == "/api/disclosure/close":
             chat = body.get("chat_id")
