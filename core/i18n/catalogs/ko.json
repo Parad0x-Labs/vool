@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "시스템 설정의 연락처 항목이 열렸습니다. 거기서 VOOL을 켠 다음 다시 시도하세요.",
     "mac_settings.opened.automation": "시스템 설정의 자동화 항목이 열렸습니다. 거기서 VOOL 아래의 메모를 켠 다음 다시 시도하세요.",
     "mac_settings.opened.speech": "시스템 설정의 음성 인식 항목이 열렸습니다. 거기서 VOOL을 켠 다음 다시 시도하세요.",
-    "mac_settings.opened.files": "시스템 설정의 파일 및 폴더 항목이 열렸습니다. 거기서 VOOL을 켠 다음 Rescan을 선택하세요.",
+    "mac_settings.opened.files": "시스템 설정의 파일 및 폴더 항목이 열렸습니다. 거기서 VOOL을 켠 다음 '다시 검색'을 선택하세요.",
     "mac_settings.opened.other": "시스템 설정이 열렸습니다. 거기서 VOOL을 켠 다음 다시 시도하세요.",
     "mac_settings.failed": "작동하지 않았습니다.",
     "mac_settings.no_answer": "VOOL이 응답하지 않았습니다; 아무 것도 변경되지 않았습니다.",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "이 링크에는 표시된 텍스트보다 많은 내용이 담겨 있습니다. 열면 주소에 담긴 모든 것이 해당 사이트로 전송됩니다. 전체 주소:",
     "chat.link_check.cancel": "취소",
     "chat.link_check.open": "열기",
-    "chat.link_check.title": "열기 전에 이 주소를 확인하세요"
+    "chat.link_check.title": "열기 전에 이 주소를 확인하세요",
+    "plugins.storage.rescan": "다시 검색",
+    "plugins.storage.rescan_hint": "플러그인 폴더를 다시 확인하고 그 안의 플러그인을 불러옵니다",
+    "plugins.storage.denied": "플러그인 폴더 접근이 거부되었습니다({folder}: {detail}). 그 폴더에 대한 접근을 VOOL에 허용한 다음(Mac의 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더) '다시 검색'을 선택하세요. 그때까지 앱은 플러그인 없이 실행되며, 꺼지거나 바뀐 것은 없습니다.",
+    "plugins.storage.stalled": "플러그인 폴더가 {seconds}초 안에 응답하지 않았습니다({folder}). 앱은 플러그인 없이 실행 중입니다. macOS가 VOOL의 이 폴더 접근 여부를 묻고 있다면 응답한 다음 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다.",
+    "plugins.storage.failed": "플러그인 폴더를 읽을 수 없습니다({folder}: {detail}). 앱은 플러그인 없이 실행 중입니다. 폴더를 읽을 수 있게 되면 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

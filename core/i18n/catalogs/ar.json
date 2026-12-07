@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "إعدادات النظام مفتوحة على جهات الاتصال. شغّل VOOL هناك، ثم حاول مرة أخرى.",
     "mac_settings.opened.automation": "إعدادات النظام مفتوحة على الأتمتة. شغّل الملاحظات تحت VOOL هناك، ثم حاول مرة أخرى.",
     "mac_settings.opened.speech": "إعدادات النظام مفتوحة على التعرّف على الكلام. شغّل VOOL هناك، ثم حاول مرة أخرى.",
-    "mac_settings.opened.files": "إعدادات النظام مفتوحة على الملفات والمجلدات. شغّل VOOL هناك، ثم اختر Rescan.",
+    "mac_settings.opened.files": "إعدادات النظام مفتوحة على الملفات والمجلدات. شغّل VOOL هناك، ثم اختر «إعادة الفحص».",
     "mac_settings.opened.other": "إعدادات النظام مفتوحة. شغّل VOOL هناك، ثم حاول مرة أخرى.",
     "mac_settings.failed": "لم ينجح ذلك.",
     "mac_settings.no_answer": "لم يجب VOOL؛ لم يتغير شيء.",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "يحمل هذا الرابط أكثر مما يظهره نصه. كل ما في العنوان يذهب إلى ذلك الموقع عند فتحه. العنوان الكامل:",
     "chat.link_check.cancel": "إلغاء",
     "chat.link_check.open": "فتح",
-    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه"
+    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه",
+    "plugins.storage.rescan": "إعادة الفحص",
+    "plugins.storage.rescan_hint": "افحص مجلد الإضافات مرة أخرى وحمّل الإضافات الموجودة فيه",
+    "plugins.storage.denied": "تم رفض الوصول إلى مجلد الإضافات ({folder}: {detail}). امنح VOOL الوصول إلى هذا المجلد (إعدادات النظام في Mac، ضمن الخصوصية والأمان › الملفات والمجلدات)، ثم اختر «إعادة الفحص». يعمل التطبيق دون إضافات حتى ذلك الحين؛ لم يُعطَّل أو يُغيَّر أي شيء.",
+    "plugins.storage.stalled": "لم يستجب مجلد الإضافات خلال {seconds} ث ({folder})؛ يعمل التطبيق دون إضافات. إذا كان macOS يسأل هل يُسمح لـ VOOL بالوصول إلى هذا المجلد، فأجب ثم اختر «إعادة الفحص». لم يُعطَّل أو يُغيَّر أي شيء.",
+    "plugins.storage.failed": "تعذّرت قراءة مجلد الإضافات ({folder}: {detail})؛ يعمل التطبيق دون إضافات. اختر «إعادة الفحص» عندما يصبح المجلد قابلاً للقراءة. لم يُعطَّل أو يُغيَّر أي شيء."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

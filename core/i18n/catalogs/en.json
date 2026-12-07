@@ -5977,7 +5977,12 @@
     "skillkeys.err.write_failed": "The Keychain did not take the key. Nothing was saved.",
     "skillkeys.err.remove_failed": "The Keychain did not remove the key.",
     "settings.row.skill_keys.effect": "Applies immediately.",
-    "keys.remove_confirm": "Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it."
+    "keys.remove_confirm": "Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.",
+    "plugins.storage.rescan": "Rescan",
+    "plugins.storage.rescan_hint": "Check the plugin folder again and load the plugins it holds",
+    "plugins.storage.denied": "Access to the plugin folder was denied ({folder}: {detail}). Grant VOOL access to that folder (the Mac's System Settings, under Privacy & Security › Files and Folders), then Rescan. The app is running without plugins until then; nothing was disabled or changed.",
+    "plugins.storage.stalled": "The plugin folder did not answer within {seconds} s ({folder}); the app is running without plugins. If macOS is asking whether VOOL may access this folder, answer it, then Rescan. Nothing was disabled or changed.",
+    "plugins.storage.failed": "The plugin folder could not be read ({folder}: {detail}); the app is running without plugins. Rescan once the folder is readable. Nothing was disabled or changed."
   },
   "html_keys": [
     "bypass.modal_limits",

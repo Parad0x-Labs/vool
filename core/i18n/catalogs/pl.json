@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "Ustawienia systemowe są otwarte na Kontaktach. Włącz tam VOOL, a potem spróbuj ponownie.",
     "mac_settings.opened.automation": "Ustawienia systemowe są otwarte na Automatyzacji. Włącz tam Notatki pod VOOL, a potem spróbuj ponownie.",
     "mac_settings.opened.speech": "Ustawienia systemowe są otwarte na Rozpoznawaniu mowy. Włącz tam VOOL, a potem spróbuj ponownie.",
-    "mac_settings.opened.files": "Ustawienia systemowe są otwarte na Plikach i folderach. Włącz tam VOOL, a potem wybierz Rescan.",
+    "mac_settings.opened.files": "Ustawienia systemowe są otwarte na Plikach i folderach. Włącz tam VOOL, a potem wybierz „Skanuj ponownie”.",
     "mac_settings.opened.other": "Ustawienia systemowe są otwarte. Włącz tam VOOL, a potem spróbuj ponownie.",
     "mac_settings.failed": "To nie zadziałało.",
     "mac_settings.no_answer": "VOOL nie odpowiedział; nic nie zmieniono.",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
     "chat.link_check.cancel": "Anuluj",
     "chat.link_check.open": "Otwórz",
-    "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem",
+    "plugins.storage.rescan": "Skanuj ponownie",
+    "plugins.storage.rescan_hint": "Sprawdź ponownie folder wtyczek i wczytaj wtyczki, które zawiera",
+    "plugins.storage.denied": "Odmówiono dostępu do folderu wtyczek ({folder}: {detail}). Daj VOOL dostęp do tego folderu (Ustawienia systemowe Maca, w sekcji Prywatność i ochrona › Pliki i foldery), a potem wybierz „Skanuj ponownie”. Do tego czasu aplikacja działa bez wtyczek; nic nie zostało wyłączone ani zmienione.",
+    "plugins.storage.stalled": "Folder wtyczek nie odpowiedział w ciągu {seconds} s ({folder}); aplikacja działa bez wtyczek. Jeśli macOS pyta, czy VOOL może korzystać z tego folderu, odpowiedz, a potem wybierz „Skanuj ponownie”. Nic nie zostało wyłączone ani zmienione.",
+    "plugins.storage.failed": "Nie udało się odczytać folderu wtyczek ({folder}: {detail}); aplikacja działa bez wtyczek. Wybierz „Skanuj ponownie”, gdy folder będzie można odczytać. Nic nie zostało wyłączone ani zmienione."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

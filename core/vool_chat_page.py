@@ -14631,20 +14631,34 @@ function _storageNotice(d) {
   wrap.setAttribute('data-storage-state', String(st.state));
   const txt = document.createElement('div');
   const said = (d && d.reason) ? d.reason : ('Plugin storage is ' + st.state + '.');
-  // "Nothing added yet" is a fixed sentence, so it reads in the person's language; the other
-  // states name a folder and a system error, which stay as the server wrote them.
-  txt.textContent = st.state === 'missing' ? pageT('plugins.storage.missing', said) : said;
+  // Every state reads in the person's language: the catalog sentence carries the folder, the
+  // system's own error words and the time budget as the server measured them. A state the
+  // catalog has no sentence for keeps the server's words.
+  txt.textContent = _storageSentence(st, said);
   wrap.appendChild(txt);
   // A folder macOS keeps from VOOL carries the Files and Folders pane (mac_settings_pane): the one shared button.
   const macControl = st.mac_settings_pane && window.VoolMacSettings ? window.VoolMacSettings.control(st.mac_settings_pane) : null;
   if (macControl) wrap.appendChild(macControl);
   if (st.state !== 'missing') {
-    const btn = document.createElement('button'); btn.className = 'p-toggle enable'; btn.textContent = 'Rescan';
-    btn.title = 'Check the plugin folder again and load the plugins it holds';
+    const btn = document.createElement('button'); btn.className = 'p-toggle enable'; btn.textContent = pageT('plugins.storage.rescan', 'Rescan');
+    btn.title = pageT('plugins.storage.rescan_hint', 'Check the plugin folder again and load the plugins it holds');
     btn.addEventListener('click', () => rescanPlugins());
     wrap.appendChild(btn);
   }
   return wrap;
+}
+
+// The notice's sentence in the person's language: each storage state's catalog sentence, filled with the folder,
+// the system's own error words and the measured time budget; the server's words when the catalog or a value is missing.
+function _storageSentence(st, said) {
+  const key = ({ missing: 'plugins.storage.missing', denied: 'plugins.storage.denied', stalled: 'plugins.storage.stalled', failed: 'plugins.storage.failed' })[st.state];
+  if (!key) return said;
+  if (st.state === 'missing') return pageT(key, said);
+  const budget = Number(st.budget_s);
+  if (!st.plugins_dir || (st.state === 'stalled' && !(budget > 0))) return said;
+  const words = pageT(key, '');
+  if (!words) return said;
+  return pageTF(key, words, { folder: String(st.plugins_dir), detail: String(st.detail || ''), seconds: String(Math.round(budget)) });
 }
 
 async function rescanPlugins() {

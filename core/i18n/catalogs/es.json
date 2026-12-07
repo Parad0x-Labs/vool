@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "Ajustes del Sistema está abierto en Contactos. Activa VOOL allí y vuelve a intentarlo.",
     "mac_settings.opened.automation": "Ajustes del Sistema está abierto en Automatización. Activa Notas debajo de VOOL allí y vuelve a intentarlo.",
     "mac_settings.opened.speech": "Ajustes del Sistema está abierto en Reconocimiento de voz. Activa VOOL allí y vuelve a intentarlo.",
-    "mac_settings.opened.files": "Ajustes del Sistema está abierto en Archivos y carpetas. Activa VOOL allí y luego elige Rescan.",
+    "mac_settings.opened.files": "Ajustes del Sistema está abierto en Archivos y carpetas. Activa VOOL allí y luego elige «Volver a buscar».",
     "mac_settings.opened.other": "Ajustes del Sistema está abierto. Activa VOOL allí y vuelve a intentarlo.",
     "mac_settings.failed": "Eso no funcionó.",
     "mac_settings.no_answer": "VOOL no respondió; no se cambió nada.",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "Este enlace lleva más de lo que muestra su texto. Todo lo que hay en la dirección llega a ese sitio al abrirlo. La dirección completa:",
     "chat.link_check.cancel": "Cancelar",
     "chat.link_check.open": "Abrir",
-    "chat.link_check.title": "Comprueba esta dirección antes de abrirla"
+    "chat.link_check.title": "Comprueba esta dirección antes de abrirla",
+    "plugins.storage.rescan": "Volver a buscar",
+    "plugins.storage.rescan_hint": "Revisar de nuevo la carpeta de complementos y cargar los que contiene",
+    "plugins.storage.denied": "Se denegó el acceso a la carpeta de complementos ({folder}: {detail}). Da a VOOL acceso a esa carpeta (Ajustes del Sistema del Mac, en Privacidad y seguridad › Archivos y carpetas) y luego elige «Volver a buscar». Hasta entonces la app funciona sin complementos; no se desactivó ni se cambió nada.",
+    "plugins.storage.stalled": "La carpeta de complementos no respondió en {seconds} s ({folder}); la app funciona sin complementos. Si macOS pregunta si VOOL puede acceder a esta carpeta, responde y luego elige «Volver a buscar». No se desactivó ni se cambió nada.",
+    "plugins.storage.failed": "No se pudo leer la carpeta de complementos ({folder}: {detail}); la app funciona sin complementos. Elige «Volver a buscar» cuando la carpeta se pueda leer. No se desactivó ni se cambió nada."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
