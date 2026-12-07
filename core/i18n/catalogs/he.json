@@ -4671,6 +4671,8 @@
     "disclosure.allow": "מותר לשלוח לענן",
     "disclosure.loading": "בטעינה…",
     "disclosure.setting_preview": "להראות מה יוצא לפני שמודלי ענן רואים את הקבצים שלי",
+    "disclosure.file_tip": "הקבצים שלך נשלחו ישירות למודל הענן. כדי לבדוק קודם מה יוצא, הפעל את התצוגה המקדימה בהגדרות.",
+    "disclosure.file_tip_open": "הגדרות",
     "disclosure.setting_note": "תוכן רגיש וכללי הפרויקט עדיין עשויים לחייב תצוגה מקדימה כשהאפשרות כבויה.",
     "disclosure.project_rules": "כללי הענן של הפרויקט",
     "disclosure.saved": "נשמר.",

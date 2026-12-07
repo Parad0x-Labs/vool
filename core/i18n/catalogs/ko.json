@@ -4671,6 +4671,8 @@
     "disclosure.allow": "클라우드 전송 허용",
     "disclosure.loading": "불러오는 중…",
     "disclosure.setting_preview": "클라우드 모델이 내 파일을 보기 전에 전송할 내용 표시",
+    "disclosure.file_tip": "파일이 클라우드 모델로 바로 전송되었습니다. 보내기 전에 내용을 확인하려면 설정에서 미리보기를 켜세요.",
+    "disclosure.file_tip_open": "설정",
     "disclosure.setting_note": "이 설정을 꺼도 민감한 내용이나 프로젝트 규칙에 따라 미리보기가 필요할 수 있습니다.",
     "disclosure.project_rules": "프로젝트 클라우드 규칙",
     "disclosure.saved": "저장했습니다.",

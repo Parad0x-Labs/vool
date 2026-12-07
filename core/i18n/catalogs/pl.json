@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Może trafić do chmury",
     "disclosure.loading": "Wczytywanie…",
     "disclosure.setting_preview": "Pokaż, co jest wysyłane, zanim modele w chmurze zobaczą moje pliki",
+    "disclosure.file_tip": "Twoje pliki trafiły prosto do modelu w chmurze. Aby najpierw sprawdzić, co wychodzi, włącz podgląd w Ustawieniach.",
+    "disclosure.file_tip_open": "Ustawienia",
     "disclosure.setting_note": "Wrażliwe treści i reguły projektu mogą nadal wymagać podglądu po wyłączeniu tej opcji.",
     "disclosure.project_rules": "Reguły chmury dla projektu",
     "disclosure.saved": "Zapisano.",

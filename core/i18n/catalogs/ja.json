@@ -4671,6 +4671,8 @@
     "disclosure.allow": "クラウドへの送信を許可",
     "disclosure.loading": "読み込み中…",
     "disclosure.setting_preview": "クラウドモデルがファイルを見る前に、送信する内容を表示する",
+    "disclosure.file_tip": "ファイルはそのままクラウドモデルに送られました。送る前に内容を確認したい場合は、設定でプレビューをオンにしてください。",
+    "disclosure.file_tip_open": "設定",
     "disclosure.setting_note": "この設定が無効でも、機密性の高い内容やプロジェクトルールによってプレビューが必要な場合があります。",
     "disclosure.project_rules": "プロジェクトのクラウドルール",
     "disclosure.saved": "保存しました。",

@@ -4671,6 +4671,8 @@
     "disclosure.allow": "يُسمح بإرساله إلى السحابة",
     "disclosure.loading": "جارٍ التحميل…",
     "disclosure.setting_preview": "أرني ما سيغادر جهازي قبل أن ترى النماذج السحابية ملفاتي",
+    "disclosure.file_tip": "ذهبت ملفاتك مباشرة إلى نموذج السحابة. لمراجعة ما يُرسل أولاً، شغّل المعاينة في الإعدادات.",
+    "disclosure.file_tip_open": "الإعدادات",
     "disclosure.setting_note": "قد يظل المحتوى الحساس وقواعد المشروع يتطلبان معاينة حتى عند إيقاف هذا الخيار.",
     "disclosure.project_rules": "قواعد السحابة للمشروع",
     "disclosure.saved": "تم الحفظ.",

@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Galima siųsti į debesiją",
     "disclosure.loading": "Įkeliama…",
     "disclosure.setting_preview": "Rodyti, kas išsiunčiama, prieš debesijos modeliams pamatant mano failus",
+    "disclosure.file_tip": "Jūsų failai nukeliavo tiesiai debesies modeliui. Kad pirma matytumėte, kas išsiunčiama, įjunkite peržiūrą nustatymuose.",
+    "disclosure.file_tip_open": "Nustatymai",
     "disclosure.setting_note": "Net ir išjungus šią parinktį jautriam turiniui ir projekto taisyklėms gali reikėti peržiūros.",
     "disclosure.project_rules": "Projekto debesijos taisyklės",
     "disclosure.saved": "Išsaugota.",

@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Pode ir para a nuvem",
     "disclosure.loading": "A carregar…",
     "disclosure.setting_preview": "Mostrar o que sai antes de os modelos na nuvem verem os meus ficheiros",
+    "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
+    "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "O conteúdo sensível e as regras do projeto podem continuar a exigir uma pré-visualização com esta opção desativada.",
     "disclosure.project_rules": "Regras de nuvem do projeto",
     "disclosure.saved": "Guardado.",

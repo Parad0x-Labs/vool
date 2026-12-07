@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Puede ir a la nube",
     "disclosure.loading": "Cargando…",
     "disclosure.setting_preview": "Mostrar qué sale antes de que los modelos en la nube vean mis archivos",
+    "disclosure.file_tip": "Tus archivos fueron directamente al modelo en la nube. Para revisar antes lo que sale, activa la vista previa en Ajustes.",
+    "disclosure.file_tip_open": "Ajustes",
     "disclosure.setting_note": "El contenido sensible y las reglas del proyecto pueden seguir exigiendo una vista previa aunque esto esté desactivado.",
     "disclosure.project_rules": "Reglas de nube del proyecto",
     "disclosure.saved": "Guardado.",

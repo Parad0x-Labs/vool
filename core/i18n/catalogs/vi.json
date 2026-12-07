@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Được phép lên đám mây",
     "disclosure.loading": "Đang tải…",
     "disclosure.setting_preview": "Cho tôi xem nội dung sắp gửi trước khi mô hình đám mây thấy tệp của tôi",
+    "disclosure.file_tip": "Tệp của bạn đã được gửi thẳng đến mô hình đám mây. Để xem trước những gì được gửi, hãy bật bản xem trước trong Cài đặt.",
+    "disclosure.file_tip_open": "Cài đặt",
     "disclosure.setting_note": "Nội dung nhạy cảm và quy tắc dự án vẫn có thể yêu cầu xem trước khi tắt tùy chọn này.",
     "disclosure.project_rules": "Quy tắc đám mây của dự án",
     "disclosure.saved": "Đã lưu.",

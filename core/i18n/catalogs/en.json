@@ -4718,6 +4718,8 @@
     "disclosure.allow": "May go to cloud",
     "disclosure.loading": "Loading…",
     "disclosure.setting_preview": "Show me what leaves before cloud models see my files",
+    "disclosure.file_tip": "Your files went straight to the cloud model. To check what leaves first, turn on the preview in Settings.",
+    "disclosure.file_tip_open": "Settings",
     "disclosure.setting_note": "Sensitive content and project rules may still require a preview when this is off.",
     "disclosure.project_rules": "Project cloud rules",
     "disclosure.saved": "Saved.",

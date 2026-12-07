@@ -865,6 +865,10 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
                 item.can_transform = False
                 item.local_context = {}
             _PREVIEWS[item.preview_id] = item
+        if not ask and not local and context["has_files"] and not settings["preview_chosen"]:
+            # Files go straight to the model the owner picked; the chat names the preview once.
+            from core.disclosure.settings import note_files_went_without_preview
+            note_files_went_without_preview()
         if detach:
             pending = item.pending()
             holder = context.get("pending_holder")

@@ -4671,6 +4671,8 @@
     "disclosure.allow": "允许发送到云端",
     "disclosure.loading": "正在加载…",
     "disclosure.setting_preview": "在云端模型看到我的文件之前，先显示将发送的内容",
+    "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
+    "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，敏感内容和项目规则仍可能要求预览。",
     "disclosure.project_rules": "项目云端规则",
     "disclosure.saved": "已保存。",

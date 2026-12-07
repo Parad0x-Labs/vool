@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Darf in die Cloud",
     "disclosure.loading": "Wird geladen…",
     "disclosure.setting_preview": "Zeigen, was gesendet wird, bevor Cloud-Modelle meine Dateien sehen",
+    "disclosure.file_tip": "Deine Dateien gingen direkt an das Cloud-Modell. Um vorher zu prüfen, was gesendet wird, schalte die Vorschau in den Einstellungen ein.",
+    "disclosure.file_tip_open": "Einstellungen",
     "disclosure.setting_note": "Vertrauliche Inhalte und Projektregeln können auch bei ausgeschalteter Option eine Vorschau verlangen.",
     "disclosure.project_rules": "Cloud-Regeln des Projekts",
     "disclosure.saved": "Gespeichert.",
