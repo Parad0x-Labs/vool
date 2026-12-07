@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "Знову перевірити теку плагінів і завантажити плагіни з неї",
     "plugins.storage.denied": "Доступ до теки плагінів заборонено ({folder}: {detail}). Дозвольте VOOL доступ до цієї теки (Системні параметри Mac, розділ «Приватність і безпека › Файли й папки»), потім виберіть «Перевірити знову». Доти застосунок працює без плагінів; нічого не вимкнено й не змінено.",
     "plugins.storage.stalled": "Тека плагінів не відповіла за {seconds} с ({folder}); застосунок працює без плагінів. Якщо macOS питає, чи може VOOL відкрити цю теку, дайте відповідь, потім виберіть «Перевірити знову». Нічого не вимкнено й не змінено.",
-    "plugins.storage.failed": "Не вдалося прочитати теку плагінів ({folder}: {detail}); застосунок працює без плагінів. Виберіть «Перевірити знову», коли теку можна буде прочитати. Нічого не вимкнено й не змінено."
+    "plugins.storage.failed": "Не вдалося прочитати теку плагінів ({folder}: {detail}); застосунок працює без плагінів. Виберіть «Перевірити знову», коли теку можна буде прочитати. Нічого не вимкнено й не змінено.",
+    "connections.category.sports.title": "Спортивні дані",
+    "connections.category.sports.blurb": "Результати, розклади, коефіцієнти та статистика. Відкритим джерелам ключ не потрібен; решта використовують ваш ключ.",
+    "keyguide.sports.description": "Додайте власний ключ для сервісу спортивних даних. Відкритим сервісам ключ не потрібен.",
+    "keyguide.provider.sports.description": "Ваш власний ключ від цього сервісу спортивних даних.",
+    "connections.check.ok_open": "{label} відповідає. Ключ не потрібен.",
+    "connections.check.remaining": "Залишилося запитів: {n}.",
+    "keys.use_sports": " VOOL зберігає його для спортивних даних.",
+    "connections.provider.api_football.what": "Футбольні розклади, результати наживо, таблиці та статистика багатьох ліг.",
+    "connections.provider.football_data.what": "Розклади, результати й таблиці головних футбольних турнірів.",
+    "connections.provider.the_odds_api.what": "Коефіцієнти букмекерів і результати з багатьох видів спорту.",
+    "connections.provider.openligadb.what": "Німецький футбол та інші ліги, дані веде спільнота.",
+    "connections.provider.nflverse.what": "Розіграші, склади та розклади НФЛ у вигляді файлів даних.",
+    "connections.provider.nhl.what": "Розклади, таблиці та результати НХЛ.",
+    "connections.provider.mlb.what": "Розклади, результати та статистика МЛБ.",
+    "connections.provider.clubelo.what": "Рейтинги сили Ело європейських футбольних клубів.",
+    "connections.provider.openfootball.what": "Футбольні розклади та результати у суспільному надбанні.",
+    "connections.provider.statsbomb.what": "Докладні дані про події матчів для окремих футбольних турнірів.",
+    "connections.provider.cricsheet.what": "Дані крикетних матчів за кожною подачею.",
+    "connections.provider.opendota.what": "Статистика матчів і гравців Dota 2.",
+    "connections.provider.balldontlie.what": "Команди, матчі та статистика гравців НБА та інших ліг.",
+    "connections.provider.pandascore.what": "Розклади, результати та команди кіберспорту.",
+    "connections.provider.cricketdata.what": "Розклади, результати наживо та серії з крикету.",
+    "connections.provider.api_tennis.what": "Тенісні розклади, результати наживо та рейтинги. Платний тариф.",
+    "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

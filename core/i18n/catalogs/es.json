@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "Revisar de nuevo la carpeta de complementos y cargar los que contiene",
     "plugins.storage.denied": "Se denegó el acceso a la carpeta de complementos ({folder}: {detail}). Da a VOOL acceso a esa carpeta (Ajustes del Sistema del Mac, en Privacidad y seguridad › Archivos y carpetas) y luego elige «Volver a buscar». Hasta entonces la app funciona sin complementos; no se desactivó ni se cambió nada.",
     "plugins.storage.stalled": "La carpeta de complementos no respondió en {seconds} s ({folder}); la app funciona sin complementos. Si macOS pregunta si VOOL puede acceder a esta carpeta, responde y luego elige «Volver a buscar». No se desactivó ni se cambió nada.",
-    "plugins.storage.failed": "No se pudo leer la carpeta de complementos ({folder}: {detail}); la app funciona sin complementos. Elige «Volver a buscar» cuando la carpeta se pueda leer. No se desactivó ni se cambió nada."
+    "plugins.storage.failed": "No se pudo leer la carpeta de complementos ({folder}: {detail}); la app funciona sin complementos. Elige «Volver a buscar» cuando la carpeta se pueda leer. No se desactivó ni se cambió nada.",
+    "connections.category.sports.title": "Datos deportivos",
+    "connections.category.sports.blurb": "Resultados, calendarios, cuotas y estadísticas. Las fuentes abiertas no necesitan clave; las demás usan la tuya.",
+    "keyguide.sports.description": "Añade tu propia clave para un servicio de datos deportivos. Los abiertos no necesitan clave.",
+    "keyguide.provider.sports.description": "Tu propia clave de este servicio de datos deportivos.",
+    "connections.check.ok_open": "{label} respondió. No hace falta clave.",
+    "connections.check.remaining": "Solicitudes restantes: {n}.",
+    "keys.use_sports": " VOOL la guarda para los datos deportivos.",
+    "connections.provider.api_football.what": "Calendarios, resultados en directo, clasificaciones y estadísticas de fútbol de muchas ligas.",
+    "connections.provider.football_data.what": "Calendarios, resultados y clasificaciones de las principales competiciones de fútbol.",
+    "connections.provider.the_odds_api.what": "Cuotas de casas de apuestas y resultados de muchos deportes.",
+    "connections.provider.openligadb.what": "Fútbol alemán y otras ligas, mantenido por su comunidad.",
+    "connections.provider.nflverse.what": "Jugada a jugada, plantillas y calendarios de la NFL en archivos de datos.",
+    "connections.provider.nhl.what": "Calendarios, clasificaciones y resultados de la NHL.",
+    "connections.provider.mlb.what": "Calendarios, resultados y estadísticas de la MLB.",
+    "connections.provider.clubelo.what": "Puntuaciones Elo de fuerza de los clubes de fútbol europeos.",
+    "connections.provider.openfootball.what": "Calendarios y resultados de fútbol de dominio público.",
+    "connections.provider.statsbomb.what": "Datos detallados de eventos de fútbol de competiciones seleccionadas.",
+    "connections.provider.cricsheet.what": "Datos de partidos de críquet bola a bola.",
+    "connections.provider.opendota.what": "Estadísticas de partidas y jugadores de Dota 2.",
+    "connections.provider.balldontlie.what": "Equipos, partidos y estadísticas de jugadores de la NBA y otras ligas.",
+    "connections.provider.pandascore.what": "Calendarios, resultados y equipos de esports.",
+    "connections.provider.cricketdata.what": "Calendarios, resultados en directo y series de críquet.",
+    "connections.provider.api_tennis.what": "Calendarios, resultados en directo y clasificaciones de tenis. Plan de pago.",
+    "connections.provider.datagolf.what": "Clasificaciones, predicciones y estadísticas de golf. Plan de pago."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

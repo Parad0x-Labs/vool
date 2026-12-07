@@ -566,13 +566,16 @@ def _chat_door_verdict(placed: tuple[str, dict[str, str], bytes | None], descrip
 
 def verify_provider_credential(secret: str, descriptor: ProviderDescriptor,
                                *, timeout_s: float = VERIFY_TIMEOUT_S,
-                               scope: str = "credential.verify") -> VerificationOutcome:
+                               scope: str = "credential.verify",
+                               response_headers: dict[str, str] | None = None) -> VerificationOutcome:
     """Verify `secret` against `descriptor`'s pinned endpoint — the one provider the operator
     selected. One request with the key (asked once more only when the provider redirects within its
     own origin), preceded for an operator-entered endpoint by the same request without it; never tries
     any other provider; nothing env-derived is consulted for the destination. Only a ``verified``
     outcome is persistence evidence. ``scope`` names the effect scope the request reports itself
-    under, so the stored-key Test probe can run this same policy under its own name."""
+    under, so the stored-key Test probe can run this same policy under its own name.
+    ``response_headers`` (optional) names public response headers the caller wants from the keyed
+    answer (a quota counter): each name already in the dict is filled with that header's value."""
     from core.effect_gateway import named_background_effect_scope
 
     key = str(secret or "").strip()
@@ -641,6 +644,9 @@ def verify_provider_credential(secret: str, descriptor: ProviderDescriptor,
     if isinstance(answer, VerificationOutcome):
         return answer
     status, body, headers = answer
+    if response_headers is not None and headers is not None:
+        for name in list(response_headers):
+            response_headers[name] = str(getattr(headers, "get", lambda _n: "")(name) or "")[:64]
     return classify_verification_response(descriptor, status=status, body=body, headers=headers, host=host)
 
 

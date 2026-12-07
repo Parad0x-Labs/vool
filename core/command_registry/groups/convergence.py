@@ -496,6 +496,18 @@ def _handle_chain_test(inp, ctx):
 
 
 @dataclass(frozen=True)
+class SportsTestInput:
+    provider: str
+
+
+def _handle_sports_test(inp, ctx):
+    from core.sports_connection_state import probe_sports_provider
+
+    payload = probe_sports_provider(inp.provider.strip().lower())
+    return HandlerOk(data=payload, summary=f"Sports data check: {inp.provider}")
+
+
+@dataclass(frozen=True)
 class XSetupInput:
     action: str
     bearer_token: str = ""
@@ -683,6 +695,15 @@ def _probe_x_setup_state(context: dict) -> tuple[bool, str]:
         return True, ""
     except Exception as exc:
         return False, f"X setup unavailable: {exc}"
+
+
+def _probe_sports_state(context: dict) -> tuple[bool, str]:
+    try:
+        from core.sports_providers import SPORTS_PROVIDERS
+
+        return (True, "") if SPORTS_PROVIDERS else (False, "no sports data providers declared")
+    except Exception as exc:
+        return False, f"sports data provider table unavailable: {exc}"
 
 
 def _probe_chain_state(context: dict) -> tuple[bool, str]:
@@ -908,6 +929,7 @@ def register(reg) -> None:
     reg.add_group(GroupSpec(group_id="settings", description="operator settings: preferences and credential slots"))
     reg.add_group(GroupSpec(group_id="search", description="search provider configuration and probes"))
     reg.add_group(GroupSpec(group_id="chain", description="chain-data provider key probes"))
+    reg.add_group(GroupSpec(group_id="sports", description="sports data provider connection checks"))
     reg.add_group(GroupSpec(group_id="x", description="X (Twitter) connection setup and read-only checks"))
     reg.add_group(GroupSpec(group_id="markets", description="Kalshi and Polymarket connection setup and read-only checks"))
     reg.add_group(GroupSpec(group_id="memory", description="persistent memory records"))
@@ -1207,6 +1229,24 @@ def register(reg) -> None:
             ),
             handler=Handler("core.command_registry.groups.convergence:_handle_chain_test"),
             availability=Availability("core.command_registry.groups.convergence:_probe_chain_state"),
+            exit_codes=(0, 2, 20),
+        )
+    )
+
+    reg.add(
+        CommandSpec(
+            command_id="sports.test",
+            group="sports",
+            description="Check one sports data provider with one cheap read",
+            input_schema=SportsTestInput,
+            effects="idempotent_write",
+            capabilities=frozenset({"settings.sports_provider_test"}),
+            permission=ApprovalGate(
+                kind="sports.test",
+                verifier="core.command_registry.groups.convergence:_gate_operator_approval",
+            ),
+            handler=Handler("core.command_registry.groups.convergence:_handle_sports_test"),
+            availability=Availability("core.command_registry.groups.convergence:_probe_sports_state"),
             exit_codes=(0, 2, 20),
         )
     )

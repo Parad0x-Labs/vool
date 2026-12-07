@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "Vérifier à nouveau le dossier des plugins et charger ceux qu’il contient",
     "plugins.storage.denied": "L’accès au dossier des plugins a été refusé ({folder} : {detail}). Autorisez VOOL à accéder à ce dossier (Réglages Système du Mac, sous Confidentialité et sécurité › Fichiers et dossiers), puis choisissez « Relancer l’analyse ». D’ici là, l’app fonctionne sans plugins ; rien n’a été désactivé ni modifié.",
     "plugins.storage.stalled": "Le dossier des plugins n’a pas répondu en {seconds} s ({folder}) ; l’app fonctionne sans plugins. Si macOS demande si VOOL peut accéder à ce dossier, répondez, puis choisissez « Relancer l’analyse ». Rien n’a été désactivé ni modifié.",
-    "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié."
+    "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié.",
+    "connections.category.sports.title": "Données sportives",
+    "connections.category.sports.blurb": "Scores, calendriers, cotes et statistiques. Les sources ouvertes n’ont pas besoin de clé ; les autres utilisent la vôtre.",
+    "keyguide.sports.description": "Ajoutez votre propre clé pour un service de données sportives. Les services ouverts n’en demandent pas.",
+    "keyguide.provider.sports.description": "Votre propre clé pour ce service de données sportives.",
+    "connections.check.ok_open": "{label} a répondu. Aucune clé n’est nécessaire.",
+    "connections.check.remaining": "Requêtes restantes : {n}.",
+    "keys.use_sports": " VOOL la conserve pour les données sportives.",
+    "connections.provider.api_football.what": "Calendriers, scores en direct, classements et statistiques de football pour de nombreux championnats.",
+    "connections.provider.football_data.what": "Calendriers, résultats et classements des principales compétitions de football.",
+    "connections.provider.the_odds_api.what": "Cotes des bookmakers et scores pour de nombreux sports.",
+    "connections.provider.openligadb.what": "Football allemand et autres championnats, tenus à jour par sa communauté.",
+    "connections.provider.nflverse.what": "Actions de jeu, effectifs et calendriers de la NFL sous forme de fichiers de données.",
+    "connections.provider.nhl.what": "Calendriers, classements et scores de la NHL.",
+    "connections.provider.mlb.what": "Calendriers, scores et statistiques de la MLB.",
+    "connections.provider.clubelo.what": "Classements de force Elo des clubs de football européens.",
+    "connections.provider.openfootball.what": "Calendriers et résultats de football du domaine public.",
+    "connections.provider.statsbomb.what": "Données détaillées d’événements de football pour certaines compétitions.",
+    "connections.provider.cricsheet.what": "Données de matchs de cricket balle par balle.",
+    "connections.provider.opendota.what": "Statistiques de parties et de joueurs de Dota 2.",
+    "connections.provider.balldontlie.what": "Équipes, matchs et statistiques de joueurs de la NBA et d’autres ligues.",
+    "connections.provider.pandascore.what": "Calendriers, résultats et équipes d’e-sport.",
+    "connections.provider.cricketdata.what": "Calendriers, scores en direct et séries de cricket.",
+    "connections.provider.api_tennis.what": "Calendriers, scores en direct et classements de tennis. Offre payante.",
+    "connections.provider.datagolf.what": "Classements, prévisions et statistiques de golf. Offre payante."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

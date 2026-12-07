@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "प्लगइन फ़ोल्डर को फिर से जाँचें और उसमें मौजूद प्लगइन लोड करें",
     "plugins.storage.denied": "प्लगइन फ़ोल्डर तक पहुँच अस्वीकार की गई ({folder}: {detail})। VOOL को उस फ़ोल्डर तक पहुँच दें (Mac की सिस्टम सेटिंग्स में, गोपनीयता और सुरक्षा › फ़ाइलें और फ़ोल्डर के अंतर्गत), फिर \"फिर से जाँचें\" चुनें। तब तक ऐप बिना प्लगइन के चल रहा है; कुछ भी बंद या बदला नहीं गया।",
     "plugins.storage.stalled": "प्लगइन फ़ोल्डर ने {seconds} सेकंड में जवाब नहीं दिया ({folder}); ऐप बिना प्लगइन के चल रहा है। अगर macOS पूछ रहा है कि क्या VOOL इस फ़ोल्डर तक पहुँच सकता है, तो जवाब दें, फिर \"फिर से जाँचें\" चुनें। कुछ भी बंद या बदला नहीं गया।",
-    "plugins.storage.failed": "प्लगइन फ़ोल्डर पढ़ा नहीं जा सका ({folder}: {detail}); ऐप बिना प्लगइन के चल रहा है। फ़ोल्डर पढ़ने योग्य होते ही \"फिर से जाँचें\" चुनें। कुछ भी बंद या बदला नहीं गया।"
+    "plugins.storage.failed": "प्लगइन फ़ोल्डर पढ़ा नहीं जा सका ({folder}: {detail}); ऐप बिना प्लगइन के चल रहा है। फ़ोल्डर पढ़ने योग्य होते ही \"फिर से जाँचें\" चुनें। कुछ भी बंद या बदला नहीं गया।",
+    "connections.category.sports.title": "खेल डेटा",
+    "connections.category.sports.blurb": "स्कोर, कार्यक्रम, ऑड्स और आँकड़े। खुले स्रोतों को कुंजी नहीं चाहिए; बाकी आपकी अपनी कुंजी से चलते हैं।",
+    "keyguide.sports.description": "किसी खेल डेटा सेवा के लिए अपनी कुंजी जोड़ें। खुली सेवाओं को कुंजी नहीं चाहिए।",
+    "keyguide.provider.sports.description": "इस खेल डेटा सेवा से ली गई आपकी अपनी कुंजी।",
+    "connections.check.ok_open": "{label} ने जवाब दिया। कुंजी की ज़रूरत नहीं है।",
+    "connections.check.remaining": "बचे हुए अनुरोध: {n}।",
+    "keys.use_sports": " VOOL इसे खेल डेटा के लिए रखता है।",
+    "connections.provider.api_football.what": "कई लीगों के फ़ुटबॉल कार्यक्रम, लाइव स्कोर, अंक तालिकाएँ और आँकड़े।",
+    "connections.provider.football_data.what": "मुख्य फ़ुटबॉल प्रतियोगिताओं के कार्यक्रम, नतीजे और तालिकाएँ।",
+    "connections.provider.the_odds_api.what": "कई खेलों के लिए सट्टेबाज़ों के ऑड्स और स्कोर।",
+    "connections.provider.openligadb.what": "जर्मन फ़ुटबॉल और अन्य लीग, जिन्हें इसका समुदाय सँभालता है।",
+    "connections.provider.nflverse.what": "डेटा फ़ाइलों के रूप में NFL का हर खेल-क्षण, टीम सूचियाँ और कार्यक्रम।",
+    "connections.provider.nhl.what": "NHL के कार्यक्रम, अंक तालिकाएँ और स्कोर।",
+    "connections.provider.mlb.what": "MLB के कार्यक्रम, स्कोर और आँकड़े।",
+    "connections.provider.clubelo.what": "यूरोपीय फ़ुटबॉल क्लबों की Elo ताक़त रेटिंग।",
+    "connections.provider.openfootball.what": "सार्वजनिक डोमेन के फ़ुटबॉल कार्यक्रम और नतीजे।",
+    "connections.provider.statsbomb.what": "चुनी हुई प्रतियोगिताओं का विस्तृत फ़ुटबॉल इवेंट डेटा।",
+    "connections.provider.cricsheet.what": "क्रिकेट मैचों का गेंद-दर-गेंद डेटा।",
+    "connections.provider.opendota.what": "Dota 2 के मैच और खिलाड़ी आँकड़े।",
+    "connections.provider.balldontlie.what": "NBA और अन्य लीगों की टीमें, मैच और खिलाड़ी आँकड़े।",
+    "connections.provider.pandascore.what": "ईस्पोर्ट्स के कार्यक्रम, नतीजे और टीमें।",
+    "connections.provider.cricketdata.what": "क्रिकेट के कार्यक्रम, लाइव स्कोर और सीरीज़।",
+    "connections.provider.api_tennis.what": "टेनिस के कार्यक्रम, लाइव स्कोर और रैंकिंग। सशुल्क प्लान।",
+    "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।"
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }
