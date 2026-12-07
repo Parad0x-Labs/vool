@@ -1328,7 +1328,7 @@ _SETTINGS_HTML = r"""<!doctype html>
 .conn-line:empty{display:none}
 .conn-actions{flex-wrap:wrap;gap:6px;margin-top:auto}
 .conn-badge{flex:0 0 auto;font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:2px 7px;white-space:nowrap}
-.vs-chip.bad{color:var(--bad);border-color:var(--bad)}.vs-chip.bad::before{background:var(--bad)}
+.vs-chip.bad{color:var(--bad);border-color:var(--bad)}.vs-chip.bad::before{background:var(--sig-bad, var(--bad))}
 .conn-tools{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
 .conn-search{max-width:360px}
 .conn-chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -1434,7 +1434,7 @@ body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 -apple-sy
 .chat-app-tab-mark {flex:0 0 22px; width:22px; height:22px; border-radius:6px;}
 .chat-app-tab-mark svg {width:14px; height:14px;}
 .chat-app-tab-dot {width:8px; height:8px; border-radius:50%; background:var(--border);}
-.chat-app-tab-dot.on {background:var(--ok);}
+.chat-app-tab-dot.on {background:var(--sig-ok, var(--ok));}
 .chat-app-perms-panel {position:relative; overflow:hidden; border:1px solid var(--accent); border-radius:0 14px 14px 14px; padding:16px; background:var(--panel,transparent);}
 .chat-app-perms-panel > * {position:relative;}
 .chat-app-watermark {position:absolute !important; right:18px; top:14px; width:170px; height:170px; opacity:.09; pointer-events:none; display:block;}
@@ -1587,9 +1587,9 @@ input[type=number].inp { min-width:140px; }
 .sw-state { font-size:12px; font-weight:600; color:var(--muted); white-space:nowrap; }
 .sw-state .sw-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; background:var(--muted); vertical-align:1px; }
 .sw-state.on { color:var(--ok); }
-.sw-state.on .sw-dot { background:var(--ok); }
+.sw-state.on .sw-dot { background:var(--sig-ok, var(--ok)); }
 .sw-state.off { color:var(--bad); }
-.sw-state.off .sw-dot { background:var(--bad); }
+.sw-state.off .sw-dot { background:var(--sig-bad, var(--bad)); }
 .btn { background:transparent; color:var(--ink); border:1px solid var(--border); border-radius:8px; padding:6px 13px; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
 .btn:hover:not(:disabled) { border-color:var(--accent); }
 .btn:disabled { opacity:.45; cursor:not-allowed; }
@@ -1643,13 +1643,13 @@ dl.kv dd { margin:0; }
 .row.wide > .row-main { flex:0 0 auto; }
 .pill { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:3px 9px; }
 .pill .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); }
-.pill.on .dot { background:var(--ok); }
-.pill.off .dot { background:var(--bad); }
+.pill.on .dot { background:var(--sig-ok, var(--ok)); }
+.pill.off .dot { background:var(--sig-bad, var(--bad)); }
 /* A stored key that works: a green light that breathes slowly. It stops (and turns red) only when a
    Test hears the provider refuse the key; a check that could not judge the key leaves it as it was. */
-.pill.live .dot { background:var(--live, var(--ok)); box-shadow:0 0 0 0 rgba(var(--live-rgb, 108,201,140),.5); animation:keyLive 2.6s ease-in-out infinite; }
-.pill.live { border-color:rgba(var(--live-rgb, 108,201,140),.45); }
-@keyframes keyLive { 0%,100% { opacity:1; box-shadow:0 0 0 0 rgba(var(--live-rgb, 108,201,140),.5); } 50% { opacity:.6; box-shadow:0 0 0 4px rgba(var(--live-rgb, 108,201,140),0); } }
+.pill.live .dot { background:var(--live, var(--ok)); box-shadow:0 0 0 0 rgba(var(--live-rgb, 47,191,107),.5); animation:keyLive 2.6s ease-in-out infinite; }
+.pill.live { border-color:rgba(var(--live-rgb, 47,191,107),.45); }
+@keyframes keyLive { 0%,100% { opacity:1; box-shadow:0 0 0 0 rgba(var(--live-rgb, 47,191,107),.5); } 50% { opacity:.6; box-shadow:0 0 0 4px rgba(var(--live-rgb, 47,191,107),0); } }
 @media (prefers-reduced-motion: reduce) { .pill.live .dot { animation:none; } }
 .empty { color:var(--muted); font-size:12.5px; padding:10px 0; }
 .profile-item { border-top:1px solid var(--border); padding-top:10px; }
@@ -3633,8 +3633,9 @@ function widgetCrypto(stack) {
    The pet's window is deliberately non-activating, so it can never take the keyboard; that makes
    Settings -- not the pet -- the accessible home for Return, Hide and Reset. These call the SAME
    native bridge the pet's buttons call, so there is no second control path and no second store. */
-// Theme and conversation text size. Presentation only: the choice is kept on this computer
-// (window.VoolAppearance, core/ui_palette.py) and shows at once in every open VOOL window.
+// Theme and conversation text size. Presentation only: the choice is kept on this computer by the
+// server (window.VoolAppearance, /api/appearance, core/ui_palette.py), shows at once in every open VOOL
+// window, and a window opened later (or after a restart) is painted in it from the first frame.
 function widgetAppearance(stack) {
   const api = window.VoolAppearance;
   if (!api) { stack.appendChild(el('div', 'empty', T('settings.appearance.unavailable', 'Appearance controls did not load. Reload Settings and try again.'))); return; }
@@ -3651,9 +3652,12 @@ function widgetAppearance(stack) {
     s.value = String(value);
     s.addEventListener('change', () => {
       const next = {}; next[key] = key === 'text' ? Number(s.value) : s.value;
-      said.textContent = api.set(next)
-        ? T('settings.appearance.saved', 'Saved on this computer.')
-        : T('settings.appearance.unsaved', 'Could not be saved, so it applies to this window only.');
+      said.textContent = '';
+      Promise.resolve(api.set(next)).then(ok => {
+        said.textContent = ok
+          ? T('settings.appearance.saved', 'Saved on this computer.')
+          : T('settings.appearance.unsaved', 'Could not be saved, so it applies to this window only.');
+      });
     });
     wrap.appendChild(s);
     return wrap;
@@ -5295,7 +5299,8 @@ function connectionPill(st) {
   pill.dataset.state = st.state;
   if (st.state === 'working') { pill.classList.add('on'); pill.textContent = T('connections.state.working', 'Working'); }
   else if (st.state === 'attention') { pill.classList.add('bad'); pill.textContent = T('connections.state.attention', 'Needs attention'); }
-  else pill.textContent = T('connections.state.connected', 'Connected');
+  /* Saved and accepted by its one check at Save: connected, so it carries the green light too. */
+  else { pill.classList.add('on'); pill.textContent = T('connections.state.connected', 'Connected'); }
   return pill;
 }
 

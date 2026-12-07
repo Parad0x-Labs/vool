@@ -215,8 +215,8 @@ code { background:var(--bg); border:1px solid var(--border); border-radius:5px; 
 .keys-title { color:var(--muted); font-size:12px; font-weight:700; margin:4px 0 6px; }
 .key-row { display:flex; align-items:center; gap:8px; padding:6px 0; }
 .key-dot { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:0 0 auto; }
-.key-dot.ok { background:var(--ok); box-shadow:0 0 6px var(--ok); }
-.key-dot.bad { background:var(--bad); box-shadow:0 0 6px var(--bad); }
+.key-dot.ok { background:var(--sig-ok, var(--ok)); box-shadow:0 0 5px var(--sig-ok, var(--ok)); }
+.key-dot.bad { background:var(--sig-bad, var(--bad)); box-shadow:0 0 5px var(--sig-bad, var(--bad)); }
 .key-label { flex:1 1 auto; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .key-test, .key-diag, .key-copy { flex:0 0 auto; padding:3px 10px; font-size:12px; }
 .key-note { font-size:12px; color:var(--muted); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin:2px 0 8px; display:flex; align-items:flex-start; gap:8px; }
@@ -412,9 +412,9 @@ header a:hover { text-decoration:underline; }
 /* The model control owns connection state; the menu retains each provider's detail. */
 #modelStatus, #modelConnections { display:inline-flex; align-items:center; gap:5px; }
 #modelBtn .dot, #modelConnections .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); flex:0 0 auto; }
-#modelBtn .dot.ok, #modelConnections .dot.ok { background:var(--ok); }
-#modelBtn .dot.bad, #modelConnections .dot.bad { background:var(--bad); }
-#modelBtn .dot.warn, #modelConnections .dot.warn { background:var(--warn); }
+#modelBtn .dot.ok, #modelConnections .dot.ok { background:var(--sig-ok, var(--ok)); }
+#modelBtn .dot.bad, #modelConnections .dot.bad { background:var(--sig-bad, var(--bad)); }
+#modelBtn .dot.warn, #modelConnections .dot.warn { background:var(--sig-warn, var(--warn)); }
 @keyframes cpPulse { 0%,100% { box-shadow:0 0 3px var(--ok); opacity:.8; } 50% { box-shadow:0 0 11px var(--ok); opacity:1; } }
 #modelBtn.working .dot.ok { animation:cpPulse 1.9s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { #modelBtn.working .dot.ok { animation:none; } }

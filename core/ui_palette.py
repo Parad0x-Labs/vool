@@ -1,7 +1,13 @@
 """Shared dark UI colors. Character artwork and semantic status colors stay separate.
 
-The status colours are muted to sit with the warm stone accent: a calm app has no neon green,
-signal yellow or alarm red. Each is still distinct from the others and readable on every surface.
+The status colours for TEXT are muted to sit with the warm stone accent: a calm app has no neon
+green, signal yellow or alarm red in its words. Each is still distinct and readable on every surface.
+
+The status LIGHTS (the small dots beside Connected, On, Working, Needs attention) take their own
+``--sig-*`` tokens: deeper, fuller green, amber and red, so a light reads as a light at a glance.
+The muted text colours made them look tinted and dull (sls, 2026-12-05, Connections and every
+Settings page). They stay small, flat and unanimated (only a stored working key breathes), so the
+page keeps its calm.
 """
 from __future__ import annotations
 
@@ -16,15 +22,23 @@ DARK_PALETTE_CSS = """:root {
   --accent-rgb:195,184,168; --accent-soft:rgba(var(--accent-rgb),.12);
   --grad:linear-gradient(135deg,var(--accent),var(--accent2));
   --success:#8fb59a; --ok:var(--success); --bad:#d08a82; --warn:#cfae6e;
-  --live:#6cc98c; --live-rgb:108,201,140;
+  --live:#2fbf6b; --live-rgb:47,191,107;
+  --sig-ok:#2fbf6b; --sig-warn:#f0a332; --sig-bad:#ec5850;
   --mk-bg:#18181b; --mk-border:#39393f; --shadow:rgba(0,0,0,.45);
 }"""
 
 # ---- Appearance: Dark (default), Light, or Same as this computer; and a conversation text size -----------
-# A per-person presentation choice. It lives in one first-party cookie on this runtime's own origin
-# so the server can paint the right theme in the very first frame (no dark flash before light) and
-# every VOOL page (chat, Settings, setup) agrees. It never reaches a model, a provider or the
-# network, and it changes no behaviour -- only colours and the size of conversation text.
+# A per-person presentation choice. The server keeps it in one small file in VOOL's data folder
+# (``appearance.json``) and paints the right theme in the very first frame of every VOOL page (chat,
+# Settings, setup), so there is no dark flash before light and every window agrees. It never reaches
+# a model, a provider or the network, and it changes no behaviour -- only colours and text size.
+#
+# Why a file and not only the page's cookie: the Mac and Linux app windows run on a nonpersistent
+# WebKit store (installer/bundle/vool_window.py), so a cookie a page writes is gone when the app
+# quits, and a newly opened window was not guaranteed to see it either. Test build 9206e12
+# (2026-12-05): Light chosen in Settings, Settings closed and reopened, the new window was dark
+# again. The cookie is still written and still read when no file choice exists, so a browser tab
+# that chose a look before this file existed keeps it.
 APPEARANCE_COOKIE = "vool_appearance"
 APPEARANCE_THEMES = ("dark", "light", "system")
 APPEARANCE_TEXT_SCALES = (100, 112, 125)
@@ -38,6 +52,7 @@ _LIGHT_TOKENS = """
   --accent-rgb:106,89,65; --accent-soft:rgba(var(--accent-rgb),.12);
   --success:#15803d; --ok:var(--success); --bad:#b42318; --warn:#a15c07;
   --live:#16a34a; --live-rgb:22,163,74;
+  --sig-ok:#16a34a; --sig-warn:#df8b00; --sig-bad:#dc2e2e;
   --mk-bg:#ebe8e3; --mk-border:#cdc7be; --shadow:rgba(0,0,0,.12); --bg-elev:#ffffff;
   /* Tokens the dark page never defines (its rules fall back to a fixed dark colour): the toast,
      the Skills & Plugins store. */
@@ -125,6 +140,57 @@ def appearance_from_cookie_header(raw_cookie: str | None) -> tuple[str, int]:
     return parse_appearance("")
 
 
+APPEARANCE_FILE = "appearance.json"
+
+
+def _appearance_file():
+    from core.runtime_paths import data_path
+
+    return data_path(APPEARANCE_FILE)
+
+
+def saved_appearance() -> tuple[str, int] | None:
+    """The choice saved by Settings, or None when none was saved (or the file cannot be read)."""
+    import json
+
+    try:
+        data = json.loads(_appearance_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("theme") not in APPEARANCE_THEMES:
+        return None
+    return parse_appearance(f"{data.get('theme')}.{data.get('text')}")
+
+
+def save_appearance(theme: object, text: object) -> tuple[str, int]:
+    """Keep one choice for every VOOL window and every restart; returns what was stored.
+
+    An unknown theme or size is refused (ValueError) rather than silently stored as the default."""
+    import json
+    import os
+
+    theme_s = str(theme or "")
+    try:
+        scale = int(text)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ValueError("unknown text size") from None
+    if theme_s not in APPEARANCE_THEMES:
+        raise ValueError("unknown theme")
+    if scale not in APPEARANCE_TEXT_SCALES:
+        raise ValueError("unknown text size")
+    path = _appearance_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"theme": theme_s, "text": scale}) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return theme_s, scale
+
+
+def page_appearance(raw_cookie: str | None) -> tuple[str, int]:
+    """The look one page render uses: the saved choice, else the page's own cookie, else dark."""
+    return saved_appearance() or appearance_from_cookie_header(raw_cookie)
+
+
 def appearance_html_attrs(appearance: tuple[str, int] | None) -> str:
     """The attributes the page's ``<html>`` tag carries for one appearance (empty for the default)."""
     theme, scale = appearance or ("dark", 100)
@@ -137,24 +203,25 @@ def appearance_html_attrs(appearance: tuple[str, int] | None) -> str:
     return attrs
 
 
-# Live switching inside an open page: Settings writes the cookie and tells every other open VOOL
-# page (the chat window, a framed setup) on a same-origin BroadcastChannel, so a change shows at
-# once without a reload. Embedded INSIDE each page's own script (no extra script element).
+# Live switching inside an open page: Settings saves the choice on the server (/api/appearance), writes
+# the cookie for a plain browser tab, and tells every other open VOOL page (the chat window, a framed
+# setup) on a same-origin BroadcastChannel, so a change shows at once without a reload. A page that
+# opens, comes back from the page cache or gets focus asks the server again, so a window that missed
+# the broadcast still shows the saved choice. The page's look on load is what the server painted
+# on <html>; the cookie is never read over it. Embedded INSIDE each page's own script.
 APPEARANCE_JS = """
 (function () {
   var NAME = '%(cookie)s', THEMES = %(themes)s, SCALES = %(scales)s, root = document.documentElement;
+  var URL_ = '/api/appearance';
   function clean(v) {
     v = v || {};
     var theme = THEMES.indexOf(v.theme) >= 0 ? v.theme : 'dark';
     var text = Number(v.text); if (SCALES.indexOf(text) < 0) text = 100;
     return { theme: theme, text: text };
   }
-  function read() {
-    var m = String(document.cookie || '').match(new RegExp('(?:^|;\\\\s*)' + NAME + '=([^;]*)'));
-    var raw = m ? m[1] : '';
-    try { raw = decodeURIComponent(raw); } catch (err) { raw = ''; }
-    var parts = raw.split('.');
-    return clean({ theme: parts[0], text: parts[1] });
+  function current() {
+    var scale = parseFloat(root.style.getPropertyValue('--vool-text-scale'));
+    return clean({ theme: root.getAttribute('data-theme') || 'dark', text: scale ? Math.round(scale * 100) : 100 });
   }
   function apply(v) {
     var c = clean(v);
@@ -162,20 +229,44 @@ APPEARANCE_JS = """
     if (c.text === 100) root.style.removeProperty('--vool-text-scale'); else root.style.setProperty('--vool-text-scale', String(c.text / 100));
     return c;
   }
+  function writeCookie(c) {
+    try { document.cookie = NAME + '=' + c.theme + '.' + c.text + '; path=/; max-age=31536000; SameSite=Strict'; } catch (e) {}
+  }
+  var pending = 0;
+  function sync() {
+    if (typeof fetch !== 'function' || pending) return;
+    try {
+      fetch(URL_, { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (!pending && j && j.saved) apply(j); })
+        .catch(function () {});
+    } catch (e) {}
+  }
   var channel = null;
   try { channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('vool-appearance') : null; } catch (e) { channel = null; }
   if (channel) channel.onmessage = function (e) { apply(e && e.data); };
   // Node (used to run page scripts headless) keeps a process alive while a channel is open; a page does not.
   if (channel && typeof channel.unref === 'function') channel.unref();
-  window.addEventListener('focus', function () { apply(read()); });
+  window.addEventListener('focus', sync);
+  window.addEventListener('pageshow', function (e) { if (e && e.persisted) sync(); });
+  sync();
   window.VoolAppearance = {
-    get: read,
+    get: current,
+    // Resolves true once the server kept the choice for every window and restart, false when it
+    // could not (the look still applies to the open windows).
     set: function (next) {
-      var c = clean(Object.assign({}, read(), next || {}));
-      document.cookie = NAME + '=' + c.theme + '.' + c.text + '; path=/; max-age=31536000; SameSite=Strict';
+      var c = clean(Object.assign({}, current(), next || {}));
+      writeCookie(c);
       apply(c);
       if (channel) { try { channel.postMessage(c); } catch (e) {} }
-      return read().theme === c.theme && read().text === c.text;
+      if (typeof fetch !== 'function') return Promise.resolve(false);
+      pending += 1;
+      return fetch(URL_, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { return !!(j && j.saved && j.theme === c.theme && Number(j.text) === c.text); })
+        .catch(function () { return false; })
+        .then(function (ok) { pending -= 1; return ok; });
     }
   };
 })();

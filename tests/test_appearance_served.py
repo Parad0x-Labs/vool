@@ -1,9 +1,12 @@
 """Theme and text size, proven on the served chat and Settings pages in a real browser.
 
 - With no choice made, both pages render exactly as before: dark, normal text, no theme attribute.
-- Settings > Appearance switches the theme and the text size; the choice is stored in a cookie,
-  the open chat window follows at once without a reload, and a fresh load is served already in the
-  chosen look (no dark flash: the server writes the attribute on ``<html>``).
+- Settings > Appearance switches the theme and the text size; VOOL keeps the choice itself (and the
+  page also writes a cookie), the open chat window follows at once without a reload, and a fresh load
+  is served already in the chosen look (no dark flash: the server writes the attribute on ``<html>``).
+- A window that never saw the cookie (the app's windows share a WebKit store that is thrown away on
+  quit, so a reopened Settings or a restart starts with none) still opens in the chosen look and
+  keeps it when it gets focus. Test build 9206e12: Light, close Settings, reopen, dark again.
 - Light and "Same as this computer" use real light colours, and the latter follows the operating system.
 - Text size reaches the assistant's replies, not only the person's own bubbles.
 - Light leaves no dark-only spot behind: no dark panel, and toasts stay readable.
@@ -90,9 +93,26 @@ def test_theme_and_text_size_switch_live_and_survive_a_reload(tmp_path):
                 theme.wait_for(timeout=10000)
                 assert theme.input_value() == "dark" and text.input_value() == "100"
 
+                # Status lights: a saved connection's "Connected" pill carries the green light, and
+                # every light is a full colour, not the muted text tone (sls, 2026-12-05).
+                lights = settings.evaluate("""() => {
+                  const sat = el => { const m = getComputedStyle(el, '::before').backgroundColor.match(/[\\d.]+/g).map(Number);
+                    const hi = Math.max(...m.slice(0, 3)), lo = Math.min(...m.slice(0, 3)); return hi ? (hi - lo) / hi : 0; };
+                  const out = {};
+                  for (const state of ['unchecked', 'working', 'attention']) {
+                    const pill = connectionPill({state}); document.body.appendChild(pill);
+                    out[state] = [pill.className, sat(pill)]; pill.remove();
+                  }
+                  return out; }""")
+                assert "on" in lights["unchecked"][0].split() and "on" in lights["working"][0].split(), lights
+                assert "bad" in lights["attention"][0].split(), lights
+                assert all(saturation >= 0.6 for _cls, saturation in lights.values()), lights
+
                 theme.select_option("light")
                 text.select_option("125")
-                assert "Saved on this computer." in settings.locator("[data-row='appearance_theme']").inner_text()
+                settings.wait_for_function(
+                    "document.querySelector(\"[data-row='appearance_theme']\").innerText.includes('Saved on this computer.')",
+                    timeout=5000)
                 assert _luma(settings.evaluate(BG)) > 180
                 cookies = {c["name"]: c["value"] for c in context.cookies(daemon.base_url)}
                 assert cookies.get("vool_appearance") == "light.125"
@@ -137,16 +157,45 @@ def test_theme_and_text_size_switch_live_and_survive_a_reload(tmp_path):
                 assert chat.evaluate(LOG_FONT) == normal_font
                 assert chat.evaluate(REPLY_FONT) == 15
                 assert not chat_errors and not settings_errors, (chat_errors, settings_errors)
+
+                # Settings reopened in a window with no cookie at all (a fresh WebKit store, like the
+                # app after a quit or a new native window): served in the saved look, and focus keeps it.
+                theme.select_option("light")
+                settings.wait_for_function("document.cookie.includes('vool_appearance=light.100')", timeout=5000)
+                settings.wait_for_function(
+                    "document.querySelector(\"[data-row='appearance_theme']\").innerText.includes('Saved on this computer.')",
+                    timeout=5000)
+                fresh = browser.new_context(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+                assert fresh.cookies(daemon.base_url) == []
+                reopened = fresh.new_page()
+                reopened_errors = _guard(reopened, daemon.base_url)
+                reopened.goto(daemon.base_url + "/settings#companion", wait_until="domcontentloaded")
+                assert reopened.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
+                assert _luma(reopened.evaluate(BG)) > 180
+                reopened.evaluate("window.dispatchEvent(new Event('focus'))")
+                reopened.wait_for_timeout(400)
+                assert reopened.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
+                reopened.locator(".nav-item[data-group='companion']").click()
+                reopened.locator("select[name='appearanceTheme']").wait_for(timeout=10000)
+                assert reopened.locator("select[name='appearanceTheme']").input_value() == "light"
+                # A stale cookie from before cannot paint over the saved choice.
+                with urlopen_cookie(daemon.base_url + "/settings", "vool_appearance=dark.125") as html:
+                    assert '<html lang="en" dir="ltr" data-theme="light">' in html
+                assert not reopened_errors, reopened_errors
+                fresh.close()
+                theme.select_option("dark")
+                settings.wait_for_function("document.cookie.includes('vool_appearance=dark.100')", timeout=5000)
+                chat.wait_for_function("document.documentElement.getAttribute('data-theme') === null", timeout=5000)
                 context.close()
 
                 # A tampered cookie is ignored, not trusted into the markup.
                 with urlopen_cookie(daemon.base_url + "/chat", 'vool_appearance="><script>x</script>') as html:
                     assert "<script>x" not in html
                     assert '<html lang="en" dir="ltr">' in html
-                # Another local app's cookie (a JSON value) ahead of ours: the server still serves
-                # the person's choice, as the page script reads it.
+                # Another local app's cookie ahead of ours is covered by
+                # test_cookie_reading_ignores_other_cookies_and_bad_values; here the saved dark choice wins.
                 with urlopen_cookie(daemon.base_url + "/chat", 'prefs={"a":1}; vool_appearance=light.125') as html:
-                    assert '<html lang="en" dir="ltr" data-theme="light" style="--vool-text-scale:1.25">' in html
+                    assert '<html lang="en" dir="ltr">' in html
 
                 # A broken value in the cookie still shows the controls, at the default, so the
                 # person can put it right from Settings.

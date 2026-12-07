@@ -39,10 +39,10 @@ SETTINGS_KIT_CSS = """
   border:1px solid var(--border); border-radius:999px; padding:3px 10px 3px 8px; background:var(--bg); white-space:nowrap; }
 .vs-chip::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--muted); flex:0 0 auto; }
 .vs-chip.on { color:var(--ok); border-color:rgba(var(--accent-rgb),.25); }
-.vs-chip.on::before { background:var(--ok); }
+.vs-chip.on::before { background:var(--sig-ok, var(--ok)); }
 .vs-chip.off::before { background:var(--muted); }
 .vs-chip.warn { color:var(--warn); border-color:var(--warn); }
-.vs-chip.warn::before { background:var(--warn); }
+.vs-chip.warn::before { background:var(--sig-warn, var(--warn)); }
 .vs-chip.info { color:var(--accent); }
 .vs-chip.info::before { background:var(--accent); }
 .vs-chip b { font-weight:700; color:var(--ink); }
