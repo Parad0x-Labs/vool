@@ -2508,16 +2508,34 @@ _SUPPORT_REPORTED_PREFIX_RE = re.compile(
     r'\s+\[reported source prefix "([A-Za-z]+(?:[ \t]+[A-Za-z]+){0,2}):"\]'
 )
 _SUPPORT_SUBJECT_VERB = r"(?:who\s+)?(?:(?:[a-z]+ly|just)\s+){0,3}(?:[a-z]+ed|[a-z]+ing|[a-z]+s|left|saw|got|bought|said|told|did|do|began|found|went|came|took|met|read|wrote|ate|drank|ran|drove|flew|rode|sent|put|kept|paid|made|built|brought|caught|chose|held|knew|lost|sat|sold|stood|taught|thought|won|wore|was|were|had|will|would|could|might)\b"
-_SUPPORT_NAME = r"[A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’-]+){0,3}"
-_SUPPORT_ACTOR_RE = re.compile(rf"^\s*(?:([a-zA-Z][a-zA-Z'’-]+)\s*:|({_SUPPORT_NAME})\s+(?={_SUPPORT_SUBJECT_VERB}))")
-_SUPPORT_NAMED_SUBJECT_RE = re.compile(rf"\b({_SUPPORT_NAME})\s+(?={_SUPPORT_SUBJECT_VERB})|\b([a-zA-Z][a-zA-Z'’-]+)\s*(?=:)")
+# A person's name is written as one: a capital, then a lower-case letter ("Caroline", "Al", "McKay"). An all-capitals
+# code is a thing, not a person: a ticker, an answer or a unit ("BTC settled at 19:09", "YES at 0.22"). Read as names,
+# such codes became the actors of a record's rows, and a time the attached record stated was withdrawn as unsupported.
+_SUPPORT_NAME_WORD = r"[A-Z][a-z'’-][a-zA-Z'’-]*"
+_SUPPORT_NAME = rf"{_SUPPORT_NAME_WORD}(?:\s+{_SUPPORT_NAME_WORD}){{0,3}}"
+# A speaker label opens its utterance: "orin: I finished ...", at the start of a line, of a sentence, or right after
+# a record envelope's colon. A word before a colon inside a row is a field name ("recent finished: lost ...",
+# "open bet: ..."), not someone speaking: split there, the field word became the row's actor and was taken away from
+# the row, and nothing left in the row matched the event the question asked about. A capitalized name stays a
+# speaker label wherever it stands.
+_SUPPORT_LABEL_WORD = r"[a-zA-Z][a-zA-Z'’-]+"
+_SUPPORT_ACTOR_RE = re.compile(rf"^\s*(?:({_SUPPORT_LABEL_WORD})\s*:|({_SUPPORT_NAME})\s+(?={_SUPPORT_SUBJECT_VERB}))")
+_SUPPORT_NAMED_SUBJECT_RE = re.compile(
+    rf"\b({_SUPPORT_NAME})\s+(?={_SUPPORT_SUBJECT_VERB})"
+    rf"|(?:^|(?<=\n)|(?<=[.!?;:]\s))({_SUPPORT_LABEL_WORD})\s*(?=:)"
+    rf"|\b({_SUPPORT_NAME_WORD})\s*(?=:)"
+)
 _SUPPORT_POSSESSED_SUBJECT_RE = re.compile(
     rf"\b({_SUPPORT_NAME}['’]s)\s+"
     r"(?=(?:[a-zA-Z'’-]+\s+){0,5}(?:was|were|is|are|had|has|have|will|would)\b)"
 )
 _SUPPORT_UNCERTAIN_RE = re.compile(r"\b(?:maybe|perhaps|unsure|uncertain|either|or|if|unless|might|possibly)\b", re.I)
+# "When did <actor> <act> <object>": the actor is a pronoun or a name. A question whose subject is a noun phrase
+# ("When did my last bet settle?", "When did the order ship?") names no actor: read as one, "my" became the actor and
+# "last" the act, and no source could match that act.
 _SUPPORT_DIRECT_TIME_RE = re.compile(
     r"(?:when|what time|which year)\s+(?:did|does|had|has)\s+"
+    r"(?!(?:my|our|your|his|her|their|its|the|a|an|this|that|these|those)\b)"
     r"(?:i|we|you|he|she|they|(?-i:[A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’-]+){0,3})|[A-Z][a-zA-Z'’-]+)\s+(\w+)\s+(.+)", re.I,
 )
 _SUPPORT_NAMED_ENTITY_RE = re.compile(r"\b[A-Z][a-zA-Z'’-]+(?:\s+(?:(?:of|the)\s+)?[A-Z][a-zA-Z'’-]+)+\b")
@@ -2577,7 +2595,7 @@ def _support_actor(text: str) -> str:
     if re.match(r"\s*(?:i|we|you|he|she|they|it)['’](?:ve|d|ll|re|m|s)\b", str(text), re.I):
         return ""
     # Explicit source labels are names even when they resemble quantity/time words.
-    label = re.match(r"\s*([a-zA-Z][a-zA-Z'’-]+)\s*:", str(text))
+    label = re.match(rf"\s*({_SUPPORT_LABEL_WORD})\s*:", str(text))
     if not label and _temporal_or_quantity_prefix(str(text)):
         return ""
     possessive = (re.match(rf"\s*({_SUPPORT_NAME})['’]s\b", str(text))
@@ -2712,7 +2730,7 @@ def _support_record_spans(body: str, *, statement, unit: int):
                 or re.search(r"\b(?:example|sample|hypothetical|hypothetically|suppose|quoted|quotes|would|could)\b", intro, re.I)
                 or len(re.findall(r'(?<!\\)"', body[:start])) % 2):
             continue
-        speaker = re.match(r"\s*([a-zA-Z][a-zA-Z'’-]+)\s*:", intro)
+        speaker = re.match(rf"\s*({_SUPPORT_LABEL_WORD})\s*:", intro)
         actor = reference['actor'] or (speaker.group(1).lower() if speaker else 'user')
         if reference['actor'] == 'user' and speaker:
             actor = speaker.group(1).lower()
