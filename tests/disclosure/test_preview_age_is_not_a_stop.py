@@ -83,3 +83,34 @@ def test_a_person_stop_stays_a_stop_after_the_deadline_too():
     request = _request(person_stopped=True)
     with pytest.raises(RuntimeError, match=r"^model_call_cancelled$"):
         request.raise_if_cancelled()
+
+
+def test_aging_requests_never_take_back_the_chats_files_approval():
+    # The owner approved files for this chat ("once per conversation while VOOL runs"). An earlier turn's requests
+    # then age out of the cache; the next send must not be held for the same review again.
+    old, _ = _preview("chat-files", "turn-early", sent=True)
+    old.created = time.monotonic() - (wire._TTL + 1)
+    key = (wire._home(), "chat-files")
+    with wire._LOCK:
+        wire._FILES_APPROVED.add(key)
+        wire._prune()
+    assert old.preview_id not in wire._PREVIEWS
+    assert key in wire._FILES_APPROVED
+    with wire._LOCK:  # nothing of the chat left in the cache: still approved
+        wire._prune()
+    assert key in wire._FILES_APPROVED
+    wire._FILES_APPROVED.discard(key)
+
+
+def test_a_privacy_stop_or_closing_the_chat_still_takes_the_files_approval_back():
+    item, _ = _preview("chat-stop", "turn-stop", sent=False)
+    key = (wire._home(), "chat-stop")
+    with wire._LOCK:
+        wire._FILES_APPROVED.add(key)
+    wire._invalidate(item)
+    assert key not in wire._FILES_APPROVED
+    _preview("chat-stop", "turn-next", sent=True)
+    with wire._LOCK:
+        wire._FILES_APPROVED.add(key)
+    wire.close_chat("chat-stop")
+    assert key not in wire._FILES_APPROVED
