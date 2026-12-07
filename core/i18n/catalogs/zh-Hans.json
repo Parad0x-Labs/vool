@@ -4674,6 +4674,8 @@
     "disclosure.allow": "允许发送到云端",
     "disclosure.loading": "正在加载…",
     "disclosure.setting_preview": "在云端模型看到我的文件之前，先显示将发送的内容",
+    "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
+    "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，你保存的事实和文件会直接发送到你选择的云端模型，无需预览。设置为询问的项目规则，以及 VOOL 辅助任务发送的私人数据，仍需要预览。",
     "disclosure.project_rules": "项目云端规则",
     "disclosure.saved": "已保存。",
@@ -6011,7 +6013,7 @@
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
     "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
+  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

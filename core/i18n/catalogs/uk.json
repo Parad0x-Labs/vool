@@ -4674,6 +4674,8 @@
     "disclosure.allow": "Можна надсилати в хмару",
     "disclosure.loading": "Завантаження…",
     "disclosure.setting_preview": "Показувати, що надсилається, перш ніж хмарні моделі побачать мої файли",
+    "disclosure.file_tip": "Ваші файли пішли прямо до хмарної моделі. Щоб спершу бачити, що надсилається, увімкніть попередній перегляд у налаштуваннях.",
+    "disclosure.file_tip_open": "Налаштування",
     "disclosure.setting_note": "Коли цю опцію вимкнено, збережені факти й файли надсилаються обраній хмарній моделі без перегляду. Правила проєкту, що вимагають підтвердження, і приватні дані, які надсилають допоміжні завдання VOOL, і далі потребують перегляду.",
     "disclosure.project_rules": "Хмарні правила проєкту",
     "disclosure.saved": "Збережено.",
@@ -6011,7 +6013,7 @@
     "connections.provider.api_tennis.what": "Тенісні розклади, результати наживо та рейтинги. Платний тариф.",
     "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф."
   },
-  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
+  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

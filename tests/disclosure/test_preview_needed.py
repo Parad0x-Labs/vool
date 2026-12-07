@@ -43,6 +43,9 @@ def _call(scope: dict, holder: list | None = None):
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("VOOL_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("core.cloud_transport._operator_cloud_network_allowed", lambda: True)
+    # The owner turned the file preview on (it is off by default since 2026-12-07); these tests prove it.
+    from core.disclosure.settings import save_settings
+    save_settings(preview_enabled=True)
     yield
     wire.close_chat("needed-chat")
 

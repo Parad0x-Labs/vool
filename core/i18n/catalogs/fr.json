@@ -4674,6 +4674,8 @@
     "disclosure.allow": "Peut aller dans le cloud",
     "disclosure.loading": "Chargement…",
     "disclosure.setting_preview": "Me montrer ce qui part avant que les modèles cloud voient mes fichiers",
+    "disclosure.file_tip": "Vos fichiers sont allés directement au modèle cloud. Pour vérifier d'abord ce qui part, activez l'aperçu dans les Réglages.",
+    "disclosure.file_tip_open": "Réglages",
     "disclosure.setting_note": "Quand cette option est désactivée, vos faits enregistrés et vos fichiers partent sans aperçu vers le modèle cloud que vous avez choisi. Les règles du projet qui demandent confirmation et les données privées envoyées par les tâches d'assistance de VOOL exigent toujours un aperçu.",
     "disclosure.project_rules": "Règles cloud du projet",
     "disclosure.saved": "Enregistré.",
@@ -6011,7 +6013,7 @@
     "connections.provider.api_tennis.what": "Calendriers, scores en direct et classements de tennis. Offre payante.",
     "connections.provider.datagolf.what": "Classements, prévisions et statistiques de golf. Offre payante."
   },
-  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
+  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

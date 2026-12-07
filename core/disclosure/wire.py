@@ -889,6 +889,10 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
             logging.getLogger(__name__).info(
                 "disclosure review: reason=%s surface=%s provider=%s detached=%s",
                 "+".join(terms), surface, context["provider"], detach)
+        if not ask and not local and context["has_files"] and not settings["preview_chosen"]:
+            # Files go straight to the model the owner picked; the chat names the preview once.
+            from core.disclosure.settings import note_files_went_without_preview
+            note_files_went_without_preview()
         if detach:
             pending = item.pending()
             holder = context.get("pending_holder")

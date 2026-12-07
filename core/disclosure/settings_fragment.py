@@ -44,8 +44,8 @@ def render_settings_fragment() -> str:
     }catch(_){status.textContent=tr('settings_unreadable','Privacy settings could not be read. Nothing changed.');}
   }
   /* What cloud models may do with this project's attachments. With rules of its own, the rules decide (a rule for
-     attachments, else they stay). Without, the project's own choice: off for a project made since this switch came,
-     on for one made before (core.disclosure.rules.read_rules). */
+     attachments, else they stay). Without, the project's own choice: on until the owner turns it off
+     (core.disclosure.rules.read_rules). */
   function attachmentMode(rules,chosen){const rule=rules.find(item=>item.kind==='attachment'&&item.source==='*');return rule?rule.mode:(rules.length?'local':(chosen==='local'?'local':'allow'));}
   function mountProject(host,project){
     const section=node('div');section.className='disclosure-project';section.dataset.disclosureProject=project.project_id;host.append(section);
