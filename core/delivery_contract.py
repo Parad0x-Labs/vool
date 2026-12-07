@@ -305,13 +305,13 @@ _NOT_BEFORE_IMPERATIVE = frozenset(
 # The noun phrase a focus adverb is licensed by. Each word ends at a word boundary: "only about",
 # "only after" and "only then" are adverbial, not a determiner followed by a noun.
 _FOCUSED_NOMINAL_RE = re.compile(
-    r"\s*(?:(?:the|a|an|your|its|his|her|their|these|those|this|that|first|last|final)\b|"
+    r"\s{0,32}(?:(?:the|a|an|your|its|his|her|their|these|those|this|that|first|last|final)\b|"
     r"\d|[\"'“‘]|[A-Z]{2,})",
 )
 # Prepositions that introduce the focused complement of an output verb ("answer only with yes").
 _FOCUS_PREPOSITIONS = frozenset({"with", "in", "as", "of", "to", "for", "using", "by"})
 # `only yes or no`, `only true/false`: the answer restricted to a stated alternation.
-_BARE_ALTERNATION_RE = re.compile(r"\s*[\w'-]+\s*(?:/|\bor\b|\bvs\.?\b)\s*[\w'-]+", re.IGNORECASE)
+_BARE_ALTERNATION_RE = re.compile(r"\s{0,32}[\w'-]{1,64}\s{0,32}(?:/|\bor\b|\bvs\.?\b)\s{0,32}[\w'-]{1,64}", re.IGNORECASE)
 # What a focus tail is when it carries nothing: spacing and punctuation.
 _TAIL_CONTENT_RE = re.compile(r"[^ \t,.;:!?\-—–]")
 # `only` as a determiner of a subject ("the only way", "my only question"), or attached to a pronoun
@@ -388,7 +388,7 @@ def _clause_splits(text: str) -> Iterator[tuple[int, int]]:
 
 
 # A head contracted with the verb after it ("what's", "who're") is read as the word it contracts.
-_CONTRACTED_HEAD_RE = re.compile(r"(?P<word>\w+)['’](?:s|re|ll|d|ve|m)", re.IGNORECASE)
+_CONTRACTED_HEAD_RE = re.compile(r"(?P<word>\w{1,64})['’](?:s|re|ll|d|ve|m)", re.IGNORECASE)
 
 
 def _head_word(word: str) -> str:

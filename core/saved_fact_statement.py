@@ -33,7 +33,7 @@ _SAVING_WORDS_RE = re.compile(
     re.IGNORECASE,
 )
 _WORD_RE = re.compile(r"[A-Za-z0-9]+(?:[:.][0-9]+)*")
-_SENTENCE_START_RE = re.compile(r"(?:^|[.!?—:;\n]\s*)$")
+_SENTENCE_START_RE = re.compile(r"(?:^|[.!?—:;\n]\s{0,32})$")
 
 
 def _stems(text: str) -> tuple[set[str], set[str]]:

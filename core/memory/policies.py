@@ -183,7 +183,7 @@ def set_session_memory_policy(
 
 
 _SCOPE_COMMAND_LEAD_RE = re.compile(r"^(?:(?:ok(?:ay)?|please|pls|hey|so)[,!\s]+)+")
-_SCOPE_COMMAND_TAIL_RE = re.compile(r"(?:[,\s]+(?:please|pls|now|for this (?:chat|session|conversation)))+$")
+_SCOPE_COMMAND_TAIL_RE = re.compile(r"(?:[,\s]{1,32}(?:please|pls|now|for this (?:chat|session|conversation))){1,8}$")
 
 
 def _scope_command_core(lowered: str) -> str:

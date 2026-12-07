@@ -1738,7 +1738,7 @@ def _turn_executed_anything(turn_id: str, source_context: Any) -> bool:
     return False
 
 
-_LISTED_INTENT_LINE_RE = re.compile(r"^[\s>*_\-\u2022\d.)]*`?(?P<name>[a-z0-9][\w-]*(?:\.[\w-]+)+)`?\s*[.:;,]?\s*$", re.IGNORECASE)
+_LISTED_INTENT_LINE_RE = re.compile(r"^[\s>*_\-\u2022\d.)]{0,32}`?(?P<name>[a-z0-9][\w-]{0,64}(?:\.[\w-]{1,64}){1,16})`?\s{0,32}[.:;,]?\s{0,32}$", re.IGNORECASE)
 _CHANGING_INTENT_RE = re.compile(
     r"(?:^|[._-])(?:apply|write|delete|remove|drop|insert|update|create|send|reply|move|rename|execute|run|migrate\.apply)$",
     re.IGNORECASE,

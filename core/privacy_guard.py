@@ -281,7 +281,7 @@ def parse_restricted_terms(text: str) -> list[str]:
     cleaned = " ".join(str(text or "").split())
     if not cleaned:
         return []
-    parts = re.split(r"\s*(?:,|;|\band\b)\s*", cleaned, flags=re.IGNORECASE)
+    parts = re.split(r"\s{0,32}(?:,|;|\band\b)\s{0,32}", cleaned, flags=re.IGNORECASE)
     out: list[str] = []
     for part in parts:
         value = " ".join(part.split()).strip(" .")
