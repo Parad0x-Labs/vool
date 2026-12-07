@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Спершу ви бачите, що надсилається, і VOOL не виходить в інтернет.",
     "settings.privacy_main.state.custom": "Власні налаштування. Ваш вибір у розділі «Налаштувати».",
     "settings.privacy_main.customize": "Налаштувати",
-    "disclosure.file_tip": "Ваші файли пішли прямо до хмарної моделі. Щоб спершу бачити, що надсилається, увімкніть попередній перегляд у налаштуваннях.",
-    "disclosure.file_tip_open": "Налаштування",
     "disclosure.setting_note": "Конфіденційний вміст і правила проєкту можуть вимагати перегляду навіть із вимкненою опцією.",
     "disclosure.project_rules": "Хмарні правила проєкту",
     "disclosure.saved": "Збережено.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "Це посилання містить більше, ніж видно в його тексті. Усе, що є в адресі, піде цьому сайту під час відкриття. Повна адреса:",
     "chat.link_check.cancel": "Скасувати",
     "chat.link_check.open": "Відкрити",
-    "chat.link_check.title": "Перевірте адресу перед відкриттям"
+    "chat.link_check.title": "Перевірте адресу перед відкриттям",
+    "disclosure.cloud_notice.text": "Ви надсилаєте {what} до {to}. Щоб переглянути приватність і дозволи, відкрийте {link}.",
+    "disclosure.cloud_notice.link": "Налаштування > Приватність",
+    "disclosure.cloud_notice.ok": "Гаразд",
+    "disclosure.cloud_notice.your_message": "ваше повідомлення",
+    "disclosure.cloud_notice.the_cloud": "хмарної моделі"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

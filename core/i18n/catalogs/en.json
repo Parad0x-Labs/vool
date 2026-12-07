@@ -4726,8 +4726,6 @@
     "settings.privacy_main.state.on": "You see what leaves first, and VOOL stays off the web.",
     "settings.privacy_main.state.custom": "Custom. Your own choices under Customize.",
     "settings.privacy_main.customize": "Customize",
-    "disclosure.file_tip": "Your files went straight to the cloud model. To check what leaves first, turn on the preview in Settings.",
-    "disclosure.file_tip_open": "Settings",
     "disclosure.setting_note": "Sensitive content and project rules may still require a preview when this is off.",
     "disclosure.project_rules": "Project cloud rules",
     "disclosure.saved": "Saved.",
@@ -5987,7 +5985,12 @@
     "skillkeys.err.write_failed": "The Keychain did not take the key. Nothing was saved.",
     "skillkeys.err.remove_failed": "The Keychain did not remove the key.",
     "settings.row.skill_keys.effect": "Applies immediately.",
-    "keys.remove_confirm": "Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it."
+    "keys.remove_confirm": "Remove the stored key “{name}”?\n\nIt is deleted from this machine. Nothing is sent anywhere. VOOL falls back to running without it.",
+    "disclosure.cloud_notice.text": "You're sending {what} to {to}. To review privacy and permissions, go to {link}.",
+    "disclosure.cloud_notice.link": "Settings > Privacy",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "your message",
+    "disclosure.cloud_notice.the_cloud": "the cloud model"
   },
   "html_keys": [
     "bypass.modal_limits",

@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "送る内容を先に確認でき、VOOLはウェブを使いません。",
     "settings.privacy_main.state.custom": "カスタム。「カスタマイズ」での選択どおりです。",
     "settings.privacy_main.customize": "カスタマイズ",
-    "disclosure.file_tip": "ファイルはそのままクラウドモデルに送られました。送る前に内容を確認したい場合は、設定でプレビューをオンにしてください。",
-    "disclosure.file_tip_open": "設定",
     "disclosure.setting_note": "この設定が無効でも、機密性の高い内容やプロジェクトルールによってプレビューが必要な場合があります。",
     "disclosure.project_rules": "プロジェクトのクラウドルール",
     "disclosure.saved": "保存しました。",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "このリンクには表示されている文字以上の内容が含まれています。開くと、アドレスに含まれるものはすべてそのサイトに送られます。完全なアドレス:",
     "chat.link_check.cancel": "キャンセル",
     "chat.link_check.open": "開く",
-    "chat.link_check.title": "開く前にこのアドレスを確認してください"
+    "chat.link_check.title": "開く前にこのアドレスを確認してください",
+    "disclosure.cloud_notice.text": "{what}を{to}に送信しています。プライバシーと権限を確認するには、{link}を開いてください。",
+    "disclosure.cloud_notice.link": "設定 > プライバシー",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "メッセージ",
+    "disclosure.cloud_notice.the_cloud": "クラウドモデル"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

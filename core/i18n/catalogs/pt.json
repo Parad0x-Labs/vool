@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Você vê primeiro o que sai, e o VOOL fica fora da web.",
     "settings.privacy_main.state.custom": "Personalizado. Suas escolhas em Personalizar.",
     "settings.privacy_main.customize": "Personalizar",
-    "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
-    "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "O conteúdo sensível e as regras do projeto podem continuar a exigir uma pré-visualização com esta opção desativada.",
     "disclosure.project_rules": "Regras de nuvem do projeto",
     "disclosure.saved": "Guardado.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "Este link leva mais do que o texto mostra. Tudo o que está no endereço vai para esse site quando ele abre. O endereço completo:",
     "chat.link_check.cancel": "Cancelar",
     "chat.link_check.open": "Abrir",
-    "chat.link_check.title": "Verifique este endereço antes de abrir"
+    "chat.link_check.title": "Verifique este endereço antes de abrir",
+    "disclosure.cloud_notice.text": "Você está enviando {what} para {to}. Para rever privacidade e permissões, vá para {link}.",
+    "disclosure.cloud_notice.link": "Configurações > Privacidade",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "sua mensagem",
+    "disclosure.cloud_notice.the_cloud": "o modelo na nuvem"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Najpierw widzisz, co wychodzi, a VOOL nie korzysta z sieci.",
     "settings.privacy_main.state.custom": "Własne. Twoje wybory w Dostosuj.",
     "settings.privacy_main.customize": "Dostosuj",
-    "disclosure.file_tip": "Twoje pliki trafiły prosto do modelu w chmurze. Aby najpierw sprawdzić, co wychodzi, włącz podgląd w Ustawieniach.",
-    "disclosure.file_tip_open": "Ustawienia",
     "disclosure.setting_note": "Wrażliwe treści i reguły projektu mogą nadal wymagać podglądu po wyłączeniu tej opcji.",
     "disclosure.project_rules": "Reguły chmury dla projektu",
     "disclosure.saved": "Zapisano.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
     "chat.link_check.cancel": "Anuluj",
     "chat.link_check.open": "Otwórz",
-    "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem",
+    "disclosure.cloud_notice.text": "Wysyłasz {what} do {to}. Aby przejrzeć prywatność i uprawnienia, przejdź do {link}.",
+    "disclosure.cloud_notice.link": "Ustawienia > Prywatność",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "swoją wiadomość",
+    "disclosure.cloud_notice.the_cloud": "modelu w chmurze"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

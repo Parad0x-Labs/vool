@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "רואים קודם מה יוצא, ו-VOOL נשאר מחוץ לרשת.",
     "settings.privacy_main.state.custom": "מותאם. הבחירות שלך בהתאמה אישית.",
     "settings.privacy_main.customize": "התאמה אישית",
-    "disclosure.file_tip": "הקבצים שלך נשלחו ישירות למודל הענן. כדי לבדוק קודם מה יוצא, הפעל את התצוגה המקדימה בהגדרות.",
-    "disclosure.file_tip_open": "הגדרות",
     "disclosure.setting_note": "תוכן רגיש וכללי הפרויקט עדיין עשויים לחייב תצוגה מקדימה כשהאפשרות כבויה.",
     "disclosure.project_rules": "כללי הענן של הפרויקט",
     "disclosure.saved": "נשמר.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "הקישור הזה נושא יותר ממה שהטקסט שלו מראה. כל מה שבכתובת נשלח לאתר הזה כשהוא נפתח. הכתובת המלאה:",
     "chat.link_check.cancel": "ביטול",
     "chat.link_check.open": "פתיחה",
-    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה"
+    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה",
+    "disclosure.cloud_notice.text": "אתם שולחים את {what} אל {to}. כדי לבדוק פרטיות והרשאות, עברו אל {link}.",
+    "disclosure.cloud_notice.link": "הגדרות > פרטיות",
+    "disclosure.cloud_notice.ok": "אישור",
+    "disclosure.cloud_notice.your_message": "ההודעה שלך",
+    "disclosure.cloud_notice.the_cloud": "מודל הענן"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

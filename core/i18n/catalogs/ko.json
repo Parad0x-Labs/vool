@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "나가는 내용을 먼저 보고, VOOL은 웹을 쓰지 않습니다.",
     "settings.privacy_main.state.custom": "사용자 지정. 사용자 지정에서 고른 대로입니다.",
     "settings.privacy_main.customize": "사용자 지정",
-    "disclosure.file_tip": "파일이 클라우드 모델로 바로 전송되었습니다. 보내기 전에 내용을 확인하려면 설정에서 미리보기를 켜세요.",
-    "disclosure.file_tip_open": "설정",
     "disclosure.setting_note": "이 설정을 꺼도 민감한 내용이나 프로젝트 규칙에 따라 미리보기가 필요할 수 있습니다.",
     "disclosure.project_rules": "프로젝트 클라우드 규칙",
     "disclosure.saved": "저장했습니다.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "이 링크에는 표시된 텍스트보다 많은 내용이 담겨 있습니다. 열면 주소에 담긴 모든 것이 해당 사이트로 전송됩니다. 전체 주소:",
     "chat.link_check.cancel": "취소",
     "chat.link_check.open": "열기",
-    "chat.link_check.title": "열기 전에 이 주소를 확인하세요"
+    "chat.link_check.title": "열기 전에 이 주소를 확인하세요",
+    "disclosure.cloud_notice.text": "{what}을(를) {to}(으)로 보내고 있습니다. 개인정보 보호와 권한을 확인하려면 {link}(으)로 이동하세요.",
+    "disclosure.cloud_notice.link": "설정 > 개인정보 보호",
+    "disclosure.cloud_notice.ok": "확인",
+    "disclosure.cloud_notice.your_message": "메시지",
+    "disclosure.cloud_notice.the_cloud": "클라우드 모델"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

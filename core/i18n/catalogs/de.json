@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Du siehst zuerst, was hinausgeht, und VOOL bleibt aus dem Web.",
     "settings.privacy_main.state.custom": "Eigene Auswahl. Deine Wahl unter Anpassen.",
     "settings.privacy_main.customize": "Anpassen",
-    "disclosure.file_tip": "Deine Dateien gingen direkt an das Cloud-Modell. Um vorher zu prüfen, was gesendet wird, schalte die Vorschau in den Einstellungen ein.",
-    "disclosure.file_tip_open": "Einstellungen",
     "disclosure.setting_note": "Vertrauliche Inhalte und Projektregeln können auch bei ausgeschalteter Option eine Vorschau verlangen.",
     "disclosure.project_rules": "Cloud-Regeln des Projekts",
     "disclosure.saved": "Gespeichert.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "Dieser Link enthält mehr, als sein Text zeigt. Alles in der Adresse geht beim Öffnen an diese Website. Die vollständige Adresse:",
     "chat.link_check.cancel": "Abbrechen",
     "chat.link_check.open": "Öffnen",
-    "chat.link_check.title": "Adresse vor dem Öffnen prüfen"
+    "chat.link_check.title": "Adresse vor dem Öffnen prüfen",
+    "disclosure.cloud_notice.text": "Du sendest {what} an {to}. Datenschutz und Berechtigungen prüfst du unter {link}.",
+    "disclosure.cloud_notice.link": "Einstellungen > Datenschutz",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "deine Nachricht",
+    "disclosure.cloud_notice.the_cloud": "das Cloud-Modell"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

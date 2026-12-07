@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Сначала вы видите, что уходит, и VOOL не выходит в интернет.",
     "settings.privacy_main.state.custom": "Свои настройки. Ваш выбор в разделе «Настроить».",
     "settings.privacy_main.customize": "Настроить",
-    "disclosure.file_tip": "Ваши файлы ушли прямо в облачную модель. Чтобы сначала видеть, что отправляется, включите предпросмотр в настройках.",
-    "disclosure.file_tip_open": "Настройки",
     "disclosure.setting_note": "Конфиденциальные данные и правила проекта могут требовать предпросмотра, даже если эта настройка отключена.",
     "disclosure.project_rules": "Облачные правила проекта",
     "disclosure.saved": "Сохранено.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "Эта ссылка содержит больше, чем видно в её тексте. Всё, что есть в адресе, уйдёт этому сайту при открытии. Полный адрес:",
     "chat.link_check.cancel": "Отмена",
     "chat.link_check.open": "Открыть",
-    "chat.link_check.title": "Проверьте адрес перед открытием"
+    "chat.link_check.title": "Проверьте адрес перед открытием",
+    "disclosure.cloud_notice.text": "Вы отправляете {what} в {to}. Чтобы проверить конфиденциальность и разрешения, откройте {link}.",
+    "disclosure.cloud_notice.link": "Настройки > Конфиденциальность",
+    "disclosure.cloud_notice.ok": "ОК",
+    "disclosure.cloud_notice.your_message": "ваше сообщение",
+    "disclosure.cloud_notice.the_cloud": "облачную модель"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

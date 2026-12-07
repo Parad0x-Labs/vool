@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "ترى أولاً ما سيُرسل، ويبقى VOOL بعيداً عن الويب.",
     "settings.privacy_main.state.custom": "مخصص. اختياراتك في التخصيص.",
     "settings.privacy_main.customize": "تخصيص",
-    "disclosure.file_tip": "ذهبت ملفاتك مباشرة إلى نموذج السحابة. لمراجعة ما يُرسل أولاً، شغّل المعاينة في الإعدادات.",
-    "disclosure.file_tip_open": "الإعدادات",
     "disclosure.setting_note": "قد يظل المحتوى الحساس وقواعد المشروع يتطلبان معاينة حتى عند إيقاف هذا الخيار.",
     "disclosure.project_rules": "قواعد السحابة للمشروع",
     "disclosure.saved": "تم الحفظ.",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "يحمل هذا الرابط أكثر مما يظهره نصه. كل ما في العنوان يذهب إلى ذلك الموقع عند فتحه. العنوان الكامل:",
     "chat.link_check.cancel": "إلغاء",
     "chat.link_check.open": "فتح",
-    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه"
+    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه",
+    "disclosure.cloud_notice.text": "أنت ترسل {what} إلى {to}. لمراجعة الخصوصية والأذونات، انتقل إلى {link}.",
+    "disclosure.cloud_notice.link": "الإعدادات > الخصوصية",
+    "disclosure.cloud_notice.ok": "حسناً",
+    "disclosure.cloud_notice.your_message": "رسالتك",
+    "disclosure.cloud_notice.the_cloud": "نموذج السحابة"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

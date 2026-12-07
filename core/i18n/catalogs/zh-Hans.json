@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "你会先看到要发送的内容，VOOL 不使用网络。",
     "settings.privacy_main.state.custom": "自定义。按你在“自定义”中的选择。",
     "settings.privacy_main.customize": "自定义",
-    "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
-    "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，敏感内容和项目规则仍可能要求预览。",
     "disclosure.project_rules": "项目云端规则",
     "disclosure.saved": "已保存。",
@@ -5987,9 +5985,14 @@
     "chat.link_check.body": "此链接包含的内容比显示的文字更多。打开时，地址中的所有内容都会发送给该网站。完整地址：",
     "chat.link_check.cancel": "取消",
     "chat.link_check.open": "打开",
-    "chat.link_check.title": "打开前请检查此地址"
+    "chat.link_check.title": "打开前请检查此地址",
+    "disclosure.cloud_notice.text": "你正在将{what}发送到 {to}。如需查看隐私与权限，请前往{link}。",
+    "disclosure.cloud_notice.link": "设置 > 隐私",
+    "disclosure.cloud_notice.ok": "好",
+    "disclosure.cloud_notice.your_message": "你的消息",
+    "disclosure.cloud_notice.the_cloud": "云端模型"
   },
-  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
+  "source_catalog_sha256": "7bfb3781b35974b73e9fea7551bcc39a07f962922be0aba00dc10ec43d0bcd46",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
