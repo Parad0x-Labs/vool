@@ -4332,6 +4332,27 @@ def _said_beside_something_else(
     return False
 
 
+def _sentences_not_kept(text: str, kept: list[str]) -> list[str]:
+    """Every sentence of the message that is not one of the facts about to be kept: what the beside-an-ask check reads.
+
+    It used to read only the leftovers of `everyday_remember.unlisted_statements`, which drops a request about a file
+    ("Just scan the attached PDF page by page for names ...") along with every other sentence it may not keep. Real
+    app, 0.8.0 (qwen3:8b, Dec 7): "I don't want you to send anything. Just scan the attached PDF ..." saved the first
+    sentence as a memory with no card, because the request beside it was never put to the judge. Whether a sentence
+    asks is the judge's reading of it; which sentences are kept is not a reason to leave one unread."""
+    from core.memory import everyday_remember as everyday
+
+    held = [" ".join(str(item or "").split()).rstrip(".!").casefold() for item in kept if str(item or "").strip()]
+    others: list[str] = []
+    for sentence in _SENTENCE_SPLIT_RE.split(" ".join(str(text or "").split())):
+        said = everyday._ASIDE_TAIL_RE.sub("", everyday.strip_continuation(sentence)).strip()
+        key = said.rstrip(".!").casefold()
+        if not key or any(key == item or key in item or item in key for item in held):
+            continue
+        others.append(said)
+    return others
+
+
 def keep_stated_facts(
     text: str,
     *,
@@ -4406,7 +4427,7 @@ def keep_stated_facts(
             unlisted = []
     judged = _judged_lasting_facts(unlisted, session_id=policy.chat_id, source_context=source_context)
     if (facts or judged) and _said_beside_something_else(
-            [said for said in unlisted if said not in judged], session_id=policy.chat_id,
+            _sentences_not_kept(clean, [*facts, *judged]), session_id=policy.chat_id,
             source_context=source_context):
         # The same rule as a question read by its shape above (_asks_something_too), for the asks no shape reads: a
         # question without its mark or a request in a language the clause reader does not know. Q8tb's Mac proof of
