@@ -655,7 +655,7 @@ _DISOWNED_SPEECH_RE = re.compile(
 
 #: One header line of a pasted email or message: a one-word label, a colon, a value ("From: ...", "Betreff: ...").
 _HEADER_LINE_RE = re.compile(r"^\s*[^\W\d_][\w-]{0,24}\s*:\s*\S")
-_ADDRESS_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_ADDRESS_RE = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
 
 
 def _pasted_message_start(text: str) -> int | None:

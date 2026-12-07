@@ -333,11 +333,11 @@ _GLOBAL_EXTERNAL_SCOPE_RE = re.compile(
     re.IGNORECASE,
 )
 _ACTION_WITHOUT_TARGET_RE = re.compile(
-    r"\b(?:do\s+not|don['’]?t|dont|never|must\s+not|mustn['’]?t|avoid|skip)\s+"
-    r"(?:please\s+|pls\s+)?"
-    r"(?:browse|search|trigger(?:\s+(?:any\s+)?search\s+tools?)?|google|look\s*up|lookup|check|chek|fetch|retrieve|query)"
-    r"(?:\s+(?:anything|anything\s+live|data|information|online|live))?"
-    r"(?:\s+externally)?\s*[.!?;]?\s*$"
+    r"\b(?:do\s{1,32}not|don['’]?t|dont|never|must\s{1,32}not|mustn['’]?t|avoid|skip)\s{1,32}"
+    r"(?:please\s{1,32}|pls\s{1,32})?"
+    r"(?:browse|search|trigger(?:\s{1,32}(?:any\s{1,32})?search\s{1,32}tools?)?|google|look\s{0,32}up|lookup|check|chek|fetch|retrieve|query)"
+    r"(?:\s{1,32}(?:anything|anything\s{1,32}live|data|information|online|live))?"
+    r"(?:\s{1,32}externally)?\s{0,32}[.!?;]?\s{0,32}$"
     # A CONJOINED prohibition: "Do not browse and do not invent any additional test results."
     # The verb's own clause continues into another prohibition, so the end-of-clause anchor above
     # does not fire -- and until this arm existed the prohibition mapped only to the narrow
@@ -346,11 +346,11 @@ _ACTION_WITHOUT_TARGET_RE = re.compile(
     # four irrelevant pages were bound, and the computed answer was then withheld for lacking
     # support from those pages). The lead governs every conjoined disjunct, the same law the
     # "Do not browse or use external tools" arm above already states for "or".
-    r"|\b(?:do\s+not|don['’]?t|dont|never|must\s+not|mustn['’]?t|avoid|skip)\s+"
-    r"(?:browse|search|google|look\s*up|lookup|fetch|retrieve|query)\b"
-    r"\s*(?:,\s*(?:and|or|nor)?|(?:and|or|nor))\s*"
-    r"(?:do\s+not|don['’]?t|dont|never|must\s+not|mustn['’]?t|avoid|skip|invent\w*|change\w*|alter\w*|add\w*|make\s+up|fabricat\w+|modif\w+)\b"
-    r"|\bno\s+(?:browsing|search|searching|searches|lookups?|fetching|retrieval)\s*[.!?;]?\s*$",
+    r"|\b(?:do\s{1,32}not|don['’]?t|dont|never|must\s{1,32}not|mustn['’]?t|avoid|skip)\s{1,32}"
+    r"(?:browse|search|google|look\s{0,32}up|lookup|fetch|retrieve|query)\b"
+    r"\s{0,32}(?:,\s{0,32}(?:and|or|nor)?|(?:and|or|nor))\s{0,32}"
+    r"(?:do\s{1,32}not|don['’]?t|dont|never|must\s{1,32}not|mustn['’]?t|avoid|skip|invent\w*|change\w*|alter\w*|add\w*|make\s{1,32}up|fabricat\w+|modif\w+)\b"
+    r"|\bno\s{1,32}(?:browsing|search|searching|searches|lookups?|fetching|retrieval)\s{0,32}[.!?;]?\s{0,32}$",
     re.IGNORECASE,
 )
 

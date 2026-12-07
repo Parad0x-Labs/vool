@@ -1087,7 +1087,7 @@ def _aggregate_claim_support(content: str, rows: list[dict[str, Any]], claim_map
         if count_match and re.search(r"\bhow many\b", request, re.I):
             expected, body, rule = _duration_quantity(count_match.group(1)), count_match.group(2), "count over supported rows"
         elif re.search(r"\bwhich\b", request, re.I) and re.fullmatch(
-                r"[^\W\d_][\w' -]+(?:,\s*|\s+and\s+)[^\W\d_][\w', -]+[.]?", line):
+                r"[^\W\d_][\w' -]+(?:,\s{0,32}|\s{1,32}and\s{1,32})[^\W\d_][\w', -]+[.]?", line):
             expected, body, rule = None, line, "list over supported rows"
         else:
             continue

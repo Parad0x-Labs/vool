@@ -650,7 +650,7 @@ _OWN_THING_RE = re.compile(
     r"\b(?:my|our)\s+(?!own\b)[a-z]|\bwhat\s+(?:i|we)(?:'m|\s+am|'re|\s+are|'ve\s+been|\s+have\s+been)\s+(?:building|working\s+on|making|writing|planning|doing)\b",
     re.IGNORECASE,
 )
-_SUPPLIED_MATERIAL_RE = re.compile(r"(?::|\n|[\"“'‘`])\s*(?:\S+\s+){7,}\S+")
+_SUPPLIED_MATERIAL_RE = re.compile(r"(?::|\n|[\"“'‘`])\s{0,32}(?:\S{1,1024}\s{1,32}){7,}\S{1,1024}")
 
 
 def _asks_about_own_things_without_material(raw: str) -> bool:

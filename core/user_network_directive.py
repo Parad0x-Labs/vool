@@ -57,12 +57,12 @@ _NET_TERM = (
     r"(?:web|internet|inter-?net|online|on-?line|network|connectivity|connection|"
     r"wi-?fi|wifi|broadband|ethernet|cellular|signal|router|modem|hotspot|uplink|"
     r"search(?:es|ing)?|google|googl(?:e|ing)|bing|duck-?duck-?go|browse|browsing|browser|"
-    r"look(?:ing)?\s*(?:it|them|that|this)?\s*up|lookup|surf(?:ing)?|"
+    r"look(?:ing)?\s{0,32}(?:it|them|that|this)?\s{0,32}up|lookup|surf(?:ing)?|"
     r"fetch(?:es|ing)?|download(?:s|ing)?|retriev(?:e|es|ing|al)|scrape|scraping|crawl(?:ing)?|"
-    r"external\s+(?:source|sources|data|lookup|call|calls|service|services)|"
-    r"outside\s+(?:source|sources|data|help)|"
-    r"live\s+(?:data|lookup|feed)|real-?time\s+data|"
-    r"citations?|cit(?:e|ing)\s+(?:any\s+|a\s+|your\s+|the\s+)?sources?|sources?)"
+    r"external\s{1,32}(?:source|sources|data|lookup|call|calls|service|services)|"
+    r"outside\s{1,32}(?:source|sources|data|help)|"
+    r"live\s{1,32}(?:data|lookup|feed)|real-?time\s{1,32}data|"
+    r"citations?|cit(?:e|ing)\s{1,32}(?:any\s{1,32}|a\s{1,32}|your\s{1,32}|the\s{1,32})?sources?|sources?)"
 )
 
 # Statements that assert the network is unavailable or unwanted without needing a marker.
@@ -114,7 +114,7 @@ _HEDGE = re.compile(
 # this turn asks about, or nothing at all ("skip the lookup", "no googling", "don't look it up").
 _ACT_TERM = re.compile(
     r"(?:search(?:es|ing)?|googl(?:e|ing)|bing|browse|browsing|"
-    r"look(?:ing)?\s*(?:it|them|that|this)?\s*up|lookup|surf(?:ing)?|fetch(?:es|ing)?|"
+    r"look(?:ing)?\s{0,32}(?:it|them|that|this)?\s{0,32}up|lookup|surf(?:ing)?|fetch(?:es|ing)?|"
     r"download(?:s|ing)?|retriev(?:e|es|ing|al)|scrape|scraping|crawl(?:ing)?)",
     re.IGNORECASE,
 )
