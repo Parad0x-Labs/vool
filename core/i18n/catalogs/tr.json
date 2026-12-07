@@ -4674,6 +4674,8 @@
     "disclosure.allow": "Buluta gidebilir",
     "disclosure.loading": "Yükleniyor…",
     "disclosure.setting_preview": "Bulut modelleri dosyalarımı görmeden önce nelerin gönderileceğini göster",
+    "disclosure.file_tip": "Dosyalarınız doğrudan bulut modeline gitti. Önce neyin gittiğini görmek için Ayarlar'da önizlemeyi açın.",
+    "disclosure.file_tip_open": "Ayarlar",
     "disclosure.setting_note": "Bu kapalıyken kayıtlı bilgileriniz ve dosyalarınız önizleme olmadan seçtiğiniz bulut modeline gider. Sormaya ayarlı proje kuralları ve VOOL'un kendi yardımcı görevlerinin gönderdiği özel veriler yine de önizleme gerektirir.",
     "disclosure.project_rules": "Proje bulut kuralları",
     "disclosure.saved": "Kaydedildi.",
@@ -6011,7 +6013,7 @@
     "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
     "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
   },
-  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
+  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4721,6 +4721,8 @@
     "disclosure.allow": "May go to cloud",
     "disclosure.loading": "Loading…",
     "disclosure.setting_preview": "Show me what leaves before cloud models see my files",
+    "disclosure.file_tip": "Your files went straight to the cloud model. To check what leaves first, turn on the preview in Settings.",
+    "disclosure.file_tip_open": "Settings",
     "disclosure.setting_note": "When this is off, your saved facts and files go to the cloud model you chose without a preview. Project rules set to ask, and private data sent by VOOL's own helper tasks, still need a preview.",
     "disclosure.project_rules": "Project cloud rules",
     "disclosure.saved": "Saved.",

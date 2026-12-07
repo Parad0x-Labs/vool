@@ -5018,6 +5018,27 @@ async function newChatInProject(pid) {
   // own slot discipline keeps this a no-op while a turn is already running.
   if (!isChatBusy(sid)) pumpQueue(sid);
 }
+// Files go to the cloud model the owner picked without a stop (minimum friction by default). The first time
+// they did, with the preview never chosen, one calm tip names where to turn the preview on; the server says
+// when it is due (core/disclosure/settings.py) and the tip is marked seen once shown.
+let _fileTipChecking = false;
+async function maybeShowFileTip() {
+  if (_fileTipChecking) return;
+  _fileTipChecking = true;
+  try {
+    const r = await fetch('/api/disclosure/settings', { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (!j || !j.file_tip_due) return;
+    toast(pageT('disclosure.file_tip', 'Your files went straight to the cloud model. To check what leaves first, turn on the preview in Settings.'),
+          { label: pageT('disclosure.file_tip_open', 'Settings'), run: () => openSettings('permissions/cloud_disclosure') });
+    await fetch('/api/disclosure/settings', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ file_tip_seen: true }) });
+  } catch (e) {
+    // A tip that cannot be read is not shown; nothing waits on it.
+  } finally {
+    _fileTipChecking = false;
+  }
+}
 let _toastTimer = null;
 function toast(text, action) {
   let t = document.getElementById('nToast');
@@ -7308,6 +7329,7 @@ function runSummaryWords(text) {
 }
 function finishRun(run, kind, summaryText, tsIso) {
   if (run.ended) return; run.ended = true; run.status = kind;
+  if (kind === 'completed' && run.attachments && run.attachments.length) maybeShowFileTip();
   // A reply can change what Auto answers with next (a model loaded, memory used): ask again once.
   if (typeof refreshAutoLocalModel === 'function') refreshAutoLocalModel();
   // A run that was not refused held the chat's slot itself: no other holder is known now.

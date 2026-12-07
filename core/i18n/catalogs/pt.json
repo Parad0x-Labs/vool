@@ -4674,6 +4674,8 @@
     "disclosure.allow": "Pode ir para a nuvem",
     "disclosure.loading": "A carregar…",
     "disclosure.setting_preview": "Mostrar o que sai antes de os modelos na nuvem verem os meus ficheiros",
+    "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
+    "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "Com esta opção desativada, os seus factos guardados e ficheiros vão para o modelo na nuvem que escolheu sem pré-visualização. As regras do projeto definidas para perguntar e os dados privados enviados pelas tarefas auxiliares do VOOL continuam a exigir uma pré-visualização.",
     "disclosure.project_rules": "Regras de nuvem do projeto",
     "disclosure.saved": "Guardado.",
@@ -6011,7 +6013,7 @@
     "connections.provider.api_tennis.what": "Calendários, resultados em direto e rankings de ténis. Plano pago.",
     "connections.provider.datagolf.what": "Rankings, previsões e estatísticas de golfe. Plano pago."
   },
-  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
+  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

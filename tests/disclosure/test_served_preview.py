@@ -34,8 +34,12 @@ def _provider_context(provider):
 
 
 class CloudDaemon(rig.ServedDaemon):
-    def __init__(self, *args, **kwargs):
+    """A daemon whose owner turned the file preview on (it is off by default since 2026-12-07): these
+    drives prove the preview itself. ``owner_preview=False`` keeps the default."""
+
+    def __init__(self, *args, owner_preview=True, **kwargs):
         super().__init__(*args, **kwargs)
+        self.owner_preview = owner_preview
         # Separate outside servers give cloud-zero-send a real denominator:
         # background LOCAL extraction must never be counted as cloud traffic.
         self.boot_provider = rig.CapturingProvider(default='{}')
@@ -78,6 +82,9 @@ class CloudDaemon(rig.ServedDaemon):
             result = super().start(**kwargs)
             if 'pulling in the background' in self.log_tail():
                 raise AssertionError('The isolated daemon attempted an unexpected model download.')
+            if self.owner_preview:
+                # The owner's own Settings door, as the Privacy switch writes it.
+                assert _json(self.base_url + '/api/disclosure/settings', {'preview_enabled': True})['preview_enabled'] is True
             return result
         except Exception:
             self.stop()
