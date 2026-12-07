@@ -4674,6 +4674,14 @@
     "disclosure.allow": "Peut aller dans le cloud",
     "disclosure.loading": "Chargement…",
     "disclosure.setting_preview": "Me montrer ce qui part avant que les modèles cloud voient mes fichiers",
+    "settings.card.permissions.privacy.title": "Confidentialité",
+    "settings.row.privacy_main.label": "Confidentialité renforcée",
+    "settings.row.privacy_main.hint": "Un seul interrupteur. Personnaliser pour les détails.",
+    "settings.row.privacy_main.help": "Désactivé : les fichiers vont directement au modèle cloud choisi. Activé : VOOL montre ce qui part avant que les modèles cloud voient vos fichiers, et il ne cherche pas sur le web, n'ouvre pas de pages web et ne se connecte pas tout seul. Personnaliser pour choisir chaque point. Garder VOOL hors ligne, l'argent et le portefeuille ont leurs propres réglages.",
+    "settings.privacy_main.state.off": "Les fichiers vont directement au modèle choisi.",
+    "settings.privacy_main.state.on": "Vous voyez d'abord ce qui part, et VOOL reste hors du web.",
+    "settings.privacy_main.state.custom": "Personnalisé. Vos choix sous Personnaliser.",
+    "settings.privacy_main.customize": "Personnaliser",
     "disclosure.file_tip": "Vos fichiers sont allés directement au modèle cloud. Pour vérifier d'abord ce qui part, activez l'aperçu dans les Réglages.",
     "disclosure.file_tip_open": "Réglages",
     "disclosure.setting_note": "Quand cette option est désactivée, vos faits enregistrés et vos fichiers partent sans aperçu vers le modèle cloud que vous avez choisi. Les règles du projet qui demandent confirmation et les données privées envoyées par les tâches d'assistance de VOOL exigent toujours un aperçu.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "Calendriers, scores en direct et classements de tennis. Offre payante.",
     "connections.provider.datagolf.what": "Classements, prévisions et statistiques de golf. Offre payante."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

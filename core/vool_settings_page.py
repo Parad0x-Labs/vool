@@ -366,8 +366,24 @@ def _settings_groups() -> list[dict]:
             "icon": "⛊",
             "title": "Privacy & Permissions",
             "blurb": "What VOOL may do on its own, and where your data sits.",
-            "cards": [{"id": "control", "title": "What VOOL may do", "icon": "shield"}, {"id": "online", "title": "Going online", "icon": "globe"}, {"id": "data", "title": "Your data", "icon": "lock"}],
+            "cards": [{"id": "privacy", "title": "Privacy", "icon": "lock"}, {"id": "control", "title": "What VOOL may do", "icon": "shield"}, {"id": "online", "title": "Going online", "icon": "globe"}, {"id": "data", "title": "Your data", "icon": "lock"}],
             "rows": [
+                _row(
+                    id="privacy_main",
+                    card="privacy",
+                    hint="One switch. Customize for the details.",
+                    label="Extra privacy",
+                    kind="custom",
+                    widget="privacy_main",
+                    help=(
+                        "Off: files go straight to the cloud model you pick. On: VOOL shows what leaves before "
+                        "cloud models see your files, and it does not search the web, open web pages or go online "
+                        "on its own. Customize to choose each one. Keep VOOL offline, money and the wallet keep "
+                        "their own settings."
+                    ),
+                    read={"url": WEB_LOOKUPS_READ},
+                    keywords="privacy private extra preview cloud files web lookups online pages simple one switch customize restrict permit",
+                ),
                 _row(
                     id="autonomy_mode",
                     card="control",
@@ -2934,6 +2950,7 @@ function renderWidget(row, host) {
   if (w === 'answer_language') return widgetAnswerLanguage(stack);
   if (w === 'live_browser') return widgetLiveBrowser(stack);
   if (w === 'private_web') return widgetPrivateWeb(stack);
+  if (w === 'privacy_main') return widgetPrivacyMain(stack);
   if (w === 'web_lookups') return widgetWebLookups(stack);
   if (w === 'keep_offline') return widgetKeepOffline(stack);
   if (w === 'automatic_checks') return widgetAutomaticChecks(stack);
@@ -6600,6 +6617,119 @@ function widgetPrivateWeb(stack) {
   const settling = () => !!(current && !current.local_only && (current.state === 'starting' || current.state === 'down'));
   const job = window.VoolPoll ? window.VoolPoll.every('private-web-route', recheck, {fast: 2000, hot: settling, duringTurn: false, immediate: false})
     : (() => { const timer = setInterval(() => { if (!pick.isConnected) { clearInterval(timer); return; } recheck(); }, 2000); return {stop: () => clearInterval(timer)}; })();
+}
+/* "Extra privacy": one switch for ordinary people, and Customize for each choice under it (sls 2026-12-07:
+   "ordinary ppl can just check one step"). Off is the default: files go straight to the cloud model the
+   person picks. On: the file preview is on and VOOL stays off the web (no lookups, no web pages, nothing on
+   its own). Any other mix reads "Custom". Turning it off only turns the preview off: it never puts VOOL
+   online, because going online stays the person's own choice. Every tick writes through the door its own
+   row uses and is read back from it. Keep VOOL offline, money and the wallet are not part of this switch. */
+const PRIVACY_PARTS = [
+  {id: 'preview', private: true, labelKey: 'disclosure.setting_preview', labelEn: 'Show me what leaves before cloud models see my files'},
+  {id: 'web_lookups', private: false, labelKey: 'settings.row.web_lookups.label', labelEn: 'Web lookups'},
+  {id: 'live_browser', private: false, labelKey: 'settings.row.live_browser.label', labelEn: 'Allow VOOL to open web pages'},
+  {id: 'automatic_checks', private: false, labelKey: 'settings.row.automatic_checks.label', labelEn: 'Go online on its own'},
+];
+async function privacyRead() {
+  const ask = async url => { const r = await fetch(url, {cache: 'no-store'}); if (!r.ok) throw new Error('unavailable'); return r.json(); };
+  const [disclosure, browser, boundary] = await Promise.all([ask('/api/disclosure/settings'), ask('/api/browser/settings'), ask(WEB_LOOKUPS_URL)]);
+  if (typeof disclosure.preview_enabled !== 'boolean' || typeof browser.enabled !== 'boolean'
+      || typeof boundary.allow_web_fallback !== 'boolean' || typeof boundary.outbound_enabled !== 'boolean') throw new Error('unreadable');
+  noteSource(WEB_LOOKUPS_URL, boundary); noteSource('/api/browser/settings', browser);
+  return {preview: disclosure.preview_enabled, web_lookups: boundary.allow_web_fallback && !boundary.local_only_mode,
+          live_browser: browser.enabled, automatic_checks: boundary.outbound_enabled && !boundary.local_only_mode,
+          localOnly: boundary.local_only_mode === true, webOn: boundary.allow_web_fallback === true};
+}
+async function privacyWrite(id, want) {
+  let r;
+  if (id === 'preview') r = await fetch('/api/disclosure/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({preview_enabled: want})});
+  else if (id === 'live_browser') r = await fetch('/api/browser/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled: want})});
+  else r = await fetch('/api/onboarding/pact/boundary', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key: id, value: want})});
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.ok === false) throw new Error('not_saved');
+}
+function privacyMode(v) {
+  if (PRIVACY_PARTS.every(p => v[p.id] === p.private)) return 'on';
+  return v.preview ? 'custom' : 'off';
+}
+function widgetPrivacyMain(stack) {
+  const line = el('div', 'inline'); const sw = el('button', 'sw'); sw.type = 'button'; sw.setAttribute('role', 'switch');
+  sw.id = 'privacyMainSwitch'; sw.setAttribute('aria-label', T('settings.row.privacy_main.label', 'Extra privacy'));
+  const word = el('span', 'subtle'); word.id = 'privacyMainState';
+  line.appendChild(sw); line.appendChild(word);
+  const st = el('div', 'state idle'); st.setAttribute('role', 'status');
+  const more = el('details', 'vs-learn'); more.id = 'privacyCustomize';
+  more.appendChild(el('summary', '', T('settings.privacy_main.customize', 'Customize')));
+  const list = el('div', 'vs-learn-body');
+  const ticks = {};
+  for (const part of PRIVACY_PARTS) {
+    const label = el('label', 'inline'); const box = el('input'); box.type = 'checkbox'; box.dataset.privacyPart = part.id;
+    label.appendChild(box); label.appendChild(el('span', '', T(part.labelKey, part.labelEn)));
+    list.appendChild(label); ticks[part.id] = box;
+  }
+  const note = el('div', 'subtle'); list.appendChild(note);
+  more.appendChild(list);
+  stack.appendChild(line); stack.appendChild(st); stack.appendChild(more);
+  let current = null, busy = false;
+  const words = {
+    off: T('settings.privacy_main.state.off', 'Files go straight to the model you pick.'),
+    on: T('settings.privacy_main.state.on', 'You see what leaves first, and VOOL stays off the web.'),
+    custom: T('settings.privacy_main.state.custom', 'Custom. Your own choices under Customize.'),
+  };
+  const paint = () => {
+    if (!current) { sw.disabled = true; word.textContent = ''; return; }
+    const mode = privacyMode(current);
+    sw.setAttribute('aria-checked', mode === 'on' ? 'true' : 'false');
+    sw.dataset.mode = mode; word.textContent = words[mode]; sw.disabled = busy;
+    for (const part of PRIVACY_PARTS) {
+      const box = ticks[part.id]; box.checked = current[part.id] === true;
+      // Going online is vetoed while Keep VOOL offline is on; web pages also need Web lookups.
+      box.disabled = busy || (!box.checked && part.id !== 'preview'
+        && (current.localOnly || (part.id === 'live_browser' && !current.webOn)));
+    }
+    note.textContent = current.localOnly ? T('settings.row.web_lookups.local_only_note', LOCAL_ONLY_NOTE_EN) : '';
+  };
+  const reread = async () => {
+    try { current = await privacyRead(); } catch (e) { current = null; }
+    paint();
+    document.dispatchEvent(new CustomEvent('vool:boundary-changed', {detail: {key: 'privacy_main'}}));
+    return current;
+  };
+  const apply = async changes => {
+    // Show the choice while it is saved; the read-back below replaces it with what the doors hold.
+    current = Object.assign({}, current, Object.fromEntries(changes));
+    busy = true; paint(); st.className = 'state saving'; st.textContent = T('settings.switch.saving', 'Saving…');
+    let failed = false;
+    for (const [id, want] of changes) {
+      try { await privacyWrite(id, want); } catch (e) { failed = true; }
+    }
+    busy = false;
+    const back = await reread();
+    const held = back && changes.every(([id, want]) => back[id] === want);
+    st.className = held && !failed ? 'state saved' : 'state failed';
+    st.textContent = held && !failed ? T('settings.switch.saved', 'Saved') : T('settings.row_not_saved', "Couldn’t save that just now. Try again.");
+  };
+  sw.addEventListener('click', () => {
+    if (!current || busy) return;
+    // On -> off turns the preview off and nothing else: VOOL never goes online because of this switch.
+    if (privacyMode(current) === 'on') return apply([['preview', false]]);
+    // Order: the browser before Web lookups (it needs them), then going online on its own, then the preview.
+    return apply([['live_browser', false], ['web_lookups', false], ['automatic_checks', false], ['preview', true]]
+      .filter(([id, want]) => current[id] !== want));
+  });
+  for (const part of PRIVACY_PARTS) {
+    ticks[part.id].addEventListener('change', () => {
+      if (!current || busy) return;
+      const want = ticks[part.id].checked;
+      // Web pages need Web lookups; turning lookups off takes the browser with it, as its own row does.
+      const changes = part.id === 'web_lookups' && !want && current.live_browser ? [['live_browser', false], ['web_lookups', false]] : [[part.id, want]];
+      apply(changes);
+    });
+  }
+  reread();
+  const follow = e => { if (!sw.isConnected) { document.removeEventListener('vool:boundary-changed', follow); return; }
+    if (!busy && !(e && e.detail && e.detail.key === 'privacy_main')) reread(); };
+  document.addEventListener('vool:boundary-changed', follow);
 }
 function widgetWebLookups(stack) {
   return boundarySwitchWidget(stack, {

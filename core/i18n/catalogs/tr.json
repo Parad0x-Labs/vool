@@ -4674,6 +4674,14 @@
     "disclosure.allow": "Buluta gidebilir",
     "disclosure.loading": "Yükleniyor…",
     "disclosure.setting_preview": "Bulut modelleri dosyalarımı görmeden önce nelerin gönderileceğini göster",
+    "settings.card.permissions.privacy.title": "Gizlilik",
+    "settings.row.privacy_main.label": "Ek gizlilik",
+    "settings.row.privacy_main.hint": "Tek anahtar. Ayrıntılar için Özelleştir.",
+    "settings.row.privacy_main.help": "Kapalı: dosyalar seçtiğiniz bulut modeline doğrudan gider. Açık: VOOL, bulut modelleri dosyalarınızı görmeden önce neyin gittiğini gösterir; web'de arama yapmaz, web sayfası açmaz ve kendi kendine çevrimiçi olmaz. Her birini Özelleştir'den seçin. VOOL'u çevrimdışı tutma, para ve cüzdanın kendi ayarları vardır.",
+    "settings.privacy_main.state.off": "Dosyalar seçtiğiniz modele doğrudan gider.",
+    "settings.privacy_main.state.on": "Önce neyin gittiğini görürsünüz ve VOOL web'den uzak durur.",
+    "settings.privacy_main.state.custom": "Özel. Seçimleriniz Özelleştir altında.",
+    "settings.privacy_main.customize": "Özelleştir",
     "disclosure.file_tip": "Dosyalarınız doğrudan bulut modeline gitti. Önce neyin gittiğini görmek için Ayarlar'da önizlemeyi açın.",
     "disclosure.file_tip_open": "Ayarlar",
     "disclosure.setting_note": "Bu kapalıyken kayıtlı bilgileriniz ve dosyalarınız önizleme olmadan seçtiğiniz bulut modeline gider. Sormaya ayarlı proje kuralları ve VOOL'un kendi yardımcı görevlerinin gönderdiği özel veriler yine de önizleme gerektirir.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
     "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

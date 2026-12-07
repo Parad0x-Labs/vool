@@ -4674,6 +4674,14 @@
     "disclosure.allow": "Galima siųsti į debesiją",
     "disclosure.loading": "Įkeliama…",
     "disclosure.setting_preview": "Rodyti, kas išsiunčiama, prieš debesijos modeliams pamatant mano failus",
+    "settings.card.permissions.privacy.title": "Privatumas",
+    "settings.row.privacy_main.label": "Daugiau privatumo",
+    "settings.row.privacy_main.hint": "Vienas jungiklis. Smulkmenos – skiltyje Pritaikyti.",
+    "settings.row.privacy_main.help": "Išjungta: failai keliauja tiesiai jūsų pasirinktam debesies modeliui. Įjungta: VOOL parodo, kas išsiunčiama, prieš debesies modeliams matant jūsų failus, ir neieško internete, neatidaro tinklalapių bei pats neprisijungia. Skiltyje Pritaikyti pasirinkite kiekvieną atskirai. VOOL laikymas neprisijungus, pinigai ir piniginė turi savo nustatymus.",
+    "settings.privacy_main.state.off": "Failai keliauja tiesiai pasirinktam modeliui.",
+    "settings.privacy_main.state.on": "Pirma matote, kas išsiunčiama, o VOOL lieka atokiau nuo interneto.",
+    "settings.privacy_main.state.custom": "Savaip. Jūsų pasirinkimai skiltyje Pritaikyti.",
+    "settings.privacy_main.customize": "Pritaikyti",
     "disclosure.file_tip": "Jūsų failai nukeliavo tiesiai debesies modeliui. Kad pirma matytumėte, kas išsiunčiama, įjunkite peržiūrą nustatymuose.",
     "disclosure.file_tip_open": "Nustatymai",
     "disclosure.setting_note": "Kai tai išjungta, jūsų išsaugoti faktai ir failai be peržiūros siunčiami jūsų pasirinktam debesies modeliui. Projekto taisyklėms, kurios prašo patvirtinimo, ir privatiems duomenims, kuriuos siunčia VOOL pagalbinės užduotys, peržiūra vis tiek reikalinga.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
     "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

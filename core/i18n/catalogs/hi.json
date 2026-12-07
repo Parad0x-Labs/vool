@@ -4674,6 +4674,14 @@
     "disclosure.allow": "क्लाउड पर भेजने की अनुमति",
     "disclosure.loading": "लोड हो रहा है…",
     "disclosure.setting_preview": "क्लाउड मॉडल मेरी फ़ाइलें देखें, उससे पहले दिखाएँ कि क्या भेजा जाएगा",
+    "settings.card.permissions.privacy.title": "गोपनीयता",
+    "settings.row.privacy_main.label": "अतिरिक्त गोपनीयता",
+    "settings.row.privacy_main.hint": "एक स्विच। विवरण कस्टमाइज़ में।",
+    "settings.row.privacy_main.help": "बंद: फ़ाइलें सीधे आपके चुने क्लाउड मॉडल को जाती हैं। चालू: क्लाउड मॉडल के फ़ाइलें देखने से पहले VOOL दिखाता है कि क्या जा रहा है, और वेब पर खोज नहीं करता, वेब पेज नहीं खोलता और अपने आप ऑनलाइन नहीं जाता। हर एक को कस्टमाइज़ में चुनें। VOOL को ऑफ़लाइन रखना, पैसे और वॉलेट की अपनी सेटिंग्स हैं।",
+    "settings.privacy_main.state.off": "बंद। फ़ाइलें सीधे चुने गए मॉडल को जाती हैं।",
+    "settings.privacy_main.state.on": "चालू। आप पहले देखते हैं कि क्या जा रहा है, और VOOL वेब से दूर रहता है।",
+    "settings.privacy_main.state.custom": "कस्टम। कस्टमाइज़ में आपकी पसंद।",
+    "settings.privacy_main.customize": "कस्टमाइज़",
     "disclosure.file_tip": "आपकी फ़ाइलें सीधे क्लाउड मॉडल को गईं। पहले यह देखने के लिए कि क्या भेजा जाता है, सेटिंग्स में पूर्वावलोकन चालू करें।",
     "disclosure.file_tip_open": "सेटिंग्स",
     "disclosure.setting_note": "इसे बंद करने पर आपके सहेजे गए तथ्य और फ़ाइलें बिना पूर्वावलोकन के आपके चुने हुए क्लाउड मॉडल को जाती हैं। पूछने के लिए सेट किए गए प्रोजेक्ट नियमों और VOOL के अपने सहायक कार्यों द्वारा भेजे गए निजी डेटा के लिए अब भी पूर्वावलोकन चाहिए।",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "टेनिस के कार्यक्रम, लाइव स्कोर और रैंकिंग। सशुल्क प्लान।",
     "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।"
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

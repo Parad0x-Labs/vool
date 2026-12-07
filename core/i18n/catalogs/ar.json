@@ -4674,6 +4674,14 @@
     "disclosure.allow": "يُسمح بإرساله إلى السحابة",
     "disclosure.loading": "جارٍ التحميل…",
     "disclosure.setting_preview": "أرني ما سيغادر جهازي قبل أن ترى النماذج السحابية ملفاتي",
+    "settings.card.permissions.privacy.title": "الخصوصية",
+    "settings.row.privacy_main.label": "خصوصية إضافية",
+    "settings.row.privacy_main.hint": "مفتاح واحد. التفاصيل في التخصيص.",
+    "settings.row.privacy_main.help": "إيقاف: تذهب الملفات مباشرة إلى نموذج السحابة الذي تختاره. تشغيل: يعرض VOOL ما سيُرسل قبل أن ترى نماذج السحابة ملفاتك، ولا يبحث في الويب ولا يفتح صفحات الويب ولا يتصل بالإنترنت من تلقاء نفسه. اختر كل خيار من التخصيص. لإبقاء VOOL دون اتصال وللمال والمحفظة إعدادات خاصة بها.",
+    "settings.privacy_main.state.off": "تذهب الملفات مباشرة إلى النموذج الذي تختاره.",
+    "settings.privacy_main.state.on": "ترى أولاً ما سيُرسل، ويبقى VOOL بعيداً عن الويب.",
+    "settings.privacy_main.state.custom": "مخصص. اختياراتك في التخصيص.",
+    "settings.privacy_main.customize": "تخصيص",
     "disclosure.file_tip": "ذهبت ملفاتك مباشرة إلى نموذج السحابة. لمراجعة ما يُرسل أولاً، شغّل المعاينة في الإعدادات.",
     "disclosure.file_tip_open": "الإعدادات",
     "disclosure.setting_note": "عند إيقاف هذا الخيار، تُرسل حقائقك وملفاتك المحفوظة إلى النموذج السحابي الذي اخترته دون معاينة. أما قواعد المشروع المضبوطة على السؤال، والبيانات الخاصة التي ترسلها مهام VOOL المساعدة، فلا تزال تتطلب معاينة.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
     "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
