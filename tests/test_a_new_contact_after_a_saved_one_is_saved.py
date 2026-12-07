@@ -51,7 +51,7 @@ def _phone(rng: random.Random) -> str:
 def _contacts_tool_number(prompt: str) -> int:
     """The number the judge's question gives the Contacts choice (the last list in the prompt is the real one)."""
     line = [row for row in prompt.splitlines() if row.startswith("Tools:")][-1]
-    found = re.search(r'(\d+)\. "Contacts:', line)
+    found = re.search(r'(\d{1,4})\. "Contacts:', line)
     return int(found.group(1)) if found else 0
 
 

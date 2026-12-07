@@ -397,7 +397,7 @@ def test_every_script_on_the_page_parses(ui_locale: str, tmp_path) -> None:
     if not node:
         pytest.skip("node not available to parse the Settings page scripts")
     html = render_vool_settings_html(ui_locale=ui_locale)
-    scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S)
+    scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script[^>]*>", html, re.S | re.I)
     assert scripts
     broken = []
     for index, body in enumerate(scripts):

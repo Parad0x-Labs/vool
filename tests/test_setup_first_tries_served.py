@@ -49,7 +49,7 @@ class _AskProvider(_Provider):
             return '{"answer": "keep"}' if self.tool == "remember" else '{"answer": "none"}'
         if "The assistant has the tools below" in said:
             tools_line = [line for line in said.splitlines() if line.startswith("Tools: ")][-1]
-            for number, desc in re.findall(r'(\d+)\. "([^"]*)"', tools_line):
+            for number, desc in re.findall(r'(\d{1,4})\. "([^"]*)"', tools_line):
                 if number != "0" and any(word in desc.lower() for word in self.words):
                     return '{"answer": [%s]}' % number
             return '{"answer": [0]}'

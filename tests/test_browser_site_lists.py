@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -610,5 +611,5 @@ def test_the_chat_says_why_a_listed_site_was_not_opened():
     from core.agent_runtime import action_honesty_validator as validator
 
     said = validator._unanswered_browser_response({"op": "navigate", "url": "https://bad.example.com/", "status": "harmful_site"})
-    assert "https://bad.example.com/" in said and "did not open it on this turn" in said
+    assert re.search(re.escape("https://bad.example.com/"), said) and "did not open it on this turn" in said
     assert said != validator._UNANSWERED_BROWSER_FALLBACK.format(url="https://bad.example.com/")
