@@ -4671,6 +4671,14 @@
     "disclosure.allow": "允许发送到云端",
     "disclosure.loading": "正在加载…",
     "disclosure.setting_preview": "在云端模型看到我的文件之前，先显示将发送的内容",
+    "settings.card.permissions.privacy.title": "隐私",
+    "settings.row.privacy_main.label": "额外隐私",
+    "settings.row.privacy_main.hint": "一个开关。细节在“自定义”中。",
+    "settings.row.privacy_main.help": "关闭：文件直接发送给你选择的云端模型。开启：在云端模型看到你的文件前先显示要发送的内容，并且不搜索网页、不打开网页、不自行联网。在“自定义”中可逐项选择。保持离线、资金和钱包有各自的设置。",
+    "settings.privacy_main.state.off": "文件直接发送给你选择的模型。",
+    "settings.privacy_main.state.on": "你会先看到要发送的内容，VOOL 不使用网络。",
+    "settings.privacy_main.state.custom": "自定义。按你在“自定义”中的选择。",
+    "settings.privacy_main.customize": "自定义",
     "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
     "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，敏感内容和项目规则仍可能要求预览。",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "打开",
     "chat.link_check.title": "打开前请检查此地址"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

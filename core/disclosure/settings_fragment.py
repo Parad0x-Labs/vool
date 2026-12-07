@@ -39,6 +39,8 @@ def render_settings_fragment() -> str:
     try{
       const [settings,data]=await Promise.all([api('settings'),api('projects')]);check.checked=settings.preview_enabled;check.disabled=false;status.textContent='';
       check.onchange=async()=>{const wanted=check.checked;check.disabled=true;try{await api('settings',{preview_enabled:wanted});const saved=await api('settings');if(saved.preview_enabled!==wanted)throw new Error();check.checked=saved.preview_enabled;status.textContent=tr('saved','Saved.');}catch(_){check.checked=!wanted;status.textContent=tr('settings_failed','Not saved. Refresh and try again.');}finally{check.disabled=false;}};
+      // The Extra privacy switch on the same page writes this setting too: follow it at once.
+      document.addEventListener('vool:boundary-changed',async()=>{if(!check.isConnected||check.disabled)return;try{check.checked=(await api('settings')).preview_enabled;}catch(_){}});
       if(!data.projects.length)projects.append(node('p',tr('no_projects','Create a project to choose which folders cloud models may see.')));
       for(const project of data.projects)mountProject(projects,project);
     }catch(_){status.textContent=tr('settings_unreadable','Privacy settings could not be read. Nothing changed.');}

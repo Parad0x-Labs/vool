@@ -4671,6 +4671,14 @@
     "disclosure.allow": "Pode ir para a nuvem",
     "disclosure.loading": "A carregar…",
     "disclosure.setting_preview": "Mostrar o que sai antes de os modelos na nuvem verem os meus ficheiros",
+    "settings.card.permissions.privacy.title": "Privacidade",
+    "settings.row.privacy_main.label": "Privacidade extra",
+    "settings.row.privacy_main.hint": "Um só interruptor. Personalize para os detalhes.",
+    "settings.row.privacy_main.help": "Desligado: os arquivos vão direto para o modelo na nuvem que você escolhe. Ligado: o VOOL mostra o que sai antes que modelos na nuvem vejam seus arquivos, e não pesquisa na web, não abre páginas nem fica online sozinho. Personalize para escolher cada um. Manter o VOOL offline, dinheiro e carteira têm suas próprias configurações.",
+    "settings.privacy_main.state.off": "Os arquivos vão direto para o modelo escolhido.",
+    "settings.privacy_main.state.on": "Você vê primeiro o que sai, e o VOOL fica fora da web.",
+    "settings.privacy_main.state.custom": "Personalizado. Suas escolhas em Personalizar.",
+    "settings.privacy_main.customize": "Personalizar",
     "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
     "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "O conteúdo sensível e as regras do projeto podem continuar a exigir uma pré-visualização com esta opção desativada.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "Abrir",
     "chat.link_check.title": "Verifique este endereço antes de abrir"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

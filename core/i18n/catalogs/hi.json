@@ -4671,6 +4671,14 @@
     "disclosure.allow": "क्लाउड पर भेजने की अनुमति",
     "disclosure.loading": "लोड हो रहा है…",
     "disclosure.setting_preview": "क्लाउड मॉडल मेरी फ़ाइलें देखें, उससे पहले दिखाएँ कि क्या भेजा जाएगा",
+    "settings.card.permissions.privacy.title": "गोपनीयता",
+    "settings.row.privacy_main.label": "अतिरिक्त गोपनीयता",
+    "settings.row.privacy_main.hint": "एक स्विच। विवरण कस्टमाइज़ में।",
+    "settings.row.privacy_main.help": "बंद: फ़ाइलें सीधे आपके चुने क्लाउड मॉडल को जाती हैं। चालू: क्लाउड मॉडल के फ़ाइलें देखने से पहले VOOL दिखाता है कि क्या जा रहा है, और वेब पर खोज नहीं करता, वेब पेज नहीं खोलता और अपने आप ऑनलाइन नहीं जाता। हर एक को कस्टमाइज़ में चुनें। VOOL को ऑफ़लाइन रखना, पैसे और वॉलेट की अपनी सेटिंग्स हैं।",
+    "settings.privacy_main.state.off": "बंद। फ़ाइलें सीधे चुने गए मॉडल को जाती हैं।",
+    "settings.privacy_main.state.on": "चालू। आप पहले देखते हैं कि क्या जा रहा है, और VOOL वेब से दूर रहता है।",
+    "settings.privacy_main.state.custom": "कस्टम। कस्टमाइज़ में आपकी पसंद।",
+    "settings.privacy_main.customize": "कस्टमाइज़",
     "disclosure.file_tip": "आपकी फ़ाइलें सीधे क्लाउड मॉडल को गईं। पहले यह देखने के लिए कि क्या भेजा जाता है, सेटिंग्स में पूर्वावलोकन चालू करें।",
     "disclosure.file_tip_open": "सेटिंग्स",
     "disclosure.setting_note": "इसे बंद करने पर भी संवेदनशील सामग्री और प्रोजेक्ट नियमों के लिए पूर्वावलोकन आवश्यक हो सकता है।",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "खोलें",
     "chat.link_check.title": "खोलने से पहले यह पता जाँचें"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

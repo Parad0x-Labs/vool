@@ -4671,6 +4671,14 @@
     "disclosure.allow": "Можно отправлять в облако",
     "disclosure.loading": "Загрузка…",
     "disclosure.setting_preview": "Показывать отправляемые данные до того, как облачные модели увидят мои файлы",
+    "settings.card.permissions.privacy.title": "Конфиденциальность",
+    "settings.row.privacy_main.label": "Больше конфиденциальности",
+    "settings.row.privacy_main.hint": "Один переключатель. Подробности в разделе «Настроить».",
+    "settings.row.privacy_main.help": "Выкл.: файлы идут прямо в выбранную облачную модель. Вкл.: VOOL показывает, что уходит, прежде чем облачные модели увидят ваши файлы, и не ищет в интернете, не открывает веб-страницы и не выходит в сеть сам. В разделе «Настроить» можно выбрать каждое. Офлайн-режим VOOL, деньги и кошелёк настраиваются отдельно.",
+    "settings.privacy_main.state.off": "Файлы идут прямо в выбранную модель.",
+    "settings.privacy_main.state.on": "Сначала вы видите, что уходит, и VOOL не выходит в интернет.",
+    "settings.privacy_main.state.custom": "Свои настройки. Ваш выбор в разделе «Настроить».",
+    "settings.privacy_main.customize": "Настроить",
     "disclosure.file_tip": "Ваши файлы ушли прямо в облачную модель. Чтобы сначала видеть, что отправляется, включите предпросмотр в настройках.",
     "disclosure.file_tip_open": "Настройки",
     "disclosure.setting_note": "Конфиденциальные данные и правила проекта могут требовать предпросмотра, даже если эта настройка отключена.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "Открыть",
     "chat.link_check.title": "Проверьте адрес перед открытием"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

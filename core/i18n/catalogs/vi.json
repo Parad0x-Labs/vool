@@ -4671,6 +4671,14 @@
     "disclosure.allow": "Được phép lên đám mây",
     "disclosure.loading": "Đang tải…",
     "disclosure.setting_preview": "Cho tôi xem nội dung sắp gửi trước khi mô hình đám mây thấy tệp của tôi",
+    "settings.card.permissions.privacy.title": "Quyền riêng tư",
+    "settings.row.privacy_main.label": "Riêng tư hơn",
+    "settings.row.privacy_main.hint": "Một công tắc. Chi tiết trong Tùy chỉnh.",
+    "settings.row.privacy_main.help": "Tắt: tệp được gửi thẳng đến mô hình đám mây bạn chọn. Bật: VOOL cho bạn xem những gì được gửi trước khi mô hình đám mây thấy tệp, và không tìm trên web, không mở trang web, không tự kết nối mạng. Chọn từng mục trong Tùy chỉnh. Chế độ ngoại tuyến, tiền và ví có cài đặt riêng.",
+    "settings.privacy_main.state.off": "Tệp được gửi thẳng đến mô hình bạn chọn.",
+    "settings.privacy_main.state.on": "Bạn xem trước những gì được gửi, và VOOL không dùng web.",
+    "settings.privacy_main.state.custom": "Tùy chỉnh. Lựa chọn của bạn trong Tùy chỉnh.",
+    "settings.privacy_main.customize": "Tùy chỉnh",
     "disclosure.file_tip": "Tệp của bạn đã được gửi thẳng đến mô hình đám mây. Để xem trước những gì được gửi, hãy bật bản xem trước trong Cài đặt.",
     "disclosure.file_tip_open": "Cài đặt",
     "disclosure.setting_note": "Nội dung nhạy cảm và quy tắc dự án vẫn có thể yêu cầu xem trước khi tắt tùy chọn này.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "Mở",
     "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

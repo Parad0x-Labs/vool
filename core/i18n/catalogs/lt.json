@@ -4671,6 +4671,14 @@
     "disclosure.allow": "Galima siųsti į debesiją",
     "disclosure.loading": "Įkeliama…",
     "disclosure.setting_preview": "Rodyti, kas išsiunčiama, prieš debesijos modeliams pamatant mano failus",
+    "settings.card.permissions.privacy.title": "Privatumas",
+    "settings.row.privacy_main.label": "Daugiau privatumo",
+    "settings.row.privacy_main.hint": "Vienas jungiklis. Smulkmenos – skiltyje Pritaikyti.",
+    "settings.row.privacy_main.help": "Išjungta: failai keliauja tiesiai jūsų pasirinktam debesies modeliui. Įjungta: VOOL parodo, kas išsiunčiama, prieš debesies modeliams matant jūsų failus, ir neieško internete, neatidaro tinklalapių bei pats neprisijungia. Skiltyje Pritaikyti pasirinkite kiekvieną atskirai. VOOL laikymas neprisijungus, pinigai ir piniginė turi savo nustatymus.",
+    "settings.privacy_main.state.off": "Failai keliauja tiesiai pasirinktam modeliui.",
+    "settings.privacy_main.state.on": "Pirma matote, kas išsiunčiama, o VOOL lieka atokiau nuo interneto.",
+    "settings.privacy_main.state.custom": "Savaip. Jūsų pasirinkimai skiltyje Pritaikyti.",
+    "settings.privacy_main.customize": "Pritaikyti",
     "disclosure.file_tip": "Jūsų failai nukeliavo tiesiai debesies modeliui. Kad pirma matytumėte, kas išsiunčiama, įjunkite peržiūrą nustatymuose.",
     "disclosure.file_tip_open": "Nustatymai",
     "disclosure.setting_note": "Net ir išjungus šią parinktį jautriam turiniui ir projekto taisyklėms gali reikėti peržiūros.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "Atidaryti",
     "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

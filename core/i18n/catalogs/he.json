@@ -4671,6 +4671,14 @@
     "disclosure.allow": "מותר לשלוח לענן",
     "disclosure.loading": "בטעינה…",
     "disclosure.setting_preview": "להראות מה יוצא לפני שמודלי ענן רואים את הקבצים שלי",
+    "settings.card.permissions.privacy.title": "פרטיות",
+    "settings.row.privacy_main.label": "פרטיות נוספת",
+    "settings.row.privacy_main.hint": "מתג אחד. הפרטים בהתאמה אישית.",
+    "settings.row.privacy_main.help": "כבוי: קבצים נשלחים ישירות למודל הענן שבחרת. מופעל: VOOL מראה מה יוצא לפני שמודלי ענן רואים את הקבצים שלך, ואינו מחפש ברשת, אינו פותח דפי אינטרנט ואינו מתחבר מעצמו. בהתאמה אישית בוחרים כל אחד. ל-VOOL במצב לא מקוון, לכסף ולארנק יש הגדרות משלהם.",
+    "settings.privacy_main.state.off": "קבצים נשלחים ישירות למודל שבחרת.",
+    "settings.privacy_main.state.on": "רואים קודם מה יוצא, ו-VOOL נשאר מחוץ לרשת.",
+    "settings.privacy_main.state.custom": "מותאם. הבחירות שלך בהתאמה אישית.",
+    "settings.privacy_main.customize": "התאמה אישית",
     "disclosure.file_tip": "הקבצים שלך נשלחו ישירות למודל הענן. כדי לבדוק קודם מה יוצא, הפעל את התצוגה המקדימה בהגדרות.",
     "disclosure.file_tip_open": "הגדרות",
     "disclosure.setting_note": "תוכן רגיש וכללי הפרויקט עדיין עשויים לחייב תצוגה מקדימה כשהאפשרות כבויה.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "פתיחה",
     "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

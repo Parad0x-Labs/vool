@@ -4671,6 +4671,14 @@
     "disclosure.allow": "Buluta gidebilir",
     "disclosure.loading": "Yükleniyor…",
     "disclosure.setting_preview": "Bulut modelleri dosyalarımı görmeden önce nelerin gönderileceğini göster",
+    "settings.card.permissions.privacy.title": "Gizlilik",
+    "settings.row.privacy_main.label": "Ek gizlilik",
+    "settings.row.privacy_main.hint": "Tek anahtar. Ayrıntılar için Özelleştir.",
+    "settings.row.privacy_main.help": "Kapalı: dosyalar seçtiğiniz bulut modeline doğrudan gider. Açık: VOOL, bulut modelleri dosyalarınızı görmeden önce neyin gittiğini gösterir; web'de arama yapmaz, web sayfası açmaz ve kendi kendine çevrimiçi olmaz. Her birini Özelleştir'den seçin. VOOL'u çevrimdışı tutma, para ve cüzdanın kendi ayarları vardır.",
+    "settings.privacy_main.state.off": "Dosyalar seçtiğiniz modele doğrudan gider.",
+    "settings.privacy_main.state.on": "Önce neyin gittiğini görürsünüz ve VOOL web'den uzak durur.",
+    "settings.privacy_main.state.custom": "Özel. Seçimleriniz Özelleştir altında.",
+    "settings.privacy_main.customize": "Özelleştir",
     "disclosure.file_tip": "Dosyalarınız doğrudan bulut modeline gitti. Önce neyin gittiğini görmek için Ayarlar'da önizlemeyi açın.",
     "disclosure.file_tip_open": "Ayarlar",
     "disclosure.setting_note": "Bu kapalıyken de hassas içerik ve proje kuralları önizleme gerektirebilir.",
@@ -5981,7 +5989,7 @@
     "chat.link_check.open": "Aç",
     "chat.link_check.title": "Açmadan önce bu adresi kontrol edin"
   },
-  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
+  "source_catalog_sha256": "a9ea19370707b7d7e4404be9564a36a0ff48b0a4b0e2368e5bf0f62f62ca5090",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
