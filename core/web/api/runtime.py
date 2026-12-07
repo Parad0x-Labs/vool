@@ -1012,6 +1012,35 @@ def _bootstrap_public_hive_auth(*, project_root: Path, target_path: Path) -> dic
     return ensure_public_hive_auth(project_root=project_root, target_path=target_path)
 
 
+def _log_no_in_process_library(env: dict[str, str]) -> None:
+    """Say what boot's backend check found, in words that match what it checks (cut list 91).
+
+    The check is BackendManager's in-process model library (MLX, PyTorch, ONNX Runtime). VOOL does not need
+    one when a local model server answers, which is how local models run in the packaged app; "No local
+    backend found" read as a failure on every start while Ollama served qwen3:8b fine. The server is asked
+    once, briefly. A server that is still starting is not a fault: the router keeps asking it per turn.
+    """
+    library = "No in-process model library (MLX, PyTorch or ONNX Runtime) is installed"
+    if not local_models_enabled(env=env):
+        logger.info("%s and local models are off; answers come from cloud models.", library)
+        return
+    base_url = ollama_base_url(env)
+    if not _automatic_ollama_access_allowed(env):
+        logger.info("%s; local models run through the local model server at %s when one is set up.", library, base_url)
+        return
+    from core.local_ollama_inventory import _ollama_models_payload
+
+    try:
+        answered = isinstance(_ollama_models_payload(env=env, base_url=base_url, path="/api/tags", timeout_seconds=2.0), list)
+    except Exception:
+        answered = False
+    if answered:
+        logger.info("%s; local models run through the local model server at %s.", library, base_url)
+    else:
+        logger.info("%s, and the local model server at %s has not answered yet; VOOL asks it again for each turn.",
+                    library, base_url)
+
+
 def bootstrap_runtime_services(
     *, project_root: Path, workstation_version: str, run_prewarm: bool = True
 ) -> RuntimeServices:
@@ -1326,7 +1355,7 @@ def bootstrap_runtime_services(
     if selection is None:
         raise RuntimeError("API bootstrap did not resolve a backend selection.")
     if selection.backend_name == "remote_only":
-        logger.warning("No local backend found. Continuing in remote-only mode.")
+        _log_no_in_process_library(provider_env)
 
     persona = load_active_persona("default")
     display_name = get_agent_display_name()
