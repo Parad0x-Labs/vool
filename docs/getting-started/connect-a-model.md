@@ -20,7 +20,8 @@ llama.cpp or a similar app can be added with **Find local servers**. Details are
 
 ## Cloud
 
-Add a provider key in **Settings → API Keys**. The key is kept in an encrypted file on this
+Add a provider key in **Settings → Connections** (**Settings → API Keys** in the 0.8.0-beta
+downloads). The key is kept in an encrypted file on this
 computer (see [Security model](../trust/security.md#keys)) and is used to make requests
 **from your machine directly to the provider**. See [Provider keys](../guides/provider-keys.md).
 

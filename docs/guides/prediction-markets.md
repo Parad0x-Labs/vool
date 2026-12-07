@@ -4,13 +4,16 @@ description: Connect Kalshi and Polymarket, see your balance and positions, let 
 
 # Prediction markets
 
+> **Not in the 0.8.0-beta downloads.** Prediction markets were added on `main` after 0.8.0 and
+> ship in the next release. The 0.8.0-beta app has no Prediction markets section.
+
 VOOL can connect to your **Kalshi** and **Polymarket** accounts to read your balance and the value
 of your positions. Polymarket is read-only. On Kalshi, VOOL can also place bets for you, but only
 after you turn betting on with your own limits, and only bets you approve or that a permission you
 gave covers. See [Kalshi bets](#kalshi-bets). VOOL never sells, changes or cancels an order, and
 never moves money in or out of your account.
 
-Both live in **Settings → API Keys → Prediction markets**. Each has **Connect** and **Help to
+Both live in **Settings → Connections → Prediction markets**. Each has **Connect** and **Help to
 connect**. Nothing contacts Kalshi or Polymarket until you press **Check and save**.
 
 ## Kalshi
@@ -46,22 +49,24 @@ VOOL never asks for your password, private key or recovery phrase.
 
 ## Your connections
 
-Saved connections are listed under **Prediction markets** in **Your keys**:
+A saved connection is listed on the **Connected** card at the top of **Settings → Connections**:
 
 * **Test** reads the balance (Kalshi) or the position value (Polymarket) again and shows it.
-* **Remove** deletes the connection from this machine. Nothing is sent anywhere. To stop a Kalshi
-  key working everywhere, also delete it on Kalshi.
+* **Change key** (Kalshi) or **Change address** (Polymarket) replaces what you saved.
+* **Disconnect** asks first, then deletes the connection from this computer. Nothing is sent
+  anywhere. To stop a Kalshi key working everywhere, also delete it on Kalshi.
 
 ## Kalshi bets
 
-Betting is off until you turn it on. It lives under **Kalshi bets** in **Settings → API Keys →
+Betting is off until you turn it on. It lives under **Kalshi bets** in **Settings → Connections →
 Prediction markets**, and needs a connected Kalshi key.
 
 ### Limits
 
-Set **Most per bet** and **Most per day** in dollars and press **Save limits**. No bet goes past
-either limit, fees included, whoever asked for it. The day is the last 24 hours. Set both to 0 to
-turn betting off again.
+Turn on **Allow real-money bets on Kalshi**, set **Most per bet** and **Most per day** in dollars
+(both above 0) and press **Turn on with these limits**. No bet goes past either limit, fees
+included, whoever asked for it. The day is the last 24 hours. Change the limits later with **Save
+limits**. Turning the switch off stops betting at once, so no bet and no permission can place one.
 
 ### How a bet is asked for
 

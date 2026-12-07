@@ -43,7 +43,7 @@ Every step is still an ordinary setting:
 
 | Step | Where it lives later |
 | --- | --- |
-| Where should it think? | Settings → Models & Providers, and Settings → API Keys |
+| Where should it think? | Settings → Models & Providers, and Settings → Connections |
 | Pick a folder | The **+ Project** button in the chat sidebar |
 | What may it do alone? | Settings → Privacy & Permissions → What VOOL may do alone |
 | What should it call you? | Settings → Memory & Personalisation, in the name field |
