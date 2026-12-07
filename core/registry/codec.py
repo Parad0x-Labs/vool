@@ -13,6 +13,36 @@ COMMIT = re.compile(r"^[a-f0-9]{40}$")
 IDENTITY = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 VERSION = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?$")
 
+# Public names that would read as VOOL's own, or as an official or built-in source. A name is kept back
+# when its look-alike skeleton starts with one of these stems, so voolteam, vool-official, v00l-team,
+# parad0x, paradox-labs, Cyrillic "vооl" and the like are refused, not only the exact names.
+# The VOOL team's own publisher name. Only team members can publish under it, so its skills are listed first.
+TEAM_PUBLISHER = "vool-team"
+HOUSE_NAME_STEMS = ("vool", "paradox", "official", "native")
+# Characters that are drawn like a Latin letter: digits and symbols people swap in, and the Cyrillic and
+# Greek letters that look the same in most fonts.
+_LOOKALIKE = str.maketrans({
+    "0": "o", "1": "l", "3": "e", "5": "s", "|": "l", "!": "i", "$": "s", "@": "a",
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y", "і": "i", "ј": "j", "ӏ": "l",
+    "ѕ": "s", "к": "k", "т": "t", "м": "m", "н": "h", "в": "b", "ԁ": "d", "ɩ": "l", "ı": "i",
+    "α": "a", "ε": "e", "ο": "o", "ρ": "p", "ν": "v", "υ": "u", "ι": "i", "κ": "k", "τ": "t", "χ": "x",
+})
+
+
+def name_skeleton(name: str) -> str:
+    """The plain lowercase Latin letters a public name reads as: width, case, accents, look-alike
+    letters and digits folded, every separator dropped."""
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", str(name)).casefold()
+    plain = "".join(char for char in unicodedata.normalize("NFKD", folded) if not unicodedata.combining(char))
+    return "".join(char for char in plain.translate(_LOOKALIKE) if char.isalnum())
+
+
+def reads_as_house_name(name: str) -> bool:
+    """True when a public name would read as VOOL's own or as an official source (see HOUSE_NAME_STEMS)."""
+    return name_skeleton(name).startswith(HOUSE_NAME_STEMS)
+
 
 def version_key(value: str) -> tuple:
     main, _, prerelease = value.partition("-")

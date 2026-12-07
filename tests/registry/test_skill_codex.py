@@ -226,15 +226,15 @@ def test_new_accounts_limits_reports_mutes_and_operator_actions(tmp_path):
 def test_curation_labels_search_filters_sorts_and_profiles(tmp_path):
     curation_file = tmp_path / "curation.json"
     curation_file.write_text(json.dumps({
-        "schema": "vool.registry.curation.v1", "official_namespaces": ["voolteam"],
-        "featured": ["alice/notes"], "editors_picks": ["voolteam/budget"],
-        "reviewers": {"carol": "community", "voolteam": "team"},
+        "schema": "vool.registry.curation.v1", "official_namespaces": ["vool-team"],
+        "featured": ["alice/notes"], "editors_picks": ["vool-team/budget"],
+        "reviewers": {"carol": "community", "vool-team": "team"},
         "reviews": [{"id": "alice/notes", "version": "1.0.0", "reviewer": "carol", "date": "2026-10-13"},
-                    {"id": "alice/notes", "version": "0.9.0", "reviewer": "voolteam", "date": "2026-10-01"}]}))
+                    {"id": "alice/notes", "version": "0.9.0", "reviewer": "vool-team", "date": "2026-10-01"}]}))
     curation = load_curation(curation_file)
     store, catalog, app, *_ = service(tmp_path, [
         ("alice/notes", {}, NOW - 300),
-        ("voolteam/budget", {"category": "money-crypto", "subcategory": "budgeting",
+        ("vool-team/budget", {"category": "money-crypto", "subcategory": "budgeting",
                              "summary": "Plan a monthly budget from your own numbers"}, NOW - 100),
         ("bob/translate", {"category": "writing", "subcategory": "translation",
                            "summary": "Translate a short message into another language"}, NOW - 200),
@@ -243,23 +243,23 @@ def test_curation_labels_search_filters_sorts_and_profiles(tmp_path):
     store.star(voter, "bob/translate", True, now=NOW)
     with TestClient(app, base_url=ORIGIN) as client:
         rows = {row["id"]: row for row in client.get(PREFIX + "/catalog").json()["entries"]}
-        assert rows["voolteam/budget"]["origin"] == "official" and rows["alice/notes"]["origin"] == "community"
+        assert rows["vool-team/budget"]["origin"] == "official" and rows["alice/notes"]["origin"] == "community"
         assert rows["alice/notes"]["featured"] and not rows["bob/translate"]["featured"]
-        assert rows["voolteam/budget"]["editors_pick"]
+        assert rows["vool-team/budget"]["editors_pick"]
         assert rows["alice/notes"]["community_reviews"] == [
             {"reviewer": "carol", "role": "community", "version": "1.0.0", "date": "2026-10-13"}]  # 0.9.0 review not shown
         def ids(**params):
             return [row["id"] for row in client.get(PREFIX + "/catalog", params=params).json()["entries"]]
-        assert ids() == ["bob/translate", "alice/notes", "voolteam/budget"]  # stars, then id
+        assert ids() == ["bob/translate", "alice/notes", "vool-team/budget"]  # stars, then id
         assert ids(q="summarize meetings") == ["alice/notes"]  # job words, not the name
-        assert ids(q="Money budgeting") == ["voolteam/budget"]  # category label and subcategory
+        assert ids(q="Money budgeting") == ["vool-team/budget"]  # category label and subcategory
         assert ids(category="writing") == ["bob/translate"]
-        assert ids(origin="official") == ["voolteam/budget"]
-        assert ids(sort="newest") == ["voolteam/budget", "bob/translate", "alice/notes"]
+        assert ids(origin="official") == ["vool-team/budget"]
+        assert ids(sort="newest") == ["vool-team/budget", "bob/translate", "alice/notes"]
         for bad in ({"sort": "random"}, {"q": "x" * 101}, {"admin": "1"}):
             assert client.get(PREFIX + "/catalog", params=bad).status_code == 400
-        page = client.get(PREFIX + "/profiles/voolteam").json()
-        assert page["origin"] == "official" and [row["id"] for row in page["packages"]] == ["voolteam/budget"]
+        page = client.get(PREFIX + "/profiles/vool-team").json()
+        assert page["origin"] == "official" and [row["id"] for row in page["packages"]] == ["vool-team/budget"]
         assert client.get(PREFIX + "/profiles/nobody").json()["packages"] == []
     catalog.close()
 
