@@ -40,7 +40,7 @@ from core.runtime_task_events import (
 )
 from core.runtime_task_rail import render_runtime_task_rail_html
 from core.self_update_offer import maybe_handle_update_offer
-from core.ui_palette import appearance_from_cookie_header
+from core.ui_palette import page_appearance
 from core.vool_agent_brake import maybe_handle_agent_brake
 from core.vool_workstation_ui import VOOL_WORKSTATION_DEPLOYMENT_VERSION
 from core.web.api import diagnostics
@@ -1091,6 +1091,16 @@ def _dispatch_get(
     if owner_refusal is not None:
         return apply_runtime_headers(owner_refusal, runtime)
 
+    if normalized_path == "/api/appearance":
+        # The saved theme and text size (core/ui_palette.py): every open VOOL page asks for it when
+        # it opens or gets focus, so a window that missed the live switch still shows the choice.
+        from core.ui_palette import saved_appearance
+
+        saved = saved_appearance()
+        theme, text = saved or ("dark", 100)
+        return apply_runtime_headers(json_response(200, {"ok": True, "saved": saved is not None, "theme": theme, "text": text},
+                                                   headers={"Cache-Control": "no-store"}), runtime)
+
     if normalized_path == "/api/private-web":
         from core.web.api import private_web_api
 
@@ -1110,7 +1120,7 @@ def _dispatch_get(
                 normalized_path,
                 query,
                 locale=resolve_page_locale(query, headers),
-                appearance=appearance_from_cookie_header(_header_value(headers, "cookie")),
+                appearance=page_appearance(_header_value(headers, "cookie")),
             )
         except BrowserFault as exc:
             return json_response(409, {"ok": False, "error": str(exc)})
@@ -1389,7 +1399,7 @@ def _dispatch_get(
                 render_vool_chat_html(
                     build_commit=str((runtime.runtime_version_stamp or {}).get("commit") or ""),
                     ui_locale=resolve_page_locale(query, headers),
-                    appearance=appearance_from_cookie_header(_header_value(headers, "cookie")),
+                    appearance=page_appearance(_header_value(headers, "cookie")),
                 ),
                 headers={
                     "X-Vool-Workstation-Version": VOOL_WORKSTATION_DEPLOYMENT_VERSION,
@@ -1415,7 +1425,7 @@ def _dispatch_get(
                 render_vool_settings_html(
                     build_commit=str((runtime.runtime_version_stamp or {}).get("commit") or ""),
                     ui_locale=resolve_page_locale(query, headers),
-                    appearance=appearance_from_cookie_header(_header_value(headers, "cookie")),
+                    appearance=page_appearance(_header_value(headers, "cookie")),
                 ),
                 headers={
                     "X-Vool-Workstation-Version": VOOL_WORKSTATION_DEPLOYMENT_VERSION,
@@ -1439,7 +1449,7 @@ def _dispatch_get(
                 render_vool_setup_html(
                     build_commit=str((runtime.runtime_version_stamp or {}).get("commit") or ""),
                     ui_locale=resolve_page_locale(query, headers),
-                    appearance=appearance_from_cookie_header(_header_value(headers, "cookie")),
+                    appearance=page_appearance(_header_value(headers, "cookie")),
                 ),
                 headers={
                     "X-Vool-Workstation-Version": VOOL_WORKSTATION_DEPLOYMENT_VERSION,
@@ -3722,6 +3732,22 @@ def dispatch_post(
     if owner_refusal is not None:
         return apply_runtime_headers(owner_refusal, runtime)
 
+
+    if normalized_path == "/api/appearance":
+        # Settings > Appearance: kept for every window and every restart. Only this app's own page,
+        # as JSON, from this computer, like the other Settings writes.
+        if _credential_page_refusal(headers, client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.ui_palette import save_appearance
+
+        try:
+            theme, text = save_appearance(body.get("theme"), body.get("text"))
+        except ValueError as exc:
+            return apply_runtime_headers(json_response(400, {"ok": False, "saved": False, "error": str(exc)}), runtime)
+        except OSError:
+            return apply_runtime_headers(json_response(500, {"ok": False, "saved": False, "error": "not_saved"}), runtime)
+        return apply_runtime_headers(json_response(200, {"ok": True, "saved": True, "theme": theme, "text": text},
+                                                   headers={"Cache-Control": "no-store"}), runtime)
 
     if normalized_path == "/api/spend/limits":
         # The person's limits for paid models. Raising one lets more money be spent, so the write is

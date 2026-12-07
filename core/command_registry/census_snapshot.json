@@ -757,6 +757,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/appearance": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/appearance",
+      "note": "Appearance feed: the saved theme and text size every VOOL page reads on open and focus (core/ui_palette.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/browser/*": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/browser/*",
@@ -2028,6 +2035,13 @@
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/addons",
       "note": "add-on lane operator surface family (review/install/risk acceptance, plugin and scan consent; its own loopback and approval gates)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:POST:/api/appearance": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/appearance",
+      "note": "Settings > Appearance write: theme and text size kept for every window and restart (credential door; core/ui_palette.py)",
       "registry_command_id": "",
       "surface": "http"
     },
@@ -3770,7 +3784,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 353,
+    "EXTERNAL_TRANSPORT_ONLY": 355,
     "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8

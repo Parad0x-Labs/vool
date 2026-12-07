@@ -1435,6 +1435,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: Native window only; drag-out of the docked pet is broken on this commit.
+  - id: theme-and-text-size
+    title: Theme (dark, light, same as this computer) and text size, kept for every window and restart
+    area: settings
+    ui: []
+    wired: ["/api/appearance"]
+    default: []
+    tests: [tests/test_appearance_served.py]
+    label: TESTED
+    target_release: unknown
+    note: Settings > Appearance; the server keeps the choice and paints it in the first frame of chat, Settings and setup.
   - id: pet-appearance
     title: Pet appearance, character lab and world
     area: other
