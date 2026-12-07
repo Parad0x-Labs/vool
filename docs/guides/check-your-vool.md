@@ -117,7 +117,7 @@ is a choice, not a fault: for example, no online model is fine if you only use t
 **Could not check** is never shown as working.
 
 A part that needs attention says what is wrong in one sentence and how to fix it, usually with a
-button that opens the right place: **Open Models**, **Open API Keys**, **Open Phone settings**,
+button that opens the right place: **Open Models**, **Open Connections**, **Open Phone settings**,
 **Open Updates** or **Open Backup**. On a Mac, if your folders are kept private from VOOL, it tells
 you to open System Settings, then Privacy & Security, then Files and Folders, and allow VOOL.
 

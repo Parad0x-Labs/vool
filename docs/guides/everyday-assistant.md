@@ -120,7 +120,7 @@ VOOL looks the price up when you ask. A price it recorded earlier is never shown
 current one.
 
 This needs **Web lookups** on in **Settings → Privacy & Permissions** (off on a fresh install),
-and a chat that is not set to **Offline**. A CoinGecko key in **Settings → API Keys** raises
+and a chat that is not set to **Offline**. A CoinGecko key in **Settings → Connections** raises
 the limits for crypto prices; prices work without one.
 
 ## Answers from your own documents

@@ -14,7 +14,8 @@ which X features VOOL may use.
 
 ## Connect X
 
-Open **Settings → API Keys → X** and choose **Connect X**. There are two ways in:
+In **Settings → Connections**, under **Accounts**, press **Connect** next to **X (Twitter)**
+(in the 0.8.0-beta downloads: **Settings → API Keys → X**, then **Connect X**). There are two ways in:
 
 * **Research public posts (Bearer Token).** Paste your app's Bearer Token from
   developer.x.com → your app → Keys and tokens. VOOL asks X for one public profile to check
@@ -66,7 +67,7 @@ nothing is sent until you approve it.
 
 ## Approve or decline
 
-Proposed actions wait in **Settings → API Keys → X** under **Waiting for your approval**.
+Proposed actions wait in the X setup (**Settings → Connections**, **X (Twitter)**) under **Waiting for your approval**.
 Each card shows exactly what will be sent: the words of a post, and the post or account a
 reply, like or follow touches. What you approve is exactly what is sent; it cannot change
 after it is shown.

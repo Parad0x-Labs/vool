@@ -9,7 +9,7 @@ OpenRouter key.
 
 ## Add the key
 
-Create a key in your OpenRouter account, paste it under **Settings → API Keys** and press
+Create a key in your OpenRouter account, paste it under **Paste a key** in **Settings → Connections** and press
 **Save key**. VOOL checks the key with OpenRouter once, then keeps it in an encrypted file on
 this computer (see [Security model](../trust/security.md#keys)).
 
@@ -38,4 +38,4 @@ and identities are not published.
 
 ## Remove the key
 
-Remove the key under **Settings → API Keys**. Revoke the key in your OpenRouter account as well if you want it dead server-side.
+Press **Disconnect** next to OpenRouter on the **Connected** card in **Settings → Connections**. Revoke the key in your OpenRouter account as well if you want it dead server-side.

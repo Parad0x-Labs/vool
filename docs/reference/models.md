@@ -21,7 +21,7 @@ it. See [Use LM Studio, llama.cpp or another model app](../guides/local-models.m
 
 ## Cloud providers
 
-Cloud models are reached with your key, from your machine. **Settings → API Keys** lists
+Cloud models are reached with your key, from your machine. **Settings → Connections** lists
 OpenRouter, OpenAI, Anthropic, Groq, Google, DeepSeek, Kimi / Moonshot and a custom
 OpenAI-compatible endpoint. See [Provider keys](../guides/provider-keys.md).
 

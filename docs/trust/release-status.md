@@ -19,6 +19,8 @@ Linux; see [Install](../getting-started/install.md).
 | `…-macos-arm64.dmg` | Apple Silicon Macs, macOS 14 or newer |
 | `…-macos-x86_64.dmg` | Intel Macs, macOS 14 or newer |
 | `…-linux-x86_64.tar.gz` | Linux x86_64, tested on Ubuntu 22.04 and 24.04 |
+| `…-linux-x86_64.deb` | The same Linux app, installed with apt |
+| `VOOL-Companion-…-android.apk` | The VOOL Companion app for Android phones; it works with VOOL on your computer |
 
 This repository's release records cover the GitHub channel. Other download channels are
 operated separately; verify any download against the checksum published on the GitHub
@@ -26,7 +28,7 @@ release.
 
 | | Status |
 | --- | --- |
-| Public downloads | macOS Apple Silicon DMG, macOS Intel DMG, Linux x86_64 tarball on the GitHub release |
+| Public downloads | macOS Apple Silicon DMG, macOS Intel DMG, Linux x86_64 tarball and `.deb`, and the Android companion `.apk`, on the GitHub release |
 | Published checksums | SHA-256 for every download, on the release |
 | Code signing | Every macOS build is signed with the same VOOL publisher certificate (not an Apple Developer ID), so macOS keeps VOOL's permissions across updates |
 | macOS notarization | Not notarized. macOS asks you to confirm the first open (see below) |
@@ -53,7 +55,7 @@ release.
 | Dictation and voice conversation | The buttons are shown but unavailable in this beta build. |
 | Local models | Before a local model can answer, VOOL checks it once: **Settings → Models & Providers → This Mac** (or **This computer**), then **Use this model**. |
 | Intel Macs | Local models run on the processor and are slow. A long memory answer can time out, so use a cloud model there for now. |
-| Other model apps | **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service reached over `https://` can be added as a [custom endpoint](../guides/provider-keys.md#a-custom-endpoint). |
+| Other model apps | **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service reached over `https://` can be added as a [custom endpoint](../guides/provider-keys.md#a-custom-endpoint). Adding an app that asks for a key is fixed after 0.8.0 (see below). |
 | Private chat | Say "private chat", "don't record this" or "off the record", and nothing from that chat is saved. |
 | Forget | Forget clears VOOL's memory and the matching run history, so the item isn't recalled or listed again, and erases the forgotten words from VOOL's local memory file and its search index. See [Memory](../concepts/memory.md). |
 | PDFs | Read in a locked-down sandbox on macOS and Linux. On Linux this needs bubblewrap or a kernel with Landlock. Scanned PDFs are read with the Mac's own text recognition, so Macs only. |
@@ -62,6 +64,18 @@ release.
 | Drop | An early test version. See [Drop](../guides/drop.md). |
 | Phone | The VOOL Companion app is for Android. There is no iPhone app yet. See [Phone](../guides/phone.md). |
 | Media | Media Studio edits video and audio when FFmpeg is installed. Pictures are made only with your own image-service key. VOOL makes no videos. See [Media Studio](../guides/media-studio.md). |
+
+## On `main`, not in the 0.8.0-beta downloads
+
+These were added after 0.8.0-beta was published. They are in the source on `main` and ship in the
+next release; the 0.8.0-beta app does not have them.
+
+| Change | Where it is described |
+| --- | --- |
+| **Connections** replaces **API Keys** in Settings: a Connected card with a light, Test, Change key and Disconnect for every service, and every supported service by category | [Provider keys](../guides/provider-keys.md) |
+| Kalshi and Polymarket connections, and Kalshi bets under your own limits | [Prediction markets](../guides/prediction-markets.md) |
+| A local model app that asks for a key can be added; a model that failed its check can be checked again or used anyway; a custom endpoint on this computer is checked like other model apps | [Local models](../guides/local-models.md) |
+| Paying websites through x402 on Solana, with VOOL's own x402 client; MPP charges are no longer paid | [Paid resources](../guides/paid-resources.md) |
 
 Developer ID signing and notarization for macOS, and signed checksums for Linux, are the
 next steps on the release path; neither is claimed today.

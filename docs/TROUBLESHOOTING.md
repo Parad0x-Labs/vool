@@ -33,8 +33,8 @@ falls back to deterministic planning mode when no local model is reachable.
 
 ## Cloud burst does nothing
 
-The cloud lane is opt-in and **off** by default. Open Settings, choose **API Keys**, and add
-your key under **Your keys**, then choose the burst mode. `ask` mode's per-call prompt is not
+The cloud lane is opt-in and **off** by default. Open Settings, choose **Connections**, and add
+your key under **Paste a key**, then choose the burst mode. `ask` mode's per-call prompt is not
 wired yet in this build — see
 [STATUS](STATUS.md).
 

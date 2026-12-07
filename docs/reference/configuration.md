@@ -23,7 +23,7 @@ already kept in the macOS Keychain on a Mac stay there. See
 ## Settings
 
 Change settings in the app under **Settings** (`⌘ ,` or `Ctrl+,`). Its groups are
-**General**, **Privacy & Permissions**, **API Keys**, **Email**, **Models & Providers**,
+**General**, **Privacy & Permissions**, **Connections**, **Email**, **Models & Providers**,
 **Memory & Personalisation**, **Backup & restore**, **Usage & Budgets**, **Calendars**,
 **Notifications**, **Crypto**, **Appearance**, **Phone and chat apps**, **Advanced** and
 **About & Diagnostics**. Until setup is finished, **Complete setup** comes first; it goes away
@@ -96,5 +96,5 @@ and no tools on this computer; see [Security model](../trust/security.md#your-lo
 
 Quit VOOL and move the runtime home aside. Workspace files are untouched; VOOL starts
 again with a fresh profile. Your saved keys move aside with it, so add them again in
-**Settings → API Keys**. Keys kept in the macOS Keychain stay there until you remove them in
+**Settings → Connections**. Keys kept in the macOS Keychain stay there until you remove them in
 Keychain Access.

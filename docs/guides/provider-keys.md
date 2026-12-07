@@ -8,27 +8,35 @@ Cloud models, web search APIs, blockchain data and crypto prices each need a key
 company that provides them. VOOL keeps those keys on this computer and uses each one only for
 the service you added it for. Local models need no key at all.
 
-Everything here lives in **Settings → API Keys**, in two parts: **Find a provider** and **Your
-keys**.
+Everything here lives in **Settings → Connections**. (In the 0.8.0-beta downloads this group is
+called **API Keys**, with **Find a provider** and **Your keys** in place of the parts below.)
 
-## Find a provider
+## Connected
 
-Type in **Find a provider…** or open a category:
+The **Connected** card at the top lists every service you connected, with how many work and how
+many need fixing. Each one shows a light: **Working**, **Needs attention** (with what to do, such as
+adding credit or making a new key) or **Connected** when it has not been checked yet. Each has
+**Test**, **Change key** (**Change address** for Polymarket) and **Disconnect**, which asks first
+and deletes the key from this computer. With two or more that can be tested, **Test all** checks
+them together. Nothing connected yet? VOOL still works on this computer without any of these.
 
-| Category | What it connects |
+## Find a service
+
+Below the card, type in **Find a service…** or pick a kind (**All** or one category). Each
+category shows its first three services, and **Show more** opens the rest:
+
+| Category | Services |
 | --- | --- |
-| AI models | The company that runs your cloud model: OpenRouter, OpenAI (GPT), Anthropic (Claude), Groq, Google (Gemini), DeepSeek, Kimi / Moonshot, or a custom OpenAI-compatible endpoint |
-| Web search | A search API for live lookups: Serper, Brave Search, Tavily, Exa, Firecrawl, Jina or You.com. Built-in search without a key stays available |
-| Blockchain data | Read-only wallet, token and transaction lookups in any chat: Helius, Alchemy, Solscan, Etherscan or Moralis. These keys never sign or pay |
-| Market data | A CoinGecko key raises the limits on live crypto prices. Prices keep working without one |
-| X (Twitter) | Your own X developer app keys |
+| AI models | OpenRouter (recommended: many models with one key), Anthropic (Claude), OpenAI (GPT), Google (Gemini), Groq, DeepSeek, Kimi / Moonshot, or a custom server at any OpenAI-compatible address |
+| Search and browsing | Built-in search (on, no key needed), Brave Search, Tavily, Exa, Serper, Firecrawl, Jina, You.com |
+| Prediction markets | Kalshi and Polymarket, and Kalshi bets under your limits; see [Prediction markets](prediction-markets.md) |
+| Crypto | CoinGecko and CoinGecko Pro for live prices; Helius, Alchemy, Solscan, Etherscan and Moralis for read-only chain data. These keys never sign or pay |
+| Accounts | X (Twitter) and Email. GitHub is listed as **Coming later** |
 | Chat apps | A Telegram or Discord bot, so you can talk to your VOOL from there |
-| Prediction markets | Kalshi and Polymarket connections, and Kalshi bets under your limits; see [Prediction markets](prediction-markets.md) |
 
-Each provider shows a short description, an **Official site ↗** link where one exists, and **Add
-key**, which picks that provider in the form below (for X, the chat apps and the prediction
-markets the button opens their own setup instead). A provider you already added shows **Key
-saved** and **Manage key**.
+Each service says what it gives and how you get in (**Free key**, **Paid**, **Account**,
+**Address**, **Sign in**, **Bot key** or **Built in**), and has **Connect** (**Set up** where it
+opens its own page). A service you already connected shows its light instead.
 
 Every entry also has **Help to connect**. It opens a short guide in four parts:
 
@@ -46,7 +54,9 @@ guide is chosen.
 
 Plans, prices and quotas are set by each provider. Check its official site before adding credit.
 
-## Add a key
+## Paste a key
+
+To add a key straight away, use **Paste a key** below the services.
 
 1. Leave the provider on **Auto-detect from the key**, or choose it in the list. VOOL recognises
    most keys by how they start, on this computer, and asks you to choose when it cannot tell.
@@ -79,8 +89,9 @@ Choose **Custom (OpenAI-compatible)** to use your own server or another compatib
 * Enter its base URL, ending in `/v1`. It must be `https://`, so a key never travels in clear.
 * For a model app on this computer, use **Other model apps on this computer** under
   **Settings → Models & Providers** instead ([how](local-models.md)). VOOL checks a model there
-  before it answers. A custom endpoint at `127.0.0.1` is saved, but in this beta it is not
-  checked, so it can't answer yet.
+  before it answers. A custom endpoint at an address on this computer (such as `127.0.0.1`) is
+  listed there too, checked with the key you saved, and can answer once it passes. (In the
+  0.8.0-beta downloads such an endpoint is saved but never checked, so it can't answer.)
 * Choose where the key goes: as a Bearer token (most APIs), in a header you name, or no key for
   an open server.
 * If the endpoint answers but cannot confirm the key, VOOL offers **Use this endpoint anyway**.
@@ -90,23 +101,25 @@ To change the address, save the custom key again with the new base URL.
 
 ## X (Twitter)
 
-X needs several keys, so it has its own guided setup in this pane: next to **X (Twitter)**, press
-**Connect X**. It checks the keys with one read and, for your account keys, shows which X account
-they belong to before anything is saved. Saved X keys are listed under **X (Twitter)** in **Your
-keys**. VOOL posts or acts on X only after you approve each action. See
+X needs several keys, so it has its own guided setup: under **Accounts**, press **Connect** next
+to **X (Twitter)**. It checks the keys with one read and, for your account keys, shows which X
+account they belong to before anything is saved. A connected X account shows on the **Connected**
+card. VOOL posts or acts on X only after you approve each action. See
 [X integration](x-integration.md) for the features, limits and approvals.
 
-## Your keys
+## Saved keys
 
-Saved keys are listed by group (model providers, web search, blockchain data, X, market data),
-each with **Test** and **Remove**. Market data keys have **Remove** only, because they were checked
-when saved.
+Every key you saved appears on the **Connected** card (see [Connected](#connected)), where you test,
+change and disconnect it.
 
-* **Test** sends one check to that provider. A key it accepts shows a green light, and a key it
-  refuses shows red. A timeout, an outage or a rate limit leaves the light as it was, because the
-  key was not judged.
-* **Remove** asks first, then deletes the key from this machine. Nothing is sent anywhere, and VOOL
-  carries on without it.
+* **Test** sends one check to that service. A key it accepts shows **Working**, and a key it
+  refuses shows **Needs attention**. A timeout, an outage or a rate limit leaves the light as it
+  was, because the key was not judged.
+* **Disconnect** asks first, then deletes the key from this computer. Nothing is sent anywhere, and
+  VOOL carries on without it.
+
+A key saved for a service this version of VOOL no longer has is listed under **Paste a key** with
+**Remove**, so it can be deleted.
 
 **Managed keys**, folded at the bottom, are keys VOOL made for itself (for example the keys that
 protect stored data) and connection keys saved by plugins. They are listed so nothing is hidden,

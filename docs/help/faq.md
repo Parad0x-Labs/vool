@@ -34,7 +34,7 @@ first open. The steps are in [Install](../getting-started/install.md#first-open-
 ## Can I use my own model?
 
 Yes. Any model in Ollama on this computer, or any server with an OpenAI-compatible address,
-added as a custom endpoint in **Settings → API Keys**. See
+added as a custom endpoint in **Settings → Connections**. See
 [Supported models](../reference/models.md).
 
 ## Is it free?

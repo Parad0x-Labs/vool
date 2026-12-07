@@ -94,7 +94,7 @@ of this: write the instructions so the answer still makes sense when the person 
 | `Network egress is disabled by execution policy.` | A command run by `sandbox.run_command` tried to reach the network. | Commands get no network. Use the web tools for web content. |
 | `... did not run (sandbox_unavailable): Sandbox isolation unavailable: ...` | `workspace.run_tests`, `run_lint` and `run_formatter` need OS isolation (bwrap on Linux, sandbox-exec on macOS). | Nothing a skill can change. |
 | `The wallet is switched off on this runtime (VOOL_WALLET_ENABLED).` | The wallet is off until the owner switches it on. | Say in the skill that it needs the wallet, and add `"wallet"` to `needs` in metadata.json. |
-| `X is not connected. Add your X keys in Settings > API Keys > X to turn the X tools on.` | The X tools need the person's own X keys. | Say in the skill that it needs X. |
+| `X is not connected. Add your X keys in Settings > Connections > X to turn the X tools on.` | The X tools need the person's own X keys. | Say in the skill that it needs X. |
 | `the skill was not installed because it does not pass the skill check: ...` | `skill.install` re-runs the validator and lists what it found. | Fix each item, then install again. |
 
 To see these for yourself, run a tool in a throwaway profile with `vool-community call` (see

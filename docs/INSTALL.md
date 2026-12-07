@@ -153,7 +153,8 @@ finds them there again. To delete them too, delete that folder, or uninstall wit
 Uninstall never deletes anything outside VOOL's own folders.
 The runtime and lean dependencies are included; Ollama/models and optional
 training/native GTK capabilities are separate. Supported package test targets:
-Ubuntu 22.04 and 24.04 on x86_64. The tarball is the only Linux package in 0.7.5.
+Ubuntu 22.04 and 24.04 on x86_64. The same app also comes as a `.deb` for apt; see
+[Install](getting-started/install.md).
 
 ### Commands in chat on Linux
 
@@ -272,7 +273,7 @@ VOOL will detect `MLX_BASE_URL` at boot and route eligible requests through the 
 
 ## Optional Public Hive Write Auth (research only)
 
-Public Hive is retained experimental research and is not part of the 0.7.5 release. This
+Public Hive is retained experimental research and is not part of any release. This
 section applies only to research deployments that run their own watch server. Public Hive
 reads can exist without write auth, but signed write hydration is a separate step.
 

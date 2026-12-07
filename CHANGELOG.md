@@ -5,6 +5,26 @@ history is not republished here.
 
 ## [Unreleased]
 
+On `main`, not in the 0.8.0-beta downloads. These ship in the next release.
+
+### Added
+- **Connections.** Settings → API Keys becomes **Connections**: a Connected card shows every
+  service you connected with its light (Working, Needs attention, or not checked yet), **Test**,
+  **Change key** and **Disconnect**, and below it every supported service by category, with
+  search. Connecting a service adds its tools to what VOOL can offer at once; disconnecting
+  removes them. See [Provider keys](docs/guides/provider-keys.md).
+- **Kalshi and Polymarket.** See your balance and positions; Polymarket is read-only. Kalshi bets
+  stay off until you turn on **Allow real-money bets on Kalshi** with your own limits, and each
+  bet needs your approval or a permission you gave. **Help to connect** guides for every key. See
+  [Prediction markets](docs/guides/prediction-markets.md).
+- **Local model apps that ask for a key** can be added: type the key and press Connect. A model
+  that failed its check gets **Check again** and **Use anyway** (answers under a one-line warning;
+  limits, approvals and receipts still apply). A custom endpoint on this computer is checked like
+  the other model apps. See [Local models](docs/guides/local-models.md).
+- **Keep VOOL offline**, one switch at the top of Privacy & Permissions; turning it off puts back
+  only what was on before. **Quick settings** opens the settings people change most.
+- **One switch per project** for whether cloud models may see files attached in that project.
+
 ### Changed
 - **x402 payments are built by VOOL's own client.** Paying a site in USDC or SOL on Solana, and in
   USDC on Base, no longer goes through Solana pay-kit or the x402 Foundation SDK. The payment is the
