@@ -80,7 +80,7 @@ A skill from outside that sets one is refused when imported as a zip or added fr
 | a needed field left out (`license`) | invalid package metadata fields | Missing: license. Needed: category, id, kind, license, source, subcategory, summary, version. Optional: banner, icon, languages, needs, release_notes, title. |
 | an id with capital letters or spaces | invalid stable package id | id is publisher/name. Each part starts with a lowercase letter or a digit and holds lowercase letters, digits and hyphens only, at most 64 characters: for example alice/meeting-notes. |
 | an id with no publisher part | invalid stable package id | id is publisher/name. Each part starts with a lowercase letter or a digit and holds lowercase letters, digits and hyphens only, at most 64 characters: for example alice/meeting-notes. |
-| a publisher name VOOL keeps (`vool/...`) | reserved publisher namespace | vool, parad0x-labs, official and native are kept back. Publish under your own public name. |
+| a publisher name VOOL keeps (`vool/...`) | reserved publisher namespace | Names that read as VOOL, Parad0x Labs, official or native are kept back. Publish under your own public name. |
 | a kind that is not skill or plugin | invalid package kind or version | kind is "skill" or "plugin". version is three numbers such as 1.0.0, optionally with a lowercase ending such as 1.0.0-beta, at most 64 characters. |
 | a version that is not three numbers | invalid package kind or version | kind is "skill" or "plugin". version is three numbers such as 1.0.0, optionally with a lowercase ending such as 1.0.0-beta, at most 64 characters. |
 | an empty summary | invalid summary | summary is plain text of 1 to 500 characters on one line. |

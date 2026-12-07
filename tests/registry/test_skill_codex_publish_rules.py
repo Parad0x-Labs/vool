@@ -4,6 +4,7 @@ import pytest
 
 from core.registry import checks, native
 from core.registry.artifact import inspect
+from core.registry.codec import RegistryError, reads_as_house_name
 from tests.registry.test_skill_codex_checks import BODY, found, info, package
 
 # What a zip import already refused and a published skill did not.
@@ -125,7 +126,13 @@ def test_ordinary_titles_pass(tmp_path, title):
     "skill-codex/notes", "editors-pick/notes", "staff-pick/notes", "alice/vool-notes", "alice/editors-choice",
 ])
 def test_an_id_cannot_carry_vools_name_or_a_badge(tmp_path, package_id):
-    claims = info(id=package_id, source={"upload_id": "1" * 32, "namespace": package_id.split("/")[0]})
+    publisher = package_id.split("/")[0]
+    claims = info(id=package_id, source={"upload_id": "1" * 32, "namespace": publisher})
+    if reads_as_house_name(publisher):
+        # A publisher that reads as VOOL's own is refused before any check runs.
+        with pytest.raises(RegistryError, match="reserved publisher namespace"):
+            package(tmp_path, metadata=claims)
+        return
     findings, _ = found(tmp_path, package(tmp_path, metadata=claims))
     assert ("quality", "reserved-name") in {(item["check"], item["rule"]) for item in findings}
 

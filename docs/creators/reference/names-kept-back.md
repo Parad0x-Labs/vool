@@ -59,7 +59,7 @@ A skill may not take the name of one of VOOL's own skills, or a name that starts
 
 The publisher is the part of a package id before the `/`. Kept back outright:
 
-> vool, parad0x-labs, official and native are kept back. Publish under your own public name.
+> Names that read as VOOL, Parad0x Labs, official or native are kept back. Publish under your own public name.
 
 A publisher name may not read as one of these well-known names, alone or with one of the endings below (32 names): `amazon`, `anthropic`, `apple`, `aws`, `binance`, `chatgpt`, `claude`, `coinbase`, `copilot`, `deepmind`, `gemini`, `github`, `google`, `huggingface`, `kraken`, `ledger`, `mastercard`, `meta`, `metamask`, `microsoft`, `mistral`, `nvidia`, `ollama`, `openai`, `paypal`, `phantom`, `revolut`, `solana`, `stripe`, `trezor`, `visa`, `wise`.
 

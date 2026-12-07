@@ -14,11 +14,13 @@ from core.registry.codec import (
     HEX,
     IDENTITY,
     MAX_PACKAGE,
+    TEAM_PUBLISHER,
     VERSION,
     RegistryError,
     canonical,
     decode,
     digest,
+    reads_as_house_name,
     require,
     unbase64,
 )
@@ -131,8 +133,11 @@ def metadata(value: dict) -> dict:
     require(len(parts) == 2 and all(IDENTITY.fullmatch(part) for part in parts), "invalid stable package id",
             "id is publisher/name. Each part starts with a lowercase letter or a digit and holds lowercase letters, "
             "digits and hyphens only, at most 64 characters: for example alice/meeting-notes.")
-    require(parts[0] not in {"vool", "parad0x-labs", "official", "native"}, "reserved publisher namespace",
-            "vool, parad0x-labs, official and native are kept back. Publish under your own public name.")
+    # The VOOL team's own publisher name is the one house name a package may carry; the registry admits it
+    # only from the team's account. Any other name that reads as VOOL's, Parad0x Labs', or an official or
+    # built-in source is kept back (core.registry.codec.reads_as_house_name).
+    require(parts[0] == TEAM_PUBLISHER or not reads_as_house_name(parts[0]), "reserved publisher namespace",
+            "Names that read as VOOL, Parad0x Labs, official or native are kept back. Publish under your own public name.")
     require(value["kind"] in {"skill", "plugin"} and isinstance(value["version"], str) and
             len(value["version"]) <= 64 and bool(VERSION.fullmatch(value["version"])),
             "invalid package kind or version",

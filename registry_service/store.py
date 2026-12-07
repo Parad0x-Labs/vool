@@ -31,7 +31,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from core.registry.artifact import inspect
-from core.registry.codec import HEX, IDENTITY, RegistryError, canonical, decode, require, version_key
+from core.registry.codec import (
+    HEX,
+    IDENTITY,
+    RegistryError,
+    canonical,
+    decode,
+    reads_as_house_name,
+    require,
+    version_key,
+)
 from core.registry.intake import secret_findings
 from core.registry.media import KINDS
 from core.registry.requirements import package_requirements, require_for_new_version, undeclared_needs
@@ -320,7 +329,7 @@ class Store:
                 require(isinstance(value, dict) and set(value) == {"namespace", "bio", "handles"}, "invalid profile fields")
                 namespace = value["namespace"]
                 require(isinstance(namespace, str) and bool(IDENTITY.fullmatch(namespace)) and
-                        namespace not in {"vool", "vool-team", "parad0x-labs", "official", "native"}, "invalid or reserved namespace")
+                        not reads_as_house_name(namespace), "invalid or reserved namespace")
                 require(row["namespace"] in (None, namespace), "published namespace is stable; transfer requires maintainer review")
                 require(isinstance(value["bio"], str) and len(value["bio"]) <= 500, "bio exceeds limit")
                 handles = value["handles"]

@@ -20,6 +20,7 @@ from core.registry.codec import (
     DOWNLOADS_PAUSED,
     FAILED_SAFETY_CHECKS,
     HEX,
+    TEAM_PUBLISHER,  # The team's own publisher name. Only team members can publish under it.
     RegistryError,
     decode,
     require,
@@ -38,8 +39,6 @@ _LISTED: dict[tuple[str, str], tuple[str, int]] = {}
 _PICTURES: dict[tuple[str, str], bytes] = {}
 _PICTURE_STATE = {"browsed": False}
 _PICTURE_LOCK = threading.Lock()
-# The team's own publisher name. Only team members can publish under it, so its skills are listed first.
-TEAM_PUBLISHER = "vool-team"
 # The install pass: the registry sends one with each package download. VOOL keeps it with the installed copy
 # and hands it to the website only when the person presses Rate, for that one add-on.
 PASS_HEADER = "X-Vool-Review-Pass"

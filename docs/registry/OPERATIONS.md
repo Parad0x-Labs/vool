@@ -337,6 +337,7 @@ Approve a skill picture with `picture publisher/name sha256` in `team-steps.txt`
 To see what is waiting, run `vool-registry pictures-pending --config CONFIG --target NEWDIR`. It prints every picture of every published version that has no approval for its skill (id, version, kind, checksum, size) and writes each file into the new folder as `<sha256>.png`. It refuses a folder that already exists; without `--target` it only prints the list. Look at each file at full size and at about 52 pixels. Approve it only when:
 
 - it claims no VOOL approval, verification, safety or official status, and has no badge, tick or shield that reads that way;
+- it shows no VOOL mark or anything drawn like it, and no stamp, seal or certificate look-alike, whatever the wording on it;
 - it has no QR code, wallet address, URL, handle or phone number, and does not ask for a wallet recovery phrase or key;
 - it uses no other brand's logo or trademark and impersonates no person, project or the VOOL team;
 - it has no adult, violent, hateful or shocking content, and nothing styled as VOOL's own interface (buttons, warnings, prices);
