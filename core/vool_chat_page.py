@@ -207,6 +207,10 @@ code { background:var(--bg); border:1px solid var(--border); border-radius:5px; 
 /* Screen-reader-only: present to assistive technology, removed from sight. */
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .n-toast { position:fixed; left:50%; bottom:96px; transform:translateX(-50%) translateY(8px); max-width:520px; background:var(--bg2,#1b1b1f); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.35); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:60; }
+.cloud-notice { position:fixed; left:50%; bottom:96px; transform:translateX(-50%); max-width:560px; display:flex; align-items:center; gap:12px; background:var(--bg2,#1b1b1f); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:60; }
+.cloud-notice-link { color:var(--accent); text-decoration:underline; cursor:pointer; }
+.cloud-notice-ok { flex:none; background:transparent; color:var(--ink); border:1px solid var(--border); border-radius:6px; padding:3px 12px; font:inherit; font-size:12px; cursor:pointer; }
+.cloud-notice-ok:hover { border-color:var(--accent); }
 .n-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 .n-toast.show:has(.n-toast-act) { pointer-events:auto; }
 .n-toast-act { margin-left:10px; background:transparent; color:var(--ink); border:1px solid var(--border); border-radius:6px; padding:2px 9px; font:inherit; font-size:12px; cursor:pointer; }
@@ -4986,26 +4990,57 @@ async function newChatInProject(pid) {
   // own slot discipline keeps this a no-op while a turn is already running.
   if (!isChatBusy(sid)) pumpQueue(sid);
 }
-// Files go to the cloud model the owner picked without a stop (minimum friction by default). The first time
-// they did, with the preview never chosen, one calm tip names where to turn the preview on; the server says
-// when it is due (core/disclosure/settings.py) and the tip is marked seen once shown.
-let _fileTipChecking = false;
-async function maybeShowFileTip() {
-  if (_fileTipChecking) return;
-  _fileTipChecking = true;
+// What the owner sends goes to the cloud model they picked without a stop (minimum friction by default). The
+// first cloud send of a fresh profile, from this app or the Locker, makes one notice due on the server
+// (core/disclosure/settings.py): what went, to where, and a link to Settings > Privacy. It never blocks anything
+// and stays until the owner presses OK or the link; then the server marks it seen for every surface.
+let _cloudNoticeChecking = false;
+async function maybeShowCloudNotice() {
+  if (_cloudNoticeChecking || document.getElementById('cloudNotice')) return;
+  _cloudNoticeChecking = true;
   try {
     const r = await fetch('/api/disclosure/settings', { cache: 'no-store' });
     const j = r.ok ? await r.json() : null;
-    if (!j || !j.file_tip_due) return;
-    toast(pageT('disclosure.file_tip', 'Your files went straight to the cloud model. To check what leaves first, turn on the preview in Settings.'),
-          { label: pageT('disclosure.file_tip_open', 'Settings'), run: () => openSettings('permissions/cloud_disclosure') });
-    await fetch('/api/disclosure/settings', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-                                              body: JSON.stringify({ file_tip_seen: true }) });
+    const n = j && j.cloud_notice;
+    if (!n || typeof n !== 'object') return;
+    showCloudNotice(String(n.what || ''), String(n.to || ''));
   } catch (e) {
-    // A tip that cannot be read is not shown; nothing waits on it.
+    // A notice that cannot be read is not shown; nothing waits on it.
   } finally {
-    _fileTipChecking = false;
+    _cloudNoticeChecking = false;
   }
+}
+function showCloudNotice(what, to) {
+  if (document.getElementById('cloudNotice')) return;
+  const box = document.createElement('div'); box.id = 'cloudNotice'; box.className = 'cloud-notice'; box.setAttribute('role', 'status');
+  const text = document.createElement('div'); text.className = 'cloud-notice-text';
+  const sent = what || pageT('disclosure.cloud_notice.your_message', 'your message');
+  const sentence = pageT('disclosure.cloud_notice.text', "You're sending {what} to {to}. To review privacy and permissions, go to {link}.");
+  const done = (open) => {
+    box.remove();
+    fetch('/api/disclosure/settings', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ cloud_notice_seen: true }) }).catch(() => {});
+    if (open) openSettings('permissions/privacy_main');
+  };
+  // The sentence is the catalog's, filled in place: {link} becomes the link itself, the rest stays text.
+  String(sentence).split(/(\{what\}|\{to\}|\{link\})/).forEach(part => {
+    if (part === '{link}') {
+      const a = document.createElement('a'); a.href = '#'; a.className = 'cloud-notice-link';
+      a.textContent = pageT('disclosure.cloud_notice.link', 'Settings > Privacy');
+      a.addEventListener('click', e => { e.preventDefault(); done(true); });
+      text.appendChild(a);
+    } else if (part) {
+      text.appendChild(document.createTextNode(part === '{what}' ? sent : part === '{to}' ? (to || pageT('disclosure.cloud_notice.the_cloud', 'the cloud model')) : part));
+    }
+  });
+  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'cloud-notice-ok';
+  ok.textContent = pageT('disclosure.cloud_notice.ok', 'OK');
+  ok.addEventListener('click', () => done(false));
+  box.appendChild(text); box.appendChild(ok);
+  const foot = inputEl ? inputEl.closest('footer') : null;
+  const footTop = foot && !foot.hidden ? foot.getBoundingClientRect().top : 0;
+  if (footTop > 0) box.style.bottom = Math.max(12, Math.round(window.innerHeight - footTop + 10)) + 'px';
+  document.body.appendChild(box);
 }
 let _toastTimer = null;
 function toast(text, action) {
@@ -7172,7 +7207,7 @@ function runSummaryWords(text) {
 }
 function finishRun(run, kind, summaryText, tsIso) {
   if (run.ended) return; run.ended = true; run.status = kind;
-  if (kind === 'completed' && run.attachments && run.attachments.length) maybeShowFileTip();
+  maybeShowCloudNotice();
   // A reply can change what Auto answers with next (a model loaded, memory used): ask again once.
   if (typeof refreshAutoLocalModel === 'function') refreshAutoLocalModel();
   // A run that was not refused held the chat's slot itself: no other holder is known now.
@@ -16037,6 +16072,8 @@ if (typeof ResizeObserver === 'function' && sendEl) new ResizeObserver(syncCompo
 refreshQueue();
 refreshCredentials();
 refreshCloudStatus();
+// A notice the Locker's first cloud send made due shows here too, until the owner answers it.
+maybeShowCloudNotice();
 renderLocalModels();   // installed local models are selectable with or without a cloud key
 hydrateModelFromServer();   // A11: adopt the server's authoritative selection, never a stale cache
 refreshAutoLocalModel();    // the pill names the local model Auto answers with before this chat has a reply

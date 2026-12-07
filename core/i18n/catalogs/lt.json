@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Pirma matote, kas išsiunčiama, o VOOL lieka atokiau nuo interneto.",
     "settings.privacy_main.state.custom": "Savaip. Jūsų pasirinkimai skiltyje Pritaikyti.",
     "settings.privacy_main.customize": "Pritaikyti",
-    "disclosure.file_tip": "Jūsų failai nukeliavo tiesiai debesies modeliui. Kad pirma matytumėte, kas išsiunčiama, įjunkite peržiūrą nustatymuose.",
-    "disclosure.file_tip_open": "Nustatymai",
     "disclosure.setting_note": "Net ir išjungus šią parinktį jautriam turiniui ir projekto taisyklėms gali reikėti peržiūros.",
     "disclosure.project_rules": "Projekto debesijos taisyklės",
     "disclosure.saved": "Išsaugota.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Dar kartą patikrinti papildinių aplanką ir įkelti jame esančius papildinius",
     "plugins.storage.denied": "Prieiga prie papildinių aplanko atmesta ({folder}: {detail}). Leiskite VOOL pasiekti šį aplanką (Mac sistemos nustatymuose, skiltyje Privatumas ir sauga › Failai ir aplankai), tada pasirinkite „Tikrinti iš naujo“. Iki tol programa veikia be papildinių; niekas nebuvo išjungta ar pakeista.",
     "plugins.storage.stalled": "Papildinių aplankas neatsakė per {seconds} s ({folder}); programa veikia be papildinių. Jei macOS klausia, ar VOOL gali pasiekti šį aplanką, atsakykite, tada pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista.",
-    "plugins.storage.failed": "Nepavyko perskaityti papildinių aplanko ({folder}: {detail}); programa veikia be papildinių. Kai aplanką bus galima perskaityti, pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista."
+    "plugins.storage.failed": "Nepavyko perskaityti papildinių aplanko ({folder}: {detail}); programa veikia be papildinių. Kai aplanką bus galima perskaityti, pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista.",
+    "disclosure.cloud_notice.text": "Siunčiate {what} į {to}. Privatumą ir leidimus galite peržiūrėti skiltyje {link}.",
+    "disclosure.cloud_notice.link": "Nustatymai > Privatumas",
+    "disclosure.cloud_notice.ok": "Gerai",
+    "disclosure.cloud_notice.your_message": "savo žinutę",
+    "disclosure.cloud_notice.the_cloud": "debesies modelį"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

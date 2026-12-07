@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "ترى أولاً ما سيُرسل، ويبقى VOOL بعيداً عن الويب.",
     "settings.privacy_main.state.custom": "مخصص. اختياراتك في التخصيص.",
     "settings.privacy_main.customize": "تخصيص",
-    "disclosure.file_tip": "ذهبت ملفاتك مباشرة إلى نموذج السحابة. لمراجعة ما يُرسل أولاً، شغّل المعاينة في الإعدادات.",
-    "disclosure.file_tip_open": "الإعدادات",
     "disclosure.setting_note": "قد يظل المحتوى الحساس وقواعد المشروع يتطلبان معاينة حتى عند إيقاف هذا الخيار.",
     "disclosure.project_rules": "قواعد السحابة للمشروع",
     "disclosure.saved": "تم الحفظ.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "افحص مجلد الإضافات مرة أخرى وحمّل الإضافات الموجودة فيه",
     "plugins.storage.denied": "تم رفض الوصول إلى مجلد الإضافات ({folder}: {detail}). امنح VOOL الوصول إلى هذا المجلد (إعدادات النظام في Mac، ضمن الخصوصية والأمان › الملفات والمجلدات)، ثم اختر «إعادة الفحص». يعمل التطبيق دون إضافات حتى ذلك الحين؛ لم يُعطَّل أو يُغيَّر أي شيء.",
     "plugins.storage.stalled": "لم يستجب مجلد الإضافات خلال {seconds} ث ({folder})؛ يعمل التطبيق دون إضافات. إذا كان macOS يسأل هل يُسمح لـ VOOL بالوصول إلى هذا المجلد، فأجب ثم اختر «إعادة الفحص». لم يُعطَّل أو يُغيَّر أي شيء.",
-    "plugins.storage.failed": "تعذّرت قراءة مجلد الإضافات ({folder}: {detail})؛ يعمل التطبيق دون إضافات. اختر «إعادة الفحص» عندما يصبح المجلد قابلاً للقراءة. لم يُعطَّل أو يُغيَّر أي شيء."
+    "plugins.storage.failed": "تعذّرت قراءة مجلد الإضافات ({folder}: {detail})؛ يعمل التطبيق دون إضافات. اختر «إعادة الفحص» عندما يصبح المجلد قابلاً للقراءة. لم يُعطَّل أو يُغيَّر أي شيء.",
+    "disclosure.cloud_notice.text": "أنت ترسل {what} إلى {to}. لمراجعة الخصوصية والأذونات، انتقل إلى {link}.",
+    "disclosure.cloud_notice.link": "الإعدادات > الخصوصية",
+    "disclosure.cloud_notice.ok": "حسناً",
+    "disclosure.cloud_notice.your_message": "رسالتك",
+    "disclosure.cloud_notice.the_cloud": "نموذج السحابة"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "你会先看到要发送的内容，VOOL 不使用网络。",
     "settings.privacy_main.state.custom": "自定义。按你在“自定义”中的选择。",
     "settings.privacy_main.customize": "自定义",
-    "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
-    "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，敏感内容和项目规则仍可能要求预览。",
     "disclosure.project_rules": "项目云端规则",
     "disclosure.saved": "已保存。",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "再次检查插件文件夹并加载其中的插件",
     "plugins.storage.denied": "插件文件夹的访问被拒绝（{folder}: {detail}）。请允许 VOOL 访问该文件夹（Mac 的系统设置 › 隐私与安全性 › 文件与文件夹），然后选择“重新扫描”。在此之前应用会在没有插件的情况下运行；没有停用或更改任何内容。",
     "plugins.storage.stalled": "插件文件夹在 {seconds} 秒内没有响应（{folder}）；应用正在无插件状态下运行。如果 macOS 在询问是否允许 VOOL 访问此文件夹，请先回答，然后选择“重新扫描”。没有停用或更改任何内容。",
-    "plugins.storage.failed": "无法读取插件文件夹（{folder}: {detail}）；应用正在无插件状态下运行。文件夹可读后请选择“重新扫描”。没有停用或更改任何内容。"
+    "plugins.storage.failed": "无法读取插件文件夹（{folder}: {detail}）；应用正在无插件状态下运行。文件夹可读后请选择“重新扫描”。没有停用或更改任何内容。",
+    "disclosure.cloud_notice.text": "你正在将{what}发送到 {to}。如需查看隐私与权限，请前往{link}。",
+    "disclosure.cloud_notice.link": "设置 > 隐私",
+    "disclosure.cloud_notice.ok": "好",
+    "disclosure.cloud_notice.your_message": "你的消息",
+    "disclosure.cloud_notice.the_cloud": "云端模型"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

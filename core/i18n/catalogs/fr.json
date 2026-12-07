@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Vous voyez d'abord ce qui part, et VOOL reste hors du web.",
     "settings.privacy_main.state.custom": "Personnalisé. Vos choix sous Personnaliser.",
     "settings.privacy_main.customize": "Personnaliser",
-    "disclosure.file_tip": "Vos fichiers sont allés directement au modèle cloud. Pour vérifier d'abord ce qui part, activez l'aperçu dans les Réglages.",
-    "disclosure.file_tip_open": "Réglages",
     "disclosure.setting_note": "Le contenu sensible et les règles du projet peuvent toujours exiger un aperçu si cette option est désactivée.",
     "disclosure.project_rules": "Règles cloud du projet",
     "disclosure.saved": "Enregistré.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Vérifier à nouveau le dossier des plugins et charger ceux qu’il contient",
     "plugins.storage.denied": "L’accès au dossier des plugins a été refusé ({folder} : {detail}). Autorisez VOOL à accéder à ce dossier (Réglages Système du Mac, sous Confidentialité et sécurité › Fichiers et dossiers), puis choisissez « Relancer l’analyse ». D’ici là, l’app fonctionne sans plugins ; rien n’a été désactivé ni modifié.",
     "plugins.storage.stalled": "Le dossier des plugins n’a pas répondu en {seconds} s ({folder}) ; l’app fonctionne sans plugins. Si macOS demande si VOOL peut accéder à ce dossier, répondez, puis choisissez « Relancer l’analyse ». Rien n’a été désactivé ni modifié.",
-    "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié."
+    "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié.",
+    "disclosure.cloud_notice.text": "Vous envoyez {what} à {to}. Pour revoir la confidentialité et les autorisations, allez dans {link}.",
+    "disclosure.cloud_notice.link": "Réglages > Confidentialité",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "votre message",
+    "disclosure.cloud_notice.the_cloud": "le modèle cloud"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

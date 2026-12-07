@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Du siehst zuerst, was hinausgeht, und VOOL bleibt aus dem Web.",
     "settings.privacy_main.state.custom": "Eigene Auswahl. Deine Wahl unter Anpassen.",
     "settings.privacy_main.customize": "Anpassen",
-    "disclosure.file_tip": "Deine Dateien gingen direkt an das Cloud-Modell. Um vorher zu prüfen, was gesendet wird, schalte die Vorschau in den Einstellungen ein.",
-    "disclosure.file_tip_open": "Einstellungen",
     "disclosure.setting_note": "Vertrauliche Inhalte und Projektregeln können auch bei ausgeschalteter Option eine Vorschau verlangen.",
     "disclosure.project_rules": "Cloud-Regeln des Projekts",
     "disclosure.saved": "Gespeichert.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Den Plugin-Ordner erneut prüfen und die enthaltenen Plugins laden",
     "plugins.storage.denied": "Der Zugriff auf den Plugin-Ordner wurde verweigert ({folder}: {detail}). Erlaube VOOL den Zugriff auf diesen Ordner (Systemeinstellungen des Mac, unter Datenschutz & Sicherheit › Dateien und Ordner) und wähle dann „Erneut prüfen“. Bis dahin läuft die App ohne Plugins; nichts wurde deaktiviert oder geändert.",
     "plugins.storage.stalled": "Der Plugin-Ordner hat nicht innerhalb von {seconds} s geantwortet ({folder}); die App läuft ohne Plugins. Falls macOS fragt, ob VOOL auf diesen Ordner zugreifen darf, beantworte die Frage und wähle dann „Erneut prüfen“. Nichts wurde deaktiviert oder geändert.",
-    "plugins.storage.failed": "Der Plugin-Ordner konnte nicht gelesen werden ({folder}: {detail}); die App läuft ohne Plugins. Wähle „Erneut prüfen“, sobald der Ordner lesbar ist. Nichts wurde deaktiviert oder geändert."
+    "plugins.storage.failed": "Der Plugin-Ordner konnte nicht gelesen werden ({folder}: {detail}); die App läuft ohne Plugins. Wähle „Erneut prüfen“, sobald der Ordner lesbar ist. Nichts wurde deaktiviert oder geändert.",
+    "disclosure.cloud_notice.text": "Du sendest {what} an {to}. Datenschutz und Berechtigungen prüfst du unter {link}.",
+    "disclosure.cloud_notice.link": "Einstellungen > Datenschutz",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "deine Nachricht",
+    "disclosure.cloud_notice.the_cloud": "das Cloud-Modell"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

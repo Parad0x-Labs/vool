@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Najpierw widzisz, co wychodzi, a VOOL nie korzysta z sieci.",
     "settings.privacy_main.state.custom": "Własne. Twoje wybory w Dostosuj.",
     "settings.privacy_main.customize": "Dostosuj",
-    "disclosure.file_tip": "Twoje pliki trafiły prosto do modelu w chmurze. Aby najpierw sprawdzić, co wychodzi, włącz podgląd w Ustawieniach.",
-    "disclosure.file_tip_open": "Ustawienia",
     "disclosure.setting_note": "Wrażliwe treści i reguły projektu mogą nadal wymagać podglądu po wyłączeniu tej opcji.",
     "disclosure.project_rules": "Reguły chmury dla projektu",
     "disclosure.saved": "Zapisano.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Sprawdź ponownie folder wtyczek i wczytaj wtyczki, które zawiera",
     "plugins.storage.denied": "Odmówiono dostępu do folderu wtyczek ({folder}: {detail}). Daj VOOL dostęp do tego folderu (Ustawienia systemowe Maca, w sekcji Prywatność i ochrona › Pliki i foldery), a potem wybierz „Skanuj ponownie”. Do tego czasu aplikacja działa bez wtyczek; nic nie zostało wyłączone ani zmienione.",
     "plugins.storage.stalled": "Folder wtyczek nie odpowiedział w ciągu {seconds} s ({folder}); aplikacja działa bez wtyczek. Jeśli macOS pyta, czy VOOL może korzystać z tego folderu, odpowiedz, a potem wybierz „Skanuj ponownie”. Nic nie zostało wyłączone ani zmienione.",
-    "plugins.storage.failed": "Nie udało się odczytać folderu wtyczek ({folder}: {detail}); aplikacja działa bez wtyczek. Wybierz „Skanuj ponownie”, gdy folder będzie można odczytać. Nic nie zostało wyłączone ani zmienione."
+    "plugins.storage.failed": "Nie udało się odczytać folderu wtyczek ({folder}: {detail}); aplikacja działa bez wtyczek. Wybierz „Skanuj ponownie”, gdy folder będzie można odczytać. Nic nie zostało wyłączone ani zmienione.",
+    "disclosure.cloud_notice.text": "Wysyłasz {what} do {to}. Aby przejrzeć prywatność i uprawnienia, przejdź do {link}.",
+    "disclosure.cloud_notice.link": "Ustawienia > Prywatność",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "swoją wiadomość",
+    "disclosure.cloud_notice.the_cloud": "modelu w chmurze"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

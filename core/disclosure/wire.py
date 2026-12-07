@@ -865,10 +865,15 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
                 item.can_transform = False
                 item.local_context = {}
             _PREVIEWS[item.preview_id] = item
-        if not ask and not local and context["has_files"] and not settings["preview_chosen"]:
-            # Files go straight to the model the owner picked; the chat names the preview once.
-            from core.disclosure.settings import note_files_went_without_preview
-            note_files_went_without_preview()
+        if not ask and not local and not settings["preview_chosen"]:
+            # The send goes straight to the model the owner picked; the first one of this profile makes the
+            # one notice due (what went, to where), whichever surface sent it.
+            from urllib.parse import urlsplit
+
+            from core.disclosure.settings import note_first_cloud_send
+            names = [str(a.get("name") or "") for a in context["attachments"] if str(a.get("name") or "")]
+            what = ", ".join(names[:3]) + (f" (+{len(names) - 3})" if len(names) > 3 else "")
+            note_first_cloud_send(what=what if context["has_files"] else "", to=urlsplit(url).hostname or context["provider"])
         if detach:
             pending = item.pending()
             holder = context.get("pending_holder")

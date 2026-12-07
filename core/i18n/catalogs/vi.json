@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Bạn xem trước những gì được gửi, và VOOL không dùng web.",
     "settings.privacy_main.state.custom": "Tùy chỉnh. Lựa chọn của bạn trong Tùy chỉnh.",
     "settings.privacy_main.customize": "Tùy chỉnh",
-    "disclosure.file_tip": "Tệp của bạn đã được gửi thẳng đến mô hình đám mây. Để xem trước những gì được gửi, hãy bật bản xem trước trong Cài đặt.",
-    "disclosure.file_tip_open": "Cài đặt",
     "disclosure.setting_note": "Nội dung nhạy cảm và quy tắc dự án vẫn có thể yêu cầu xem trước khi tắt tùy chọn này.",
     "disclosure.project_rules": "Quy tắc đám mây của dự án",
     "disclosure.saved": "Đã lưu.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Kiểm tra lại thư mục plugin và tải các plugin trong đó",
     "plugins.storage.denied": "Quyền truy cập thư mục plugin bị từ chối ({folder}: {detail}). Hãy cho VOOL quyền truy cập thư mục đó (Cài đặt hệ thống của Mac, mục Quyền riêng tư & Bảo mật › Tệp và thư mục), rồi chọn \"Quét lại\". Cho đến lúc đó ứng dụng chạy không có plugin; không có gì bị tắt hay thay đổi.",
     "plugins.storage.stalled": "Thư mục plugin không phản hồi trong {seconds} giây ({folder}); ứng dụng đang chạy không có plugin. Nếu macOS hỏi VOOL có được truy cập thư mục này không, hãy trả lời, rồi chọn \"Quét lại\". Không có gì bị tắt hay thay đổi.",
-    "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi."
+    "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi.",
+    "disclosure.cloud_notice.text": "Bạn đang gửi {what} đến {to}. Để xem lại quyền riêng tư và quyền truy cập, hãy vào {link}.",
+    "disclosure.cloud_notice.link": "Cài đặt > Quyền riêng tư",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "tin nhắn của bạn",
+    "disclosure.cloud_notice.the_cloud": "mô hình đám mây"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

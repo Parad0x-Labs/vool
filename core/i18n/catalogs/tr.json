@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "Önce neyin gittiğini görürsünüz ve VOOL web'den uzak durur.",
     "settings.privacy_main.state.custom": "Özel. Seçimleriniz Özelleştir altında.",
     "settings.privacy_main.customize": "Özelleştir",
-    "disclosure.file_tip": "Dosyalarınız doğrudan bulut modeline gitti. Önce neyin gittiğini görmek için Ayarlar'da önizlemeyi açın.",
-    "disclosure.file_tip_open": "Ayarlar",
     "disclosure.setting_note": "Bu kapalıyken de hassas içerik ve proje kuralları önizleme gerektirebilir.",
     "disclosure.project_rules": "Proje bulut kuralları",
     "disclosure.saved": "Kaydedildi.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "Eklenti klasörünü yeniden denetle ve içindeki eklentileri yükle",
     "plugins.storage.denied": "Eklenti klasörüne erişim reddedildi ({folder}: {detail}). VOOL'a bu klasöre erişim izni verin (Mac'in Sistem Ayarları, Gizlilik ve Güvenlik › Dosyalar ve Klasörler altında), ardından \"Yeniden tara\"yı seçin. O zamana kadar uygulama eklentisiz çalışır; hiçbir şey kapatılmadı veya değiştirilmedi.",
     "plugins.storage.stalled": "Eklenti klasörü {seconds} sn içinde yanıt vermedi ({folder}); uygulama eklentisiz çalışıyor. macOS, VOOL'un bu klasöre erişip erişemeyeceğini soruyorsa yanıtlayın, ardından \"Yeniden tara\"yı seçin. Hiçbir şey kapatılmadı veya değiştirilmedi.",
-    "plugins.storage.failed": "Eklenti klasörü okunamadı ({folder}: {detail}); uygulama eklentisiz çalışıyor. Klasör okunabilir olduğunda \"Yeniden tara\"yı seçin. Hiçbir şey kapatılmadı veya değiştirilmedi."
+    "plugins.storage.failed": "Eklenti klasörü okunamadı ({folder}: {detail}); uygulama eklentisiz çalışıyor. Klasör okunabilir olduğunda \"Yeniden tara\"yı seçin. Hiçbir şey kapatılmadı veya değiştirilmedi.",
+    "disclosure.cloud_notice.text": "Şunu {to} adresine gönderiyorsunuz: {what}. Gizliliği ve izinleri gözden geçirmek için {link} bölümüne gidin.",
+    "disclosure.cloud_notice.link": "Ayarlar > Gizlilik",
+    "disclosure.cloud_notice.ok": "Tamam",
+    "disclosure.cloud_notice.your_message": "mesajınız",
+    "disclosure.cloud_notice.the_cloud": "bulut modeli"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "나가는 내용을 먼저 보고, VOOL은 웹을 쓰지 않습니다.",
     "settings.privacy_main.state.custom": "사용자 지정. 사용자 지정에서 고른 대로입니다.",
     "settings.privacy_main.customize": "사용자 지정",
-    "disclosure.file_tip": "파일이 클라우드 모델로 바로 전송되었습니다. 보내기 전에 내용을 확인하려면 설정에서 미리보기를 켜세요.",
-    "disclosure.file_tip_open": "설정",
     "disclosure.setting_note": "이 설정을 꺼도 민감한 내용이나 프로젝트 규칙에 따라 미리보기가 필요할 수 있습니다.",
     "disclosure.project_rules": "프로젝트 클라우드 규칙",
     "disclosure.saved": "저장했습니다.",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "플러그인 폴더를 다시 확인하고 그 안의 플러그인을 불러옵니다",
     "plugins.storage.denied": "플러그인 폴더 접근이 거부되었습니다({folder}: {detail}). 그 폴더에 대한 접근을 VOOL에 허용한 다음(Mac의 시스템 설정 › 개인정보 보호 및 보안 › 파일 및 폴더) '다시 검색'을 선택하세요. 그때까지 앱은 플러그인 없이 실행되며, 꺼지거나 바뀐 것은 없습니다.",
     "plugins.storage.stalled": "플러그인 폴더가 {seconds}초 안에 응답하지 않았습니다({folder}). 앱은 플러그인 없이 실행 중입니다. macOS가 VOOL의 이 폴더 접근 여부를 묻고 있다면 응답한 다음 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다.",
-    "plugins.storage.failed": "플러그인 폴더를 읽을 수 없습니다({folder}: {detail}). 앱은 플러그인 없이 실행 중입니다. 폴더를 읽을 수 있게 되면 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다."
+    "plugins.storage.failed": "플러그인 폴더를 읽을 수 없습니다({folder}: {detail}). 앱은 플러그인 없이 실행 중입니다. 폴더를 읽을 수 있게 되면 '다시 검색'을 선택하세요. 꺼지거나 바뀐 것은 없습니다.",
+    "disclosure.cloud_notice.text": "{what}을(를) {to}(으)로 보내고 있습니다. 개인정보 보호와 권한을 확인하려면 {link}(으)로 이동하세요.",
+    "disclosure.cloud_notice.link": "설정 > 개인정보 보호",
+    "disclosure.cloud_notice.ok": "확인",
+    "disclosure.cloud_notice.your_message": "메시지",
+    "disclosure.cloud_notice.the_cloud": "클라우드 모델"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {

@@ -4679,8 +4679,6 @@
     "settings.privacy_main.state.on": "送る内容を先に確認でき、VOOLはウェブを使いません。",
     "settings.privacy_main.state.custom": "カスタム。「カスタマイズ」での選択どおりです。",
     "settings.privacy_main.customize": "カスタマイズ",
-    "disclosure.file_tip": "ファイルはそのままクラウドモデルに送られました。送る前に内容を確認したい場合は、設定でプレビューをオンにしてください。",
-    "disclosure.file_tip_open": "設定",
     "disclosure.setting_note": "この設定が無効でも、機密性の高い内容やプロジェクトルールによってプレビューが必要な場合があります。",
     "disclosure.project_rules": "プロジェクトのクラウドルール",
     "disclosure.saved": "保存しました。",
@@ -5992,7 +5990,12 @@
     "plugins.storage.rescan_hint": "プラグインフォルダーをもう一度確認し、中のプラグインを読み込みます",
     "plugins.storage.denied": "プラグインフォルダーへのアクセスが拒否されました（{folder}: {detail}）。このフォルダーへのアクセスをVOOLに許可してから（Macのシステム設定の「プライバシーとセキュリティ › ファイルとフォルダ」）、「再スキャン」を選んでください。それまではプラグインなしで動作します。無効にしたり変更したりしたものはありません。",
     "plugins.storage.stalled": "プラグインフォルダーが {seconds} 秒以内に応答しませんでした（{folder}）。プラグインなしで動作しています。VOOLがこのフォルダーにアクセスしてよいかmacOSが尋ねている場合は回答してから、「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。",
-    "plugins.storage.failed": "プラグインフォルダーを読み取れませんでした（{folder}: {detail}）。プラグインなしで動作しています。フォルダーが読み取れるようになったら「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。"
+    "plugins.storage.failed": "プラグインフォルダーを読み取れませんでした（{folder}: {detail}）。プラグインなしで動作しています。フォルダーが読み取れるようになったら「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。",
+    "disclosure.cloud_notice.text": "{what}を{to}に送信しています。プライバシーと権限を確認するには、{link}を開いてください。",
+    "disclosure.cloud_notice.link": "設定 > プライバシー",
+    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.your_message": "メッセージ",
+    "disclosure.cloud_notice.the_cloud": "クラウドモデル"
   },
   "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
