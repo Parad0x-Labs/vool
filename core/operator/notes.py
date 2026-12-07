@@ -385,11 +385,11 @@ def parse_note_request(text: str) -> dict[str, Any]:
     quoted = _quoted_values(raw, 2)
     title = quoted[0].strip() if quoted else ""
     body = ""
-    labeled = re.search(r"\bwith\s+([A-Za-z][\w \-]{0,30}?)\s*(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
-    bare = re.search(r"\bwith\s*:\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
-    unlabeled = re.search(r"\b(?:saying|that\s+says|containing|with\s+body|with\s+text)\s*:\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+    labeled = re.search(r"\bwith\s{1,32}([A-Za-z][\w \-]{0,30}?)\s{0,32}(?<!\d):(?!\d)\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
+    bare = re.search(r"\bwith\s{0,32}:\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
+    unlabeled = re.search(r"\b(?:saying|that\s{1,32}says|containing|with\s{1,32}body|with\s{1,32}text)\s{0,32}:\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
     logged = re.match(
-        r"^\W*(?:please\s+)?(?:log|track)\s+(?P<title>(?:(?:today|tonight|yesterday)['’]?s?|my)\s+[^:\n]{1,40}?)\s*:\s*(?P<body>\S.*)$",
+        r"^\W*(?:please\s{1,32})?(?:log|track)\s{1,32}(?P<title>(?:(?:today|tonight|yesterday)['’]?s?|my)\s{1,32}[^:\n]{1,40}?)\s{0,32}:\s{0,32}(?P<body>\S.*)$",
         raw, re.IGNORECASE | re.DOTALL,
     )
     if logged and not labeled and not bare and not unlabeled:
@@ -415,8 +415,8 @@ def parse_note_request(text: str) -> dict[str, Any]:
         # train" names a thing — and a clock to schedule it with — without giving any words, so the
         # ask still comes back for them.
         topic = (
-            re.search(r"\bnotes?\b(?:\s+down)?\s+about\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
-            or re.search(r"\bnotes?\b(?:\s+down)?\s+for\s+(?!me\b|later\b)(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            re.search(r"\bnotes?\b(?:\s{1,32}down)?\s{1,32}about\s{1,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\bnotes?\b(?:\s{1,32}down)?\s{1,32}for\s{1,32}(?!me\b|later\b)(.+)$", raw, re.IGNORECASE | re.DOTALL)
         )
         topic_body = ""
         if topic:
@@ -426,34 +426,34 @@ def parse_note_request(text: str) -> dict[str, Any]:
         # The plain ways people say what a note holds: "save a note saying buy milk", "take a note: the boiler
         # is due", "note to self: call the bank", "write down a note that the key is under the mat".
         plain = (
-            re.search(r"\b(?:saying|that\s+says|which\s+says)\s*:?\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            re.search(r"\b(?:saying|that\s{1,32}says|which\s{1,32}says)\s{0,32}:?\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # A clock time's colon ("at 10:30") is part of the words, never the separator.
-            or re.search(r"\b(?:note|down)\b(?:[^:\n\"“]|(?<=\d):(?=\d)){0,40}?(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
-            or re.search(r"\bnote\s+that\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\b(?:note|down)\b(?:[^:\n\"“]|(?<=\d):(?=\d)){0,40}?(?<!\d):(?!\d)\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\bnote\s{1,32}that\s{1,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # "save this: buy zucchini", "save this one for me: ..." (the parser's colon-save form).
-            or re.search(r"^\W*(?:(?:please|pls|can\s+you|could\s+you)\s+)*(?:save|keep|jot\s+down)\s+(?:this|that)(?:\s+one)?"
-                         r"(?:\s+for\s+me)?\s*(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"^\W*(?:(?:please|pls|can\s{1,32}you|could\s{1,32}you)\s{1,32})*(?:save|keep|jot\s{1,32}down)\s{1,32}(?:this|that)(?:\s{1,32}one)?"
+                         r"(?:\s{1,32}for\s{1,32}me)?\s{0,32}(?<!\d):(?!\d)\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # "take a note to buy milk": the words are the thing to do, not a person or a place.
             or re.search(
-                r"\bnote\s+to\s+(?!(?:my|our|the|a|an|his|her|their|your|self|myself|me|him|them|us)\b)([a-z]+\b.*)$",
+                r"\bnote\s{1,32}to\s{1,32}(?!(?:my|our|the|a|an|his|her|their|your|self|myself|me|him|them|us)\b)([a-z]+\b.*)$",
                 raw, re.DOTALL,
             )
             # "add a note to my notes app that the boiler service is due nov 12": a few words (at most six) may
             # sit between "note" and the "that" clause carrying the content; a "that" farther away is not it.
-            or re.search(r"\bnote\b(?:\s+\w+){1,6}?\s+that\s+(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\bnote\b(?:\s{1,32}\w+){1,6}?\s{1,32}that\s{1,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # "save this one: buy zucchini for saturday's bbq": a demonstrative (optionally "one") then the
             # content colon; a clock time's colon never sits right after the demonstrative, so it never separates.
             # The same demonstrative may name its destination first ("stick this in my notes: call the bank"),
             # so a short note-free span may sit between it and the colon.
-            or re.search(r"\b(?:this|that)\b(?:\s+one)?[^\n:\"“]{0,40}?(?<!\d):(?!\d)\s*(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\b(?:this|that)\b(?:\s{1,32}one)?[^\n:\"“]{0,40}?(?<!\d):(?!\d)\s{0,32}(.+)$", raw, re.IGNORECASE | re.DOTALL)
             # The dash forms of the same separators: "keep a note - the bike lock code is 7291",
             # "stick this in my notes - the gate code is 1199" (a spaced hyphen or any en/em dash).
-            or re.search(r"\bnotes?\b[^\n]{0,40}?\s[-\u2013\u2014]\s*(.+)$", raw, re.DOTALL)
-            or re.search(r"\b(?:this|that)\b(?:\s+one)?[^\n]{0,40}?\s[-\u2013\u2014]\s*(.+)$", raw, re.DOTALL)
+            or re.search(r"\bnotes?\b[^\n]{0,40}?\s[-\u2013\u2014]\s{0,32}(.+)$", raw, re.DOTALL)
+            or re.search(r"\b(?:this|that)\b(?:\s{1,32}one)?[^\n]{0,40}?\s[-\u2013\u2014]\s{0,32}(.+)$", raw, re.DOTALL)
             # "note down the gate code 1199" / "write down that the meter reads 4471": the phrasal verbs
             # whose words are the object itself; a note word after them belongs to the note-anchored
             # patterns above, not to this one.
-            or re.search(r"\b(?:note|write|jot)\s+down\s+(?!notes?\b)(?!(?:for|about)\b)(?:(?:that|[-\u2013\u2014])\s*)?(.+)$", raw, re.IGNORECASE | re.DOTALL)
+            or re.search(r"\b(?:note|write|jot)\s{1,32}down\s{1,32}(?!notes?\b)(?!(?:for|about)\b)(?:(?:that|[-\u2013\u2014])\s{0,32})?(.+)$", raw, re.IGNORECASE | re.DOTALL)
         )
         if plain:
             body = plain.group(1).strip()

@@ -184,9 +184,9 @@ _COORDINATOR_RE = re.compile(r"(?:and\s+then|and\s+also|and|then|also|plus|--|�
 _SENTENCE_END_RE = re.compile(r"[.!?\n]")
 _SENTENCE_END_CHARS = frozenset(".!?\n")
 _LEAD_FILLER = (
-    r"(?:please\s+|pls\s+|now\s+|next\s+|first\s+|finally\s+|lastly\s+|just\s+|simply\s+"
-    r"|(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:want|need)\s+you\s+to\s+"
-    r"|\d{1,2}[.)]\s*|[-*•]\s*)+"
+    r"(?:please\s{1,32}|pls\s{1,32}|now\s{1,32}|next\s{1,32}|first\s{1,32}|finally\s{1,32}|lastly\s{1,32}|just\s{1,32}|simply\s{1,32}"
+    r"|(?:can|could|would|will)\s{1,32}you\s{1,32}(?:please\s{1,32})?|i\s{1,32}(?:want|need)\s{1,32}you\s{1,32}to\s{1,32}"
+    r"|\d{1,2}[.)]\s{0,32}|[-*•]\s{0,32})+"
 )
 _CLAUSE_LEAD_FILLER_RE = re.compile("^" + _LEAD_FILLER, re.IGNORECASE)
 _LEAD_FILLER_AT_RE = re.compile(_LEAD_FILLER, re.IGNORECASE)
@@ -216,8 +216,8 @@ _COURTESY_CLOSE_RE = re.compile(r"\b(?:please|pls|plz|thanks|thank\s+you|thx|ty)
 # one place where an ambiguous adverb costs a false contract rather than a missed one -- `alone`
 # clause-final is far more often "by oneself" ("the technician arrived alone") than restrictive.
 _POSTNOMINAL_DEMAND_RE = re.compile(
-    r"^\s*(?P<phrase>[\w'-]+(?:\s+[\w'-]+){0,3}?)\s+(?P<adverb>only)"
-    r"(?:[\s,]+(?:please|pls|plz|thanks|thank\s+you|thx|ty))?\s*[.!?,;:]*\s*$",
+    r"^\s{0,32}(?P<phrase>[\w'-]{1,64}(?:\s{1,32}[\w'-]{1,64}){0,3}?)\s{1,32}(?P<adverb>only)"
+    r"(?:[\s,]{1,32}(?:please|pls|plz|thanks|thank\s{1,32}you|thx|ty))?\s{0,32}[.!?,;:]{0,32}\s{0,32}$",
     re.IGNORECASE,
 )
 # An instruction ends at a colon that introduces the material it is about ("Final answer only: what

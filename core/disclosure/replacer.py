@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 
 from core.secret_redaction import luhn_valid
 
-_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?![\w-]|\.[\w-])", re.UNICODE)
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}(?![\w-]|\.[\w-])", re.UNICODE)
 _IBAN = re.compile(r"(?<!\w)[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]){11,30}(?!\w)", re.I)
-_NUMBER = re.compile(r"(?<!\w)\+?\d(?:[\d ()\-.]*\d)?(?!\w)")
+_NUMBER = re.compile(r"(?<!\w)\+?\d(?:[\d ()\-.]{0,64}\d)?(?!\w)")
 _STREET_WORD = r"[\w'’-]+"
 _STREET_END = r"(?:Street|St\.?|Road|Rd\.?|Avenue|Ave\.?|Lane|Ln\.?|Drive|Dr\.?|Boulevard|Blvd\.?)"
 _ADDRESS = re.compile(

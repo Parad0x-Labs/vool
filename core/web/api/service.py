@@ -717,9 +717,9 @@ def _looks_like_runtime_version_question(text: str) -> bool:
 
 
 _UPDATE_QUESTION_RE = re.compile(
-    r"\b(?:(?:am\s+i|are\s+(?:you|we)|is\s+(?:this|vool|it))\s+(?:on|running|using)?\s*(?:the\s+)?(?:latest|newest|most\s+recent)"
-    r"|up\s*to\s*date|is\s+there\s+(?:an?\s+)?(?:new\s+)?(?:update|upgrade|newer\s+version)|any\s+updates?\b"
-    r"|(?:new|newer)\s+(?:version|release|build)(?:\s+of\s+(?:vool|you|u|this\s+app))?\s+(?:out|available|released))",
+    r"\b(?:(?:am\s{1,32}i|are\s{1,32}(?:you|we)|is\s{1,32}(?:this|vool|it))\s{1,32}(?:on|running|using)?\s{0,32}(?:the\s{1,32})?(?:latest|newest|most\s{1,32}recent)"
+    r"|up\s{0,32}to\s{0,32}date|is\s{1,32}there\s{1,32}(?:an?\s{1,32})?(?:new\s{1,32})?(?:update|upgrade|newer\s{1,32}version)|any\s{1,32}updates?\b"
+    r"|(?:new|newer)\s{1,32}(?:version|release|build)(?:\s{1,32}of\s{1,32}(?:vool|you|u|this\s{1,32}app))?\s{1,32}(?:out|available|released))",
     re.IGNORECASE,
 )
 

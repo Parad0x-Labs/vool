@@ -2357,23 +2357,23 @@ _FILE_DEMAND_ASK = re.compile(
     re.I,
 )
 _FILE_DEMAND_OBJECT = re.compile(
-    r"\b(?:my|our)\s+(?:[\w'\-]+\s+){0,3}?(?:files?|folders?|pdfs?|photos?|pictures?|pics|images?|screenshots?|"
+    r"\b(?:my|our)\s{1,32}(?:[\w'\-]+\s{1,32}){0,3}?(?:files?|folders?|pdfs?|photos?|pictures?|pics|images?|screenshots?|"
     r"documents?|docs|resume|cv|invoices?|receipts?|downloads|desktop|videos?|movies|music|songs?|recordings?|"
-    r"spreadsheets?|presentations?|stuff|boarding\s+pass(?:es)?|tickets?|passports?|statements?|contracts?|scans?|"
+    r"spreadsheets?|presentations?|stuff|boarding\s{1,32}pass(?:es)?|tickets?|passports?|statements?|contracts?|scans?|"
     r"csvs?|certificates?)\b"
-    r"|\b(?:the|that)\s+(?:[\w\-]+\s+){0,2}?(?:invoice|receipt|resume|cv|contract|pdf|photo|picture|screenshot|file|"
-    r"document|spreadsheet|presentation|video|recording)s?\s+(?:i\b|from\b|you\b|on\s+my\b|in\s+my\b|that\s+i\b)"
-    r"|\b(?:find|where(?:'s|\s+is|\s+are))\s+(?:the|that)\s+(?:[\w\-]+\s+){0,2}?(?:invoice|receipt|resume|cv|contract)s?\b"
-    r"|\b(?:apps?|applications?|programs?)\b[^.?!]{0,20}?\binstalled\b|\binstalled\s+(?:apps?|applications?|programs?)\b"
-    r"|\b(?:photos?|pictures?|files?|videos?|documents?|pdfs?|songs?|screenshots?)\s+(?:do\s+i|i)\s+(?:still\s+)?have\b"
-    r"|\bdo\s+i\s+(?:still\s+)?have\s+(?:the|that|a|any)\s+(?:[\w\-]+\s+){0,2}?(?:photos?|pictures?|files?|videos?|"
+    r"|\b(?:the|that)\s{1,32}(?:[\w\-]+\s{1,32}){0,2}?(?:invoice|receipt|resume|cv|contract|pdf|photo|picture|screenshot|file|"
+    r"document|spreadsheet|presentation|video|recording)s?\s{1,32}(?:i\b|from\b|you\b|on\s{1,32}my\b|in\s{1,32}my\b|that\s{1,32}i\b)"
+    r"|\b(?:find|where(?:'s|\s{1,32}is|\s{1,32}are))\s{1,32}(?:the|that)\s{1,32}(?:[\w\-]+\s{1,32}){0,2}?(?:invoice|receipt|resume|cv|contract)s?\b"
+    r"|\b(?:apps?|applications?|programs?)\b[^.?!]{0,20}?\binstalled\b|\binstalled\s{1,32}(?:apps?|applications?|programs?)\b"
+    r"|\b(?:photos?|pictures?|files?|videos?|documents?|pdfs?|songs?|screenshots?)\s{1,32}(?:do\s{1,32}i|i)\s{1,32}(?:still\s{1,32})?have\b"
+    r"|\bdo\s{1,32}i\s{1,32}(?:still\s{1,32})?have\s{1,32}(?:the|that|a|any)\s{1,32}(?:[\w\-]+\s{1,32}){0,2}?(?:photos?|pictures?|files?|videos?|"
     r"documents?|pdfs?|songs?|screenshots?|recordings?|invoices?|receipts?)\b"
-    r"|\bfree\s+up\s+(?:some\s+)?(?:disk\s+|storage\s+)?space\b"
+    r"|\bfree\s{1,32}up\s{1,32}(?:some\s{1,32})?(?:disk\s{1,32}|storage\s{1,32})?space\b"
     # Audit 2026-10-27: "i saved a pic of the cat on the sofa, find it?" and "i downloaded my bank thing as a
     # csv, how much did i spend" are the owner's own files ("give me a picture of a cat" is not: no saved/took).
-    r"|\b(?:saved|took|taken|kept|have|had)\s+(?:a|the|that|some)\s+(?:pic|picture|photo|image|screenshot|video)s?\s+of\b"
-    r"|\b(?:downloaded|saved|exported)\b[^.?!]{0,40}?\b(?:csv|pdf|spreadsheet|xlsx|excel\s+file)\b"
-    r"|\b(?:in|on|from|to|into)\s+(?:the\s+|my\s+)?(?:downloads|desktop|documents|pictures)\b"
+    r"|\b(?:saved|took|taken|kept|have|had)\s{1,32}(?:a|the|that|some)\s{1,32}(?:pic|picture|photo|image|screenshot|video)s?\s{1,32}of\b"
+    r"|\b(?:downloaded|saved|exported)\b[^.?!]{0,40}?\b(?:csv|pdf|spreadsheet|xlsx|excel\s{1,32}file)\b"
+    r"|\b(?:in|on|from|to|into)\s{1,32}(?:the\s{1,32}|my\s{1,32})?(?:downloads|desktop|documents|pictures)\b"
     r"|(?<![\w/.\-])[\w\-]+\.(?:txt|md|pdf|docx?|xlsx?|pptx?|csv|jpe?g|png|heic|gif|mov|mp4|mp3|zip|dmg|pages|numbers|key)\b",
     re.I,
 )

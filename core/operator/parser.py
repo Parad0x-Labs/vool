@@ -119,12 +119,12 @@ _BARE_CANCEL_REFERENT_RE = re.compile(
 # calendar. Checked with the draft-calendar kinds above so "cancel the event" still wins,
 # but before the storage/process families and before _SCHEDULE_HINTS.
 _FREE_SLOT_RE = re.compile(
-    r"\bfree[\s-]*\d*[\s-]*(?:minute|min|hour|hr|half)?[\s-]*slot", re.IGNORECASE
+    r"\bfree[\s-]{0,32}\d{0,16}[\s-]{0,32}(?:minute|min|hour|hr|half)?[\s-]{0,32}slot", re.IGNORECASE
 )
 _AVAILABILITY_RE = re.compile(
-    r"\b(?:availability|available|free|busy|open)\b[^\n!?.]*\b(?:slot|time|calendar|schedule|window)\b"
-    r"|\b(?:slot|calendar|schedule)\b[^\n!?.]*\b(?:availability|available|free|busy)\b"
-    r"|\b(?:check|show|what|find|look)\b[^\n!?.]*\b(?:my|the)\s+(?:calendar|schedule)\b",
+    r"\b(?:availability|available|free|busy|open)\b[^\n!?.]{0,400}\b(?:slot|time|calendar|schedule|window)\b"
+    r"|\b(?:slot|calendar|schedule)\b[^\n!?.]{0,400}\b(?:availability|available|free|busy)\b"
+    r"|\b(?:check|show|what|find|look)\b[^\n!?.]{0,400}\b(?:my|the)\s{1,32}(?:calendar|schedule)\b",
     re.IGNORECASE,
 )
 # "calendar" used as the name of a piece of code ("what does the calendar script print", "open
@@ -1329,8 +1329,8 @@ def _apple_note_title(text: str) -> str | None:
     return _spoken_note_title(match) if match else None
 
 
-_NOTE_TOPIC_SPAN_RE = re.compile(r"\bnotes?\s+(?:about|on|for|containing|matching|with)\s+(.+)$", re.IGNORECASE)
-_NOTE_ABOUT_SPAN_RE = re.compile(r"\bnotes?\b(?:\s+down)?\s+(?:about|for)\s+(.+)$", re.IGNORECASE | re.DOTALL)
+_NOTE_TOPIC_SPAN_RE = re.compile(r"\bnotes?\s{1,32}(?:about|on|for|containing|matching|with)\s{1,32}(.+)$", re.IGNORECASE)
+_NOTE_ABOUT_SPAN_RE = re.compile(r"\bnotes?\b(?:\s{1,32}down)?\s{1,32}(?:about|for)\s{1,32}(.+)$", re.IGNORECASE | re.DOTALL)
 _SPOKEN_TITLE_RE = re.compile(r"\bnotes?\s+(?P<how>titled|called|named)\s+(?P<title>[^\n,.]+)", re.IGNORECASE)
 
 
@@ -1401,7 +1401,7 @@ def _apple_note_append_text(text: str) -> str | None:
     values = quoted_note_values(text)
     if len(values) >= 2:
         return values[1]
-    match = re.search(r"\b(?:with|saying|:\\s*)\s+(.+)$", str(text or ""), re.IGNORECASE)
+    match = re.search(r"\b(?:with|saying|:\\s{0,32})\s{1,32}(.+)$", str(text or ""), re.IGNORECASE)
     if match:
         return match.group(1).strip(" .!?\"'") or None
     return None
@@ -1542,9 +1542,9 @@ def _event_label(text: str) -> str | None:
     # A search that names its term in plain words ("search my calendar for dentist"): a person does
     # not quote a word, and an empty term asks back "Which event?" while the row sits in the store.
     match = re.search(
-        r"\b(?:search|find|look(?:\s+up|\s+for)?)\b[^\n!?.]*?\b(?:calendar|calendars|events?|meetings?|appointments?|agenda)\b"
-        r"[^\n!?.]*?\b(?:for|about|named|called|containing|with)\s+(?:the\s+|a\s+|an\s+|my\s+|words?\s+from\s+)?"
-        r"([A-Za-z][\w \-']{1,40}?)\s*[.!?]?\s*$",
+        r"\b(?:search|find|look(?:\s{1,32}up|\s{1,32}for)?)\b[^\n!?.]{0,400}?\b(?:calendar|calendars|events?|meetings?|appointments?|agenda)\b"
+        r"[^\n!?.]{0,400}?\b(?:for|about|named|called|containing|with)\s{1,32}(?:the\s{1,32}|a\s{1,32}|an\s{1,32}|my\s{1,32}|words?\s{1,32}from\s{1,32})?"
+        r"([A-Za-z][\w \-']{1,40}?)\s{0,32}[.!?]?\s{0,32}$",
         str(text or ""), re.IGNORECASE,
     )
     if match:
@@ -1555,7 +1555,7 @@ def _event_label(text: str) -> str | None:
 def _note_query(text: str) -> str | None:
     """The search terms after 'notes about/on/for/containing'."""
     match = re.search(
-        r"\bnotes?\s+(?:about|on|for|regarding|mentioning|containing|matching|with|mention|say\s+about|talk\s+about|have\s+on|contain|include)\s+(.+?)(?:\s+(?:anywhere|somewhere|at\s+all))?\s*[?.!]?$",
+        r"\bnotes?\s{1,32}(?:about|on|for|regarding|mentioning|containing|matching|with|mention|say\s{1,32}about|talk\s{1,32}about|have\s{1,32}on|contain|include)\s{1,32}(.+?)(?:\s{1,32}(?:anywhere|somewhere|at\s{1,32}all))?\s{0,32}[?.!]?$",
         str(text or ""), re.IGNORECASE,
     )
     if match:

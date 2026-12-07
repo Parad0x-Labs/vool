@@ -268,8 +268,8 @@ _NAMES_A_WEB_SOURCE_RE = re.compile(
 )
 # "I said what's the weather in Oslo": the user repeating a request, not asking what they said.
 _RESTATED_REQUEST_LEAD_RE = re.compile(
-    r"^(?:no|nope|again|but|ok|okay|like)?[\s,]*(?:i|we)\s+(?:(?:just|already)\s+)?"
-    r"(?:said|asked|meant|told\s+(?:you|u))\s*[,:]?\s*(?:to\s+)?"
+    r"^(?:no|nope|again|but|ok|okay|like)?[\s,]{0,32}(?:i|we)\s{1,32}(?:(?:just|already)\s{1,32})?"
+    r"(?:said|asked|meant|told\s{1,32}(?:you|u))\s{0,32}[,:]?\s{0,32}(?:to\s{1,32})?"
     r"(?=(?:what|whats|what's|which|where|when|how|who|is|are|will|can|could|tell|show|give|list|"
     r"check|find|look|search|get|fetch)\b)",
     re.IGNORECASE,

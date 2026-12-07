@@ -33,7 +33,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-_MONEY_RE = re.compile(r"(?:(?P<cur>[$€£])\s?(?P<v>\d[\d,]*(?:\.\d+)?)|(?P<v2>\d[\d,]*(?:\.\d+)?)\s*(?P<cur2>dollars|euros|pounds|usd|eur|gbp|bucks))", re.IGNORECASE)
+_MONEY_RE = re.compile(r"(?:(?P<cur>[$€£])\s?(?P<v>\d[\d,]{0,32}(?:\.\d{1,16})?)|(?P<v2>\d[\d,]{0,32}(?:\.\d{1,16})?)\s{0,32}(?P<cur2>dollars|euros|pounds|usd|eur|gbp|bucks))", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"(?<![\d.,$€£])(?P<v>\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d,]*\s*(?:am|pm|:))")
 _LIST_MARKER_RE = re.compile(r"(?m)^\s*(?:\d{1,2}[.)]|[-*•])\s+")
 _NUMBER_WORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,

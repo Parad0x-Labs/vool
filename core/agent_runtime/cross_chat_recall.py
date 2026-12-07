@@ -152,26 +152,26 @@ def as_question(text: str) -> str:
     clean = re.sub(r"^(?:whats|wats|whta's|whats')\b", "what's", clean, flags=re.IGNORECASE)
     # "Your test hotel booking code?" -- the person's own thing, asked the way people talk to
     # an assistant about it ("your" from the assistant's side).
-    clean = re.sub(r"^your\s+((?!(?:name|model|opinion|view|take|guess)\b)[^?.!]{2,60}?)\s*\?$", r"what's my \1?", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"^your\s{1,32}((?!(?:name|model|opinion|view|take|guess)\b)[^?.!]{2,60}?)\s{0,32}\?$", r"what's my \1?", clean, flags=re.IGNORECASE)
     clean = re.sub(r"\bu\b", "you", clean, flags=re.IGNORECASE)
     clean = re.sub(
-        r"^(?:do|did)\s+you\s+(?:remember|know|recall|have)\s+(?:what\s+)?(?:is\s+)?((?:my|the)\s+.+?)\s*\??$",
+        r"^(?:do|did)\s{1,32}you\s{1,32}(?:remember|know|recall|have)\s{1,32}(?:what\s{1,32})?(?:is\s{1,32})?((?:my|the)\s{1,32}.+?)\s{0,32}\??$",
         r"what's \1?", clean, flags=re.IGNORECASE,
     )
     clean = re.sub(
-        r"^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:find|get|look\s+up|check|tell\s+me|show\s+me)\s+((?:my|the)\s+[^.!?]+?)\s*[.!?]?$",
+        r"^(?:(?:can|could|would)\s{1,32}you\s{1,32})?(?:please\s{1,32})?(?:find|get|look\s{1,32}up|check|tell\s{1,32}me|show\s{1,32}me)\s{1,32}((?:my|the)\s{1,32}[^.!?]+?)\s{0,32}[.!?]?$",
         r"what's \1?", clean, flags=re.IGNORECASE,
     ) if not _LIVE_DOMAIN_RE.search(clean) else clean
     clean = re.sub(
-        r"^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?remind\s+me\s+(?:again\s+)?(?:of\s+)?((?:which|what|who|where|when|how)\b[^.!?]+?|the\s+[^.!?]+?)\s*[.!?]?$",
+        r"^(?:(?:can|could|would)\s{1,32}you\s{1,32})?(?:please\s{1,32})?remind\s{1,32}me\s{1,32}(?:again\s{1,32})?(?:of\s{1,32})?((?:which|what|who|where|when|how)\b[^.!?]+?|the\s{1,32}[^.!?]+?)\s{0,32}[.!?]?$",
         lambda m: (m.group(1) if re.match(r"(?:which|what|who|where|when|how)\b", m.group(1), re.IGNORECASE)
                    else "what's " + m.group(1)) + "?",
         clean, flags=re.IGNORECASE,
-    ) if not re.search(r"\bto\s+\w", clean) else clean
+    ) if not re.search(r"\bto\s{1,32}\w", clean) else clean
     clean = re.sub(
-        r"^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?remind\s+me\s+(?:again\s+)?(?:of\s+|about\s+|what\s+)?(?:is\s+)?(my\s+[^.!?]+?)(?:\s+is)?\s*[.!?]?$",
+        r"^(?:(?:can|could|would)\s{1,32}you\s{1,32})?(?:please\s{1,32})?remind\s{1,32}me\s{1,32}(?:again\s{1,32})?(?:of\s{1,32}|about\s{1,32}|what\s{1,32})?(?:is\s{1,32})?(my\s{1,32}[^.!?]+?)(?:\s{1,32}is)?\s{0,32}[.!?]?$",
         r"what's \1?", clean, flags=re.IGNORECASE,
-    ) if not re.search(r"\bto\s+\w", clean) else clean
+    ) if not re.search(r"\bto\s{1,32}\w", clean) else clean
     if clean and not clean.endswith("?") and _QUESTION_HEAD_RE.match(clean):
         clean = clean.rstrip(" .!") + "?"
     return clean

@@ -754,12 +754,12 @@ def model_total_parameter_billions(model_name: str) -> float:
         except ValueError:
             pass
     # An MoE product name: "8x22b" is eight 22B experts, not a 22B model.
-    moe = re.search(r"(?<![\d.])(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*b\b", clean)
+    moe = re.search(r"(?<![\d.])(\d+)\s{0,32}x\s{0,32}(\d+(?:\.\d+)?)\s{0,32}b\b", clean)
     if moe:
         return float(moe.group(1)) * float(moe.group(2))
     counts = [
         float(match.group(1))
-        for match in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?)\s*b\b", clean)
+        for match in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?)\s{0,32}b\b", clean)
     ]
     if counts:
         return max(counts)
