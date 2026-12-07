@@ -65,13 +65,13 @@
     },
     "test-exclude@^7.0.0": {
       "glob": "14.0.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "ws@^6": "6.2.7",
     "ws@^7": "7.5.14",
     "ws@^8": "8.23.1",
-    "cross-spawn@^6": "6.0.7",
-    "cross-spawn@^7": "7.1.0",
+    "cross-spawn@^6": "6.0.8",
+    "cross-spawn@^7": "7.1.1",
     "node-forge": "1.4.4",
     "terser": "5.51.4",
     "jest-config": {
@@ -82,7 +82,8 @@
     },
     "@jest/reporters": {
       "glob": "14.0.6"
-    }
+    },
+    "minimatch@^11": "11.0.10"
   },
   "jest": {
     "testMatch": [
