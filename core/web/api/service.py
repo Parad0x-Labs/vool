@@ -6243,9 +6243,16 @@ def _dispatch_post_inner(
         _spp = body.get("provider")
         if not isinstance(_spp, str) or not _spp.strip():
             return apply_runtime_headers(json_response(400, {"error": "missing provider"}), runtime)
+        # The request only SELECTS a row of the closed sports table; what goes on is the table's own id, so no
+        # request text reaches the command, the credential store or anything below it.
+        from core.sports_providers import config_for as _sports_config_for
+
+        _sports_row = _sports_config_for(_spp)
+        if _sports_row is None:
+            return apply_runtime_headers(json_response(400, {"error": "unknown provider"}), runtime)
         from core.command_registry.legacy import forward as _cr_forward
 
-        _spt_status, _spt_payload = _cr_forward("sports.test", {"provider": _spp.strip().lower()}, client_host=client_host)
+        _spt_status, _spt_payload = _cr_forward("sports.test", {"provider": _sports_row.provider_id}, client_host=client_host)
         return apply_runtime_headers(json_response(_spt_status, _spt_payload), runtime)
 
     if normalized_path in ("/api/chat/import/preview", "/api/chat/import/start", "/api/chat/import/discard", "/api/chat/import/undo", "/api/chat/import/context"):
