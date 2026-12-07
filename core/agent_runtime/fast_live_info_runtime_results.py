@@ -154,7 +154,10 @@ def disabled_live_info_result(
     # it never touched -- a refusal is recorded as a slice answer and the turn continues.
     result["live_info_refusal"] = True
     result["live_info_refusal_reason"] = lookup_refusal_reason(source_context)
-    return result
+    # The lookup cannot run this turn (core.clean_loop.outcome): the turn's fallback seam may read the owner's files.
+    from core.clean_loop.outcome import CANNOT_RUN, stamp
+
+    return stamp(result, CANNOT_RUN)
 
 
 def live_info_result(

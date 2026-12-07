@@ -509,6 +509,10 @@ def prepare_turn_task_bundle(
                 workflow_summary=workflow_summary,
             )
         }
+        # A read that found nothing says so in its own details (core.clean_loop.outcome), for the turn's fallback seam.
+        from core.clean_loop import outcome as _evidence_outcome
+
+        _evidence_outcome.stamp(_operator_result.get("result"), _evidence_outcome.of(dict(dispatch.details or {})))
         if dispatch.status == "owner_local_required" and isinstance(_operator_result.get("result"), dict):
             # The remote-turn fence refused this request before anything ran: sealed as a refusal
             # of it, with the request, so a later "try again" can find it.

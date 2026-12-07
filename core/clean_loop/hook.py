@@ -13,6 +13,9 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from core.clean_loop import route
@@ -489,17 +492,7 @@ def maybe_answer(
         return settled
     router = getattr(agent, "memory_router", None)
     brain_kind = {"local": True}
-
-    def _resolve() -> Any:
-        from core.clean_loop import brain
-
-        if router is None:
-            return None
-        local = brain.resolve_local_manifest(router, context)
-        if local is not None:
-            return local
-        brain_kind["local"] = False
-        return brain.resolve_cloud_manifest(router, context)
+    _resolve = _brain_resolver(router, context, brain_kind)
 
     from core.clean_loop.tools import OutsideHome, home_dir
     try:
@@ -537,6 +530,57 @@ def maybe_answer(
     _LOG.info("clean loop route: %s", decision.reason)
     if not decision.admit:
         return None
+    # The loop was given this turn: whatever it does with it, the turn's fallback seam never runs it again.
+    context[_GIVEN_KEY] = True
+    return _run_admitted(
+        agent, decision=decision, text=text, effective_input=effective_input, session_id=session_id,
+        context=context, ctx=route_ctx, router=router, brain_kind=brain_kind, prior_evidence=prior_evidence,
+    )
+
+
+def _brain_resolver(router: Any, context: dict[str, Any], brain_kind: dict[str, bool]) -> Any:
+    """The loop's brain: the local model when one is ready, else the owner's cloud model (``brain_kind`` says which)."""
+
+    def _resolve() -> Any:
+        from core.clean_loop import brain
+
+        if router is None:
+            return None
+        local = brain.resolve_local_manifest(router, context)
+        if local is not None:
+            return local
+        brain_kind["local"] = False
+        return brain.resolve_cloud_manifest(router, context)
+
+    return _resolve
+
+
+def _run_admitted(
+    agent: Any,
+    *,
+    decision: Any,
+    text: str,
+    effective_input: str,
+    session_id: str,
+    context: dict[str, Any],
+    ctx: ToolContext,
+    router: Any,
+    brain_kind: dict[str, bool],
+    prior_evidence: str,
+    fallback: bool = False,
+) -> dict[str, Any] | None:
+    """Run an admitted turn through the loop and shape its result; None hands the turn on.
+
+    ``fallback``: the turn's fallback seam runs it after a lane's reply said it held nothing (core.clean_loop.outcome).
+    Then only an answer this turn's reads back, that the reply judge says answers the ask, and that the claim guards
+    left as the model wrote it is returned; every other ending returns None with nothing recorded on the turn, so the
+    lane's own result stands as it was."""
+    def _drop_evidence() -> None:
+        # The chat's evidence from an earlier loop turn is the loop's own to drop; a fallback that stands down leaves
+        # the session as the lane's turn left it.
+        if not fallback:
+            _clear_evidence(session_id)
+
     if context.get("unresolved_referent"):
         # The chat's record cannot supply what the message points at ("that folder", "the third one" of a list this
         # chat never printed). The loop would pick something from the folders it can see; the turn's model asks.
@@ -570,13 +614,13 @@ def maybe_answer(
         context["clean_local_loop_route"] = "fresh_ask_to_front_door"
         _LOG.info("clean loop fell through: %s", "fresh_ask_to_front_door")
         return None
-    exact = _exact_read_first(agent, effective_input or text, session_id=session_id, context=context)
+    # The fallback runs the loop itself, never another lane's exact read.
+    exact = None if fallback else _exact_read_first(agent, effective_input or text, session_id=session_id, context=context)
     if exact is not None:
         context["clean_local_loop_route"] = "exact_read_lane"
         route.note_clean_turn(session_id, text)
         return exact
     from core.clean_loop.brain import make_brain, model_label
-    ctx = route_ctx
     from core.clean_loop.tools import DOCUMENT_MAP_FLAG, DOCUMENT_PICK_KEY, pick_documents
 
     verdicts: dict[tuple[str, str], bool | None] = {}
@@ -629,7 +673,7 @@ def maybe_answer(
         if outcome is not None and outcome.empty:
             context["clean_local_loop_route"] = "searched_first_found_nothing"
             _LOG.info("clean loop fell through: %s", "searched_first_found_nothing")
-            _clear_evidence(session_id)
+            _drop_evidence()
             return None
         # The turn goes on exactly as before: this search is not one of its steps, and nothing it read is evidence.
         del ctx.receipts[searched_from:]
@@ -707,6 +751,10 @@ def maybe_answer(
                 loop_result.model_calls += first_calls + 1
                 loop_result.think_ms += first_ms
     except BoundaryStop as stop:
+        if fallback:
+            # Nothing of the owner's was sent past the boundary; the lane's own result stands.
+            _LOG.info("clean loop fallback: stopped at the disclosure boundary (%s)", stop.kind)
+            return None
         return _boundary_stopped(
             agent, stop, context=context, session_id=session_id, effective_input=effective_input, ctx=ctx,
             provider_id=provider_id, model_id=model_id,
@@ -714,6 +762,7 @@ def maybe_answer(
     finally:
         ctx.source_context.pop(DOCUMENT_MAP_FLAG, None)  # this loop's own staging, never a later lane's
         ctx.source_context.pop(DOCUMENT_PICK_KEY, None)
+    model_answer = loop_result.answer
     if loop_result.stopped == "answered" and not loop_result.proposals:
         loop_result = _guard_file_claims(
             loop_result, text=text, brain=loop_brain, ctx=ctx, context=context, prior_evidence=prior_evidence
@@ -767,7 +816,7 @@ def maybe_answer(
         # normal pipeline (and its memory lane) gets the turn. Only reads ran so far.
         context["clean_local_loop_route"] = "documents_found_nothing_fell_through"
         _LOG.info("clean loop fell through: %s", "documents_found_nothing_fell_through")
-        _clear_evidence(session_id)
+        _drop_evidence()
         return None
     if (
         follow_up and not own_ask and not loop_result.proposals
@@ -779,8 +828,9 @@ def maybe_answer(
         # whose memory can say it has nothing saved, gets the turn. Only reads ran.
         context["clean_local_loop_route"] = "follow_up_found_nothing_fell_through"
         _LOG.info("clean loop fell through: %s", "follow_up_found_nothing_fell_through")
-        _clear_evidence(session_id)
-        route.forget_clean_turn(session_id)
+        _drop_evidence()
+        if not fallback:
+            route.forget_clean_turn(session_id)
         return None
     if not explicit_own and not loop_result.proposals:
         declined = loop_should_decline(carried or text, loop_result, ctx.receipts, follow_up=follow_up, judged=judged,
@@ -790,8 +840,15 @@ def maybe_answer(
             # loop's turn. Only reads ran; none of them is recorded as this turn's observation.
             context["clean_local_loop_route"] = declined
             _LOG.info("clean loop fell through: %s", declined)
-            _clear_evidence(session_id)
+            _drop_evidence()
             return None
+    refused = fallback and _fallback_refuses(
+        loop_result, model_answer=model_answer, text=text, loop_ask=loop_ask, judged=judged,
+    )
+    if refused:
+        # Nothing of this run is recorded on the turn: the lane's own result stands as it was.
+        _LOG.info("clean loop fallback: answer not taken (%s)", refused)
+        return None
     # A listing a pre-step staged is a read that ran too (its receipts are this turn's): the model answered from it in
     # one call, and the chat's record must hold its folder and text like a listing the model asked for, or "and the
     # newest?" next has no folder (Chat R8 C1, C2, C11, M5 on the Mac: follow-ups went to the model on its own).
@@ -803,7 +860,7 @@ def maybe_answer(
     if evidence:
         _remember_evidence(session_id, evidence)
     else:
-        _clear_evidence(session_id)
+        _drop_evidence()
     if productive:
         # What this turn printed rides on the chat's record: the folder it listed (so "the largest one" next has a folder)
         # and the tool text a later file name, size or date must be backed by.
@@ -849,6 +906,274 @@ def maybe_answer(
     else:
         route.forget_clean_turn(session_id)
     return result
+
+
+#: Set on the turn's context once the route admitted the loop: the fallback seam never runs it a second time.
+_GIVEN_KEY = "_clean_loop_given_turn"
+FALLBACK_ANSWERED = "fallback_answered"
+FALLBACK_STOOD = "fallback_stood"
+
+
+def _fallback_refuses(loop_result: Any, *, model_answer: str, text: str, loop_ask: str, judged: Any) -> str:
+    """Why the fallback's loop answer may not replace a lane's reply that held nothing ("" when it may): it must end
+    answered with no change proposed, at least one read this turn returned something, the claim guards left the
+    model's answer as it was, it states no number nothing it was shown holds, and the reply judge says it answers the
+    ask (no judgement is no answer)."""
+    if loop_result.stopped != "answered":
+        return f"stopped_{loop_result.stopped}"
+    if loop_result.proposals:
+        return "change_proposed"
+    # A read that ran: a model step that returned something, or a document a pre-step opened for it (a names map or a
+    # listing alone opens none).
+    if not productive_steps(loop_result) and not any(
+        _STAGED_READ.search(str(name)) for name in getattr(loop_result, "staged_tools", None) or []
+    ):
+        return "read_nothing"
+    answer = str(loop_result.answer or "").strip()
+    if not answer or answer == NO_REPLY_TEXT or _is_a_foreign_tool_call(answer):
+        return "no_answer"
+    if loop_result.answer != model_answer:
+        return "guard_changed_answer"
+    if _states_unseen_numbers(answer, [*loop_result.seen, loop_ask]):
+        return "unseen_numbers"
+    if found_nothing(text, answer, judged):
+        return "found_nothing"
+    try:
+        verdict = judged(text, answer)
+    except Exception:
+        verdict = None
+    return "" if verdict is True else ("judge_unavailable" if verdict is None else "judge_says_no")
+
+
+def _fallback_eligible(
+    agent: Any, *, text: str, effective_input: str, session_id: str, context: dict[str, Any], browser_turn: bool,
+) -> str:
+    """Why the seam may not run the loop for this turn ("" when it may), from trust and scope alone: the same reads
+    the route makes, never the reply's words."""
+    if not route.flag_on():
+        return "flag_off"
+    if browser_turn:
+        return "browser_turn"
+    if context.get(_GIVEN_KEY):
+        return "loop_already_ran"
+    if context.get("unresolved_referent"):
+        return "unresolved_referent"
+    if route.is_red(text):
+        return "red_turn"
+    blocked = route._owner_context_blocks(context, session_id)
+    if blocked:
+        return blocked
+    if route._own_words_before_a_paste(text) is not None:
+        return "pasted_material"
+    return ""
+
+
+def _fallback_order_reason(text: str, effective_input: str, session_id: str, context: dict[str, Any]) -> str:
+    """Why the turn is an order or a live reading, not a question the owner's files may answer ("" when it is none):
+    the judged tool picks for writing files or running something, the route's write and run orders, the memory lane's
+    own commands, and a live reading the front door owns."""
+    judged = route._judged_tools(text)
+    if "files" in judged or route.is_write(text):
+        return "write_turn"
+    if "run" in judged or route.is_run_order(text):
+        return "run_turn"
+    if route._memory_lane_owns(text, session_id, context):
+        return "memory_command"
+    if front_door_needs_live_reading(effective_input or text, context):
+        return "live_reading"
+    return ""
+
+
+def fallback_answer(
+    agent: Any,
+    *,
+    result: dict[str, Any],
+    text: str,
+    effective_input: str,
+    session_id: str,
+    source_context: dict[str, Any] | None,
+    browser_turn: bool = False,
+) -> dict[str, Any] | None:
+    """The loop's answer in place of a lane's result that says it holds nothing (core.clean_loop.outcome), or None.
+
+    Runs at most once per turn, only for a result that carries an evidence outcome, and only on a turn the owner's own
+    files may answer (`_fallback_eligible`, `_fallback_order_reason`, a brain, a home with documents). The loop runs
+    as an admitted turn on a judge's reading would: the document map shown, the documents chosen by meaning. None
+    (the lane's result stands, untouched) on every other ending: not eligible, the loop's brain failed or stopped at
+    the disclosure boundary, it proposed a change, it read nothing, the guards changed its answer, or the reply judge
+    did not say it answers."""
+    from core.clean_loop import outcome as _outcome
+
+    kind = _outcome.of(result)
+    if not kind:
+        return None
+    context = source_context if isinstance(source_context, dict) else {}
+    lane = str(result.get("route_reason") or result.get("route") or "unknown")
+    why = _fallback_eligible(
+        agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
+        browser_turn=browser_turn,
+    )
+    if why:
+        _LOG.info("clean loop fallback: not eligible (%s)", why)
+        return None
+    context[_GIVEN_KEY] = True  # at most one run per turn, whatever happens below
+    answered: dict[str, Any] | None = None
+    try:
+        why = _fallback_order_reason(text, effective_input, session_id, context)
+        if why:
+            _LOG.info("clean loop fallback: not eligible (%s)", why)
+            return None
+        answered = _fallback_run(
+            agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
+        )
+    except Exception:
+        _LOG.exception("clean loop fallback failed; the lane's result stands")
+        answered = None
+    context["clean_local_loop_route"] = FALLBACK_ANSWERED if answered is not None else FALLBACK_STOOD
+    _LOG.info(
+        "clean loop fallback: lane=%s outcome=%s result=%s", lane, kind, "answered" if answered is not None else "stood"
+    )
+    if answered is not None:
+        answered["clean_loop_fallback"] = {"lane": lane, "outcome": kind}
+    return answered
+
+
+def _fallback_run(
+    agent: Any, *, text: str, effective_input: str, session_id: str, context: dict[str, Any],
+) -> dict[str, Any] | None:
+    from core.clean_loop.tools import OutsideHome, home_dir, kept_documents
+
+    router = getattr(agent, "memory_router", None)
+    brain_kind = {"local": True}
+    try:
+        ctx = ToolContext(home=home_dir(), source_context=context, task_id=str(context.get("turn_id") or ""), ask=text)
+    except OutsideHome:
+        _LOG.info("clean loop fallback: not eligible (home_is_root)")
+        return None
+    if not kept_documents(ctx):
+        _LOG.info("clean loop fallback: not eligible (no_documents)")
+        return None
+    brain_manifest = _brain_resolver(router, context, brain_kind)()
+    if brain_manifest is None:
+        _LOG.info("clean loop fallback: not eligible (no_brain)")
+        return None
+    prior_evidence = _prior_evidence(session_id, text, owner_local=True, source_context=context)
+    decision = route.RouteDecision(
+        True, "fallback", brain_manifest, by_documents=True, by_judgement=True, by_meaning=True,
+    )
+    return _run_admitted(
+        agent, decision=decision, text=text, effective_input=effective_input, session_id=session_id,
+        context=context, ctx=ctx, router=router, brain_kind=brain_kind, prior_evidence=prior_evidence, fallback=True,
+    )
+
+
+class TurnFallback:
+    """The turn's one fallback seam: every result the turn returns after the clean loop declined it passes `settle`.
+
+    While the seam is open, the conversation rows fast lanes write are held (core.agent_runtime.fast_command_surface):
+    a lane's reply the loop's answer replaces is never this message's turn, and a reply that stands is written as it
+    would have been. Open only inside `turn_scope` (the external turn), never for a planned sub-turn."""
+
+    def __init__(
+        self, agent: Any, *, text: str, effective_input: str, session_id: str, context: dict[str, Any],
+        browser_turn: bool,
+    ) -> None:
+        self._agent = agent
+        self._text = text
+        self._effective_input = effective_input
+        self._session_id = session_id
+        self._context = context
+        self._browser_turn = browser_turn
+        self._stack: ExitStack | None = None
+        self._rows: list[Any] = []
+        self._settled = False
+
+    @classmethod
+    def open(
+        cls, agent: Any, *, text: str, effective_input: str, session_id: str, source_context: dict[str, Any] | None,
+        browser_turn: bool,
+    ) -> TurnFallback | None:
+        """The seam for this turn, holding its rows; None (nothing held, nothing changes) outside an external turn's
+        scope or on a turn the seam could never serve."""
+        scope = _TURN_SCOPE.get()
+        if scope is None or not isinstance(source_context, dict):
+            return None
+        try:
+            if _fallback_eligible(agent, text=text, effective_input=effective_input, session_id=session_id,
+                                  context=source_context, browser_turn=browser_turn):
+                return None
+        except Exception:
+            _LOG.exception("clean loop fallback: eligibility unreadable; the seam stays closed")
+            return None
+        from core.agent_runtime.fast_command_surface import deferred_turn_rows
+
+        seam = cls(agent, text=text, effective_input=effective_input, session_id=session_id,
+                   context=source_context, browser_turn=browser_turn)
+        seam._stack = ExitStack()
+        seam._rows = seam._stack.enter_context(deferred_turn_rows())
+        scope.append(seam)
+        return seam
+
+    def _stop_holding(self) -> list[Any]:
+        stack, rows = self._stack, self._rows
+        self._stack, self._rows = None, []
+        if stack is not None:
+            stack.close()
+        return rows
+
+    def settle(self, result: Any) -> Any:
+        """``result``, or the loop's answer in its place (`fallback_answer`). Once per turn."""
+        if self._settled:
+            return result
+        self._settled = True
+        rows = self._stop_holding()
+        replacement = None
+        try:
+            if isinstance(result, dict):
+                replacement = fallback_answer(
+                    self._agent, result=result, text=self._text, effective_input=self._effective_input,
+                    session_id=self._session_id, source_context=self._context, browser_turn=self._browser_turn,
+                )
+        except Exception:
+            _LOG.exception("clean loop fallback failed; the lane's result stands")
+            replacement = None
+        finally:
+            if replacement is None and rows:
+                from core.agent_runtime.fast_command_surface import record_deferred_turn_rows
+
+                record_deferred_turn_rows(rows)
+        return result if replacement is None else replacement
+
+    def close(self) -> None:
+        """The turn ended without a result passing the seam (it raised): the held rows are written as before."""
+        if self._settled:
+            return
+        self._settled = True
+        rows = self._stop_holding()
+        if rows:
+            from core.agent_runtime.fast_command_surface import record_deferred_turn_rows
+
+            record_deferred_turn_rows(rows)
+
+
+_TURN_SCOPE: ContextVar[list[TurnFallback] | None] = ContextVar("vool_clean_loop_fallback_scope", default=None)
+
+
+@contextmanager
+def turn_scope() -> Iterator[list[TurnFallback]]:
+    """The external turn's scope for its fallback seam. A seam still open when the turn leaves (the turn raised)
+    writes the rows it held, as they would have been written."""
+    seams: list[TurnFallback] = []
+    token = _TURN_SCOPE.set(seams)
+    try:
+        yield seams
+    finally:
+        for seam in reversed(seams):
+            try:
+                seam.close()
+            except Exception:
+                _LOG.exception("clean loop fallback: could not release held rows")
+        _TURN_SCOPE.reset(token)
 
 
 def _exact_read_first(agent: Any, text: str, *, session_id: str, context: dict[str, Any]) -> dict[str, Any] | None:
@@ -1051,4 +1376,4 @@ def _settled(
     return result
 
 
-__all__ = ["REASON", "maybe_answer"]
+__all__ = ["FALLBACK_ANSWERED", "FALLBACK_STOOD", "REASON", "TurnFallback", "fallback_answer", "maybe_answer", "turn_scope"]
