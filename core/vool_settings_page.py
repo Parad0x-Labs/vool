@@ -6585,14 +6585,27 @@ function phoneBotWatch() {
     const now = Date.now(), known = state.sources[url] && state.sources[url].devices || [];
     const waiting = Object.values(phoneBotPairing).some(p => p.expires > now)
       || known.some(d => d.kind === 'bot' && d.status === 'active' && d.binding_state === 'waiting' && (d.pairing_expires_at || 0) * 1000 > now);
-    if (!waiting) {clearInterval(phoneBotTimer); phoneBotTimer = 0; if (!phoneBotOpen) redrawPhoneSettings(); return;}
+    if (!waiting) {clearInterval(phoneBotTimer); phoneBotTimer = 0; if (!phoneBotOpen) phoneWatchRedraw(); return;}
     try {
       const back = await getJSON(url);
+      /* A pairing this page started is over once its chat app is bound: the watcher stops at its next look
+         instead of asking every two seconds until the code expires. */
+      (back.devices || []).forEach(d => { if (d.kind === 'bot' && d.binding_state !== 'waiting' && d.platform) delete phoneBotPairing[d.platform]; });
       const before = JSON.stringify((state.sources[url] && state.sources[url].devices || []).map(d => [d.device_id, d.binding_state, d.status, d.pairing_candidate, d.discord_in_server]));
       const after = JSON.stringify((back.devices || []).map(d => [d.device_id, d.binding_state, d.status, d.pairing_candidate, d.discord_in_server]));
-      if (before !== after) {state.sources[url] = back; redrawPhoneSettings();}
+      if (before !== after) {state.sources[url] = back; phoneWatchRedraw();}
     } catch (_) {}
   }, 2000);
+}
+/* The watcher draws the panel again on its own, while the owner may be in the middle of a change: a box
+   ticked or a folder typed and not yet saved was drawn over and lost (cut list 130). A change the owner
+   started holds the watcher's redraw; the panel is drawn fresh by the owner's own next step (Save, a tab,
+   Refresh), which draws from the settings the watcher already read, or reads them again. */
+function phonePanelUnsaved() {
+  return !!(phoneSettingsNode && phoneSettingsNode.isConnected && phoneSettingsNode.dataset.unsaved === '1');
+}
+function phoneWatchRedraw() {
+  if (!phonePanelUnsaved()) redrawPhoneSettings();
 }
 /* Each chat app's own mark on its brand colour, so the two cards are told apart at a glance. */
 const CHAT_APP_MARKS = {
@@ -6652,6 +6665,9 @@ function widgetPhoneAccess(host) {
   const language = document.documentElement.lang;
   if (src && phoneSettingsNode && phoneSettingsReady && phoneSettingsLanguage === language) {host.appendChild(phoneSettingsNode);return;}
   const stack = el('div', 'phone-settings-panel'); host.appendChild(stack);
+  /* Any change the owner makes in a field marks the panel unsaved until it is drawn again (phoneWatchRedraw). */
+  const markUnsaved = e => { if (e.isTrusted && e.target && e.target.matches && e.target.matches('input, select, textarea')) stack.dataset.unsaved = '1'; };
+  stack.addEventListener('input', markUnsaved); stack.addEventListener('change', markUnsaved);
   phoneSettingsNode=stack; phoneSettingsReady=!!src && !state.sourceErr[url]; phoneSettingsLanguage=language;
   if (!src || state.sourceErr[url]) {
     stack.appendChild(el('div', 'empty', T('settings.switch.read_failed', 'VOOL could not read this setting. Reopen Settings to try again.'))); return;

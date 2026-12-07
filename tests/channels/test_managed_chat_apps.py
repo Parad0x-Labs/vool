@@ -417,3 +417,55 @@ def test_a_refused_connection_says_its_own_reason_and_never_echoes_the_key(bots)
     hosts['discord'].poll_unavailable=True   # the conversation lookup no longer answers as a private one
     assert refused('discord',good(),private)==words.NOT_A_PRIVATE_CONVERSATION
     assert len({words.KEY_SHAPE,words.PRIVATE_LINK_NEEDED,words.KEY_NOT_ACCEPTED,words.NOT_A_PRIVATE_CONVERSATION,words.NOT_REACHED,words.NOT_DISCORD_OWNER})==6
+
+
+def test_a_box_ticked_while_another_app_pairs_is_not_drawn_over(bots):
+    """Cut list 130: while a chat app waits for its owner, Settings looks again every two seconds and drew the whole
+    panel over when that wait ended or the pairing changed, so a box ticked or a folder typed on the other app's card
+    in that moment was lost. The owner's unsaved change now holds those redraws; Save draws the panel fresh."""
+    import os
+    import re
+
+    from playwright.sync_api import sync_playwright
+    desktop,hosts=bots;base=desktop[0]
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch(executable_path=os.environ.get('VOOL_TEST_CHROMIUM'))
+        try:
+            page=browser.new_page(viewport={'width':1280,'height':1050});page.goto(base+'/settings#phone');page.locator('[data-group="phone"]').click()
+            # Telegram connected and paired, as the owner did it.
+            page.locator('.phone-bot-connect').get_by_role('button',name='Connect Telegram',exact=True).click()
+            page.get_by_label('Bot key (from Telegram or Discord)',exact=True).fill(secrets.token_urlsafe(40))
+            page.locator('.phone-bot-connect').get_by_role('button',name='Connect chat app',exact=True).click()
+            card=page.locator('.chat-app-card[data-app="telegram"]');card.locator('.phone-bot-pairing').wait_for()
+            code=re.search(r'/pair ([A-Z0-9]{12})',card.inner_text())[1]
+            hosts['telegram'].add('telegram','/pair '+code);wait_for(lambda:record(base,'telegram')['binding_state']=='bound')
+            refresh_permissions(page)
+            # Discord connects next and waits for its owner: the watcher looks again every two seconds.
+            page.locator('.phone-bot-connect').get_by_role('button',name='Connect Discord',exact=True).click()
+            page.get_by_label('Bot key (from Telegram or Discord)',exact=True).fill(secrets.token_urlsafe(40))
+            with page.expect_response(lambda r:'/api/mobile/settings' in r.url and r.request.method=='POST') as answer:
+                page.locator('.phone-bot-connect').get_by_role('button',name='Connect chat app',exact=True).click()
+            discord_code=answer.value.json()['code']
+            page.locator('.chat-app-card[data-app="discord"] .phone-bot-pairing').wait_for()
+            assert page.evaluate('() => !!phoneBotTimer'),'the pairing watcher is not running'
+            # The owner goes back to Telegram's tab and unticks a box, not yet saved.
+            page.locator('.chat-app-tab[data-app="telegram"]').click()
+            row=page.locator('[data-device="bot:telegram"]');box=row.locator('[data-right="chat"]')
+            assert box.is_checked();box.uncheck()
+            panel=page.locator('.phone-settings-panel').element_handle()
+            # Discord's owner pairs: the watcher sees the change, then its wait ends.
+            hosts['discord'].add('discord','/pair '+discord_code);wait_for(lambda:record(base,'discord')['binding_state']=='bound')
+            page.wait_for_function("() => (state.sources['/api/mobile/settings'].devices || []).some(d => d.device_id === 'bot:discord' && d.binding_state === 'bound')",timeout=20000)
+            page.wait_for_timeout(2500)
+            assert panel.evaluate('p => p.isConnected'),'the panel was drawn over while a change was unsaved'
+            assert not box.is_checked(),'the unticked box came back ticked'
+            assert record(base,'telegram')['rules']['chat'],'nothing was saved yet'
+            # Save draws the panel fresh: the change is kept, and Discord now reads Connected.
+            row.get_by_role('button',name='Save permissions',exact=True).click()
+            wait_for(lambda:not record(base,'telegram')['rules']['chat'])
+            page.wait_for_function('p => !p.isConnected',arg=panel,timeout=15000)
+            assert not page.locator('[data-device="bot:telegram"] [data-right="chat"]').is_checked()
+            assert page.locator('.chat-app-card[data-app="discord"]').get_attribute('data-stage')=='on'
+            page.wait_for_function('() => !phoneBotTimer',timeout=10000)
+        finally:
+            browser.close()
