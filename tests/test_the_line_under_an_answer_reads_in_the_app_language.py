@@ -89,7 +89,7 @@ def test_every_usage_part_is_its_english_catalog_message(details) -> None:
 
 def _ja_script() -> str:
     html = render_vool_chat_html(ui_locale="ja")
-    scripts = sorted(re.findall(r"<script[^>]*>(.*?)</script>", html, re.DOTALL), key=len, reverse=True)
+    scripts = sorted(re.findall(r"<script[^>]*>(.*?)</script[^>]*>", html, re.DOTALL | re.I), key=len, reverse=True)
     assert '"locale":"ja"' in scripts[0][:400], "the house script no longer opens with the page's own bundle"
     return scripts[0]
 

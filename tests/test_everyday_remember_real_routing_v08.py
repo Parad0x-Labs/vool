@@ -37,7 +37,7 @@ class _RealRoutingProvider(_Provider):
                 return json.dumps({"tool": "find", "query": " ".join(words) or "notes"})
             return json.dumps({"answer": FILE_LOOP})
         if "You split a user's message into the separate requests" in system:
-            parts = [part.strip() for part in re.split(r"\s+and\s+", last) if part.strip()]
+            parts = [part.strip() for part in re.split(r"\s{1,32}and\s{1,32}", last) if part.strip()]
             return json.dumps({"requests": [{"request": part, "depends_on": []} for part in parts]})
         if "well-known referents" in json.dumps(body):
             if "Anselm" in last:

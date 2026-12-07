@@ -159,7 +159,7 @@ def test_the_served_reminder_list_answer_reaches_the_person(tmp_path: Path) -> N
         prompt = " ".join(str(m.get("content") or "") for m in body.get("messages") or [] if isinstance(m, dict))
         if AMBIGUITY_SYSTEM_PROMPT in prompt:
             return json.dumps({"ambiguous": False, "referents": [], "clarification": ""})
-        judged = re.search(r'(\d+)\. "Reminders:', prompt)
+        judged = re.search(r'(\d{1,4})\. "Reminders:', prompt)
         if judged and "which of these tools does the message ask" in prompt:
             # The turn's tool judge reads every wording as the reminder ask it is, as the local model does. With
             # no judgement the words alone decide, and "do I have something to be reminded of this week?" was

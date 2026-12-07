@@ -54,14 +54,19 @@ CATALOG_LINE = re.compile(r"(?:^|\s)- ([a-z0-9_]+(?:\.[a-z0-9_]+)+)\(")
 #: A lane handed native functions reads its tools as the catalog's name map (one ``name(params)`` per
 #: offered function) instead of the per-tool prose list (core.tool_catalog_wire).
 NATIVE_NAME_MAP = re.compile(r"are not native function names: (.*?) If no tool is needed", re.S)
-NATIVE_MAP_NAME = re.compile(r"([a-z0-9_]+(?:__[a-z0-9_]+)+)\(")
+NATIVE_MAP_NAME = re.compile(r"([a-z0-9_]{1,128})\(")
+
+
+def _is_mapped_name(name: str) -> bool:
+    """A mapped native name: a non-empty part, a double underscore, then a non-empty rest."""
+    return "__" in name[1:-1]
 
 
 def _catalog_names(prompt: str) -> list[str]:
     """The operations the round's prompt catalog names: its prose list, or its native name map."""
     names = set(CATALOG_LINE.findall(prompt))
     for block in NATIVE_NAME_MAP.findall(prompt):
-        names.update(name.replace("__", ".") for name in NATIVE_MAP_NAME.findall(block))
+        names.update(name.replace("__", ".") for name in NATIVE_MAP_NAME.findall(block) if _is_mapped_name(name))
     return sorted(names)
 #: The runtime's one-tool capability probe: a certification round, not a round of the turn's offer.
 CAPABILITY_PROBE_TOOLS = ["vool__capability_probe"]

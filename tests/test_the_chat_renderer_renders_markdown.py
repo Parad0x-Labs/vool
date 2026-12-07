@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -236,7 +237,8 @@ def test_a_real_link_still_works(render) -> None:
 
 def test_a_bare_url_is_still_auto_linked(render) -> None:
     html = render("Try https://example.com/some/page now.")
-    assert "<a href=" in html and "example.com" in html
+    hrefs = re.findall(r'<a href="([^"]*)"', html)
+    assert any(urlparse(href).hostname == "example.com" for href in hrefs), html
 
 
 def test_an_image_on_another_site_is_a_link_and_never_loads(render) -> None:
