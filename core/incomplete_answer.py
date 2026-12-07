@@ -77,7 +77,7 @@ _LIST_MARKER_RE = re.compile(
 _INLINE_MARKER_RE = re.compile(r"(?:(?<=\s)|^)(?:\(?\d{1,3}[.)]|[-*•‣▪▫◦])\s+\S")
 _WORD_RE = re.compile(r"\b[\w'-]+\b", re.UNICODE)
 # One line that is only a number with a period: an answer ("10."), never a list with nothing under it.
-_BARE_NUMBER_ANSWER_RE = re.compile(r"\s*\(?\d{1,3}[.)]?\s*")
+_BARE_NUMBER_ANSWER_RE = re.compile(r"\s{0,32}\(?\d{1,3}[.)]?\s{0,32}")
 # A question a bare number answers: a count, a quantity, an age, a position or a number.
 _COUNT_OR_ORDINAL_ASK_RE = re.compile(
     r"\bhow\s+(?:many|much|old|long|often|far|tall|heavy|big)\b|\b(?:what|which)\s+(?:number|position|rank|place|year|age|count|total|score|percentage)\b"
@@ -329,19 +329,19 @@ def _table_truncation_reasons(text: str) -> list[str]:
 #: anything, and it showed "Record verified". Instructions written FOR the person ("Step 1: open
 #: Settings") are an answer and are never matched: only the first person promising to act is.
 _ANNOUNCED_ACTION_RE = re.compile(
-    r"^\s*(?:(?:sure|okay|ok|alright|great|got\s+it)[,!.]?\s+)?(?:(?:first|now|next)[,]?\s+)?"
-    r"(?:i'?ll|i\s+will|let\s+me|let'?s|let\s+us|we'?ll|i'?m\s+going\s+to|i\s+am\s+going\s+to|i\s+need\s+to|"
-    r"i'?m\s+about\s+to)\s+"
-    r"(?:now\s+|first\s+|quickly\s+|go\s+(?:ahead\s+and\s+)?|help\s+(?:you\s+)?)?"
-    r"(?:open|navigate|go\s+to|click|search|look\s+(?:up|for|at)|check|visit|browse|read|fetch|scroll|find|"
-    r"follow|load|access|pull\s+up|start\s+by|begin\s+by|head\s+to|try|connect|inspect|list|query|run|count|"
-    r"adjust|recalculate|recompute|redo|rework|update|calculate|compute|work\s+(?:that|it|this)\s+out)\b",
+    r"^\s{0,32}(?:(?:sure|okay|ok|alright|great|got\s{1,32}it)[,!.]?\s{1,32})?(?:(?:first|now|next)[,]?\s{1,32})?"
+    r"(?:i'?ll|i\s{1,32}will|let\s{1,32}me|let'?s|let\s{1,32}us|we'?ll|i'?m\s{1,32}going\s{1,32}to|i\s{1,32}am\s{1,32}going\s{1,32}to|i\s{1,32}need\s{1,32}to|"
+    r"i'?m\s{1,32}about\s{1,32}to)\s{1,32}"
+    r"(?:now\s{1,32}|first\s{1,32}|quickly\s{1,32}|go\s{1,32}(?:ahead\s{1,32}and\s{1,32})?|help\s{1,32}(?:you\s{1,32})?)?"
+    r"(?:open|navigate|go\s{1,32}to|click|search|look\s{1,32}(?:up|for|at)|check|visit|browse|read|fetch|scroll|find|"
+    r"follow|load|access|pull\s{1,32}up|start\s{1,32}by|begin\s{1,32}by|head\s{1,32}to|try|connect|inspect|list|query|run|count|"
+    r"adjust|recalculate|recompute|redo|rework|update|calculate|compute|work\s{1,32}(?:that|it|this)\s{1,32}out)\b",
     re.IGNORECASE,
 )
 _PLAN_STEP_RE = re.compile(
-    r"^\s*(?:(?:step\s*\d+|\d+[.)]|[-*•])\s*:?\s*)?(?:then|next|after\s+that|finally|first)?[,\s]*"
-    r"(?:i'?ll\s+|i\s+will\s+|let\s+me\s+)?"
-    r"(?:open|navigate|go\s+to|click|search|look|check|visit|browse|read|fetch|scroll|find|follow|load|access|"
+    r"^\s{0,32}(?:(?:step\s{0,32}\d+|\d+[.)]|[-*•])\s{0,32}:?\s{0,32})?(?:then|next|after\s{1,32}that|finally|first)?[,\s]{0,32}"
+    r"(?:i'?ll\s{1,32}|i\s{1,32}will\s{1,32}|let\s{1,32}me\s{1,32})?"
+    r"(?:open|navigate|go\s{1,32}to|click|search|look|check|visit|browse|read|fetch|scroll|find|follow|load|access|"
     r"locate|extract|identify|return|report|summari[sz]e|compile|gather)\b",
     re.IGNORECASE,
 )
@@ -367,9 +367,9 @@ _FILLER_SENTENCE_RE = re.compile(
 #: (2026-11-12, installed-line source) replied "Let's connect to your database and list the
 #: tables. Would you like me to proceed?" five times while no tool ran.
 _PERMISSION_ASK_RE = re.compile(
-    r"(?:would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|shall\s+i|should\s+i)\s+"
-    r"(?:proceed|go\s+ahead|continue|do\s+(?:that|it|this|so)|start|begin|run\s+it)"
-    r"(?:\s+with\s+(?:that|it|this))?\s*[?.!]*",
+    r"(?:would\s{1,32}you\s{1,32}like\s{1,32}me\s{1,32}to|do\s{1,32}you\s{1,32}want\s{1,32}me\s{1,32}to|shall\s{1,32}i|should\s{1,32}i)\s{1,32}"
+    r"(?:proceed|go\s{1,32}ahead|continue|do\s{1,32}(?:that|it|this|so)|start|begin|run\s{1,32}it)"
+    r"(?:\s{1,32}with\s{1,32}(?:that|it|this))?\s{0,32}[?.!]{0,32}",
     re.IGNORECASE,
 )
 

@@ -375,7 +375,7 @@ def classify_followup(text: str) -> str:
     return KIND_NOTE
 
 
-_REST_TRIM_RE = re.compile(r"(?:[\s,;:.!]+(?:first|1st|instead|please|now|for now|right now|real quick|quickly))+[\s.!]*$", re.IGNORECASE)
+_REST_TRIM_RE = re.compile(r"(?:[\s,;:.!]{1,32}(?:first|1st|instead|please|now|for now|right now|real quick|quickly)){1,8}[\s.!]{0,32}$", re.IGNORECASE)
 
 
 _REST_LEAD_RE = re.compile(r"^(?:(?:first|1st|now|then|and|but|instead|just|new plan|the new plan is)[\s,;:]+)+", re.IGNORECASE)

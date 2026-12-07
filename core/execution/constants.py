@@ -276,7 +276,7 @@ _RESTATED_REQUEST_LEAD_RE = re.compile(
 )
 # A second ask joined to the first inside one clause: "... about Oslo and what's the weather there".
 _JOINED_ASK_SPLIT_RE = re.compile(
-    r"\s+(?:and|also|plus|then|but)\s+(?=(?:what|whats|what's|which|where|when|how|who|is|are|will|"
+    r"\s{1,32}(?:and|also|plus|then|but)\s{1,32}(?=(?:what|whats|what's|which|where|when|how|who|is|are|will|"
     r"can|could|tell|show|give|list|check|find|look|search|get|fetch)\b)",
     re.IGNORECASE,
 )
@@ -3989,7 +3989,7 @@ _IMAGE_GEN_ACTION_RE = re.compile(
 # where it goes. Benchmark on 21d4d4046: that ask was sent to image generation and answered "Image generation isn't
 # set up yet". These are English grammar words, as the verbs and nouns above are.
 _IMAGE_GEN_OBJECT_END_RE = re.compile(
-    r"\s+(?:in|inside|into|within|under|on|at|to|from|called|named|titled|for|with|of|showing|depicting|that|which|"
+    r"\s{1,32}(?:in|inside|into|within|under|on|at|to|from|called|named|titled|for|with|of|showing|depicting|that|which|"
     r"where)\b|[,.:;!?(]|$",
     re.IGNORECASE,
 )

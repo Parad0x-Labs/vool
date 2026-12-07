@@ -1197,7 +1197,7 @@ def _everyday_move(text: str) -> bool:
     match = EVERYDAY_MOVE_RE.search(text)
     if match is None or asks_for_instructions_not_execution(text):
         return False
-    rest = re.sub(r"^[\s,]*(?:(?:and\s+)?go\s+ahead|please|pls|thanks|thank\s+you|now|for\s+me)?[\s,.!?]*$", "",
+    rest = re.sub(r"^[\s,]{0,32}(?:(?:and\s{1,32})?go\s{1,32}ahead|please|pls|thanks|thank\s{1,32}you|now|for\s{1,32}me)?[\s,.!?]{0,32}$", "",
                   text[match.end():], flags=re.IGNORECASE).strip(" .!?")
     if rest and re.search(r"\b(?:and|then|also|after|but)\b|[,;]", rest, re.IGNORECASE):
         return False
@@ -1233,7 +1233,7 @@ def _everyday_make_folder(text: str) -> dict[str, str] | None:
     if re.search(r"[/\\\n]", name) or name.startswith("."):
         return None
     rest = re.sub(
-        r"^[\s,]*(?:(?:and\s+)?go\s+ahead|please|pls|thanks|thank\s+you|now|for\s+me|would\s+you|could\s+you|can\s+you|if\s+you\s+would)?[\s,.!?]*$",
+        r"^[\s,]{0,32}(?:(?:and\s{1,32})?go\s{1,32}ahead|please|pls|thanks|thank\s{1,32}you|now|for\s{1,32}me|would\s{1,32}you|could\s{1,32}you|can\s{1,32}you|if\s{1,32}you\s{1,32}would)?[\s,.!?]{0,32}$",
         "", text[match.end():], flags=re.IGNORECASE,
     ).strip(" .!?")
     if rest and re.search(r"\b(?:and|then|also|after|but)\b|[,;]", rest, re.IGNORECASE):
@@ -1494,26 +1494,26 @@ def _clean_event_label(ref: str) -> str | None:
     if not words:
         return None
     words = re.sub(
-        r"\s+(?:any\s?time\s+soon|anytime\s+soon|soon|anytime|again|ever|today|tonight|tomorrow|"
-        r"yesterday|this\s+week|next\s+week|this\s+weekend|next\s+weekend|this\s+month|next\s+month|upcoming)\s*[.!?]?\s*$",
+        r"\s{1,32}(?:any\s?time\s{1,32}soon|anytime\s{1,32}soon|soon|anytime|again|ever|today|tonight|tomorrow|"
+        r"yesterday|this\s{1,32}week|next\s{1,32}week|this\s{1,32}weekend|next\s{1,32}weekend|this\s{1,32}month|next\s{1,32}month|upcoming)\s{0,32}[.!?]?\s{0,32}$",
         "", words, flags=re.IGNORECASE,
     )
-    words = re.sub(r"^(?:the|my|a|an|our|this|that)\s+", "", words, flags=re.IGNORECASE)
+    words = re.sub(r"^(?:the|my|a|an|our|this|that)\s{1,32}", "", words, flags=re.IGNORECASE)
     if len(words.split()) > 1:
         words = re.sub(
-            r"\s+(?:appointments?|meetings?|events?|bookings?)\s*[.!?]?\s*$", "", words, flags=re.IGNORECASE
+            r"\s{1,32}(?:appointments?|meetings?|events?|bookings?)\s{0,32}[.!?]?\s{0,32}$", "", words, flags=re.IGNORECASE
         )
     if len(words.split()) > 1:
         # "when does the school play start" asks about the school play; the schedule verb is the
         # question's, not the row's.
         words = re.sub(
-            r"\s+(?:start|starts|begin|begins|finish|finishes|end|ends|happen|happens|take\s+place|run)\s*[.!?]?\s*$",
+            r"\s{1,32}(?:start|starts|begin|begins|finish|finishes|end|ends|happen|happens|take\s{1,32}place|run)\s{0,32}[.!?]?\s{0,32}$",
             "", words, flags=re.IGNORECASE,
         )
     if len(words.split()) > 1:
         # "my next meeting" names no row words of its own; the pointer word is not a search term.
         words = re.sub(
-            r"\s+(?:next|last|first|upcoming|following)\s*[.!?]?\s*$", "", words, flags=re.IGNORECASE
+            r"\s{1,32}(?:next|last|first|upcoming|following)\s{0,32}[.!?]?\s{0,32}$", "", words, flags=re.IGNORECASE
         )
     words = words.strip(" \t'\"-.,!?")
     if words.lower() in {"next", "last", "first", "upcoming", "following"}:

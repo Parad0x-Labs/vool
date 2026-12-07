@@ -102,7 +102,7 @@ _GOVERNED = re.compile(
 # "I'm not sure whether to search", "I don't know how to google this". A closed class: the
 # epistemic words English puts right after a negation.
 _HEDGE = re.compile(
-    r"\W+(?:really\s+|quite\s+|entirely\s+|totally\s+|even\s+)?"
+    r"\W{1,32}(?:really\s{1,32}|quite\s{1,32}|entirely\s{1,32}|totally\s{1,32}|even\s{1,32})?"
     r"(?:sure|certain|know|knowing|decide|deciding|remember|recall|understand|clear|idea|clue"
     r"|convinced)\b",
     re.IGNORECASE,
@@ -181,7 +181,7 @@ _LEAD_WINDOW = 80
 # over a second object ("don't use apps and the web", "no apps and web search"), over the verbs
 # that take "and" in place of "to" ("don't go and look it up", "don't try and google it"), and
 # over "or" ("never guess or search").
-_JOINT = re.compile(r"(?P<before>\w+)\s+(?:and|then|plus|&)\s+", re.IGNORECASE)
+_JOINT = re.compile(r"\b(?P<before>\w{1,64})\s{1,32}(?:and|then|plus|&)\s{1,32}", re.IGNORECASE)
 _SERIAL_VERBS = frozenset({"go", "try", "come"})
 _DETERMINER_WORD = re.compile(_DETERMINER + r"\b", re.IGNORECASE)
 
@@ -200,9 +200,9 @@ _NEGATED_LEAD = re.compile(
 # "nothing but your own knowledge"; the lookbehinds keep the quantifier phrases intact. A line
 # break is not a boundary here: a sentence wrapped across lines is still one sentence.
 _CLAUSE_SPLIT = re.compile(
-    r"[.!?;:]+"
+    r"[.!?;:]{1,32}"
     r"|(?<!\bnothing)(?<!\banything)(?<!\bnought)(?<!\bnone)(?<!\ball)"
-    r"\s+(?:but|however|though|although|instead|whereas)\s+",
+    r"\s{1,32}(?:but|however|though|although|instead|whereas)\s{1,32}",
     re.IGNORECASE,
 )
 
