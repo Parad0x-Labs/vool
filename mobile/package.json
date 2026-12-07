@@ -5,13 +5,13 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test:protocol": "node --test tests/protocol.test.mjs",
     "e2e:journey": "node e2e/journey.mjs",
     "postinstall": "patch-package --error-on-fail",
-    "test:tooling": "node --test tests/tooling-security.test.mjs tests/native-locale-config.test.mjs",
+    "test:tooling": "node --test tests/tooling-security.test.mjs tests/native-locale-config.test.mjs tests/app-version.test.mjs",
     "test:jest": "jest",
     "test:security": "node --test tests/native-security.test.mjs",
     "test:i18n": "node --test tests/i18n.test.mjs tests/message-time.test.mjs"
