@@ -3528,7 +3528,7 @@ def _judged_memory_turn(
         if not facts:
             reply = _judged_recall_reply(text, session_id=session_id, policy=policy, source_context=source_context)
             if reply is None and not _chat_earlier_user_turns(session_id):
-                reply = JUDGED_RECALL_NOTHING
+                reply = _judged_recall_nothing()
             return None if reply is None else (True, reply)
         added = 0
         try:
@@ -4253,7 +4253,14 @@ def _judged_recall_with_nothing_behind_it(
     if whole == "yes":
         LOGGER.info("judged recall with nothing held: the question carries what it needs")
         return None
-    return JUDGED_RECALL_NOTHING
+    return _judged_recall_nothing()
+
+
+def _judged_recall_nothing() -> str:
+    """JUDGED_RECALL_NOTHING, marked as a reply that holds nothing for the ask (core.clean_loop.outcome)."""
+    from core.clean_loop.outcome import EMPTY, marked
+
+    return marked(JUDGED_RECALL_NOTHING, EMPTY)
 
 
 def everyday_memory_turn(text: str, *, session_id: str | None, source_context: Mapping[str, Any] | None = None) -> bool:
