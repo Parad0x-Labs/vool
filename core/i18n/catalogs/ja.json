@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "システム設定の「連絡先」を開きました。そこでVOOLをオンにしてから、もう一度お試しください。",
     "mac_settings.opened.automation": "システム設定の「オートメーション」を開きました。そこでVOOLの下の「メモ」をオンにしてから、もう一度お試しください。",
     "mac_settings.opened.speech": "システム設定の「音声認識」を開きました。そこでVOOLをオンにしてから、もう一度お試しください。",
-    "mac_settings.opened.files": "システム設定の「ファイルとフォルダ」を開きました。そこでVOOLをオンにしてから、「Rescan」を選んでください。",
+    "mac_settings.opened.files": "システム設定の「ファイルとフォルダ」を開きました。そこでVOOLをオンにしてから、「再スキャン」を選んでください。",
     "mac_settings.opened.other": "システム設定を開きました。そこでVOOLをオンにしてから、もう一度お試しください。",
     "mac_settings.failed": "うまくいきませんでした。",
     "mac_settings.no_answer": "VOOLは応答しませんでした。何も変更されていません。",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "このリンクには表示されている文字以上の内容が含まれています。開くと、アドレスに含まれるものはすべてそのサイトに送られます。完全なアドレス:",
     "chat.link_check.cancel": "キャンセル",
     "chat.link_check.open": "開く",
-    "chat.link_check.title": "開く前にこのアドレスを確認してください"
+    "chat.link_check.title": "開く前にこのアドレスを確認してください",
+    "plugins.storage.rescan": "再スキャン",
+    "plugins.storage.rescan_hint": "プラグインフォルダーをもう一度確認し、中のプラグインを読み込みます",
+    "plugins.storage.denied": "プラグインフォルダーへのアクセスが拒否されました（{folder}: {detail}）。このフォルダーへのアクセスをVOOLに許可してから（Macのシステム設定の「プライバシーとセキュリティ › ファイルとフォルダ」）、「再スキャン」を選んでください。それまではプラグインなしで動作します。無効にしたり変更したりしたものはありません。",
+    "plugins.storage.stalled": "プラグインフォルダーが {seconds} 秒以内に応答しませんでした（{folder}）。プラグインなしで動作しています。VOOLがこのフォルダーにアクセスしてよいかmacOSが尋ねている場合は回答してから、「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。",
+    "plugins.storage.failed": "プラグインフォルダーを読み取れませんでした（{folder}: {detail}）。プラグインなしで動作しています。フォルダーが読み取れるようになったら「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

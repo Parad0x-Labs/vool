@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "系统设置已打开到“通讯录”。请在那里打开 VOOL，然后再试一次。",
     "mac_settings.opened.automation": "系统设置已打开到“自动化”。请在那里打开 VOOL 下方的“备忘录”，然后再试一次。",
     "mac_settings.opened.speech": "系统设置已打开到“语音识别”。请在那里打开 VOOL，然后再试一次。",
-    "mac_settings.opened.files": "系统设置已打开到“文件与文件夹”。请在那里打开 VOOL，然后选择“Rescan”。",
+    "mac_settings.opened.files": "系统设置已打开到“文件与文件夹”。请在那里打开 VOOL，然后选择“重新扫描”。",
     "mac_settings.opened.other": "系统设置已打开。请在那里打开 VOOL，然后再试一次。",
     "mac_settings.failed": "刚才没有成功。",
     "mac_settings.no_answer": "VOOL 没有回应；什么都没有改变。",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "此链接包含的内容比显示的文字更多。打开时，地址中的所有内容都会发送给该网站。完整地址：",
     "chat.link_check.cancel": "取消",
     "chat.link_check.open": "打开",
-    "chat.link_check.title": "打开前请检查此地址"
+    "chat.link_check.title": "打开前请检查此地址",
+    "plugins.storage.rescan": "重新扫描",
+    "plugins.storage.rescan_hint": "再次检查插件文件夹并加载其中的插件",
+    "plugins.storage.denied": "插件文件夹的访问被拒绝（{folder}: {detail}）。请允许 VOOL 访问该文件夹（Mac 的系统设置 › 隐私与安全性 › 文件与文件夹），然后选择“重新扫描”。在此之前应用会在没有插件的情况下运行；没有停用或更改任何内容。",
+    "plugins.storage.stalled": "插件文件夹在 {seconds} 秒内没有响应（{folder}）；应用正在无插件状态下运行。如果 macOS 在询问是否允许 VOOL 访问此文件夹，请先回答，然后选择“重新扫描”。没有停用或更改任何内容。",
+    "plugins.storage.failed": "无法读取插件文件夹（{folder}: {detail}）；应用正在无插件状态下运行。文件夹可读后请选择“重新扫描”。没有停用或更改任何内容。"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

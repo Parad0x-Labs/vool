@@ -5617,7 +5617,7 @@
     "mac_settings.opened.contacts": "Cài đặt hệ thống đang mở ở mục Danh bạ. Hãy bật VOOL ở đó, rồi thử lại.",
     "mac_settings.opened.automation": "Cài đặt hệ thống đang mở ở mục Tự động hóa. Hãy bật Ghi chú bên dưới VOOL ở đó, rồi thử lại.",
     "mac_settings.opened.speech": "Cài đặt hệ thống đang mở ở mục Nhận dạng giọng nói. Hãy bật VOOL ở đó, rồi thử lại.",
-    "mac_settings.opened.files": "Cài đặt hệ thống đang mở ở mục Tệp và thư mục. Hãy bật VOOL ở đó, rồi chọn Rescan.",
+    "mac_settings.opened.files": "Cài đặt hệ thống đang mở ở mục Tệp và thư mục. Hãy bật VOOL ở đó, rồi chọn \"Quét lại\".",
     "mac_settings.opened.other": "Cài đặt hệ thống đang mở. Hãy bật VOOL ở đó, rồi thử lại.",
     "mac_settings.failed": "Việc đó không thành công.",
     "mac_settings.no_answer": "VOOL không trả lời; không có gì thay đổi.",
@@ -5977,9 +5977,14 @@
     "chat.link_check.body": "Liên kết này chứa nhiều hơn những gì chữ của nó hiển thị. Mọi thứ trong địa chỉ sẽ được gửi tới trang đó khi mở. Địa chỉ đầy đủ:",
     "chat.link_check.cancel": "Hủy",
     "chat.link_check.open": "Mở",
-    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
+    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở",
+    "plugins.storage.rescan": "Quét lại",
+    "plugins.storage.rescan_hint": "Kiểm tra lại thư mục plugin và tải các plugin trong đó",
+    "plugins.storage.denied": "Quyền truy cập thư mục plugin bị từ chối ({folder}: {detail}). Hãy cho VOOL quyền truy cập thư mục đó (Cài đặt hệ thống của Mac, mục Quyền riêng tư & Bảo mật › Tệp và thư mục), rồi chọn \"Quét lại\". Cho đến lúc đó ứng dụng chạy không có plugin; không có gì bị tắt hay thay đổi.",
+    "plugins.storage.stalled": "Thư mục plugin không phản hồi trong {seconds} giây ({folder}); ứng dụng đang chạy không có plugin. Nếu macOS hỏi VOOL có được truy cập thư mục này không, hãy trả lời, rồi chọn \"Quét lại\". Không có gì bị tắt hay thay đổi.",
+    "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
