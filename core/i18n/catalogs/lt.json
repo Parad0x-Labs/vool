@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Ši nuoroda turi daugiau, nei rodo jos tekstas. Viskas, kas yra adrese, atidarius nueina tai svetainei. Visas adresas:",
     "chat.link_check.cancel": "Atšaukti",
     "chat.link_check.open": "Atidaryti",
-    "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
+    "chat.link_check.title": "Patikrinkite adresą prieš atidarydami",
+    "connections.category.sports.title": "Sporto duomenys",
+    "connections.category.sports.blurb": "Rezultatai, tvarkaraščiai, koeficientai ir statistika. Atviriems šaltiniams rakto nereikia; kiti naudoja jūsų raktą.",
+    "keyguide.sports.description": "Pridėkite savo raktą sporto duomenų paslaugai. Atviroms paslaugoms rakto nereikia.",
+    "keyguide.provider.sports.description": "Jūsų raktas iš šios sporto duomenų paslaugos.",
+    "connections.check.ok_open": "{label} atsakė. Rakto nereikia.",
+    "connections.check.remaining": "Liko užklausų: {n}.",
+    "keys.use_sports": " VOOL jį saugo sporto duomenims.",
+    "connections.provider.api_football.what": "Daugelio lygų futbolo tvarkaraščiai, tiesioginiai rezultatai, lentelės ir statistika.",
+    "connections.provider.football_data.what": "Pagrindinių futbolo varžybų tvarkaraščiai, rezultatai ir lentelės.",
+    "connections.provider.the_odds_api.what": "Lažybų bendrovių koeficientai ir daugelio sporto šakų rezultatai.",
+    "connections.provider.openligadb.what": "Vokietijos futbolas ir kitos lygos, prižiūrimos bendruomenės.",
+    "connections.provider.nflverse.what": "NFL žaidimo epizodai, sudėtys ir tvarkaraščiai duomenų failais.",
+    "connections.provider.nhl.what": "NHL tvarkaraščiai, lentelės ir rezultatai.",
+    "connections.provider.mlb.what": "MLB tvarkaraščiai, rezultatai ir statistika.",
+    "connections.provider.clubelo.what": "Europos futbolo klubų Elo pajėgumo reitingai.",
+    "connections.provider.openfootball.what": "Viešo naudojimo futbolo tvarkaraščiai ir rezultatai.",
+    "connections.provider.statsbomb.what": "Išsamūs pasirinktų futbolo varžybų įvykių duomenys.",
+    "connections.provider.cricsheet.what": "Kriketo rungtynių duomenys kamuolys po kamuolio.",
+    "connections.provider.opendota.what": "Dota 2 rungtynių ir žaidėjų statistika.",
+    "connections.provider.balldontlie.what": "NBA ir kitų lygų komandos, rungtynės ir žaidėjų statistika.",
+    "connections.provider.pandascore.what": "E. sporto tvarkaraščiai, rezultatai ir komandos.",
+    "connections.provider.cricketdata.what": "Kriketo tvarkaraščiai, tiesioginiai rezultatai ir serijos.",
+    "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
+    "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

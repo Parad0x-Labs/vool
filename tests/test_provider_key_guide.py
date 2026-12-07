@@ -18,16 +18,16 @@ def test_guide_projects_supported_catalogues_and_pins_official_links():
     from core.provider_key_guide import provider_key_guide
     from core.search_providers import SEARCH_PROVIDERS
     every = provider_key_guide()
-    assert [g['id'] for g in every] == ['models', 'search', 'chain', 'market', 'x', 'chat', 'prediction']
+    assert [g['id'] for g in every] == ['models', 'search', 'chain', 'market', 'sports', 'x', 'chat', 'prediction']
     # The pasted-key groups are projected from the intake registry; X, the chat apps and the prediction
     # markets connect through their own setups and carry their own help (tests/test_connect_help.py).
-    groups = every[:4]
+    groups = every[:5]
     assert {r['provider'] for r in groups[0]['providers']} == set(PROVIDERS)
     assert {r['provider'] for r in groups[1]['providers']} == set(SEARCH_PROVIDERS)
     registry = default_registry()
     for group in groups:
         for row in group['providers']:
-            prefix = {'search': 'search.', 'chain': 'chain.', 'market': 'market.'}.get(group['id'], '')
+            prefix = {'search': 'search.', 'chain': 'chain.', 'market': 'market.', 'sports': 'sports.'}.get(group['id'], '')
             pid = prefix + row['provider']
             assert registry.get(pid).credential_slot == row['slot']
             assert len(row['description']) < 100
@@ -82,8 +82,8 @@ def test_served_guide_choose_save_restart_test_and_remove(vault_home, monkeypatc
             page.get_by_role('searchbox',name='Find a service',exact=True).wait_for()
             assert provider.request_count == 0
             # Every category is on the page, each one a chip; nothing is connected yet.
-            assert page.locator('.conn-cat').count() == 6
-            assert page.locator('.conn-chip').count() == 7  # All, then the six categories
+            assert page.locator('.conn-cat').count() == 7
+            assert page.locator('.conn-chip').count() == 8  # All, then the seven categories
             assert page.get_by_text('Nothing connected yet.',exact=False).is_visible()
             # Search shows only Brave Search, under Search and browsing.
             search=page.get_by_role('searchbox',name='Find a service',exact=True)

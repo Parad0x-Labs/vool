@@ -3060,6 +3060,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/sports/test": {
+      "classification": "GENERATED_ADAPTER",
+      "name": "POST /api/sports/test",
+      "note": "legacy surface forwards through execute_command",
+      "registry_command_id": "sports.test",
+      "surface": "http"
+    },
     "http:POST:/api/system/open-mac-settings": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "POST /api/system/open-mac-settings",
@@ -3771,7 +3778,7 @@
   "totals": {
     "DEAD": 0,
     "EXTERNAL_TRANSPORT_ONLY": 353,
-    "GENERATED_ADAPTER": 176,
+    "GENERATED_ADAPTER": 177,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
   }

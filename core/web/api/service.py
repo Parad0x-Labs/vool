@@ -6186,6 +6186,42 @@ def _dispatch_post_inner(
         _ct_status, _ct_payload = _cr_forward("chain.test", {"provider": _cp.strip().lower()}, client_host=client_host)
         return apply_runtime_headers(json_response(_ct_status, _ct_payload), runtime)
 
+    if normalized_path == "/api/sports/test":
+        # "Test" for a sports data service (core/sports_providers.py): one cheap read, with the stored
+        # key for a keyed service (the same verification read Save used) and with no key for an open one.
+        # Same guard suite as /api/search/test. Response carries state/detail only: never any key material.
+        import json as _json
+
+        from core.web.api.runtime import host_header_allowed
+
+        def _sports_test_header(name: str) -> str:
+            for key, value in (headers or {}).items():
+                if str(key).lower() == name:
+                    return str(value or "")
+            return ""
+
+        content_type = _sports_test_header("content-type").lower()
+        if content_type and "json" not in content_type:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        origin = _sports_test_header("origin").strip()
+        if origin and not host_header_allowed(origin.split("://", 1)[-1]):
+            return apply_runtime_headers(json_response(403, {"error": "cross-origin request not allowed"}), runtime)
+        try:
+            if len(_json.dumps(body)) > 65536:
+                return apply_runtime_headers(json_response(413, {"error": "request body too large"}), runtime)
+        except (TypeError, ValueError):
+            return apply_runtime_headers(json_response(400, {"error": "unserializable body"}), runtime)
+        unknown = set(body.keys()) - {"provider"}
+        if unknown:
+            return apply_runtime_headers(json_response(400, {"error": f"unknown fields: {sorted(unknown)}"}), runtime)
+        _spp = body.get("provider")
+        if not isinstance(_spp, str) or not _spp.strip():
+            return apply_runtime_headers(json_response(400, {"error": "missing provider"}), runtime)
+        from core.command_registry.legacy import forward as _cr_forward
+
+        _spt_status, _spt_payload = _cr_forward("sports.test", {"provider": _spp.strip().lower()}, client_host=client_host)
+        return apply_runtime_headers(json_response(_spt_status, _spt_payload), runtime)
+
     if normalized_path in ("/api/chat/import/preview", "/api/chat/import/start", "/api/chat/import/discard", "/api/chat/import/undo", "/api/chat/import/context"):
         # Bring chats from other AI apps (Settings): preview a source the user picked, import the
         # chats they ticked, or drop the preview. Owner-only, same guards as /api/x/setup below.

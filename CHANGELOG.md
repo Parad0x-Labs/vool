@@ -5,6 +5,14 @@ history is not republished here.
 
 ## [Unreleased]
 
+### Added
+- **Sports data in Settings → Connections.** Seventeen sports data services have a card: what each
+  gives, whether it is free or needs your own key, and its licence or terms line. A key is saved only
+  after its service accepts it and is never shown again; **Test** makes one small real request and
+  says what the service answered. Open services (OpenLigaDB, nflverse, NHL, MLB, ClubElo,
+  openfootball, StatsBomb open data, Cricsheet, OpenDota) need no key. No chat tool reads sports
+  data yet.
+
 ### Changed
 - **x402 payments are built by VOOL's own client.** Paying a site in USDC or SOL on Solana, and in
   USDC on Base, no longer goes through Solana pay-kit or the x402 Foundation SDK. The payment is the

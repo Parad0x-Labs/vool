@@ -364,6 +364,35 @@ def set_credentials_authority(body: dict, headers: dict, runtime, client_host: s
         return apply_runtime_headers(json_response(200, {
             "name": _market_name, "provider": _plan.provider_id if _plan else "", "connected": False, "removed": removed,
         }), runtime)
+    # Sports data keys (core/sports_providers.py) follow the same rule: REMOVED here, through the store's
+    # journaled delete so the binding row and the key leave together; saved only through the verified
+    # intake flow. Same closed whitelist: a slot is accepted because it is in the sports table.
+    from core.sports_providers import all_slots as _sports_slots
+    from core.sports_providers import config_for as _sports_config_for
+    from core.sports_providers import provider_for_slot as _sports_provider_for_slot
+
+    if _market_name in _sports_slots():
+        if body.get("delete") is not True:
+            return apply_runtime_headers(json_response(400, {
+                "error": "sports data keys are saved through Settings → Connections → Save key, which verifies them first"}), runtime)
+        from core.credential_intelligence.provider_registry import default_registry as _sports_registry
+        from core.credential_intelligence.store import CredentialStore as _SportsStore
+        from core.credential_intelligence.store import StorageUnavailableError as _SportsStorageError
+        from core.credential_store import delete_credential as _sports_delete
+        from core.credential_store import has_credential as _sports_has
+
+        _sports_cfg = _sports_config_for(_sports_provider_for_slot(_market_name))
+        try:
+            _sports_outcome = _SportsStore(_sports_registry()).delete(_sports_cfg.registry_id)
+        except _SportsStorageError as exc:
+            return apply_runtime_headers(json_response(503, {"error": str(exc)}), runtime)
+        _sports_removed = bool(_sports_outcome.removed)
+        if not _sports_removed and _sports_has(_market_name):
+            # a key stored without a binding row: remove the key itself
+            _sports_removed = bool(_sports_delete(_market_name))
+        return apply_runtime_headers(json_response(200, {
+            "name": _market_name, "provider": _sports_cfg.provider_id, "connected": _sports_has(_market_name),
+            "removed": _sports_removed}), runtime)
     # Web-search keys (Brave/Tavily/…) share this endpoint and its guard suite, but nothing
     # else: they must not touch the cloud escalation policy or activate an LLM lane, so they
     # are handled here and return before any of that. The cloud path below is left byte for

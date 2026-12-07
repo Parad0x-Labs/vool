@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Liên kết này chứa nhiều hơn những gì chữ của nó hiển thị. Mọi thứ trong địa chỉ sẽ được gửi tới trang đó khi mở. Địa chỉ đầy đủ:",
     "chat.link_check.cancel": "Hủy",
     "chat.link_check.open": "Mở",
-    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
+    "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở",
+    "connections.category.sports.title": "Dữ liệu thể thao",
+    "connections.category.sports.blurb": "Tỷ số, lịch thi đấu, tỷ lệ cược và thống kê. Nguồn mở không cần khóa; các nguồn khác dùng khóa của riêng bạn.",
+    "keyguide.sports.description": "Thêm khóa của riêng bạn cho một dịch vụ dữ liệu thể thao. Các dịch vụ mở không cần khóa.",
+    "keyguide.provider.sports.description": "Khóa của riêng bạn từ dịch vụ dữ liệu thể thao này.",
+    "connections.check.ok_open": "{label} đã trả lời. Không cần khóa.",
+    "connections.check.remaining": "Số yêu cầu còn lại: {n}.",
+    "keys.use_sports": " VOOL lưu khóa này cho dữ liệu thể thao.",
+    "connections.provider.api_football.what": "Lịch thi đấu, tỷ số trực tiếp, bảng xếp hạng và thống kê bóng đá của nhiều giải.",
+    "connections.provider.football_data.what": "Lịch thi đấu, kết quả và bảng xếp hạng của các giải bóng đá chính.",
+    "connections.provider.the_odds_api.what": "Tỷ lệ cược của nhà cái và tỷ số của nhiều môn thể thao.",
+    "connections.provider.openligadb.what": "Bóng đá Đức và các giải khác, do cộng đồng duy trì.",
+    "connections.provider.nflverse.what": "Diễn biến từng pha bóng, đội hình và lịch thi đấu NFL dưới dạng tệp dữ liệu.",
+    "connections.provider.nhl.what": "Lịch thi đấu, bảng xếp hạng và tỷ số NHL.",
+    "connections.provider.mlb.what": "Lịch thi đấu, tỷ số và thống kê MLB.",
+    "connections.provider.clubelo.what": "Điểm sức mạnh Elo của các câu lạc bộ bóng đá châu Âu.",
+    "connections.provider.openfootball.what": "Lịch thi đấu và kết quả bóng đá thuộc phạm vi công cộng.",
+    "connections.provider.statsbomb.what": "Dữ liệu sự kiện bóng đá chi tiết của một số giải được chọn.",
+    "connections.provider.cricsheet.what": "Dữ liệu trận cricket theo từng lượt bóng.",
+    "connections.provider.opendota.what": "Thống kê trận đấu và người chơi Dota 2.",
+    "connections.provider.balldontlie.what": "Đội, trận đấu và thống kê cầu thủ của NBA và các giải khác.",
+    "connections.provider.pandascore.what": "Lịch thi đấu, kết quả và đội thể thao điện tử.",
+    "connections.provider.cricketdata.what": "Lịch thi đấu, tỷ số trực tiếp và loạt trận cricket.",
+    "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
+    "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

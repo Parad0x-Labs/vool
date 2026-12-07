@@ -27,7 +27,7 @@ VERIFY_SEARCH_QUERY = "example"
 class ProviderDescriptor:
     provider_id: str
     label: str
-    #: "llm_cloud" | "search_web" | "security_scan" | "chain_data" | "market_data" — selects the
+    #: "llm_cloud" | "search_web" | "security_scan" | "chain_data" | "market_data" | "sports_data" — selects the
     #: availability lane a verified binding activates.
     kind: str
     credential_slot: str
@@ -290,6 +290,7 @@ def default_registry() -> ProviderRegistry:
             # (error 10010, "change your root URL"): a refusal of THIS key for THIS plan.
             invalid_statuses=(400, 401),
         )
+    descriptors.update(sports_data_descriptors())
     return ProviderRegistry(descriptors)
 
 
@@ -320,10 +321,43 @@ def chain_data_descriptors() -> dict[str, ProviderDescriptor]:
     return out
 
 
+def sports_descriptor(cfg) -> ProviderDescriptor:
+    """One sports data service (``core.sports_providers``) as the verifier reads it. An open service
+    gets a descriptor too, so its check answer is judged by the same rules; only keyed ones are
+    registered, because only they have a key to verify and a slot to store it in."""
+    return ProviderDescriptor(
+        provider_id=cfg.registry_id,
+        label=cfg.label,
+        kind="sports_data",
+        credential_slot=cfg.credential_slot,
+        verify_endpoint=cfg.check_url,
+        auth_style=cfg.auth_style,
+        auth_name=cfg.auth_name,
+        verify_query=dict(cfg.check_query),
+        capability_family="sports_data",
+        paid=cfg.paid,
+        response_path=tuple(cfg.response_path),
+        response_kind=cfg.response_kind,
+        body_verdict=cfg.body_verdict,
+        invalid_statuses=tuple(cfg.invalid_statuses),
+        unauthorized_statuses=tuple(cfg.unauthorized_statuses),
+        account_paths=(),
+    )
+
+
+def sports_data_descriptors() -> dict[str, ProviderDescriptor]:
+    """Keyed sports data providers, each verified with its one cheap check read."""
+    from core.sports_providers import keyed_providers
+
+    return {cfg.registry_id: sports_descriptor(cfg) for cfg in keyed_providers()}
+
+
 __all__ = [
     "VERIFY_SEARCH_QUERY",
     "ProviderDescriptor",
     "ProviderRegistry",
     "chain_data_descriptors",
     "default_registry",
+    "sports_data_descriptors",
+    "sports_descriptor",
 ]

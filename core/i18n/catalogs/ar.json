@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "يحمل هذا الرابط أكثر مما يظهره نصه. كل ما في العنوان يذهب إلى ذلك الموقع عند فتحه. العنوان الكامل:",
     "chat.link_check.cancel": "إلغاء",
     "chat.link_check.open": "فتح",
-    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه"
+    "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه",
+    "connections.category.sports.title": "بيانات الرياضة",
+    "connections.category.sports.blurb": "النتائج والمواعيد والاحتمالات والإحصاءات. المصادر المفتوحة لا تحتاج إلى مفتاح، والبقية تستخدم مفتاحك الخاص.",
+    "keyguide.sports.description": "أضف مفتاحك الخاص لخدمة بيانات رياضية. الخدمات المفتوحة لا تحتاج إلى مفتاح.",
+    "keyguide.provider.sports.description": "مفتاحك الخاص من خدمة البيانات الرياضية هذه.",
+    "connections.check.ok_open": "استجاب {label}. لا حاجة إلى مفتاح.",
+    "connections.check.remaining": "الطلبات المتبقية: {n}.",
+    "keys.use_sports": " يحتفظ VOOL به لبيانات الرياضة.",
+    "connections.provider.api_football.what": "مواعيد مباريات كرة القدم والنتائج المباشرة والترتيب والإحصاءات لدوريات كثيرة.",
+    "connections.provider.football_data.what": "مواعيد ونتائج وجداول ترتيب أهم مسابقات كرة القدم.",
+    "connections.provider.the_odds_api.what": "احتمالات مكاتب المراهنات والنتائج لرياضات كثيرة.",
+    "connections.provider.openligadb.what": "كرة القدم الألمانية ودوريات أخرى، يديرها مجتمعها.",
+    "connections.provider.nflverse.what": "تفاصيل اللعب لحظة بلحظة والقوائم والمواعيد في NFL كملفات بيانات.",
+    "connections.provider.nhl.what": "مواعيد وترتيب ونتائج NHL.",
+    "connections.provider.mlb.what": "مواعيد ونتائج وإحصاءات MLB.",
+    "connections.provider.clubelo.what": "تصنيفات Elo لقوة أندية كرة القدم الأوروبية.",
+    "connections.provider.openfootball.what": "مواعيد ونتائج كرة قدم في الملك العام.",
+    "connections.provider.statsbomb.what": "بيانات مفصلة لأحداث مباريات كرة القدم لمسابقات مختارة.",
+    "connections.provider.cricsheet.what": "بيانات مباريات الكريكيت كرة بكرة.",
+    "connections.provider.opendota.what": "إحصاءات مباريات ولاعبي Dota 2.",
+    "connections.provider.balldontlie.what": "فرق ومباريات وإحصاءات لاعبي NBA ودوريات أخرى.",
+    "connections.provider.pandascore.what": "مواعيد ونتائج وفرق الرياضات الإلكترونية.",
+    "connections.provider.cricketdata.what": "مواعيد الكريكيت والنتائج المباشرة والسلاسل.",
+    "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
+    "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

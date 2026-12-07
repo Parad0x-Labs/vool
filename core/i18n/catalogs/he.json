@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "הקישור הזה נושא יותר ממה שהטקסט שלו מראה. כל מה שבכתובת נשלח לאתר הזה כשהוא נפתח. הכתובת המלאה:",
     "chat.link_check.cancel": "ביטול",
     "chat.link_check.open": "פתיחה",
-    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה"
+    "chat.link_check.title": "בדקו את הכתובת לפני הפתיחה",
+    "connections.category.sports.title": "נתוני ספורט",
+    "connections.category.sports.blurb": "תוצאות, לוחות משחקים, יחסי הימורים וסטטיסטיקות. מקורות פתוחים אינם צריכים מפתח; האחרים משתמשים במפתח שלך.",
+    "keyguide.sports.description": "הוסיפו מפתח משלכם לשירות נתוני ספורט. השירותים הפתוחים אינם צריכים מפתח.",
+    "keyguide.provider.sports.description": "המפתח שלך משירות נתוני הספורט הזה.",
+    "connections.check.ok_open": "{label} ענה. אין צורך במפתח.",
+    "connections.check.remaining": "בקשות שנותרו: {n}.",
+    "keys.use_sports": " VOOL שומר אותו עבור נתוני ספורט.",
+    "connections.provider.api_football.what": "לוחות משחקים, תוצאות חיות, טבלאות וסטטיסטיקות כדורגל מליגות רבות.",
+    "connections.provider.football_data.what": "לוחות משחקים, תוצאות וטבלאות של מפעלי הכדורגל המרכזיים.",
+    "connections.provider.the_odds_api.what": "יחסי הימורים ותוצאות בענפי ספורט רבים.",
+    "connections.provider.openligadb.what": "כדורגל גרמני וליגות נוספות, בתחזוקת הקהילה.",
+    "connections.provider.nflverse.what": "מהלכי משחק, סגלים ולוחות משחקים של ה-NFL כקובצי נתונים.",
+    "connections.provider.nhl.what": "לוחות משחקים, טבלאות ותוצאות של ה-NHL.",
+    "connections.provider.mlb.what": "לוחות משחקים, תוצאות וסטטיסטיקות של ה-MLB.",
+    "connections.provider.clubelo.what": "דירוגי עוצמה Elo של מועדוני כדורגל אירופיים.",
+    "connections.provider.openfootball.what": "לוחות משחקים ותוצאות כדורגל בנחלת הכלל.",
+    "connections.provider.statsbomb.what": "נתוני אירועי כדורגל מפורטים ממפעלים נבחרים.",
+    "connections.provider.cricsheet.what": "נתוני משחקי קריקט כדור אחר כדור.",
+    "connections.provider.opendota.what": "סטטיסטיקות משחקים ושחקנים של Dota 2.",
+    "connections.provider.balldontlie.what": "קבוצות, משחקים וסטטיסטיקות שחקנים של ה-NBA וליגות נוספות.",
+    "connections.provider.pandascore.what": "לוחות משחקים, תוצאות וקבוצות של ספורט אלקטרוני.",
+    "connections.provider.cricketdata.what": "לוחות משחקים, תוצאות חיות וסדרות קריקט.",
+    "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
+    "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }
