@@ -166,16 +166,15 @@ def _prune() -> None:
     for ident, item in list(_PREVIEWS.items()):
         if now - item.created > _TTL and not _waiting_on_owner(item):
             # Age is not a stop. The turn that made this call may still be working (a slow local
-            # model, the next tool step); expiring the cached request must never cancel it.
-            _expire(item)
+            # model, the next tool step); expiring the cached request must never cancel it, and never
+            # takes back the owner's files approval for the chat (see _expire).
+            _expire(item, revoke_files=False)
             del _PREVIEWS[ident]
     live = {(p.home, p.chat_id, p.turn_id) for p in _PREVIEWS.values()}
     for key in set(_APPROVED) - live:
         del _APPROVED[key]
     _CANCELLED.intersection_update(live)
     _REVIEWED.intersection_update(live)
-    chats = {(p.home, p.chat_id) for p in _PREVIEWS.values()}
-    _FILES_APPROVED.intersection_update(chats)
     for approved, at in list(_DETACHED_APPROVED.items()):
         if now - at > _TTL:
             del _DETACHED_APPROVED[approved]
@@ -201,7 +200,7 @@ def _make_room_locked() -> None:
             return
         if _open(item) or (item.home, item.chat_id, item.turn_id) in _CANCELLED:
             continue  # a stopped turn's tombstone lives as long as its requests do
-        _expire(item)
+        _expire(item, revoke_files=False)
         del _PREVIEWS[ident]
 
 
@@ -240,10 +239,17 @@ def _invalidate(item: Preview) -> None:
             item.cancel_event.set()
 
 
-def _expire(item: Preview) -> None:
-    """Drop a preview's cached request bytes. Never touches the turn's cancel state."""
+def _expire(item: Preview, *, revoke_files: bool = True) -> None:
+    """Drop a preview's cached request bytes. Never touches the turn's cancel state.
+
+    ``revoke_files`` also takes back the chat's files approval: right for a privacy change (a stop, an
+    erasure), wrong for age or room. The approval is the owner's "once per conversation while VOOL runs";
+    tying it to the oldest cached request of the chat ended it within five minutes, so a turn sent right
+    after the owner approved could be held again when an earlier turn's requests aged out meanwhile
+    (a served chat on 2026-12-07: approve, ask again, asked again, in a loop)."""
     with _LOCK:
-        _FILES_APPROVED.discard((item.home, item.chat_id))
+        if revoke_files:
+            _FILES_APPROVED.discard((item.home, item.chat_id))
         item.invalidated = True
         if item.council_scope is not None:
             item.council_scope.clear_sources()
