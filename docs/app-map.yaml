@@ -1158,6 +1158,16 @@ rows:
     label: TESTED
     target_release: 0.7.0
     note: No key means no lookup; works with the web switch off; the local-only lane blocks it; own wallet balance does not use these keys.
+  - id: sports-data-connections
+    title: Sports data services in Connections
+    area: settings
+    ui: [cloud_keys]
+    wired: ["/api/sports/test"]
+    default: []
+    tests: [tests/test_sports_data_connections.py]
+    label: TESTED
+    target_release: unknown
+    note: Cards, verified key storage and a one-read Test for each service; open services need no key; no chat tool reads sports data yet.
   - id: zcash-invoices
     title: Watch-only private invoices
     area: crypto

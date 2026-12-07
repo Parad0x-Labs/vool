@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Эта ссылка содержит больше, чем видно в её тексте. Всё, что есть в адресе, уйдёт этому сайту при открытии. Полный адрес:",
     "chat.link_check.cancel": "Отмена",
     "chat.link_check.open": "Открыть",
-    "chat.link_check.title": "Проверьте адрес перед открытием"
+    "chat.link_check.title": "Проверьте адрес перед открытием",
+    "connections.category.sports.title": "Спортивные данные",
+    "connections.category.sports.blurb": "Результаты, расписания, коэффициенты и статистика. Открытым источникам ключ не нужен; остальные используют ваш ключ.",
+    "keyguide.sports.description": "Добавьте свой ключ для сервиса спортивных данных. Открытым сервисам ключ не нужен.",
+    "keyguide.provider.sports.description": "Ваш собственный ключ от этого сервиса спортивных данных.",
+    "connections.check.ok_open": "{label} отвечает. Ключ не нужен.",
+    "connections.check.remaining": "Осталось запросов: {n}.",
+    "keys.use_sports": " VOOL хранит его для спортивных данных.",
+    "connections.provider.api_football.what": "Футбольные расписания, результаты в реальном времени, таблицы и статистика многих лиг.",
+    "connections.provider.football_data.what": "Расписания, результаты и таблицы главных футбольных турниров.",
+    "connections.provider.the_odds_api.what": "Коэффициенты букмекеров и результаты по многим видам спорта.",
+    "connections.provider.openligadb.what": "Немецкий футбол и другие лиги, данные ведёт сообщество.",
+    "connections.provider.nflverse.what": "Розыгрыши, составы и расписания НФЛ в виде файлов данных.",
+    "connections.provider.nhl.what": "Расписания, таблицы и результаты НХЛ.",
+    "connections.provider.mlb.what": "Расписания, результаты и статистика МЛБ.",
+    "connections.provider.clubelo.what": "Рейтинги силы Эло европейских футбольных клубов.",
+    "connections.provider.openfootball.what": "Футбольные расписания и результаты в общественном достоянии.",
+    "connections.provider.statsbomb.what": "Подробные данные о событиях матчей для отдельных футбольных турниров.",
+    "connections.provider.cricsheet.what": "Данные крикетных матчей по каждой подаче.",
+    "connections.provider.opendota.what": "Статистика матчей и игроков Dota 2.",
+    "connections.provider.balldontlie.what": "Команды, матчи и статистика игроков НБА и других лиг.",
+    "connections.provider.pandascore.what": "Расписания, результаты и команды киберспорта.",
+    "connections.provider.cricketdata.what": "Расписания, результаты в реальном времени и серии по крикету.",
+    "connections.provider.api_tennis.what": "Теннисные расписания, результаты в реальном времени и рейтинги. Платный тариф.",
+    "connections.provider.datagolf.what": "Рейтинги, прогнозы и статистика гольфа. Платный тариф."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Este link leva mais do que o texto mostra. Tudo o que está no endereço vai para esse site quando ele abre. O endereço completo:",
     "chat.link_check.cancel": "Cancelar",
     "chat.link_check.open": "Abrir",
-    "chat.link_check.title": "Verifique este endereço antes de abrir"
+    "chat.link_check.title": "Verifique este endereço antes de abrir",
+    "connections.category.sports.title": "Dados desportivos",
+    "connections.category.sports.blurb": "Resultados, calendários, odds e estatísticas. As fontes abertas não precisam de chave; as outras usam a sua.",
+    "keyguide.sports.description": "Adicione a sua própria chave para um serviço de dados desportivos. Os abertos não precisam de chave.",
+    "keyguide.provider.sports.description": "A sua própria chave deste serviço de dados desportivos.",
+    "connections.check.ok_open": "{label} respondeu. Não é necessária nenhuma chave.",
+    "connections.check.remaining": "Pedidos restantes: {n}.",
+    "keys.use_sports": " O VOOL guarda-a para os dados desportivos.",
+    "connections.provider.api_football.what": "Calendários, resultados em direto, classificações e estatísticas de futebol de muitas ligas.",
+    "connections.provider.football_data.what": "Calendários, resultados e classificações das principais competições de futebol.",
+    "connections.provider.the_odds_api.what": "Odds das casas de apostas e resultados de muitos desportos.",
+    "connections.provider.openligadb.what": "Futebol alemão e outras ligas, mantido pela sua comunidade.",
+    "connections.provider.nflverse.what": "Jogada a jogada, plantéis e calendários da NFL em ficheiros de dados.",
+    "connections.provider.nhl.what": "Calendários, classificações e resultados da NHL.",
+    "connections.provider.mlb.what": "Calendários, resultados e estatísticas da MLB.",
+    "connections.provider.clubelo.what": "Classificações Elo de força dos clubes de futebol europeus.",
+    "connections.provider.openfootball.what": "Calendários e resultados de futebol em domínio público.",
+    "connections.provider.statsbomb.what": "Dados detalhados de eventos de futebol de competições selecionadas.",
+    "connections.provider.cricsheet.what": "Dados de jogos de críquete bola a bola.",
+    "connections.provider.opendota.what": "Estatísticas de partidas e jogadores de Dota 2.",
+    "connections.provider.balldontlie.what": "Equipas, jogos e estatísticas de jogadores da NBA e de outras ligas.",
+    "connections.provider.pandascore.what": "Calendários, resultados e equipas de esports.",
+    "connections.provider.cricketdata.what": "Calendários, resultados em direto e séries de críquete.",
+    "connections.provider.api_tennis.what": "Calendários, resultados em direto e rankings de ténis. Plano pago.",
+    "connections.provider.datagolf.what": "Rankings, previsões e estatísticas de golfe. Plano pago."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

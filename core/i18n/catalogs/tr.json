@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Bu bağlantı, metninin gösterdiğinden fazlasını taşıyor. Adresteki her şey, açıldığında o siteye gider. Tam adres:",
     "chat.link_check.cancel": "İptal",
     "chat.link_check.open": "Aç",
-    "chat.link_check.title": "Açmadan önce bu adresi kontrol edin"
+    "chat.link_check.title": "Açmadan önce bu adresi kontrol edin",
+    "connections.category.sports.title": "Spor verileri",
+    "connections.category.sports.blurb": "Skorlar, fikstürler, oranlar ve istatistikler. Açık kaynaklar anahtar istemez; diğerleri kendi anahtarınızı kullanır.",
+    "keyguide.sports.description": "Bir spor verisi hizmeti için kendi anahtarınızı ekleyin. Açık olanlar anahtar istemez.",
+    "keyguide.provider.sports.description": "Bu spor verisi hizmetinden aldığınız kendi anahtarınız.",
+    "connections.check.ok_open": "{label} yanıt verdi. Anahtar gerekmiyor.",
+    "connections.check.remaining": "Kalan istek: {n}.",
+    "keys.use_sports": " VOOL onu spor verileri için saklar.",
+    "connections.provider.api_football.what": "Birçok lig için futbol fikstürleri, canlı skorlar, puan durumları ve istatistikler.",
+    "connections.provider.football_data.what": "Başlıca futbol turnuvalarının fikstürleri, sonuçları ve puan durumları.",
+    "connections.provider.the_odds_api.what": "Birçok spor için bahis oranları ve skorlar.",
+    "connections.provider.openligadb.what": "Topluluğunun güncel tuttuğu Alman futbolu ve diğer ligler.",
+    "connections.provider.nflverse.what": "Veri dosyaları olarak NFL oyun akışı, kadrolar ve fikstürler.",
+    "connections.provider.nhl.what": "NHL fikstürleri, puan durumları ve skorlar.",
+    "connections.provider.mlb.what": "MLB fikstürleri, skorlar ve istatistikler.",
+    "connections.provider.clubelo.what": "Avrupa futbol kulüpleri için Elo güç puanları.",
+    "connections.provider.openfootball.what": "Kamu malı futbol fikstürleri ve sonuçları.",
+    "connections.provider.statsbomb.what": "Seçili turnuvalar için ayrıntılı futbol olay verileri.",
+    "connections.provider.cricsheet.what": "Top top kriket maç verileri.",
+    "connections.provider.opendota.what": "Dota 2 maç ve oyuncu istatistikleri.",
+    "connections.provider.balldontlie.what": "NBA ve diğer liglerin takımları, maçları ve oyuncu istatistikleri.",
+    "connections.provider.pandascore.what": "E-spor fikstürleri, sonuçları ve takımları.",
+    "connections.provider.cricketdata.what": "Kriket fikstürleri, canlı skorlar ve seriler.",
+    "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
+    "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Це посилання містить більше, ніж видно в його тексті. Усе, що є в адресі, піде цьому сайту під час відкриття. Повна адреса:",
     "chat.link_check.cancel": "Скасувати",
     "chat.link_check.open": "Відкрити",
-    "chat.link_check.title": "Перевірте адресу перед відкриттям"
+    "chat.link_check.title": "Перевірте адресу перед відкриттям",
+    "connections.category.sports.title": "Спортивні дані",
+    "connections.category.sports.blurb": "Результати, розклади, коефіцієнти та статистика. Відкритим джерелам ключ не потрібен; решта використовують ваш ключ.",
+    "keyguide.sports.description": "Додайте власний ключ для сервісу спортивних даних. Відкритим сервісам ключ не потрібен.",
+    "keyguide.provider.sports.description": "Ваш власний ключ від цього сервісу спортивних даних.",
+    "connections.check.ok_open": "{label} відповідає. Ключ не потрібен.",
+    "connections.check.remaining": "Залишилося запитів: {n}.",
+    "keys.use_sports": " VOOL зберігає його для спортивних даних.",
+    "connections.provider.api_football.what": "Футбольні розклади, результати наживо, таблиці та статистика багатьох ліг.",
+    "connections.provider.football_data.what": "Розклади, результати й таблиці головних футбольних турнірів.",
+    "connections.provider.the_odds_api.what": "Коефіцієнти букмекерів і результати з багатьох видів спорту.",
+    "connections.provider.openligadb.what": "Німецький футбол та інші ліги, дані веде спільнота.",
+    "connections.provider.nflverse.what": "Розіграші, склади та розклади НФЛ у вигляді файлів даних.",
+    "connections.provider.nhl.what": "Розклади, таблиці та результати НХЛ.",
+    "connections.provider.mlb.what": "Розклади, результати та статистика МЛБ.",
+    "connections.provider.clubelo.what": "Рейтинги сили Ело європейських футбольних клубів.",
+    "connections.provider.openfootball.what": "Футбольні розклади та результати у суспільному надбанні.",
+    "connections.provider.statsbomb.what": "Докладні дані про події матчів для окремих футбольних турнірів.",
+    "connections.provider.cricsheet.what": "Дані крикетних матчів за кожною подачею.",
+    "connections.provider.opendota.what": "Статистика матчів і гравців Dota 2.",
+    "connections.provider.balldontlie.what": "Команди, матчі та статистика гравців НБА та інших ліг.",
+    "connections.provider.pandascore.what": "Розклади, результати та команди кіберспорту.",
+    "connections.provider.cricketdata.what": "Розклади, результати наживо та серії з крикету.",
+    "connections.provider.api_tennis.what": "Тенісні розклади, результати наживо та рейтинги. Платний тариф.",
+    "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

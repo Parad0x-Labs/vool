@@ -104,6 +104,7 @@ _ADAPTERS: dict[str, str] = {
     "http:GET:/api/search/providers": "search.providers",
     "http:POST:/api/search/test": "search.test",
     "http:POST:/api/chain/test": "chain.test",
+    "http:POST:/api/sports/test": "sports.test",
     "http:POST:/api/x/setup": "x.setup",
     "http:POST:/api/markets/setup": "markets.setup",
     "http:POST:/api/markets/bets": "markets.bets",

@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "此链接包含的内容比显示的文字更多。打开时，地址中的所有内容都会发送给该网站。完整地址：",
     "chat.link_check.cancel": "取消",
     "chat.link_check.open": "打开",
-    "chat.link_check.title": "打开前请检查此地址"
+    "chat.link_check.title": "打开前请检查此地址",
+    "connections.category.sports.title": "体育数据",
+    "connections.category.sports.blurb": "比分、赛程、赔率和统计。开放来源无需密钥；其余使用你自己的密钥。",
+    "keyguide.sports.description": "为体育数据服务添加你自己的密钥。开放的服务无需密钥。",
+    "keyguide.provider.sports.description": "你在该体育数据服务获取的密钥。",
+    "connections.check.ok_open": "{label} 已响应。无需密钥。",
+    "connections.check.remaining": "剩余请求数：{n}。",
+    "keys.use_sports": " VOOL 会为体育数据保管它。",
+    "connections.provider.api_football.what": "多个联赛的足球赛程、实时比分、积分榜和统计。",
+    "connections.provider.football_data.what": "主要足球赛事的赛程、赛果和积分榜。",
+    "connections.provider.the_odds_api.what": "多项运动的博彩公司赔率和比分。",
+    "connections.provider.openligadb.what": "由社区维护的德国足球及其他联赛。",
+    "connections.provider.nflverse.what": "NFL 逐回合记录、阵容和赛程数据文件。",
+    "connections.provider.nhl.what": "NHL 赛程、积分榜和比分。",
+    "connections.provider.mlb.what": "MLB 赛程、比分和统计。",
+    "connections.provider.clubelo.what": "欧洲足球俱乐部的 Elo 实力评分。",
+    "connections.provider.openfootball.what": "公有领域的足球赛程和赛果。",
+    "connections.provider.statsbomb.what": "部分赛事的详细足球事件数据。",
+    "connections.provider.cricsheet.what": "板球比赛的逐球数据。",
+    "connections.provider.opendota.what": "Dota 2 比赛和选手统计。",
+    "connections.provider.balldontlie.what": "NBA 及其他联赛的球队、比赛和球员统计。",
+    "connections.provider.pandascore.what": "电竞赛程、赛果和战队。",
+    "connections.provider.cricketdata.what": "板球赛程、实时比分和系列赛。",
+    "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
+    "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Dieser Link enthält mehr, als sein Text zeigt. Alles in der Adresse geht beim Öffnen an diese Website. Die vollständige Adresse:",
     "chat.link_check.cancel": "Abbrechen",
     "chat.link_check.open": "Öffnen",
-    "chat.link_check.title": "Adresse vor dem Öffnen prüfen"
+    "chat.link_check.title": "Adresse vor dem Öffnen prüfen",
+    "connections.category.sports.title": "Sportdaten",
+    "connections.category.sports.blurb": "Ergebnisse, Spielpläne, Quoten und Statistiken. Offene Quellen brauchen keinen Schlüssel; die anderen nutzen deinen eigenen.",
+    "keyguide.sports.description": "Füge deinen eigenen Schlüssel für einen Sportdatendienst hinzu. Die offenen brauchen keinen.",
+    "keyguide.provider.sports.description": "Dein eigener Schlüssel von diesem Sportdatendienst.",
+    "connections.check.ok_open": "{label} hat geantwortet. Es ist kein Schlüssel nötig.",
+    "connections.check.remaining": "Verbleibende Anfragen: {n}.",
+    "keys.use_sports": " VOOL bewahrt ihn für Sportdaten auf.",
+    "connections.provider.api_football.what": "Fußball-Spielpläne, Live-Ergebnisse, Tabellen und Statistiken für viele Ligen.",
+    "connections.provider.football_data.what": "Spielpläne, Ergebnisse und Tabellen der wichtigsten Fußballwettbewerbe.",
+    "connections.provider.the_odds_api.what": "Buchmacherquoten und Ergebnisse für viele Sportarten.",
+    "connections.provider.openligadb.what": "Deutscher Fußball und weitere Ligen, gepflegt von der Community.",
+    "connections.provider.nflverse.what": "NFL-Spielzüge, Kader und Spielpläne als Datendateien.",
+    "connections.provider.nhl.what": "NHL-Spielpläne, Tabellen und Ergebnisse.",
+    "connections.provider.mlb.what": "MLB-Spielpläne, Ergebnisse und Statistiken.",
+    "connections.provider.clubelo.what": "Elo-Stärkewerte für europäische Fußballvereine.",
+    "connections.provider.openfootball.what": "Gemeinfreie Fußball-Spielpläne und -Ergebnisse.",
+    "connections.provider.statsbomb.what": "Detaillierte Fußball-Ereignisdaten für ausgewählte Wettbewerbe.",
+    "connections.provider.cricsheet.what": "Cricket-Spieldaten Ball für Ball.",
+    "connections.provider.opendota.what": "Dota-2-Spiel- und Spielerstatistiken.",
+    "connections.provider.balldontlie.what": "Teams, Spiele und Spielerstatistiken der NBA und anderer Ligen.",
+    "connections.provider.pandascore.what": "E-Sport-Spielpläne, Ergebnisse und Teams.",
+    "connections.provider.cricketdata.what": "Cricket-Spielpläne, Live-Ergebnisse und Serien.",
+    "connections.provider.api_tennis.what": "Tennis-Spielpläne, Live-Ergebnisse und Ranglisten. Kostenpflichtiger Tarif.",
+    "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

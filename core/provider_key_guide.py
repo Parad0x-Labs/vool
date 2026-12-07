@@ -27,6 +27,7 @@ def provider_key_guide(locale: str = "en") -> list[dict]:
     from core.connect_help import connection_groups, key_help
     from core.i18n.catalog import catalog_for
     from core.search_providers import SEARCH_PROVIDERS
+    from core.sports_providers import keyed_providers as keyed_sports
 
     catalog = catalog_for(locale)
 
@@ -76,6 +77,14 @@ def provider_key_guide(locale: str = "en") -> list[dict]:
                                               else "Paid CoinGecko API plan key."),
                              url=plan.signup_url)
                         for plan in COINGECKO_PLANS.values()]),
+        dict(id="sports", title=text("connections.category.sports.title", "Sports data"),
+             description=text("keyguide.sports.description",
+                              "Add your own key for a sports data service. The open ones need no key."),
+             providers=[dict(provider=cfg.provider_id, label=cfg.label, slot=cfg.credential_slot,
+                             description=text("keyguide.provider.sports.description",
+                                              "Your own key from this sports data service."),
+                             url=cfg.site_url)
+                        for cfg in keyed_sports()]),
     ]
     for group in groups:
         for row in group["providers"]:

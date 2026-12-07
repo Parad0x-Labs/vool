@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "이 링크에는 표시된 텍스트보다 많은 내용이 담겨 있습니다. 열면 주소에 담긴 모든 것이 해당 사이트로 전송됩니다. 전체 주소:",
     "chat.link_check.cancel": "취소",
     "chat.link_check.open": "열기",
-    "chat.link_check.title": "열기 전에 이 주소를 확인하세요"
+    "chat.link_check.title": "열기 전에 이 주소를 확인하세요",
+    "connections.category.sports.title": "스포츠 데이터",
+    "connections.category.sports.blurb": "점수, 일정, 배당률, 통계. 공개 소스는 키가 필요 없고, 나머지는 내 키를 사용합니다.",
+    "keyguide.sports.description": "스포츠 데이터 서비스용 내 키를 추가하세요. 공개 서비스는 키가 필요 없습니다.",
+    "keyguide.provider.sports.description": "이 스포츠 데이터 서비스에서 받은 내 키.",
+    "connections.check.ok_open": "{label}이(가) 응답했습니다. 키가 필요 없습니다.",
+    "connections.check.remaining": "남은 요청: {n}회.",
+    "keys.use_sports": " VOOL이 스포츠 데이터용으로 보관합니다.",
+    "connections.provider.api_football.what": "여러 리그의 축구 일정, 실시간 점수, 순위, 통계.",
+    "connections.provider.football_data.what": "주요 축구 대회의 일정, 결과, 순위표.",
+    "connections.provider.the_odds_api.what": "여러 종목의 북메이커 배당률과 점수.",
+    "connections.provider.openligadb.what": "커뮤니티가 관리하는 독일 축구 및 기타 리그.",
+    "connections.provider.nflverse.what": "NFL 플레이별 기록, 로스터, 일정 데이터 파일.",
+    "connections.provider.nhl.what": "NHL 일정, 순위, 점수.",
+    "connections.provider.mlb.what": "MLB 일정, 점수, 통계.",
+    "connections.provider.clubelo.what": "유럽 축구 클럽의 Elo 전력 등급.",
+    "connections.provider.openfootball.what": "퍼블릭 도메인 축구 일정과 결과.",
+    "connections.provider.statsbomb.what": "일부 대회의 상세한 축구 이벤트 데이터.",
+    "connections.provider.cricsheet.what": "크리켓 경기의 볼 단위 데이터.",
+    "connections.provider.opendota.what": "Dota 2 경기 및 플레이어 통계.",
+    "connections.provider.balldontlie.what": "NBA 및 기타 리그의 팀, 경기, 선수 통계.",
+    "connections.provider.pandascore.what": "e스포츠 일정, 결과, 팀.",
+    "connections.provider.cricketdata.what": "크리켓 일정, 실시간 점수, 시리즈.",
+    "connections.provider.api_tennis.what": "테니스 일정, 실시간 점수, 랭킹. 유료 요금제.",
+    "connections.provider.datagolf.what": "골프 랭킹, 예측, 통계. 유료 요금제."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }
