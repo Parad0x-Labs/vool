@@ -10,13 +10,14 @@ from tests.disclosure.test_served_rules import recording_daemon
 
 
 def test_settings_readback_and_owner_confirmed_project_rules(tmp_path):
-    with recording_daemon(tmp_path) as (daemon, _provider, raw):
+    with recording_daemon(tmp_path, owner_preview=False) as (daemon, _provider, raw):
         folder = tmp_path / 'workshop'
         folder.mkdir()
         (folder / 'public-specs').mkdir()
         project = _json(daemon.base_url+'/api/projects', {'name':'Workshop', 'root':str(folder)})
         project_id = project.get('project',project)['id']
-        assert _json(daemon.base_url+'/api/disclosure/settings')['preview_enabled'] is True
+        # Off until the owner turns it on (minimum friction by default, sls 2026-12-07).
+        assert _json(daemon.base_url+'/api/disclosure/settings')['preview_enabled'] is False
         manager, browser = served_browser.launch_chromium()
         page = browser.new_page(viewport={'width':1280,'height':900})
         errors = []
@@ -26,13 +27,14 @@ def test_settings_readback_and_owner_confirmed_project_rules(tmp_path):
             page.locator('#search').fill('Before files go to cloud')
             check = page.locator('#disclosurePreviewSetting')
             check.wait_for(state='visible')
-            assert check.is_checked()
-            check.uncheck()
-            page.wait_for_function("() => document.querySelector('.disclosure-settings [role=status]').textContent === 'Saved.'")
-            assert _json(daemon.base_url+'/api/disclosure/settings')['preview_enabled'] is False
+            assert not check.is_checked()
             check.check()
-            page.wait_for_function("() => !document.getElementById('disclosurePreviewSetting').disabled")
+            page.wait_for_function("() => document.querySelector('.disclosure-settings [role=status]').textContent === 'Saved.'")
             assert _json(daemon.base_url+'/api/disclosure/settings')['preview_enabled'] is True
+            check.uncheck()
+            page.wait_for_function("() => !document.getElementById('disclosurePreviewSetting').disabled")
+            saved = _json(daemon.base_url+'/api/disclosure/settings')
+            assert saved['preview_enabled'] is False and saved['preview_chosen'] is True, saved
             # Copies are never kept, so there is no box that can never be ticked; the line says so instead.
             assert page.locator('#disclosureCopySetting').count() == 0
             assert 'keeps no copy' in page.locator('#disclosureCopiesNote').inner_text()
@@ -70,7 +72,7 @@ def test_settings_readback_and_owner_confirmed_project_rules(tmp_path):
             page.reload(wait_until='networkidle')
             page.locator('#search').fill('Before files go to cloud')
             page.wait_for_function("() => { const input=document.getElementById('disclosurePreviewSetting'); return input && !input.disabled; }")
-            assert page.locator('#disclosurePreviewSetting').is_checked()
+            assert not page.locator('#disclosurePreviewSetting').is_checked()  # the owner's saved choice reads back
             for language in ['ar','es','vi','he','ko','hi','fr','zh-Hans','pt','uk','pl','ru','de','ja','lt','tr','en']:
                 with page.expect_navigation(wait_until='networkidle'):
                     page.locator('#uiLocaleSelect').select_option(language)
@@ -78,7 +80,7 @@ def test_settings_readback_and_owner_confirmed_project_rules(tmp_path):
                 page.locator('#search').fill(label)
                 page.wait_for_function("() => { const input=document.getElementById('disclosurePreviewSetting'); return input && !input.disabled; }")
                 assert page.locator('.disclosure-settings').get_by_text(catalog_for(language).format('disclosure.setting_preview'),exact=True).is_visible()
-                assert page.locator('#disclosurePreviewSetting').is_checked()
+                assert not page.locator('#disclosurePreviewSetting').is_checked()
                 if language in {'ar','he','lt'}:
                     page.set_viewport_size({'width':415,'height':896})
                     evidence=os.environ.get('VOOL_DISCLOSURE_EVIDENCE_ROOT')

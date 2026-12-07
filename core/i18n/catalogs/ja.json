@@ -4671,6 +4671,8 @@
     "disclosure.allow": "クラウドへの送信を許可",
     "disclosure.loading": "読み込み中…",
     "disclosure.setting_preview": "クラウドモデルがファイルを見る前に、送信する内容を表示する",
+    "disclosure.file_tip": "ファイルはそのままクラウドモデルに送られました。送る前に内容を確認したい場合は、設定でプレビューをオンにしてください。",
+    "disclosure.file_tip_open": "設定",
     "disclosure.setting_note": "この設定が無効でも、機密性の高い内容やプロジェクトルールによってプレビューが必要な場合があります。",
     "disclosure.project_rules": "プロジェクトのクラウドルール",
     "disclosure.saved": "保存しました。",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "開く",
     "chat.link_check.title": "開く前にこのアドレスを確認してください"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

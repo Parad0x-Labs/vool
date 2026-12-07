@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Pode ir para a nuvem",
     "disclosure.loading": "A carregar…",
     "disclosure.setting_preview": "Mostrar o que sai antes de os modelos na nuvem verem os meus ficheiros",
+    "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
+    "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "O conteúdo sensível e as regras do projeto podem continuar a exigir uma pré-visualização com esta opção desativada.",
     "disclosure.project_rules": "Regras de nuvem do projeto",
     "disclosure.saved": "Guardado.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Abrir",
     "chat.link_check.title": "Verifique este endereço antes de abrir"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

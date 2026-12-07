@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Puede ir a la nube",
     "disclosure.loading": "Cargando…",
     "disclosure.setting_preview": "Mostrar qué sale antes de que los modelos en la nube vean mis archivos",
+    "disclosure.file_tip": "Tus archivos fueron directamente al modelo en la nube. Para revisar antes lo que sale, activa la vista previa en Ajustes.",
+    "disclosure.file_tip_open": "Ajustes",
     "disclosure.setting_note": "El contenido sensible y las reglas del proyecto pueden seguir exigiendo una vista previa aunque esto esté desactivado.",
     "disclosure.project_rules": "Reglas de nube del proyecto",
     "disclosure.saved": "Guardado.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Abrir",
     "chat.link_check.title": "Comprueba esta dirección antes de abrirla"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

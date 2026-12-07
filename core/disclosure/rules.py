@@ -42,8 +42,10 @@ def read_rules(project_id: str) -> dict:
 
     ``attachments`` is "allow" or "local". It applies when the project has no rules of its own (rules keep
     every unmatched source local, attachments included): then attachment content alone stays on this
-    computer and everything else goes as usual. Chosen with the project's switch; a project without a saved
-    choice takes the one it was made with (core.project_store), and a project made before that, "allow".
+    computer and everything else goes as usual. Chosen with the project's switch. A project without a saved
+    choice lets cloud models see its attachments: minimum friction by default (sls, 2026-12-07, "we do privacy
+    but we dont do jail rules"). Projects made between 2026-12-04 and then were stamped "local" at creation
+    (core.project_store) without the owner choosing; that stamp is not a choice and is read as "allow".
     """
     if not project_id:
         return {"revision": 0, "rules": [], "attachments": "allow"}
@@ -53,18 +55,8 @@ def read_rules(project_id: str) -> dict:
             raise ValueError("Project cloud rules could not be read. Nothing was sent.")
         chosen = value.get("attachments")
         if chosen not in {"allow", "local"}:
-            chosen = _made_with(project_id)
+            chosen = "allow"
         return {**value, "attachments": chosen}
-
-
-def _made_with(project_id: str) -> str:
-    try:
-        from core.project_store import get_project
-
-        project = get_project(project_id) or {}
-    except Exception:
-        return "local"  # unreadable: the safe side
-    return "local" if project.get("cloud_attachments") == "local" else "allow"
 
 
 def set_attachments(project_id: str, allow: bool) -> dict:

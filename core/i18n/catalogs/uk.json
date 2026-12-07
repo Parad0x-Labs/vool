@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Можна надсилати в хмару",
     "disclosure.loading": "Завантаження…",
     "disclosure.setting_preview": "Показувати, що надсилається, перш ніж хмарні моделі побачать мої файли",
+    "disclosure.file_tip": "Ваші файли пішли прямо до хмарної моделі. Щоб спершу бачити, що надсилається, увімкніть попередній перегляд у налаштуваннях.",
+    "disclosure.file_tip_open": "Налаштування",
     "disclosure.setting_note": "Конфіденційний вміст і правила проєкту можуть вимагати перегляду навіть із вимкненою опцією.",
     "disclosure.project_rules": "Хмарні правила проєкту",
     "disclosure.saved": "Збережено.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Відкрити",
     "chat.link_check.title": "Перевірте адресу перед відкриттям"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Buluta gidebilir",
     "disclosure.loading": "Yükleniyor…",
     "disclosure.setting_preview": "Bulut modelleri dosyalarımı görmeden önce nelerin gönderileceğini göster",
+    "disclosure.file_tip": "Dosyalarınız doğrudan bulut modeline gitti. Önce neyin gittiğini görmek için Ayarlar'da önizlemeyi açın.",
+    "disclosure.file_tip_open": "Ayarlar",
     "disclosure.setting_note": "Bu kapalıyken de hassas içerik ve proje kuralları önizleme gerektirebilir.",
     "disclosure.project_rules": "Proje bulut kuralları",
     "disclosure.saved": "Kaydedildi.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Aç",
     "chat.link_check.title": "Açmadan önce bu adresi kontrol edin"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

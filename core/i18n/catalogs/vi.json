@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Được phép lên đám mây",
     "disclosure.loading": "Đang tải…",
     "disclosure.setting_preview": "Cho tôi xem nội dung sắp gửi trước khi mô hình đám mây thấy tệp của tôi",
+    "disclosure.file_tip": "Tệp của bạn đã được gửi thẳng đến mô hình đám mây. Để xem trước những gì được gửi, hãy bật bản xem trước trong Cài đặt.",
+    "disclosure.file_tip_open": "Cài đặt",
     "disclosure.setting_note": "Nội dung nhạy cảm và quy tắc dự án vẫn có thể yêu cầu xem trước khi tắt tùy chọn này.",
     "disclosure.project_rules": "Quy tắc đám mây của dự án",
     "disclosure.saved": "Đã lưu.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Mở",
     "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

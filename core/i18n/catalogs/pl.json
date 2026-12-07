@@ -4671,6 +4671,8 @@
     "disclosure.allow": "Może trafić do chmury",
     "disclosure.loading": "Wczytywanie…",
     "disclosure.setting_preview": "Pokaż, co jest wysyłane, zanim modele w chmurze zobaczą moje pliki",
+    "disclosure.file_tip": "Twoje pliki trafiły prosto do modelu w chmurze. Aby najpierw sprawdzić, co wychodzi, włącz podgląd w Ustawieniach.",
+    "disclosure.file_tip_open": "Ustawienia",
     "disclosure.setting_note": "Wrażliwe treści i reguły projektu mogą nadal wymagać podglądu po wyłączeniu tej opcji.",
     "disclosure.project_rules": "Reguły chmury dla projektu",
     "disclosure.saved": "Zapisano.",
@@ -5979,7 +5981,7 @@
     "chat.link_check.open": "Otwórz",
     "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "9aeeb67420969a04510ee49ce8d71e788eddd6bd81ea68279fb58685a1483776",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
