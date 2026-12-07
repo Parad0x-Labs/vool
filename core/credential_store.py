@@ -395,6 +395,16 @@ def _chain_reconcile_names() -> tuple[tuple[str, str], ...]:
         return ()
 
 
+def _sports_reconcile_names() -> tuple[tuple[str, str], ...]:
+    """Sports data API slots to re-index, from ``core.sports_providers`` for the same reason."""
+    try:
+        from core.sports_providers import keyed_providers
+
+        return tuple((cfg.credential_slot, cfg.label) for cfg in keyed_providers())
+    except Exception:
+        return ()
+
+
 def _reconcile_index_with_keychain() -> None:
     """Re-index keychain credentials this runtime owns but has no sidecar entry for.
 
@@ -407,7 +417,8 @@ def _reconcile_index_with_keychain() -> None:
     known = _meta_load()
 
     def _reconcile_all() -> None:
-        for name, label in (*_RECONCILE_NAMES, *_search_reconcile_names(), *_chain_reconcile_names()):
+        for name, label in (*_RECONCILE_NAMES, *_search_reconcile_names(), *_chain_reconcile_names(),
+                            *_sports_reconcile_names()):
             if name in known:
                 continue
             try:

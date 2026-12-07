@@ -77,6 +77,9 @@ governed_scope:
   - core/prediction_bets.py
   - core/prediction_chat_tools.py
   - core/prediction_markets_setup.py
+  - core/sports_providers.py
+  - core/sports_connection_state.py
+  - tests/test_sports_data_connections.py
 
 exemptions:
   - unit: core/settings_search_index.py
@@ -375,3 +378,20 @@ invariants:
       - core/provider_cards.py
       - core/connection_checks.py
       - core/runtime_execution_tools.py::runtime_execution_tool_specs
+
+  - id: INV-SPORTS-KEY-SAVED-ONLY-WHEN-ACCEPTED-AND-TEST-IS-ONE-READ
+    statement: >
+      A sports data key is saved only after its own service accepted it at that service's pinned
+      check address, rides only where the service documents it, and is never sent back to the
+      page. Test makes one request to that address (with no key for an open service) and says what
+      the service answered: accepted, refused, limiting requests, late, or not reachable. A wrong
+      key the service words without a 401 still reads as refused.
+    scenario: "The owner pastes an odds key: it is saved once the service accepts it, Test shows the requests left, and a wrong key is refused and kept nowhere."
+    severity: major
+    proofs:
+      - tests/test_sports_data_connections.py
+    surfaces:
+      - core/sports_providers.py
+      - core/sports_connection_state.py
+    assets:
+      - core/provider_card_data/sports.json

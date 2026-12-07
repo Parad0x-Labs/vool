@@ -5977,9 +5977,33 @@
     "chat.link_check.body": "Ten link zawiera więcej, niż pokazuje jego tekst. Wszystko w adresie trafia do tej witryny po otwarciu. Pełny adres:",
     "chat.link_check.cancel": "Anuluj",
     "chat.link_check.open": "Otwórz",
-    "chat.link_check.title": "Sprawdź ten adres przed otwarciem"
+    "chat.link_check.title": "Sprawdź ten adres przed otwarciem",
+    "connections.category.sports.title": "Dane sportowe",
+    "connections.category.sports.blurb": "Wyniki, terminarze, kursy i statystyki. Otwarte źródła nie wymagają klucza; pozostałe używają twojego.",
+    "keyguide.sports.description": "Dodaj własny klucz do serwisu z danymi sportowymi. Otwarte nie wymagają klucza.",
+    "keyguide.provider.sports.description": "Twój własny klucz z tego serwisu z danymi sportowymi.",
+    "connections.check.ok_open": "{label} odpowiada. Klucz nie jest potrzebny.",
+    "connections.check.remaining": "Pozostałe zapytania: {n}.",
+    "keys.use_sports": " VOOL przechowuje go na potrzeby danych sportowych.",
+    "connections.provider.api_football.what": "Terminarze, wyniki na żywo, tabele i statystyki piłkarskie wielu lig.",
+    "connections.provider.football_data.what": "Terminarze, wyniki i tabele najważniejszych rozgrywek piłkarskich.",
+    "connections.provider.the_odds_api.what": "Kursy bukmacherów i wyniki z wielu dyscyplin.",
+    "connections.provider.openligadb.what": "Niemiecka piłka nożna i inne ligi, prowadzone przez społeczność.",
+    "connections.provider.nflverse.what": "Akcje meczowe, składy i terminarze NFL w plikach danych.",
+    "connections.provider.nhl.what": "Terminarze, tabele i wyniki NHL.",
+    "connections.provider.mlb.what": "Terminarze, wyniki i statystyki MLB.",
+    "connections.provider.clubelo.what": "Rankingi siły Elo europejskich klubów piłkarskich.",
+    "connections.provider.openfootball.what": "Terminarze i wyniki piłkarskie w domenie publicznej.",
+    "connections.provider.statsbomb.what": "Szczegółowe dane zdarzeń meczowych z wybranych rozgrywek piłkarskich.",
+    "connections.provider.cricsheet.what": "Dane meczów krykieta piłka po piłce.",
+    "connections.provider.opendota.what": "Statystyki meczów i graczy Dota 2.",
+    "connections.provider.balldontlie.what": "Drużyny, mecze i statystyki zawodników NBA i innych lig.",
+    "connections.provider.pandascore.what": "Terminarze, wyniki i drużyny e-sportu.",
+    "connections.provider.cricketdata.what": "Terminarze, wyniki na żywo i serie krykieta.",
+    "connections.provider.api_tennis.what": "Terminarze, wyniki na żywo i rankingi tenisowe. Plan płatny.",
+    "connections.provider.datagolf.what": "Rankingi, prognozy i statystyki golfowe. Plan płatny."
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "996d51dd0af3113933830f4abf7deb1f64cfdf8b010a3a26d9a454105c12a015",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5992,6 +6016,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }
