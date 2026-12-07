@@ -1,0 +1,172 @@
+{
+  "api_football": {
+    "label": "API-Football", "order": 1, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "api_football", "slot": "sports.data.api_football"},
+    "what": "Football fixtures, live scores, standings and stats for many leagues.",
+    "serves": [],
+    "best_use": "Football fixtures, live scores, standings, line-ups and player stats across many leagues. No chat tool reads it yet.",
+    "limits": "The free plan has a daily request cap and covers fewer seasons; paid plans raise both.",
+    "terms": "API-Sports terms for the user's plan apply.",
+    "notice": "Your own key. API-Sports terms for your plan apply."
+  },
+  "football_data": {
+    "label": "football-data.org", "order": 2, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "football_data", "slot": "sports.data.football_data"},
+    "what": "Fixtures, results and tables for the main football competitions.",
+    "serves": [],
+    "best_use": "Fixtures, results, tables and scorers for the main European and international football competitions. No chat tool reads it yet.",
+    "limits": "The free plan covers twelve competitions at ten calls a minute; paid plans add more.",
+    "terms": "football-data.org terms for the user's plan apply.",
+    "notice": "Your own key. football-data.org terms for your plan apply."
+  },
+  "the_odds_api": {
+    "label": "The Odds API", "order": 3, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "the_odds_api", "slot": "sports.data.the_odds_api"},
+    "what": "Bookmaker odds and scores for many sports.",
+    "serves": [],
+    "best_use": "Bookmaker odds and scores across many sports and regions. No chat tool reads it yet.",
+    "limits": "Odds requests use credits from the plan (the free plan has 500 a month); the list of sports costs none.",
+    "terms": "The Odds API terms apply: the data may be shown, not resold as a data product.",
+    "notice": "Your own key. The Odds API terms apply: odds may be shown, not resold as a data feed."
+  },
+  "openligadb": {
+    "label": "OpenLigaDB", "order": 4, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "openligadb"},
+    "what": "German football and other leagues, kept by its community.",
+    "serves": [],
+    "best_use": "Fixtures, results and tables for the Bundesliga and other leagues its community keeps. No chat tool reads it yet.",
+    "limits": "No key. Ask for one league at most once every 30 to 60 seconds during live play.",
+    "terms": "Open Database License (ODbL) 1.0: credit OpenLigaDB wherever its data is shown.",
+    "notice": "Daten von OpenLigaDB (www.openligadb.de), lizenziert unter ODbL 1.0"
+  },
+  "nflverse": {
+    "label": "nflverse", "order": 5, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "nflverse"},
+    "what": "NFL play-by-play, rosters and schedules as data files.",
+    "serves": [],
+    "best_use": "NFL play-by-play, rosters, schedules and player stats as downloadable files. No chat tool reads it yet.",
+    "limits": "No key. Files from GitHub releases, refreshed on nflverse's own schedule; not a live feed.",
+    "terms": "CC-BY-4.0: credit nflverse.",
+    "notice": "Licence CC-BY-4.0: credit nflverse wherever its data is shown."
+  },
+  "nhl": {
+    "label": "NHL", "order": 6, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "nhl"},
+    "what": "NHL schedules, standings and scores.",
+    "serves": [],
+    "best_use": "NHL schedules, standings, scores and player stats from api-web.nhle.com. No chat tool reads it yet.",
+    "limits": "No key. An undocumented public service: it can change without notice.",
+    "terms": "NHL data and marks belong to the NHL; the league publishes no licence for this service.",
+    "notice": "No published licence for this service. NHL data and marks belong to the NHL."
+  },
+  "mlb": {
+    "label": "MLB", "order": 7, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "mlb"},
+    "what": "MLB schedules, scores and stats.",
+    "serves": [],
+    "best_use": "MLB schedules, scores, standings and player stats from statsapi.mlb.com. No chat tool reads it yet.",
+    "limits": "No key. Individual, non-commercial, non-bulk use only.",
+    "terms": "MLB Advanced Media terms: individual, non-commercial, non-bulk use only; anything else needs MLBAM's written permission.",
+    "notice": "Non-commercial use only: MLB Advanced Media allows individual, non-commercial, non-bulk use."
+  },
+  "clubelo": {
+    "label": "ClubElo", "order": 8, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "clubelo"},
+    "what": "Elo strength ratings for European football clubs.",
+    "serves": [],
+    "best_use": "Elo ratings for European football clubs, by club or by date. No chat tool reads it yet.",
+    "limits": "No key. Plain-text tables over an unencrypted address; ratings only, no fixtures or scores.",
+    "terms": "ClubElo publishes no licence text; credit clubelo.com.",
+    "notice": "No published licence. Credit clubelo.com wherever its ratings are shown."
+  },
+  "openfootball": {
+    "label": "openfootball", "order": 9, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "openfootball"},
+    "what": "Public-domain football fixtures and results.",
+    "serves": [],
+    "best_use": "Football fixtures and results for many leagues and seasons as plain files. No chat tool reads it yet.",
+    "limits": "No key. Files kept by volunteers; not a live feed.",
+    "terms": "Public domain (CC0-1.0): no conditions.",
+    "notice": "Public domain (CC0-1.0): use it freely."
+  },
+  "statsbomb": {
+    "label": "StatsBomb open data", "order": 10, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "statsbomb"},
+    "what": "Detailed football event data for selected competitions.",
+    "serves": [],
+    "best_use": "Event-level football data (passes, shots, line-ups) for the competitions StatsBomb released. No chat tool reads it yet.",
+    "limits": "No key. Selected competitions and seasons only; not a live feed.",
+    "terms": "StatsBomb's open data user agreement: name StatsBomb as the source and show its logo with anything published.",
+    "notice": "StatsBomb user agreement: name StatsBomb as the data source and show its logo with anything you publish."
+  },
+  "cricsheet": {
+    "label": "Cricsheet", "order": 11, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "cricsheet"},
+    "what": "Ball-by-ball cricket match data.",
+    "serves": [],
+    "best_use": "Ball-by-ball data for international and league cricket matches as downloadable files. No chat tool reads it yet.",
+    "limits": "No key. Match files added after play; not a live feed.",
+    "terms": "Open Data Commons Attribution License: credit Cricsheet.",
+    "notice": "Open Data Commons Attribution License: credit Cricsheet wherever its data is shown."
+  },
+  "opendota": {
+    "label": "OpenDota", "order": 12, "access": "no_key",
+    "connect": {"kind": "open", "group": "sports", "provider": "opendota"},
+    "what": "Dota 2 match and player stats.",
+    "serves": [],
+    "best_use": "Dota 2 matches, players, heroes and pro games. No chat tool reads it yet.",
+    "limits": "Works with no key at a lower rate limit. OpenDota also sells keys for higher limits; VOOL uses it without one.",
+    "terms": "OpenDota's own terms apply.",
+    "notice": "Free with no key at a limited rate. OpenDota's own terms apply."
+  },
+  "balldontlie": {
+    "label": "balldontlie", "order": 13, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "balldontlie", "slot": "sports.data.balldontlie"},
+    "what": "NBA and other league teams, games and player stats.",
+    "serves": [],
+    "best_use": "NBA teams, players and games, and other leagues on higher plans. No chat tool reads it yet.",
+    "limits": "The free plan allows five requests a minute and basic data; live scores, stats and odds need a paid plan.",
+    "terms": "balldontlie terms apply: commercial use is allowed, reselling the data as a feed is not.",
+    "notice": "Your own key. Free plan is limited; paid plans add stats and odds. balldontlie terms apply."
+  },
+  "pandascore": {
+    "label": "PandaScore", "order": 14, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "pandascore", "slot": "sports.data.pandascore"},
+    "what": "Esports schedules, results and teams.",
+    "serves": [],
+    "best_use": "Esports tournaments, matches, teams and players across the main titles. No chat tool reads it yet.",
+    "limits": "The free plan has an hourly request cap and fixtures only; live data and odds need a paid plan.",
+    "terms": "PandaScore's terms for the user's plan apply.",
+    "notice": "Your own key. Free plan is limited; live data and odds are paid plans. PandaScore terms apply."
+  },
+  "cricketdata": {
+    "label": "CricketData.org", "order": 15, "access": "free_key",
+    "connect": {"kind": "key", "group": "sports", "provider": "cricketdata", "slot": "sports.data.cricketdata"},
+    "what": "Cricket fixtures, live scores and series.",
+    "serves": [],
+    "best_use": "Cricket fixtures, live scores, series and player facts. No chat tool reads it yet.",
+    "limits": "The free plan allows 100 requests a day; paid plans raise the cap. Every request counts, the check included.",
+    "terms": "CricketData.org terms for the user's plan apply.",
+    "notice": "Your own key. Free plan allows 100 requests a day; more is a paid plan. CricketData.org terms apply."
+  },
+  "api_tennis": {
+    "label": "API-Tennis", "order": 16, "access": "paid",
+    "connect": {"kind": "key", "group": "sports", "provider": "api_tennis", "slot": "sports.data.api_tennis"},
+    "what": "Tennis fixtures, live scores and rankings. Paid plan.",
+    "serves": [],
+    "best_use": "Tennis tournaments, fixtures, live scores, rankings and odds. No chat tool reads it yet.",
+    "limits": "Paid plans only, after a short trial.",
+    "terms": "API-Tennis terms for the user's plan apply.",
+    "notice": "Paid plan. Your own key; API-Tennis terms for your plan apply."
+  },
+  "datagolf": {
+    "label": "DataGolf", "order": 17, "access": "paid",
+    "connect": {"kind": "key", "group": "sports", "provider": "datagolf", "slot": "sports.data.datagolf"},
+    "what": "Golf rankings, predictions and stats. Paid plan.",
+    "serves": [],
+    "best_use": "Golf player rankings, tournament predictions, strokes-gained stats and odds. No chat tool reads it yet.",
+    "limits": "Needs a paid Scratch Plus membership; 45 requests a minute.",
+    "terms": "DataGolf terms: personal, non-commercial use only; no redistribution.",
+    "notice": "Paid plan (Scratch Plus). Non-commercial use only: DataGolf allows personal use and no redistribution."
+  }
+}

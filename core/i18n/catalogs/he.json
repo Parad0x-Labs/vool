@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "לבדוק שוב את תיקיית התוספים ולטעון את התוספים שבה",
     "plugins.storage.denied": "הגישה לתיקיית התוספים נדחתה ({folder}: {detail}). תנו ל-VOOL גישה לתיקייה הזו (הגדרות המערכת של ה-Mac, תחת פרטיות ואבטחה › קבצים ותיקיות), ואז בחרו „סריקה חוזרת”. עד אז היישום פועל בלי תוספים; שום דבר לא הושבת או שונה.",
     "plugins.storage.stalled": "תיקיית התוספים לא ענתה תוך {seconds} שנ׳ ({folder}); היישום פועל בלי תוספים. אם macOS שואל אם VOOL רשאי לגשת לתיקייה הזו, ענו ואז בחרו „סריקה חוזרת”. שום דבר לא הושבת או שונה.",
-    "plugins.storage.failed": "לא ניתן היה לקרוא את תיקיית התוספים ({folder}: {detail}); היישום פועל בלי תוספים. בחרו „סריקה חוזרת” כשהתיקייה תהיה קריאה. שום דבר לא הושבת או שונה."
+    "plugins.storage.failed": "לא ניתן היה לקרוא את תיקיית התוספים ({folder}: {detail}); היישום פועל בלי תוספים. בחרו „סריקה חוזרת” כשהתיקייה תהיה קריאה. שום דבר לא הושבת או שונה.",
+    "connections.category.sports.title": "נתוני ספורט",
+    "connections.category.sports.blurb": "תוצאות, לוחות משחקים, יחסי הימורים וסטטיסטיקות. מקורות פתוחים אינם צריכים מפתח; האחרים משתמשים במפתח שלך.",
+    "keyguide.sports.description": "הוסיפו מפתח משלכם לשירות נתוני ספורט. השירותים הפתוחים אינם צריכים מפתח.",
+    "keyguide.provider.sports.description": "המפתח שלך משירות נתוני הספורט הזה.",
+    "connections.check.ok_open": "{label} ענה. אין צורך במפתח.",
+    "connections.check.remaining": "בקשות שנותרו: {n}.",
+    "keys.use_sports": " VOOL שומר אותו עבור נתוני ספורט.",
+    "connections.provider.api_football.what": "לוחות משחקים, תוצאות חיות, טבלאות וסטטיסטיקות כדורגל מליגות רבות.",
+    "connections.provider.football_data.what": "לוחות משחקים, תוצאות וטבלאות של מפעלי הכדורגל המרכזיים.",
+    "connections.provider.the_odds_api.what": "יחסי הימורים ותוצאות בענפי ספורט רבים.",
+    "connections.provider.openligadb.what": "כדורגל גרמני וליגות נוספות, בתחזוקת הקהילה.",
+    "connections.provider.nflverse.what": "מהלכי משחק, סגלים ולוחות משחקים של ה-NFL כקובצי נתונים.",
+    "connections.provider.nhl.what": "לוחות משחקים, טבלאות ותוצאות של ה-NHL.",
+    "connections.provider.mlb.what": "לוחות משחקים, תוצאות וסטטיסטיקות של ה-MLB.",
+    "connections.provider.clubelo.what": "דירוגי עוצמה Elo של מועדוני כדורגל אירופיים.",
+    "connections.provider.openfootball.what": "לוחות משחקים ותוצאות כדורגל בנחלת הכלל.",
+    "connections.provider.statsbomb.what": "נתוני אירועי כדורגל מפורטים ממפעלים נבחרים.",
+    "connections.provider.cricsheet.what": "נתוני משחקי קריקט כדור אחר כדור.",
+    "connections.provider.opendota.what": "סטטיסטיקות משחקים ושחקנים של Dota 2.",
+    "connections.provider.balldontlie.what": "קבוצות, משחקים וסטטיסטיקות שחקנים של ה-NBA וליגות נוספות.",
+    "connections.provider.pandascore.what": "לוחות משחקים, תוצאות וקבוצות של ספורט אלקטרוני.",
+    "connections.provider.cricketdata.what": "לוחות משחקים, תוצאות חיות וסדרות קריקט.",
+    "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
+    "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }

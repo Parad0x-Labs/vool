@@ -31,12 +31,13 @@ from typing import Any
 CARD_DIR = Path(__file__).with_name("provider_card_data")
 
 #: Page order of the categories, and the file each one lives in.
-CATEGORIES: tuple[str, ...] = ("ai", "search", "markets", "crypto", "accounts", "chat")
+CATEGORIES: tuple[str, ...] = ("ai", "search", "markets", "crypto", "sports", "accounts", "chat")
 #: How a person gets the service: shown on the tile as a badge.
 ACCESS = frozenset({"built_in", "no_key", "free_key", "paid", "account", "address", "sign_in", "bot_token"})
 #: How it is connected. ``key``: the shared key form; ``kalshi``/``polymarket``/``x``: their own dialogs;
-#: ``page``: another Settings page owns it; ``builtin``: nothing to connect; ``soon``: not available yet.
-CONNECT_KINDS = frozenset({"key", "kalshi", "polymarket", "x", "page", "builtin", "soon"})
+#: ``page``: another Settings page owns it; ``builtin``: nothing to connect; ``soon``: not available yet;
+#: ``open``: an outside service that answers without a key (nothing to store; its Test is one plain read).
+CONNECT_KINDS = frozenset({"key", "kalshi", "polymarket", "x", "page", "builtin", "soon", "open"})
 #: Tiles shown before "Show more" in each category.
 TOP = 3
 
@@ -46,12 +47,15 @@ CATEGORY_TEXT: dict[str, tuple[str, str]] = {
     "search": ("Search and browsing", "Built-in search works with no key. A key gives fresher, deeper results."),
     "markets": ("Prediction markets", "Your balances and positions. Bets only under your limits."),
     "crypto": ("Crypto", "Live prices and chain data. Read only: these keys never sign or pay."),
+    "sports": ("Sports data", "Scores, fixtures, odds and stats. Open sources need no key; the others use your own key."),
     "accounts": ("Accounts", "Your own accounts. Anything that acts as you waits for your OK."),
     "chat": ("Chat apps", "Talk to VOOL from your phone."),
 }
 
 _TEXT_FIELDS = ("best_use", "limits", "terms", "what")
-_KEYS = frozenset({"label", "order", "access", "connect", "serves", "recommended", *_TEXT_FIELDS})
+#: ``notice``: a licence, terms or credit line shown on the tile itself, for a data source whose
+#: licence asks for it (OpenLigaDB's ODbL credit line) or whose terms limit what the data may be used for.
+_KEYS = frozenset({"label", "order", "access", "connect", "serves", "recommended", "notice", *_TEXT_FIELDS})
 
 
 class ProviderCardError(ValueError):
@@ -72,6 +76,7 @@ class ProviderCard:
     terms: str
     what: str
     recommended: bool = False
+    notice: str = ""
 
     @property
     def kind(self) -> str:
@@ -102,6 +107,8 @@ def _parse(category: str, cid: str, raw: Any) -> ProviderCard:
         raise ProviderCardError(f"{where}: a key connection names its group, provider and slot")
     if kind in {"kalshi", "polymarket", "x"} and not connect.get("slot"):
         raise ProviderCardError(f"{where}: a {kind} connection names its slot")
+    if kind == "open" and not all(connect.get(k) for k in ("group", "provider")):
+        raise ProviderCardError(f"{where}: an open connection names its group and provider")
     if kind == "page" and not connect.get("page"):
         raise ProviderCardError(f"{where}: a page connection names its Settings page")
     serves = raw.get("serves", [])
@@ -112,6 +119,7 @@ def _parse(category: str, cid: str, raw: Any) -> ProviderCard:
         access=str(raw["access"]), connect={str(k): str(v) for k, v in connect.items()},
         serves=tuple(serves), best_use=str(raw["best_use"]).strip(), limits=str(raw["limits"]).strip(),
         terms=str(raw["terms"]).strip(), what=str(raw["what"]).strip(), recommended=bool(raw.get("recommended")),
+        notice=str(raw.get("notice") or "").strip(),
     )
 
 
@@ -181,7 +189,7 @@ _CHAT_SLOTS = {"telegram": "mobile.bot.telegram", "discord": "mobile.bot.discord
 def status(item: ProviderCard, checks: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Where one connection stands: ``built_in``, ``soon``, ``off``, ``working``, ``attention`` or
     ``unchecked`` (connected, never tested), with the last check's verdict and time when there is one."""
-    if item.kind == "builtin":
+    if item.kind in {"builtin", "open"}:
         return {"state": "built_in"}
     if item.kind == "soon":
         return {"state": "soon"}
@@ -233,13 +241,14 @@ def _source_state(item: ProviderCard):
 
 def builtin_sources():
     """Every card as a tool source, for ``core.tool_registry``. Cards for services VOOL cannot use
-    yet are left out: a source the model can never reach is not something it has."""
+    yet are left out: a source the model can never reach is not something it has. So is an open
+    service no registered tool reads: it has no key to report on and nothing to offer a turn."""
     from core.tool_registry import ToolSource
 
     return tuple(
         ToolSource(id=c.id, label=c.label, serves=c.serves, best_use=c.best_use, limits=c.limits, terms=c.terms,
-                   state=_source_state(c), built_in=c.kind == "builtin")
-        for c in cards() if c.kind != "soon"
+                   state=_source_state(c), built_in=c.kind in {"builtin", "open"})
+        for c in cards() if c.kind != "soon" and not (c.kind == "open" and not c.serves)
     )
 
 
@@ -266,6 +275,7 @@ def connections_catalog(locale: str = "en") -> dict[str, Any]:
             "provider": item.connect.get("provider", item.id), "group": item.connect.get("group", ""),
             "slot": item.slot, "page": item.connect.get("page", ""), "recommended": item.recommended,
             "what": _text(catalog, f"connections.provider.{item.id}.what", item.what),
+            "notice": _text(catalog, f"connections.provider.{item.id}.notice", item.notice) if item.notice else "",
         } for item in cards() if item.category == category]
         groups.append({
             "id": category,

@@ -1326,6 +1326,7 @@ _SETTINGS_HTML = r"""<!doctype html>
 .conn-name{display:flex;flex-direction:column;gap:2px;min-width:0}
 .conn-name .subtle,.conn-what,.conn-line{font-size:12.5px;line-height:1.45}
 .conn-line:empty{display:none}
+.conn-notice{font-size:11.5px;line-height:1.4;font-style:italic}
 .conn-actions{flex-wrap:wrap;gap:6px;margin-top:auto}
 .conn-badge{flex:0 0 auto;font-size:11.5px;font-weight:600;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:2px 7px;white-space:nowrap}
 .vs-chip.bad{color:var(--bad);border-color:var(--bad)}.vs-chip.bad::before{background:var(--sig-bad, var(--bad))}
@@ -3982,7 +3983,7 @@ function widgetUsage(stack) {
    shown, tested and disconnected on the Connected card (widgetConnected, by provider card); the rest are
    listed in the key form's "Managed keys" fold. Names and labels only: the runtime never returns a stored
    secret and nothing here renders one. */
-const KEY_FAMILIES = ['llm.cloud.', 'search.web.', 'chain.data.', 'x.api.', 'market.data.', 'prediction.'];
+const KEY_FAMILIES = ['llm.cloud.', 'search.web.', 'chain.data.', 'x.api.', 'market.data.', 'sports.data.', 'prediction.'];
 
 /* The same store also holds keys the RUNTIME minted for itself. blackbox.cas.keys is the
    AES-256-GCM keyring for the Blackbox CAS: delete it and every blob it sealed is unreadable,
@@ -4124,6 +4125,7 @@ function widgetKeys(stack) {
   };
   addGroup('chain', 'keys.group_chain', 'Blockchain data', (KEY_PROVIDER_GUIDE.find(g => g.id === 'chain') || {}).providers);
   addGroup('market', 'keys.group_market', 'Market data', (KEY_PROVIDER_GUIDE.find(g => g.id === 'market') || { providers: [] }).providers);
+  addGroup('sports', 'connections.category.sports.title', 'Sports data', (KEY_PROVIDER_GUIDE.find(g => g.id === 'sports') || { providers: [] }).providers);
   getJSON('/api/cloud/providers')
     .then(d => {
       (d.providers || d.items || []).forEach(pr => { if (pr && pr.id) { PROVIDER_META[pr.id] = pr; if (pr.label) PROVIDER_LABELS[pr.id] = pr.label; } });
@@ -4251,7 +4253,7 @@ function widgetKeys(stack) {
       if (!classified.ok) throw new Error(failText(classified));
       const candidates = classified.j.candidates || [];
       const picked = prov.value.trim();
-      const providerId = picked ? (selectedGroup() === 'search' ? 'search.' + picked : selectedGroup() === 'chain' ? 'chain.' + picked : selectedGroup() === 'market' ? 'market.' + picked : picked) : String(classified.j.suggestion || '');
+      const providerId = picked ? (selectedGroup() === 'search' ? 'search.' + picked : selectedGroup() === 'chain' ? 'chain.' + picked : selectedGroup() === 'market' ? 'market.' + picked : selectedGroup() === 'sports' ? 'sports.' + picked : picked) : String(classified.j.suggestion || '');
       if (!providerId) {
         const names = candidates.map(c => c.label).filter(Boolean);
         const choices = names.length ? ' ' + tfmt('keys.could_be', 'It could be {names}.', { names: names.join(', ') }) : '';
@@ -4263,7 +4265,7 @@ function widgetKeys(stack) {
         prov.focus();
         return;
       }
-      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); }
+      if (!picked) { prov.value = providerId.replace(/^(search|chain|market|sports)\./, ''); syncBaseUrl(); }
       const label = selectedLabel() || (candidates[0] && candidates[0].label) || providerId;
       const verifyBody = { session_id: sid, provider_id: providerId };
       if (needsBaseUrl()) {
@@ -4286,7 +4288,7 @@ function widgetKeys(stack) {
       const done = await intakePost('/api/intake/complete', { session_id: sid });
       if (!done.ok) { setSt('failed', failText(done)); return; }
       key.value = '';                     /* the secret leaves the field the moment it is stored */
-      const use = done.j.kind === 'search_web' ? T('keys.use_search', ' VOOL uses it for live web lookups from now on.') : done.j.kind === 'chain_data' ? T('keys.use_chain', ' VOOL uses it for read-only chain lookups in any chat from now on. It never signs or pays.') : done.j.kind === 'market_data' ? T('keys.use_market', ' VOOL uses it for crypto prices from now on.') : T('keys.use_model', ' It is now the active model provider.');
+      const use = done.j.kind === 'search_web' ? T('keys.use_search', ' VOOL uses it for live web lookups from now on.') : done.j.kind === 'chain_data' ? T('keys.use_chain', ' VOOL uses it for read-only chain lookups in any chat from now on. It never signs or pays.') : done.j.kind === 'market_data' ? T('keys.use_market', ' VOOL uses it for crypto prices from now on.') : done.j.kind === 'sports_data' ? T('keys.use_sports', ' VOOL keeps it for sports data.') : T('keys.use_model', ' It is now the active model provider.');
       const credit = verified.j.account_state === 'exhausted' ? T('keys.credit_exhausted', ' Its credit limit is used up, so requests will fail until credit is added.') : '';
       /* A path-token binding names what the runtime now holds, never the secret: the origin the token
          is sent to and the one-way fingerprint its receipts carry. */
@@ -4315,7 +4317,7 @@ function widgetKeys(stack) {
       if (!classified.ok) throw new Error(failText(classified));
       const candidates = classified.j.candidates || [];
       const picked = prov.value.trim();
-      const providerId = picked ? (selectedGroup() === 'search' ? 'search.' + picked : selectedGroup() === 'chain' ? 'chain.' + picked : selectedGroup() === 'market' ? 'market.' + picked : picked) : String(classified.j.suggestion || '');
+      const providerId = picked ? (selectedGroup() === 'search' ? 'search.' + picked : selectedGroup() === 'chain' ? 'chain.' + picked : selectedGroup() === 'market' ? 'market.' + picked : selectedGroup() === 'sports' ? 'sports.' + picked : picked) : String(classified.j.suggestion || '');
       if (!providerId) {
         const names = candidates.map(c => c.label).filter(Boolean);
         setSt('failed', (classified.j.reason || T('keys.cannot_tell', 'VOOL cannot tell which service this key is for.'))
@@ -4324,7 +4326,7 @@ function widgetKeys(stack) {
         prov.focus();
         return;
       }
-      if (!picked) { prov.value = providerId.replace(/^(search|chain|market)\./, ''); syncBaseUrl(); }
+      if (!picked) { prov.value = providerId.replace(/^(search|chain|market|sports)\./, ''); syncBaseUrl(); }
       const laterBody = { session_id: sid, provider_id: providerId };
       if (needsBaseUrl()) {
         if (!baseUrl.value.trim()) { setSt('failed', T('keys.base_url_first_short', 'Not stored — enter the base URL of the endpoint first. Nothing was sent anywhere.')); baseUrl.focus(); return; }
@@ -5270,8 +5272,27 @@ function openConnection(card, note) {
 function connectionTestCall(card) {
   if (card.kind === 'x') return ['/api/x/setup', {action:'test'}];
   if (card.kind === 'kalshi' || card.kind === 'polymarket') return ['/api/markets/setup', {action:'test', provider:card.kind}];
+  /* A sports data service (core/sports_providers.py): one cheap read, with the stored key or, for an open one, none. */
+  if (card.group === 'sports' && (card.kind === 'key' || card.kind === 'open')) return ['/api/sports/test', {provider:card.provider}];
   if (card.kind !== 'key' || card.group === 'market') return null;   /* a price key is checked by use, as before */
   return [card.group === 'search' ? '/api/search/test' : card.group === 'chain' ? '/api/chain/test' : '/api/cloud/test', {provider:card.provider}];
+}
+/* The sentence for a sports data check (core/sports_connection_state.py). An open service has no key, so
+   its failures are worded about the service; a keyed one reads like every other key test, plus the
+   requests the plan has left when the service says so. */
+function sportsTestMessage(card, j) {
+  const state = String(j.state || '');
+  const p = { label: card.label, http: '' };
+  if (card.kind === 'open') {
+    if (state === 'ok') return tfmt('connections.check.ok_open', '{label} answered. No key is needed.', p);
+    if (j.http_status) console.warn('connection check state ' + state + ':', j.http_status);
+    if (state === 'rate_limited') return tfmt('connecthelp.trouble.rate.problem', '{label} is limiting requests', p);
+    if (state === 'timeout' || state === 'unreachable' || state === 'refused') return tfmt('connecthelp.trouble.offline.problem', 'VOOL could not reach {label}', p);
+    return tfmt('connecthelp.trouble.outage.problem', '{label} did not answer, or is having trouble', p);
+  }
+  if (j.rejected) return tfmt('keys.test.invalid', '{label} rejected the key{http}. Check it again, or replace it.', p);
+  const said = keyTestMessage(card.label, j);
+  return state === 'ok' && Number.isFinite(j.requests_remaining) ? said + ' ' + tfmt('connections.check.remaining', 'Requests left: {n}.', { n: j.requests_remaining }) : said;
 }
 function connectionRemoveCall(card) {
   if (card.kind === 'x') return ['/api/x/setup', {action:'remove'}];
@@ -5446,7 +5467,7 @@ function widgetConnected(host) {
         try {
           const r = await fetch(call[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(call[1]) });
           const j = await r.json().catch(() => ({}));
-          const said = (card.kind === 'kalshi' || card.kind === 'polymarket') ? marketResultText(card.kind, j, keyTestMessage) : keyTestMessage(card.label, j);
+          const said = (card.kind === 'kalshi' || card.kind === 'polymarket') ? marketResultText(card.kind, j, keyTestMessage) : card.group === 'sports' ? sportsTestMessage(card, j) : keyTestMessage(card.label, j);
           await readSource(CONNECTION_STATES);
           const now = connectionState(card);
           tile.dataset.state = now.state; pill.replaceWith(connectionPill(now));
@@ -5492,7 +5513,7 @@ function widgetConnected(host) {
 
 /* Everything VOOL can connect to: chips pick one category, the search box finds a service by name or by
    what it does, and each category shows its first few with "Show more" for the rest. */
-const CONNECTION_ICONS = { ai: 'models', search: 'search', markets: 'prediction', crypto: 'market', accounts: 'x', chat: 'chat' };
+const CONNECTION_ICONS = { ai: 'models', search: 'search', markets: 'prediction', crypto: 'market', sports: 'market', accounts: 'x', chat: 'chat' };
 function widgetConnections(host) {
   if (!('connFilter' in widgetCache)) widgetCache.connFilter = 'all';
   if (!widgetCache.connOpen) widgetCache.connOpen = {};
@@ -5542,9 +5563,32 @@ function widgetConnections(host) {
         const badge = el('span', 'conn-badge', connectionAccessText(card)); top.appendChild(badge);
         tile.appendChild(top);
         tile.appendChild(el('div', 'subtle conn-what', p.what));
+        /* The licence, terms or credit line of a data source, shown as written (OpenLigaDB's ODbL credit line). */
+        if (p.notice) tile.appendChild(el('div', 'subtle conn-notice', p.notice));
         const actions = el('div', 'inline conn-actions');
         if (CONNECTED_STATES.has(st.state)) actions.appendChild(connectionPill(st));
         else if (st.state === 'built_in') actions.appendChild(el('span', 'vs-chip on', T('connections.state.built_in', 'On, no key needed')));
+        if (card.kind === 'open' && connectionTestCall(card)) {
+          /* An open service has nothing to connect, so its one real check lives on the tile itself. */
+          const call = connectionTestCall(card);
+          const check = el('button', 'btn key-test conn-check', T('connections.test', 'Test')); check.type = 'button'; check.dataset.provider = p.id;
+          check.setAttribute('aria-label', tfmt('connections.test_aria', 'Test {label}', { label: p.label }));
+          const said = el('div', 'subtle conn-line conn-check-line'); said.setAttribute('role', 'status'); said.dataset.provider = p.id;
+          check.addEventListener('click', async () => {
+            check.disabled = true; said.textContent = T('settings.widget.loading', 'Loading…'); delete said.dataset.state;
+            try {
+              const r = await fetch(call[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(call[1]) });
+              const j = await r.json().catch(() => ({}));
+              said.dataset.state = String(j.state || 'failed');
+              said.textContent = sportsTestMessage(card, j);
+            } catch (e) { console.warn(e); said.dataset.state = 'failed'; said.textContent = T('settings.row_unavailable', "Couldn’t load this right now. Try again."); }
+            check.disabled = false;
+          });
+          actions.appendChild(check);
+          tile.appendChild(actions); tile.appendChild(said);
+          grid.appendChild(tile);
+          return;
+        }
         else if (st.state === 'soon') actions.appendChild(el('span', 'vs-chip', T('connections.state.soon', 'Coming later')));
         else {
           const go = el('button', 'btn primary conn-connect', connectionCtaText(card)); go.type = 'button'; go.dataset.provider = p.id;

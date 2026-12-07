@@ -124,7 +124,7 @@ def key_help(locale: str, provider: str, label: str, *, group: str, steps: list[
     else:
         get = list(steps) if steps else [text("connecthelp.key.get1", label), text("connecthelp.key.get2", label)]
         paste = text("connecthelp.key.paste", label)
-    trouble = COMMON_TROUBLE if group in {"models", "search", "chain", "market"} else KEYLESS_TROUBLE
+    trouble = COMMON_TROUBLE if group in {"models", "search", "chain", "market", "sports"} else KEYLESS_TROUBLE
     return {"get": get, "paste": paste, "check": text("connecthelp.key.check", label),
             "trouble": _trouble(text, label, trouble), "action": "key"}
 

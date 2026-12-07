@@ -5982,9 +5982,33 @@
     "plugins.storage.rescan_hint": "Kiểm tra lại thư mục plugin và tải các plugin trong đó",
     "plugins.storage.denied": "Quyền truy cập thư mục plugin bị từ chối ({folder}: {detail}). Hãy cho VOOL quyền truy cập thư mục đó (Cài đặt hệ thống của Mac, mục Quyền riêng tư & Bảo mật › Tệp và thư mục), rồi chọn \"Quét lại\". Cho đến lúc đó ứng dụng chạy không có plugin; không có gì bị tắt hay thay đổi.",
     "plugins.storage.stalled": "Thư mục plugin không phản hồi trong {seconds} giây ({folder}); ứng dụng đang chạy không có plugin. Nếu macOS hỏi VOOL có được truy cập thư mục này không, hãy trả lời, rồi chọn \"Quét lại\". Không có gì bị tắt hay thay đổi.",
-    "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi."
+    "plugins.storage.failed": "Không đọc được thư mục plugin ({folder}: {detail}); ứng dụng đang chạy không có plugin. Hãy chọn \"Quét lại\" khi thư mục đọc được. Không có gì bị tắt hay thay đổi.",
+    "connections.category.sports.title": "Dữ liệu thể thao",
+    "connections.category.sports.blurb": "Tỷ số, lịch thi đấu, tỷ lệ cược và thống kê. Nguồn mở không cần khóa; các nguồn khác dùng khóa của riêng bạn.",
+    "keyguide.sports.description": "Thêm khóa của riêng bạn cho một dịch vụ dữ liệu thể thao. Các dịch vụ mở không cần khóa.",
+    "keyguide.provider.sports.description": "Khóa của riêng bạn từ dịch vụ dữ liệu thể thao này.",
+    "connections.check.ok_open": "{label} đã trả lời. Không cần khóa.",
+    "connections.check.remaining": "Số yêu cầu còn lại: {n}.",
+    "keys.use_sports": " VOOL lưu khóa này cho dữ liệu thể thao.",
+    "connections.provider.api_football.what": "Lịch thi đấu, tỷ số trực tiếp, bảng xếp hạng và thống kê bóng đá của nhiều giải.",
+    "connections.provider.football_data.what": "Lịch thi đấu, kết quả và bảng xếp hạng của các giải bóng đá chính.",
+    "connections.provider.the_odds_api.what": "Tỷ lệ cược của nhà cái và tỷ số của nhiều môn thể thao.",
+    "connections.provider.openligadb.what": "Bóng đá Đức và các giải khác, do cộng đồng duy trì.",
+    "connections.provider.nflverse.what": "Diễn biến từng pha bóng, đội hình và lịch thi đấu NFL dưới dạng tệp dữ liệu.",
+    "connections.provider.nhl.what": "Lịch thi đấu, bảng xếp hạng và tỷ số NHL.",
+    "connections.provider.mlb.what": "Lịch thi đấu, tỷ số và thống kê MLB.",
+    "connections.provider.clubelo.what": "Điểm sức mạnh Elo của các câu lạc bộ bóng đá châu Âu.",
+    "connections.provider.openfootball.what": "Lịch thi đấu và kết quả bóng đá thuộc phạm vi công cộng.",
+    "connections.provider.statsbomb.what": "Dữ liệu sự kiện bóng đá chi tiết của một số giải được chọn.",
+    "connections.provider.cricsheet.what": "Dữ liệu trận cricket theo từng lượt bóng.",
+    "connections.provider.opendota.what": "Thống kê trận đấu và người chơi Dota 2.",
+    "connections.provider.balldontlie.what": "Đội, trận đấu và thống kê cầu thủ của NBA và các giải khác.",
+    "connections.provider.pandascore.what": "Lịch thi đấu, kết quả và đội thể thao điện tử.",
+    "connections.provider.cricketdata.what": "Lịch thi đấu, tỷ số trực tiếp và loạt trận cricket.",
+    "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
+    "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
@@ -5997,6 +6021,7 @@
     "model_pill_names_auto_model_addendum": "1 key translated by the lane author (single writer)",
     "find_local_models_addendum": "4 keys translated by the lane author (single writer)",
     "connections_page_addendum": "92 keys translated by the lane author (single writer)",
-    "skill_keys_addendum": "31 keys translated by the lane author (single writer)"
+    "skill_keys_addendum": "31 keys translated by the lane author (single writer)",
+    "sports_data_connections_addendum": "24 keys translated by the lane author (single writer)"
   }
 }
