@@ -1003,7 +1003,9 @@ def handle_find_notes(
         details={"query": query, "matches": len(rows)},
     )
     if not rows:
-        return OperatorActionResult(ok=True, status="reported", response_text=f"No notes in this workspace match {query!r}.", details={"query": query, "count": 0})
+        # The search found nothing (core.clean_loop.outcome): the turn's fallback seam may read the owner's files.
+        return OperatorActionResult(ok=True, status="reported", response_text=f"No notes in this workspace match {query!r}.",
+                                    details={"query": query, "count": 0, "evidence_outcome": "empty"})
     lines = [f"Notes matching {query!r} ({len(rows)}):"]
     for row in rows:
         lines.append(f"- {row['title']}: {row['excerpt']}" + (" (linked to an event)" if row["linked_event_uid"] else ""))
@@ -1029,7 +1031,7 @@ def _notes_in_window(
         return OperatorActionResult(
             ok=True, status="reported",
             response_text=f"No notes in this workspace{about} were written or changed {phrase}.",
-            details={"query": query, "window": phrase, "count": 0},
+            details={"query": query, "window": phrase, "count": 0, "evidence_outcome": "empty"},
         )
     shown = rows[:_NEWEST_NOTES_SHOWN]
     lines = [f"Notes{about} written or changed {phrase} ({len(rows)}), newest first:"]

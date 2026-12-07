@@ -27,9 +27,12 @@ def maybe_handle_memory_fast_path(
         )
     keep_receipt.stamp(source_context, receipt)
     if handled:
+        from core.clean_loop import outcome as evidence_outcome
         from core.i18n.lane_receipts import in_the_persons_language
 
         response = _gate_memory_response(response, session_id, source_context)
+        # Read before the reply is put in the person's language: the mark rides on the lane's own text only.
+        held_nothing = evidence_outcome.of(response)
         result = agent._fast_path_result(
             session_id=session_id,
             user_input=user_input,
@@ -42,7 +45,7 @@ def maybe_handle_memory_fast_path(
 
         if isinstance(response, ForgetOutcome):
             result["_memory_command_outcome"] = response
-        return result
+        return evidence_outcome.stamp(result, held_nothing)
     result = agent._maybe_handle_companion_memory_fast_path(
         user_input,
         session_id=session_id,
@@ -58,13 +61,14 @@ def maybe_handle_memory_fast_path(
         nothing = _judged_recall_with_nothing_behind_it(user_input, session_id=session_id,
                                                         source_context=source_context)
         if nothing is not None:
+            from core.clean_loop import outcome as evidence_outcome
             from core.i18n.lane_receipts import in_the_persons_language
 
-            return agent._fast_path_result(
+            return evidence_outcome.stamp(agent._fast_path_result(
                 session_id=session_id, user_input=user_input, response=in_the_persons_language(nothing, user_input),
                 confidence=0.9,
                 source_context=source_context, reason="memory_command",
-            )
+            ), evidence_outcome.of(nothing))
     return result
 
 

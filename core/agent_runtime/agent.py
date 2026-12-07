@@ -1636,8 +1636,10 @@ def _no_calendar_reply(text: str) -> str | None:
             return None
     except Exception:
         return None
-    return ("No calendar is connected yet, so I can't see your meetings or events. Choose a calendar in "
-            "Settings under Calendars, then ask again.")
+    from core.clean_loop.outcome import CANNOT_RUN, marked
+
+    return marked("No calendar is connected yet, so I can't see your meetings or events. Choose a calendar in "
+                  "Settings under Calendars, then ask again.", CANNOT_RUN)
 
 
 def _no_mailbox_reply(text: str) -> str | None:
@@ -1657,8 +1659,10 @@ def _no_mailbox_reply(text: str) -> str | None:
             return None
     except Exception:
         return None
-    return ("No mailbox is connected yet, so I can't read your email. Add one under Settings > Email accounts "
-            "(your address and an app password), then ask again.")
+    from core.clean_loop.outcome import CANNOT_RUN, marked
+
+    return marked("No mailbox is connected yet, so I can't read your email. Add one under Settings > Email accounts "
+                  "(your address and an app password), then ask again.", CANNOT_RUN)
 
 
 def _owner_folder_demand(text: str, source_context: dict[str, Any] | None) -> bool:
@@ -1958,6 +1962,7 @@ class VoolAgent(
             # what the turn returns -- every call inside is fail-soft and returns nothing the turn
             # branches on -- and it is a no-op under VOOL_SEMANTIC_REACH=0. See
             # `core.semantic.turn_observation`.
+            from core.clean_loop.hook import turn_scope as clean_loop_turn_scope
             from core.semantic.turn_observation import observe_turn
 
             # A caller may pass no context at all (the CLI does). `_run_once_inner` then builds its
@@ -2037,7 +2042,7 @@ class VoolAgent(
                     # A checkpoint that wedges AFTER startup used to stay `running` for the life of the
                     # process, because the only sweep ran at process start. Throttled to once a minute.
                     sweep_stale_checkpoints_if_due()
-                    with observe_turn(observed_context) as observation:
+                    with observe_turn(observed_context) as observation, clean_loop_turn_scope():
                         result = self._run_once_inner(
                             user_input,
                             session_id_override=session_id_override,
@@ -2936,12 +2941,18 @@ class VoolAgent(
             resolve_manifest=self.memory_router._requested_model_manifest,
         )
 
+        # The turn's one fallback seam (core.clean_loop.hook.TurnFallback), opened once the clean loop declined the
+        # turn: a lane's result that says it holds nothing (core.clean_loop.outcome) meets the owner's files first.
+        turn_fallback = None
+
         def _guard_final_result(
             result: dict,
             *,
             semantic_source: SemanticSource | None = None,
             route_id: str = "",
         ) -> dict:
+            if turn_fallback is not None:
+                result = turn_fallback.settle(result)
             return _seal_semantic_result(
                 _reject_undeclared_finalization(result),
                 session_id=session_id,
@@ -3312,6 +3323,12 @@ class VoolAgent(
         )
         if clean_result is not None:
             return _guard_final_result(clean_result)
+        from core.clean_loop.hook import TurnFallback
+
+        turn_fallback = TurnFallback.open(
+            self, text=raw_turn_text, effective_input=effective_input, session_id=session_id,
+            source_context=runtime_source_context, browser_turn=browser_turn,
+        )
 
         _currency_may_claim_whole = True
         try:
@@ -3601,6 +3618,9 @@ class VoolAgent(
                 )
                 recall_result.update({"route": _CROSS_CHAT_LANE, "recall_found": cross_recall.found,
                                       "route_skips": ["model", "web", "tool_loop"], "fast_path_hit": True})
+                from core.clean_loop import outcome as _evidence_outcome
+
+                _evidence_outcome.stamp(recall_result, getattr(cross_recall, "evidence_outcome", ""))
                 return _guard_final_result(recall_result)
 
         ambiguity_result = None if browser_turn else self._maybe_clarify_ambiguous_entity(
@@ -7696,6 +7716,11 @@ class VoolAgent(
             self,
             **kwargs,
         )
+        # A reply its lane marked as holding nothing (core.clean_loop.outcome) says so on the result, for the turn's
+        # fallback seam. Read from the mark the lane set, never from the words.
+        from core.clean_loop import outcome as _evidence_outcome
+
+        _evidence_outcome.stamp(result, _evidence_outcome.of(response))
         if reason in _RECORDED_RENDER_REASONS and isinstance(response, str) and isinstance(result, dict):
             # The memory lane wrote (or refused) the fact itself and composed these bytes from what it did. The
             # transport's claim gate finalizes with its own context, so the render stamp rides the result, like the

@@ -71,6 +71,8 @@ class CrossChatRecall:
     found: bool
     session_id: str = ""
     chats_searched: int = 0
+    #: core.clean_loop.outcome: "empty" when this reply says nothing saved or said answers the ask.
+    evidence_outcome: str = ""
 
 
 
@@ -1783,7 +1785,9 @@ def cross_chat_recall(
             f"I don't have that saved, and I looked through your other chats and projects ({chats}{projects}) "
             "without finding it. If you tell me, I'll remember it for every chat."
         )
-    return CrossChatRecall(response=response, found=False, chats_searched=result.chats_searched)
+    from core.clean_loop.outcome import EMPTY
+
+    return CrossChatRecall(response=response, found=False, chats_searched=result.chats_searched, evidence_outcome=EMPTY)
 
 
 def _judged_a_file_on_this_computer(question: str) -> bool:
