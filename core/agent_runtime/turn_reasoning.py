@@ -1880,14 +1880,31 @@ def execute_grounded_turn(
             web_notes=web_notes, session_id=session_id, question=effective_input,
         )
         past_time_clock = _past_time_guard_reference_clock(source_context, session_id, question=effective_input)
-        response = _past_time_check_within_format(
-            response, _format_contract,
-            lambda text, receipt: replace_unsupported_past_time_claims(
-                text, question=effective_input, evidence_texts=past_time_evidence,
-                reference_clock=past_time_clock, decision_receipt=receipt,
-            ),
-            past_time_receipt,
-        )
+        from hashlib import sha256 as _sha256
+
+        from core.model_output_guard import judging_event_meaning
+
+        def _sha256_hex(text: str) -> str:
+            return _sha256(text.encode()).hexdigest()
+
+        def _event_judge(question: str, record: str, _sid=str(session_id or ""), _ctx=source_context):
+            # A record naming the asked event in other words or another language: the turn's judge reads it.
+            from core.intent_arbiter import arbitrate_meaning
+            return arbitrate_meaning(question, record, chat_id=_sid,
+                                     source_context=_ctx if isinstance(_ctx, dict) else None)
+
+        with judging_event_meaning(_event_judge) as _meaning:
+            response = _past_time_check_within_format(
+                response, _format_contract,
+                lambda text, receipt: replace_unsupported_past_time_claims(
+                    text, question=effective_input, evidence_texts=past_time_evidence,
+                    reference_clock=past_time_clock, decision_receipt=receipt,
+                ),
+                past_time_receipt,
+            )
+        past_time_receipt["event_meaning"] = [
+            {"record_sha256": _sha256_hex(record), "verdict": verdict}
+            for (_q, record), verdict in (_meaning or {}).get("asked", {}).items()]
         if isinstance(source_context, dict):
             from hashlib import sha256
             record = source_context.get("admitted_capsule_evidence")
