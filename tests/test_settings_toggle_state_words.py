@@ -52,12 +52,15 @@ def test_every_language_has_its_own_on_and_off_words() -> None:
 
 
 def test_the_state_word_uses_the_pill_green_and_red() -> None:
-    """Same vocabulary as the status pills: --ok for on, --bad for off, never new colors."""
+    """Same vocabulary as the status pills: the word in --ok / --bad, the dot in the pills' own light
+    (--sig-ok / --sig-bad, falling back to the word colour), never new colors."""
     html = _page()
     assert ".sw-state.on { color:var(--ok); }" in html
     assert ".sw-state.off { color:var(--bad); }" in html
-    assert ".sw-state.on .sw-dot { background:var(--ok); }" in html
-    assert ".sw-state.off .sw-dot { background:var(--bad); }" in html
+    assert ".sw-state.on .sw-dot { background:var(--sig-ok, var(--ok)); }" in html
+    assert ".sw-state.off .sw-dot { background:var(--sig-bad, var(--bad)); }" in html
+    assert ".pill.on .dot { background:var(--sig-ok, var(--ok)); }" in html
+    assert ".pill.off .dot { background:var(--sig-bad, var(--bad)); }" in html
 
 
 def test_one_painter_drives_every_state_change() -> None:
