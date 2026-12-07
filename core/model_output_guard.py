@@ -3234,6 +3234,56 @@ def _shared_alphabetic_compound(source: str, request: str) -> bool:
                for form in forms)
 
 
+# -- the event asked about, by meaning ---------------------------------------------------------------------------
+# The event match above is by words: a record supports a time only when it shares a word of the asked event. A
+# record that states the asked event in other words ("When was my last loss?" against "recent finished: lost BTC
+# ... (2026-12-06 19:09)"; "trade resolved" against "bet settled"), or in another language, shared none, and the
+# time it states was withdrawn as unsupported. The turn's own judge (core.intent_arbiter.arbitrate_meaning: the
+# loaded local model, or the turn's model when local models are off; any language) is asked whether such a record
+# gives what the question asks for. It is asked only of a record that states one of the claimed values itself and
+# that the actor law already admits, so the judge decides which event a record is about and never supplies a value:
+# a time no record states is withdrawn whatever it answers. No judge bound, a failed call, a "no": the word law
+# stands.
+import contextlib as _contextlib
+import contextvars as _contextvars
+
+_EVENT_MEANING: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("past_time_event_meaning", default=None)
+#: Records put to the judge per guard run at most (a long history must not turn one check into many model calls).
+EVENT_MEANING_ASKS = 4
+
+
+@_contextlib.contextmanager
+def judging_event_meaning(judge):
+    """Bind ``judge(question, record) -> "yes" | "no" | None`` for the past-time checks run inside this block."""
+    bound = {"judge": judge, "asked": {}} if judge is not None else None
+    token = _EVENT_MEANING.set(bound)
+    try:
+        yield bound
+    finally:
+        _EVENT_MEANING.reset(token)
+
+
+def _span_means_request(span, question: str, claimed: set[str]) -> bool:
+    bound = _EVENT_MEANING.get()
+    if bound is None or "record_fields" in span or not (set(span.get("values") or ()) & claimed):
+        return False
+    actors = _support_question_actors(question)
+    if actors and _support_reference_actor(span["actor"], question) not in actors:
+        return False
+    record = " ".join(str(span.get("body") or "").split())
+    key = (question, record)
+    asked = bound["asked"]
+    if key not in asked:
+        if len(asked) >= EVENT_MEANING_ASKS:
+            return False
+        try:
+            verdict = bound["judge"](question, record)
+        except Exception:
+            verdict = None
+        asked[key] = verdict
+    return asked[key] == "yes"
+
+
 def _span_supports_request(span, question: str, answer: str = "", *, complete_subject: bool = False) -> bool:
     if "record_fields" in span:
         return _record_span_values(span, question, answer) is not None
@@ -5584,8 +5634,10 @@ def stated_past_time_claims(
         communicative_receipt: list[dict] = []
         act_units: set = set()
         if not conflict:
+            claimed = _canonical_time_values(clause)
             for span in spans:
-                if span.get("polarity", "positive") == polarity and _span_supports_request(span, question, clause):
+                if span.get("polarity", "positive") == polarity and (
+                        _span_supports_request(span, question, clause) or _span_means_request(span, question, claimed)):
                     record_values = _record_span_values(span, question, clause) if "record_fields" in span else None
                     supported.update(record_values if record_values is not None else span["values"])
                     units.append(span["unit"])
