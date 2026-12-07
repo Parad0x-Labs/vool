@@ -4674,6 +4674,14 @@
     "disclosure.allow": "允许发送到云端",
     "disclosure.loading": "正在加载…",
     "disclosure.setting_preview": "在云端模型看到我的文件之前，先显示将发送的内容",
+    "settings.card.permissions.privacy.title": "隐私",
+    "settings.row.privacy_main.label": "额外隐私",
+    "settings.row.privacy_main.hint": "一个开关。细节在“自定义”中。",
+    "settings.row.privacy_main.help": "关闭：文件直接发送给你选择的云端模型。开启：在云端模型看到你的文件前先显示要发送的内容，并且不搜索网页、不打开网页、不自行联网。在“自定义”中可逐项选择。保持离线、资金和钱包有各自的设置。",
+    "settings.privacy_main.state.off": "文件直接发送给你选择的模型。",
+    "settings.privacy_main.state.on": "你会先看到要发送的内容，VOOL 不使用网络。",
+    "settings.privacy_main.state.custom": "自定义。按你在“自定义”中的选择。",
+    "settings.privacy_main.customize": "自定义",
     "disclosure.file_tip": "你的文件已直接发送给云端模型。如需先查看要发送的内容，请在设置中打开预览。",
     "disclosure.file_tip_open": "设置",
     "disclosure.setting_note": "关闭此选项后，你保存的事实和文件会直接发送到你选择的云端模型，无需预览。设置为询问的项目规则，以及 VOOL 辅助任务发送的私人数据，仍需要预览。",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
     "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

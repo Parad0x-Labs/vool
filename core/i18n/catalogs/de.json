@@ -4674,6 +4674,14 @@
     "disclosure.allow": "Darf in die Cloud",
     "disclosure.loading": "Wird geladen…",
     "disclosure.setting_preview": "Zeigen, was gesendet wird, bevor Cloud-Modelle meine Dateien sehen",
+    "settings.card.permissions.privacy.title": "Privatsphäre",
+    "settings.row.privacy_main.label": "Mehr Privatsphäre",
+    "settings.row.privacy_main.hint": "Ein Schalter. Unter Anpassen die Details.",
+    "settings.row.privacy_main.help": "Aus: Dateien gehen direkt an das Cloud-Modell, das du wählst. An: VOOL zeigt, was hinausgeht, bevor Cloud-Modelle deine Dateien sehen, und sucht nicht im Web, öffnet keine Webseiten und geht nicht von selbst online. Unter Anpassen wählst du jedes einzeln. VOOL offline halten, Geld und Wallet haben eigene Einstellungen.",
+    "settings.privacy_main.state.off": "Dateien gehen direkt an das gewählte Modell.",
+    "settings.privacy_main.state.on": "Du siehst zuerst, was hinausgeht, und VOOL bleibt aus dem Web.",
+    "settings.privacy_main.state.custom": "Eigene Auswahl. Deine Wahl unter Anpassen.",
+    "settings.privacy_main.customize": "Anpassen",
     "disclosure.file_tip": "Deine Dateien gingen direkt an das Cloud-Modell. Um vorher zu prüfen, was gesendet wird, schalte die Vorschau in den Einstellungen ein.",
     "disclosure.file_tip_open": "Einstellungen",
     "disclosure.setting_note": "Ist dies ausgeschaltet, gehen deine gespeicherten Fakten und Dateien ohne Vorschau an das von dir gewählte Cloud-Modell. Projektregeln, die nachfragen, und private Daten, die VOOLs eigene Hilfsaufgaben senden, brauchen weiterhin eine Vorschau.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "Tennis-Spielpläne, Live-Ergebnisse und Ranglisten. Kostenpflichtiger Tarif.",
     "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4674,6 +4674,14 @@
     "disclosure.allow": "Pode ir para a nuvem",
     "disclosure.loading": "A carregar…",
     "disclosure.setting_preview": "Mostrar o que sai antes de os modelos na nuvem verem os meus ficheiros",
+    "settings.card.permissions.privacy.title": "Privacidade",
+    "settings.row.privacy_main.label": "Privacidade extra",
+    "settings.row.privacy_main.hint": "Um só interruptor. Personalize para os detalhes.",
+    "settings.row.privacy_main.help": "Desligado: os arquivos vão direto para o modelo na nuvem que você escolhe. Ligado: o VOOL mostra o que sai antes que modelos na nuvem vejam seus arquivos, e não pesquisa na web, não abre páginas nem fica online sozinho. Personalize para escolher cada um. Manter o VOOL offline, dinheiro e carteira têm suas próprias configurações.",
+    "settings.privacy_main.state.off": "Os arquivos vão direto para o modelo escolhido.",
+    "settings.privacy_main.state.on": "Você vê primeiro o que sai, e o VOOL fica fora da web.",
+    "settings.privacy_main.state.custom": "Personalizado. Suas escolhas em Personalizar.",
+    "settings.privacy_main.customize": "Personalizar",
     "disclosure.file_tip": "Seus arquivos foram direto para o modelo na nuvem. Para conferir antes o que sai, ative a prévia nas Configurações.",
     "disclosure.file_tip_open": "Configurações",
     "disclosure.setting_note": "Com esta opção desativada, os seus factos guardados e ficheiros vão para o modelo na nuvem que escolheu sem pré-visualização. As regras do projeto definidas para perguntar e os dados privados enviados pelas tarefas auxiliares do VOOL continuam a exigir uma pré-visualização.",
@@ -6013,7 +6021,7 @@
     "connections.provider.api_tennis.what": "Calendários, resultados em direto e rankings de ténis. Plano pago.",
     "connections.provider.datagolf.what": "Rankings, previsões e estatísticas de golfe. Plano pago."
   },
-  "source_catalog_sha256": "47992c03245c582a0167851fdd1d0913ef72cb09a93afac6f5233583ea8e1894",
+  "source_catalog_sha256": "e37ab9215b23ce0d219806cf38b064566887d3b7a2360328c3064c94131973d5",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
