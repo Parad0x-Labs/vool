@@ -59,7 +59,7 @@ def judged(answer, question, evidence, verdict):
 
 def test_a_record_in_other_words_supports_its_time_when_the_judge_reads_it_as_the_asked_event():
     for question, answer in [("When was my last loss?", "Your last loss was at 19:09 on Dec 6."),
-                             ("Kada baigėsi mano paskutinis statymas?", "Paskutinis statymas baigėsi 19:09."),
+                             ("Kiedy rozliczył się mój ostatni zakład?", "Twój ostatni zakład rozliczył się o 19:09."),
                              ("at what hour did the last trade resolve?", "The last trade resolved at 7:09 PM on December 6.")]:
         assert guard(answer, question, [ROW]) != answer  # by words alone: no word of the asked event in the row
         out, calls = judged(answer, question, [ROW], "yes")
