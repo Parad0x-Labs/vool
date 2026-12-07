@@ -381,17 +381,22 @@ def set_credentials_authority(body: dict, headers: dict, runtime, client_host: s
         from core.credential_store import delete_credential as _sports_delete
         from core.credential_store import has_credential as _sports_has
 
+        # The slot named in the request only selects a row of the closed sports table; the store is handed
+        # the row's own slot and id, never the request's text.
         _sports_cfg = _sports_config_for(_sports_provider_for_slot(_market_name))
+        if _sports_cfg is None:
+            return apply_runtime_headers(json_response(400, {"error": "unknown sports data key"}), runtime)
+        _sports_slot = _sports_cfg.credential_slot
         try:
             _sports_outcome = _SportsStore(_sports_registry()).delete(_sports_cfg.registry_id)
         except _SportsStorageError as exc:
             return apply_runtime_headers(json_response(503, {"error": str(exc)}), runtime)
         _sports_removed = bool(_sports_outcome.removed)
-        if not _sports_removed and _sports_has(_market_name):
+        if not _sports_removed and _sports_has(_sports_slot):
             # a key stored without a binding row: remove the key itself
-            _sports_removed = bool(_sports_delete(_market_name))
+            _sports_removed = bool(_sports_delete(_sports_slot))
         return apply_runtime_headers(json_response(200, {
-            "name": _market_name, "provider": _sports_cfg.provider_id, "connected": _sports_has(_market_name),
+            "name": _sports_slot, "provider": _sports_cfg.provider_id, "connected": _sports_has(_sports_slot),
             "removed": _sports_removed}), runtime)
     # Web-search keys (Brave/Tavily/…) share this endpoint and its guard suite, but nothing
     # else: they must not touch the cloud escalation policy or activate an LLM lane, so they

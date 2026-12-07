@@ -403,7 +403,14 @@ def test_the_test_door_is_the_owners_and_takes_only_a_provider(vault_home, sport
         assert status == 400, payload
         status, payload = _post("/api/sports/test", {})
         assert status == 400, payload
-        assert server.request_count == 1
+        # A name outside the closed table is turned away at the door, before any command runs.
+        for name in ("espn", "../openligadb", "openligadb/../../etc", "sports.data.api_football"):
+            status, payload = _post("/api/sports/test", {"provider": name})
+            assert (status, payload.get("error")) == (400, "unknown provider"), (name, payload)
+        # The table's own spelling rules still pick the row: case and the registry prefix.
+        status, payload = _post("/api/sports/test", {"provider": "Sports.OpenLigaDB"})
+        assert status == 200 and payload["provider"] == "openligadb", payload
+        assert server.request_count == 2
 
 
 def test_an_open_service_is_on_with_no_key_and_is_not_offered_to_the_model_as_a_source():
