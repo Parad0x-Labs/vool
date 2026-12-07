@@ -2,7 +2,8 @@
 
 sls 2026-12-07: "we do privacy but we dont do jail rules": minimum friction by default. A new project lets
 cloud models see the files attached in it, and with the file preview never chosen the request goes at once,
-file included; the chat names the preview once (a tip, never a stop). The owner who turns the project's
+file included. The first cloud send of the profile makes one notice due (what went, to where, a link to
+Settings > Privacy), never a stop, shared by every surface and gone once the owner answers it. The owner who turns the project's
 switch off keeps its attachments on this computer: a cloud request from it leaves the attachment's own text
 out and nothing else (the question and the chat still go), the preview says so and offers to allow it for
 the project, and once allowed the same message goes with its file.
@@ -32,11 +33,11 @@ def _attach(daemon, session):
     return attachment.get("attachment_id") or attachment.get("id") or attachment.get("attachment", {}).get("id")
 
 
-def test_by_default_a_file_goes_to_the_cloud_model_at_once_and_the_tip_comes_once(tmp_path):
+def test_by_default_a_file_goes_to_the_cloud_model_at_once_and_the_notice_comes_once(tmp_path):
     with recording_daemon(tmp_path, owner_preview=False) as (daemon, _provider, raw):
         settings = _json(daemon.base_url + "/api/disclosure/settings")
         assert settings["preview_enabled"] is False and settings["preview_chosen"] is False, settings
-        assert settings["file_tip_due"] is False, settings
+        assert settings["cloud_notice"] is None, settings
         project_id, session = _project_chat(daemon, tmp_path, "Orchard")
         state = next(p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id)
         assert state["attachments"] == "allow" and state["rules"] == [], state
@@ -48,16 +49,28 @@ def test_by_default_a_file_goes_to_the_cloud_model_at_once_and_the_tip_comes_onc
         assert any(b"GARDEN_NOTE_5521" in body for body in raw), {"response": response, "log": daemon.log_tail()}
         assert [p for p in _json(daemon.base_url + "/api/disclosure/pending")["requests"] if p["state"] == "waiting"] == []
         assert "review before it goes to a cloud model" not in str(response)
-        assert _json(daemon.base_url + "/api/disclosure/settings")["file_tip_due"] is True
+        # The Locker's send made the profile's one notice due: what went and the host it went to.
+        notice = _json(daemon.base_url + "/api/disclosure/settings")["cloud_notice"]
+        assert notice and notice["what"] == "garden.txt" and notice["to"] == "127.0.0.1", notice
 
-        # The chat shows the tip once and marks it seen; it does not come back.
-        seen = _json(daemon.base_url + "/api/disclosure/settings", {"file_tip_seen": True})
-        assert seen["file_tip_due"] is False and seen["preview_enabled"] is False, seen
+        # Whichever surface shows it marks it seen on OK or the link; it never comes back.
+        seen = _json(daemon.base_url + "/api/disclosure/settings", {"cloud_notice_seen": True})
+        assert seen["cloud_notice"] is None and seen["preview_enabled"] is False, seen
         raw.clear()
         again = daemon.chat("Summarize the attached note in one line.", session_id=session,
                     attachments=[_attach(daemon, session)], turn_id="default-again", disclosure_review="")
         assert any(b"GARDEN_NOTE_5521" in body for body in raw), (again.get("message") or {}).get("content")
-        assert _json(daemon.base_url + "/api/disclosure/settings")["file_tip_due"] is False
+        assert _json(daemon.base_url + "/api/disclosure/settings")["cloud_notice"] is None
+
+
+def test_the_first_send_with_no_file_makes_the_notice_due_too(tmp_path):
+    with recording_daemon(tmp_path, owner_preview=False) as (daemon, _provider, raw):
+        session = rig.canonical_session("attachments-switch-plain")
+        raw.clear()
+        daemon.chat("Give me three names for a small orchard.", session_id=session, turn_id="plain-send", disclosure_review="")
+        assert raw, daemon.log_tail()
+        notice = _json(daemon.base_url + "/api/disclosure/settings")["cloud_notice"]
+        assert notice == {"what": "", "to": "127.0.0.1"}, notice
 
 
 def test_an_owner_who_chose_the_preview_keeps_it(tmp_path):
@@ -69,7 +82,7 @@ def test_an_owner_who_chose_the_preview_keeps_it(tmp_path):
         response, previews = reviewed_chat(daemon, "When did the tomatoes go in, according to my note?", session_id=session,
                                            attachments=[_attach(daemon, session)], turn_id="chosen")
         assert previews, {"response": response, "log": daemon.log_tail()}
-        assert _json(daemon.base_url + "/api/disclosure/settings")["file_tip_due"] is False
+        assert _json(daemon.base_url + "/api/disclosure/settings")["cloud_notice"] is None
 
 
 def test_a_project_switched_off_keeps_attachments_here_until_allowed(tmp_path):
@@ -142,6 +155,90 @@ def test_the_preview_allows_the_project_and_sends_the_same_message_with_its_file
             state = next(p for p in _json(daemon.base_url + "/api/disclosure/projects")["projects"] if p["project_id"] == project_id)
             assert state["attachments"] == "allow", state
             assert page.locator(".msg.user").count() == 1, "the message is sent again, never shown twice"
+            assert errors == [], errors
+        finally:
+            browser.close()
+            manager.stop()
+
+
+def test_the_chat_page_shows_the_first_send_notice_once_with_its_link_and_ok(tmp_path):
+    """The person's own path on a fresh profile: send, the reply comes, one notice names what went and where,
+    with a link to Settings > Privacy and OK. Nothing waited. After OK it is gone, also after a reload, and a
+    second send brings nothing back."""
+    from tests import served_browser
+
+    with recording_daemon(tmp_path, owner_preview=False) as (daemon, _provider, raw):
+        manager, browser = served_browser.launch_chromium()
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(daemon.base_url + "/chat", wait_until="networkidle")
+            assert page.locator("#cloudNotice").count() == 0
+            page.evaluate("(id) => pinLocalModel(id, null)", daemon.model)
+            page.locator("#attachInput").set_input_files([{"name": "garden.txt", "mimeType": "text/plain", "buffer": SECRET.encode()}])
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#attachStrip .att-chip')).some(c => c.dataset.state === 'ready')", timeout=60000)
+            raw.clear()
+            page.locator("#input").fill("When did the tomatoes go in, according to my note?")
+            page.locator("#send").click()
+            notice = page.locator("#cloudNotice")
+            # The test model has no known price: the price check's own one-press answer, the person's ordinary step.
+            page.get_by_role("button", name="Send without a known price").click(timeout=45000)
+            notice.wait_for(timeout=60000)
+            # Nothing was held for a review: the file went with the message.
+            assert any(b"GARDEN_NOTE_5521" in body for body in raw), raw
+            assert not page.locator("#cloudDisclosure").evaluate("d => d.open")
+            text = notice.inner_text()
+            assert "You're sending garden.txt to 127.0.0.1." in text, text
+            link = notice.locator("a.cloud-notice-link")
+            assert link.inner_text() == "Settings > Privacy"
+            assert notice.get_by_role("button", name="OK").is_visible()
+
+            notice.get_by_role("button", name="OK").click()
+            assert page.locator("#cloudNotice").count() == 0
+            page.wait_for_function("async () => (await (await fetch('/api/disclosure/settings', {cache: 'no-store'})).json()).cloud_notice === null", timeout=10000)
+
+            page.reload(wait_until="networkidle")
+            page.evaluate("(id) => pinLocalModel(id, null)", daemon.model)
+            raw.clear()
+            page.locator("#input").fill("And what should I plant beside them?")
+            page.locator("#send").click()
+            page.get_by_role("button", name="Send without a known price").click(timeout=45000)
+            page.wait_for_function("() => view.run && view.run.ended", timeout=60000)
+            assert raw, "the second message went to the cloud model too"
+            page.wait_for_timeout(1500)
+            assert page.locator("#cloudNotice").count() == 0
+            assert errors == [], errors
+        finally:
+            browser.close()
+            manager.stop()
+
+
+def test_the_notice_link_opens_settings_privacy(tmp_path):
+    """A notice the Locker's first send made due shows on the chat page when it opens; its link opens the Privacy
+    switch in Settings and counts as the answer."""
+    from tests import served_browser
+
+    with recording_daemon(tmp_path, owner_preview=False) as (daemon, _provider, _raw):
+        daemon.chat("Give me three names for a small orchard.", session_id=rig.canonical_session("locker-first"),
+                    turn_id="locker-first", disclosure_review="")
+        assert _json(daemon.base_url + "/api/disclosure/settings")["cloud_notice"] == {"what": "", "to": "127.0.0.1"}
+        manager, browser = served_browser.launch_chromium()
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            opened: list[str] = []
+            page.expose_function("_seenSettings", lambda section: opened.append(section))
+            page.goto(daemon.base_url + "/chat", wait_until="networkidle")
+            notice = page.locator("#cloudNotice")
+            notice.wait_for(timeout=15000)
+            assert "You're sending your message to 127.0.0.1." in notice.inner_text()
+            page.evaluate("() => { const real = openSettings; window.openSettings = (s) => { window._seenSettings(s); }; openSettings = window.openSettings; }")
+            notice.locator("a.cloud-notice-link").click()
+            page.wait_for_function("async () => (await (await fetch('/api/disclosure/settings', {cache: 'no-store'})).json()).cloud_notice === null", timeout=10000)
+            assert opened == ["permissions/privacy_main"], opened
+            assert page.locator("#cloudNotice").count() == 0
             assert errors == [], errors
         finally:
             browser.close()
