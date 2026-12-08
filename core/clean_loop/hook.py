@@ -1246,6 +1246,24 @@ def _fallback_order_reason(text: str, effective_input: str, session_id: str, con
     return ""
 
 
+#: The names the seam's log line may carry: fixed words written here, never a value taken from the turn.
+_LOGGED_LANES = (
+    "memory_command", "cross_chat_recall", "web_off_lookup_refusal", "wallet_money_question",
+    "ordinary_plain_text_chat", "operator_action_calendar_not_connected", "operator_action_email_not_connected",
+    "machine_read_fast_path", "lookup_unavailable", "judged_tool_turn",
+)
+_LOGGED_OUTCOMES = ("empty", "cannot_run")
+_LOGGED_ENDINGS = ("answered", "not_found", "withheld_answer", "stood")
+
+
+def _logged_name(value: Any, names: tuple[str, ...]) -> str:
+    """The entry of ``names`` equal to ``value``, else "other": the log gets a word from the fixed list only."""
+    for name in names:
+        if name == value:
+            return name
+    return "other"
+
+
 def fallback_answer(
     agent: Any,
     *,
@@ -1338,7 +1356,8 @@ def fallback_answer(
     context["clean_local_loop_route"] = {
         "answered": FALLBACK_ANSWERED, "not_found": FALLBACK_NOT_FOUND, "withheld_answer": FALLBACK_WITHHELD,
     }.get(ending, FALLBACK_STOOD)
-    _LOG.info("clean loop fallback: lane=%s outcome=%s result=%s", lane, kind, ending)
+    _LOG.info("clean loop fallback: lane=%s outcome=%s result=%s", _logged_name(lane, _LOGGED_LANES),
+              _logged_name(kind, _LOGGED_OUTCOMES), _logged_name(ending, _LOGGED_ENDINGS))
     if answered is not None:
         answered["clean_loop_fallback"] = {"lane": lane, "outcome": kind}
     return answered
