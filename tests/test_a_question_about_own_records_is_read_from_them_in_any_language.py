@@ -75,8 +75,10 @@ def test_a_part_the_proof_reads_as_own_records_is_read_from_the_records(own, nam
     assert plan is not None
     assert _op(plan, own) == ["own_records"], [(n.operation, n.unresolved_reason) for n in plan.nodes]
     assert _op(plan, live) == ["weather_lookup"]
-    # The proof is asked once per turn, however many passes read it.
-    assert len(calls) == 1
+    # The whole message is put to the proof once, however many passes read it; a part that proof left unread may be
+    # put to it once more on its own (test_a_part_the_turns_proof_left_unread_is_read_on_its_own).
+    assert sum(own in call for call in calls) == 1
+    assert len(calls) <= 1 + len(clauses) - 1
 
 
 @pytest.mark.parametrize("own,named,live,known", TURNS)
@@ -315,3 +317,58 @@ def test_a_planned_message_answers_its_recall_part_from_the_records_and_its_othe
     assert states == {"own_records": NodeLifecycle.SUCCEEDED, "calculation": NodeLifecycle.SUCCEEDED}, states
     composed = str(compose_product(plan, outcomes))
     assert "piwnicy" in composed and "552" in composed, composed
+
+
+# Mac gate 3 on bcc893c (qwen3:8b): the turn's proof read the recall and left the knowledge question beside it unread,
+# so that part, untyped by the English head-word reader, was "Could not be answered" (B2 DE, B9 ES).
+MIXED = [
+    ("Wie war nochmal die PIN von unserem Gartentor?", "Und wie lang ist die Elbe?"),
+    ("¿Qué te conté del perro de mi vecina?", "¿Y cuál es la capital de Chile?"),
+    ("Co ci mówiłam o kocie mojej ciotki?", "A ile kości ma dorosły człowiek?"),
+]
+
+
+def _proof_by_text(whole, own, alone_frames, calls):
+    def propose(_system, prompt):
+        calls.append(prompt)
+        if own in prompt:
+            return json.dumps({"frames": [_verdict("own_records", own)]})
+        return json.dumps({"frames": alone_frames})
+    return propose
+
+
+@pytest.mark.parametrize("own,known", MIXED)
+def test_a_part_the_turns_proof_left_unread_is_read_on_its_own(own, known):
+    calls: list[str] = []
+    reply = json.dumps([{"request": own, "operation": "own_records", "depends_on": []},
+                        {"request": known, "operation": "factual_explanation", "depends_on": []}])
+    plan = plan_conductor_turn(f"{own} {known}", ask_model=lambda _s, _p: reply, plan_id="own",
+                               propose_semantics=_proof_by_text(f"{own} {known}", own,
+                                                                [_verdict("settled_fact", known)], calls))
+    assert plan is not None
+    assert _op(plan, own) == ["own_records"]
+    assert _op(plan, known) == ["factual_explanation"], [(n.operation, n.unresolved_reason) for n in plan.nodes]
+    # The whole message once, and the part it left unread once more on its own.
+    assert sum(own in call for call in calls) == 1 and len(calls) == 2
+
+
+@pytest.mark.parametrize("own,known", MIXED)
+@pytest.mark.parametrize("alone", [[], "negated"])
+def test_a_part_its_own_proof_does_not_read_stays_unanswered(own, known, alone):
+    calls: list[str] = []
+    frames = [_verdict("settled_fact", known, "negated")] if alone == "negated" else alone
+    reply = json.dumps([{"request": own, "operation": "own_records", "depends_on": []},
+                        {"request": known, "operation": "factual_explanation", "depends_on": []}])
+    plan = plan_conductor_turn(f"{own} {known}", ask_model=lambda _s, _p: reply, plan_id="own",
+                               propose_semantics=_proof_by_text(f"{own} {known}", own, frames, calls))
+    assert plan is None or _op(plan, known) in ([UNRESOLVED_OPERATION], [])
+
+
+def test_an_english_part_is_never_put_to_the_proof_again():
+    calls: list[str] = []
+    own, known = "What did I tell you about my neighbour's dog?", "And what is the capital of Chile?"
+    reply = json.dumps([{"request": own, "operation": "own_records", "depends_on": []},
+                        {"request": known, "operation": "factual_explanation", "depends_on": []}])
+    plan_conductor_turn(f"{own} {known}", ask_model=lambda _s, _p: reply, plan_id="own",
+                        propose_semantics=_proof_by_text(f"{own} {known}", own, [], calls))
+    assert len(calls) <= 1 and not any(known in call and own not in call for call in calls)
