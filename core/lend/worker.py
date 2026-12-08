@@ -23,6 +23,11 @@ from .terms import MAX_OUTPUT, OFFERED, LendError, demand, identity
 
 _log = logging.getLogger(__name__)
 
+# A lent job runs below the owner's own VOOL: a guest's heavy decode (a contact sheet of large photos) must not take
+# the CPU the owner's requests need. On a 3-core CI Mac, lend requests answered in ~0.2 s idle but 2-3.5 s while a
+# job decoded, and a Revoke pressed during a live job missed its 2 s promise (CI macOS, Dec 8).
+WORKER_NICENESS = 10
+
 
 def confinement_available():
     """Whether a lent job can run here: the macOS sandbox this worker's profile is written for.
@@ -144,6 +149,8 @@ def execute(root, data, value, *, job_id):
             _write(journal,json.dumps(record).encode())
 
             def started(process):
+                # Before start.ok: the worker and every decoder it starts inherit the lower priority.
+                os.setpriority(os.PRIO_PROCESS, process.pid, WORKER_NICENESS)
                 record.update(pid=process.pid, created=psutil.Process(process.pid).create_time())
                 _write(journal,json.dumps(record).encode())
                 _write(directory/'start.ok',b'go')
