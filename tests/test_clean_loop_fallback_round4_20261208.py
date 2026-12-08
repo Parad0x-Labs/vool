@@ -198,3 +198,25 @@ def test_the_recall_notes_empty_only_when_its_judgement_named_nothing(seam):
     assert _judged_recall_reply(_DEVICE_ASK, session_id="seam-chat", policy=policy, source_context=context) is None
     assert evidence_outcome.RECALL_KEY not in context
     assert model.loop_calls == 0
+
+
+def test_a_lanes_reply_given_in_the_asks_language_keeps_its_evidence_outcome(seam, monkeypatch):
+    """The step that gives a lane's reply in the language of the ask returns new words; the lane's outcome, which is
+    about what it held, stays on the result."""
+    from core.i18n import composed_reply_language
+
+    agent, _model, _home = seam
+    monkeypatch.setattr(composed_reply_language, "in_the_asks_language",
+                        lambda text, ask, **_kw: str(text).upper())
+    for kind in (evidence_outcome.EMPTY, evidence_outcome.CANNOT_RUN):
+        result = agent._fast_path_result(
+            session_id="seam-chat", user_input="an ask", response=evidence_outcome.marked("nothing held", kind),
+            confidence=0.9, source_context=_context(), reason="memory_command",
+        )
+        assert result["response"] == "NOTHING HELD"
+        assert result[evidence_outcome.KEY] == kind
+    plain = agent._fast_path_result(
+        session_id="seam-chat", user_input="an ask", response="nothing held", confidence=0.9,
+        source_context=_context(), reason="memory_command",
+    )
+    assert evidence_outcome.KEY not in plain
