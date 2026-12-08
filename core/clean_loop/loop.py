@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.clean_loop.prompt import STEP_LIMIT_NUDGE, build_system_prompt
-from core.clean_loop.registry import Registry, ToolContext, ToolOutcome
+from core.clean_loop.registry import SHOWN_CHARS, Registry, ToolContext, ToolOutcome
 
 _LOG = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ Brain = Callable[[list[dict[str, str]]], str]
 # Nine looks and a forced answer. Six ran out on asks that needed a find, a list and two reads (R4-CL
 # review 2026-10-31: R22 had the right files and stopped before reading them). Every step is read-only.
 DEFAULT_MAX_STEPS = 10
-_TOOL_RESULT_CHARS = 3000
+_TOOL_RESULT_CHARS = SHOWN_CHARS
 _THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 _DECODER = json.JSONDecoder(strict=False)  # a raw line break inside the answer string is still that string
 

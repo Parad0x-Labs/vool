@@ -24,10 +24,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from core.clean_loop.registry import Registry, ToolContext, ToolOutcome
+from core.clean_loop.registry import SHOWN_CHARS, Registry, ToolContext, ToolOutcome
 from core.off_turn import run_bounded
 
-_RESULT_CHARS = 3000
+_RESULT_CHARS = SHOWN_CHARS
 _FIND_WORDS = 3
 _STOP = frozenset(
     {
@@ -266,7 +266,7 @@ def _call(
             "lane": "clean_local_loop",
             # What the model was shown, in the field the tool-history writer uses: the hook
             # mints it as this turn's own observation so the grounding gate can match claims to it.
-            "response_preview": plain[:1800],
+            "response_preview": plain[:_RESULT_CHARS],
         })
     return ToolOutcome(text=plain or "(empty)", ok=ok, status=status, intents=(intent,))
 
@@ -473,7 +473,7 @@ def _annotated(ctx: ToolContext, intent: str, arguments: dict[str, Any], resolve
         return outcome
     text = _annotate(outcome.text, resolve, ctx.home)
     for receipt in ctx.receipts[before:]:
-        receipt["response_preview"] = text[:1800]
+        receipt["response_preview"] = text[:_RESULT_CHARS]
     if intent == "machine.list_directory" and arguments.get("path"):
         ctx.listings.append({"path": str(arguments["path"]), "text": text})
     return ToolOutcome(text=text, ok=outcome.ok, status=outcome.status, intents=outcome.intents)
@@ -1406,7 +1406,7 @@ def largest(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
     if target != ctx.home and target.is_dir():
         text = text + "\n" + _folder_total(target, ctx.home)
     for receipt in ctx.receipts[before:]:
-        receipt["response_preview"] = text[:1800]
+        receipt["response_preview"] = text[:_RESULT_CHARS]
     return ToolOutcome(text=text, ok=outcome.ok, status=outcome.status, intents=outcome.intents)
 
 
