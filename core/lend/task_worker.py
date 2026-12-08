@@ -256,8 +256,14 @@ def contact_sheet(data, limits):
             if image.format not in {'JPEG', 'PNG', 'WEBP'}:
                 raise ValueError('photo format')
             image.load()
-            image = ImageOps.exif_transpose(image).convert('RGB')
+            # Shrink first, then turn and convert the small copy: turning and converting the full photo made two
+            # more full-size copies, and a set of large photos hit the worker's memory ceiling before its time
+            # limit ("lend worker exited 1 (MemoryError)", CI macOS Dec 8). Palette images are converted first, so
+            # the shrink is not limited to nearest-neighbour.
+            if image.mode in {'1', 'P'}:
+                image = image.convert('RGBA' if 'transparency' in image.info else 'RGB')
             image.thumbnail((1000, 1000))
+            image = ImageOps.exif_transpose(image).convert('RGB')
             x = 30 + (index % 2)*280
             y = 590 - ((index % 6)//2)*270
             pdf.drawImage(ImageReader(image), x, y, width=255, height=230,
