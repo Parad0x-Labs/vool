@@ -3992,20 +3992,28 @@ def _dispatch_runtime_tool(
             if not x_connected():
                 # Plain words and the real Settings place, not the contract's engineering reason.
                 unavailable_text = not_connected_text()
+        details: dict[str, Any] = {
+            "observation": _tool_observation(
+                intent=intent,
+                tool_surface=contract.tool_surface,
+                ok=False,
+                status="disabled",
+                reason=contract.unsupported_reason,
+            ),
+        }
+        if getattr(contract, "read_only", False):
+            # A read whose feature is switched off here (the wallet with Crypto off, ...) cannot run this turn
+            # (core.clean_loop.outcome): the turn's fallback seam may read the owner's files before this goes out.
+            # Read from the contract, never the words. An action that cannot run keeps its refusal as it is.
+            from core.clean_loop.outcome import CANNOT_RUN, KEY
+
+            details[KEY] = CANNOT_RUN
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
             status="disabled",
             response_text=unavailable_text,
-            details={
-                "observation": _tool_observation(
-                    intent=intent,
-                    tool_surface=contract.tool_surface,
-                    ok=False,
-                    status="disabled",
-                    reason=contract.unsupported_reason,
-                ),
-            },
+            details=details,
         )
     workspace_root = _workspace_root(source_context)
     # Past every guard above, this IS the dispatch, so the turn can now say which tool it ran rather
