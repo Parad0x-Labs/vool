@@ -119,3 +119,52 @@ def test_a_second_told_clause_after_a_comma_stays_with_the_fact(home, judges):
     handled, reply = _turn(text)
     assert handled and reply, reply
     assert "Haddad" in _entries() and "Lindenstraße" in _entries()
+
+
+@pytest.mark.parametrize("text, kept, ask_word", [
+    ("Merk dir, dass meine Nachbarin Frau Kowal heißt, und sag mir, was man einer Nachbarin zum Einzug schenkt.",
+     "Kowal", "Einzug"),
+    ("Retiens que ma voisine s'appelle Mme Kowal, et dis-moi ce qu'on offre à une voisine qui emménage.",
+     "Kowal", "emménage"),
+    ("Zapamiętaj, że moja sąsiadka nazywa się pani Kowal, i powiedz mi, co dać sąsiadce na nowe mieszkanie.",
+     "Kowal", "mieszkanie"),
+])
+def test_a_sentence_read_whole_as_not_told_keeps_its_told_part_and_the_ask_is_answered(home, judges, monkeypatch,
+                                                                                         text, kept, ask_word):
+    # As qwen3:8b read it on the Mac (gate 2, 2c2ef33): the whole sentence, fact and ask together, is not told; only
+    # its part before the ask is. Before this change nothing was kept and the turn went on without the save.
+    import core.intent_arbiter as intent_arbiter
+
+    def told(sentence, *_a, **_k):
+        judges["told_calls"].append(sentence)
+        return "no" if ask_word in sentence else "yes"
+
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact", told)
+    _judged(text, "keep")
+    handled, reply = _turn(text)
+    assert not handled and reply == "", reply  # the ask is answered
+    saved = _entries()
+    assert kept in saved and ask_word not in saved, saved
+
+
+def test_a_keep_worded_sentence_with_no_told_part_keeps_nothing(home, judges, monkeypatch):
+    import core.intent_arbiter as intent_arbiter
+
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact", lambda *_a, **_k: "no")
+    text = "Merk dir das bitte, und erinnere mich dann, welche Farbe mein Fahrrad hat, und wo es steht."
+    _judged(text, "keep")
+    _turn(text)
+    assert _entries() == ""
+
+
+def test_a_told_part_beside_an_ask_is_not_kept_when_no_keep_was_asked(home, judges, monkeypatch):
+    import core.intent_arbiter as intent_arbiter
+
+    judges["asked"] = "no"
+    monkeypatch.setattr(intent_arbiter, "arbitrate_told_as_fact",
+                        lambda sentence, *_a, **_k: "no" if "wie lange" in sentence else "yes")
+    text = "Wir haben eine Katze aus dem Tierheim, die sich den ganzen Tag versteckt, sag mir, wie lange das dauert."
+    _judged(text, "keep")
+    handled, reply = _turn(text)
+    assert not handled and reply == ""
+    assert _entries() == ""
