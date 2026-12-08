@@ -137,3 +137,65 @@ def test_words_that_match_still_decide_without_asking_the_model(judge, installed
     ask = "use csv insights to read the csv export rows and totals in ~/Downloads/stall.csv"
     assert _matched_tool_skill_releases_the_lane(ask, dict(OWNER)) is True
     assert judge.asked == []
+
+
+# Several ON tool skills that the words both pick. Mac recheck on main e7a7e77d: csv-insights was ranked first for an
+# ask about disk space and seated its whole body; the skill the ask was for no longer fitted the tool lane's share,
+# was dropped for budget, and the reply was tagged "Skill used: csv-insights".
+def _big(name: str, description: str, tools: tuple[str, ...]):
+    from core.plugin_skills import Skill
+
+    return Skill(
+        name=name, description=description, allowed_tools=tools, body=("Step. " * 500), plugin_id="registry-test",
+    )
+
+
+CSV_BIG = _big(
+    "csv-insights", "Read a CSV or spreadsheet export and answer questions about its rows, totals and odd entries.",
+    ("machine.read_file",),
+)
+DISK_BIG = _big(
+    "disk-space-advisor", "See which folders and files take the most disk space and what is safe to clear.",
+    ("machine.list_dir",),
+)
+_BOTH_WORDS = "My disk is almost full: give me totals per folder and the odd entries that are safe to clear"
+
+
+def _seated(ask: str) -> list[str]:
+    guidance = toa.skill_guidance_for(
+        ask, task_chars=toa.MAX_TOOL_LANE_SKILL_CHARS, doctrine_chars=toa.MAX_TOOL_LANE_DOCTRINE_CHARS,
+        source_context=dict(OWNER),
+    )
+    return [
+        str(row["name"]) for row in guidance.skills
+        if row.get("complete", True) and row.get("name") in ("csv-insights", "disk-space-advisor")
+    ]
+
+
+@pytest.mark.parametrize(("answer", "expected"), [(1, "csv-insights"), (2, "disk-space-advisor")])
+def test_when_the_words_pick_two_tool_skills_the_one_the_ask_is_for_is_seated(judge, installed, answer, expected):
+    from core.plugin_skills import rank_skills
+
+    installed["skills"] = (CSV_BIG, DISK_BIG, HABIT)
+    assert {s.name for s in rank_skills((CSV_BIG, DISK_BIG), _BOTH_WORDS, limit=3)} == {
+        "csv-insights", "disk-space-advisor",
+    }, "the premise: the words pick both"
+    judge.state["answer"] = answer
+    assert _seated(_BOTH_WORDS) == [expected], "only one body fits the tool lane, and it is the judged one"
+    assert toa.added_skill_for(_BOTH_WORDS, source_context=dict(OWNER)) == expected
+    assert len(judge.asked) == 1
+
+
+def test_a_judged_none_keeps_the_word_order(judge, installed):
+    from core.plugin_skills import rank_skills
+
+    installed["skills"] = (CSV_BIG, DISK_BIG)
+    judge.state["answer"] = 0
+    word_first = rank_skills((CSV_BIG, DISK_BIG), _BOTH_WORDS, limit=3)[0].name
+    assert _seated(_BOTH_WORDS) == [word_first]
+
+
+def test_one_tool_skill_picked_by_the_words_asks_nobody(judge, installed):
+    installed["skills"] = (CSV_BIG, DISK_BIG)
+    assert _seated("Which folders take the most disk space on this Mac?") == ["disk-space-advisor"]
+    assert judge.asked == []
