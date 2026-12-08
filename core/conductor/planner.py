@@ -493,6 +493,18 @@ def without_sentences_that_ask_nothing(original: str) -> str:
     return remainder or original
 
 
+def _written_in_another_language(text: str) -> bool:
+    """Whether ``text`` carries evidence of a language other than English. Unknown is not evidence."""
+    try:
+        from core.i18n.message_language import message_language
+        from core.response_language_policy import evidenced_input_language
+
+        language = evidenced_input_language(text) or message_language(text)
+    except Exception:
+        return False
+    return bool(language) and language != "en"
+
+
 def _without_clauses_that_ask_nothing(
     clauses: Sequence[ProposedClause], original: str, ledger: RequirementLedger | None = None
 ) -> list[ProposedClause]:
@@ -1926,6 +1938,25 @@ def _demand_only(request_text: str) -> str:
     return " ".join(str(clause.request_text or "").strip() for clause in kept).strip() or text
 
 
+def _proof_of_the_part_alone_may_serve(
+    proven: frozenset[str],
+    semantic_clause: TurnClause,
+    original_request: str,
+    propose_semantics: Callable[[str, str], str] | None,
+    runtime_owned_decomposition: bool,
+) -> bool:
+    """Whether a part the plan could not serve is put to the turn's proof on its own: only a part of a model-planned
+    message in another language, which the English head-word reader left untyped and the turn's proof gave no
+    verdict over. An English part is typed by that reader already, and a part with a verdict was read."""
+    return (
+        propose_semantics is not None
+        and not runtime_owned_decomposition
+        and semantic_clause.kind is ClauseKind.UNKNOWN
+        and _verdict_kind(proven) is None
+        and _written_in_another_language(original_request)
+    )
+
+
 def build_plan_from_clauses(
     clauses: Sequence[ProposedClause],
     *,
@@ -2078,6 +2109,28 @@ def build_plan_from_clauses(
                 dependency_values,
                 proven,
             )
+            if (spec is None or not argument_sets) and _proof_of_the_part_alone_may_serve(
+                    proven, semantic_clause, original_request, propose_semantics, runtime_owned_decomposition):
+                # The turn's proof is one bounded read of the whole message, and over a message of
+                # several questions it can leave one unread: Mac gate 3 on bcc893c (qwen3:8b) proved the
+                # recall of "Wie war nochmal der Code ...? Und wie lang ist der Rhein?" and nothing over
+                # the Rhine, so that part, untyped by the English head-word reader, was "Could not be
+                # answered". A part it left unread is put to the same proof on its own, once; whatever
+                # that proves is held to the same rules as the turn's.
+                try:
+                    alone = _proven_families_for_clause(
+                        capture_requirements(clause.request, propose=propose_semantics), clause.request)
+                except Exception:
+                    alone = frozenset()
+                if _verdict_kind(alone) is not None:
+                    spec, argument_sets, reason = _resolve_clause(
+                        clause,
+                        shared,
+                        semantic_clause,
+                        dependency_effects,
+                        dependency_values,
+                        proven | alone,
+                    )
 
         if spec is None or not argument_sets:
             node = _unresolved_node(plan_id, clause, reason, dependency_ids)
