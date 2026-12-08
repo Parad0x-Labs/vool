@@ -5996,7 +5996,7 @@
     "plugins.storage.failed": "Não foi possível ler a pasta de plugins ({folder}: {detail}); o app está funcionando sem plugins. Escolha \"Verificar novamente\" quando a pasta puder ser lida. Nada foi desativado nem alterado.",
     "disclosure.cloud_notice.text": "Você está enviando {what} para {to}. Para rever privacidade e permissões, vá para {link}.",
     "disclosure.cloud_notice.link": "Configurações > Privacidade",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Entendi",
     "disclosure.cloud_notice.your_message": "sua mensagem",
     "disclosure.cloud_notice.the_cloud": "o modelo na nuvem",
     "connections.category.sports.title": "Dados desportivos",

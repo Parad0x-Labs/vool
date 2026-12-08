@@ -5996,7 +5996,7 @@
     "plugins.storage.failed": "Der Plugin-Ordner konnte nicht gelesen werden ({folder}: {detail}); die App läuft ohne Plugins. Wähle „Erneut prüfen“, sobald der Ordner lesbar ist. Nichts wurde deaktiviert oder geändert.",
     "disclosure.cloud_notice.text": "Du sendest {what} an {to}. Datenschutz und Berechtigungen prüfst du unter {link}.",
     "disclosure.cloud_notice.link": "Einstellungen > Datenschutz",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Verstanden",
     "disclosure.cloud_notice.your_message": "deine Nachricht",
     "disclosure.cloud_notice.the_cloud": "das Cloud-Modell",
     "connections.category.sports.title": "Sportdaten",
