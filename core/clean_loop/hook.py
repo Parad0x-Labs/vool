@@ -1171,10 +1171,16 @@ def fallback_answer(
     run adds the opening sentence of its own reply to it, so the owner learns both."""
     from core.clean_loop import outcome as _outcome
 
+    context = source_context if isinstance(source_context, dict) else {}
     kind = _outcome.of(result)
+    # A reply its lane did not mark, composed by the model with nothing behind it, on a turn whose recall held nothing:
+    # covered as the recall's own "not saved" is. Its own words may still help, so a look that finds nothing leaves it.
+    unbacked = not kind and _outcome.recall_of(context) == _outcome.EMPTY and _rests_on_nothing(result, context)
+    if unbacked:
+        kind = _outcome.EMPTY
+        _LOG.info("clean loop fallback: the turn's recall held nothing and its reply rests on no evidence")
     if not kind:
         return None
-    context = source_context if isinstance(source_context, dict) else {}
     lane = str(result.get("route_reason") or result.get("route") or "unknown")
     why = _fallback_eligible(
         agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
@@ -1198,13 +1204,13 @@ def fallback_answer(
                 agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
             )
             ending = "answered" if answered is not None else "stood"
-            if answered is None:
+            if answered is None and not unbacked:
                 # The seam's own run looked and found nothing (`_remember_look`): the turn is put back as the lane
                 # left it, and the look answers below.
                 look = context.pop(_LOOKED_KEY, None)
                 if isinstance(look, LoopLook):
                     held.restore(context)
-        if isinstance(look, LoopLook):
+        if isinstance(look, LoopLook) and not unbacked:
             # The loop looked this turn and found nothing: its own not-found answer, the only reply backed by a look
             # at the owner's things, leaves in place of a lane's reply that holds nothing. A lane whose source cannot
             # run adds its own reason, from its own reply, so the owner learns both. The loop never runs twice.
@@ -1229,6 +1235,25 @@ def fallback_answer(
     if answered is not None:
         answered["clean_loop_fallback"] = {"lane": lane, "outcome": kind}
     return answered
+
+
+def _rests_on_nothing(result: dict[str, Any], context: dict[str, Any]) -> bool:
+    """Whether ``result`` is a model's reply with no evidence behind it on this turn: the model wrote it, and no tool
+    ran or returned anything, no recall item or other observation was recorded, and nothing grounds the turn. Read
+    from the turn's receipts and ledger only."""
+    execution = result.get("model_execution") if isinstance(result.get("model_execution"), dict) else {}
+    if not execution.get("used_model"):
+        return False
+    if result.get("tool_receipts") or context.get("tool_receipts") or context.get("runtime_tool_observations"):
+        return False
+    if result.get("recall_found") or result.get("pending_proposals"):
+        return False
+    try:
+        from core.turn_model_call_ledger import turn_has_runtime_support, turn_tool_results
+
+        return not turn_has_runtime_support(context) and not turn_tool_results(context)
+    except Exception:
+        return False
 
 
 class _TurnState:

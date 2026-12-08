@@ -50,4 +50,25 @@ def stamp(result: Any, outcome: str) -> Any:
     return result
 
 
-__all__ = ["CANNOT_RUN", "EMPTY", "KEY", "OUTCOMES", "OutcomeText", "marked", "of", "stamp"]
+#: Where the turn's context keeps what its memory recall found for the ask, when the recall hands the turn on instead of
+#: replying: EMPTY when it held nothing the ask names. Read by the seam with the turn's evidence receipts
+#: (core.clean_loop.hook), never with the reply's words.
+RECALL_KEY = "_recall_evidence_outcome"
+
+
+def note_recall(context: Any, outcome: str) -> None:
+    """Note on the turn's context that its recall ended with ``outcome`` (nothing for an unknown outcome)."""
+    if isinstance(context, dict) and outcome in OUTCOMES:
+        context[RECALL_KEY] = outcome
+
+
+def recall_of(context: Any) -> str:
+    """The outcome the turn's recall noted (`note_recall`), or ""."""
+    outcome = context.get(RECALL_KEY) if isinstance(context, dict) else ""
+    return outcome if isinstance(outcome, str) and outcome in OUTCOMES else ""
+
+
+__all__ = [
+    "CANNOT_RUN", "EMPTY", "KEY", "OUTCOMES", "RECALL_KEY", "OutcomeText", "marked", "note_recall", "of", "recall_of",
+    "stamp",
+]
