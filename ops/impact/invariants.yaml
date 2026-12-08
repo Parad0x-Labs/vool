@@ -360,6 +360,23 @@ invariants:
     surfaces:
       - core/skill_keys.py
 
+  - id: INV-A-FILE-READ-GIVES-TEXT-NEVER-RAW-BYTES
+    statement: >
+      Reading one of the owner's files hands on words, never a binary file's raw bytes: a PDF read
+      through the workspace or the machine reader gives its text, a PDF with no text layer says so
+      and gives nothing else, other binary formats (zip, images, archives) are refused as text,
+      and a plain text file still reads as before.
+    scenario: "A tool skill reads the club statement PDF in Downloads and quotes its lines, not '%PDF-1.7 ...' and stream bytes."
+    severity: major
+    proofs:
+      - tests/test_a_file_read_of_a_pdf_gives_its_text_not_its_bytes.py
+    surfaces:
+      - core/runtime_execution_tools.py::_bytes_look_like_text
+      - core/runtime_execution_tools.py::_is_probably_text
+      - core/runtime_execution_tools.py::_pdf_text_for_read
+      - core/runtime_execution_tools.py::_read_machine_file
+      - core/runtime_execution_tools.py::_read_file
+
   - id: INV-CONNECTIONS-STATE-IS-WHAT-VOOL-USES
     statement: >
       Settings > Connections and VOOL's own tool list read the same truth: a service shows as
