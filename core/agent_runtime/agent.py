@@ -7675,6 +7675,10 @@ class VoolAgent(
     ) -> dict:
         if isinstance(response, str) and response.strip():
             # Words this lane composed, in the language the person asked in (core.i18n.composed_reply_language).
+            # The lane's evidence outcome is about what it held, not its words: it stays on the reply in any language.
+            from core.clean_loop import outcome as _evidence_outcome
+
+            lane_outcome = _evidence_outcome.of(response)
             try:
                 from core.i18n.composed_reply_language import in_the_asks_language
 
@@ -7683,6 +7687,8 @@ class VoolAgent(
                 )
             except Exception:
                 pass
+            if lane_outcome:
+                response = _evidence_outcome.marked(response, lane_outcome)
         kwargs: dict[str, Any] = {
             "session_id": session_id,
             "user_input": user_input,
