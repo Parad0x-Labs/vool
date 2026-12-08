@@ -99,11 +99,13 @@ def test_interrupted_context_blocks_serving_and_reload_keeps_complete_undo(serve
     (root/'AGENTS.md').write_text('Keep the orchard_folio checkpoint visible.\n')
     export=tmp_path/'fault-history.zip';export.write_bytes(_export_zip())
     active_rules()  # Canonical owner creates its schema before the real storage fault.
-    connection=get_connection()
-    connection.execute("CREATE TRIGGER import_rules_fault BEFORE INSERT ON user_rules WHEN NEW.created_turn LIKE 'chat-import:%' BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END")
-    connection.commit()
+    # The browser starts before the fault is planted: a lane without chromium skips at launch, and a fault planted
+    # first outlived that skip and failed every later chat import in the same pytest process (CI shard 1, Dec 8).
     manager,browser=launch_chromium()
+    connection=get_connection()
     try:
+        connection.execute("CREATE TRIGGER import_rules_fault BEFORE INSERT ON user_rules WHEN NEW.created_turn LIKE 'chat-import:%' BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END")
+        connection.commit()
         page=browser.new_page(viewport={'width':1120,'height':900})
         page.goto(base+'/settings#backup/chat_import');panel=_panel(page)
         panel.get_by_role('radio',name='A data export file (.zip)').check()
@@ -129,5 +131,5 @@ def test_interrupted_context_blocks_serving_and_reload_keeps_complete_undo(serve
         assert load_chat_namespace(sid).lifecycle_state=='deleted'
         assert (root/'AGENTS.md').read_text()=='Keep the orchard_folio checkpoint visible.\n'
     finally:
-        connection.execute('DROP TRIGGER import_rules_fault');connection.commit();connection.close()
+        connection.execute('DROP TRIGGER IF EXISTS import_rules_fault');connection.commit();connection.close()
         browser.close();manager.stop()
