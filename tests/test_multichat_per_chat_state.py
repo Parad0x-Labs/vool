@@ -102,7 +102,7 @@ class El {
   querySelectorAll() { return []; }
   setAttribute(k, v) { this.attrs[k] = v; }
   getAttribute(k) { return this.attrs[k]; }
-  addEventListener() {}
+  addEventListener(type, fn) { if (type === 'click') this._click = () => fn({ preventDefault() {} }); }
   remove() {}
 }
 const logEl = new El('div');
@@ -113,6 +113,7 @@ globalThis.logEl = logEl; globalThis.sendEl = sendEl;
 const inputEl = new El('textarea'); globalThis.inputEl = inputEl;
 globalThis.document = {
   createElement: (t) => new El(t),
+  createTextNode: (t) => ({ data: String(t), textContent: String(t) }),
   body: { classList: { contains: () => false, add: () => {}, remove: () => {}, toggle: () => {} } },
   getElementById: () => null,
   addEventListener: () => {},
@@ -820,3 +821,50 @@ def test_no_execution_path_resolves_ownership_from_the_display() -> None:
     # And the exemption must still be real -- a stale entry would silently widen the ban's hole.
     for exempt in paint_only_exemptions:
         assert exempt in runlife, f"exemption no longer present, remove it: {exempt}"
+
+
+def test_finishing_a_run_shows_the_first_cloud_notice_once_and_ok_marks_it_seen() -> None:
+    # finishRun asks the server whether the first-cloud-send notice is due (core/disclosure/settings.py).
+    # Due: exactly one notice goes up, naming what went and where, with OK; a second finished run while it
+    # is up adds none; OK takes it down and tells the server it was seen. Not due: nothing is shown.
+    data = _run(
+        """
+        const posted = [];
+        let due = { what: 'your message and 1 file', to: 'GLM 5.3 Flash' };
+        globalThis.fetch = (url, opts) => {
+          if (opts && opts.method === 'POST') { posted.push(JSON.parse(opts.body)); due = null; }
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(due ? { cloud_notice: due } : {}) });
+        };
+        const shown = [];
+        document.body.appendChild = (el) => { shown.push(el); return el; };
+        document.getElementById = (id) => shown.find(el => el.id === id && !el.gone) || null;
+        inputEl.closest = () => null;
+        const flush = () => new Promise(r => setTimeout(r, 0));
+        setDisplayedChat('chat-A');
+        finishRun(adoptRun('chat-A', newRun('chat-A')), 'completed', 'Complete');
+        await flush();
+        finishRun(adoptRun('chat-A', newRun('chat-A')), 'completed', 'Complete');
+        await flush();
+        const box = shown[0];
+        const words = box ? box.children[0].children.map(c => c.textContent || c.data || '').join('') : '';
+        const up = shown.filter(el => el.id === 'cloudNotice').length;
+        let okLabel = '';
+        if (box) {
+          const ok = box.children[1]; okLabel = ok.textContent;
+          box.remove = () => { box.gone = true; };
+          ok._click();
+        }
+        await flush();
+        finishRun(adoptRun('chat-A', newRun('chat-A')), 'completed', 'Complete');
+        await flush();
+        out({ up, words, okLabel, gone: !!(box && box.gone), posted,
+              after: shown.filter(el => el.id === 'cloudNotice').length });
+        """,
+    )
+    assert data["up"] == 1, "a due notice goes up once, not once per finished run"
+    assert "your message and 1 file" in data["words"] and "GLM 5.3 Flash" in data["words"]
+    assert "Settings > Privacy" in data["words"]
+    assert data["okLabel"] == "OK"
+    assert data["gone"] is True
+    assert data["posted"] == [{"cloud_notice_seen": True}]
+    assert data["after"] == 1, "once seen, a later finished run shows no new notice"

@@ -5022,58 +5022,6 @@ async function newChatInProject(pid) {
   // own slot discipline keeps this a no-op while a turn is already running.
   if (!isChatBusy(sid)) pumpQueue(sid);
 }
-// What the owner sends goes to the cloud model they picked without a stop (minimum friction by default). The
-// first cloud send of a fresh profile, from this app or the Locker, makes one notice due on the server
-// (core/disclosure/settings.py): what went, to where, and a link to Settings > Privacy. It never blocks anything
-// and stays until the owner presses OK or the link; then the server marks it seen for every surface.
-let _cloudNoticeChecking = false;
-async function maybeShowCloudNotice() {
-  if (_cloudNoticeChecking || document.getElementById('cloudNotice')) return;
-  _cloudNoticeChecking = true;
-  try {
-    const r = await fetch('/api/disclosure/settings', { cache: 'no-store' });
-    const j = r.ok ? await r.json() : null;
-    const n = j && j.cloud_notice;
-    if (!n || typeof n !== 'object') return;
-    showCloudNotice(String(n.what || ''), String(n.to || ''));
-  } catch (e) {
-    // A notice that cannot be read is not shown; nothing waits on it.
-  } finally {
-    _cloudNoticeChecking = false;
-  }
-}
-function showCloudNotice(what, to) {
-  if (document.getElementById('cloudNotice')) return;
-  const box = document.createElement('div'); box.id = 'cloudNotice'; box.className = 'cloud-notice'; box.setAttribute('role', 'status');
-  const text = document.createElement('div'); text.className = 'cloud-notice-text';
-  const sent = what || pageT('disclosure.cloud_notice.your_message', 'your message');
-  const sentence = pageT('disclosure.cloud_notice.text', "You're sending {what} to {to}. To review privacy and permissions, go to {link}.");
-  const done = (open) => {
-    box.remove();
-    fetch('/api/disclosure/settings', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ cloud_notice_seen: true }) }).catch(() => {});
-    if (open) openSettings('permissions/privacy_main');
-  };
-  // The sentence is the catalog's, filled in place: {link} becomes the link itself, the rest stays text.
-  String(sentence).split(/(\{what\}|\{to\}|\{link\})/).forEach(part => {
-    if (part === '{link}') {
-      const a = document.createElement('a'); a.href = '#'; a.className = 'cloud-notice-link';
-      a.textContent = pageT('disclosure.cloud_notice.link', 'Settings > Privacy');
-      a.addEventListener('click', e => { e.preventDefault(); done(true); });
-      text.appendChild(a);
-    } else if (part) {
-      text.appendChild(document.createTextNode(part === '{what}' ? sent : part === '{to}' ? (to || pageT('disclosure.cloud_notice.the_cloud', 'the cloud model')) : part));
-    }
-  });
-  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'cloud-notice-ok';
-  ok.textContent = pageT('disclosure.cloud_notice.ok', 'OK');
-  ok.addEventListener('click', () => done(false));
-  box.appendChild(text); box.appendChild(ok);
-  const foot = inputEl ? inputEl.closest('footer') : null;
-  const footTop = foot && !foot.hidden ? foot.getBoundingClientRect().top : 0;
-  if (footTop > 0) box.style.bottom = Math.max(12, Math.round(window.innerHeight - footTop + 10)) + 'px';
-  document.body.appendChild(box);
-}
 let _toastTimer = null;
 function toast(text, action) {
   let t = document.getElementById('nToast');
@@ -7361,6 +7309,58 @@ function runSummaryWords(text) {
   const said = String(text || '');
   const key = Object.prototype.hasOwnProperty.call(RUN_SUMMARY_KEYS, said.trim()) ? RUN_SUMMARY_KEYS[said.trim()] : '';
   return key ? pageT(key, said) : said;
+}
+// What the owner sends goes to the cloud model they picked without a stop (minimum friction by default). The
+// first cloud send of a fresh profile, from this app or the Locker, makes one notice due on the server
+// (core/disclosure/settings.py): what went, to where, and a link to Settings > Privacy. It never blocks anything
+// and stays until the owner presses OK or the link; then the server marks it seen for every surface.
+let _cloudNoticeChecking = false;
+async function maybeShowCloudNotice() {
+  if (_cloudNoticeChecking || document.getElementById('cloudNotice')) return;
+  _cloudNoticeChecking = true;
+  try {
+    const r = await fetch('/api/disclosure/settings', { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    const n = j && j.cloud_notice;
+    if (!n || typeof n !== 'object') return;
+    showCloudNotice(String(n.what || ''), String(n.to || ''));
+  } catch (e) {
+    // A notice that cannot be read is not shown; nothing waits on it.
+  } finally {
+    _cloudNoticeChecking = false;
+  }
+}
+function showCloudNotice(what, to) {
+  if (document.getElementById('cloudNotice')) return;
+  const box = document.createElement('div'); box.id = 'cloudNotice'; box.className = 'cloud-notice'; box.setAttribute('role', 'status');
+  const text = document.createElement('div'); text.className = 'cloud-notice-text';
+  const sent = what || pageT('disclosure.cloud_notice.your_message', 'your message');
+  const sentence = pageT('disclosure.cloud_notice.text', "You're sending {what} to {to}. To review privacy and permissions, go to {link}.");
+  const done = (open) => {
+    box.remove();
+    fetch('/api/disclosure/settings', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ cloud_notice_seen: true }) }).catch(() => {});
+    if (open) openSettings('permissions/privacy_main');
+  };
+  // The sentence is the catalog's, filled in place: {link} becomes the link itself, the rest stays text.
+  String(sentence).split(/(\{what\}|\{to\}|\{link\})/).forEach(part => {
+    if (part === '{link}') {
+      const a = document.createElement('a'); a.href = '#'; a.className = 'cloud-notice-link';
+      a.textContent = pageT('disclosure.cloud_notice.link', 'Settings > Privacy');
+      a.addEventListener('click', e => { e.preventDefault(); done(true); });
+      text.appendChild(a);
+    } else if (part) {
+      text.appendChild(document.createTextNode(part === '{what}' ? sent : part === '{to}' ? (to || pageT('disclosure.cloud_notice.the_cloud', 'the cloud model')) : part));
+    }
+  });
+  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'cloud-notice-ok';
+  ok.textContent = pageT('disclosure.cloud_notice.ok', 'OK');
+  ok.addEventListener('click', () => done(false));
+  box.appendChild(text); box.appendChild(ok);
+  const foot = inputEl ? inputEl.closest('footer') : null;
+  const footTop = foot && !foot.hidden ? foot.getBoundingClientRect().top : 0;
+  if (footTop > 0) box.style.bottom = Math.max(12, Math.round(window.innerHeight - footTop + 10)) + 'px';
+  document.body.appendChild(box);
 }
 function finishRun(run, kind, summaryText, tsIso) {
   if (run.ended) return; run.ended = true; run.status = kind;
