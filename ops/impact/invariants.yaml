@@ -107,6 +107,18 @@ exemptions:
       the spend gates in core/wallet/limits.py. Its bytes are held by
       tests/wallet/test_wallet_paykit_signer_guards.py and tests/wallet/test_wallet_paykit_guards.py.
 
+  - unit: core/working_mark.py
+    reason: >
+      The working card's animated logo: static SVG and CSS markup for the bulbs of the VOOL mark.
+      It reads nothing, saves nothing, sends nothing and decides nothing about an answer; its
+      markup and reduced-motion rest state are held by tests/test_vool_working_mark.py.
+  - unit: core/working_words.py
+    reason: >
+      The playful English title words shown on the working card while a turn runs. Decoration
+      only: approval, price, review and finished states keep their plain words, and nothing here
+      reads, saves or sends anything. Its word list and the states that never use it are held by
+      tests/test_working_card_words_and_rows.py.
+
 invariants:
   - id: INV-RAW-OUTPUT-ONLY
     statement: >
