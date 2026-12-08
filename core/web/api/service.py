@@ -2635,9 +2635,15 @@ def _dispatch_get(
             policy = _cep.load_policy()
             payload["model"] = policy.model or ""
             payload["mode"] = policy.mode
+            # The free cloud lane is its own switch, separate from `mode`: report it so the pill and
+            # Settings never say "off" while free cloud models can still answer.
+            payload["free_cloud_enabled"] = bool(policy.free_cloud_enabled)
+            payload["auto_free_model"] = str(policy.auto_free_model or "auto")
         except Exception:
             payload["model"] = ""
             payload["mode"] = ""
+            payload["free_cloud_enabled"] = False
+            payload["auto_free_model"] = ""
         return apply_runtime_headers(json_response(200, payload), runtime)
 
     if normalized_path == "/api/update/status":
