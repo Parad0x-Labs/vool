@@ -2607,7 +2607,9 @@ class ResearchToolLoopFacadeMixin:
                 "status": "source_not_connected",
                 "mode": "tool_failed",
                 "task_outcome": "blocked",
-                "details": {"source": "mail", "connected": False, "executed": False},
+                # The mailbox cannot be read this turn (core.clean_loop.outcome): the turn's fallback seam may
+                # read the owner's files.
+                "details": {"source": "mail", "connected": False, "executed": False, "evidence_outcome": "cannot_run"},
                 "learned_plan": None,
                 "workflow_summary": "- mailbox ask with no email account connected; answered from that fact, no model call",
             }

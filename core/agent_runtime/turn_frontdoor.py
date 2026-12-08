@@ -371,6 +371,8 @@ def _currency_reply(
             # (0.7.8 sweep 2026-11-12 flagged "runtime policy" wording on a web-off profile).
             "response": _fx_web_off_text(source),
             "grounded": "retrieval_disabled_declined",
+            # The rate lookup cannot run this turn (core.clean_loop.outcome).
+            "evidence_outcome": "cannot_run",
         }
     elif (
         reply is not None
@@ -1109,15 +1111,19 @@ def handle_turn_frontdoor(
                     record_deterministic_render(source_context, money_reply.text, route="wallet_money_question")
                 except Exception:
                     pass
+            # Crypto switched off, or no wallet yet: the wallet cannot be read this turn (core.clean_loop.outcome), and
+            # the turn's fallback seam may read the owner's files. Read from the answer's own state, never its words.
+            from core.clean_loop import outcome as _evidence_outcome
+
             return {
-                "result": agent._fast_path_result(
+                "result": _evidence_outcome.stamp(agent._fast_path_result(
                     session_id=session_id,
                     user_input=effective_input,
                     response=money_reply.text,
                     confidence=0.95,
                     source_context=source_context,
                     reason="wallet_money_question",
-                )
+                ), _evidence_outcome.CANNOT_RUN if money_reply.state in {"wallet_off", "no_wallets"} else "")
             }
 
     # "How does the spend cap work / can you guarantee my $5 limit?" — answered from the real
@@ -1590,15 +1596,17 @@ def handle_turn_frontdoor(
             )
         if currency_reply is not None:
             whole_turn_answered = True
+            from core.clean_loop import outcome as _evidence_outcome
+
             return {
-                "result": agent._fast_path_result(
+                "result": _evidence_outcome.stamp(agent._fast_path_result(
                     session_id=session_id,
                     user_input=effective_input,
                     response=str(currency_reply["response"]),
                     confidence=0.95,
                     source_context=source_context,
                     reason=f"currency_{currency_reply['kind']}_fast_path",
-                )
+                ), _evidence_outcome.of(currency_reply))
             }
         if len(currency_coverage.consumed) <= 1:
             _attach_currency_grounding(source_context, effective_input, session_id=session_id)
@@ -2699,7 +2707,11 @@ def handle_turn_frontdoor(
                     success=False, status="web_off", task_outcome="refused",
                     refused_request={"reason": _plain_reason, "request": str(effective_input or "")},
                 )
-                return {"result": _refused}
+                # The lookup cannot run this turn (core.clean_loop.outcome): the turn's fallback seam may read the
+                # owner's files first.
+                from core.clean_loop.outcome import CANNOT_RUN, stamp
+
+                return {"result": stamp(_refused, CANNOT_RUN)}
 
     # The lane's conversation row is held until this door SERVES its result: a refusal or a slice
     # answer set aside below is not this message's turn, and the lane that does answer records it.

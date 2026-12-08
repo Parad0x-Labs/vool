@@ -787,6 +787,32 @@ def turn_tool_results(source_context: dict[str, Any] | None) -> list[tuple[str, 
         return []
 
 
+def tool_marks(source_context: dict[str, Any] | None) -> tuple[int, int]:
+    """How many tools and tool results this turn's ledger lists now, for `restore_tool_marks`; (0, 0) with none."""
+    try:
+        with _LOCK:
+            ledger = _ledger(source_context)
+            return (len(ledger.tools), len(ledger.tool_results)) if ledger is not None else (0, 0)
+    except Exception:
+        return (0, 0)
+
+
+def restore_tool_marks(source_context: dict[str, Any] | None, marks: tuple[int, int]) -> None:
+    """Drop the tools and tool results this turn's ledger listed after `tool_marks` returned ``marks``: work whose
+    reply was never served is not what the served reply is checked against. Provider calls are never dropped: what
+    was spent stays counted. Never raises."""
+    try:
+        tools, results = (max(0, int(mark)) for mark in marks)
+        with _LOCK:
+            ledger = _ledger(source_context)
+            if ledger is None:
+                return
+            del ledger.tools[tools:]
+            del ledger.tool_results[results:]
+    except Exception:
+        return
+
+
 def turn_model_calls(source_context: dict[str, Any] | None) -> int:
     """Provider calls entered so far on this turn. 0 when nothing was counted for it."""
     try:
@@ -938,6 +964,8 @@ __all__ = [
     "record_tool_execution",
     "record_tool_result",
     "reset_for_tests",
+    "restore_tool_marks",
+    "tool_marks",
     "turn_call_accounting",
     "turn_model_calls",
     "turn_presentation_selection",
