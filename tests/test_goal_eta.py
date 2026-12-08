@@ -10,10 +10,9 @@ from __future__ import annotations
 
 import json
 import re
-
-from core.goal_progress_fragment import render_goal_progress_fragment
 import time
 
+from core.goal_progress_fragment import render_goal_progress_fragment
 from core.goal_workflow import goal_eta_seconds, goal_public_view
 from tests.chat_page_js_harness import run_node
 
