@@ -5996,7 +5996,7 @@
     "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié.",
     "disclosure.cloud_notice.text": "Vous envoyez {what} à {to}. Pour revoir la confidentialité et les autorisations, allez dans {link}.",
     "disclosure.cloud_notice.link": "Réglages > Confidentialité",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Compris",
     "disclosure.cloud_notice.your_message": "votre message",
     "disclosure.cloud_notice.the_cloud": "le modèle cloud",
     "connections.category.sports.title": "Données sportives",
