@@ -465,6 +465,10 @@ def _x_editorial_backstop(text: str, source_context: dict[str, object] | None) -
     return application.text
 
 
+#: The same reader under a name the function below does not shadow with its own local of that name.
+_this_turn_user_text = _current_user_text
+
+
 def _validate_final_chat_output(
     text: str,
     *,
@@ -472,6 +476,15 @@ def _validate_final_chat_output(
 ) -> str:
     """Backstop the exact text rendered and later retained as chat memory."""
     text = _x_editorial_backstop(text, source_context)
+    try:
+        # A reply composed in English for an ask in another language -- a lane's notice, the fallback after a failed
+        # synthesis -- is given in the ask's language (core.i18n.composed_reply_language), before the checks below.
+        from core.i18n.composed_reply_language import in_the_asks_language
+
+        ctx = source_context if isinstance(source_context, dict) else None
+        text = in_the_asks_language(str(text or ""), _this_turn_user_text(ctx), source_context=ctx)
+    except Exception:
+        pass
     raw_contract = raw_output_contract_from_metadata(source_context)
     ordinary_policy = dict(
         (source_context or {}).get("ordinary_chat_output_policy") or {}

@@ -483,8 +483,13 @@ def arbitrate_followup(
     parse: Callable[[str], str | None] | None = None,
     patient: bool = False,
     timeout_s: float | None = None,
+    max_output_tokens: int = 24,
+    json_format: bool = True,
 ) -> str | None:
     """``"yes"`` / ``"no"``, or None (disabled, no model, breaker open, error, unparseable).
+
+    `max_output_tokens` and `json_format` let a call that writes text rather than a verdict (`render_in_language`)
+    go out through this same sealed site; every judgement keeps the defaults.
 
     `patient` is for a judgement the turn cannot do without (the tool ask: without it a tool asked for in other
     words or another language is not offered at all). It is asked even while the model's breaker is open; the owner
@@ -516,10 +521,11 @@ def arbitrate_followup(
             "model": model,
             "messages": [{"role": "user", "content": prompt or _followup_prompt(request, reason, message)}],
             "stream": False,
-            "format": "json",
+            **({"format": "json"} if json_format else {}),
             "think": False,
             **ollama_direct_residency_fields(),
-            "options": {"temperature": 0, "num_predict": 24, **_arbiter_runner_options(model, runner_role)},
+            "options": {"temperature": 0, "num_predict": int(max_output_tokens),
+                        **_arbiter_runner_options(model, runner_role)},
         }
         permit = seal_direct_provider_invocation(
             destination_url=_ollama_chat_url(),
@@ -530,7 +536,7 @@ def arbitrate_followup(
             request_id=str(request_id or "").strip() or f"{operation}-{uuid.uuid4().hex}",
             context_manifest={"chat_id": str(chat_id or ""), "project_id": "", "items_included": [],
                               "items_excluded": [], "capsule_version": "none"},
-            max_output_tokens=24,
+            max_output_tokens=int(max_output_tokens),
         )
         from core.turn_model_call_ledger import record_provider_call
 
@@ -1843,6 +1849,43 @@ def _told_as_fact_prompt(sentence: str) -> str:
         f'Said: "{flat}" ->',
         'Reply with ONLY the JSON object: {"answer": "yes"} or {"answer": "no"}',
     ])
+
+
+def render_in_language(
+    text: str,
+    language: str,
+    *,
+    request_id: str = "",
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``text`` rewritten in ``language`` (an English language name) by the model that answers the turn, or None.
+
+    For words VOOL composed itself (a fast path's reply, a fallback notice) on a turn asked in another language. Same
+    model and same sealed site as the turn's judgements: the loaded local model, else the judge bound for the turn
+    (the owner's own model). The caller checks that nothing but the wording changed; None leaves the text as it is."""
+    body = str(text or "").strip()
+    name = str(language or "").strip()
+    if not body or not name:
+        return None
+    prompt = (
+        f"Rewrite the message below in {name}. Keep every number, date, amount, file name, folder path, web address, "
+        "quoted text, code and list item exactly as it is written, and keep the line breaks. Do not add, drop or "
+        "explain anything. Reply with the rewritten message only.\n\nMESSAGE:\n" + body
+    )
+
+    def raw(content: str) -> str | None:
+        clean = str(content or "").strip()
+        return clean or None
+
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(prompt, source_context, parse=raw)
+    return arbitrate_followup(
+        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context, prompt=prompt,
+        operation="reply_language_render", model=model, runner_role="general", call_role=_judgement_role(),
+        parse=raw, timeout_s=60.0, max_output_tokens=min(2048, 64 + len(body) // 2), json_format=False,
+    )
 
 
 def arbitrate_lasting_fact(
