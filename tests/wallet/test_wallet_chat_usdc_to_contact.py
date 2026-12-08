@@ -11,7 +11,7 @@ import pytest
 
 from core.contacts import store
 from tests.wallet._simulated_solana import USDC_MAINNET_MINT
-from tests.wallet.test_wallet_usdt_send import PIN, SOLANA_MAINNET, _approve, _propose, chain  # noqa: F401  (fixture)
+from tests.wallet.test_wallet_usdt_send import PIN, SOLANA_MAINNET, _approve, _propose, chain
 
 pytestmark = [pytest.mark.safety]
 OWNER = store.ACTOR_OWNER
