@@ -3169,7 +3169,60 @@ def _csv_files_in_phone_folders(folders: tuple[str, ...], source_context: dict |
     return found, refusal
 
 
-def answer_spreadsheet_question(question: Any, *, source_context: dict | None) -> Any:
+_NAMED_TABLE_FILE_RE = re.compile(
+    r"(?<![\w.-])(?P<path>(?:[~/][^\s`\"']*/)?(?P<name>[^\s/`\"'<>]+\.csv))\b", re.IGNORECASE
+)
+
+
+def _named_table_file(text: str) -> tuple[str, str]:
+    """The csv the ask names, as (what was typed, its file name): ``sales-2024.csv`` or ``~/Downloads/x/caja.csv``.
+    ("", "") when the ask names the table only in words ("my bank csv")."""
+    match = _NAMED_TABLE_FILE_RE.search(str(text or ""))
+    if match is None:
+        return "", ""
+    return match.group("path").strip(), match.group("name").strip()
+
+
+def _the_named_file_only(paths: list[str], typed: str, name: str) -> list[str]:
+    """The paths that are the file the person named: the same place when they typed a path, else the same file name."""
+    if "/" in typed:
+        try:
+            wanted = os.path.realpath(os.path.expanduser(typed))
+        except (OSError, ValueError):
+            return []
+        return [path for path in paths if os.path.realpath(str(path)) == wanted]
+    return [path for path in paths if os.path.basename(str(path)).lower() == name.lower()]
+
+
+def _named_table_file_missing(named: str, everywhere: list[str], searched: str) -> Any:
+    """The fail-closed reply for a named table file that is not there: say so, show the near ones, total nothing.
+
+    Mac recheck on main e7a7e77d: "What were the total units in ~/Downloads/vool-skill-test/allotment-shop-sales-2024
+    .csv?" (no such file) was answered from allotment-shop-sales.csv, the newest csv the search found, with no word
+    that the file asked for is not there. A number from another file is a wrong answer that looks right."""
+    from core.runtime_execution_tools import RuntimeExecutionResult
+
+    stem = named.rsplit(".", 1)[0].lower()
+    words = [word for word in re.split(r"[\W_]+", stem) if len(word) >= 3 and not word.isdigit()]
+    near = [
+        path for path in everywhere
+        if str(path).lower().endswith(".csv")
+        and any(word in os.path.basename(str(path)).lower() for word in words)
+    ][:3]
+    lines = [f"There is no file called {named} in {searched}, so I have not totalled anything."]
+    if near:
+        lines.append(
+            "Files with a similar name: "
+            + ", ".join(_home_relative_safe_machine_path(Path(path)) for path in near)
+            + ". Say which one you mean."
+        )
+    return RuntimeExecutionResult(
+        handled=True, ok=True, status="executed", response_text=" ".join(lines),
+        details={"matches": [], "observation": {"intent": "spreadsheet.question", "found": 0, "named": named}},
+    )
+
+
+def answer_spreadsheet_question(question: Any, *, source_context: dict | None, user_input: str = "") -> Any:
     """Answer a totals question about the owner's own csv file by reading the file it names.
 
     "i downloaded my bank thing as a csv, how much did i spend in october? not counting the
@@ -3191,6 +3244,7 @@ def answer_spreadsheet_question(question: Any, *, source_context: dict | None) -
         everywhere, under_places = in_folders, in_folders
         matches = _csv_named_first(in_folders, tuple(question.file_words))
         searched = "the folders this phone can use"
+        typed, named = _named_table_file(user_input)
     else:
         found = execute_authorized_runtime_tool(
             "machine.find_file", {"name": ".csv"}, source_context=dict(source_context or {})
@@ -3202,6 +3256,16 @@ def answer_spreadsheet_question(question: Any, *, source_context: dict | None) -
         everywhere = list((getattr(found, "details", None) or {}).get("matches") or [])
         matches, under_places = _csv_files_under_home_places(everywhere, tuple(question.file_words))
         searched = "Desktop, Downloads or Documents"
+        typed, named = _named_table_file(user_input)
+    if named:
+        # The person named the file: that file and no other. The newest csv the words find is a guess, and a total
+        # from a guessed file is a wrong answer that looks right.
+        matches = _the_named_file_only(list(under_places), typed, named)
+        if not matches:
+            if "/" in typed and os.path.isfile(os.path.expanduser(typed)):
+                # It is there, outside the folders this lane totals from: the turn goes on to the lanes that read it.
+                return None
+            return _named_table_file_missing(named, list(everywhere), searched)
     if not matches:
         lines = [f"No CSV file found in {searched}."]
         elsewhere = [
@@ -3683,7 +3747,7 @@ def maybe_handle_direct_machine_read_request(
     if spreadsheet_q is not None:
         project_file_named = _names_a_bound_project_file(user_input, source_context)
     if spreadsheet_q is not None and not project_file_named:
-        answered = answer_spreadsheet_question(spreadsheet_q, source_context=source_context)
+        answered = answer_spreadsheet_question(spreadsheet_q, source_context=source_context, user_input=user_input)
         if answered is not None:
             return _machine_tool_fast_path_result(
                 agent,
