@@ -41,6 +41,11 @@ def machine(monkeypatch):
     monkeypatch.setattr(memory_first_router, "_local_model_free_memory_gb", lambda: reading["free"])
     monkeypatch.setattr(memory_first_router, "_recent_resident_model_tags", lambda: reading["resident"])
     monkeypatch.setattr(memory_first_router, "_cached_default_model_tag", lambda: reading["default"])
+    # Which model passed its final-answer check is a different contract; a verdict another test
+    # left in the certification cache must not decide this machine's pick.
+    import core.final_answer_authorship as final_answer_authorship
+
+    monkeypatch.setattr(final_answer_authorship, "unready_local_model_names", lambda _manifests: frozenset())
     return reading
 
 
