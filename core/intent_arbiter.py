@@ -1403,6 +1403,73 @@ def arbitrate_named_fact(
     return int(named) if named is not None else None
 
 
+SKILLS_ASKED = 30
+_SKILL_CARD_CHARS = 200
+
+
+def _skill_pick_prompt(request: str, skills: list[tuple[str, str]]) -> str:
+    """One question over a numbered list: which ONE of the person's turned-on skills is this request for?
+
+    The person's skills are matched by shared words first (`core.plugin_skills.rank_skills`). Words are not
+    meaning: an ask in another language, or one that names a file instead of the skill's topic, shares none
+    ("Dans ~/Downloads/ventes.csv, quelles lignes sont vides ?" beside csv-insights). This asks the turn's own
+    model, in any language, when the words picked nothing."""
+    flat = lambda text, n: " ".join(str(text or "").split())[:n]  # noqa: E731
+    lines = [
+        "A person wrote to their assistant. The person turned on the skills below; each says what it is for.",
+        "Question: is the message asking the assistant to do the work ONE of these skills is for, in any language "
+        "and any words? Which one?",
+        'Answer {"answer": N} with the number of that skill.',
+        'Answer {"answer": 0} when the message asks for none of them: small talk, a general question, a fact the '
+        "person states, or work none of these skills does. A skill that is merely about a similar topic is not it.",
+        "",
+        'Skills: 1. "csv-insights: Read a CSV or spreadsheet export and answer questions about its rows and totals." '
+        '2. "habit-builder: Plan a small daily habit." Message: "¿Qué semana vendió más en ~/Downloads/caja.csv?" '
+        '-> {"answer": 1}',
+        'Skills: 1. "pdf-share-check: Before sharing a PDF, list the personal details it exposes." Message: '
+        '"Zanim wyślę ~/Desktop/umowa.pdf, co tam jest prywatnego?" -> {"answer": 1}',
+        'Skills: 1. "csv-insights: Read a CSV ... and answer questions about its rows." Message: "what is a CSV file?" '
+        '-> {"answer": 0}',
+        'Skills: 1. "habit-builder: Plan a small daily habit." Message: "thanks, that helps" -> {"answer": 0}',
+        "",
+        f'Message: "{flat(request, 400)}" Skills:',
+    ]
+    lines += [
+        f'{number}. "{flat(name, 60)}: {flat(description, _SKILL_CARD_CHARS)}"'
+        for number, (name, description) in enumerate(skills, 1)
+    ]
+    lines.append('Reply with ONLY the JSON object: {"answer": N}')
+    return "\n".join(lines)
+
+
+def arbitrate_skill_pick(
+    request: str,
+    skills: list[tuple[str, str]],
+    *,
+    request_id: str = "",
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> int | None:
+    """Which of ``skills`` (name, what it is for) this request asks to use: its place from 1, 0 for none, or None
+    when nothing judged it. The same sealed site and model as the turn's other judgements; at most
+    `SKILLS_ASKED` skills are read. None and 0 pick nothing."""
+    asked = [(str(name or ""), str(description or "")) for name, description in skills][:SKILLS_ASKED]
+    if not str(request or "").strip() or not any(name.strip() for name, _ in asked):
+        return None
+    prompt = _skill_pick_prompt(request, asked)
+    reader = _named_fact_reader(len(asked))
+    model = _judge_model_for(source_context)
+    if not model:
+        picked = _judged_for_the_turn(prompt, source_context, reader)
+    else:
+        picked = arbitrate_followup(
+            "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
+            prompt=prompt, operation="skill_pick_arbitration", model=model,
+            runner_role="general", call_role=_judgement_role(), parse=reader,
+        )
+    return int(picked) if picked is not None else None
+
+
 def _forget_targets_prompt(message: str, held: list[str]) -> str:
     """One question over a numbered list: which of the things the person told the assistant does the message ask it
     to forget? Several when it names several ("everything about my tent"). The examples are in several languages: a
