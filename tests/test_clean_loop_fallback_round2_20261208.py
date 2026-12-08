@@ -106,18 +106,26 @@ def test_the_web_off_lookup_refusal_reaches_the_seam_and_meets_the_files(seam, c
     assert "clean loop fallback: lane=web_off_lookup_refusal outcome=cannot_run result=answered" in caplog.text
 
 
-def test_the_web_off_lookup_refusal_stands_unchanged_when_the_files_do_not_answer(seam):
+def test_the_web_off_lookup_refusal_follows_the_files_not_found_answer_when_they_do_not_answer(seam, caplog):
+    # Round 4 contract: the files were read and did not answer, so the reply says what was opened and that it is not
+    # there, then the lookup refusal's own first sentence: the owner learns both. Through run_once, so no claim or
+    # finalization gate after the seam withdraws it or adds to it.
     agent, model, _home = seam
+    caplog.set_level(logging.INFO, logger="core.clean_loop.hook")
     model.loop_replies[:] = _READ_AND_ANSWER
     model.verdict = "no"
     from core.remote_fetch_policy import lookup_unavailable_reason
 
     context = _context()
-    stood = agent.run_once("look up online when the vegetable patch rent is due", source_context=context)
-    assert stood["response"] == lookup_unavailable_reason(context)
-    assert stood[evidence_outcome.KEY] == evidence_outcome.CANNOT_RUN
-    assert stood.get("refused_request", {}).get("reason") == "web_off_lookup_refusal"
-    assert context["clean_local_loop_route"] == hook.FALLBACK_STOOD
+    reply = agent.run_once("look up online when the vegetable patch rent is due", source_context=context)
+    refusal = lookup_unavailable_reason(context)
+    look = hook.LoopLook(reason="", searched=[], opened=[_LETTER], listed=[], receipts=[], trace={}, provider_id="",
+                         model_id="", model_calls=0)
+    assert reply["response"].startswith(hook.not_found_reply(look) + " ")
+    reason = reply["response"][len(hook.not_found_reply(look)) + 1:]
+    assert reason and refusal.startswith(reason) and reason != refusal  # the refusal's opening sentence
+    assert "machine.read_file" in {r["tool_name"] for r in reply["tool_receipts"]}
+    assert "clean loop fallback: lane=web_off_lookup_refusal outcome=cannot_run result=not_found" in caplog.text
 
 
 # --- R2-c: the loop looked and found nothing ----------------------------------------------------------------------
@@ -139,7 +147,9 @@ def test_a_lane_that_cannot_run_gives_way_to_the_loops_own_not_found_answer(seam
     answer = _fallback(agent, _lane_result(agent, context, NOWHERE), context, NOWHERE)
     assert answer is not None
     assert answer["response"].startswith("I looked through your files: opened " + _LETTER + ".")
-    assert NOT_FOUND_TEXT in answer["response"] and answer["response"].endswith("?")
+    # Round 4 contract: the lane's source could not run, so its own reason follows the not-found answer.
+    assert NOT_FOUND_TEXT in answer["response"]
+    assert answer["response"].endswith("? That source is switched off.")
     assert answer["clean_loop_fallback"] == {"lane": "wallet_money_question", "outcome": "cannot_run"}
     assert {r["tool_name"] for r in answer["tool_receipts"]} == {"machine.read_file"}
     assert context["clean_local_loop_route"] == hook.FALLBACK_NOT_FOUND

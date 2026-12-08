@@ -173,7 +173,6 @@ def test_an_answer_a_read_backs_and_the_judge_accepts_replaces_the_refusal(seam)
 @pytest.mark.parametrize(
     ("case", "replies", "verdict"),
     [
-        ("judge_says_no", _READ_AND_ANSWER, "no"),
         ("judge_unavailable", _READ_AND_ANSWER, ""),
         ("no_read", ['{"answer": "The plot rent is 38.50 EUR, payable by 1 April 2027."}'], "yes"),
         ("change_proposed", ['{"tool": "propose_change", "ops": [{"op": "mkdir", "path": "Documents/Plot"}],'
@@ -197,6 +196,25 @@ def test_every_other_ending_leaves_the_lanes_result_byte_identical(seam, monkeyp
     assert original == before
     assert original["response"] == before["response"] and original.get("tool_receipts") == before.get("tool_receipts")
     assert context["clean_local_loop_route"] == hook.FALLBACK_STOOD
+
+
+def test_a_read_the_judge_says_missed_gives_the_loops_not_found_answer(seam):
+    # Round 4 contract: the loop read a file and its reply was judged to give nothing of what was asked. The loop
+    # looked and found nothing, so its own not-found answer (what it opened) replaces the lane's "not saved" reply.
+    agent, model, _home = seam
+    model.loop_replies[:] = _READ_AND_ANSWER
+    model.verdict = "no"
+    context = _context()
+    original = _refusal(agent, context)
+    before = copy.deepcopy(original)
+    answer = _run(agent, original, context)
+    assert original == before
+    assert answer is not None
+    assert answer["response"].startswith("I looked through your files: opened Documents/Garden/plot-14-letter.txt.")
+    assert answer["response"].endswith("?")  # an empty lane adds no reason of its own
+    assert answer["clean_loop_fallback"] == {"lane": "memory_command", "outcome": "empty"}
+    assert {r["tool_name"] for r in answer["tool_receipts"]} == {"machine.read_file"}
+    assert context["clean_local_loop_route"] == hook.FALLBACK_NOT_FOUND
 
 
 def test_a_disclosure_stop_leaves_the_lanes_result(seam, monkeypatch):
@@ -264,7 +282,7 @@ def test_an_unmarked_result_or_a_turn_the_loop_already_had_is_left_alone(seam):
 def test_the_seam_runs_once_and_writes_the_rows_of_a_result_that_stands(seam):
     agent, model, _home = seam
     model.loop_replies[:] = _READ_AND_ANSWER
-    model.verdict = "no"
+    model.verdict = ""  # no judgement: the lane's result stands
     from core.agent_runtime import fast_command_surface
 
     written: list[dict] = []
