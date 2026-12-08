@@ -56,6 +56,8 @@ NO_REPLY_TEXT = "I couldn't put an answer together just now. Please try asking a
 TOOL_RESULT_HEADING = "[tool result]"
 STAGED_EVIDENCE_HEADING = "[Evidence gathered before you (read-only):]"
 PRIOR_EVIDENCE_HEADING = "[Evidence from your previous clean-loop turn in this session (read-only):]"
+#: The turn's reply language, named in its own message when the turn knows it.
+REPLY_LANGUAGE_LINE = "The owner wrote in {language}. Give your answer in {language}."
 
 
 def carries_owner_evidence(messages: Sequence[dict[str, str]]) -> bool:
@@ -228,6 +230,7 @@ def run_loop(
     prior_evidence: str = "",
     max_steps: int = DEFAULT_MAX_STEPS,
     looked: bool = False,
+    reply_language: str = "",
 ) -> LoopResult:
     max_steps = max(1, int(max_steps))
     messages: list[dict[str, str]] = [{"role": "system", "content": build_system_prompt(registry)}]
@@ -238,6 +241,9 @@ def run_loop(
     if prior_evidence.strip():
         user += f"\n\n{PRIOR_EVIDENCE_HEADING}\n"
         user += prior_evidence[:1500]
+    if str(reply_language or "").strip():
+        # Named in the turn's own message, never the system prompt, whose bytes stay the same on every call.
+        user += f"\n\n[{REPLY_LANGUAGE_LINE.format(language=str(reply_language).strip())}]"
     messages.append({"role": "user", "content": user})
     result = LoopResult(answer="")
     if staged:
