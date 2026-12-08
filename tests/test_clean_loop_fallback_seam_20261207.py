@@ -198,9 +198,10 @@ def test_every_other_ending_leaves_the_lanes_result_byte_identical(seam, monkeyp
     assert context["clean_local_loop_route"] == hook.FALLBACK_STOOD
 
 
-def test_a_read_the_judge_says_missed_gives_the_loops_not_found_answer(seam):
-    # Round 4 contract: the loop read a file and its reply was judged to give nothing of what was asked. The loop
-    # looked and found nothing, so its own not-found answer (what it opened) replaces the lane's "not saved" reply.
+def test_a_read_answer_only_the_judge_says_missed_is_withheld_and_replaces_the_refusal(seam):
+    # Round 5 contract (was round 4's not-found answer): the loop read a file, answered from it, its answer passed the
+    # loop's guards, and only the reply judge's verdict said it gives nothing of what was asked. That answer is
+    # withheld, not thrown away: the lane holds nothing either, so it replaces the lane's "not saved" reply.
     agent, model, _home = seam
     model.loop_replies[:] = _READ_AND_ANSWER
     model.verdict = "no"
@@ -210,11 +211,10 @@ def test_a_read_the_judge_says_missed_gives_the_loops_not_found_answer(seam):
     answer = _run(agent, original, context)
     assert original == before
     assert answer is not None
-    assert answer["response"].startswith("I looked through your files: opened Documents/Garden/plot-14-letter.txt.")
-    assert answer["response"].endswith("?")  # an empty lane adds no reason of its own
+    assert answer["response"] == "The plot rent is 38.50 EUR, payable by 1 April 2027."  # an empty lane adds no reason
     assert answer["clean_loop_fallback"] == {"lane": "memory_command", "outcome": "empty"}
     assert {r["tool_name"] for r in answer["tool_receipts"]} == {"machine.read_file"}
-    assert context["clean_local_loop_route"] == hook.FALLBACK_NOT_FOUND
+    assert context["clean_local_loop_route"] == hook.FALLBACK_WITHHELD
 
 
 def test_a_disclosure_stop_leaves_the_lanes_result(seam, monkeypatch):

@@ -31,6 +31,7 @@ NO_SHARED_WORD = "what does the vegetable patch cost per year?"
 #: Nothing in the home answers it.
 NOWHERE = "when is the compost collection day?"
 _LETTER = "Documents/Garden/plot-14-letter.txt"
+_READ_AND_MISS = [f'{{"tool": "read_file", "path": "{_LETTER}"}}', '{"answer": "' + NOT_FOUND_TEXT + '"}']
 
 
 def _admitted(agent, ask, context, **flags):
@@ -109,10 +110,12 @@ def test_the_web_off_lookup_refusal_reaches_the_seam_and_meets_the_files(seam, c
 def test_the_web_off_lookup_refusal_follows_the_files_not_found_answer_when_they_do_not_answer(seam, caplog):
     # Round 4 contract: the files were read and did not answer, so the reply says what was opened and that it is not
     # there, then the lookup refusal's own first sentence: the owner learns both. Through run_once, so no claim or
-    # finalization gate after the seam withdraws it or adds to it.
+    # finalization gate after the seam withdraws it or adds to it. (Round 5: the loop's answer here says it found
+    # nothing; an answer from the read that only the reply judge declined is withheld and goes out instead, round 5's
+    # own tests.)
     agent, model, _home = seam
     caplog.set_level(logging.INFO, logger="core.clean_loop.hook")
-    model.loop_replies[:] = _READ_AND_ANSWER
+    model.loop_replies[:] = _READ_AND_MISS
     model.verdict = "no"
     from core.remote_fetch_policy import lookup_unavailable_reason
 
@@ -130,8 +133,6 @@ def test_the_web_off_lookup_refusal_follows_the_files_not_found_answer_when_they
 
 # --- R2-c: the loop looked and found nothing ----------------------------------------------------------------------
 
-
-_READ_AND_MISS = [f'{{"tool": "read_file", "path": "{_LETTER}"}}', '{"answer": "' + NOT_FOUND_TEXT + '"}']
 
 
 def test_a_lane_that_cannot_run_gives_way_to_the_loops_own_not_found_answer(seam):
