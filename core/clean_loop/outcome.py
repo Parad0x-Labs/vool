@@ -6,8 +6,9 @@ turn's result as ``result["evidence_outcome"]``; the turn's one fallback seam (c
 reads only that field, never the reply's words. A reply nobody marked is not covered and keeps its old path.
 
 A reply that is returned as text before a result exists carries the mark on the text itself (``marked``). Any
-change to the text (a translation, a join) returns a plain string without it: the mark is lost, the old behaviour
-stands (fail closed).
+change to the text (a join, a rewrite) returns a plain string without it: the mark is lost, the old behaviour
+stands (fail closed). The one step that gives a lane's reply in the language of the ask (agent._fast_path_result)
+keeps the mark, since the outcome is about what the lane held, not its words.
 """
 from __future__ import annotations
 
