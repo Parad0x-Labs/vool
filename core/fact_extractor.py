@@ -469,6 +469,8 @@ class FactExtractor:
                 sources = _fact_sources(fact, turns)
                 if _said_as_a_tool_order(sources, turns):
                     continue
+                if fact in llm_facts and _told_beside_an_ask(sources, turns):
+                    continue
                 if any(carries(source, token) or (len(_learned_words(source)) >= 2 and carries(token, source))
                        for source in sources for token in forgotten):
                     continue
@@ -912,6 +914,28 @@ def _fact_sources(fact: ExtractedFact, turns: dict[int, str]) -> list[str]:
     if cited:
         return cited
     return [text for _number, text in sorted(turns.items()) if text.strip()]
+
+
+def _told_beside_an_ask(sources: list[str], turns: dict[int, str]) -> bool:
+    """Whether a learned fact comes from a turn that also asks something and holds no explicit keep ask.
+
+    The keep law is one law (decided Dec 1, `core.persistent_memory._asks_something_too`): beside a question or a
+    request a statement is that ask's background, and only an explicit remember keeps it. The turn's own keep step
+    obeys it; this extractor runs after the turn, on a small model, and did not. Mac recheck on main e7a7e77d: a French
+    ask comparing two offers ("Boutique X 42,00 avec livraison 3,50 ... Laquelle est la meilleure ?") was answered with
+    nothing kept, and about 90 s later both offer lines were in memory as learned context, with no card, and were
+    read back in another chat as "You told me"."""
+    from core.persistent_memory import _asks_something_too, _is_a_keep_ask
+
+    for text in turns.values():
+        if not any(source and source in text for source in sources):
+            continue
+        if not _asks_something_too(text):
+            continue
+        if any(_is_a_keep_ask(clause) for clause in _learned_clauses(text)):
+            continue
+        return True
+    return False
 
 
 def _merge_facts(facts: list[ExtractedFact]) -> list[ExtractedFact]:
