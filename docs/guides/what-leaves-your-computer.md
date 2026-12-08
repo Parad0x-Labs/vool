@@ -6,8 +6,9 @@ description: Review the exact request before files or remembered information go 
 
 When a chat first sends files or remembered information to a cloud model, VOOL shows a
 preview: **See what leaves your computer**. It shows the complete request and where it goes.
-Sensitive content and project rules can also ask for a preview. *Nothing is sent until you
-choose.*
+*Nothing is sent until you choose.* With the preview switched off in Settings, your saved
+facts and files go to the cloud model you chose without it; project rules set to ask, and
+private data sent by VOOL's own helper tasks, still ask for a preview.
 
 ## Choose what to send
 

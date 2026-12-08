@@ -190,7 +190,7 @@ def test_ascii_review_matches_the_bytes_an_outside_server_receives(cloud):
                "messages": [{"role": "user", "content": "Résumé: Živilė"}]}
     request = ModelRequest("answer", "question", metadata={})
     context = {"cloud": True, "chat_id": "wire-chat", "turn_id": "ascii-turn", "provider": "recording-provider",
-               "has_files": True, "sensitive": True, "attachments": (), "review_waits": True}
+               "has_files": True, "privacy_hold": True, "owner_sources": (), "attachments": (), "review_waits": True}
     with ThreadPoolExecutor() as executor:
         future = executor.submit(prepare, payload, url=url, request=request, context=context, encoder=encode_ascii_body)
         preview = _pending()
@@ -219,7 +219,7 @@ def test_replacement_covers_system_and_tool_description_but_never_protocol_ident
                "messages": [{"role": "user", "content": [{"type": "text", "text": "Text: mira@example.invalid."}]}],
                "tools": [{"type": "function", "function": {"name": "text", "description": "Email mira@example.invalid."}}]}
     context = {"cloud": True, "chat_id": "wire-chat", "turn_id": "protocol-turn", "provider": "recording-provider",
-               "has_files": True, "sensitive": True, "attachments": (), "review_waits": True}
+               "has_files": True, "privacy_hold": True, "owner_sources": (), "attachments": (), "review_waits": True}
     with ThreadPoolExecutor() as executor:
         future = executor.submit(prepare, payload, url="http://127.0.0.1:9/model", request=request, context=context)
         first = _pending()
@@ -248,7 +248,7 @@ def test_approved_bytes_cannot_be_sent_after_the_chat_privacy_epoch_changes(clou
     payload = {"model": "recording-provider", "messages": [{"role": "user", "content": "Cobalt Workshop"}]}
     request = ModelRequest("answer", "question", metadata={})
     context = {"cloud": True, "chat_id": "wire-chat", "turn_id": "erase-before-write", "provider": "recording-provider",
-               "has_files": True, "sensitive": True, "attachments": (), "review_waits": True}
+               "has_files": True, "privacy_hold": True, "owner_sources": (), "attachments": (), "review_waits": True}
     with ThreadPoolExecutor() as executor:
         future = executor.submit(prepare, payload, url=url, request=request, context=context)
         preview = _pending()

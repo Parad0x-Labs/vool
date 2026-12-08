@@ -4672,7 +4672,7 @@
     "disclosure.allow": "Galima siųsti į debesiją",
     "disclosure.loading": "Įkeliama…",
     "disclosure.setting_preview": "Rodyti, kas išsiunčiama, prieš debesijos modeliams pamatant mano failus",
-    "disclosure.setting_note": "Net ir išjungus šią parinktį jautriam turiniui ir projekto taisyklėms gali reikėti peržiūros.",
+    "disclosure.setting_note": "Kai tai išjungta, jūsų išsaugoti faktai ir failai be peržiūros siunčiami jūsų pasirinktam debesies modeliui. Projekto taisyklėms, kurios prašo patvirtinimo, ir privatiems duomenims, kuriuos siunčia VOOL pagalbinės užduotys, peržiūra vis tiek reikalinga.",
     "disclosure.project_rules": "Projekto debesijos taisyklės",
     "disclosure.saved": "Išsaugota.",
     "disclosure.no_projects": "Sukurkite projektą ir pasirinkite, kuriuos aplankus gali matyti debesijos modeliai.",
@@ -6009,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
     "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

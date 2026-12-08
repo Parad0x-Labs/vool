@@ -4672,7 +4672,7 @@
     "disclosure.allow": "क्लाउड पर भेजने की अनुमति",
     "disclosure.loading": "लोड हो रहा है…",
     "disclosure.setting_preview": "क्लाउड मॉडल मेरी फ़ाइलें देखें, उससे पहले दिखाएँ कि क्या भेजा जाएगा",
-    "disclosure.setting_note": "इसे बंद करने पर भी संवेदनशील सामग्री और प्रोजेक्ट नियमों के लिए पूर्वावलोकन आवश्यक हो सकता है।",
+    "disclosure.setting_note": "इसे बंद करने पर आपके सहेजे गए तथ्य और फ़ाइलें बिना पूर्वावलोकन के आपके चुने हुए क्लाउड मॉडल को जाती हैं। पूछने के लिए सेट किए गए प्रोजेक्ट नियमों और VOOL के अपने सहायक कार्यों द्वारा भेजे गए निजी डेटा के लिए अब भी पूर्वावलोकन चाहिए।",
     "disclosure.project_rules": "प्रोजेक्ट के क्लाउड नियम",
     "disclosure.saved": "सहेजा गया।",
     "disclosure.no_projects": "प्रोजेक्ट बनाएँ और चुनें कि क्लाउड मॉडल कौन से फ़ोल्डर देख सकते हैं।",
@@ -6009,7 +6009,7 @@
     "connections.provider.api_tennis.what": "टेनिस के कार्यक्रम, लाइव स्कोर और रैंकिंग। सशुल्क प्लान।",
     "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।"
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4672,7 +4672,7 @@
     "disclosure.allow": "Darf in die Cloud",
     "disclosure.loading": "Wird geladen…",
     "disclosure.setting_preview": "Zeigen, was gesendet wird, bevor Cloud-Modelle meine Dateien sehen",
-    "disclosure.setting_note": "Vertrauliche Inhalte und Projektregeln können auch bei ausgeschalteter Option eine Vorschau verlangen.",
+    "disclosure.setting_note": "Ist dies ausgeschaltet, gehen deine gespeicherten Fakten und Dateien ohne Vorschau an das von dir gewählte Cloud-Modell. Projektregeln, die nachfragen, und private Daten, die VOOLs eigene Hilfsaufgaben senden, brauchen weiterhin eine Vorschau.",
     "disclosure.project_rules": "Cloud-Regeln des Projekts",
     "disclosure.saved": "Gespeichert.",
     "disclosure.no_projects": "Erstellen Sie ein Projekt, um die für Cloud-Modelle zugänglichen Ordner festzulegen.",
@@ -6009,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Tennis-Spielpläne, Live-Ergebnisse und Ranglisten. Kostenpflichtiger Tarif.",
     "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
