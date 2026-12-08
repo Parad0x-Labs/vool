@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Deine Worte stehen wieder im Feld. Hänge die Dateien erneut an und sende dann.",
     "msg.retry_nothing": "Diese Nachricht bestand nur aus Anhängen. Hänge sie erneut an, um noch einmal zu fragen.",
     "msg.retry_title": "Dieselbe Frage noch einmal als neue Nachricht stellen",
+    "msg.time_updated": "Zuletzt aktualisiert {time}",
     "settings.pane_meta.global_next": "Änderungen hier gelten überall, ab deiner nächsten Nachricht.",
     "settings.preview_failed": "Diese Datei ließ sich nicht in der Vorschau anzeigen. Versuche es erneut.",
     "settings.scope.chat": "Nur dieser Chat",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Der Plugin-Ordner hat nicht innerhalb von {seconds} s geantwortet ({folder}); die App läuft ohne Plugins. Falls macOS fragt, ob VOOL auf diesen Ordner zugreifen darf, beantworte die Frage und wähle dann „Erneut prüfen“. Nichts wurde deaktiviert oder geändert.",
     "plugins.storage.failed": "Der Plugin-Ordner konnte nicht gelesen werden ({folder}: {detail}); die App läuft ohne Plugins. Wähle „Erneut prüfen“, sobald der Ordner lesbar ist. Nichts wurde deaktiviert oder geändert."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

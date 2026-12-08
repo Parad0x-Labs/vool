@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Sözleriniz kutuya geri geldi. Dosyaları yeniden ekleyin, sonra gönderin.",
     "msg.retry_nothing": "O mesajda yalnızca ekler vardı. Tekrar sormak için onları yeniden ekle.",
     "msg.retry_title": "Aynı soruyu yeni bir mesaj olarak tekrar sor",
+    "msg.time_updated": "Son güncelleme {time}",
     "settings.pane_meta.global_next": "Buradaki değişiklikler bir sonraki iletinizden itibaren her yerde geçerli olur.",
     "settings.preview_failed": "Bu dosyanın önizlemesi yapılamadı. Tekrar deneyin.",
     "settings.scope.chat": "Yalnızca bu sohbet",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Eklenti klasörü {seconds} sn içinde yanıt vermedi ({folder}); uygulama eklentisiz çalışıyor. macOS, VOOL'un bu klasöre erişip erişemeyeceğini soruyorsa yanıtlayın, ardından \"Yeniden tara\"yı seçin. Hiçbir şey kapatılmadı veya değiştirilmedi.",
     "plugins.storage.failed": "Eklenti klasörü okunamadı ({folder}: {detail}); uygulama eklentisiz çalışıyor. Klasör okunabilir olduğunda \"Yeniden tara\"yı seçin. Hiçbir şey kapatılmadı veya değiştirilmedi."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

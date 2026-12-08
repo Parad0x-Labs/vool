@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Suas palavras voltaram para a caixa. Anexe os arquivos novamente e depois envie.",
     "msg.retry_nothing": "Essa mensagem tinha só anexos. Anexe-os de novo para perguntar outra vez.",
     "msg.retry_title": "Fazer a mesma pergunta de novo como uma nova mensagem",
+    "msg.time_updated": "Última atualização {time}",
     "settings.pane_meta.global_next": "As mudanças aqui valem em todo lugar, a partir da sua próxima mensagem.",
     "settings.preview_failed": "Não foi possível pré-visualizar este arquivo. Tente novamente.",
     "settings.scope.chat": "Só esta conversa",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "A pasta de plugins não respondeu em {seconds} s ({folder}); o app está funcionando sem plugins. Se o macOS estiver perguntando se o VOOL pode acessar esta pasta, responda e depois escolha \"Verificar novamente\". Nada foi desativado nem alterado.",
     "plugins.storage.failed": "Não foi possível ler a pasta de plugins ({folder}: {detail}); o app está funcionando sem plugins. Escolha \"Verificar novamente\" quando a pasta puder ser lida. Nada foi desativado nem alterado."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

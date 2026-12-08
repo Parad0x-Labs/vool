@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Jūsų žodžiai grąžinti į laukelį. Vėl pridėkite failus ir tada siųskite.",
     "msg.retry_nothing": "Toje žinutėje buvo tik priedai. Pridėk juos dar kartą, kad paklaustum iš naujo.",
     "msg.retry_title": "Užduoti tą patį klausimą dar kartą nauja žinute",
+    "msg.time_updated": "Paskutinis atnaujinimas {time}",
     "settings.pane_meta.global_next": "Čia atlikti pakeitimai galioja visur, nuo jūsų kitos žinutės.",
     "settings.preview_failed": "Nepavyko peržiūrėti šio failo. Pabandykite dar kartą.",
     "settings.scope.chat": "Tik šis pokalbis",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Papildinių aplankas neatsakė per {seconds} s ({folder}); programa veikia be papildinių. Jei macOS klausia, ar VOOL gali pasiekti šį aplanką, atsakykite, tada pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista.",
     "plugins.storage.failed": "Nepavyko perskaityti papildinių aplanko ({folder}: {detail}); programa veikia be papildinių. Kai aplanką bus galima perskaityti, pasirinkite „Tikrinti iš naujo“. Niekas nebuvo išjungta ar pakeista."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

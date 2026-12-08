@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Tus palabras están de nuevo en el cuadro. Adjunta los archivos otra vez y luego envía.",
     "msg.retry_nothing": "Ese mensaje solo tenía archivos adjuntos. Adjúntalos otra vez para volver a preguntar.",
     "msg.retry_title": "Hacer la misma pregunta otra vez como mensaje nuevo",
+    "msg.time_updated": "Última actualización {time}",
     "settings.pane_meta.global_next": "Los cambios aquí se aplican en todas partes, desde tu próximo mensaje.",
     "settings.preview_failed": "No se pudo previsualizar este archivo. Reintenta.",
     "settings.scope.chat": "Solo este chat",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "La carpeta de complementos no respondió en {seconds} s ({folder}); la app funciona sin complementos. Si macOS pregunta si VOOL puede acceder a esta carpeta, responde y luego elige «Volver a buscar». No se desactivó ni se cambió nada.",
     "plugins.storage.failed": "No se pudo leer la carpeta de complementos ({folder}: {detail}); la app funciona sin complementos. Elige «Volver a buscar» cuando la carpeta se pueda leer. No se desactivó ni se cambió nada."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

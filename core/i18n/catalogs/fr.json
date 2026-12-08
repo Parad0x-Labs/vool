@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Vos mots sont de retour dans la zone de saisie. Joignez à nouveau les fichiers, puis envoyez.",
     "msg.retry_nothing": "Ce message ne contenait que des pièces jointes. Joins-les à nouveau pour reposer la question.",
     "msg.retry_title": "Reposer la même question dans un nouveau message",
+    "msg.time_updated": "Dernière mise à jour {time}",
     "settings.pane_meta.global_next": "Les changements faits ici s'appliquent partout, dès votre prochain message.",
     "settings.preview_failed": "Ce fichier n’a pas pu être prévisualisé. Réessayez.",
     "settings.scope.chat": "Cette discussion uniquement",
@@ -5984,7 +5985,7 @@
     "plugins.storage.stalled": "Le dossier des plugins n’a pas répondu en {seconds} s ({folder}) ; l’app fonctionne sans plugins. Si macOS demande si VOOL peut accéder à ce dossier, répondez, puis choisissez « Relancer l’analyse ». Rien n’a été désactivé ni modifié.",
     "plugins.storage.failed": "Le dossier des plugins n’a pas pu être lu ({folder} : {detail}) ; l’app fonctionne sans plugins. Choisissez « Relancer l’analyse » une fois le dossier lisible. Rien n’a été désactivé ni modifié."
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "2e276fc94f3bcb393bd88a686185d6d713e1e99d413913b100bb78dcb586db34",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
