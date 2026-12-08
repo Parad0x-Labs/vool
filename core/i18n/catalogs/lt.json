@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Jūsų žodžiai grąžinti į laukelį. Vėl pridėkite failus ir tada siųskite.",
     "msg.retry_nothing": "Toje žinutėje buvo tik priedai. Pridėk juos dar kartą, kad paklaustum iš naujo.",
     "msg.retry_title": "Užduoti tą patį klausimą dar kartą nauja žinute",
+    "msg.time_updated": "Paskutinis atnaujinimas {time}",
     "settings.pane_meta.global_next": "Čia atlikti pakeitimai galioja visur, nuo jūsų kitos žinutės.",
     "settings.preview_failed": "Nepavyko peržiūrėti šio failo. Pabandykite dar kartą.",
     "settings.scope.chat": "Tik šis pokalbis",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
     "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

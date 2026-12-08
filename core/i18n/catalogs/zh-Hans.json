@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "你的文字已放回输入框。请重新附加文件，然后发送。",
     "msg.retry_nothing": "那条消息只有附件。请重新添加附件后再问。",
     "msg.retry_title": "以新消息再问一次同样的问题",
+    "msg.time_updated": "最后更新 {time}",
     "settings.pane_meta.global_next": "这里的更改从你的下一条消息起在所有地方生效。",
     "settings.preview_failed": "无法预览此文件。请重试。",
     "settings.scope.chat": "仅此聊天",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
     "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

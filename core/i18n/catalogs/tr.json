@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Sözleriniz kutuya geri geldi. Dosyaları yeniden ekleyin, sonra gönderin.",
     "msg.retry_nothing": "O mesajda yalnızca ekler vardı. Tekrar sormak için onları yeniden ekle.",
     "msg.retry_title": "Aynı soruyu yeni bir mesaj olarak tekrar sor",
+    "msg.time_updated": "Son güncelleme {time}",
     "settings.pane_meta.global_next": "Buradaki değişiklikler bir sonraki iletinizden itibaren her yerde geçerli olur.",
     "settings.preview_failed": "Bu dosyanın önizlemesi yapılamadı. Tekrar deneyin.",
     "settings.scope.chat": "Yalnızca bu sohbet",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
     "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

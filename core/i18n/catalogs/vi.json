@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Nội dung của bạn đã trở lại ô nhập. Hãy đính kèm lại các tệp rồi gửi.",
     "msg.retry_nothing": "Tin nhắn đó chỉ có tệp đính kèm. Hãy đính kèm lại để hỏi lại.",
     "msg.retry_title": "Hỏi lại câu này dưới dạng tin nhắn mới",
+    "msg.time_updated": "Cập nhật lần cuối {time}",
     "settings.pane_meta.global_next": "Thay đổi ở đây áp dụng ở mọi nơi, từ tin nhắn kế tiếp của bạn.",
     "settings.preview_failed": "Không thể xem trước tệp này. Thử lại.",
     "settings.scope.chat": "Chỉ cuộc trò chuyện này",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
     "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

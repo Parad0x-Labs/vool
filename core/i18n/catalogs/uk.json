@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Ваш текст знову в полі введення. Прикріпіть файли ще раз і надішліть.",
     "msg.retry_nothing": "У тому повідомленні були лише вкладення. Додайте їх знову, щоб запитати ще раз.",
     "msg.retry_title": "Поставити те саме запитання ще раз новим повідомленням",
+    "msg.time_updated": "Останнє оновлення {time}",
     "settings.pane_meta.global_next": "Зміни тут діють усюди, починаючи з вашого наступного повідомлення.",
     "settings.preview_failed": "Не вдалося переглянути цей файл. Спробуйте ще раз.",
     "settings.scope.chat": "Лише цей чат",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Тенісні розклади, результати наживо та рейтинги. Платний тариф.",
     "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

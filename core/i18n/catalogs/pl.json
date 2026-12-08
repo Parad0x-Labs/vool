@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Twoje słowa wróciły do pola. Dołącz pliki ponownie, a potem wyślij.",
     "msg.retry_nothing": "Ta wiadomość zawierała tylko załączniki. Dołącz je ponownie, aby zapytać jeszcze raz.",
     "msg.retry_title": "Zadaj to samo pytanie jeszcze raz jako nową wiadomość",
+    "msg.time_updated": "Ostatnia aktualizacja {time}",
     "settings.pane_meta.global_next": "Zmiany tutaj działają wszędzie, od Twojej następnej wiadomości.",
     "settings.preview_failed": "Nie udało się wyświetlić podglądu tego pliku. Spróbuj ponownie.",
     "settings.scope.chat": "Tylko ten czat",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "Terminarze, wyniki na żywo i rankingi tenisowe. Plan płatny.",
     "connections.provider.datagolf.what": "Rankingi, prognozy i statystyki golfowe. Plan płatny."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
