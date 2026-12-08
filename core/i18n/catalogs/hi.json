@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "आपके शब्द बॉक्स में वापस आ गए हैं। फ़ाइलें फिर से जोड़ें, फिर भेजें।",
     "msg.retry_nothing": "उस संदेश में सिर्फ़ अटैचमेंट थे। दोबारा पूछने के लिए उन्हें फिर से जोड़ें।",
     "msg.retry_title": "यही सवाल नए संदेश के रूप में दोबारा पूछें",
+    "msg.time_updated": "पिछला अपडेट {time}",
     "settings.pane_meta.global_next": "यहाँ के बदलाव हर जगह लागू होते हैं, आपके अगले संदेश से।",
     "settings.preview_failed": "इस फ़ाइल का पूर्वावलोकन नहीं हो सका। दोबारा कोशिश करें।",
     "settings.scope.chat": "सिर्फ़ यह चैट",
@@ -6008,7 +6009,7 @@
     "connections.provider.api_tennis.what": "टेनिस के कार्यक्रम, लाइव स्कोर और रैंकिंग। सशुल्क प्लान।",
     "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।"
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
