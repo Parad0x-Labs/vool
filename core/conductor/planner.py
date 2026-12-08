@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -2945,6 +2946,21 @@ def _shared_with_conversation(original: str, conversation_context: str) -> Share
     return replace(shared, conversation_context=str(conversation_context))
 
 
+_PLAN_LOG = logging.getLogger("core.conductor.planner")
+
+
+def _declined(why: str, *, proposed: Any = None) -> None:
+    """Log why the conductor hands a turn on (or, with no reason, what the planner proposed) and return None. Only the
+    operations and counts are logged, never the person's words: a gate read "never reached the conductor" with no way to
+    tell which of the declines below it was (Mac gate 2 on 2c2ef33, B3 and B5)."""
+    ops = ",".join(str(getattr(clause, "operation", "") or "?") for clause in proposed or ())
+    if why:
+        _PLAN_LOG.info("conductor declined: %s%s", why, f" ({ops})" if proposed is not None else "")
+    else:
+        _PLAN_LOG.info("conductor planner proposed %d part(s): %s", len(proposed or ()), ops)
+    return None
+
+
 def plan_conductor_turn(
     text: str,
     *,
@@ -3063,12 +3079,12 @@ def plan_conductor_turn(
     # the second sentence asks nothing (case X11, qwen3:8b, the Oct 28 rechecks), and before that
     # clause was dropped the reply ended in "Could not be answered: - i sell handmade candles ...".
     if not turn_may_hold_several_requests(without_sentences_that_ask_nothing(original)):
-        return None
+        return _declined("one request beside sentences that ask nothing")
     # One question about the speaker's own facts is one reader call from memory. A planner call
     # here returns a single clause (and so None) at the price of a whole model call; the joiner
     # inside "between the day I X and the day I Y" is what admitted it above.
     if recall_question_needs_no_planner(original):
-        return None
+        return _declined("one question about the speaker's own facts")
     # A request about the user's OWN mailbox is the email tool lane's: the conductor has no mailbox
     # operation, so every clause it plans from such a turn lands on one that cannot read mail, and
     # the private-content ceiling the email tools stamp never applies. Measured 2026-11-10 on 0.7.8
@@ -3107,7 +3123,7 @@ def plan_conductor_turn(
             demand, "web_by_online_reading_only", False
         )
         if not web_forbidden and (url_read_request(original) or own_web_ask):
-            return None
+            return _declined("one web ask")
     except Exception:
         pass
     # One clause, one demanded slot, one sentence: same reasoning, any subject matter. The
@@ -3133,6 +3149,7 @@ def plan_conductor_turn(
         return None
 
     clauses = parse_clauses(raw)
+    _declined("", proposed=clauses)
     single_computation = False
     if len(clauses) == 1 and clauses[0].operation == "quantitative_reasoning":
         sources = parse_turn_ir(original).clauses
@@ -3151,9 +3168,9 @@ def plan_conductor_turn(
                 break
     if len(clauses) < 2 and not single_computation:
         # One request, or nothing usable. The ordinary single-turn path is correct.
-        return None
+        return _declined("the planner proposed one request")
     if not _verify_no_invented_content(clauses, original):
-        return None
+        return _declined("a proposed part is not in the message")
     # The turn's proof, captured ONCE here: it decides which clauses ask something (below) and
     # then types them (`build_plan_from_clauses`). It reads any language; a failure leaves both to
     # the runtime's own readings, exactly as without a proposer.
@@ -3161,9 +3178,12 @@ def plan_conductor_turn(
         turn_ledger: RequirementLedger | None = capture_requirements(original, propose=propose_semantics)
     except Exception:
         turn_ledger = None
+    if turn_ledger is not None:
+        _PLAN_LOG.info("conductor proof: %s", ",".join(sorted(
+            str(requirement.family) for requirement in turn_ledger.requirements)) or "nothing proven")
     clauses = _without_clauses_that_ask_nothing(clauses, original, turn_ledger)
     if len(clauses) < 2 and not single_computation:
-        return None
+        return _declined("one part asks something", proposed=clauses)
 
     try:
         plan = build_plan_from_clauses(
@@ -3183,21 +3203,21 @@ def plan_conductor_turn(
         # A grouped proposal cannot absorb a different capability projected from the source.
         return None
     if len(plan.nodes) < 2 and not single_computation:
-        return None
+        return _declined("the plan holds one node")
     # A part that is only the lead the message sets off at its head ("yo" of "yo, what's up?") and
     # that no operation reads asks nothing: a plan needs two parts that each ask for something, so
     # such a plan is the one request beside it and the ordinary path answers the whole message.
     asking = [node for node in plan.nodes if not (
         node.operation == UNRESOLVED_OPERATION and is_the_set_off_opener(str(node.request_text or ""), plan))]
     if len(asking) < 2 and not single_computation:
-        return None
+        return _declined("one node asks something")
     # The plain lane keeps pure prose turns: a plain-SHAPED message whose plan carries no
     # live-effect node (no observation, no workspace evidence, no side effect, no action status)
     # answers better as one prompt than as operation names. This is what keeps "explain how
     # currency conversion works and why gold is priced in USD" out of the conductor even though
     # the requirements classifier over-marks it LIVE_DATA.
     if plain_shaped and not _plan_carries_live_effects(plan):
-        return None
+        return _declined("plain prose without a live node")
     if not plan.requires_conductor():
         # Every operation is inside the legacy live-data lane's vocabulary. Hand the turn over
         # ONLY on per-entity proof that the lane serves every planned node; a membership-only
@@ -3210,11 +3230,11 @@ def plan_conductor_turn(
             except Exception:
                 covered = False
         if covered:
-            return None
+            return _declined("the live-data lane serves every node")
     # A plan whose every node is unresolved answers nothing. Declining lets the ordinary path try,
     # which is strictly better than emitting a page of "could not".
     if all(node.operation == UNRESOLVED_OPERATION for node in plan.nodes):
-        return None
+        return _declined("every node is unresolved")
     # Answer directives are not requests (the conductor prompt says so itself). A turn that wraps
     # one question in directives ("Answer using the imported prior conversations. ... Give a concise
     # final answer. <question>") came back as the question plus an unresolved node for the
@@ -3234,7 +3254,7 @@ def plan_conductor_turn(
             if " ".join(str(node.request_text or "").lower().split()) in subject_key
         ]
         if len(requests) < 2 and not single_computation:
-            return None
+            return _declined("one request beside answer directives")
     # NOT extended to "a plan that serves a MINORITY of the turn". That extension was built and
     # measured on 2026-09-09, and it made the reader's outcome WORSE, so it is recorded here rather
     # than kept. It routed acceptance turn 18 exactly as intended -- the turn left the conductor for
