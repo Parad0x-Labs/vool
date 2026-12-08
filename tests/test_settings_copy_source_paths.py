@@ -177,9 +177,15 @@ def test_every_settings_group_paints_without_a_repository_path(tmp_path, monkeyp
     # and the other research entry points set VOOL_RESEARCH_NETWORKING=1 at import) must not add the
     # Network group to the list the served page is compared against (CI #697/#699 shard 8).
     monkeypatch.delenv("VOOL_RESEARCH_NETWORKING", raising=False)
-    groups = settings_groups()
     try:
         daemon.start()
+        # ... and under the daemon's own home. Which money rows show depends on what that home holds (a
+        # kept cloud key, own spending limits, the wallet, this month's spend: core.ai_spend.paid_use_possible).
+        # The pytest process's own home is shared by every earlier test in it, so a limit one of them saved
+        # listed "Spending on paid models" here while the daemon's fresh home rightly painted the local-only
+        # Usage group (CI shard 3, #450).
+        monkeypatch.setenv("VOOL_HOME", str(daemon.home))
+        groups = settings_groups()
         manager, browser = launch_chromium()
         try:
             page = browser.new_page(viewport={"width": 1200, "height": 900})
