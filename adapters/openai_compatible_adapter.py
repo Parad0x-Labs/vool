@@ -14,6 +14,18 @@ from urllib.parse import urlparse
 
 from adapters.base_adapter import ModelAdapter, ModelRequest, ModelResponse, ModelStreamChunk
 from core import provider_http as requests
+from core.anthropic_messages_protocol import (
+    ANTHROPIC_MESSAGES_PROTOCOL,
+    CLAUDE_API_VERSION,
+    CLAUDE_DEFAULT_MAX_TOKENS,
+    CLAUDE_EFFORTS,
+    CLAUDE_MESSAGES_PATH,
+    AnthropicStreamAssembler,
+    anthropic_response_to_openai,
+    claude_api_error_message,
+    encode_claude_api_body,
+    unfenced_json_text,
+)
 from core.cloud_provider_contract import CloudToolCall, CloudToolDefinition
 from core.cloud_tool_call_contract import (
     DuplicateToolCallError,
@@ -518,6 +530,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
             raise RuntimeError(f"{self.manifest.provider_id}: missing runtime_config.base_url")
         api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
         payload = self._build_openai_payload(request, force_json=force_json, stream=False)
+        messages_dialect = self._uses_messages_dialect()
+        if messages_dialect:
+            api_path = CLAUDE_MESSAGES_PATH
         # Final pre-invocation boundary: the ACTUAL built envelope, not the request or the ranked
         # manifest's declared capabilities. Raises RequiredToolsNotOfferedError, caught distinctly
         # by the router (never surfaced as ordinary model prose), if this call is about to leave
@@ -573,6 +588,10 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     operation="structured" if force_json else "chat",
                     payload=payload,
                     header_names=tuple(headers),
+                    # The Messages lane's bytes are the Messages form of the SAME reviewed payload,
+                    # bound by the disclosure boundary (a payload it cannot carry is refused there,
+                    # before anything is sent).
+                    wire_encoder=encode_claude_api_body if messages_dialect else None,
                 )
                 response = self._http().post(
                     f"{base_url}{api_path}",
@@ -582,6 +601,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     **_cancel_option(request),
                 )
                 _assert_response_timely(request, response)
+                if messages_dialect:
+                    break  # effort, not a disable flag, reaches Claude: nothing to relearn
                 if reasoning_try == 0 and _reasoning_mandatory_refusal(response, payload):
                     # The endpoint refuses disabled reasoning and the cached catalog did not say
                     # so. Learn it for this process and resend ONCE at the lowest effort; any
@@ -593,9 +614,16 @@ class OpenAICompatibleAdapter(ModelAdapter):
                     }
                     continue
                 break
+            if messages_dialect:
+                _raise_for_claude_status(response)
             _raise_for_status_with_cause(response)
             request.raise_if_cancelled()
-            data = response.json()
+            if messages_dialect:
+                data = anthropic_response_to_openai(response.json())
+                if payload.get("response_format"):
+                    _unfence_claude_json(data)
+            else:
+                data = response.json()
             if not native_tools:
                 # A cloud reasoning model that has no separate reasoning channel writes its
                 # `<think>` block into the content. Dropped here, at the single-shot boundary,
@@ -963,6 +991,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
             raise RuntimeError(f"{self.manifest.provider_id}: missing runtime_config.base_url")
         api_path = str(self.manifest.runtime_config.get("api_path") or "/v1/chat/completions")
         payload = self._build_openai_payload(request, force_json=False, stream=True)
+        messages_dialect = self._uses_messages_dialect()
+        if messages_dialect:
+            api_path = CLAUDE_MESSAGES_PATH
         from core.provider_call_deadline import (
             effective_timeout_seconds,
             local_manifest_call_timeout_seconds,
@@ -985,6 +1016,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             operation="stream",
             payload=payload,
             header_names=tuple(headers),
+            wire_encoder=encode_claude_api_body if messages_dialect else None,
         )
         response = self._http().post(
             f"{base_url}{api_path}",
@@ -995,6 +1027,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
             **_cancel_option(request),
         )
         _assert_response_timely(request, response)
+        if messages_dialect:
+            _raise_for_claude_status(response)
         _raise_for_status_with_cause(response)
         # SSE is UTF-8 by spec, but without an explicit charset `requests` falls back to ISO-8859-1
         # for text/* — which mangles every multi-byte char (— became â€œ-style mojibake in replies).
@@ -1014,42 +1048,56 @@ class OpenAICompatibleAdapter(ModelAdapter):
             provider_tools_sent = bool(granted_provider_tools(getattr(request, "metadata", None)))
             stream_sources: list[tuple[str, str]] = []
             streamed_text: list[str] = []
+            # The Messages lane streams Messages events; the assembler turns them into the same
+            # OpenAI-shaped deltas the loop below reads, and refuses a stream that never reached
+            # `message_stop` (a cut-off answer is not returned as a whole one).
+            assembler = AnthropicStreamAssembler() if messages_dialect else None
             try:
                 for raw_line in response.iter_lines(decode_unicode=True):
                     _assert_response_timely(request, response)
                     request.raise_if_cancelled()
-                    line = _normalize_stream_line(raw_line)
-                    if not line:
-                        continue
-                    event = _parse_stream_line(line)
-                    if event is None:
-                        continue
-                    if event == "__DONE__":
-                        break
-                    response_metadata.update(response_body_facts(event))
-                    tool_requested |= requested_tool(event)
-                    if isinstance(event, dict) and event.get("usage"):
-                        # The terminal usage frame carries choices:[] (no delta) plus tokens + cost.
-                        stream_usage = dict(event["usage"])
-                    if attested_model is None and isinstance(event, dict) and event.get("model"):
-                        attested_model = str(event["model"])
-                    if isinstance(event, dict):
-                        choices = list(event.get("choices") or [])
-                        first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
-                        if first_choice.get("finish_reason"):
-                            finish_reason = str(first_choice["finish_reason"])
-                    delta_text = _extract_stream_delta_text(event)
-                    if provider_tools_sent and isinstance(event, dict):
-                        stream_sources.extend(_openai_message_sources(event, key="delta"))
-                    if delta_text:
-                        streamed_text.append(delta_text)
-                        yield ModelStreamChunk(
-                            delta_text=delta_text,
-                            raw_event=event,
-                            done=False,
-                            provider_attested_model=attested_model,
-                            finish_reason=finish_reason,
-                        )
+                    if assembler is not None:
+                        events: list[Any] = assembler.feed_line(raw_line)
+                    else:
+                        line = _normalize_stream_line(raw_line)
+                        if not line:
+                            continue
+                        parsed = _parse_stream_line(line)
+                        if parsed is None:
+                            continue
+                        if parsed == "__DONE__":
+                            break
+                        events = [parsed]
+                    for event in events:
+                        response_metadata.update(response_body_facts(event))
+                        tool_requested |= requested_tool(event)
+                        if isinstance(event, dict) and event.get("usage"):
+                            # The terminal usage frame carries choices:[] (no delta) plus tokens + cost.
+                            stream_usage = dict(event["usage"])
+                        if attested_model is None and isinstance(event, dict) and event.get("model"):
+                            attested_model = str(event["model"])
+                        if isinstance(event, dict):
+                            choices = list(event.get("choices") or [])
+                            first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+                            if first_choice.get("finish_reason"):
+                                finish_reason = str(first_choice["finish_reason"])
+                        delta_text = _extract_stream_delta_text(event)
+                        if provider_tools_sent and isinstance(event, dict):
+                            stream_sources.extend(_openai_message_sources(event, key="delta"))
+                        if delta_text:
+                            streamed_text.append(delta_text)
+                            yield ModelStreamChunk(
+                                delta_text=delta_text,
+                                raw_event=event,
+                                done=False,
+                                provider_attested_model=attested_model,
+                                finish_reason=finish_reason,
+                            )
+                if assembler is not None:
+                    final = assembler.finalize()
+                    stream_usage = dict(final.get("usage") or {})
+                    finish_reason = str(final.get("finish_reason") or finish_reason)
+                    attested_model = attested_model or (str(final["model"]) if final.get("model") else None)
                 _assert_response_timely(request, response)
             finally:
                 response.close()
@@ -1305,6 +1353,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 # stream when explicitly asked; without this a streamed cloud turn reports no usage.
                 payload["stream_options"] = {"include_usage": True}
         max_output_tokens = self._cloud_tool_output_budget(request, max_output_tokens)
+        if max_output_tokens <= 0 and self._uses_messages_dialect():
+            # The Messages API requires an output ceiling; a caller that pinned none gets one.
+            max_output_tokens = CLAUDE_DEFAULT_MAX_TOKENS
         if max_output_tokens > 0:
             payload["max_tokens"] = max_output_tokens
         # The cloud twin of the `think: false` stamp (c556820), now driven by the request's typed
@@ -1647,7 +1698,12 @@ class OpenAICompatibleAdapter(ModelAdapter):
         True when the cached OpenRouter catalog row says so, or when this process already saw the
         endpoint refuse a disabled request (``_REASONING_MANDATORY_LEARNED``) -- the catalog cache
         is absent on a fresh install, and one refusal must not repeat on every later call.
+
+        A Messages-dialect lane is mandatory by dialect: current Claude models think adaptively
+        and refuse a disable flag (HTTP 400), so effort is the one control that reaches the wire.
         """
+        if self._uses_messages_dialect():
+            return True, CLAUDE_EFFORTS
         model = str(self.manifest.model_name or "").strip()
         efforts: tuple[str, ...] = ()
         mandatory = self._reasoning_learning_key() in _REASONING_MANDATORY_LEARNED
@@ -1664,6 +1720,8 @@ class OpenAICompatibleAdapter(ModelAdapter):
         return mandatory, efforts
 
     def _declares_reasoning_support(self) -> bool:
+        if self._uses_messages_dialect():
+            return True  # carried to the wire as output_config.effort
         declared = {
             str(item).strip().lower()
             for item in (self.manifest.metadata.get("supported_parameters") or ())
@@ -1850,6 +1908,10 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 from core.cloud_providers import committed_custom_auth, custom_auth_parts
 
                 placement, header_name = custom_auth_parts(committed_custom_auth(transport_base))
+            if self._uses_messages_dialect():
+                # The Messages API takes the key in x-api-key; Bearer is only for OAuth tokens.
+                placement, header_name = "header", "x-api-key"
+                headers.setdefault("anthropic-version", CLAUDE_API_VERSION)
             if placement == "header":
                 headers[header_name] = api_key
             elif placement == "bearer":
@@ -1875,6 +1937,15 @@ class OpenAICompatibleAdapter(ModelAdapter):
             usage=usage,
         )
         return {"cost_estimate": estimate} if estimate else {}
+
+    def _uses_messages_dialect(self) -> bool:
+        """Whether this lane speaks the first-party Claude Messages dialect.
+
+        Read from the lane's recorded ``runtime_config.protocol``, which the BYOK registrar writes
+        from the provider's ``chat_protocol`` (``core.cloud_providers``) and re-registers when it
+        is stale. Never inferred from a model name."""
+        protocol = str(dict(self.manifest.runtime_config or {}).get("protocol") or "").strip().lower()
+        return protocol == ANTHROPIC_MESSAGES_PROTOCOL
 
     def _is_openrouter_lane(self) -> bool:
         provider_name = str(getattr(self.manifest, "provider_name", "") or "").strip().lower()
@@ -2522,6 +2593,39 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
 
 _HTTP_CAUSE_EXCERPT_CHARS = 300
+
+
+def _unfence_claude_json(data: dict[str, Any]) -> None:
+    """A JSON turn's answer without the code fence Claude may put around it (measured on
+    claude-haiku-5-5, 2026-10-28: ```json {...} ``` for an instructed json_object turn)."""
+    for choice in list(data.get("choices") or []):
+        message = choice.get("message") if isinstance(choice, dict) else None
+        if isinstance(message, dict) and isinstance(message.get("content"), str):
+            message["content"] = unfenced_json_text(message["content"])
+
+
+def _raise_for_claude_status(response: Any) -> None:
+    """A Claude API refusal as one plain sentence carrying the API's own message (bad key, unknown
+    model, no credit, a rejected parameter, overload).
+
+    Same exception class as ``_raise_for_status_with_cause``, so every classifier downstream keeps
+    working; the status code leads the message as it does there."""
+    status = int(getattr(response, "status_code", 0) or 0)
+    if status < 400:
+        return
+    from core.secret_redaction import redact_secrets
+
+    try:
+        body = response.json()
+    except Exception:
+        body = None
+    message = redact_secrets(claude_api_error_message(status, body))
+    if status == 429:
+        with contextlib.suppress(Exception):
+            header = str(response.headers.get("Retry-After") or "").strip()
+            if header.isdigit() and 0 < int(header) <= 86400:
+                message = f"{message} [retry_after={int(header)}s]"
+    raise requests.HTTPError(f"{status} {message}", response=response)
 
 
 def _raise_for_status_with_cause(response: Any) -> None:

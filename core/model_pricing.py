@@ -87,8 +87,14 @@ BASIS_NO_USAGE = "no_usage"  # provider returned neither a cost nor any token co
 # Model ids are matched by longest prefix on a separator boundary, so a dated or suffixed id
 # ("claude-sonnet-4-5-20250929", "gpt-4.1-mini-2025-04-14") prices off its base entry.
 _DIRECT_PRICE_TABLE: dict[str, dict[str, tuple[float, float]]] = {
-    # anthropic.com/pricing — read 2026-07-20.
+    # anthropic.com/pricing — read 2026-07-20; current generation from
+    # platform.claude.com/docs/en/about-claude/pricing — read 2026-12-08. Base input / output;
+    # Haiku 5.5's rate is for prompts up to 100K tokens (its larger tier is in _PROMPT_TIERS).
     "anthropic": {
+        "claude-fable-5-2": (8.00, 40.00),
+        "claude-opus-5-5": (4.00, 20.00),
+        "claude-sonnet-5-5": (2.00, 10.00),
+        "claude-haiku-5-5": (0.10, 0.50),
         "claude-opus-4-1": (15.00, 75.00),
         "claude-opus-4": (15.00, 75.00),
         "claude-sonnet-4-5": (3.00, 15.00),
@@ -143,10 +149,18 @@ _DIRECT_PRICE_TABLE: dict[str, dict[str, tuple[float, float]]] = {
 # ai.google.dev/gemini-api/docs/pricing — read 2026-07-20.
 _PROMPT_TIERS: dict[tuple[str, str], tuple[int, float, float]] = {
     ("google", "gemini-2.5-pro"): (200_000, 2.50, 15.00),
+    # Claude Haiku 5.5 steps up past a 100K-token prompt, cache reads and writes counted
+    # (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08).
+    ("anthropic", "claude-haiku-5-5"): (100_000, 0.50, 2.50),
 }
 
 # A dated snapshot is only honest if a reader can tell how old it is.
 PRICE_TABLE_READ_ON = "2026-07-20"
+# Entries read later than the table as a whole, so a price's source names the day it was read.
+_READ_ON: dict[tuple[str, str], str] = {
+    ("anthropic", key): "2026-12-08"
+    for key in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+}
 
 _SEPARATORS = frozenset("-._:/@ ")
 _DATE_SUFFIX_RE = re.compile(r"-(?:\d{8}|\d{4}-\d{2}-\d{2}|latest|preview)$")
@@ -424,7 +438,7 @@ def lookup_model_price(provider_id: str, model_id: str, *, prompt_tokens: int = 
                     prompt_usd_per_token=prompt_per_m / _PER_MILLION,
                     completion_usd_per_token=completion_per_m / _PER_MILLION,
                     request_usd=0.0,
-                    source=f"{provider} published price for {key} (${prompt_per_m}/${completion_per_m} per 1M, read {PRICE_TABLE_READ_ON})",
+                    source=f"{provider} published price for {key} (${prompt_per_m}/${completion_per_m} per 1M, read {_READ_ON.get((provider, key), PRICE_TABLE_READ_ON)})",
                     known=True,
                 )
     return _ceiling_price()

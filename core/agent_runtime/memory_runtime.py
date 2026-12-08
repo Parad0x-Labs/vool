@@ -188,6 +188,10 @@ def chat_surface_honest_degraded_response(
     if cancelled_hint:
         return cancelled_hint
 
+    claude_hint = _claude_api_refusal_hint(model_execution)
+    if claude_hint:
+        return claude_hint
+
     runtime_hint = _typed_model_runtime_failure_hint(model_execution)
     if runtime_hint:
         return runtime_hint
@@ -278,6 +282,11 @@ def _selected_model_block_cause(block_reason: str, *, model_was_attempted: bool)
         "spend_cap_exceeded",
     }:
         return "running it would exceed your spend cap"
+    if code == "model_price_unknown":
+        return (
+            "VOOL has no published price for it, so its cost cannot be counted against your spend "
+            "limits; pick a model with a known price"
+        )
     if code == "device_monthly_spend_cap_exceeded":
         return "this phone has reached its monthly cloud limit; raise it for this phone in VOOL Settings on your computer"
     if code == "cloud_policy_unreadable":
@@ -560,6 +569,38 @@ def _provider_failure_evidence(details: Any) -> str:
 
 #: The typed Retry-After the adapter stamps into a 429 error string (numeric seconds only).
 _RETRY_AFTER_MARKER_RE = re.compile(r"\[retry_after=(\d{1,5})s\]")
+
+
+def _claude_api_refusal_hint(model_execution: Any) -> str:
+    """What the Claude API said when it refused a call (a rejected parameter, an unknown model, no
+    credit, an outage), in its own words, else "".
+
+    Only the sentence the adapter wrote from the API's error body is shown
+    (``core.anthropic_messages_protocol.claude_api_error_message``: bounded, redacted, never the
+    key, the request or a URL). The model is named, and no other model is claimed to have answered.
+    """
+    details = getattr(model_execution, "details", None)
+    if not isinstance(details, dict):
+        return ""
+    from core.anthropic_messages_protocol import claude_refusal_sentence
+
+    candidates: list[tuple[str, str]] = []
+    for record in _attempt_records(details):
+        candidates.append((str(record.get("provider") or ""), str(record.get("error") or "")))
+    for key in ("block_reason", "reason", "error"):
+        value = details.get(key)
+        if isinstance(value, str):
+            candidates.append(("", value))
+    for provider, error in candidates:
+        sentence = claude_refusal_sentence(error)
+        if not sentence:
+            continue
+        name = provider.split(":", 1)[-1].strip() if provider else ""
+        name = name or _pinned_model_name(details) or "The Claude model"
+        retry = TRY_AGAIN if not claude_refusal_sentence(error, final_only=True) else ""
+        tail = f" {retry}" if retry else ""
+        return f"{NO_ANSWER_LEAD}: {name} could not answer. {sentence} {NOTHING_MADE_UP}{tail}"
+    return ""
 
 
 def _attempt_records(details: Any) -> list[dict[str, str]]:

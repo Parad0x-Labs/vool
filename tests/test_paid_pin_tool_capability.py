@@ -177,8 +177,11 @@ def test_pinned_tool_round_sends_native_tools_and_validates_the_response(anthrop
         "name": "workspace__read_file", "arguments": '{"path":"project-note.txt"}',
     }}
     with ScriptedProvider({}, default=call) as provider:
+        # The scripted server speaks the OpenAI chat dialect, so the lane re-pointed at it is an
+        # OpenAI-compatible paid lane: the Anthropic lane's own Messages dialect is not carried over.
+        openai_dialect = {k: v for k, v in anthropic_lane.runtime_config.items() if k != "protocol"}
         manifest = anthropic_lane.model_copy(update={"runtime_config": {
-            **anthropic_lane.runtime_config, "base_url": provider.base_url,
+            **openai_dialect, "base_url": provider.base_url,
             "api_path": "/v1/chat/completions", "tool_dialect": "native",
         }})
         upsert_provider_manifest(manifest)
