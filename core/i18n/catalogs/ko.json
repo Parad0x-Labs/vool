@@ -4671,7 +4671,7 @@
     "disclosure.allow": "클라우드 전송 허용",
     "disclosure.loading": "불러오는 중…",
     "disclosure.setting_preview": "클라우드 모델이 내 파일을 보기 전에 전송할 내용 표시",
-    "disclosure.setting_note": "이 설정을 꺼도 민감한 내용이나 프로젝트 규칙에 따라 미리보기가 필요할 수 있습니다.",
+    "disclosure.setting_note": "이 설정을 끄면 저장된 사실과 파일이 미리보기 없이 선택한 클라우드 모델로 전송됩니다. 확인을 요청하도록 설정된 프로젝트 규칙과 VOOL 보조 작업이 보내는 개인 데이터에는 여전히 미리보기가 필요합니다.",
     "disclosure.project_rules": "프로젝트 클라우드 규칙",
     "disclosure.saved": "저장했습니다.",
     "disclosure.no_projects": "프로젝트를 만들어 클라우드 모델이 볼 수 있는 폴더를 선택하세요.",
@@ -6008,7 +6008,7 @@
     "connections.provider.api_tennis.what": "테니스 일정, 실시간 점수, 랭킹. 유료 요금제.",
     "connections.provider.datagolf.what": "골프 랭킹, 예측, 통계. 유료 요금제."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "60f577fe5cf7f996307521c4018453422cca4b9b84c5e6811a2f93c3c48c48b2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

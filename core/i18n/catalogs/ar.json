@@ -4671,7 +4671,7 @@
     "disclosure.allow": "يُسمح بإرساله إلى السحابة",
     "disclosure.loading": "جارٍ التحميل…",
     "disclosure.setting_preview": "أرني ما سيغادر جهازي قبل أن ترى النماذج السحابية ملفاتي",
-    "disclosure.setting_note": "قد يظل المحتوى الحساس وقواعد المشروع يتطلبان معاينة حتى عند إيقاف هذا الخيار.",
+    "disclosure.setting_note": "عند إيقاف هذا الخيار، تُرسل حقائقك وملفاتك المحفوظة إلى النموذج السحابي الذي اخترته دون معاينة. أما قواعد المشروع المضبوطة على السؤال، والبيانات الخاصة التي ترسلها مهام VOOL المساعدة، فلا تزال تتطلب معاينة.",
     "disclosure.project_rules": "قواعد السحابة للمشروع",
     "disclosure.saved": "تم الحفظ.",
     "disclosure.no_projects": "أنشئ مشروعًا لاختيار المجلدات التي يمكن للنماذج السحابية رؤيتها.",
@@ -6008,7 +6008,7 @@
     "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
     "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "60f577fe5cf7f996307521c4018453422cca4b9b84c5e6811a2f93c3c48c48b2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

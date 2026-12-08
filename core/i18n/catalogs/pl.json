@@ -4671,7 +4671,7 @@
     "disclosure.allow": "Może trafić do chmury",
     "disclosure.loading": "Wczytywanie…",
     "disclosure.setting_preview": "Pokaż, co jest wysyłane, zanim modele w chmurze zobaczą moje pliki",
-    "disclosure.setting_note": "Wrażliwe treści i reguły projektu mogą nadal wymagać podglądu po wyłączeniu tej opcji.",
+    "disclosure.setting_note": "Gdy ta opcja jest wyłączona, zapisane fakty i pliki trafiają do wybranego modelu w chmurze bez podglądu. Reguły projektu ustawione na pytanie oraz prywatne dane wysyłane przez zadania pomocnicze VOOL nadal wymagają podglądu.",
     "disclosure.project_rules": "Reguły chmury dla projektu",
     "disclosure.saved": "Zapisano.",
     "disclosure.no_projects": "Utwórz projekt, aby wybrać foldery dostępne dla modeli w chmurze.",
@@ -6008,7 +6008,7 @@
     "connections.provider.api_tennis.what": "Terminarze, wyniki na żywo i rankingi tenisowe. Plan płatny.",
     "connections.provider.datagolf.what": "Rankingi, prognozy i statystyki golfowe. Plan płatny."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "60f577fe5cf7f996307521c4018453422cca4b9b84c5e6811a2f93c3c48c48b2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -4671,7 +4671,7 @@
     "disclosure.allow": "Được phép lên đám mây",
     "disclosure.loading": "Đang tải…",
     "disclosure.setting_preview": "Cho tôi xem nội dung sắp gửi trước khi mô hình đám mây thấy tệp của tôi",
-    "disclosure.setting_note": "Nội dung nhạy cảm và quy tắc dự án vẫn có thể yêu cầu xem trước khi tắt tùy chọn này.",
+    "disclosure.setting_note": "Khi tắt tùy chọn này, các dữ kiện và tệp đã lưu của bạn được gửi đến mô hình đám mây bạn chọn mà không cần xem trước. Quy tắc dự án được đặt để hỏi và dữ liệu riêng tư do các tác vụ trợ giúp của VOOL gửi vẫn cần xem trước.",
     "disclosure.project_rules": "Quy tắc đám mây của dự án",
     "disclosure.saved": "Đã lưu.",
     "disclosure.no_projects": "Tạo dự án để chọn thư mục mô hình đám mây được xem.",
@@ -6008,7 +6008,7 @@
     "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
     "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
   },
-  "source_catalog_sha256": "ee8ae1adde76f22829e439ebae2465311b970eadf9dc87e81081bcc901646503",
+  "source_catalog_sha256": "60f577fe5cf7f996307521c4018453422cca4b9b84c5e6811a2f93c3c48c48b2",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
