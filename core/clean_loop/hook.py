@@ -89,6 +89,49 @@ def _history(source_context: dict[str, Any], current: str) -> list[dict[str, str
     return rows[-_HISTORY_TURNS:]
 
 
+_REPLY_LANGUAGE_KEY = "_clean_loop_reply_language"
+
+
+def _reply_language(text: str, context: dict[str, Any]) -> str:
+    """The language this turn's reply is to be in, by name ("Italian"), or "" when nothing tells it.
+
+    The loop's system prompt said "Answer in plain, short English." on every call, and nothing else named a language:
+    on main e7a7e77d (Mac, qwen3:8b) an Italian disk ask was answered in Spanish and a Polish one in English, every
+    call of the turn passing the script-family check (Latin is Latin). The turn's own language policy names the
+    language where the ask's letters prove it (core.response_language_policy); where they do not (an Italian ask in
+    plain a-z, a language VOOL ships no catalog for), the turn's judge reads it once (arbitrate_own_language), as the
+    main reply path does over a paste. The system prompt keeps its measured bytes (its "short English" is the default
+    an English turn needs); a named language rides the turn's own message, the last thing the model reads before it
+    answers. English, or no reading, names nothing. Read once per turn."""
+    if _REPLY_LANGUAGE_KEY in context:
+        return str(context.get(_REPLY_LANGUAGE_KEY) or "")
+    named = ""
+    try:
+        from core.response_language_policy import LANGUAGE_NAMES
+
+        policy = context.get("response_language_policy")
+        policy = policy if isinstance(policy, dict) else {}
+        expected = str(policy.get("expected_language") or "")
+        if expected == "en" and str(policy.get("reason") or "") != "english_user_turn":
+            named = "English"  # asked for outright ("odpowiedz po angielsku") or the owner's saved preference
+        elif expected and expected not in {"none", "en"}:
+            named = LANGUAGE_NAMES.get(expected, "")
+        elif not expected or expected == "none":
+            if str(policy.get("reason") or "insufficient_evidence") == "insufficient_evidence" and str(text or "").strip():
+                from core.intent_arbiter import arbitrate_own_language
+
+                judged = arbitrate_own_language(
+                    str(text), chat_id=str(context.get("session_id") or ""), source_context=context
+                )
+                if judged and judged != "en":
+                    named = LANGUAGE_NAMES.get(judged, "")
+    except Exception:
+        _LOG.exception("clean loop: reply language not read")
+        named = ""
+    context[_REPLY_LANGUAGE_KEY] = named
+    return named
+
+
 def _emit_tool_events(agent: Any, source_context: dict[str, Any], receipts: list[dict[str, Any]]) -> None:
     for receipt in receipts:
         name = str(receipt.get("tool_name") or "")
@@ -242,7 +285,7 @@ def _guard_file_claims(
             }
             second = run_loop(
                 text, brain=brain, registry=default_registry(), ctx=ctx, history=_history(context, text),
-                prior_evidence=outcome.text, looked=True,
+                prior_evidence=outcome.text, looked=True, reply_language=_reply_language(text, context),
             )
             second.seen.insert(0, outcome.text)
             merged = _merged(loop_result, step, second)
@@ -643,6 +686,7 @@ def maybe_answer(
             prior_evidence=prior_evidence,
             # Evidence the last turn read is a look already: a follow-up answered from it needs no reminder to look.
             looked=bool(prior_evidence.strip()),
+            reply_language=_reply_language(text, context),
         )
         read_nothing = not productive_steps(loop_result)
         # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
@@ -703,6 +747,7 @@ def maybe_answer(
                     history=_history(context, text),
                     prior_evidence=prior_evidence,
                     looked=bool(prior_evidence.strip()),
+                    reply_language=_reply_language(text, context),
                 )
                 loop_result.model_calls += first_calls + 1
                 loop_result.think_ms += first_ms
