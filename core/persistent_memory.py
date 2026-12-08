@@ -3438,15 +3438,27 @@ def _judged_memory_turn(
         # An ask said in the same sentence as the keep, after a mark ("Merk dir, dass mein Zahnarzt Dr. Okafor heißt,
         # und sag mir, welche Zahnpasta hilft"): saved whole, the ask became part of the fact and was never answered.
         trimmed: list[tuple[str, bool]] = []
+        told_beside_an_ask = False
         for fact, lead_gone, is_told in zip(facts, led, told, strict=True):
             if not is_told:
+                # Read whole, a sentence that tells a fact AND asks something is not told: Mac gate 2 on 2c2ef33
+                # (qwen3:8b) read "Merk dir, dass meine Nachbarin Frau Kowal heißt, und sag mir, was man ... schenkt."
+                # as not told, so nothing was kept and the turn went on without the save. Its told part before a mark
+                # is kept, and the rest is the ask beside it.
+                # Only a keep the person asked for is cut out of an ask (as beside a question above): "we just got
+                # a rescue cat that hides all day, tell me when she settles in" is told in passing, not kept.
+                head = _told_part_before_an_ask(fact, session_id=session_id, source_context=source_context)
+                if head:
+                    asks_beside = told_beside_an_ask = True
+                    if asks_too or _keep_asked(text, session_id=session_id, source_context=source_context):
+                        trimmed.append((head, lead_gone))
                 continue
             fact, cut = _fact_without_an_ask_beside(fact, session_id=session_id, source_context=source_context)
             asks_beside = asks_beside or cut
             trimmed.append((fact, lead_gone))
         facts = [fact if lead_gone else _kept_fact_words(fact, session_id=session_id, source_context=source_context)
                  for fact, lead_gone in trimmed]
-        if not facts and asks_too:
+        if not facts and (asks_too or told_beside_an_ask):
             return None
         if not facts:
             reply = _judged_recall_reply(text, session_id=session_id, policy=policy, source_context=source_context)
@@ -3568,6 +3580,25 @@ def _fact_without_an_ask_beside(
         if not _told_as_fact(tail, session_id=session_id, source_context=source_context):
             return head, True
     return clean, False
+
+
+def _told_part_before_an_ask(
+    sentence: str, *, session_id: str | None, source_context: Mapping[str, Any] | None,
+) -> str:
+    """The longest part of a sentence, up to a mark, that is told as a fact, when the sentence read whole is not; "" when
+    none is. Heads are asked longest first, so a fact of two told clauses stays whole; at most three are asked, and a
+    head of fewer than three words (the lead "Merk dir, ...") or a rest of fewer than two is never one. A sentence with
+    no told part (a recall worded as a keep: "remind me what colour my bike is") keeps nothing."""
+    clean = str(sentence or "")
+    heads = []
+    for mark in _CLAUSE_MARK_RE.finditer(clean):
+        head, tail = clean[:mark.start()].strip(), clean[mark.end():].strip()
+        if len(head.split()) >= 3 and len(tail.split()) >= 2:
+            heads.append(head)
+    for head in list(reversed(heads))[:_ASK_BESIDE_MARKS]:
+        if _told_as_fact(head, session_id=session_id, source_context=source_context):
+            return head
+    return ""
 
 
 def _told_as_fact(sentence: str, *, session_id: str | None, source_context: Mapping[str, Any] | None) -> bool:
