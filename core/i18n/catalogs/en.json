@@ -4718,7 +4718,7 @@
     "disclosure.allow": "May go to cloud",
     "disclosure.loading": "Loading…",
     "disclosure.setting_preview": "Show me what leaves before cloud models see my files",
-    "disclosure.setting_note": "Sensitive content and project rules may still require a preview when this is off.",
+    "disclosure.setting_note": "When this is off, your saved facts and files go to the cloud model you chose without a preview. Project rules set to ask, and private data sent by VOOL's own helper tasks, still need a preview.",
     "disclosure.project_rules": "Project cloud rules",
     "disclosure.saved": "Saved.",
     "disclosure.no_projects": "Create a project to choose which folders cloud models may see.",

@@ -60,6 +60,10 @@ STOP_NOTE_KEY = "_disclosure_stop_note"
 #: Set by a caller whose request carries what it read on the owner's computer in plain messages
 #: (the clean loop's tool results): such a request carries the owner's files.
 CARRIES_FILES_KEY = "_disclosure_carries_files"
+#: Context item types that hold the owner's own saved facts, profile, session summary and files.
+#: Carrying one is reviewed only while the owner keeps previews switched on: privacy is advice the
+#: owner chose, not a stop on every turn that remembers something about them.
+_OWNER_SOURCE_TYPES = frozenset({"runtime_memory", "semantic_memory", "user_profile", "private_file", "session_summary"})
 
 
 def encode_body(payload: dict[str, Any]) -> bytes:
@@ -596,9 +600,12 @@ def request_context(request: Any, *, provider: str, cloud: bool) -> dict[str, An
             "turn_id": str(bound.get("request_id") or getattr(request, "trace_id", None) or getattr(request, "turn_id", None)
                            or metadata.get("request_id") or metadata["_disclosure_internal_turn"]),
             "provider": provider, "cloud": cloud, "has_files": file_content,
-            "sensitive": not explicit_decision.allowed or bool(metadata.get("_disclosure_sensitive")) or bool(types & {
-                "runtime_memory", "semantic_memory", "user_profile", "private_file", "session_summary",
-            }),
+            # A privacy class the cloud policy does not allow without a grant, or a caller's declared
+            # privacy requirements (core.cloud_broker): a review whatever the preview switch says.
+            "privacy_hold": not explicit_decision.allowed or bool(metadata.get("_disclosure_sensitive")),
+            # The owner's own saved facts, profile, session summary and files: reviewed only when the
+            # owner switched previews on (see prepare).
+            "owner_sources": tuple(sorted(types & _OWNER_SOURCE_TYPES)),
             "cancel_event": bound.get("cancel_event"),
             # Only the chat page answers a preview while its turn waits; a Council's previews
             # are answered in its parent chat. Every other caller is told at once.
@@ -754,7 +761,7 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
             return WirePayload(body, encoder(body), url, encoder=encoder, control_only=True, cloud_destination=True)
         from core.cloud_provider_contract import PrivacyClass
         if set(privacy_scope.classes) - {PrivacyClass.PUBLIC, PrivacyClass.USER_APPROVED}:
-            context = {**context, "sensitive": True}
+            context = {**context, "privacy_hold": True}
     if replay:
         privacy_scope = replay.source().privacy_scope
         if not local and privacy_scope is not None:
@@ -846,9 +853,19 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
             if key in _CANCELLED:
                 raise DisclosureCancelled("Nothing was sent.")
             prior = _APPROVED.get(key, set())
-            ask = not local and (bool(replay) or rules_ask or bool(omitted) or (key in _REVIEWED and binding not in prior) or context["sensitive"] or (
-                settings["preview_enabled"] and context["has_files"]
-                and key[:2] not in _FILES_APPROVED))
+            # Every reason this request needs the owner's review, named. Replay, project rules that
+            # ask, omissions, a reviewed request that changed and a privacy hold stop whatever the
+            # preview switch says; the owner's own sources and files stop only while it is on.
+            terms = () if local else tuple(name for name, fired in (
+                ("replay", bool(replay)),
+                ("rules_ask", rules_ask),
+                ("omitted", bool(omitted)),
+                ("reviewed_changed", key in _REVIEWED and binding not in prior),
+                ("privacy_hold", bool(context["privacy_hold"])),
+                ("owner_sources", settings["preview_enabled"] and bool(context["owner_sources"])),
+                ("files", settings["preview_enabled"] and context["has_files"] and key[:2] not in _FILES_APPROVED),
+            ) if fired)
+            ask = bool(terms)
             if ask and (key[0], key[1], binding) in _DETACHED_APPROVED:
                 # The owner approved exactly these bytes on the chat page after an earlier
                 # send could not wait for the review.
@@ -865,6 +882,13 @@ def _prepare(payload: dict[str, Any], *, url: str, context: dict[str, Any], requ
                 item.can_transform = False
                 item.local_context = {}
             _PREVIEWS[item.preview_id] = item
+        if ask and binding not in prior:
+            # Which terms stopped this request, for whom and where it was going; never its content.
+            surface = ("council" if context.get("council_scope") is not None else "helper" if direct_helper
+                       else "waiting_page" if context.get("review_waits") else "told_at_once")
+            logging.getLogger(__name__).info(
+                "disclosure review: reason=%s surface=%s provider=%s detached=%s",
+                "+".join(terms), surface, context["provider"], detach)
         if detach:
             pending = item.pending()
             holder = context.get("pending_holder")
