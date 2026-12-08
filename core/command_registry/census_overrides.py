@@ -300,6 +300,7 @@ _EXTERNAL: dict[str, str] = {
     "http:POST:/api/spend/keep-defaults": "AI spending limits card: keep the built-in limits (credential door; core/ai_spend.py)",
     "http:GET:/api/appearance": "Appearance feed: the saved theme and text size every VOOL page reads on open and focus (core/ui_palette.py)",
     "http:POST:/api/appearance": "Settings > Appearance write: theme and text size kept for every window and restart (credential door; core/ui_palette.py)",
+    "http:POST:/api/ui-locale": "Language picker write: the app language kept for every window and restart (credential door; core/i18n/ui_locale_store.py)",
     "http:GET:/api/screen-privacy": "Hide my name on screen feed (display-only mask rules; core/screen_privacy.py)",
     "http:GET:/api/onboarding/pact": "first-run pact state feed (server authority kept; its chat UI was retired 2026-09-07)",
     "http:GET:/api/onboarding/state": "first-run provider-choice feed (the setup page reads /api/setup/state; kept for the pact authority)",

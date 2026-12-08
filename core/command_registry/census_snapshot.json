@@ -3088,6 +3088,13 @@
       "registry_command_id": "tasks.recovery",
       "surface": "http"
     },
+    "http:POST:/api/ui-locale": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/ui-locale",
+      "note": "Language picker write: the app language kept for every window and restart (credential door; core/i18n/ui_locale_store.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/update/check": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/update/check",
@@ -3784,7 +3791,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 355,
+    "EXTERNAL_TRANSPORT_ONLY": 356,
     "GENERATED_ADAPTER": 176,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
