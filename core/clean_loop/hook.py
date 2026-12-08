@@ -16,7 +16,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from core.clean_loop import route
@@ -582,7 +582,7 @@ def _run_admitted(
     ``fallback``: the turn's fallback seam runs it after a lane's reply said it held nothing (core.clean_loop.outcome).
     Then only an answer this turn's reads back, that the reply judge says answers the ask, and that the claim guards
     left as the model wrote it is returned; every other ending returns None with nothing recorded on the turn, so the
-    lane's own result stands as it was."""
+    lane's own result stands as it was (an answer the judge alone declined is kept on the turn's look, for the seam)."""
     def _drop_evidence() -> None:
         # The chat's evidence from an earlier loop turn is the loop's own to drop; a fallback that stands down leaves
         # the session as the lane's turn left it.
@@ -638,6 +638,8 @@ def _run_admitted(
         if (question, answer) not in verdicts:
             verdicts[(question, answer)] = _reply_answers(question, answer, context=context, session_id=session_id)
         return verdicts[(question, answer)]
+
+    judged.verdicts = verdicts  # type: ignore[attr-defined]  # read by `_judge_only_decline`, which asks nothing
 
     picked: list[str] = []
     if decision.by_judgement:
@@ -820,12 +822,19 @@ def _run_admitted(
         context["clean_local_loop_route"] = "foreign_tool_call_fell_through"
         _LOG.info("clean loop fell through: %s", "foreign_tool_call_fell_through")
         return None
-    def _looked_and_fell_through(reason: str) -> None:
+    def _looked_and_fell_through(reason: str, question: str) -> None:
         # The loop's model looked at the owner's things and found nothing: the later lane gets the turn, and the
         # turn's fallback seam holds what was looked at, the only reply backed by a look, for a lane that has none.
         # The seam's own run keeps it too: the seam answers with it in place of the lane's reply (`fallback_answer`).
+        # An answer only the reply judge's verdict declined is kept with the look (`_judge_only_decline`): when the
+        # lane then holds nothing either, it is that answer, not "not found", that goes out.
+        # ``question``: the ask the reply was weighed against, "" when the decline was not a reading of the reply.
+        withheld = _judge_only_decline(
+            loop_result, question=question, model_answer=model_answer,
+            shown=[*loop_result.seen, prior_evidence, loop_ask], judged=judged,
+        ) if question else ""
         _remember_look(context, loop_result, ctx, picked=picked, reason=reason, provider_id=provider_id,
-                       model_id=model_id)
+                       model_id=model_id, withheld=withheld)
 
     if decision.by_documents and not redirected and not loop_result.proposals and found_nothing(text, loop_result.answer, judged):
         # Only the owner's documents brought this turn here, and they did not answer it. It may be
@@ -834,7 +843,7 @@ def _run_admitted(
         context["clean_local_loop_route"] = "documents_found_nothing_fell_through"
         _LOG.info("clean loop fell through: %s", "documents_found_nothing_fell_through")
         _drop_evidence()
-        _looked_and_fell_through("documents_found_nothing_fell_through")
+        _looked_and_fell_through("documents_found_nothing_fell_through", text)
         return None
     if (
         follow_up and not own_ask and not loop_result.proposals
@@ -849,7 +858,7 @@ def _run_admitted(
         _drop_evidence()
         if not fallback:
             route.forget_clean_turn(session_id)
-        _looked_and_fell_through("follow_up_found_nothing_fell_through")
+        _looked_and_fell_through("follow_up_found_nothing_fell_through", text)
         return None
     if not explicit_own and not loop_result.proposals:
         declined = loop_should_decline(carried or text, loop_result, ctx.receipts, follow_up=follow_up, judged=judged,
@@ -860,7 +869,9 @@ def _run_admitted(
             context["clean_local_loop_route"] = declined
             _LOG.info("clean loop fell through: %s", declined)
             _drop_evidence()
-            _looked_and_fell_through(declined)
+            # Only the reply's own reading can have declined it here when it is a miss of the reply: a decline on
+            # shared words or on no read keeps no answer (`_judge_only_decline` reads the reply, never the reason).
+            _looked_and_fell_through(declined, (carried or text) if declined == "found_nothing_fell_through" else "")
             return None
     refused = fallback and _fallback_refuses(
         loop_result, model_answer=model_answer, text=text, loop_ask=loop_ask, judged=judged,
@@ -871,7 +882,7 @@ def _run_admitted(
         # not-found answer.
         _LOG.info("clean loop fallback: answer not taken (%s)", refused)
         if refused in _FALLBACK_MISSES:
-            _looked_and_fell_through(refused)
+            _looked_and_fell_through(refused, text)
         return None
     # A listing a pre-step staged is a read that ran too (its receipts are this turn's): the model answered from it in
     # one call, and the chat's record must hold its folder and text like a listing the model asked for, or "and the
@@ -939,6 +950,7 @@ _LOOKED_KEY = "_clean_loop_looked_found_nothing"
 FALLBACK_ANSWERED = "fallback_answered"
 FALLBACK_STOOD = "fallback_stood"
 FALLBACK_NOT_FOUND = "fallback_not_found"
+FALLBACK_WITHHELD = "fallback_withheld_answer"
 #: The seam run's refusals that are a look which found nothing: its reply was read as giving nothing of what was asked.
 #: Every other refusal (no read, a guard rewrote the answer, made-up numbers, no judgement) says nothing about the files.
 _FALLBACK_MISSES = frozenset({"found_nothing", "judge_says_no"})
@@ -960,6 +972,42 @@ class LoopLook:
     provider_id: str
     model_id: str
     model_calls: int
+    #: The loop's own answer, when only the reply judge's verdict declined it (`_judge_only_decline`): withheld, not
+    #: thrown away. "" when the loop answered that it found nothing, or a guard or a check other than the judge
+    #: declined the answer.
+    answer: str = ""
+    #: What the reads behind ``answer`` showed, for the chat's record when the answer goes out.
+    evidence: str = ""
+    recorded: dict[str, Any] = field(default_factory=dict)
+
+
+def _read_ran(loop_result: Any) -> bool:
+    """Whether a read ran this turn: a model step that returned something, or a document a pre-step opened for it (a
+    names map or a listing alone opens none)."""
+    return bool(productive_steps(loop_result)) or any(
+        _STAGED_READ.search(str(name)) for name in getattr(loop_result, "staged_tools", None) or []
+    )
+
+
+def _judge_only_decline(loop_result: Any, *, question: str, model_answer: str, shown: list[str], judged: Any) -> str:
+    """The loop's answer when the reply judge's verdict, and nothing else, declined it; "" otherwise.
+
+    The answer must have ended the loop answered with no change proposed, rest on a read that ran with its receipt, be
+    as the model wrote it (the file-claim guard and the ordering guard left it alone), state no number nothing it was
+    shown holds, and not say by its own words that nothing was found. Then the judge's recorded verdict on it is looked
+    up, never asked anew: only an explicit "no" makes it a judge-only decline (no judgement keeps nothing). The judge
+    is one yes/no model reading that varies from run to run; an answer the reads back is not thrown away on it alone."""
+    answer = str(getattr(loop_result, "answer", "") or "").strip()
+    if loop_result.stopped != "answered" or loop_result.proposals or not answer:
+        return ""
+    if answer == NO_REPLY_TEXT or _is_a_foreign_tool_call(answer) or loop_result.answer != model_answer:
+        return ""
+    if not _read_ran(loop_result) or _states_unseen_numbers(answer, shown):
+        return ""
+    if content_absence_claim(answer) or says_nothing_found(answer):
+        return ""  # its own words say it is not there: the not-found answer is the loop's own
+    given = getattr(judged, "verdicts", None)
+    return answer if isinstance(given, dict) and given.get((question, answer)) is False else ""
 
 
 def _shown_path(raw: Any, ctx: ToolContext) -> str:
@@ -975,10 +1023,11 @@ def _shown_path(raw: Any, ctx: ToolContext) -> str:
 
 def _remember_look(
     context: dict[str, Any], loop_result: Any, ctx: ToolContext, *, picked: list[str], reason: str, provider_id: str,
-    model_id: str,
+    model_id: str, withheld: str = "",
 ) -> None:
     """Keep on the turn what the loop looked at, when at least one search or read completed (a step that ran, ok, or a
-    read a pre-step staged); a run that looked at nothing keeps nothing."""
+    read a pre-step staged), or a measurement backs the ``withheld`` answer; a run that looked at nothing keeps
+    nothing. ``withheld`` is the loop's answer only the reply judge declined (`_judge_only_decline`)."""
     searched: list[str] = []
     opened: list[str] = []
     listed: list[str] = []
@@ -998,18 +1047,32 @@ def _remember_look(
     staged = [str(name) for name in getattr(loop_result, "staged_tools", None) or []]
     if any(_STAGED_READ.search(name) for name in staged):
         opened.extend(_shown_path(path, ctx) for path in picked)
-    if not (searched or opened or listed):
+    receipts = list(ctx.receipts)
+    if withheld and not any(
+        (r.get("execution") or {}).get("executed") and (r.get("execution") or {}).get("ok") for r in receipts
+    ):
+        withheld = ""  # no read with its receipt behind it: nothing to answer from
+    if not (searched or opened or listed or withheld):
         return
+    recorded: dict[str, Any] = {}
+    if withheld:
+        recorded["evidence"] = "\n".join(str(x) for x in loop_result.seen if str(x).strip())[:_RECORD_EVIDENCE_CHARS]
+        folder_label = _recorded_folder_label(ctx)
+        if folder_label:
+            recorded["path"] = folder_label
     context[_LOOKED_KEY] = LoopLook(
         reason=reason,
         searched=list(dict.fromkeys(searched)),
         opened=list(dict.fromkeys(p for p in opened if p)),
         listed=list(dict.fromkeys(p for p in listed if p)),
-        receipts=list(ctx.receipts),
+        receipts=receipts,
         trace=loop_result.trace(),
         provider_id=provider_id,
         model_id=model_id,
         model_calls=int(getattr(loop_result, "model_calls", 0) or 0),
+        answer=withheld,
+        evidence=_turn_evidence(loop_result.seen) if withheld else "",
+        recorded=recorded,
     )
 
 
@@ -1077,6 +1140,44 @@ def _not_found_result(
     return result
 
 
+def _withheld_result(
+    agent: Any, look: LoopLook, *, text: str, session_id: str, effective_input: str, context: dict[str, Any],
+    lane_reason: str = "",
+) -> dict[str, Any]:
+    """The turn's result carrying the loop's withheld answer (`LoopLook.answer`), built as a fallback answer is: the
+    reads behind it recorded as this turn's observations, on its ledger and receipts, so the claim gates after the
+    seam check the model's words against what was really read. ``lane_reason``, the reason the lane's own source could
+    not run, follows it."""
+    answer = look.answer
+    if lane_reason.strip():
+        answer = f"{answer} {lane_reason.strip()}"
+    if look.evidence:
+        _remember_evidence(session_id, look.evidence)
+    if look.recorded:
+        context["_conversation_kind_listing"] = {**dict(context.get("_conversation_kind_listing") or {}), **look.recorded}
+    _record_observations(context, look.receipts)
+    _record_on_ledger(context, look.receipts)
+    context["tool_receipts"] = list(context.get("tool_receipts") or []) + list(look.receipts)
+    trace = {**look.trace, "provider_id": look.provider_id, "model_id": look.model_id, "withheld": look.reason}
+    context[REASON] = trace
+    _emit_tool_events(agent, context, look.receipts)
+    result = agent._fast_path_result(
+        session_id=session_id, user_input=effective_input, response=answer, confidence=0.8, source_context=context,
+        reason=REASON,
+    )
+    result["model_execution"] = {
+        "source": REASON, "used_model": look.model_calls > 0, "provider_id": look.provider_id,
+        "model_id": look.model_id, "model_calls": look.model_calls,
+    }
+    result["model_selected"] = look.model_id
+    result["route_skips"] = [skip for skip in list(result.get("route_skips") or []) if skip not in {"model", "tool_loop"}]
+    result["fast_path_hit"] = False
+    result["tool_receipts"] = list(look.receipts)
+    result[REASON] = trace
+    route.note_clean_turn(session_id, text)
+    return result
+
+
 def _fallback_refuses(loop_result: Any, *, model_answer: str, text: str, loop_ask: str, judged: Any) -> str:
     """Why the fallback's loop answer may not replace a lane's reply that held nothing ("" when it may): it must end
     answered with no change proposed, at least one read this turn returned something, the claim guards left the
@@ -1086,11 +1187,7 @@ def _fallback_refuses(loop_result: Any, *, model_answer: str, text: str, loop_as
         return f"stopped_{loop_result.stopped}"
     if loop_result.proposals:
         return "change_proposed"
-    # A read that ran: a model step that returned something, or a document a pre-step opened for it (a names map or a
-    # listing alone opens none).
-    if not productive_steps(loop_result) and not any(
-        _STAGED_READ.search(str(name)) for name in getattr(loop_result, "staged_tools", None) or []
-    ):
+    if not _read_ran(loop_result):
         return "read_nothing"
     answer = str(loop_result.answer or "").strip()
     if not answer or answer == NO_REPLY_TEXT or _is_a_foreign_tool_call(answer):
@@ -1167,8 +1264,9 @@ def fallback_answer(
     (the lane's result stands, untouched) on every other ending: not eligible, the loop's brain failed or stopped at
     the disclosure boundary, it proposed a change, it read nothing, the guards changed its answer, it stated numbers it
     was never shown, or no judgement was had. A loop that looked (a search or read completed) and found nothing, this
-    run or earlier in the turn, gives its own not-found answer instead (`not_found_reply`); a lane whose source cannot
-    run adds the opening sentence of its own reply to it, so the owner learns both."""
+    run or earlier in the turn, gives its own not-found answer instead (`not_found_reply`), unless its answer was
+    declined by the reply judge's verdict alone: then that withheld answer goes out (`_judge_only_decline`). A lane
+    whose source cannot run adds the opening sentence of its own reply to either, so the owner learns both."""
     from core.clean_loop import outcome as _outcome
 
     context = source_context if isinstance(source_context, dict) else {}
@@ -1211,14 +1309,23 @@ def fallback_answer(
                 if isinstance(look, LoopLook):
                     held.restore(context)
         if isinstance(look, LoopLook) and not unbacked:
-            # The loop looked this turn and found nothing: its own not-found answer, the only reply backed by a look
-            # at the owner's things, leaves in place of a lane's reply that holds nothing. A lane whose source cannot
-            # run adds its own reason, from its own reply, so the owner learns both. The loop never runs twice.
-            answered = _not_found_result(
-                agent, look, session_id=session_id, effective_input=effective_input, context=context,
-                lane_reason=_first_sentence(result.get("response")) if kind == _outcome.CANNOT_RUN else "",
-            )
-            ending = "not_found"
+            # The loop looked this turn and its answer did not stand: the only reply backed by a look at the owner's
+            # things leaves in place of a lane's reply that holds nothing. That is the loop's own answer when only the
+            # reply judge declined it (withheld), else its not-found answer. A lane whose source cannot run adds its
+            # own reason, from its own reply, so the owner learns both. The loop never runs twice.
+            lane_reason = _first_sentence(result.get("response")) if kind == _outcome.CANNOT_RUN else ""
+            if look.answer:
+                answered = _withheld_result(
+                    agent, look, text=text, session_id=session_id, effective_input=effective_input, context=context,
+                    lane_reason=lane_reason,
+                )
+                ending = "withheld_answer"
+            else:
+                answered = _not_found_result(
+                    agent, look, session_id=session_id, effective_input=effective_input, context=context,
+                    lane_reason=lane_reason,
+                )
+                ending = "not_found"
     except Exception:
         _LOG.exception("clean loop fallback failed; the lane's result stands")
         answered, ending = None, "stood"
@@ -1229,7 +1336,7 @@ def fallback_answer(
             # The model calls it spent stay on the ledger.
             held.restore(context)
     context["clean_local_loop_route"] = {
-        "answered": FALLBACK_ANSWERED, "not_found": FALLBACK_NOT_FOUND,
+        "answered": FALLBACK_ANSWERED, "not_found": FALLBACK_NOT_FOUND, "withheld_answer": FALLBACK_WITHHELD,
     }.get(ending, FALLBACK_STOOD)
     _LOG.info("clean loop fallback: lane=%s outcome=%s result=%s", lane, kind, ending)
     if answered is not None:
@@ -1318,9 +1425,10 @@ def _fallback_run(
 class TurnFallback:
     """The turn's one fallback seam: every result the turn returns after the clean loop declined it passes `settle`.
 
-    While the seam is open, the conversation rows fast lanes write are held (core.agent_runtime.fast_command_surface):
-    a lane's reply the loop's answer replaces is never this message's turn, and a reply that stands is written as it
-    would have been. Open only inside `turn_scope` (the external turn), never for a planned sub-turn."""
+    While the seam is open, the conversation rows fast lanes write are held (core.agent_runtime.fast_command_surface),
+    and so are the turn's checkpoint closes (core.agent_runtime.runtime_checkpoint_support): a lane's reply the loop's
+    answer replaces is never this message's turn, in the chat or in its checkpoint, and a reply that stands is written
+    and closed as it would have been. Open only inside `turn_scope` (the external turn), never for a planned sub-turn."""
 
     def __init__(
         self, agent: Any, *, text: str, effective_input: str, session_id: str, context: dict[str, Any],
@@ -1334,6 +1442,7 @@ class TurnFallback:
         self._browser_turn = browser_turn
         self._stack: ExitStack | None = None
         self._rows: list[Any] = []
+        self._closes: list[Any] = []
         self._settled = False
 
     @classmethod
@@ -1354,30 +1463,46 @@ class TurnFallback:
             _LOG.exception("clean loop fallback: eligibility unreadable; the seam stays closed")
             return None
         from core.agent_runtime.fast_command_surface import deferred_turn_rows
+        from core.agent_runtime.runtime_checkpoint_support import held_checkpoint_finalizations
 
         seam = cls(agent, text=text, effective_input=effective_input, session_id=session_id,
                    context=source_context, browser_turn=browser_turn)
         seam._stack = ExitStack()
         seam._rows = seam._stack.enter_context(deferred_turn_rows())
+        seam._closes = seam._stack.enter_context(held_checkpoint_finalizations())
         scope.append(seam)
         return seam
 
-    def _stop_holding(self) -> list[Any]:
-        stack, rows = self._stack, self._rows
-        self._stack, self._rows = None, []
+    def _stop_holding(self) -> tuple[list[Any], list[Any]]:
+        stack, rows, closes = self._stack, self._rows, self._closes
+        self._stack, self._rows, self._closes = None, [], []
         if stack is not None:
             stack.close()
-        return rows
+        return rows, closes
+
+    @staticmethod
+    def _release(rows: list[Any], closes: list[Any]) -> None:
+        """Write the rows and make the checkpoint closes of the result that stands, as they would have been."""
+        if rows:
+            from core.agent_runtime.fast_command_surface import record_deferred_turn_rows
+
+            record_deferred_turn_rows(rows)
+        if closes:
+            from core.agent_runtime.runtime_checkpoint_support import make_held_checkpoint_finalizations
+
+            make_held_checkpoint_finalizations(closes)
 
     def settle(self, result: Any) -> Any:
         """``result``, or the loop's answer in its place (`fallback_answer`). Once per turn."""
         if self._settled:
             return result
         self._settled = True
-        rows = self._stop_holding()
+        rows, closes = self._stop_holding()
         replacement = None
         try:
             if isinstance(result, dict):
+                # A replacement is built by the result builder, which writes its own row and closes the checkpoint
+                # with its own reply: the chat and the turn's checkpoint hold the same answer, the one delivered.
                 replacement = fallback_answer(
                     self._agent, result=result, text=self._text, effective_input=self._effective_input,
                     session_id=self._session_id, source_context=self._context, browser_turn=self._browser_turn,
@@ -1386,10 +1511,8 @@ class TurnFallback:
             _LOG.exception("clean loop fallback failed; the lane's result stands")
             replacement = None
         finally:
-            if replacement is None and rows:
-                from core.agent_runtime.fast_command_surface import record_deferred_turn_rows
-
-                record_deferred_turn_rows(rows)
+            if replacement is None:
+                self._release(rows, closes)
         return result if replacement is None else replacement
 
     def close(self) -> None:
@@ -1397,11 +1520,7 @@ class TurnFallback:
         if self._settled:
             return
         self._settled = True
-        rows = self._stop_holding()
-        if rows:
-            from core.agent_runtime.fast_command_surface import record_deferred_turn_rows
-
-            record_deferred_turn_rows(rows)
+        self._release(*self._stop_holding())
 
 
 _TURN_SCOPE: ContextVar[list[TurnFallback] | None] = ContextVar("vool_clean_loop_fallback_scope", default=None)
@@ -1625,6 +1744,6 @@ def _settled(
 
 
 __all__ = [
-    "FALLBACK_ANSWERED", "FALLBACK_NOT_FOUND", "FALLBACK_STOOD", "REASON", "LoopLook", "TurnFallback", "fallback_answer",
+    "FALLBACK_ANSWERED", "FALLBACK_NOT_FOUND", "FALLBACK_STOOD", "FALLBACK_WITHHELD", "REASON", "LoopLook", "TurnFallback", "fallback_answer",
     "maybe_answer", "not_found_reply", "turn_scope",
 ]

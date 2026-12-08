@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from core.agent_runtime import (
@@ -14,6 +17,36 @@ from core.hive_activity_tracker import (
 )
 from core.identity_manager import load_active_persona
 from core.runtime_execution_tools import execute_runtime_tool
+
+#: Checkpoint closes held while the turn's caller has not yet decided whether the result that closes it is the turn's
+#: answer (the clean loop's fallback seam, core.clean_loop.hook.TurnFallback). The durable checkpoint takes one final
+#: answer and refuses a different one after it (core.runtime_continuity, A7): a lane's reply the seam then replaced
+#: closed it first, and the checkpoint kept a reply the owner never saw while the chat showed the seam's.
+_HELD_FINALIZATIONS: ContextVar[list[tuple[Any, dict[str, Any] | None, dict[str, Any]]] | None] = ContextVar(
+    "vool_held_checkpoint_finalizations", default=None
+)
+
+
+@contextmanager
+def held_checkpoint_finalizations() -> Iterator[list[tuple[Any, dict[str, Any] | None, dict[str, Any]]]]:
+    """Hold the checkpoint closes made inside this block instead of making them.
+
+    The caller passes the yielded list to :func:`make_held_checkpoint_finalizations` when it serves the result that
+    made them; the closes of a result it sets aside are never made (the result it serves closes the checkpoint)."""
+    held: list[tuple[Any, dict[str, Any] | None, dict[str, Any]]] = []
+    token = _HELD_FINALIZATIONS.set(held)
+    try:
+        yield held
+    finally:
+        _HELD_FINALIZATIONS.reset(token)
+
+
+def make_held_checkpoint_finalizations(held: list[tuple[Any, dict[str, Any] | None, dict[str, Any]]]) -> None:
+    """Make the checkpoint closes a served result held back, in the order they were asked for."""
+    closes = list(held)
+    held.clear()
+    for agent, source_context, kwargs in closes:
+        agent._finalize_runtime_checkpoint(source_context, **kwargs)
 
 
 class RuntimeCheckpointSupportMixin:
@@ -139,6 +172,14 @@ class RuntimeCheckpointSupportMixin:
         from core import audit_logger
         from core.runtime_continuity import CheckpointTransitionRefused
 
+        held = _HELD_FINALIZATIONS.get()
+        if held is not None:
+            # The turn's state as it was when the close was asked for: the outcome is read from it when it is made.
+            snapshot = dict(source_context) if isinstance(source_context, dict) else source_context
+            held.append((self, snapshot, {
+                "status": status, "final_response": final_response, "failure_text": failure_text, "outcome": outcome,
+            }))
+            return
         try:
             runtime_checkpoint_io_adapter.finalize_runtime_checkpoint(
                 source_context,
