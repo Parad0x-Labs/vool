@@ -98,6 +98,26 @@ BUILTIN_FRAME_CONTRACTS: tuple[FrameContract, ...] = (
             "or who holds a post now -- leave those out"
         ),
         admission_only=True,
+        clause_kind="know",
+    ),
+    FrameContract(
+        # A verdict, never work: the proof's own reading that a question asks about the person's OWN
+        # past -- what they told, saved or planned. The clause-kind reader finds that only from a few
+        # English words ("remember", "earlier"), and reads "Was habe ich dir über meinen Hund erzählt?"
+        # as a KNOW question on the English word "was": the conductor answered it with a knowledge
+        # node, which has no memory records. Only the memory lane can answer it, so a turn holding
+        # such a question is handed to that lane whole. When the proof does not run, or does not
+        # label the clause, nothing changes.
+        family="own_records",
+        roles=(),
+        output_contract=(
+            "a question about the person's OWN past or own things: what they told you or wrote "
+            "before, what they saved, planned or decided, their own people, pets, places or "
+            "appointments. Answered only from their own records. NEVER general knowledge, never a "
+            "request to change, save or remember something new -- leave those out"
+        ),
+        admission_only=True,
+        clause_kind="recall",
     ),
 )
 
