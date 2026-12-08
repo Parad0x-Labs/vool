@@ -207,15 +207,16 @@ def _prepared(proposal: proposals.TransactionProposal, *, source_context: dict[s
 
 @contextlib.contextmanager
 def _request_locale(headers: dict[str, Any] | None, query: dict[str, list[str]] | None = None) -> Iterator[None]:
-    """Bind the app language this request's page chose (?ui_locale= > the vool_ui_locale cookie) while the wallet
+    """Bind the app language this request's page chose (?ui_locale= > the saved choice > the vool_ui_locale cookie) while the wallet
     builds its words, so receipt labels and refusal texts read in that language. A request that names none (a
     command-dispatch projection, a chat turn's own tool call) leaves the locale already bound untouched."""
     from core.i18n.catalog import resolve_render_locale
     from core.i18n.turn_locale import bind_turn_locale, reset_turn_locale
-    from core.web.api.service import _ui_locale_cookie
+    from core.web.api.service import _ui_locale_choice
 
     query_locale = str(((query or {}).get("ui_locale") or [""])[0] or "")
-    cookie_locale = _ui_locale_cookie(headers)
+    # Only a request from a page (it has headers) names the person's choice; a projection has none.
+    cookie_locale = _ui_locale_choice(headers) if headers else ""
     if not (query_locale.strip() or cookie_locale.strip()):
         yield
         return
