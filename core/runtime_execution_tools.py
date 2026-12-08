@@ -6041,12 +6041,46 @@ def _iter_workspace_files(
     )
 
 
+#: File openings that mark bytes no text reader should hand on as text, whatever the first 4 KB hold. A PDF or a zip
+#: (docx, xlsx, a skill package) often carries no NUL byte up front, so the NUL sniff alone passed it, and a model
+#: that asked read_file for a PDF got "%PDF-1.7 ... stream x\x9c..." as the file's text (Mac recheck on main
+#: e7a7e77d: pdf-document-review and pdf-share-check answered from that).
+_BINARY_OPENINGS = (b"%PDF-", b"PK\x03\x04", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"\x1f\x8b", b"7z\xbc\xaf")
+
+
+def _bytes_look_like_text(sample: bytes) -> bool:
+    return b"\x00" not in sample[:4096] and not sample.startswith(_BINARY_OPENINGS)
+
+
 def _is_probably_text(path: Path) -> bool:
     try:
         sample = path.read_bytes()[:4096]
     except Exception:
         return False
-    return b"\x00" not in sample
+    return _bytes_look_like_text(sample)
+
+
+def _pdf_text_for_read(path: Path) -> tuple[str | None, str]:
+    """A read of a PDF is a read of its text: (the text layer, "") when the file is a PDF whose text was read,
+    (None, why) when it is a PDF whose text could not be read (a scan, a broken file), (None, "") when it is no PDF.
+
+    The same reader as pdf.extract_text (core.pdf_tools.extract_text), so a model that reaches a PDF through
+    read_file gets what the PDF tool would have given it, never the file's raw bytes."""
+    try:
+        with path.open("rb") as stream:
+            if not stream.read(5).startswith(b"%PDF-"):
+                return None, ""
+    except OSError:
+        return None, ""
+    try:
+        from core import pdf_tools
+
+        result = pdf_tools.extract_text(str(path))
+    except Exception as exc:  # the reader's own failure, said plainly
+        return None, f"its text could not be read ({type(exc).__name__})"
+    if str(result.get("status") or "") == "ok" and str(result.get("text") or "").strip():
+        return str(result.get("text") or ""), ""
+    return None, str(result.get("reason") or "its text could not be read")
 
 
 def _list_files(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExecutionResult:
@@ -6808,7 +6842,22 @@ def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None =
                 ),
             },
         )
-    if not _is_probably_text(target):
+    pdf_text, pdf_problem = _pdf_text_for_read(target)
+    if pdf_problem:
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status="no_text_layer",
+            response_text=f"Local file `{_home_relative_label(target)}` is a PDF, and {pdf_problem}.",
+            details={
+                "path": _home_relative_label(target),
+                "observation": _tool_observation(
+                    intent="machine.read_file", tool_surface="machine", ok=False, status="no_text_layer",
+                    path=_home_relative_label(target),
+                ),
+            },
+        )
+    if pdf_text is None and not _is_probably_text(target):
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
@@ -6828,7 +6877,7 @@ def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None =
     start_line = max(1, int(arguments.get("start_line") or 1))
     max_lines = max(1, min(int(arguments.get("max_lines") or _READ_FILE_DEFAULT_LINES), _READ_FILE_CEILING))
     verbatim = bool(arguments.get("verbatim", False))
-    full_text = target.read_text(encoding="utf-8", errors="replace")
+    full_text = pdf_text if pdf_text is not None else target.read_text(encoding="utf-8", errors="replace")
     content_hash = content_sha256(full_text)
     content = full_text.splitlines()
     chunk = content[start_line - 1 : start_line - 1 + max_lines]
@@ -7747,7 +7796,24 @@ def _read_file(
                     ),
                 },
             )
-    readable = b"\x00" not in raw_bytes[:4096] if raw_bytes is not None else _is_probably_text(target)
+    pdf_text, pdf_problem = _pdf_text_for_read(target)
+    if pdf_problem:
+        shown = _relative_path(target, workspace_root=workspace_root)
+        return RuntimeExecutionResult(
+            handled=True, ok=False, status="no_text_layer",
+            response_text=f"File `{shown}` is a PDF, and {pdf_problem}.",
+            details={
+                "path": shown,
+                "observation": _tool_observation(
+                    intent="workspace.read_file", tool_surface="workspace", ok=False, status="no_text_layer", path=shown,
+                ),
+            },
+        )
+    if pdf_text is not None:
+        readable = True
+        raw_bytes = pdf_text.encode("utf-8")
+    else:
+        readable = _bytes_look_like_text(raw_bytes) if raw_bytes is not None else _is_probably_text(target)
     if not readable:
         return RuntimeExecutionResult(
             handled=True,
