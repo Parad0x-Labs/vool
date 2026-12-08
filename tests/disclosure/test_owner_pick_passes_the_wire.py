@@ -36,7 +36,12 @@ def provider(monkeypatch):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
             self.server.posts += 1
-            body = {"choices": [{"message": {"content": "cloud answer"}}], "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
+            # The Anthropic lane speaks the Messages dialect at /messages; any other path gets the OpenAI one.
+            if self.path.endswith("/messages"):
+                body = {"type": "message", "content": [{"type": "text", "text": "cloud answer"}],
+                        "stop_reason": "end_turn", "usage": {"input_tokens": 11, "output_tokens": 7}}
+            else:
+                body = {"choices": [{"message": {"content": "cloud answer"}}], "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -50,7 +55,7 @@ def provider(monkeypatch):
     class ToLoopback(provider_http._Transfer):
         def __init__(self, method, url, options, cancel_check):
             if str(url).startswith("https://api.anthropic.com/"):
-                url = f"http://127.0.0.1:{http.server_port}/v1/chat/completions"
+                url = f"http://127.0.0.1:{http.server_port}" + str(url)[len("https://api.anthropic.com"):]
             super().__init__(method, url, options, cancel_check)
 
     monkeypatch.setattr(provider_http, "_Transfer", ToLoopback)

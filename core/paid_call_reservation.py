@@ -227,6 +227,35 @@ def _price_is_known(manifest: Any, model_id: str) -> bool:
         return True
 
 
+#: The limit each of the ledger's USD cap refusals names.
+_CAP_CODE_LIMIT = {
+    "per_call_spend_cap_exceeded": "per_call_usd",
+    "per_task_spend_cap_exceeded": "per_task_usd",
+    "daily_spend_cap_exceeded": "daily_usd",
+    "monthly_spend_cap_exceeded": "monthly_usd",
+}
+
+
+def _one_hold_alone_exceeds(code: str, sized_context: dict[str, Any], model_id: str) -> bool:
+    """Whether this call's own hold is over the limit ``code`` names, with nothing else held or spent.
+
+    False when it cannot be told (an unnamed limit, an unreadable policy): the ledger's code stands."""
+    try:
+        limits = spend_limits()
+        limit = float(getattr(limits, _CAP_CODE_LIMIT[code]))
+        hold = _reservation_ceiling_usd(
+            provider_id=str(sized_context.get("paid_call_provider_id") or ""),
+            model_id=model_id,
+            prompt_tokens=int(sized_context.get("paid_call_prompt_tokens") or 0),
+            completion_tokens=int(sized_context.get("paid_call_completion_tokens") or 0),
+            limits=limits,
+            provider_tool_allowance_usd=float(sized_context.get("paid_call_provider_tool_allowance_usd") or 0.0),
+        )
+    except Exception:
+        return False
+    return hold > limit
+
+
 def reserve_owner_pick_paid_call(
     *,
     manifest: Any,
@@ -346,9 +375,15 @@ def reserve_owner_pick_paid_call(
         # carry that verbatim so the caller names the real gate rather than a generic "denied".
         logger.info("paid model pick refused by spend cap: %s", exc)
         code = str(exc).strip() or "spend_cap_exceeded"
-        if code in _USD_CAP_CODES and not _price_is_known(manifest, model_id):
-            # The hold was sized at the ceiling an unpriced model is charged at, so the cap is not
-            # what the owner can fix: VOOL does not know this model's price. Say that instead.
+        if (
+            code in _USD_CAP_CODES
+            and not _price_is_known(manifest, model_id)
+            and _one_hold_alone_exceeds(code, sized_context, model_id)
+        ):
+            # The hold was sized at the ceiling an unpriced model is charged at, and that one hold
+            # is over the limit with nothing else held: the cap is not what the owner can fix, VOOL
+            # does not know this model's price. Say that instead. A limit reached by what is already
+            # held or spent keeps the ledger's own code.
             code = UNPRICED_MODEL_CAP_CODE
         return _refuse(code)
     except Exception as exc:  # pragma: no cover - defensive: never fail OPEN into a paid call
