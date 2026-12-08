@@ -823,9 +823,9 @@ def _run_admitted(
     def _looked_and_fell_through(reason: str) -> None:
         # The loop's model looked at the owner's things and found nothing: the later lane gets the turn, and the
         # turn's fallback seam holds what was looked at, the only reply backed by a look, for a lane that has none.
-        if not fallback:
-            _remember_look(context, loop_result, ctx, picked=picked, reason=reason, provider_id=provider_id,
-                           model_id=model_id)
+        # The seam's own run keeps it too: the seam answers with it in place of the lane's reply (`fallback_answer`).
+        _remember_look(context, loop_result, ctx, picked=picked, reason=reason, provider_id=provider_id,
+                       model_id=model_id)
 
     if decision.by_documents and not redirected and not loop_result.proposals and found_nothing(text, loop_result.answer, judged):
         # Only the owner's documents brought this turn here, and they did not answer it. It may be
@@ -866,8 +866,12 @@ def _run_admitted(
         loop_result, model_answer=model_answer, text=text, loop_ask=loop_ask, judged=judged,
     )
     if refused:
-        # Nothing of this run is recorded on the turn: the lane's own result stands as it was.
+        # Nothing of this run is recorded on the turn: the lane's own result stands as it was, unless the run looked
+        # and its reply was judged a miss (`_FALLBACK_MISSES`): then what it looked at is kept for the seam's own
+        # not-found answer.
         _LOG.info("clean loop fallback: answer not taken (%s)", refused)
+        if refused in _FALLBACK_MISSES:
+            _looked_and_fell_through(refused)
         return None
     # A listing a pre-step staged is a read that ran too (its receipts are this turn's): the model answered from it in
     # one call, and the chat's record must hold its folder and text like a listing the model asked for, or "and the
@@ -935,6 +939,9 @@ _LOOKED_KEY = "_clean_loop_looked_found_nothing"
 FALLBACK_ANSWERED = "fallback_answered"
 FALLBACK_STOOD = "fallback_stood"
 FALLBACK_NOT_FOUND = "fallback_not_found"
+#: The seam run's refusals that are a look which found nothing: its reply was read as giving nothing of what was asked.
+#: Every other refusal (no read, a guard rewrote the answer, made-up numbers, no judgement) says nothing about the files.
+_FALLBACK_MISSES = frozenset({"found_nothing", "judge_says_no"})
 #: The tools whose completed step is a look at the owner's things (a change proposal is none).
 _LOOK_TOOLS = frozenset({"find", "read_file", "extract_text", "list_dir"})
 _LOOK_SHOWN = 4
@@ -1029,11 +1036,22 @@ def not_found_reply(look: LoopLook) -> str:
     return f"{looked} {NOT_FOUND_TEXT} Is it kept somewhere else, or can you tell me?"
 
 
+def _first_sentence(text: str) -> str:
+    """The first sentence of ``text`` (all of it when it has no sentence end), with its spacing collapsed."""
+    plain = " ".join(str(text or "").split())
+    end = re.search(r"[.!?](?=\s|$)", plain)
+    return plain[: end.end()] if end else plain
+
+
 def _not_found_result(
     agent: Any, look: LoopLook, *, session_id: str, effective_input: str, context: dict[str, Any],
+    lane_reason: str = "",
 ) -> dict[str, Any]:
-    """The turn's result carrying the loop's not-found answer, with the reads behind it recorded as this turn's own."""
+    """The turn's result carrying the loop's not-found answer, with the reads behind it recorded as this turn's own.
+    ``lane_reason``, the reason the lane's own source could not run, follows it, so the owner learns both."""
     answer = not_found_reply(look)
+    if lane_reason.strip():
+        answer = f"{answer} {lane_reason.strip()}"
     _record_observations(context, look.receipts)
     _record_on_ledger(context, look.receipts)
     context["tool_receipts"] = list(context.get("tool_receipts") or []) + list(look.receipts)
@@ -1147,8 +1165,10 @@ def fallback_answer(
     files may answer (`_fallback_eligible`, `_fallback_order_reason`, a brain, a home with documents). The loop runs
     as an admitted turn on a judge's reading would: the document map shown, the documents chosen by meaning. None
     (the lane's result stands, untouched) on every other ending: not eligible, the loop's brain failed or stopped at
-    the disclosure boundary, it proposed a change, it read nothing, the guards changed its answer, or the reply judge
-    did not say it answers."""
+    the disclosure boundary, it proposed a change, it read nothing, the guards changed its answer, it stated numbers it
+    was never shown, or no judgement was had. A loop that looked (a search or read completed) and found nothing, this
+    run or earlier in the turn, gives its own not-found answer instead (`not_found_reply`); a lane whose source cannot
+    run adds the opening sentence of its own reply to it, so the owner learns both."""
     from core.clean_loop import outcome as _outcome
 
     kind = _outcome.of(result)
@@ -1173,18 +1193,26 @@ def fallback_answer(
         if why:
             _LOG.info("clean loop fallback: not eligible (%s)", why)
             return None
-        if isinstance(look, LoopLook):
-            # The loop already looked this turn and found nothing: its own not-found answer, the only reply backed by
-            # a look at the owner's things, leaves in place of a lane's reply that holds nothing. The loop never
-            # runs twice.
-            answered = _not_found_result(agent, look, session_id=session_id, effective_input=effective_input,
-                                         context=context)
-            ending = "not_found"
-        else:
+        if not isinstance(look, LoopLook):
             answered = _fallback_run(
                 agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
             )
             ending = "answered" if answered is not None else "stood"
+            if answered is None:
+                # The seam's own run looked and found nothing (`_remember_look`): the turn is put back as the lane
+                # left it, and the look answers below.
+                look = context.pop(_LOOKED_KEY, None)
+                if isinstance(look, LoopLook):
+                    held.restore(context)
+        if isinstance(look, LoopLook):
+            # The loop looked this turn and found nothing: its own not-found answer, the only reply backed by a look
+            # at the owner's things, leaves in place of a lane's reply that holds nothing. A lane whose source cannot
+            # run adds its own reason, from its own reply, so the owner learns both. The loop never runs twice.
+            answered = _not_found_result(
+                agent, look, session_id=session_id, effective_input=effective_input, context=context,
+                lane_reason=_first_sentence(result.get("response")) if kind == _outcome.CANNOT_RUN else "",
+            )
+            ending = "not_found"
     except Exception:
         _LOG.exception("clean loop fallback failed; the lane's result stands")
         answered, ending = None, "stood"
