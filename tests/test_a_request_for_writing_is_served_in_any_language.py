@@ -8,7 +8,8 @@ was answered.
 
 The turn's proof reads any language. Its `requested_writing` verdict types the clause CREATE and the
 content operation serves it on that reading, keeping its own refusal of anything written into a file
-or a path. The reading no longer cuts sentences of a message it cannot read. The wording below is
+or a path. Where the reading cut a sentence of a message in another language as asking nothing, the proof is asked
+first, and a sentence it gives a verdict over is planned. The wording below is
 written for this file.
 """
 from __future__ import annotations
@@ -59,9 +60,26 @@ def test_the_writing_part_is_planned_beside_the_live_part(live, live_op, write):
     ], [(n.operation, n.unresolved_reason) for n in plan.nodes]
 
 
-@pytest.mark.parametrize("live,live_op,write", TURNS)
-def test_a_message_the_reading_cannot_read_is_not_cut_before_planning(live, live_op, write):
-    assert without_sentences_that_ask_nothing(f"{live} {write}") == f"{live} {write}"
+def test_the_proof_is_asked_once_and_only_where_the_reading_cut_a_sentence():
+    live, write = "Quel temps fait-il à Rennes en ce moment ?", "Écris-moi une courte histoire sur un phare."
+    calls: list[str] = []
+    payload = json.dumps({"frames": [_verdict(write)]})
+    reply = json.dumps([{"request": live, "operation": "weather_lookup", "depends_on": []},
+                        {"request": write, "operation": "safe_content_generation", "depends_on": []}])
+    plan = plan_conductor_turn(f"{live} {write}", ask_model=lambda _s, _p: reply, plan_id="once",
+                               propose_semantics=lambda _s, p: calls.append(p) or payload)
+    assert plan is not None and len(calls) == 1
+
+
+def test_a_sentence_that_only_tells_is_still_cut_when_the_proof_reads_no_request_in_it():
+    # "Mein Bruder wohnt in Rom." is what the question is about: the proof labels the question only,
+    # the turn is one request, and no planner call is made.
+    text = "Mein Bruder wohnt in Rom. Wie ist das Wetter dort?"
+    planned: list[str] = []
+    payload = json.dumps({"frames": [_verdict("Wie ist das Wetter dort?", family="settled_fact")]})
+    plan = plan_conductor_turn(text, ask_model=lambda _s, p: planned.append(p) or "[]", plan_id="ctx",
+                               propose_semantics=lambda _s, _p: payload)
+    assert plan is None and planned == []
 
 
 @pytest.mark.parametrize("frames", [
