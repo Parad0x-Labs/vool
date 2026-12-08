@@ -52,6 +52,16 @@ def _summaries(rows):
 
 
 @pytest.fixture(autouse=True)
+def _turn_start():
+    """Each test is one turn, and a served turn starts from clean retrieval telemetry
+    (agent.py and the web runtime call reset_retrieval_telemetry first). Without it, an
+    earlier test's withheld-speaker telemetry in the same process is read as this turn's."""
+    cr.reset_retrieval_telemetry()
+    yield
+    cr.reset_retrieval_telemetry()
+
+
+@pytest.fixture(autouse=True)
 def _forget_ledger(request):
     """A served profile has its forget ledger from boot; without one the readers offer nothing."""
     if "isolated_home" in request.fixturenames:
