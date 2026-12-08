@@ -88,7 +88,12 @@ def test_chat_row_has_one_pin_toggle_and_a_chevron_for_the_rest(tmp_path):
                 title_w = "s => document.querySelector(s + ' .s-title').getBoundingClientRect().width"
                 closed_w = page.evaluate(title_w, sel)
                 chevron.click()
-                assert page.evaluate(title_w, sel) >= closed_w   # opening never squeezes the title
+                # Opening never squeezes the title once the row has settled: under load the first read can land
+                # while the sidebar is still redrawing the row (CI tests (7) read 124.8 against 193 on a busy
+                # shard), so wait for the settled width.
+                page.wait_for_function(
+                    "([s, w]) => document.querySelector(s + ' .s-title').getBoundingClientRect().width >= w",
+                    arg=[sel, closed_w], timeout=5000)
                 assert chevron.get_attribute("aria-expanded") == "true"
                 # Read while hovered, as _hovered_actions does above: right after a run the sidebar can still redraw
                 # or shift its rows (a late title, the session refresh), so the pointer may no longer rest on this row

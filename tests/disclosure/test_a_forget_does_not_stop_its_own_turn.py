@@ -21,10 +21,14 @@ from core.disclosure import scope, wire
 
 @pytest.fixture(autouse=True)
 def _clean_cache():
+    # Earlier tests in the same process (a served chat turn) can leave previews behind; start and end empty.
+    def clear():
+        with wire._LOCK:
+            wire._PREVIEWS.clear()
+            wire._CANCELLED.clear()
+    clear()
     yield
-    with wire._LOCK:
-        wire._PREVIEWS.clear()
-        wire._CANCELLED.clear()
+    clear()
 
 
 def _preview(chat: str, turn: str, *, sent: bool, version: str,
