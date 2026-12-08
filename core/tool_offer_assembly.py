@@ -825,9 +825,9 @@ def skill_guidance_for(
 
             peers = skill_cards()
         ranked = _or_judged(
-            plugin_skills.rank_skills(others, str(user_text), limit=budget - filled, peers=peers), others,
+            plugin_skills.rank_skills(others, str(user_text), limit=MAX_SKILLS, peers=peers), others,
             str(user_text), source_context,
-        )
+        )[: budget - filled]
         remaining = _render_lexical(
             ranked, remaining=remaining, blocks=blocks, provenance=provenance, allowed=allowed,
             complete_only=False,
@@ -863,7 +863,7 @@ def added_skill_for(user_text: str, *, source_context: dict[str, Any] | None = N
     # The person's own skills are ranked alone, as in the first lane; every other added skill
     # against the built-in library too, as in the third (a word every built-in uses is not rare).
     own = tuple(skill for skill in added if _user_authored(skill))
-    ranked = plugin_skills.rank_skills(own, text, limit=1) if own else ()
+    ranked = plugin_skills.rank_skills(own, text, limit=MAX_SKILLS) if own else ()
     if not ranked:
         peers: tuple[Any, ...] = ()
         with contextlib.suppress(Exception):
@@ -871,7 +871,7 @@ def added_skill_for(user_text: str, *, source_context: dict[str, Any] | None = N
 
             peers = skill_cards()
         others = tuple(skill for skill in added if not _user_authored(skill))
-        ranked = plugin_skills.rank_skills(others, text, limit=1, peers=peers) if others else ()
+        ranked = plugin_skills.rank_skills(others, text, limit=MAX_SKILLS, peers=peers) if others else ()
     ranked = _or_judged(tuple(ranked), added, text, source_context)
     return str(ranked[0].name) if ranked else ""
 
@@ -1195,13 +1195,34 @@ def judged_tool_skill_name(user_text: str, *, source_context: dict[str, Any] | N
 def _or_judged(
     ranked: tuple[Any, ...], candidates: tuple[Any, ...], text: str, source_context: dict[str, Any] | None
 ) -> tuple[Any, ...]:
-    """``ranked`` when the words picked any skill; else the judged tool skill, when it is one of ``candidates``."""
+    """The skills for this ask, the one it is for first.
+
+    The words decide alone when they pick exactly one of the person's turned-on tool skills, or none of them among
+    the skills they do pick. Where they pick none at all, the judged tool skill is the pick, when it is one of
+    ``candidates``. Where they pick two or more tool skills, a shared word is not a reason to put one ahead of the
+    other: on main e7a7e77d (Mac, qwen3:8b) with several skills on, csv-insights was ranked first for a disk-space
+    ask and seated its whole body, and the skill the ask was for no longer fitted the lane's share and was dropped
+    for budget, so the reply was tagged with the wrong skill. There the judged skill goes first, and the rest keep
+    their word order behind it; a judged "none" leaves the word order as it was."""
+    def _key(skill: Any) -> str:
+        return str(getattr(skill, "name", "") or "").strip().lower()
+
     if ranked:
-        return ranked
+        try:
+            tool_names = {_key(skill) for skill in _judgeable_tool_skills(source_context)}
+        except Exception:
+            tool_names = set()
+        if sum(1 for skill in ranked if _key(skill) in tool_names) < 2:
+            return ranked
+        name = judged_tool_skill_name(text, source_context=source_context).lower()
+        first = tuple(skill for skill in candidates if _key(skill) == name)[:1] if name else ()
+        if not first:
+            return ranked
+        return first + tuple(skill for skill in ranked if _key(skill) != name)
     name = judged_tool_skill_name(text, source_context=source_context).lower()
     if not name:
         return ()
-    return tuple(skill for skill in candidates if str(getattr(skill, "name", "") or "").strip().lower() == name)[:1]
+    return tuple(skill for skill in candidates if _key(skill) == name)[:1]
 
 
 #: How many shared content words (stemmed, stopwords out) make a real topical match. One
@@ -1309,8 +1330,9 @@ def _really_matched(
     # returns its top `limit`, and one description-heavy skill must not crowd a real match
     # out of the slots before the real-match filter ever sees it.
     ranked = rank_skills(candidates, text, limit=max(limit, len(candidates)))
-    real = tuple(skill for skill in ranked if skill_match_is_real(skill, text))[: max(0, limit)]
-    return _or_judged(real, candidates, text, source_context) if limit > 0 else ()
+    real = tuple(skill for skill in ranked if skill_match_is_real(skill, text))
+    # Every real match is weighed before the cut: the one the ask is for may be ranked below it.
+    return _or_judged(real, candidates, text, source_context)[: max(0, limit)] if limit > 0 else ()
 
 
 def _real_match_declarations(
