@@ -1,0 +1,64 @@
+name: Community fund submission
+description: Show something you did for VOOL. People upvote it, and the community fund can pay you for it.
+title: "[Community] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Thanks for building VOOL!** This takes about a minute.
+
+        1. Fill in the boxes below (only 2 are required) and press **Create**.
+        2. Your entry shows up on [vool.dev/community/submissions](https://vool.dev/community/submissions/) within 5 minutes, with its own share link.
+        3. Share that link on X, Telegram or Discord and ask people to give this page a 👍.
+
+        The 5 entries with the most 👍 when the campaign closes (7 January 2027) become the finalists for **Primal · Builder**, the top thank-you set. Donors and the team pick the winner. Any entry can also be paid from the fund under the [rules](https://vool.dev/community/rules/).
+  - type: input
+    id: kind
+    attributes:
+      label: Kind of work
+      description: "One of: Bug fix, Skill, Plugin, Testing, Speed, Design, Benchmark, Guide or translation, Spreading the word, Helping people, Idea"
+      placeholder: Skill
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What it does
+      description: One or two sentences anyone can understand. Who does it help?
+      placeholder: Lets VOOL search inside PDFs 3× faster, so long reports open in seconds.
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to your work
+      description: A pull request, repo, gist, post or video. Leave it empty for an idea.
+      placeholder: https://github.com/…
+    validations:
+      required: false
+  - type: textarea
+    id: test
+    attributes:
+      label: How to try it
+      description: A few steps someone can follow to see it working. Screenshots welcome (drag them in).
+      placeholder: |
+        1. Install the skill from …
+        2. Open a PDF and search for …
+    validations:
+      required: false
+  - type: input
+    id: wallet
+    attributes:
+      label: Your Solana wallet (optional)
+      description: Where a reward or a thank-you set would go. Public address only. Never paste a seed phrase or private key anywhere.
+    validations:
+      required: false
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Before you post
+      options:
+        - label: This is my own work, or I name everyone who helped.
+          required: true
+        - label: I understand that 👍 from fake accounts, or accounts made on or after 8 December 2026, do not count.
+          required: true
