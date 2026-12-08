@@ -437,10 +437,13 @@ def loop_should_decline(
 ) -> str:
     """A reason when the loop's tools did not produce evidence for this ask, "" when it may answer.
 
-    Read from what the tools returned: no read ran at all, every search came back empty, or what was read shares
-    no word with the ask (names, paths, lines). The model's own wording is only a secondary signal. Only for an
-    ask that is not explicitly the owner's own: then "nothing found" is not an answer, the turn is not this
-    loop's and the normal turn flow (web lookup, the web-off refusal, the model) gets it."""
+    Read from what the tools returned: no read ran at all, every search came back empty, or what was searched and
+    read shares no word with the ask (names, paths, lines). A measurement that returned something (a folder's
+    entries, the biggest files, how full the disk is: `ToolSpec.measures`) describes the place it ran on, not in the
+    ask's words, so evidence that holds one is weighed by whether the reply answers the ask, as a judged turn's is.
+    The model's own wording is only a secondary signal. Only for an ask that is not explicitly the owner's own: then
+    "nothing found" is not an answer, the turn is not this loop's and the normal turn flow (web lookup, the web-off
+    refusal, the model) gets it."""
     steps = list(getattr(loop_result, "steps", None) or [])
     good = productive_steps(loop_result)
     if not good and str(getattr(loop_result, "staged", "") or "").strip():
@@ -458,7 +461,10 @@ def loop_should_decline(
     seen = [str(x) for x in getattr(loop_result, "seen", None) or []]
     observed = [str(r.get("response_preview") or "") for r in (receipts or []) if (r.get("execution") or {}).get("ok", True)]
     blob = " ".join([*seen, *observed]).lower()
-    if words_needed and words and not any(w in blob for w in words):
+    # A size or a listing never repeats the words of "how much room does the home folder take": measured on a cloud
+    # model, find, list_dir and largest answered it and the answer was thrown away for sharing no word with it.
+    measured = any(steps[i].get("measures") for i in good if 0 <= i < len(steps))
+    if words_needed and not measured and words and not any(w in blob for w in words):
         # (A turn a judge's reading brought here is weighed by whether the reply answers it, below: the file it is
         # about may share no word with it, "how much did we get back from the taxman" and "Refund 980.20 EUR".)
         return "irrelevant_matches_fell_through"
