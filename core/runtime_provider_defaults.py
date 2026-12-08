@@ -1408,6 +1408,17 @@ def _declares_local_runtime_caps(existing: ModelProviderManifest | None) -> bool
 _DIRECT_BYOK_CAPS = ["summarize", "classify", "format", "extract", "code_basic", "code_complex", "structured_json", "long_context"]
 
 
+def _lane_protocol_current(manifest: Any, cfg: Any) -> bool:
+    """Whether a registered lane records the chat dialect its provider speaks now.
+
+    Only the Messages dialect is recorded (``runtime_config.protocol``); an OpenAI-chat lane
+    records none. A lane that disagrees is re-registered, so a lane saved before its provider moved
+    to the Messages API never keeps sending the old request."""
+    recorded = str(dict(getattr(manifest, "runtime_config", None) or {}).get("protocol") or "")
+    wanted = "anthropic_messages" if getattr(cfg, "chat_protocol", "") == "anthropic_messages" else ""
+    return recorded == wanted
+
+
 def _register_provider_byok_manifest(
     registry: ModelRegistry,
     *,
@@ -1447,7 +1458,10 @@ def _register_provider_byok_manifest(
     # Re-register when the RESOLVED base_url changed (e.g. a custom endpoint re-pointed to a new
     # host): a stale early-return would keep pointing the lane — and the freshly-entered key — at
     # the previous host. Only skip when the existing lane already matches this base_url + caps.
-    if existing and existing.enabled and existing_base_url.rstrip("/") == base_url.rstrip("/") and list(existing.capabilities or []) == capabilities and (chat_selection_only or not existing.metadata.get("chat_selection_only")):
+    # A lane registered before its provider's chat dialect was recorded on it is re-registered
+    # too, so an upgraded install stops sending the Claude API an OpenAI-compatibility request.
+    messages_dialect = cfg.chat_protocol == "anthropic_messages"
+    if existing and existing.enabled and _lane_protocol_current(existing, cfg) and existing_base_url.rstrip("/") == base_url.rstrip("/") and list(existing.capabilities or []) == capabilities and (chat_selection_only or not existing.metadata.get("chat_selection_only")):
         return existing.provider_id
     runtime_config: dict[str, object] = {
         "base_url": base_url,
@@ -1459,6 +1473,11 @@ def _register_provider_byok_manifest(
         "supports_json_mode": True,
         "credential_key": cfg.credential_slot,
     }
+    if messages_dialect:
+        # The first-party Messages API: `/messages`, no sampling knobs, structured output through
+        # output_config.format (core.anthropic_messages_protocol.openai_request_to_claude_api).
+        runtime_config.update({"protocol": "anthropic_messages", "api_path": "/messages", "supports_json_schema": True})
+        runtime_config.pop("temperature", None)
     if api_key_env:
         runtime_config["api_key_env"] = api_key_env
     if cfg.extra_headers:
@@ -1629,7 +1648,7 @@ def register_chat_cloud_model(provider_id: str, model_name: str) -> str:
     api_key_env = next((name for name in cfg.env_names if env.get(name)), "")
     registry = ModelRegistry()
     existing = registry.get_manifest(f"{provider_id}-byok", model_name)
-    if existing and existing.enabled:
+    if existing and existing.enabled and _lane_protocol_current(existing, cfg):
         return existing.provider_id
     if provider_id == "openrouter":
         return _register_openrouter_manifest(

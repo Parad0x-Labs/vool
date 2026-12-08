@@ -203,6 +203,30 @@ def _reservation_ceiling_usd(
     return max(per_call_ceiling, projected)
 
 
+#: The ledger's USD cap refusals (core.model_spend_ledger.reserve_spend).
+_USD_CAP_CODES = frozenset(
+    {
+        "per_call_spend_cap_exceeded",
+        "per_task_spend_cap_exceeded",
+        "daily_spend_cap_exceeded",
+        "monthly_spend_cap_exceeded",
+        "spend_cap_exceeded",
+    }
+)
+#: A USD cap refused a hold that was sized at the unknown-price ceiling (no published price).
+UNPRICED_MODEL_CAP_CODE = "model_price_unknown"
+
+
+def _price_is_known(manifest: Any, model_id: str) -> bool:
+    """Whether VOOL has a published price for the model (else it is held at the ceiling)."""
+    try:
+        from core.model_pricing import lookup_model_price
+
+        return bool(lookup_model_price(str(getattr(manifest, "provider_id", "") or ""), model_id).known)
+    except Exception:  # pragma: no cover - defensive: keep the ledger's own code
+        return True
+
+
 def reserve_owner_pick_paid_call(
     *,
     manifest: Any,
@@ -321,7 +345,12 @@ def reserve_owner_pick_paid_call(
         # ledger raises the exact cap code (e.g. ``per_task_spend_cap_exceeded``) as the message;
         # carry that verbatim so the caller names the real gate rather than a generic "denied".
         logger.info("paid model pick refused by spend cap: %s", exc)
-        return _refuse(str(exc).strip() or "spend_cap_exceeded")
+        code = str(exc).strip() or "spend_cap_exceeded"
+        if code in _USD_CAP_CODES and not _price_is_known(manifest, model_id):
+            # The hold was sized at the ceiling an unpriced model is charged at, so the cap is not
+            # what the owner can fix: VOOL does not know this model's price. Say that instead.
+            code = UNPRICED_MODEL_CAP_CODE
+        return _refuse(code)
     except Exception as exc:  # pragma: no cover - defensive: never fail OPEN into a paid call
         logger.warning("paid model pick could not be reserved (%s); staying local", exc)
         return _refuse("reservation_unavailable")

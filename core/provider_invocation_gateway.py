@@ -1001,14 +1001,19 @@ def seal_provider_invocation(
     require_monetary_authority: bool = False,
     destination_url: str = "",
     cloud_destination: bool = False,
+    wire_encoder: Any = None,
 ) -> ProviderInvocationPermit:
+    """Seal one provider call. ``wire_encoder`` writes the reviewed payload as the bytes the
+    provider's dialect takes (default: the payload's own JSON); the disclosure boundary binds and
+    re-checks exactly those bytes, so a translated wire form is never a second, unreviewed body."""
     _finalize_request_evidence_payload(request, payload)
     disclosure_wire = None
     if destination_url:
         from core.disclosure.wire import prepare, request_context
 
         disclosure_wire = prepare(payload, url=destination_url, request=request,
-                                  context=request_context(request, provider=provider_id, cloud=cloud_destination))
+                                  context=request_context(request, provider=provider_id, cloud=cloud_destination),
+                                  **({"encoder": wire_encoder} if wire_encoder is not None else {}))
         # Past the privacy boundary: this request may now leave, so a paid hold for it can no longer
         # be handed back on a later refusal (core.paid_call_reservation).
         from core.paid_call_reservation import note_paid_dispatch_started

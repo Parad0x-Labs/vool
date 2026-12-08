@@ -148,7 +148,7 @@ BOUNDARIES: tuple[FailureBoundary, ...] = (
             codes=("per_call_spend_cap_exceeded",
                    "per_task_spend_cap_exceeded", "daily_spend_cap_exceeded", "monthly_spend_cap_exceeded",
                    "device_monthly_spend_cap_exceeded", "daily_call_cap_exceeded", "cloud_policy_unreadable", "not_owner_local", "reservation_unavailable",
-                   "spend_cap_exceeded"),
+                   "spend_cap_exceeded", "model_price_unknown"),
             declared_in="core/paid_call_reservation.py + core/model_spend_ledger.py + core/model_pricing.py",
         ),
         mapped_at="denial['reason'] set by the refusing authority, carried verbatim to the blocked-pin terminal",

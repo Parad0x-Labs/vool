@@ -123,6 +123,12 @@ class ProviderConfig:
     # something to infer from row keys: "openai_models_list" ({id, context_length,
     # top_provider...}) or "anthropic_models_list" ({id, display_name, max_tokens...}).
     model_list_protocol: str = "openai_models_list"
+    # The CHAT dialect the provider's lane speaks: "openai_chat" (``/chat/completions``, VOOL's
+    # one payload as built) or "anthropic_messages" (the first-party Messages API at
+    # ``/messages``, key in the ``auth_header``; the payload is translated by
+    # ``core.anthropic_messages_protocol.openai_request_to_claude_api``, which sends no sampling
+    # knobs, carries structured output as ``output_config.format`` and reasoning as effort).
+    chat_protocol: str = "openai_chat"
     # A user-supplied base URL (custom endpoint) rather than a fixed vendor URL.
     user_base_url: bool = False
     # Where the credential travels: an ``Authorization: Bearer`` header (the usual case),
@@ -197,16 +203,20 @@ PROVIDERS: dict[str, ProviderConfig] = {
     "anthropic": ProviderConfig(
         provider_id="anthropic",
         label="Anthropic (Claude)",
-        base_url="https://api.anthropic.com/v1",  # OpenAI-compatibility endpoint
+        base_url="https://api.anthropic.com/v1",
         probe_path="/models",
         model_id_style="bare",
         model_catalog_source="static",
-        default_model="claude-sonnet-4-5",
+        default_model="claude-sonnet-5-5",
         key_prefixes=("sk-ant-",),
         env_names=("ANTHROPIC_API_KEY", "VOOL_ANTHROPIC_API_KEY"),
         extra_headers={"anthropic-version": "2023-06-01"},
         auth_header="X-Api-Key",
         model_list_protocol="anthropic_models_list",
+        # The OpenAI-compatibility endpoint refuses what VOOL's payload carries on current models
+        # (measured 2026-12-08, claude-haiku-5-5: HTTP 400 "`temperature` is deprecated for this
+        # model" on 40 of 40 calls), so chat goes through the Messages API.
+        chat_protocol="anthropic_messages",
     ),
     "groq": ProviderConfig(
         provider_id="groq",
