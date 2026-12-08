@@ -3470,8 +3470,11 @@ def _judged_memory_turn(
     except (TypeError, ValueError):
         return None
     if kind == "keep":
-        if _asks_something_too(text):
-            # A keep receipt answers a keep and nothing else (_asks_something_too says what it swallowed).
+        asks_too = _asks_something_too(text)
+        if asks_too and not _keep_asked(text, session_id=session_id, source_context=source_context):
+            # A keep receipt answers a keep and nothing else (_asks_something_too says what it swallowed), and beside
+            # a question only a keep the person ASKED for is made: "We just moved into a flat ... Which herbs grow
+            # there?" is told, not kept.
             return None
         if turn_is_private(source_context, policy.chat_id):
             keep_receipt.note_refused(keep_receipt.REFUSED_PRIVATE_CHAT)
@@ -3496,9 +3499,20 @@ def _judged_memory_turn(
         # (qwen3:8b): "Merke dir, dass mein Fahrradschloss 4471 ist. Wie lange hält so ein Schloss" kept the code and
         # answered "Gemerkt. Das behalte ich." alone: the question was dropped. The fact is still kept here, and the
         # turn goes on so the ask is answered; the reply names the save from the turn's receipt.
-        asks_beside = len(facts) > 1 and not all(told)
+        asks_beside = asks_too or (len(facts) > 1 and not all(told))
+        # An ask said in the same sentence as the keep, after a mark ("Merk dir, dass mein Zahnarzt Dr. Okafor heißt,
+        # und sag mir, welche Zahnpasta hilft"): saved whole, the ask became part of the fact and was never answered.
+        trimmed: list[tuple[str, bool]] = []
+        for fact, lead_gone, is_told in zip(facts, led, told, strict=True):
+            if not is_told:
+                continue
+            fact, cut = _fact_without_an_ask_beside(fact, session_id=session_id, source_context=source_context)
+            asks_beside = asks_beside or cut
+            trimmed.append((fact, lead_gone))
         facts = [fact if lead_gone else _kept_fact_words(fact, session_id=session_id, source_context=source_context)
-                 for fact, lead_gone, is_told in zip(facts, led, told, strict=True) if is_told]
+                 for fact, lead_gone in trimmed]
+        if not facts and asks_too:
+            return None
         if not facts:
             reply = _judged_recall_reply(text, session_id=session_id, policy=policy, source_context=source_context)
             if reply is None and not _chat_earlier_user_turns(session_id):
@@ -3578,6 +3592,47 @@ def _keep_not_wanted(text: str, *, session_id: str | None, source_context: Mappi
         except Exception:
             LOGGER.warning("judged keep: the refused turn could not be made private", exc_info=True)
     return refused
+
+
+def _keep_asked(text: str, *, session_id: str | None, source_context: Mapping[str, Any] | None) -> bool:
+    """Whether the person ASKED VOOL to remember something (`core.intent_arbiter.arbitrate_keep_asked`), in any
+    language. No answer is no: beside a question nothing is kept unless it was asked for."""
+    from core.intent_arbiter import arbitrate_keep_asked
+
+    try:
+        return arbitrate_keep_asked(text, chat_id=str(session_id or ""),
+                                    source_context=dict(source_context or {})) == "yes"
+    except Exception as exc:
+        LOGGER.warning("judged keep: keep-asked unavailable: %s", type(exc).__name__)
+        return False
+
+
+#: Where a sentence may carry a second clause: a comma, semicolon or colon (Latin, Arabic and CJK forms) before a space.
+_CLAUSE_MARK_RE = re.compile(r"[,;:\u060c\u061b](?=\s)|[\u3001\uff0c\uff1b]")
+#: At most this many marks of one kept sentence are asked about (one yes/no each).
+_ASK_BESIDE_MARKS = 3
+
+
+def _fact_without_an_ask_beside(
+    sentence: str, *, session_id: str | None, source_context: Mapping[str, Any] | None,
+) -> tuple[str, bool]:
+    """A kept sentence without the part after a mark that tells nothing (an ask beside the keep), and whether one was
+    left off. Each part after a mark is put to the keep step's own told-as-fact question; the first that is not told
+    ends the fact there. A part that is told stays: "our doctor is Dr. Haddad, the surgery is on Orchard Lane" is one
+    fact, and a fact cut off costs the fact. The first three words are never a fact of their own ("Merk dir, dass ..."
+    leads it). Read by structure, in any language; nothing judged keeps the sentence whole."""
+    clean = str(sentence or "")
+    asked = 0
+    for mark in _CLAUSE_MARK_RE.finditer(clean):
+        head, tail = clean[:mark.start()].strip(), clean[mark.end():].strip()
+        if len(head.split()) < 3 or len(tail.split()) < 2:
+            continue
+        if asked >= _ASK_BESIDE_MARKS:
+            break
+        asked += 1
+        if not _told_as_fact(tail, session_id=session_id, source_context=source_context):
+            return head, True
+    return clean, False
 
 
 def _told_as_fact(sentence: str, *, session_id: str | None, source_context: Mapping[str, Any] | None) -> bool:

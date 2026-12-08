@@ -3032,6 +3032,8 @@ def _keep_wanted_prompt(message: str) -> str:
         'Message: "įsimink: mano močiutės katinas vardu Murkis" -> {"answer": "remember"}',
         'Message: "neįsimink šito: mano kodas 9134" -> {"answer": "dont"}',
         'Message: "merk dir: mein Onkel fährt einen roten Traktor" -> {"answer": "remember"}',
+        'Message: "retiens que ma voisine s\'appelle Odile. Quel cadeau pour ses 80 ans ?" -> {"answer": "remember"}',
+        'Message: "we moved into a flat with a tiny balcony. which herbs grow well there?" -> {"answer": "tell"}',
         "",
         f'Message: "{flat}" ->',
         'Reply with ONLY the JSON object: {"answer": "remember"}, {"answer": "dont"} or {"answer": "tell"}',
@@ -3039,6 +3041,36 @@ def _keep_wanted_prompt(message: str) -> str:
 
 
 _KEEP_KINDS = {"remember": "yes", "tell": "yes", "dont": "no"}
+
+
+#: `_keep_wanted_prompt`'s answer as an ask to keep: only "remember" asks for it.
+_KEEP_ASKED = {"remember": "yes", "tell": "no", "dont": "no"}
+
+
+def _keep_asked_reader(content: str) -> str | None:
+    return _named_answer(content, _KEEP_ASKED)
+
+
+def arbitrate_keep_asked(
+    message: str,
+    *,
+    request_id: str = "",
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` when the message ASKS the assistant to remember something, in any language; ``"no"`` when it only
+    tells or asks, or asks not to keep; None when nothing judged it. The same question as `arbitrate_keep_wanted`, read
+    the other way: a keep beside a question is saved only when it was asked for."""
+    if not str(message or "").strip():
+        return None
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(_keep_wanted_prompt(message), source_context, _keep_asked_reader)
+    return arbitrate_followup(
+        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
+        prompt=_keep_wanted_prompt(message), operation="keep_asked_arbitration", model=model,
+        runner_role="general", call_role=_judgement_role(), parse=_keep_asked_reader,
+    )
 
 
 def _keep_refused_reader(content: str) -> str | None:
