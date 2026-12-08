@@ -506,6 +506,7 @@ PIECES_STUB = """
 class Piece { constructor() { this.dataset = {}; } }
 const el = { children: [] };
 const run = {};
+const replyPieceAt = new WeakMap();
 """
 
 
@@ -540,12 +541,15 @@ stampReplyPieces(run, el, true);
 run.updatedAt = '2026-10-28T21:12:00.000Z';
 el.children = [new Piece(), new Piece()];          // "ETA 50 minutes." arrives as a new paragraph
 stampReplyPieces(run, el, true);
-const live = el.children.map((c) => c.dataset.at);
+const live = el.children.map((c) => replyPieceAt.get(c));
 el.children = [new Piece(), new Piece(), new Piece()];   // final render: a footer only seen at the end
 stampReplyPieces(run, el, false);
-console.log(JSON.stringify({ live, final: el.children.map((c) => c.dataset.at || '') }));
+console.log(JSON.stringify({ live, final: el.children.map((c) => replyPieceAt.get(c) || ''),
+  markup: el.children.map((c) => Object.keys(c.dataset).length) }));
 """
     )
     assert data["live"] == ["2026-10-28T21:00:00.000Z", "2026-10-28T21:12:00.000Z"]
     # The final render keeps the times; a piece first seen then gets none (the reply's own time shows).
     assert data["final"] == ["2026-10-28T21:00:00.000Z", "2026-10-28T21:12:00.000Z", ""]
+    # The times stay off the reply's markup: a streamed reply must equal a full render of its text.
+    assert data["markup"] == [0, 0, 0]
