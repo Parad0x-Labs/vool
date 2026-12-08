@@ -21,6 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+#: How much of one tool result the model is shown. A step's receipt records the same text as what the step observed:
+#: the claim gates match an answer against the receipt, and a receipt cut shorter than what the model read made an
+#: answer from the rest of it look made up (a figure on a CSV's later lines, withheld as "I didn't look anything up").
+SHOWN_CHARS = 3000
+
 
 @dataclass
 class ToolOutcome:
@@ -125,6 +130,7 @@ def default_registry() -> Registry:
 
 
 __all__ = [
+    "SHOWN_CHARS",
     "AnswerGate",
     "PreStep",
     "Registry",
