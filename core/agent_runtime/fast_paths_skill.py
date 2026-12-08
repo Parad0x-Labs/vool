@@ -1568,6 +1568,38 @@ def _drafted_reply(
     return plain(body, reason="skill_create", execution=result)
 
 
+def named_skill_package(text: str) -> str:
+    """The path of a skill or plugin package that the message names and that is on disk, or "".
+
+    A message that names an existing skill zip by its path asks to bring that package in, in any language and any
+    wording: VOOL exports to its own folder from a skill's NAME and never takes a zip path to export. Real app (0.8.0
+    and main d2007c948, qwen3:8b): "...import this skill: <path>.zip" went to a model that said it could not import;
+    a French ask was refused in English; an English one was read as an export because "package ... skill" matched
+    inside the folder name "vool-skill-test". The words were read and the file was not. The file is read here: a zip
+    in a folder the safe-root reader may read (the same roots, protected state refused), at most the package size
+    limit, holding a SKILL.md or a plugin manifest. Anything else is "" and the message is read as before."""
+    import zipfile
+    from io import BytesIO
+
+    from core import skill_package
+
+    for match in _PATH_RE.finditer(str(text or "")):
+        raw_path = match.group("path")
+        try:
+            from core.runtime_execution_tools import _resolve_machine_directory
+
+            path = _resolve_machine_directory(raw_path)
+            if not path.is_file() or path.stat().st_size > skill_package.MAX_PACKAGE_BYTES:
+                continue
+            with zipfile.ZipFile(BytesIO(path.read_bytes())) as archive:
+                names = [info.filename for info in archive.infolist()]
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+            continue
+        if any(name.rsplit("/", 1)[-1] == "SKILL.md" or name.endswith(skill_package.PLUGIN_MANIFEST) for name in names):
+            return raw_path
+    return ""
+
+
 def maybe_handle_skill_request(
     agent: Any,
     user_input: str,
@@ -1577,6 +1609,11 @@ def maybe_handle_skill_request(
 ) -> dict[str, Any] | None:
     """Run the skill tool this message asks for. None when it asks for none."""
     request = skill_request(user_input)
+    if named_skill_package(user_input):
+        # The file decides, not the words around it (see named_skill_package).
+        from core.skill_scopes import scope_in
+
+        request = {"action": "import", "name": "", "scope": scope_in(" ".join(str(user_input or "").split()))}
     chat = _chat_key(session_id, source_context)
 
     from core.authorized_tool_execution import (
