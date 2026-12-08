@@ -943,7 +943,10 @@ def execute_grounded_turn(
         # ended failed on "There is no file at ...".
         tool_execution = None
     if tool_execution is not None:
-        return agent._action_fast_path_result(
+        from core.clean_loop import outcome as _evidence_outcome
+
+        # A source that cannot run says so in its own details (core.clean_loop.outcome), for the turn's fallback seam.
+        return _evidence_outcome.stamp(agent._action_fast_path_result(
             task_id=task.task_id,
             session_id=session_id,
             user_input=effective_input,
@@ -957,7 +960,7 @@ def execute_grounded_turn(
             task_outcome=str(tool_execution["task_outcome"]),
             learned_plan=tool_execution.get("learned_plan"),
             workflow_summary=str(tool_execution["workflow_summary"]),
-        )
+        ), _evidence_outcome.of(dict(tool_execution.get("details") or {})))
 
     if not action_forbidden:
         orchestrate_parent_task_fn(
@@ -1768,7 +1771,11 @@ def execute_grounded_turn(
                 ):
                     response = RECORDS_WITHDRAWAL_NOTICE
                 elif not effective_web_available(source_context):
-                    response = lookup_unavailable_reason(source_context)
+                    # The lookup cannot run this turn (core.clean_loop.outcome): the mark rides on these bytes only,
+                    # so any later change to the reply drops it and the old path stands.
+                    from core.clean_loop.outcome import CANNOT_RUN, marked
+
+                    response = marked(lookup_unavailable_reason(source_context), CANNOT_RUN)
                 elif _binding.get("attempted") and not _binding.get("contradicted"):
                     response = RECORDS_WITHDRAWAL_NOTICE
             except Exception:
@@ -2303,7 +2310,16 @@ def execute_grounded_turn(
         "memory_route": _memory_route_receipt(capsule_mode),
         "exact_response_control": False,
         "fast_path_hit": False,
+        # A reply its builder marked as one that cannot run (core.clean_loop.outcome), for the turn's fallback seam.
+        **_evidence_mark(response),
     }
+
+
+def _evidence_mark(response: Any) -> dict[str, str]:
+    from core.clean_loop import outcome
+
+    kind = outcome.of(response)
+    return {outcome.KEY: kind} if kind else {}
 
 
 def _asks_about_something_that_changes(
