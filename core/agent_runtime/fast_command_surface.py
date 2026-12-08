@@ -238,7 +238,14 @@ def _cloud_status_text(cep: Any, policy: Any, *, prefix: str = "") -> str:
     lines: list[str] = []
     if prefix:
         lines.append(prefix)
-    if policy.mode == cep.MODE_OFF:
+    free_lane_on = bool(getattr(policy, "free_cloud_enabled", False))
+    if policy.mode == cep.MODE_OFF and free_lane_on:
+        lines.append(
+            "Paid cloud escalation is OFF. Free cloud models are ON: when the local model can't "
+            "answer, VOOL may use a verified-free OpenRouter model. Turn them off in Settings > "
+            "Models > Auto backup."
+        )
+    elif policy.mode == cep.MODE_OFF:
         lines.append("Cloud escalation is OFF — every task runs on the free local model.")
     elif policy.mode == cep.MODE_ASK:
         lines.append(

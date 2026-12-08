@@ -605,6 +605,7 @@ def cloud_key_save_refusal() -> dict | None:
 def bind_saved_cloud_key(provider_id: str) -> None:
     """Make ``provider_id`` the active cloud lane and register its BYOK lane now, so a stored key goes
     live immediately (resetting the model to the provider's default only when switching providers).
+    It never turns the free cloud lane on or off: that stays the owner's own switch.
 
     Moved out of set_credentials_authority unchanged, so the Settings credentials door and the
     credential intake flow bind a saved key identically. Best-effort by contract, as it was inline."""
@@ -618,17 +619,10 @@ def bind_saved_cloud_key(provider_id: str) -> None:
 
         prev = active_provider(str(cep.load_policy().provider or "")) or "openrouter"
         keep_model = cep.load_policy().model if provider_id == prev else ""
-        current_policy = cep.load_policy()
-        cep.save_policy(
-            replace(
-                current_policy,
-                provider=provider_id,
-                model=keep_model,
-                free_cloud_enabled=(
-                    True if provider_id == "openrouter" else current_policy.free_cloud_enabled
-                ),
-            )
-        )
+        # Saving a key binds the provider and nothing more: the free cloud lane keeps the owner's
+        # own choice (its switch is Settings > Models > Auto backup, or `cloud model auto`). A key
+        # save used to turn the free lane on by itself while the mode still read "off".
+        cep.save_policy(replace(cep.load_policy(), provider=provider_id, model=keep_model))
         activate_provider_byok(provider_id)
         # One active provider (v1): retire any other provider's still-enabled BYOK lane so a
         # burst can never route to the provider the user just switched away from.

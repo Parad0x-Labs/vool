@@ -6066,7 +6066,7 @@ function widgetLocalModels(stack) {
 
 /* --- Auto fallback: the ONE verified-free OpenRouter model VOOL Auto may escalate to, independent of the
    pin above (POST /api/cloud/auto-model -> models.auto, the same door the composer's Auto-fallback control
-   used). The server accepts only `auto` or a :free id present in its cached verified-free catalogue, so
+   used). The server accepts `off` (the free lane's own switch), `auto` or a :free id in its cached verified-free catalogue, so
    paid models are not offered here at all: VOOL Auto never selects paid. The stored value is read back from
    the catalogue route (`auto_free_model`) rather than trusted from the 200. */
 async function autoFallbackControl(body, openrouterCatalogue) {
@@ -6076,11 +6076,14 @@ async function autoFallbackControl(body, openrouterCatalogue) {
   const lab = el('label', null, 'Auto backup'); lab.htmlFor = 'autoFallbackSelect';
   const fbSel = el('select', 'inp auto-fallback'); fbSel.id = 'autoFallbackSelect';
   fbSel.setAttribute('aria-label', 'Free model VOOL Auto falls back to');
+  /* Off is the free lane's own switch: saving a cloud key never turns it on. */
+  const off = el('option', null, 'Off — stay on this computer'); off.value = 'off'; fbSel.appendChild(off);
   const best = el('option', null, 'Best verified free — VOOL chooses'); best.value = 'auto'; fbSel.appendChild(best);
   const st = el('span', 'subtle auto-fallback-state', '');
   const free = ((cat && (cat.models || cat.items)) || []).filter(x => x && x.free);
   free.forEach(x => { const o = el('option', null, (x.name || x.id) + ' · free'); o.value = x.id; fbSel.appendChild(o); });
-  const stored = String((cat && cat.auto_free_model) || 'auto');
+  const storedOf = (c) => (c && c.free_cloud_enabled === false) ? 'off' : String((c && c.auto_free_model) || 'auto');
+  const stored = cat ? storedOf(cat) : 'off';
   fbSel.value = stored;
   if (fbSel.value !== stored) { fbSel.value = 'auto'; st.textContent = 'VOOL has ' + stored + ' stored, which is no longer in the verified-free catalogue; Auto uses the best verified free model until you pick another.'; }
   if (!cat) st.textContent = 'The OpenRouter catalogue is not readable right now; the choice is shown but its list is empty.';
@@ -6093,17 +6096,17 @@ async function autoFallbackControl(body, openrouterCatalogue) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok || (j && j.ok === false)) { console.warn('auto fallback change refused:', r.status, (j && (j.error || j.message)) || ''); throw new Error(T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again.")); }
       const back = await getJSON('/api/cloud/models?provider=openrouter');
-      const now = String(back.auto_free_model || 'auto');
+      const now = storedOf(back);
       confirmed = now; fbSel.value = now;
       /* The stored value, not the model id, is the diagnosis: the person reads the keyed sentence. */
       if (now !== wanted) { console.warn('auto fallback stored differs from the choice:', now, 'wanted:', wanted); st.textContent = T('settings.store_mismatch', 'What Settings stored does not match what was saved. Try again.'); }
-      else st.textContent = now === 'auto' ? 'Auto falls back to the best verified free model.' : 'Auto falls back to ' + now + '. Used only by VOOL Auto; never paid.';
+      else st.textContent = now === 'off' ? 'Free cloud models are off. VOOL Auto stays on this computer.' : (now === 'auto' ? 'Auto falls back to the best verified free model.' : 'Auto falls back to ' + now + '. Used only by VOOL Auto; never paid.');
     } catch (e) { fbSel.value = confirmed; console.warn(e); st.textContent = T('settings.row_not_saved', "Couldn\u2019t save that just now. Try again."); }
     fbSel.disabled = false;
   });
   line.appendChild(lab); line.appendChild(fbSel); line.appendChild(st);
   body.appendChild(line);
-  body.appendChild(el('div', 'subtle', 'When a turn runs on VOOL Auto and escalates to the cloud, this is the free model it may use. It is separate from the pin above and can never authorise a paid route.'));
+  body.appendChild(el('div', 'subtle', 'Free cloud models have their own switch here. When it is on and the local model can\u2019t answer a VOOL Auto turn, VOOL may send that turn to this free model. Saving a cloud key does not turn it on. It is separate from the pin above and can never authorise a paid route.'));
 }
 
 function modelSearchKey(value) { return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[\s_\-\u2010-\u2015]+/g, ''); }

@@ -495,7 +495,8 @@ def set_auto_free_model(model_or_auto: str, *, owner_local: bool = False) -> tup
     """Set the one verified-free OpenRouter model VOOL Auto may escalate to.
 
     ``auto`` delegates selection to the live free catalog. A concrete id must exist in the cached
-    verified-free catalog and carry the provider's ``:free`` tag. The preference never changes the
+    verified-free catalog and carry the provider's ``:free`` tag. ``off`` turns the free cloud
+    lane off; choosing ``auto`` or a model is what turns it on. The preference never changes the
     explicit composer pin and can never authorize a paid route.
     """
     requested = str(model_or_auto or "").strip()
@@ -508,6 +509,13 @@ def set_auto_free_model(model_or_auto: str, *, owner_local: bool = False) -> tup
 
     from core import cloud_escalation_policy as cep
 
+    if requested.lower() == "off":
+        # The free lane's own off switch. The stored model choice is kept for when it is turned
+        # back on; only the lane flag changes.
+        stored = cep.set_free_cloud_enabled(False)
+        if stored.free_cloud_enabled:
+            return False, "I could not turn the free cloud models off, so nothing changed.", ""
+        return True, "VOOL Auto stays on this computer: free cloud models are off.", "off"
     if requested.lower() == "auto":
         chosen = "auto"
     else:
