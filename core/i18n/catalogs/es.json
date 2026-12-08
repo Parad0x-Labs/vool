@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Tus palabras están de nuevo en el cuadro. Adjunta los archivos otra vez y luego envía.",
     "msg.retry_nothing": "Ese mensaje solo tenía archivos adjuntos. Adjúntalos otra vez para volver a preguntar.",
     "msg.retry_title": "Hacer la misma pregunta otra vez como mensaje nuevo",
+    "msg.time_updated": "Última actualización {time}",
     "settings.pane_meta.global_next": "Los cambios aquí se aplican en todas partes, desde tu próximo mensaje.",
     "settings.preview_failed": "No se pudo previsualizar este archivo. Reintenta.",
     "settings.scope.chat": "Solo este chat",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Abrir",
     "chat.link_check.title": "Comprueba esta dirección antes de abrirla"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Vos mots sont de retour dans la zone de saisie. Joignez à nouveau les fichiers, puis envoyez.",
     "msg.retry_nothing": "Ce message ne contenait que des pièces jointes. Joins-les à nouveau pour reposer la question.",
     "msg.retry_title": "Reposer la même question dans un nouveau message",
+    "msg.time_updated": "Dernière mise à jour {time}",
     "settings.pane_meta.global_next": "Les changements faits ici s'appliquent partout, dès votre prochain message.",
     "settings.preview_failed": "Ce fichier n’a pas pu être prévisualisé. Réessayez.",
     "settings.scope.chat": "Cette discussion uniquement",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Ouvrir",
     "chat.link_check.title": "Vérifiez cette adresse avant de l'ouvrir"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

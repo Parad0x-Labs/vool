@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "عادت كلماتك إلى المربع. أرفق الملفات مرة أخرى، ثم أرسل.",
     "msg.retry_nothing": "تلك الرسالة كانت مرفقات فقط. أرفقها مرة أخرى لتسأل من جديد.",
     "msg.retry_title": "اطرح السؤال نفسه مرة أخرى كرسالة جديدة",
+    "msg.time_updated": "آخر تحديث {time}",
     "settings.pane_meta.global_next": "تسري التغييرات هنا في كل مكان، بدءًا من رسالتك التالية.",
     "settings.preview_failed": "تعذّر معاينة هذا الملف. حاول مجددًا.",
     "settings.scope.chat": "هذه المحادثة فقط",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "فتح",
     "chat.link_check.title": "تحقق من هذا العنوان قبل فتحه"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

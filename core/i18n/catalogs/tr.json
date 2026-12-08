@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Sözleriniz kutuya geri geldi. Dosyaları yeniden ekleyin, sonra gönderin.",
     "msg.retry_nothing": "O mesajda yalnızca ekler vardı. Tekrar sormak için onları yeniden ekle.",
     "msg.retry_title": "Aynı soruyu yeni bir mesaj olarak tekrar sor",
+    "msg.time_updated": "Son güncelleme {time}",
     "settings.pane_meta.global_next": "Buradaki değişiklikler bir sonraki iletinizden itibaren her yerde geçerli olur.",
     "settings.preview_failed": "Bu dosyanın önizlemesi yapılamadı. Tekrar deneyin.",
     "settings.scope.chat": "Yalnızca bu sohbet",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Aç",
     "chat.link_check.title": "Açmadan önce bu adresi kontrol edin"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

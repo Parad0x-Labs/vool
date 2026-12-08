@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "入力欄に文章を戻しました。ファイルをもう一度添付してから送信してください。",
     "msg.retry_nothing": "そのメッセージは添付ファイルだけでした。もう一度聞くには添付し直してください。",
     "msg.retry_title": "同じ質問を新しいメッセージとしてもう一度送る",
+    "msg.time_updated": "最終更新 {time}",
     "settings.pane_meta.global_next": "ここでの変更は次のメッセージから全体に適用されます。",
     "settings.preview_failed": "このファイルをプレビューできませんでした。もう一度お試しください。",
     "settings.scope.chat": "このチャットのみ",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "開く",
     "chat.link_check.title": "開く前にこのアドレスを確認してください"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

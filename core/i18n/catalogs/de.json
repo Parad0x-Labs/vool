@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Deine Worte stehen wieder im Feld. Hänge die Dateien erneut an und sende dann.",
     "msg.retry_nothing": "Diese Nachricht bestand nur aus Anhängen. Hänge sie erneut an, um noch einmal zu fragen.",
     "msg.retry_title": "Dieselbe Frage noch einmal als neue Nachricht stellen",
+    "msg.time_updated": "Zuletzt aktualisiert {time}",
     "settings.pane_meta.global_next": "Änderungen hier gelten überall, ab deiner nächsten Nachricht.",
     "settings.preview_failed": "Diese Datei ließ sich nicht in der Vorschau anzeigen. Versuche es erneut.",
     "settings.scope.chat": "Nur dieser Chat",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Öffnen",
     "chat.link_check.title": "Adresse vor dem Öffnen prüfen"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

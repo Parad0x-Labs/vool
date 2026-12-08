@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Jūsų žodžiai grąžinti į laukelį. Vėl pridėkite failus ir tada siųskite.",
     "msg.retry_nothing": "Toje žinutėje buvo tik priedai. Pridėk juos dar kartą, kad paklaustum iš naujo.",
     "msg.retry_title": "Užduoti tą patį klausimą dar kartą nauja žinute",
+    "msg.time_updated": "Paskutinis atnaujinimas {time}",
     "settings.pane_meta.global_next": "Čia atlikti pakeitimai galioja visur, nuo jūsų kitos žinutės.",
     "settings.preview_failed": "Nepavyko peržiūrėti šio failo. Pabandykite dar kartą.",
     "settings.scope.chat": "Tik šis pokalbis",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Atidaryti",
     "chat.link_check.title": "Patikrinkite adresą prieš atidarydami"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

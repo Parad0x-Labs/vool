@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Nội dung của bạn đã trở lại ô nhập. Hãy đính kèm lại các tệp rồi gửi.",
     "msg.retry_nothing": "Tin nhắn đó chỉ có tệp đính kèm. Hãy đính kèm lại để hỏi lại.",
     "msg.retry_title": "Hỏi lại câu này dưới dạng tin nhắn mới",
+    "msg.time_updated": "Cập nhật lần cuối {time}",
     "settings.pane_meta.global_next": "Thay đổi ở đây áp dụng ở mọi nơi, từ tin nhắn kế tiếp của bạn.",
     "settings.preview_failed": "Không thể xem trước tệp này. Thử lại.",
     "settings.scope.chat": "Chỉ cuộc trò chuyện này",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Mở",
     "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

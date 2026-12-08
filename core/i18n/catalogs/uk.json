@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "Ваш текст знову в полі введення. Прикріпіть файли ще раз і надішліть.",
     "msg.retry_nothing": "У тому повідомленні були лише вкладення. Додайте їх знову, щоб запитати ще раз.",
     "msg.retry_title": "Поставити те саме запитання ще раз новим повідомленням",
+    "msg.time_updated": "Останнє оновлення {time}",
     "settings.pane_meta.global_next": "Зміни тут діють усюди, починаючи з вашого наступного повідомлення.",
     "settings.preview_failed": "Не вдалося переглянути цей файл. Спробуйте ще раз.",
     "settings.scope.chat": "Лише цей чат",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "Відкрити",
     "chat.link_check.title": "Перевірте адресу перед відкриттям"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

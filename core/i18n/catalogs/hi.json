@@ -2756,6 +2756,7 @@
     "msg.retry_files_again": "आपके शब्द बॉक्स में वापस आ गए हैं। फ़ाइलें फिर से जोड़ें, फिर भेजें।",
     "msg.retry_nothing": "उस संदेश में सिर्फ़ अटैचमेंट थे। दोबारा पूछने के लिए उन्हें फिर से जोड़ें।",
     "msg.retry_title": "यही सवाल नए संदेश के रूप में दोबारा पूछें",
+    "msg.time_updated": "पिछला अपडेट {time}",
     "settings.pane_meta.global_next": "यहाँ के बदलाव हर जगह लागू होते हैं, आपके अगले संदेश से।",
     "settings.preview_failed": "इस फ़ाइल का पूर्वावलोकन नहीं हो सका। दोबारा कोशिश करें।",
     "settings.scope.chat": "सिर्फ़ यह चैट",
@@ -5979,7 +5980,7 @@
     "chat.link_check.open": "खोलें",
     "chat.link_check.title": "खोलने से पहले यह पता जाँचें"
   },
-  "source_catalog_sha256": "c29e5d1fc5fe7bbf95a86e601c18d4ece96489f209caa465ab9b53d3f5a27dc0",
+  "source_catalog_sha256": "0a5a8b17e6caff636291b1a53cccf5fd08a558c61c42045b42d4367ed96f6062",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
