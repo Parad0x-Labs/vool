@@ -1077,7 +1077,7 @@ def _dispatch_get(
     normalized_path = path.rstrip("/") or "/"
 
     def resolve_page_locale(page_query: dict[str, list[str]], page_headers: dict[str, str] | None) -> str:
-        """The UI locale for one page render: ?ui_locale= > the vool_ui_locale cookie > en.
+        """The UI locale for one page render: ?ui_locale= > the saved choice > the vool_ui_locale cookie > en.
 
         The ONE deterministic precedence of core.i18n.catalog.resolve_render_locale; the
         cookie is what the page's own locale picker persists, so a selected language survives
@@ -3755,6 +3755,22 @@ def dispatch_post(
         return apply_runtime_headers(json_response(200, {"ok": True, "saved": True, "theme": theme, "text": text},
                                                    headers={"Cache-Control": "no-store"}), runtime)
 
+    if normalized_path == "/api/ui-locale":
+        # The language picker: kept for every window and every restart (the Mac app's windows lose
+        # their cookie on quit). Only this app's own page, as JSON, from this computer.
+        if _credential_page_refusal(headers, client_host):
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.i18n.ui_locale_store import save_ui_locale
+
+        try:
+            locale = save_ui_locale(body.get("locale"))
+        except ValueError as exc:
+            return apply_runtime_headers(json_response(400, {"ok": False, "saved": False, "error": str(exc)}), runtime)
+        except OSError:
+            return apply_runtime_headers(json_response(500, {"ok": False, "saved": False, "error": "not_saved"}), runtime)
+        return apply_runtime_headers(json_response(200, {"ok": True, "saved": True, "locale": locale},
+                                                   headers={"Cache-Control": "no-store"}), runtime)
+
     if normalized_path == "/api/spend/limits":
         # The person's limits for paid models. Raising one lets more money be spent, so the write is
         # held to the same door as a credential: this app's own page, as JSON, from this computer.
@@ -4061,7 +4077,7 @@ def dispatch_post(
     # ingress context is captured, so the streaming worker sees it too.
     from core.i18n.turn_locale import bind_turn_locale, reset_turn_locale
 
-    _turn_locale_token = bind_turn_locale(_ui_locale_cookie(headers))
+    _turn_locale_token = bind_turn_locale(_ui_locale_choice(headers))
     try:
         import hashlib as _hashlib
 
@@ -4329,17 +4345,29 @@ def _ui_locale_cookie(headers: dict[str, Any] | None) -> str:
     return morsel.value if morsel else ""
 
 
-def request_ui_locale(headers: dict[str, Any] | None, query_locale: str = "") -> str:
-    """The app's UI language for one request: ?ui_locale= > the vool_ui_locale cookie > en.
+def _ui_locale_choice(headers: dict[str, Any] | None) -> str:
+    """The app language the person picked: the choice VOOL saved, else the page's cookie, else "".
 
-    The cookie is what the page's language picker persists (core.i18n.page_bundle), and every
-    same-origin request the page makes carries it, a chat turn included. Unknown values are skipped,
-    never guessed (core.i18n.catalog.resolve_render_locale). The cookie is read by the same
-    _ui_locale_cookie the turn's bound locale uses (core.i18n.turn_locale), so the two never disagree.
+    The picker saves its choice on the server (core.i18n.ui_locale_store) because the Mac app's windows
+    share a WebKit store that is thrown away on quit: a reopened window or a restart has no cookie. The
+    cookie still serves a plain browser tab from before a choice was saved. Page renders, the turn's
+    bound locale and the wallet all read this one function, so they never disagree."""
+    from core.i18n.ui_locale_store import saved_ui_locale
+
+    return saved_ui_locale() or _ui_locale_cookie(headers)
+
+
+def request_ui_locale(headers: dict[str, Any] | None, query_locale: str = "") -> str:
+    """The app's UI language for one request: ?ui_locale= > the saved choice > the cookie > en.
+
+    The picker (core.i18n.page_bundle) saves its choice on the server and in the vool_ui_locale cookie,
+    which every same-origin request the page makes carries, a chat turn included. Unknown values are
+    skipped, never guessed (core.i18n.catalog.resolve_render_locale). The choice is read by the same
+    _ui_locale_choice the turn's bound locale uses (core.i18n.turn_locale), so the two never disagree.
     """
     from core.i18n.catalog import resolve_render_locale
 
-    return resolve_render_locale(query_locale, _ui_locale_cookie(headers), "en")
+    return resolve_render_locale(query_locale, _ui_locale_choice(headers), "en")
 
 
 # ---- Chat attachments: the ONE raw-body door, and the receipts every step leaves --------------

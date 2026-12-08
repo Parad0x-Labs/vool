@@ -179,17 +179,28 @@ _TEMPLATE = """<script id="vool-i18n">(function () {
     });
     sel.value = B.tag || "en";
     sel.addEventListener("change", function () {
-      // Persist the operator's explicit choice, then reload into it. The cookie is
-      // origin-scoped and survives app restarts; the reload renders deterministically.
+      // Persist the operator's explicit choice, then reload into it. VOOL keeps the choice
+      // itself (/api/ui-locale): the Mac app's windows share a WebKit store that is thrown
+      // away on quit, so a cookie alone was lost on a reopened window or a restart. The
+      // cookie is still written for a plain browser tab. The reload waits for the save
+      // (or its failure), then renders deterministically.
       // Before the reload tears the page down, give the page ONE synchronous chance to
       // flush what only lives in memory (the composer draft's debounce window): a
       // language switch must never cost the operator their unstarted sentence.
-      document.cookie = "vool_ui_locale=" + encodeURIComponent(sel.value)
+      var tag = sel.value;
+      document.cookie = "vool_ui_locale=" + encodeURIComponent(tag)
         + ";path=/;max-age=31536000;samesite=strict";
       try {
         if (typeof window.VOOL_BEFORE_UI_RELOAD === "function") window.VOOL_BEFORE_UI_RELOAD();
       } catch (e) {}
-      location.reload();
+      var reload = function () { location.reload(); };
+      if (typeof fetch !== "function") { reload(); return; }
+      try {
+        fetch("/api/ui-locale", { method: "POST", cache: "no-store", credentials: "same-origin",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ locale: tag }) })
+          .then(reload, reload);
+      } catch (e) { reload(); }
     });
   }
   if (document.readyState === "loading") {
