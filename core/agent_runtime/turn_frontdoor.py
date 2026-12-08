@@ -1807,6 +1807,19 @@ def handle_turn_frontdoor(
     if skill_turn is not None:
         return {"result": skill_turn}
 
+    # A tool skill the person turned on and the words REALLY match owns the file work of this turn: the built-in file
+    # fast paths below (the named-PDF reader, the home-file read, the arbiter's file and folder picks) stand down and
+    # the turn goes on to the tool loop, where the skill's workflow and tools are offered. Read through the same matcher
+    # the tool gate and the offer seat from (`_matched_tool_skill_releases_the_lane`), owner-local only. Real app (main
+    # d2007c948, qwen3:8b): with csv-insights, pdf-share-check and downloads-tidy ON, the skill took 2 of 6 asks
+    # meant for it; the PDF and folder fast paths answered the other 4 with a raw dump or a listing.
+    from core.execution.planner import _matched_tool_skill_releases_the_lane
+
+    try:
+        tool_skill_owns_turn = bool(_matched_tool_skill_releases_the_lane(effective_input, source_context))
+    except Exception:
+        tool_skill_owns_turn = False
+
     # The words ask for an added plugin that is off, changed, or behind the chat-tools switch:
     # the person is told so here. Left to a model with no such tool, the turn was answered with
     # an invented result and no word that the plugin never ran.
@@ -2143,7 +2156,7 @@ def handle_turn_frontdoor(
     # Gated like every other tool-executing lane: a "do not use tools" turn must not run one.
     # This was the census-measured exception.
     pdf_read = None
-    if not action_forbidden:
+    if not (action_forbidden or tool_skill_owns_turn):
         pdf_read = maybe_handle_pdf_read(
             agent,
             effective_input,
@@ -2184,7 +2197,7 @@ def handle_turn_frontdoor(
     #
     # A NEAR-MISS -- nothing claimed at all, but the sentence names a tool-ish noun -- is handled at
     # position 2, after the deterministic lanes. See the note there.
-    arbitrated = None if (action_forbidden or mixed_turn) else _maybe_arbitrate_intent(
+    arbitrated = None if (action_forbidden or mixed_turn or tool_skill_owns_turn) else _maybe_arbitrate_intent(
         agent,
         effective_input=effective_input,
         session_id=session_id,
@@ -2207,7 +2220,7 @@ def handle_turn_frontdoor(
     # content to write and URLs to fetch, which must stay verbatim. A READ names a thing and has no
     # verbatim payload, and `_protect_literals` already shields paths, filenames and versions from
     # normalization, so the corrected text is strictly better here.
-    if action_forbidden or mixed_turn:
+    if action_forbidden or mixed_turn or tool_skill_owns_turn:
         machine_read = None
     else:
         machine_read = agent._maybe_handle_direct_machine_read_request(
@@ -2271,7 +2284,7 @@ def handle_turn_frontdoor(
 
     # "open notes.txt" when the project has no notes.txt but ~/Documents does: read that one. The
     # workspace lane below answered "no file of that name in this project, ask me to search".
-    if not (action_forbidden or mixed_turn):
+    if not (action_forbidden or mixed_turn or tool_skill_owns_turn):
         from core.agent_runtime.fast_paths_machine import read_home_file_the_project_lacks
 
         home_read = read_home_file_the_project_lacks(
@@ -2296,6 +2309,7 @@ def handle_turn_frontdoor(
     workspace_runtime = None if (
         action_forbidden
         or mixed_turn
+        or tool_skill_owns_turn
         or (
             _read_lane_claims_part_of_this_turn
             and not _lane_may_finalize("workspace_read_fast_path")
@@ -2313,7 +2327,7 @@ def handle_turn_frontdoor(
     # "what is this project about / check this folder" — a folder-LEVEL overview that names no file.
     # A small local model won't emit the workspace-read tool for this and confabulates, so read the
     # real folder deterministically. Explicit searches have already had priority above.
-    folder_overview = None if (model_owns_judgement or action_forbidden or mixed_turn) else agent._maybe_handle_folder_overview_request(
+    folder_overview = None if (model_owns_judgement or action_forbidden or mixed_turn or tool_skill_owns_turn) else agent._maybe_handle_folder_overview_request(
         effective_input,
         session_id=session_id,
         source_surface=source_surface,
@@ -2342,7 +2356,7 @@ def handle_turn_frontdoor(
     # So the arbiter still sees every near-miss NOTHING deterministic could answer (the phrasings it
     # was built for -- "give me a rundown of what lives in <path>" -- reach it unchanged, one gate
     # later), and pays nothing for the ones that were never ambiguous.
-    arbitrated_near_miss = None if (action_forbidden or mixed_turn) else _maybe_arbitrate_intent(
+    arbitrated_near_miss = None if (action_forbidden or mixed_turn or tool_skill_owns_turn) else _maybe_arbitrate_intent(
         agent,
         effective_input=effective_input,
         session_id=session_id,
