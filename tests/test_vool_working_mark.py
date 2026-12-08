@@ -92,7 +92,7 @@ def test_the_panel_holds_every_dim_bulb_and_the_lit_bulbs_spell_the_mark() -> No
     assert len(set(cells)) == len(cells), "a bulb lights once per cycle"
     assert all(0 <= r < wm.ROWS and 0 <= c < wm.COLS for r, c in cells)
     # The V is one continuous stroke: each bulb touches the one before it.
-    for (r0, c0), (r1, c1) in zip(wm.V, wm.V[1:]):
+    for (r0, c0), (r1, c1) in zip(wm.V, wm.V[1:], strict=False):
         assert max(abs(r1 - r0), abs(c1 - c0)) == 1
 
 

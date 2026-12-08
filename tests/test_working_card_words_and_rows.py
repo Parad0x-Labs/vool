@@ -1,6 +1,6 @@
 """The running card reads like three calm lines: "Vooling for 12s  >", what VOOL is doing now, and
 one row per kind of step ("Ran 3 searches"). The playful title word is decoration only: every
-state the person acts on (approval, a paused price, the answer review, a finished turn) and every
+state the person acts on (approval, the answer review, a stop, a finished turn) and every
 non-English UI keeps its plain words, and the plain state stays on the title's tooltip.
 
 Driven through the real page script under the node DOM, so these are what the card paints.
@@ -37,9 +37,6 @@ try {
   review.verifying = true; renderCard(review);
   seen.verifying = title(review);
 
-  const paused = cardFor();
-  paused.pricePaused = true; renderCard(paused);
-  seen.paused = title(paused);
 
   const stopping = cardFor();
   stopping.refs.stop.click();
@@ -115,12 +112,12 @@ def test_states_the_person_acts_on_keep_their_plain_words() -> None:
     seen = _seen()
     assert seen["permission"]["text"] == "Waiting for approval"
     assert seen["verifying"]["text"] == "Answer ready · model review running…"
-    for key in ("permission", "verifying", "paused", "stopping"):
+    # (The price pause left VOOL with the UsePod lane on Dec 5, so it has no title of its own.)
+    for key in ("permission", "verifying", "stopping"):
         assert seen[key]["text"] not in WORKING_WORDS + WORKING_LINES, key
         assert seen[key]["clock"].startswith("· "), key
-    assert seen["paused"]["text"] == "Paused — waiting for your price", "the price pause keeps its own title"
     assert seen["stopping"]["text"] == "Stopping…", "a stop replaces the word at once"
-    for key in ("permission", "verifying", "paused", "stopping"):
+    for key in ("permission", "verifying", "stopping"):
         assert seen[key]["label"] == seen[key]["text"], key
     assert seen["done"] == {"text": "Completed", "tip": "", "clock": "", "label": "Completed"}
 
