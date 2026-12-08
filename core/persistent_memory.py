@@ -2920,6 +2920,67 @@ def _put_back(restore: tuple[dict[str, Any], dict[str, Any]], policy: ContextAcc
 _ASKING_MARK_RE = re.compile(r"[?\uff1f\u061f](?=[\s\"'\u201d\u2019)\]]|$)|\u00bf")
 
 
+#: A question mark that ends a sentence, in any script (not the opening Spanish one).
+_QUESTION_END_RE = re.compile(r"[?\uff1f\u061f](?=[\s\"'\u201d\u2019)\]]|$)")
+
+
+#: At most this many questions of one recall message are put to the own-records question (one yes/no each).
+_RECALL_QUESTIONS_ASKED = 4
+
+
+def a_recall_beside_other_asks(
+    text: Any, *, session_id: str | None = None, source_context: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether a message the turn's judge read as a recall also asks about the world: of its questions (each closed by
+    its own question mark, in any script), one the own-records question (`core.intent_arbiter.
+    arbitrate_asks_own_records`) reads "no". The memory lane answers recalls; beside a question about the world it hands
+    the message on, so every part is planned and each recall part is read from the records by the conductor's
+    `own_records` step. Mac gate of PR 432 (qwen3:8b): "Was hatte ich dir über den Mantel für Fenja erzählt? Wie kalt
+    ist es heute Abend in Rostock? Und wer hat das Telefon erfunden?" got the coat fact and nothing else. Two questions
+    that are both about the person's things ("kur mano palapinė dabar? Ir kokios jos spalvos?") stay the memory
+    lane's; no answer keeps the message there too."""
+    clean = " ".join(str(text or "").split())
+    ends = [match.end() for match in _QUESTION_END_RE.finditer(clean)]
+    if len(ends) < 2:
+        return False
+    starts = [0, *ends[:-1]]
+    questions = [clean[start:end].strip() for start, end in zip(starts, ends, strict=True)]
+    from core.intent_arbiter import arbitrate_asks_own_records
+
+    for question in questions[:_RECALL_QUESTIONS_ASKED]:
+        try:
+            verdict = arbitrate_asks_own_records(clean, question, chat_id=str(session_id or ""),
+                                                 source_context=dict(source_context or {}))
+        except Exception as exc:
+            LOGGER.warning("recall beside other asks: judgement unavailable: %s", type(exc).__name__)
+            return False
+        if verdict == "no":
+            return True
+    return False
+
+
+def answer_from_own_records(question: str, *, session_id: str, source_context: Mapping[str, Any] | None) -> str:
+    """One question about the person's own past, answered from what VOOL holds, for a part of a planned message.
+
+    The memory lane's own judged recall (`_judged_recall_reply`) with every gate it keeps: only a turn that speaks for
+    the owner reads, a forgotten thing is "no record", private chats stay private. When nothing held is named the answer
+    says so; it is never filled in from general knowledge."""
+    from core.request_trust import turn_speaks_for_owner
+
+    if not turn_speaks_for_owner(source_context, str(session_id or "")):
+        return AGENT_TURN_READ_REFUSED
+    try:
+        policy = memory_entries.resolve_memory_access_policy(access_policy=None, chat_id=session_id)
+    except (TypeError, ValueError):
+        return JUDGED_RECALL_NOTHING
+    try:
+        reply = _judged_recall_reply(question, session_id=session_id, policy=policy, source_context=source_context)
+    except Exception as exc:
+        LOGGER.warning("own records step: recall unavailable: %s", type(exc).__name__)
+        reply = None
+    return reply or JUDGED_RECALL_NOTHING
+
+
 def _asks_something_too(text: Any) -> bool:
     """Whether the message asks something besides telling: a clause the turn's own clause reader reads as a request
     or a question (`core.turn_ir`, any kind but unknown and constraint) that is not itself a keep ask, or a sentence
@@ -3376,6 +3437,10 @@ def _judged_memory_turn(
     on. A keep goes through the same trust gate, admission, scope rule, secret refusal and forget fence as "Remember
     that ..."; a recall shows the saved facts the judge names in their own words, read through the serving gate."""
     kind = judged_memory_ask(text)
+    if kind == "recall" and a_recall_beside_other_asks(text, session_id=session_id, source_context=source_context):
+        # Several questions: the memory lane answers one recall, so the message is planned part by part and its
+        # recall is one of those parts (`a_recall_beside_other_asks`).
+        return None
     if kind == "" and _a_question_about_something_held(text, session_id=session_id, source_context=source_context):
         # Only what the judge names answers it; anything else goes on as it came (no "not saved", no "forgotten").
         from core.request_trust import turn_speaks_for_owner

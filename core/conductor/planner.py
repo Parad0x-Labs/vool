@@ -84,9 +84,6 @@ from core.turn_ir import ClauseKind, TurnClause, parse_turn_ir
 #: The proof's verdict that a clause asks for a settled fact (`core.conductor.frame_contracts`).
 SETTLED_FACT_VERDICT = "settled_fact"
 
-#: Why a clause the proof reads as a question about the person's own records is not planned here.
-#: A conductor node answers without the chat's memory records, so the turn goes to the memory lane.
-OWN_RECORDS_REASON = "asks about the person's own records, which only the memory lane reads"
 
 
 def _verdict_kind(proven_families: frozenset[str]) -> ClauseKind | None:
@@ -801,6 +798,18 @@ def _resolve_clause(
     and the clause died as "calculation found nothing to act on in this request". Seven clauses,
     seven of those, and the plan was declined whole.
     """
+    # MEMORY FIRST. A clause the turn's proof reads as a question about the person's own past, or
+    # one the planner named a records-reading operation for, is a RECALL whatever the English
+    # head-word reader made of it: "Was hatte ich dir ... gesagt?" reads KNOW on the English word
+    # "was", and a knowledge node, which has no memory records, answered it. Only an operation that
+    # reads the person's records serves a RECALL clause.
+    named_early = operation_spec(clause.operation)
+    if semantic_clause.kind is not ClauseKind.CONSTRAINT and (
+        _verdict_kind(proven_families) is ClauseKind.RECALL
+        or (named_early is not None and named_early.capability is not None
+            and named_early.capability.effect is OperationEffect.RECALLED_CONTENT)
+    ):
+        semantic_clause = replace(semantic_clause, kind=ClauseKind.RECALL)
     # One exception to named-first, declared on the spec: an operation whose recognizer is the
     # runtime's own deterministic CLAIM on the clause binds before the planner's naming is
     # consulted. The planner names operations from a catalog, and a catalog the model reads has
@@ -846,7 +855,9 @@ def _resolve_clause(
     # unchanged -- a current/latest-bound question keeps dying (turn 19's refusal is correct).
     # The UNCLAIMED fallback below keeps its narrow admission; nothing widens there.
     verdict = _verdict_kind(proven_families)
-    if semantic_clause.kind is ClauseKind.UNKNOWN and verdict is not None and verdict is not ClauseKind.RECALL:
+    if verdict is ClauseKind.RECALL or semantic_clause.kind is ClauseKind.RECALL:
+        verdict = ClauseKind.RECALL
+    if verdict is not None and semantic_clause.kind in (ClauseKind.UNKNOWN, verdict):
         # The English head-word reader left this clause untyped; the turn's own proof, which reads
         # any language, says it asks for a settled fact -- and for nothing else: a clause the proof
         # ALSO reads as a price or a reading is not settled, whatever the other label says. That
@@ -854,6 +865,20 @@ def _resolve_clause(
         # to it. No proof, no label, or a mixed one: the clause stays UNKNOWN and is refused
         # exactly as before.
         semantic_clause = replace(semantic_clause, kind=verdict)
+        # An operation that serves this kind but recognizes it only from English words is offered the
+        # clause on the proof's reading: the named one first, then the rest in registry order.
+        verdict_servers = [named] if named is not None else []
+        verdict_servers += [spec for spec in known_operations() if spec is not named]
+        for spec in verdict_servers:
+            if (spec.expand_for_verdict is None or spec.capability is None
+                    or verdict not in spec.capability.accepted_kinds or spec.is_derived):
+                continue
+            try:
+                verdict_sets = list(spec.expand_for_verdict(clause.request) or [])
+            except Exception:
+                verdict_sets = []
+            if verdict_sets:
+                return spec, verdict_sets, ""
     knowledge_spec = None
     knowledge_admits = False
     if semantic_clause.kind is ClauseKind.KNOW:
@@ -2027,18 +2052,6 @@ def build_plan_from_clauses(
             continue
         named = operation_spec(clause.operation)
         proven = _proven_families_for_clause(ledger, clause.request)
-        if _verdict_kind(proven) is ClauseKind.RECALL:
-            # The proof read a question about the person's own past here, in whatever language and
-            # whatever the English head-word reader made of it. No operation reads their records, so
-            # the clause is not served from general knowledge: `plan_conductor_turn` hands the turn
-            # to the memory lane whole.
-            node = _unresolved_node(plan_id, clause, OWN_RECORDS_REASON, dependency_ids)
-            nodes.append(node)
-            unresolved.append(node)
-            node_clause_deps[node.node_id] = tuple(clause.depends_on)
-            clause_nodes[clause.index] = (node.node_id,)
-            clause_effects[clause.index] = ()
-            continue
         if named is not None and named.is_derived and not dependency_ids:
             # A comparison with nothing to compare, or a conclusion with nothing to conclude from,
             # can only be answered by invention. Fail it closed rather than run it -- but only after
@@ -3164,10 +3177,6 @@ def plan_conductor_turn(
     except GraphRejectionError:
         return None
 
-    if any(node.unresolved_reason == OWN_RECORDS_REASON for node in plan.nodes):
-        # Memory first: a part that asks about the person's own records is answered by the memory
-        # lane, which reads the whole message -- never by a knowledge node beside a refusal row.
-        return None
     if single_computation and (
         len(plan.nodes) != 1 or plan.nodes[0].operation != "quantitative_reasoning"
     ):

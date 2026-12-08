@@ -178,6 +178,11 @@ class OperationSpec:
     #: an independent KNOW clause, while the same operation must not become a catch-all for every
     #: unclaimed clause. General fallback always uses ``expand_arguments``.
     expand_named_arguments: Callable[..., list[dict[str, Any]]] | None = None
+    #: Arguments for a clause whose KIND the turn's own proof established (a verdict family in
+    #: `core.conductor.frame_contracts`), called as ``(clause)``. An operation whose own recognizer
+    #: reads only English words can serve such a clause in any language through this, while it
+    #: keeps every safety check of its own. None: only `expand_arguments` reads the clause.
+    expand_for_verdict: Callable[[str], list[dict[str, Any]]] | None = None
     #: Result fields this operation hands DOWNSTREAM as typed values, to nodes that declare an edge
     #: to it. Named on the dependent side as ``<entity>_<field>`` -- ``bitcoin_price``,
     #: ``riga_temperature_c`` -- so two siblings of the same operation never collide and a model

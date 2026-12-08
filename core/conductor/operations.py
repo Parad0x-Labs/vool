@@ -4007,6 +4007,30 @@ def _explanation_render(node: ConductorNode, result: Mapping[str, Any]) -> str:
     return str(result.get("text") or "").strip()
 
 
+# --- the person's own records ---------------------------------------------------------------
+
+
+def _own_records_expand(request_text: str) -> list[dict[str, Any]]:
+    text = " ".join(str(request_text or "").strip().split())
+    return [{"entity": _slug(text, limit=32) or "own_records", "question": text}] if text else []
+
+
+def _own_records_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
+    """The question answered from the person's own records, by the memory lane's own reader: the saved facts its
+    judge names, through every gate that lane keeps (who may read, what was forgotten, private chats). Nothing
+    named is said plainly; nothing is ever answered from general knowledge here."""
+    from core.persistent_memory import answer_from_own_records
+
+    question = str(node.arguments.get("question") or node.request_text or "").strip()
+    text = answer_from_own_records(question, session_id=str(ctx.session_id or ""),
+                                   source_context=dict(ctx.source_context or {}))
+    return {"text": text, "question": question}
+
+
+def _own_records_render(node: ConductorNode, result: Mapping[str, Any]) -> str:
+    return str(result.get("text") or "").strip()
+
+
 # --- general: unavailable effects and independent safe content -------------------------------
 
 
@@ -4982,6 +5006,23 @@ SLICE_1_OPERATIONS: tuple[OperationSpec, ...] = (
             accepted_kinds=frozenset({ClauseKind.CREATE}),
             accepts_clause=_safe_content_accepts,
         ),
+    ),
+    OperationSpec(
+        name="own_records",
+        description=(
+            "answer a question about the person's OWN past or own things from what they told or saved before "
+            "(what they said, saved or planned; their own people, pets, places, dates). Never general knowledge"
+        ),
+        expand_arguments=_own_records_expand,
+        run=_own_records_run,
+        render=_own_records_render,
+        required_result_fields=("text",),
+        capability=OperationCapability(
+            effect=OperationEffect.RECALLED_CONTENT,
+            domain="the person's own records",
+            accepted_kinds=frozenset({ClauseKind.RECALL}),
+        ),
+        expand_for_verdict=_own_records_expand,
     ),
     OperationSpec(
         name="factual_explanation",

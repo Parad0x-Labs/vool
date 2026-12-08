@@ -2837,6 +2837,56 @@ def arbitrate_told_as_fact(
     )
 
 
+def _asks_own_records_prompt(message: str, question: str) -> str:
+    """A balanced yes/no about ONE question of a message: is it about the person's own life, told or saved before, or
+    about the world? Asked by the memory lane of a recall message that holds several questions
+    (`core.persistent_memory.a_recall_beside_other_asks`), so the message is answered part by part when one of them is
+    about the world. The message is shown so a follow-up ("and what colour is it?") reads with what it points at."""
+    flat = lambda text, n: " ".join(str(text or "").split())[:n].replace('"', "'")  # noqa: E731
+    return "\n".join([
+        "A person wrote a message to their assistant. One question of it is shown below.",
+        "Question: is THAT question about the person's own life -- something they told or saved before, their own "
+        "things, people, pets, places, plans or dates?",
+        'Answer {"answer": "yes"} when only the person\'s own records can answer it, in any language.',
+        'Answer {"answer": "no"} when it asks about the world: weather, time, prices, news, facts anyone can look up.',
+        "",
+        'Message: "wo steht mein Fahrrad? und welche Farbe hat es?" Question: "und welche Farbe hat es?" -> '
+        '{"answer": "yes"}',
+        'Message: "what did I tell you about my niece\'s school? and how far is the Moon?" Question: "and how far is '
+        'the Moon?" -> {"answer": "no"}',
+        'Message: "¿qué te dije del coche de mi hermano? ¿qué tiempo hace en Sevilla?" Question: "¿qué te dije del '
+        'coche de mi hermano?" -> {"answer": "yes"}',
+        'Message: "jak nazywa się mój weterynarz? i kto napisał Lalkę?" Question: "i kto napisał Lalkę?" -> '
+        '{"answer": "no"}',
+        "",
+        f'Message: "{flat(message, 500)}" Question: "{flat(question, 200)}" ->',
+        'Reply with ONLY the JSON object: {"answer": "yes"} or {"answer": "no"}',
+    ])
+
+
+def arbitrate_asks_own_records(
+    message: str,
+    question: str,
+    *,
+    request_id: str = "",
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` when one question of a message is about the person's own records, ``"no"`` when it is about the world,
+    None when nothing judged it."""
+    if not str(question or "").strip():
+        return None
+    prompt = _asks_own_records_prompt(message, question)
+    model = _judge_model_for(source_context)
+    if not model:
+        return _judged_for_the_turn(prompt, source_context)
+    return arbitrate_followup(
+        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
+        prompt=prompt, operation="asks_own_records_arbitration", model=model,
+        runner_role="general", call_role=_judgement_role(),
+    )
+
+
 def _worth_recalling_prompt(message: str) -> str:
     """Which of two a message is: a detail of the person's life to look up later, or chat. Asked of a keep only one
     reading named and of a sentence the keep step would write in passing (core.plugin_ask, core.persistent_memory):
