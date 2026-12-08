@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from html.parser import HTMLParser
 
 from core.goal_progress_fragment import render_goal_progress_fragment
 from core.goal_workflow import goal_eta_seconds, goal_public_view
@@ -85,9 +86,34 @@ CASES = {
 }
 
 
+class _Scripts(HTMLParser):
+    """Collects the text of every script element, read by the standard HTML parser."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.inside = False
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.inside = True
+            self.parts.append("")
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.inside = False
+
+    def handle_data(self, data):
+        if self.inside:
+            self.parts[-1] += data
+
+
 def _card() -> dict:
-    html = render_goal_progress_fragment()
-    js = "\n".join(re.findall(r"<script>(.*?)</script>", html, re.DOTALL))
+    reader = _Scripts()
+    reader.feed(render_goal_progress_fragment())
+    reader.close()
+    js = "\n".join(reader.parts)
+    assert js.strip(), "the card fragment carries its script"
     program = CARD.replace("__CARD_JS__", js).replace("__CASES__", json.dumps(CASES))
     out = run_node(program)
     return out
