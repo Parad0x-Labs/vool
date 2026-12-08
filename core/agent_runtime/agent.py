@@ -7648,6 +7648,16 @@ class VoolAgent(
         failure_text: str = "",
         route_prefix: str = "deterministic",
     ) -> dict:
+        if isinstance(response, str) and response.strip():
+            # Words this lane composed, in the language the person asked in (core.i18n.composed_reply_language).
+            try:
+                from core.i18n.composed_reply_language import in_the_asks_language
+
+                response = in_the_asks_language(
+                    response, user_input, source_context=source_context if isinstance(source_context, dict) else None
+                )
+            except Exception:
+                pass
         kwargs: dict[str, Any] = {
             "session_id": session_id,
             "user_input": user_input,
