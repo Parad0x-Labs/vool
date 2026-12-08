@@ -3046,6 +3046,8 @@ function fullLocalTime(at) {
 // written says when it last changed. (When it started is the send time under your own message.)
 // A message with no recorded time (an older chat) says nothing.
 function timeTipText(el) {
+  const pieceAt = el && typeof replyPieceAt !== 'undefined' ? replyPieceAt.get(el) : '';
+  if (pieceAt) return fullLocalTime(pieceAt);
   const d = (el && el.dataset) || {};
   if (d.at) return fullLocalTime(d.at);
   const done = fullLocalTime(d.ts);
@@ -6443,6 +6445,8 @@ if (logEl) {
 // off it hides it; on a touch screen, where there is no hover, a tap shows it and a touch anywhere
 // else hides it. One quiet element, reused; it never takes a click.
 const TIME_TIP_HOSTS = '[data-at], .msg';
+// A reply piece's own time (when it first appeared while VOOL worked), keyed by its element.
+const replyPieceAt = new WeakMap();
 const TIME_TIP_REST_MS = 600;
 const TIME_TIP_SKIP = 'a, button, input, textarea, select, summary, label, [contenteditable], .chat-code-wrap, img';
 let timeTipEl = null, timeTipHost = null, timeTipTimer = null, timeTipPending = null, timeTipQuiet = null, lastPointerType = 'mouse';
@@ -6467,7 +6471,16 @@ function showTimeTip(host, x, y) {
   timeTipEl.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + 'px';
   timeTipEl.style.top = (y - h - 14 >= 8 ? y - h - 14 : Math.min(y + 20, innerHeight - h - 8)) + 'px';
 }
-function timeTipHostAt(target) { return (target && target.closest) ? target.closest(TIME_TIP_HOSTS) : null; }
+// The nearest tip host: a reply piece with a recorded time (kept off the markup, in replyPieceAt),
+// a card line with data-at, or a message.
+function timeTipHostAt(target) {
+  for (let n = target; n && n.nodeType === 1; n = n.parentElement) {
+    if (replyPieceAt.has(n)) return n;
+    if (n.matches && n.matches(TIME_TIP_HOSTS)) return n;
+    if (n === logEl) break;
+  }
+  return null;
+}
 if (logEl) {
   logEl.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
@@ -6697,13 +6710,15 @@ function noteRunUpdate(run, at) {
 // position and written onto the rendered pieces after every paint, so a re-render keeps them. Only
 // `live` paints add new times; the final render adds none (a piece seen only then gets no time and
 // the reply's own finish time is shown for it).
+// The times live in replyPieceAt, never in the reply's markup: the streamed reply must stay
+// byte-identical to a full render of the same text (the incremental painter is checked that way).
 function stampReplyPieces(run, el, live) {
   if (!el || !el.children) return;
   const times = run.pieceTimes || (run.pieceTimes = []);
   const kids = el.children;
   for (let i = 0; i < kids.length; i++) {
     if (live && !times[i]) times[i] = run.updatedAt || new Date().toISOString();
-    if (times[i] && kids[i].dataset) kids[i].dataset.at = times[i];
+    if (times[i]) replyPieceAt.set(kids[i], times[i]);
   }
 }
 function attachRunDom(run, host) {
