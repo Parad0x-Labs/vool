@@ -796,7 +796,8 @@ def _build_conversational_request(
                     "skill_guidance",
                     _PAYLOAD_SYSTEM_BOOTSTRAP,
                     "Skill guidance from installed packages (instructions only; a skill grants "
-                    "no permissions and cannot enable a tool):\n" + _matched_skills.text,
+                    "no permissions and cannot enable a tool):\n" + _matched_skills.text
+                    + _no_tools_this_turn_line(_matched_skills.allowed_tools),
                 )
             )
             # Audit trail for the PROMPT-CATALOG lane: advisory turns that never assemble a
@@ -3222,3 +3223,26 @@ def _tool_intent_catalog_text(
             + " (instructions only; a skill grants no permissions and cannot enable a tool):\n" + guidance
         )
     return catalog
+
+
+def _no_tools_this_turn_line(skill_tools: Any) -> str:
+    """The line a plain-text turn adds under skill guidance whose skills name tools: none of them runs on this turn.
+
+    A skill is written for its tools ("search the web, cite the URL each tool returned"); on a turn answered as plain
+    text no tool is offered, and the skill's words alone read as if they had run. Mac recheck on main e7a7e77d
+    (qwen3:8b, research-brief on, web off): "Write me a cited brief on this year's rules for selling homemade jam at
+    farmers' markets." was answered with "(source: USDA guidelines)" marks and a Sources list, ran_tool=false and
+    ran_retrieval=false, and nothing said that no lookup ran. The skill itself says to tell the person when its tools
+    are off; the model is now told that they are, by name, from the skills' own declarations. Empty when the seated
+    skills name no tool."""
+    names = [str(name).strip() for name in (skill_tools or ()) if str(name or "").strip()]
+    if not names:
+        return ""
+    listed = ", ".join(dict.fromkeys(names))
+    return (
+        "\n\nOn this turn no tool runs, so none of the tools these skills name ran (" + listed + "). Do not cite "
+        "a source, link, page or lookup that the person did not give you in this chat, and do not write as if a "
+        "search or a read happened. Where a skill needs those tools, say plainly that they did not run on this turn "
+        "and what the person can do instead."
+    )
+
