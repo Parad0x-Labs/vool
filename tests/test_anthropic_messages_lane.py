@@ -439,3 +439,34 @@ def test_an_unpriced_model_is_refused_as_unpriced_not_as_over_the_cap(monkeypatc
         manifest=priced, task=SimpleNamespace(task_id="task-3"), source_context=context, denial=denial
     ) is None
     assert denial["reason"] == "daily_spend_cap_exceeded"
+
+
+def test_a_limit_reached_by_what_is_already_held_keeps_its_own_code(monkeypatch):
+    """An unpriced model whose one hold fits is refused by the limit its standing holds reached, under that
+    limit's own code: the price is not the cause there."""
+    from core import paid_call_reservation
+    from core.model_spend_ledger import SpendLimits
+
+    monkeypatch.setattr(
+        paid_call_reservation,
+        "spend_limits",
+        lambda: SpendLimits(per_call_usd=0.25, per_task_usd=100.0, daily_usd=0.6, monthly_usd=25.0),
+    )
+    unpriced = _registered_lane(monkeypatch, "claude-unpriced-9-9")
+    context = {"_owner_local": True}
+    reasons, standing = [], []
+    for n in range(4):
+        denial: dict[str, str] = {}
+        task = SimpleNamespace(task_id=f"task-held-{n}", prompt_tokens=0, max_output_tokens=0)
+        granted = paid_call_reservation.reserve_owner_pick_paid_call(
+            manifest=unpriced, task=task, source_context=context, denial=denial
+        )
+        if granted is None:
+            reasons.append(denial["reason"])
+            break
+        standing.append(granted)
+    try:
+        assert standing and reasons == ["daily_spend_cap_exceeded"]
+    finally:
+        for granted in standing:
+            paid_call_reservation.release_owner_pick_paid_call(granted, reason="call_failed")
