@@ -32,7 +32,7 @@ def render_settings_fragment() -> str:
     const status=node('p');status.setAttribute('role','status');status.textContent=tr('loading','Loading…');
     const label=node('label'),check=node('input');check.type='checkbox';check.disabled=true;check.id='disclosurePreviewSetting';
     label.append(check,node('span',tr('setting_preview','Show me what leaves before cloud models see my files')));host.append(label);
-    host.append(node('p',tr('setting_note','Sensitive content and project rules may still require a preview when this is off.')));
+    host.append(node('p',tr('setting_note',"When this is off, your saved facts and files go to the cloud model you chose without a preview. Project rules set to ask, and private data sent by VOOL's own helper tasks, still need a preview.")));
     // Copies of what was sent are never kept, so there is no switch for them: a box that can never be ticked only misleads.
     const copyNote=node('p',tr('copies_never_kept','VOOL keeps no copy of what was sent. A preview stays open for up to five minutes.'));copyNote.id='disclosureCopiesNote';host.append(copyNote,status);
     const projects=node('div');projects.id='disclosureProjectRules';host.append(node('h3',tr('projects_heading','Projects')),projects);

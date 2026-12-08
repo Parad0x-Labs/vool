@@ -4672,7 +4672,7 @@
     "disclosure.allow": "クラウドへの送信を許可",
     "disclosure.loading": "読み込み中…",
     "disclosure.setting_preview": "クラウドモデルがファイルを見る前に、送信する内容を表示する",
-    "disclosure.setting_note": "この設定が無効でも、機密性の高い内容やプロジェクトルールによってプレビューが必要な場合があります。",
+    "disclosure.setting_note": "この設定が無効の場合、保存した事実やファイルはプレビューなしで選んだクラウドモデルに送られます。確認を求めるプロジェクトルールと、VOOL の補助タスクが送る個人データには、引き続きプレビューが必要です。",
     "disclosure.project_rules": "プロジェクトのクラウドルール",
     "disclosure.saved": "保存しました。",
     "disclosure.no_projects": "プロジェクトを作成して、クラウドモデルが見られるフォルダーを選んでください。",
@@ -6009,7 +6009,7 @@
     "connections.provider.api_tennis.what": "テニスの日程、ライブスコア、ランキング。有料プラン。",
     "connections.provider.datagolf.what": "ゴルフのランキング、予測、統計。有料プラン。"
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

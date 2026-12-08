@@ -4672,7 +4672,7 @@
     "disclosure.allow": "מותר לשלוח לענן",
     "disclosure.loading": "בטעינה…",
     "disclosure.setting_preview": "להראות מה יוצא לפני שמודלי ענן רואים את הקבצים שלי",
-    "disclosure.setting_note": "תוכן רגיש וכללי הפרויקט עדיין עשויים לחייב תצוגה מקדימה כשהאפשרות כבויה.",
+    "disclosure.setting_note": "כשהאפשרות כבויה, העובדות והקבצים השמורים שלך נשלחים למודל הענן שבחרת ללא תצוגה מקדימה. כללי פרויקט שמוגדרים לשאול, ונתונים פרטיים שנשלחים על ידי משימות העזר של VOOL, עדיין דורשים תצוגה מקדימה.",
     "disclosure.project_rules": "כללי הענן של הפרויקט",
     "disclosure.saved": "נשמר.",
     "disclosure.no_projects": "יש ליצור פרויקט כדי לבחור אילו תיקיות מודלי ענן יכולים לראות.",
@@ -6009,7 +6009,7 @@
     "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
     "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
