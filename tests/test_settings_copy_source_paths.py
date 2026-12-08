@@ -194,6 +194,10 @@ def test_every_settings_group_paints_without_a_repository_path(tmp_path, monkeyp
             page.goto(f"{daemon.base_url}/settings")
             page.locator("#nav .nav-item").first.wait_for()
             assert page.evaluate("MODEL.map(g => g.id)") == [g["id"] for g in groups]
+            # Each group's first row as the daemon serves it: which rows a group holds can follow the daemon's own
+            # state (Usage & Budgets leaves out the paid model rows while nothing here can spend money), and a cloud
+            # key or limit another test left in this pytest process must not change what the served page is held to.
+            first_rows = dict(page.evaluate("MODEL.map(g => [g.id, g.rows[0].label])"))
             for group in groups:
                 page.locator(f'#nav [data-group="{group["id"]}"]').click()
                 page.wait_for_function(
@@ -209,6 +213,6 @@ def test_every_settings_group_paints_without_a_repository_path(tmp_path, monkeyp
 
     # The walk really painted each group's own rows, not a stale or empty pane.
     for group in groups:
-        assert group["rows"][0]["label"] in painted[group["id"]], group["id"]
+        assert first_rows[group["id"]] in painted[group["id"]], group["id"]
     leaks = {gid: paths for gid, text in painted.items() if (paths := sorted(set(source_paths(text))))}
     assert not leaks, f"Settings groups paint repository paths: {leaks}"
