@@ -312,3 +312,50 @@ def test_setup_follows_the_same_choice_as_the_chat(tmp_path):
                 manager.stop()
         finally:
             daemon.stop()
+
+
+# The first save is held back on the wire, so it would reach the server after the second one.
+SLOW_FIRST_SAVE = """(() => {
+  const send = window.fetch;
+  let first = true;
+  window.fetch = function (url, options) {
+    if (first && options && options.method === 'POST' && String(url).includes('/api/appearance')) {
+      first = false;
+      return new Promise(resolve => setTimeout(resolve, 800)).then(() => send.call(this, url, options));
+    }
+    return send.apply(this, arguments);
+  };
+})()"""
+
+
+def test_two_quick_picks_are_kept_in_the_order_they_were_made(tmp_path):
+    # Each save carries the whole choice (theme and text size), so a theme pick that reaches the
+    # server after the text-size pick made just after it would put the old text size back.
+    with rig.CapturingProvider(default="ok") as provider:
+        daemon = rig.ServedDaemon(tmp_path / "home", provider=provider)
+        try:
+            daemon.start(timeout=120)
+            manager, browser = served_browser.launch_chromium()
+            try:
+                context = browser.new_context(viewport={"width": 1280, "height": 800})
+                context.add_init_script(SLOW_FIRST_SAVE)
+                settings = context.new_page()
+                errors = _guard(settings, daemon.base_url)
+                settings.goto(daemon.base_url + "/settings#companion", wait_until="domcontentloaded")
+                settings.wait_for_function("!!window.VoolAppearance", timeout=10000)
+                kept = settings.evaluate("""async () => {
+                  const both = [VoolAppearance.set({theme: 'light'}), VoolAppearance.set({text: 125})];
+                  const saved = await Promise.all(both);
+                  const now = await (await fetch('/api/appearance', {cache: 'no-store'})).json();
+                  return [saved, now.theme, now.text];
+                }""")
+                assert kept == [[True, True], "light", 125], kept
+                with urlopen_cookie(daemon.base_url + "/chat", "") as html:
+                    assert '<html lang="en" dir="ltr" data-theme="light" style="--vool-text-scale:1.25">' in html
+                assert not errors, errors
+                context.close()
+            finally:
+                browser.close()
+                manager.stop()
+        finally:
+            daemon.stop()

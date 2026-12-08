@@ -232,7 +232,7 @@ APPEARANCE_JS = """
   function writeCookie(c) {
     try { document.cookie = NAME + '=' + c.theme + '.' + c.text + '; path=/; max-age=31536000; SameSite=Strict'; } catch (e) {}
   }
-  var pending = 0;
+  var pending = 0, saving = Promise.resolve();
   function sync() {
     if (typeof fetch !== 'function' || pending) return;
     try {
@@ -261,12 +261,18 @@ APPEARANCE_JS = """
       if (channel) { try { channel.postMessage(c); } catch (e) {} }
       if (typeof fetch !== 'function') return Promise.resolve(false);
       pending += 1;
-      return fetch(URL_, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })
+      // Each save carries the whole choice, so saves go one after another: two quick picks (theme,
+      // then text size) must reach the server in the order they were made, or the older one wins.
+      var done = saving.then(function () {
+        return fetch(URL_, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+                             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) });
+      })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (j) { return !!(j && j.saved && j.theme === c.theme && Number(j.text) === c.text); })
         .catch(function () { return false; })
         .then(function (ok) { pending -= 1; return ok; });
+      saving = done;
+      return done;
     }
   };
 })();
