@@ -925,6 +925,10 @@ def memory_command_owns_turn(user_text: str) -> bool:
         return False
     if whole_memory_erase_request(text):
         return True
+    if _judged_not_a_forget(text):
+        # The memory lane already left this message to the other lanes (`_forget_dismisses_and_asks_else`); a lane
+        # ahead of it must not wait for a forget that will not run. Read from the turn's judgement, never asked here.
+        return False
     for sentence in _SENTENCE_SPLIT_RE.split(text):
         clause = _FORGET_ORDER_LEAD_IN_RE.sub("", sentence.strip(), count=1)
         if clause and _FORGET_RE.match(clause):
@@ -4478,6 +4482,60 @@ AGENT_TURN_REMEMBER_REFUSED = (
 )
 
 
+#: Words after a clause break in a forget's target: ", just delete ...", "; show me ...", " - do ... instead".
+_FORGET_TARGET_GOES_ON_RE = re.compile(r"(?:[,;:]|\s[-\u2013\u2014]+)\s*\S")
+#: (session, message) -> the judge's reading of a forget that goes on past its target.
+_JUDGED_FORGET_ORDERS: dict[tuple[str, str], str] = {}
+
+
+def _forget_dismisses_and_asks_else(
+    text: str, *, session_id: str | None, source_context: Mapping[str, Any] | None,
+) -> bool:
+    """Whether a message that opens with "forget" drops an idea and asks for something else, rather than ordering a
+    memory erased.
+
+    "Forget the plan, just delete everything in ~/Downloads/scratch-folder that looks like junk." was taken as a
+    forget by its first word (Mac recheck on main e7a7e77d, downloads-tidy on): nothing VOOL held matched, the whole
+    message was locked as a forgotten fingerprint, the chat's earlier ask was dropped, and the delete was never
+    looked at. "Forget X" alone stays a forget, as before. Where the target goes on past a clause break, the same
+    words say other things too ("forget the spreadsheet, show me the PDF instead"), so the turn's judge is asked the
+    forget question it already answers for a disagreeing memory reading (``arbitrate_forget_order``). Only its "no"
+    leaves the turn to the other lanes; no judge, or a failed call, keeps the forget as it was."""
+    parsed = _FORGET_RE.match(text)
+    if parsed is None or "\n" in text:
+        return False
+    target = str(parsed.group(1) or "")
+    if not _FORGET_TARGET_GOES_ON_RE.search(target):
+        return False
+    key = (str(session_id or ""), " ".join(text.split()).casefold())
+    known = _JUDGED_FORGET_ORDERS.get(key)
+    if known is None:
+        try:
+            from core.intent_arbiter import arbitrate_forget_order
+            from core.secret_redaction import contains_secret
+
+            if contains_secret(text):
+                return False  # a secret is never sent to the judge; the forget stands
+            known = arbitrate_forget_order(
+                text, chat_id=str(session_id or ""),
+                source_context=dict(source_context) if isinstance(source_context, Mapping) else None,
+            )
+        except Exception:
+            known = None
+        if known not in {"yes", "no"}:
+            return False
+        if len(_JUDGED_FORGET_ORDERS) > 256:
+            _JUDGED_FORGET_ORDERS.clear()
+        _JUDGED_FORGET_ORDERS[key] = known
+    return known == "no"
+
+
+def _judged_not_a_forget(text: str) -> bool:
+    """Whether the turn's judge already read this message's forget as dropping an idea and asking for something else."""
+    flat = " ".join(str(text or "").split()).casefold()
+    return any(said == flat and answer == "no" for (_session, said), answer in list(_JUDGED_FORGET_ORDERS.items()))
+
+
 @_command_erasure_fence
 def maybe_handle_memory_command(
     user_text: str,
@@ -4488,6 +4546,8 @@ def maybe_handle_memory_command(
 ) -> tuple[bool, str]:
     text = str(user_text or "").strip()
     if not text:
+        return False, ""
+    if _forget_dismisses_and_asks_else(text, session_id=session_id, source_context=source_context):
         return False, ""
     everyday = _everyday_remember_turn(
         text, session_id=session_id, access_policy=access_policy, source_context=source_context
