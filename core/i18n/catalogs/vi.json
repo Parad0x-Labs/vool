@@ -5988,7 +5988,7 @@
     "chat.link_check.title": "Kiểm tra địa chỉ này trước khi mở",
     "disclosure.cloud_notice.text": "Bạn đang gửi {what} đến {to}. Để xem lại quyền riêng tư và quyền truy cập, hãy vào {link}.",
     "disclosure.cloud_notice.link": "Cài đặt > Quyền riêng tư",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Đã hiểu",
     "disclosure.cloud_notice.your_message": "tin nhắn của bạn",
     "disclosure.cloud_notice.the_cloud": "mô hình đám mây"
   },

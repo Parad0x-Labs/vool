@@ -5988,7 +5988,7 @@
     "chat.link_check.title": "Vérifiez cette adresse avant de l'ouvrir",
     "disclosure.cloud_notice.text": "Vous envoyez {what} à {to}. Pour revoir la confidentialité et les autorisations, allez dans {link}.",
     "disclosure.cloud_notice.link": "Réglages > Confidentialité",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Compris",
     "disclosure.cloud_notice.your_message": "votre message",
     "disclosure.cloud_notice.the_cloud": "le modèle cloud"
   },
