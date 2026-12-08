@@ -3367,9 +3367,11 @@ class VoolAgent(
                 # "my name isnt Agnes, its Sam": the profile seat answers it; there are no parts to plan.
                 parts_single_request = True
             else:
-                from core.persistent_memory import judged_memory_ask
+                from core.persistent_memory import a_recall_beside_other_asks, judged_memory_ask
 
-                if judged_memory_ask(raw_turn_text):
+                judged_memory = judged_memory_ask(raw_turn_text)
+                if judged_memory and not (judged_memory == "recall" and a_recall_beside_other_asks(
+                        raw_turn_text, session_id=session_id, source_context=runtime_source_context)):
                     # A message the turn's judge read as asking VOOL's memory (keep, recall or forget, in any
                     # language) is the memory lane's whole: split into steps, "kur mano palapinė dabar? Ir kokios jos
                     # spalvos?" and "what colour is my tent, were does it live?" were each answered with every
@@ -3837,7 +3839,10 @@ class VoolAgent(
             from core import plugin_ask as _plugin_ask
 
             _whole = str(raw_input or effective_input)
-            if _plugin_ask.judged_memory_ask(_whole) == "recall" and not _plugin_ask.judged_tool_ask(_whole):
+            from core.persistent_memory import a_recall_beside_other_asks
+
+            if (_plugin_ask.judged_memory_ask(_whole) == "recall" and not _plugin_ask.judged_tool_ask(_whole)
+                    and not a_recall_beside_other_asks(_whole, session_id=session_id, source_context=source_context)):
                 return None
         except Exception:
             pass
