@@ -1576,6 +1576,10 @@ BUILTIN_TOOLS = (
 )
 
 
+#: The built-in tools that measure a place or the computer (core.clean_loop.registry.ToolSpec.measures).
+MEASURING_TOOLS = frozenset({"list_dir", "largest", "disk_usage", "system_info", "processes"})
+
+
 PENDING_NOTICE = "This is waiting for your approval; nothing has been changed yet."
 CARD_NOTICE = "Nothing has changed yet. Say yes to do it, and afterwards \"undo\" puts it all back."
 
@@ -2048,7 +2052,7 @@ def look_first_pre_step(ask: str, ctx: ToolContext) -> str | None:
 
 def install_builtin_tools(registry: Registry) -> None:
     for name, doc, run in BUILTIN_TOOLS:
-        registry.register_tool(name, doc, run)
+        registry.register_tool(name, doc, run, measures=name in MEASURING_TOOLS)
     # Names first, then the card: the card's own lines are never rewritten.
     registry.register_pre_step("privacy", privacy_pre_step)
     registry.register_pre_step("look_first", look_first_pre_step)
@@ -2063,6 +2067,7 @@ __all__ = [
     "CARD_NOTICE",
     "DOCUMENT_MAP_FLAG",
     "DOCUMENT_PICK_KEY",
+    "MEASURING_TOOLS",
     "PENDING_NOTICE",
     "OutsideHome",
     "content_absence_claim",

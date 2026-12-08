@@ -345,6 +345,7 @@ def run_loop(
             outcome = _run_tool(registry, action, ctx)
             if not outcome.ok:
                 failed.add(key)
+        spec = registry.tool(action["tool"])
         result.steps.append(
             {
                 "step": step,
@@ -353,6 +354,8 @@ def run_loop(
                 "ok": outcome.ok,
                 "status": outcome.status,
                 "empty": bool(getattr(outcome, "empty", False)),
+                # What a measuring tool returned describes where it ran (core.clean_loop.registry.ToolSpec.measures).
+                "measures": bool(spec is not None and spec.measures),
                 "intents": list(outcome.intents),
                 "result_chars": len(outcome.text),
                 "think_ms": think_ms,

@@ -75,6 +75,10 @@ class ToolSpec:
     name: str
     doc: str
     run: ToolHandler
+    #: The tool measures a place or the computer (a folder's entries, the biggest files, how full the disk is, what
+    #: runs): what it returns describes where it was run, so the words of the ask that brought the model there are not
+    #: expected in it. A search's matches and a document's text are not measurements.
+    measures: bool = False
 
 
 class Registry:
@@ -84,12 +88,12 @@ class Registry:
         self._answer_gates: list[tuple[str, AnswerGate]] = []
         self._lock = threading.Lock()
 
-    def register_tool(self, name: str, doc: str, run: ToolHandler) -> None:
+    def register_tool(self, name: str, doc: str, run: ToolHandler, *, measures: bool = False) -> None:
         clean = str(name or "").strip()
         if not clean or clean == "answer":
             raise ValueError("a tool needs a name, and 'answer' is reserved")
         with self._lock:
-            self._tools[clean] = ToolSpec(clean, str(doc or "").strip(), run)
+            self._tools[clean] = ToolSpec(clean, str(doc or "").strip(), run, measures=bool(measures))
 
     def register_pre_step(self, name: str, step: PreStep) -> None:
         with self._lock:
