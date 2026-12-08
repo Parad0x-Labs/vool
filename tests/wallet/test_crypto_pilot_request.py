@@ -188,11 +188,16 @@ def test_a_recipient_whose_shape_does_not_match_the_row_or_an_unknown_chain_find
         {"destination": _sol_key(), "amount": "0.001", "asset": "ETH"},  # a Solana key with an EVM coin
         {"destination": EVM_TO, "amount": "0.001", "asset": "ETH", "chain": "polygon"},  # a chain the pilot does not carry
         {"destination": EVM_TO, "amount": "0.001", "asset": "ETH", "network": "eip155:11155111"},  # a declared row without an account
-        {"destination": EVM_TO, "amount": "0.001", "asset": "USDC", "chain": "base"},  # a token, not the row's native coin
     ):
         result = _propose(args)
         assert not result.ok and result.status == "wallet_not_found", (args, result.status, result.response_text)
         assert result.details["fault"]["context"]["reason"] == "no_signing_account_for_request", args
+    # A token the owner may send only on other rows (USDC moves on Solana Mainnet, never on Base): no account
+    # either, and the refusal says where that token can go.
+    result = _propose({"destination": EVM_TO, "amount": "0.001", "asset": "USDC", "chain": "base"})
+    assert not result.ok and result.status == "wallet_not_found", (result.status, result.response_text)
+    assert result.details["fault"]["context"]["reason"] == "token_not_sendable_here"
+    assert "Solana" in " ".join(result.details["fault"]["context"]["token_networks"])
     assert _count() == before
 
 
