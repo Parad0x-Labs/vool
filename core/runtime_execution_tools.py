@@ -4260,6 +4260,9 @@ def _dispatch_runtime_tool(
         if intent == "workspace.symbol_search":
             return _symbol_search(arguments, workspace_root=workspace_root)
         if intent == "workspace.read_file":
+            outside = _safe_root_read_outside_workspace(arguments, workspace_root=workspace_root, source_context=source_context)
+            if outside is not None:
+                return outside
             return _read_file(
                 arguments, workspace_root=workspace_root,
                 byte_budget=(source_context or {}).get("_workspace_context_read_byte_budget"),
@@ -7595,6 +7598,47 @@ def _nearby_workspace_matches(name: str, *, workspace_root: Path, limit: int = 5
     except Exception:
         return []
     return found
+
+
+def _safe_root_read_outside_workspace(
+    arguments: dict[str, Any], *, workspace_root: Path, source_context: dict[str, Any] | None,
+) -> RuntimeExecutionResult | None:
+    """A workspace read of a file that lies outside the workspace but inside a safe local folder is the safe-root reader's.
+
+    Both readers are read-only with no approval, behind the same read switch. The workspace reader is confined to the
+    project, so a file in ~/Downloads named by its full path was refused as "outside my current workspace" while
+    machine.read_file reads it. Real app, 0.8.0 (qwen3:8b, Dec 7): an imported skill's turns picked workspace.read_file
+    for ~/Downloads/... and stopped there, and the same file read fine on the turns no skill took.
+
+    Returns None, so the workspace reader runs as before, when the path is inside the workspace, when it names no
+    existing regular file, when the safe-root reader would refuse it (outside the safe roots, protected state), or when
+    this turn may not use the safe-root reader (a remote turn without that right)."""
+
+    raw = str(arguments.get("path") or "").strip()
+    if not raw:
+        return None
+    try:
+        _resolve_workspace_path(raw, workspace_root=workspace_root)
+        return None  # inside the workspace: its own reader
+    except ValueError:
+        pass
+    except Exception:
+        return None
+    project_root = _bound_project_root(source_context)
+    try:
+        target = _in_bound_folder(raw, project_root) or _resolve_machine_directory(raw)
+    except Exception:
+        return None  # the safe-root reader would refuse it too: the workspace reader's refusal stands
+    try:
+        if not target.is_file():
+            return None
+    except OSError:
+        return None
+    from core.request_trust import remote_turn_tool_refusal
+
+    if remote_turn_tool_refusal("machine.read_file", source_context):
+        return None
+    return _read_machine_file(arguments, project_root=project_root)
 
 
 def _read_file(
