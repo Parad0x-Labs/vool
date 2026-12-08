@@ -3723,11 +3723,16 @@ def _kept_fact_words(sentence: str, *, session_id: str | None, source_context: M
 
 def _judged_items_named(
     question: str, items: list[str], *, session_id: str | None, source_context: Mapping[str, Any] | None,
+    judged: list[bool] | None = None,
 ) -> list[str]:
     """The items a recall question asks about, by the judge (`core.intent_arbiter.arbitrate_recall_facts`), in their
     own words. Read only, so no shared word is asked for: an English question about a fact told in Lithuanian shares
-    none (Mac run of b43e6aced: "which colour did i say my boat was ...?" beside a saved "mano valtis mėlyna ...")."""
+    none (Mac run of b43e6aced: "which colour did i say my boat was ...?" beside a saved "mano valtis mėlyna ...").
+    ``judged`` gets whether the list returned is a judgement (nothing held, or the judge answered); a judge that
+    did not answer also returns no item, and then nothing may be read from that."""
     if not items:
+        if judged is not None:
+            judged.append(True)
         return []
     # The same question over the same list is asked once a turn: the tool judgement's check
     # (`recall_names_a_held_fact`) and the recall lane both ask it of one message. Kept on the turn's own context, so
@@ -3735,6 +3740,8 @@ def _judged_items_named(
     memo = source_context.get(_NAMED_KEY) if isinstance(source_context, dict) else None
     key = "\n".join([str(session_id or ""), " ".join(str(question or "").split()), *items])
     if isinstance(memo, dict) and key in memo:
+        if judged is not None:
+            judged.append(True)
         return list(memo[key])
     from core.intent_arbiter import arbitrate_recall_facts
 
@@ -3749,6 +3756,8 @@ def _judged_items_named(
     named = list(dict.fromkeys(items[number - 1] for number in (picked or ()) if 1 <= number <= len(items)))
     if picked is not None and isinstance(memo, dict):
         memo[key] = list(named)
+    if judged is not None:
+        judged.append(picked is not None)
     return named
 
 
@@ -3830,6 +3839,7 @@ def _recall_question_with_its_subject(question: str, items: list[str], source_co
 
 def _judged_recall_items(
     question: str, items: list[str], *, session_id: str | None, source_context: Mapping[str, Any] | None,
+    judged: list[bool] | None = None,
 ) -> list[str]:
     """The held items a recall question asks about. A bare follow-up on a recall is about what that recall named, when
     those are still held: no judge is asked, so it cannot pick another fact. Otherwise the judge names them, reading a
@@ -3844,9 +3854,11 @@ def _judged_recall_items(
     if earlier is not None and all(item in items for item in earlier):
         LOGGER.info("judged recall: a bare follow-up on the recall before it, %d fact(s) named there", len(earlier))
         _note_recalled(session_id, question, list(earlier))  # a follow-up on this follow-up is about them too
+        if judged is not None:
+            judged.append(True)
         return list(earlier)
     picked = _judged_items_named(f"{previous}\n{question}" if previous else question, items,
-                                 session_id=session_id, source_context=source_context)
+                                 session_id=session_id, source_context=source_context, judged=judged)
     _note_recalled(session_id, question, picked)
     return picked
 
@@ -4075,7 +4087,9 @@ def _judged_recall_reply(
     # their own life they told VOOL. Read apart, after the facts, the judge named a fact about the cat for "what did I
     # say I'd do on Sunday morning?" beside a Sunday reminder it was never shown (iMac gate49 on ab3fcc19e).
     reminders = [line for line in _pending_reminder_lines(session_id) if line not in held]
-    picked = _judged_recall_items(question, [*held, *reminders], session_id=session_id, source_context=source_context)
+    judged: list[bool] = []
+    picked = _judged_recall_items(question, [*held, *reminders], session_id=session_id, source_context=source_context,
+                                  judged=judged)
     named = _one_line_per_fact([item for item in picked if item in held])
     named_reminders = [item for item in picked if item in reminders]
     LOGGER.info("judged recall: %d held, %d pending reminder(s), %d named", len(held), len(reminders), len(picked))
@@ -4084,6 +4098,13 @@ def _judged_recall_reply(
                                                           source_context=source_context):
         named = _one_line_per_fact(held)[:_WHOLE_MEMORY_SHOWN]
         whole = True
+    if not picked and not whole and judged == [True]:
+        # The recall held nothing the question names, and it hands the turn on: that empty outcome rides on the turn
+        # (core.clean_loop.outcome), so a reply the turn then composes with no evidence behind it meets the owner's
+        # files like the "not saved" reply does. A judge that did not answer notes nothing.
+        from core.clean_loop.outcome import EMPTY, note_recall
+
+        note_recall(source_context, EMPTY)
     if named and not named_reminders and not whole and _named_facts_are_the_message_itself(question, named):
         # The message already says every fact the judge named: it carries its own answer material and is worked out
         # by the model. Gate55 on ace1c42cc: "my bus leaves at 6:40 and the ride is 3 hours 25 minutes, when do I get
@@ -4166,7 +4187,8 @@ def held_fact_answer_before_a_lookup(
     except (TypeError, ValueError):
         return None
     return _judged_recall_reply(clean, session_id=session_id, policy=policy,
-                                source_context=dict(source_context or {}), forgotten_too=False, whole_too=False)
+                                source_context=_the_turns_context(source_context), forgotten_too=False,
+                                whole_too=False)
 
 
 #: A judged recall in a new chat that nothing VOOL holds answers.
@@ -4189,7 +4211,13 @@ def _judged_recall_before_not_found(text: str, *, session_id: str | None,
     except Exception:
         return None
     return _judged_recall_reply(text, session_id=session_id, policy=policy,
-                                source_context=dict(source_context or {}), forgotten_too=False)
+                                source_context=_the_turns_context(source_context), forgotten_too=False)
+
+
+def _the_turns_context(source_context: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The turn's own context when it is a dict (what the recall notes on it, `_judged_recall_reply`, stays on the
+    turn), else a dict copy of it."""
+    return source_context if isinstance(source_context, dict) else dict(source_context or {})
 
 
 def _judged_recall_with_nothing_behind_it(

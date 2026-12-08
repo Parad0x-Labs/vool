@@ -566,6 +566,11 @@ def _turn_has_runtime_support(source_context: dict[str, Any] | None) -> bool:
         return False
 
 
+def turn_has_runtime_support(source_context: dict[str, Any] | None) -> bool:
+    """Whether anything other than the model's weights backs this turn's answer (`_turn_has_runtime_support`)."""
+    return _turn_has_runtime_support(source_context)
+
+
 def _turn_support_rows(source_context: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The rows this turn actually minted, in the shape `core.claim_support` reads.
 
@@ -967,6 +972,7 @@ __all__ = [
     "restore_tool_marks",
     "tool_marks",
     "turn_call_accounting",
+    "turn_has_runtime_support",
     "turn_model_calls",
     "turn_presentation_selection",
     "turn_served_usage",
