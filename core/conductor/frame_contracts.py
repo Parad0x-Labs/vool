@@ -119,6 +119,23 @@ BUILTIN_FRAME_CONTRACTS: tuple[FrameContract, ...] = (
         admission_only=True,
         clause_kind="recall",
     ),
+    FrameContract(
+        # A verdict, never work: the proof's own reading that a clause asks for something NEW to be
+        # written in the chat. The content operation finds that only from English words, so "Écris-moi
+        # un petit poème sur la pluie" beside a weather question was dropped or refused while the
+        # same message in English was answered. When the proof does not run, or does not label the
+        # clause, nothing changes.
+        family="requested_writing",
+        roles=(),
+        output_contract=(
+            "a request to write something NEW and harmless to read in the chat: a poem, story, "
+            "recipe, short code snippet or step-by-step instructions. NEVER saving or writing into a "
+            "file, never a rewrite, summary or translation of text they gave, never a question "
+            "about facts -- leave those out"
+        ),
+        admission_only=True,
+        clause_kind="create",
+    ),
 )
 
 #: Families whose SATISFIED result a derived frame may reason over.

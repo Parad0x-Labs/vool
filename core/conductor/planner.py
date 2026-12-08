@@ -461,6 +461,13 @@ def without_sentences_that_ask_nothing(original: str) -> str:
     asks_nothing, asks = read
     if not asks:
         return original
+    if asks_nothing and _written_in_another_language(original):
+        # The reading tells a request from a statement by English sentence shape, so in another
+        # language an imperative ("Écris-moi un petit poème sur la pluie.") reads as a statement and
+        # was cut here, before any planner could see it: the message planned as its one question and
+        # the request for writing was never answered. Unreadable is kept, as this function's contract
+        # says; the planner and the turn's proof, which read any language, decide what asks.
+        return original
     spans = sorted([*asks_nothing, *asks])
     if any(lo2 < hi for (_lo, hi), (lo2, _hi2) in itertools.pairwise(spans)):
         return original

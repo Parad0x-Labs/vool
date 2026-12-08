@@ -4357,13 +4357,26 @@ def _safe_content_accepts(clause: TurnClause) -> bool:
 
 
 def _safe_content_expand(request_text: str) -> list[dict[str, Any]]:
+    text = " ".join(str(request_text or "").strip().split())
+    if not _SAFE_CONTENT_RE.search(text):
+        return []
+    return _safe_content_for_verdict(text)
+
+
+def _safe_content_for_verdict(request_text: str) -> list[dict[str, Any]]:
+    """The arguments for a clause asking for new writing, once its kind is known.
+
+    `_safe_content_expand` learns that from English words; the turn's proof learns it in any
+    language (`requested_writing`). Either way a clause that writes into a file, a folder or a path
+    is not in-chat content and is refused here.
+    """
     from core.conductor.safe_content_shape import (
         parse_exact_poem_shape,
         parse_exact_python_shape,
     )
 
     text = " ".join(str(request_text or "").strip().split())
-    if not _SAFE_CONTENT_RE.search(text) or _CONTENT_WORKSPACE_EFFECT_RE.search(text):
+    if not text or _CONTENT_WORKSPACE_EFFECT_RE.search(text):
         return []
     shape = parse_exact_python_shape(text)
     poem_shape = parse_exact_poem_shape(text)
@@ -5006,6 +5019,7 @@ SLICE_1_OPERATIONS: tuple[OperationSpec, ...] = (
             accepted_kinds=frozenset({ClauseKind.CREATE}),
             accepts_clause=_safe_content_accepts,
         ),
+        expand_for_verdict=_safe_content_for_verdict,
     ),
     OperationSpec(
         name="own_records",
