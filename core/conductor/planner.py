@@ -461,6 +461,13 @@ def without_sentences_that_ask_nothing(original: str) -> str:
     asks_nothing, asks = read
     if not asks:
         return original
+    if asks_nothing and _written_in_another_language(original):
+        # The reading tells a request from a statement by English sentence shape, so in another
+        # language an imperative ("Écris-moi un petit poème sur la pluie.") reads as a statement and
+        # was cut here, before any planner could see it: the message planned as its one question and
+        # the request for writing was never answered. Unreadable is kept, as this function's contract
+        # says; the planner and the turn's proof, which read any language, decide what asks.
+        return original
     spans = sorted([*asks_nothing, *asks])
     if any(lo2 < hi for (_lo, hi), (lo2, _hi2) in itertools.pairwise(spans)):
         return original
@@ -491,6 +498,18 @@ def without_sentences_that_ask_nothing(original: str) -> str:
                      flags=re.IGNORECASE) for piece in kept)
     remainder = " ".join(piece for piece in pieces if piece)
     return remainder or original
+
+
+def _written_in_another_language(text: str) -> bool:
+    """Whether ``text`` carries evidence of a language other than English. Unknown is not evidence."""
+    try:
+        from core.i18n.message_language import message_language
+        from core.response_language_policy import evidenced_input_language
+
+        language = evidenced_input_language(text) or message_language(text)
+    except Exception:
+        return False
+    return bool(language) and language != "en"
 
 
 def _without_clauses_that_ask_nothing(
