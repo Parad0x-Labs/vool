@@ -148,6 +148,9 @@ class FrameContract:
     #: ledger but is never executable, so it mints no realization and no node; the planner consults
     #: it to admit a named operation the English clause-kind reader could not type.
     admission_only: bool = False
+    #: For a verdict: the clause kind (a `core.turn_ir.ClauseKind` value) it proves. The planner
+    #: reads the kind from here, so a new verdict family is admitted without a branch of its own.
+    clause_kind: str = ""
 
     def formal_polarity(self, proposed: Polarity) -> Polarity:
         """The polarity a FORMAL frame of this family may actually claim.

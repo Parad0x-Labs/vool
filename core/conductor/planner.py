@@ -84,6 +84,36 @@ from core.turn_ir import ClauseKind, TurnClause, parse_turn_ir
 #: The proof's verdict that a clause asks for a settled fact (`core.conductor.frame_contracts`).
 SETTLED_FACT_VERDICT = "settled_fact"
 
+#: Why a clause the proof reads as a question about the person's own records is not planned here.
+#: A conductor node answers without the chat's memory records, so the turn goes to the memory lane.
+OWN_RECORDS_REASON = "asks about the person's own records, which only the memory lane reads"
+
+
+def _verdict_kind(proven_families: frozenset[str]) -> ClauseKind | None:
+    """The clause kind the turn's proof established for one clause, or None.
+
+    Read from the verdict families' own contracts (`FrameContract.clause_kind`), never from a family
+    name. Memory comes first: a RECALL verdict decides the clause whatever else the proof read in it.
+    Any other verdict counts only when it is the ONLY thing the proof read there -- a settled-fact
+    label beside a price frame is a contradiction, and a contradiction admits nothing.
+    """
+    from core.conductor.semantic_proof import frame_contract
+
+    kinds: set[ClauseKind] = set()
+    for family in proven_families:
+        contract = frame_contract(family)
+        if contract is None or not contract.admission_only or not contract.clause_kind:
+            continue
+        try:
+            kinds.add(ClauseKind(contract.clause_kind))
+        except ValueError:
+            continue
+    if ClauseKind.RECALL in kinds:
+        return ClauseKind.RECALL
+    if len(kinds) == 1 and len(proven_families) == 1:
+        return next(iter(kinds))
+    return None
+
 if TYPE_CHECKING:  # annotation only -- the conductor acquires no runtime dependency on core.semantic
     from core.semantic.canonical_text import EntitySpan
 
@@ -466,7 +496,7 @@ def without_sentences_that_ask_nothing(original: str) -> str:
 
 
 def _without_clauses_that_ask_nothing(
-    clauses: Sequence[ProposedClause], original: str
+    clauses: Sequence[ProposedClause], original: str, ledger: RequirementLedger | None = None
 ) -> list[ProposedClause]:
     """The proposed clauses minus those lying wholly inside what the message says but does not ask.
 
@@ -477,6 +507,10 @@ def _without_clauses_that_ask_nothing(
     2026-10-28 on qwen3:8b, the PC and a phone alike). Only a clause no request unit overlaps is
     dropped, and the dependency indexes are renumbered; when anything cannot be read the proposal
     stands as it was.
+
+    `ledger` is the turn's proof. A clause it gave a verdict over -- a question, a request for
+    writing, in any language -- asks something whatever the English reading of its sentence says,
+    and is never dropped.
     """
     read = _spans_that_ask_nothing(original)
     if read is None:
@@ -490,7 +524,10 @@ def _without_clauses_that_ask_nothing(
         start, end = _clause_span(original, clause.request)
         inside = start >= 0 and any(lo <= start and end <= hi for lo, hi in asks_nothing)
         overlaps_ask = any(start < hi and lo < end for lo, hi in asks)
-        if inside and not overlaps_ask:
+        if inside and not overlaps_ask and not (
+            ledger is not None
+            and _verdict_kind(_proven_families_for_clause(ledger, clause.request)) is not None
+        ):
             continue
         renumbered[clause.index] = len(kept)
         kept.append(clause)
@@ -808,14 +845,15 @@ def _resolve_clause(
     # admits the knowledge family HERE, on the named path only, with the freshness guard
     # unchanged -- a current/latest-bound question keeps dying (turn 19's refusal is correct).
     # The UNCLAIMED fallback below keeps its narrow admission; nothing widens there.
-    if semantic_clause.kind is ClauseKind.UNKNOWN and proven_families == {SETTLED_FACT_VERDICT}:
+    verdict = _verdict_kind(proven_families)
+    if semantic_clause.kind is ClauseKind.UNKNOWN and verdict is not None and verdict is not ClauseKind.RECALL:
         # The English head-word reader left this clause untyped; the turn's own proof, which reads
         # any language, says it asks for a settled fact -- and for nothing else: a clause the proof
         # ALSO reads as a price or a reading is not settled, whatever the other label says. That
         # is a KNOW reading, and everything below -- the freshness guard included -- still applies
         # to it. No proof, no label, or a mixed one: the clause stays UNKNOWN and is refused
         # exactly as before.
-        semantic_clause = replace(semantic_clause, kind=ClauseKind.KNOW)
+        semantic_clause = replace(semantic_clause, kind=verdict)
     knowledge_spec = None
     knowledge_admits = False
     if semantic_clause.kind is ClauseKind.KNOW:
@@ -948,8 +986,15 @@ def _proven_families_for_clause(ledger: RequirementLedger, clause_text: str) -> 
         requirement.family
         for requirement in ledger.requirements
         if _alignment_key(requirement.surface) and _alignment_key(requirement.surface) in key
-        and (requirement.family != SETTLED_FACT_VERDICT or _verdict_covers(requirement, key))
+        and (not _is_verdict(requirement.family) or _verdict_covers(requirement, key))
     )
+
+
+def _is_verdict(family: str) -> bool:
+    from core.conductor.semantic_proof import frame_contract
+
+    contract = frame_contract(family)
+    return contract is not None and contract.admission_only
 
 
 _VERDICT_TAIL_RE = re.compile(r"[\s.!?;:\u2026\uff1f\u061f]+$")
@@ -1862,6 +1907,7 @@ def build_plan_from_clauses(
     plan_id: str,
     shared_context: SharedTurnContext | None = None,
     propose_semantics: Callable[[str, str], str] | None = None,
+    ledger: RequirementLedger | None = None,
 ) -> ConductorPlan:
     """Expand validated clauses into typed nodes and a validated DAG.
 
@@ -1871,6 +1917,9 @@ def build_plan_from_clauses(
 
     `shared_context` is extracted once from the whole message and handed to every operation that
     declared it wants it. Operations that did not declare it are called exactly as before.
+
+    `ledger`, when given, is the turn's proof already captured over `original_request` (so the
+    proposer is asked once per turn); it replaces the capture below.
     """
     # CAPTURE FIRST. Before any clause is read, before any resolver runs, before any node exists.
     # The ledger's cardinality is a function of what the turn PROVED about itself, so nothing below
@@ -1896,7 +1945,8 @@ def build_plan_from_clauses(
         clause.origin != "model" for clause in clauses
     )
     ledger = resolve_ledger(
-        capture_requirements(
+        ledger if ledger is not None and not runtime_owned_decomposition
+        else capture_requirements(
             original_request,
             propose=None if runtime_owned_decomposition else propose_semantics,
         )
@@ -1977,6 +2027,18 @@ def build_plan_from_clauses(
             continue
         named = operation_spec(clause.operation)
         proven = _proven_families_for_clause(ledger, clause.request)
+        if _verdict_kind(proven) is ClauseKind.RECALL:
+            # The proof read a question about the person's own past here, in whatever language and
+            # whatever the English head-word reader made of it. No operation reads their records, so
+            # the clause is not served from general knowledge: `plan_conductor_turn` hands the turn
+            # to the memory lane whole.
+            node = _unresolved_node(plan_id, clause, OWN_RECORDS_REASON, dependency_ids)
+            nodes.append(node)
+            unresolved.append(node)
+            node_clause_deps[node.node_id] = tuple(clause.depends_on)
+            clause_nodes[clause.index] = (node.node_id,)
+            clause_effects[clause.index] = ()
+            continue
         if named is not None and named.is_derived and not dependency_ids:
             # A comparison with nothing to compare, or a conclusion with nothing to conclude from,
             # can only be answered by invention. Fail it closed rather than run it -- but only after
@@ -3079,7 +3141,14 @@ def plan_conductor_turn(
         return None
     if not _verify_no_invented_content(clauses, original):
         return None
-    clauses = _without_clauses_that_ask_nothing(clauses, original)
+    # The turn's proof, captured ONCE here: it decides which clauses ask something (below) and
+    # then types them (`build_plan_from_clauses`). It reads any language; a failure leaves both to
+    # the runtime's own readings, exactly as without a proposer.
+    try:
+        turn_ledger: RequirementLedger | None = capture_requirements(original, propose=propose_semantics)
+    except Exception:
+        turn_ledger = None
+    clauses = _without_clauses_that_ask_nothing(clauses, original, turn_ledger)
     if len(clauses) < 2 and not single_computation:
         return None
 
@@ -3090,10 +3159,15 @@ def plan_conductor_turn(
             plan_id=plan_id or f"conductor-{uuid.uuid4().hex[:12]}",
             shared_context=shared,
             propose_semantics=propose_semantics,
+            ledger=turn_ledger,
         )
     except GraphRejectionError:
         return None
 
+    if any(node.unresolved_reason == OWN_RECORDS_REASON for node in plan.nodes):
+        # Memory first: a part that asks about the person's own records is answered by the memory
+        # lane, which reads the whole message -- never by a knowledge node beside a refusal row.
+        return None
     if single_computation and (
         len(plan.nodes) != 1 or plan.nodes[0].operation != "quantitative_reasoning"
     ):
