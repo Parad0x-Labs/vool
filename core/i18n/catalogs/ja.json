@@ -5993,7 +5993,7 @@
     "plugins.storage.failed": "プラグインフォルダーを読み取れませんでした（{folder}: {detail}）。プラグインなしで動作しています。フォルダーが読み取れるようになったら「再スキャン」を選んでください。無効にしたり変更したりしたものはありません。",
     "disclosure.cloud_notice.text": "{what}を{to}に送信しています。プライバシーと権限を確認するには、{link}を開いてください。",
     "disclosure.cloud_notice.link": "設定 > プライバシー",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "了解",
     "disclosure.cloud_notice.your_message": "メッセージ",
     "disclosure.cloud_notice.the_cloud": "クラウドモデル"
   },

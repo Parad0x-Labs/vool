@@ -5993,7 +5993,7 @@
     "plugins.storage.failed": "Nie udało się odczytać folderu wtyczek ({folder}: {detail}); aplikacja działa bez wtyczek. Wybierz „Skanuj ponownie”, gdy folder będzie można odczytać. Nic nie zostało wyłączone ani zmienione.",
     "disclosure.cloud_notice.text": "Wysyłasz {what} do {to}. Aby przejrzeć prywatność i uprawnienia, przejdź do {link}.",
     "disclosure.cloud_notice.link": "Ustawienia > Prywatność",
-    "disclosure.cloud_notice.ok": "OK",
+    "disclosure.cloud_notice.ok": "Rozumiem",
     "disclosure.cloud_notice.your_message": "swoją wiadomość",
     "disclosure.cloud_notice.the_cloud": "modelu w chmurze"
   },
