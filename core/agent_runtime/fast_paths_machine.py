@@ -3221,6 +3221,10 @@ def answer_spreadsheet_question(question: Any, *, source_context: dict | None) -
 
         summary = summarize(newest, question, file_label=label)
         text = str(summary.reply).strip()
+        if summary.no_money_column:
+            # A table with no money in it (a sales log counted in units, a list of scores) is not a
+            # totals-of-money question this lane can answer; the turn goes on to read the file as it is.
+            return None
     except Exception:
         # A plain question must never die on a broken file: fail closed, in plain words.
         return RuntimeExecutionResult(

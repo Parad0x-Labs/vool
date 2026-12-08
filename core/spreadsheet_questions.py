@@ -91,6 +91,8 @@ class SheetSummary:
     needs_column_choice: bool
     date_column: str | None
     amount_column: str | None
+    #: True when the file has no column of money at all: the ask is about a table this lane cannot total.
+    no_money_column: bool = False
 
 
 class _MoneyStyle(NamedTuple):
@@ -337,12 +339,37 @@ def _find_pair(names: list[str], rows: list[list[str]], date_idx: int | None) ->
     return None
 
 
+def _cells_read_as_money(rows: list[list[str]], idx: int) -> bool:
+    """Whether a column's own cells are written the way money is: a currency mark, a sign, or cents.
+
+    A number alone is not money. A sales log's "units" column (6, 27, 5) parsed as amounts and was the
+    one numeric column, so the reply said "Money received across the whole file: 230" for a count of
+    things sold (Mac recheck on main e7a7e77d, csv-insights). Money in an export carries at least one of
+    these somewhere in its first cells; whole unsigned numbers under a header that does not name money
+    are counts, sizes or scores."""
+    seen = 0
+    for cell in _cells(rows, idx):
+        amount = _parse_amount(cell)
+        if amount is None:
+            continue
+        seen += 1
+        if amount.currency is not None or amount.value < 0 or amount.decimals == 2:
+            return True
+        if seen >= _SAMPLE_CELLS:
+            break
+    return False
+
+
 def _plausible_amount_columns(header: list[str], rows: list[list[str]],
                               date_idx: int | None) -> list[int]:
     """Every column that could be the money when no header names it — the columns the clarify
-    reply has to offer the owner."""
+    reply has to offer the owner.
+
+    A column with a header of its own has to read as money in its cells (``_cells_read_as_money``);
+    a nameless column, as bank exports have, is weighed on its numbers alone, as before."""
     return [idx for idx in range(len(header))
-            if idx != date_idx and _qualifies(*_amount_fill(rows, idx))]
+            if idx != date_idx and _qualifies(*_amount_fill(rows, idx))
+            and (not (header[idx] or "").strip() or _cells_read_as_money(rows, idx))]
 
 
 _DESC_HEADER_RE = re.compile(
@@ -619,9 +646,10 @@ def _rows_word(count: int) -> str:
 
 
 def _miss(label: str, reply: str, *, rows_read: int = 0, needs_column_choice: bool = False,
-          date_column: str | None = None, amount_column: str | None = None) -> SheetSummary:
+          date_column: str | None = None, amount_column: str | None = None,
+          no_money_column: bool = False) -> SheetSummary:
     return SheetSummary(False, reply, label, rows_read, 0, (), None, None,
-                        needs_column_choice, date_column, amount_column)
+                        needs_column_choice, date_column, amount_column, no_money_column)
 
 
 def _date_miss(label: str, names: list[str], rows_read: int) -> SheetSummary:
@@ -689,7 +717,7 @@ def summarize(path_str: str, question: SpreadsheetQuestion, *,
                                 f'{listed}. Which one should I add up?',
                          rows_read=rows_read, needs_column_choice=True, date_column=date_name)
         return _miss(label, f'I could not find a column with money amounts in "{label}".',
-                     rows_read=rows_read, date_column=date_name)
+                     rows_read=rows_read, date_column=date_name, no_money_column=True)
 
     # Parse every row once: its date, its money, and the stems its text is matched against.
     entries: list[_RowEntry] = []
