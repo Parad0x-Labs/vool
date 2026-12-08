@@ -850,6 +850,12 @@ def _machine_tool_fast_path_result(
             "observation": observation,
         }
     ]
+    if not ok and not approval_request and status != "cancelled":
+        # The machine read did not run or failed (disabled, unsupported, an error): this source cannot answer this
+        # turn (core.clean_loop.outcome), read from the execution's own outcome. A pending approval keeps its card.
+        from core.clean_loop.outcome import CANNOT_RUN, stamp
+
+        stamp(result, CANNOT_RUN)
     return result
 
 

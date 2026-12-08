@@ -16,6 +16,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 from core.clean_loop import route
@@ -573,8 +574,9 @@ def maybe_answer(
     _LOG.info("clean loop route: %s", decision.reason)
     if not decision.admit:
         return None
-    # The loop was given this turn: whatever it does with it, the turn's fallback seam never runs it again.
-    context[_GIVEN_KEY] = True
+    # Admission alone is not a run: the turn counts as the loop's only once its model runs (`_run_admitted` marks it
+    # there). A first search with no model call that found nothing chose no document by meaning, so the turn's
+    # fallback seam may still run the loop for a lane's empty result.
     return _run_admitted(
         agent, decision=decision, text=text, effective_input=effective_input, session_id=session_id,
         context=context, ctx=route_ctx, router=router, brain_kind=brain_kind, prior_evidence=prior_evidence,
@@ -720,6 +722,8 @@ def _run_admitted(
             return None
         # The turn goes on exactly as before: this search is not one of its steps, and nothing it read is evidence.
         del ctx.receipts[searched_from:]
+    # The loop's model runs this turn: whatever it does with it, the turn's fallback seam never runs it again.
+    context[_GIVEN_KEY] = True
     try:
         loop_result = run_loop(
             loop_ask,
@@ -855,6 +859,13 @@ def _run_admitted(
         context["clean_local_loop_route"] = "foreign_tool_call_fell_through"
         _LOG.info("clean loop fell through: %s", "foreign_tool_call_fell_through")
         return None
+    def _looked_and_fell_through(reason: str) -> None:
+        # The loop's model looked at the owner's things and found nothing: the later lane gets the turn, and the
+        # turn's fallback seam holds what was looked at, the only reply backed by a look, for a lane that has none.
+        if not fallback:
+            _remember_look(context, loop_result, ctx, picked=picked, reason=reason, provider_id=provider_id,
+                           model_id=model_id)
+
     if decision.by_documents and not redirected and not loop_result.proposals and found_nothing(text, loop_result.answer, judged):
         # Only the owner's documents brought this turn here, and they did not answer it. It may be
         # something the owner told VOOL in chat, which lives in memory the loop cannot read: the
@@ -862,6 +873,7 @@ def _run_admitted(
         context["clean_local_loop_route"] = "documents_found_nothing_fell_through"
         _LOG.info("clean loop fell through: %s", "documents_found_nothing_fell_through")
         _drop_evidence()
+        _looked_and_fell_through("documents_found_nothing_fell_through")
         return None
     if (
         follow_up and not own_ask and not loop_result.proposals
@@ -876,6 +888,7 @@ def _run_admitted(
         _drop_evidence()
         if not fallback:
             route.forget_clean_turn(session_id)
+        _looked_and_fell_through("follow_up_found_nothing_fell_through")
         return None
     if not explicit_own and not loop_result.proposals:
         declined = loop_should_decline(carried or text, loop_result, ctx.receipts, follow_up=follow_up, judged=judged,
@@ -886,6 +899,7 @@ def _run_admitted(
             context["clean_local_loop_route"] = declined
             _LOG.info("clean loop fell through: %s", declined)
             _drop_evidence()
+            _looked_and_fell_through(declined)
             return None
     refused = fallback and _fallback_refuses(
         loop_result, model_answer=model_answer, text=text, loop_ask=loop_ask, judged=judged,
@@ -953,10 +967,135 @@ def _run_admitted(
     return result
 
 
-#: Set on the turn's context once the route admitted the loop: the fallback seam never runs it a second time.
+#: Set on the turn's context once the loop's model ran for the turn: the fallback seam never runs it a second time.
 _GIVEN_KEY = "_clean_loop_given_turn"
+#: Set on the turn's context when the loop's model looked (a search or read completed) and found nothing (`LoopLook`).
+_LOOKED_KEY = "_clean_loop_looked_found_nothing"
 FALLBACK_ANSWERED = "fallback_answered"
 FALLBACK_STOOD = "fallback_stood"
+FALLBACK_NOT_FOUND = "fallback_not_found"
+#: The tools whose completed step is a look at the owner's things (a change proposal is none).
+_LOOK_TOOLS = frozenset({"find", "read_file", "extract_text", "list_dir"})
+_LOOK_SHOWN = 4
+
+
+@dataclass
+class LoopLook:
+    """What the loop's model looked at this turn before it fell through finding nothing."""
+
+    reason: str
+    searched: list[str]
+    opened: list[str]
+    listed: list[str]
+    receipts: list[dict[str, Any]]
+    trace: dict[str, Any]
+    provider_id: str
+    model_id: str
+    model_calls: int
+
+
+def _shown_path(raw: Any, ctx: ToolContext) -> str:
+    """A path a step was given, as the owner sees it under their home ("Documents/x.txt"), or "" outside it."""
+    from core.clean_loop.tools import OutsideHome, scope_path
+
+    try:
+        path = scope_path(raw, ctx.home)
+        return path.relative_to(ctx.home).as_posix() if path != ctx.home else "~"
+    except (OutsideHome, ValueError):
+        return ""
+
+
+def _remember_look(
+    context: dict[str, Any], loop_result: Any, ctx: ToolContext, *, picked: list[str], reason: str, provider_id: str,
+    model_id: str,
+) -> None:
+    """Keep on the turn what the loop looked at, when at least one search or read completed (a step that ran, ok, or a
+    read a pre-step staged); a run that looked at nothing keeps nothing."""
+    searched: list[str] = []
+    opened: list[str] = []
+    listed: list[str] = []
+    for step in getattr(loop_result, "steps", None) or []:
+        tool = str(step.get("tool") or "")
+        if tool not in _LOOK_TOOLS or not step.get("ok"):
+            continue
+        args = step.get("args") if isinstance(step.get("args"), dict) else {}
+        if tool == "find":
+            query = " ".join(str(args.get("query") or "").split())
+            if query:
+                searched.append(query[:80])
+        elif tool == "list_dir":
+            listed.append(_shown_path(args.get("path"), ctx))
+        else:
+            opened.append(_shown_path(args.get("path"), ctx))
+    staged = [str(name) for name in getattr(loop_result, "staged_tools", None) or []]
+    if any(_STAGED_READ.search(name) for name in staged):
+        opened.extend(_shown_path(path, ctx) for path in picked)
+    if not (searched or opened or listed):
+        return
+    context[_LOOKED_KEY] = LoopLook(
+        reason=reason,
+        searched=list(dict.fromkeys(searched)),
+        opened=list(dict.fromkeys(p for p in opened if p)),
+        listed=list(dict.fromkeys(p for p in listed if p)),
+        receipts=list(ctx.receipts),
+        trace=loop_result.trace(),
+        provider_id=provider_id,
+        model_id=model_id,
+        model_calls=int(getattr(loop_result, "model_calls", 0) or 0),
+    )
+
+
+def _named(items: list[str]) -> str:
+    shown = items[:_LOOK_SHOWN]
+    more = len(items) - len(shown)
+    text = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    return text + (f" (and {more} more)" if more > 0 else "")
+
+
+def not_found_reply(look: LoopLook) -> str:
+    """The loop's own not-found answer, composed from what it looked at: what was looked at, that it is not there,
+    one short question. Built from the steps' arguments, never from a model's words."""
+    from core.clean_loop.tools import NOT_FOUND_TEXT
+
+    parts: list[str] = []
+    if look.searched:
+        parts.append("searched for " + _named([f"“{q}”" for q in look.searched]))
+    if look.opened:
+        parts.append("opened " + _named(look.opened))
+    if look.listed:
+        parts.append("looked in " + _named(look.listed))
+    looked = "I looked through your files: " + "; ".join(parts) + "."
+    return f"{looked} {NOT_FOUND_TEXT} Is it kept somewhere else, or can you tell me?"
+
+
+def _not_found_result(
+    agent: Any, look: LoopLook, *, session_id: str, effective_input: str, context: dict[str, Any],
+) -> dict[str, Any]:
+    """The turn's result carrying the loop's not-found answer, with the reads behind it recorded as this turn's own."""
+    answer = not_found_reply(look)
+    _record_observations(context, look.receipts)
+    _record_on_ledger(context, look.receipts)
+    context["tool_receipts"] = list(context.get("tool_receipts") or []) + list(look.receipts)
+    trace = {**look.trace, "provider_id": look.provider_id, "model_id": look.model_id, "not_found": look.reason}
+    context[REASON] = trace
+    _emit_tool_events(agent, context, look.receipts)
+    # VOOL wrote these bytes from the steps that ran: the checks that read a model's words never take them for one.
+    from core.agent_runtime.response import record_deterministic_render
+
+    record_deterministic_render(context, answer, route="clean_loop_not_found")
+    result = agent._fast_path_result(
+        session_id=session_id, user_input=effective_input, response=answer, confidence=0.8, source_context=context,
+        reason=REASON,
+    )
+    result["model_execution"] = {
+        "source": REASON, "used_model": look.model_calls > 0, "provider_id": look.provider_id,
+        "model_id": look.model_id, "model_calls": look.model_calls,
+    }
+    result["model_selected"] = look.model_id
+    result["fast_path_hit"] = False
+    result["tool_receipts"] = list(look.receipts)
+    result[REASON] = trace
+    return result
 
 
 def _fallback_refuses(loop_result: Any, *, model_answer: str, text: str, loop_ask: str, judged: Any) -> str:
@@ -999,7 +1138,9 @@ def _fallback_eligible(
         return "flag_off"
     if browser_turn:
         return "browser_turn"
-    if context.get(_GIVEN_KEY):
+    if context.get(_GIVEN_KEY) and not isinstance(context.get(_LOOKED_KEY), LoopLook):
+        # The loop's model ran and is not run again; a run that looked and found nothing keeps the seam open for
+        # its own not-found answer.
         return "loop_already_ran"
     if context.get("unresolved_referent"):
         return "unresolved_referent"
@@ -1061,26 +1202,74 @@ def fallback_answer(
     if why:
         _LOG.info("clean loop fallback: not eligible (%s)", why)
         return None
+    look = context.pop(_LOOKED_KEY, None)
     context[_GIVEN_KEY] = True  # at most one run per turn, whatever happens below
     answered: dict[str, Any] | None = None
+    ending = "stood"
+    held = _TurnState.hold(context)
     try:
         why = _fallback_order_reason(text, effective_input, session_id, context)
         if why:
             _LOG.info("clean loop fallback: not eligible (%s)", why)
             return None
-        answered = _fallback_run(
-            agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
-        )
+        if isinstance(look, LoopLook):
+            # The loop already looked this turn and found nothing: its own not-found answer, the only reply backed by
+            # a look at the owner's things, leaves in place of a lane's reply that holds nothing. The loop never
+            # runs twice.
+            answered = _not_found_result(agent, look, session_id=session_id, effective_input=effective_input,
+                                         context=context)
+            ending = "not_found"
+        else:
+            answered = _fallback_run(
+                agent, text=text, effective_input=effective_input, session_id=session_id, context=context,
+            )
+            ending = "answered" if answered is not None else "stood"
     except Exception:
         _LOG.exception("clean loop fallback failed; the lane's result stands")
-        answered = None
-    context["clean_local_loop_route"] = FALLBACK_ANSWERED if answered is not None else FALLBACK_STOOD
-    _LOG.info(
-        "clean loop fallback: lane=%s outcome=%s result=%s", lane, kind, "answered" if answered is not None else "stood"
-    )
+        answered, ending = None, "stood"
+    finally:
+        if answered is None:
+            # The lane's result stands as if the fallback never ran: nothing it wrote on the turn (a render stamp,
+            # observations, the tools it ran on the ledger) is read when that result is sealed and claim-gated.
+            # The model calls it spent stay on the ledger.
+            held.restore(context)
+    context["clean_local_loop_route"] = {
+        "answered": FALLBACK_ANSWERED, "not_found": FALLBACK_NOT_FOUND,
+    }.get(ending, FALLBACK_STOOD)
+    _LOG.info("clean loop fallback: lane=%s outcome=%s result=%s", lane, kind, ending)
     if answered is not None:
         answered["clean_loop_fallback"] = {"lane": lane, "outcome": kind}
     return answered
+
+
+class _TurnState:
+    """The turn's own state the fallback may write before it stands down: the context's top-level entries and the
+    tools and tool results this turn's ledger lists. Restored, the lane's result is sealed exactly as without the
+    fallback; the ledger's model calls are never restored away (cost truth)."""
+
+    #: Entries the fallback writes on purpose, kept whatever happens.
+    _KEPT = frozenset({_GIVEN_KEY, "clean_local_loop_route"})
+
+    def __init__(self, entries: dict[str, Any], ledger_marks: Any) -> None:
+        self._entries = entries
+        self._ledger_marks = ledger_marks
+
+    @classmethod
+    def hold(cls, context: dict[str, Any]) -> _TurnState:
+        from core.turn_model_call_ledger import tool_marks
+
+        return cls(dict(context), tool_marks(context))
+
+    def restore(self, context: dict[str, Any]) -> None:
+        from core.turn_model_call_ledger import LEDGER_ID_KEY, LEDGER_TURN_KEY, restore_tool_marks
+
+        kept = self._KEPT | {LEDGER_ID_KEY, LEDGER_TURN_KEY}
+        for key in [key for key in context if key not in self._entries and key not in kept]:
+            del context[key]
+        for key, value in self._entries.items():
+            if key not in kept and context.get(key) is not value:
+                context[key] = value
+        restore_tool_marks(context, self._ledger_marks)
 
 
 def _fallback_run(
@@ -1421,4 +1610,7 @@ def _settled(
     return result
 
 
-__all__ = ["FALLBACK_ANSWERED", "FALLBACK_STOOD", "REASON", "TurnFallback", "fallback_answer", "maybe_answer", "turn_scope"]
+__all__ = [
+    "FALLBACK_ANSWERED", "FALLBACK_NOT_FOUND", "FALLBACK_STOOD", "REASON", "LoopLook", "TurnFallback", "fallback_answer",
+    "maybe_answer", "not_found_reply", "turn_scope",
+]
