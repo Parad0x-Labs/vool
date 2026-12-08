@@ -461,13 +461,6 @@ def without_sentences_that_ask_nothing(original: str) -> str:
     asks_nothing, asks = read
     if not asks:
         return original
-    if asks_nothing and _written_in_another_language(original):
-        # The reading tells a request from a statement by English sentence shape, so in another
-        # language an imperative ("Écris-moi un petit poème sur la pluie.") reads as a statement and
-        # was cut here, before any planner could see it: the message planned as its one question and
-        # the request for writing was never answered. Unreadable is kept, as this function's contract
-        # says; the planner and the turn's proof, which read any language, decide what asks.
-        return original
     spans = sorted([*asks_nothing, *asks])
     if any(lo2 < hi for (_lo, hi), (lo2, _hi2) in itertools.pairwise(spans)):
         return original
@@ -498,6 +491,18 @@ def without_sentences_that_ask_nothing(original: str) -> str:
                      flags=re.IGNORECASE) for piece in kept)
     remainder = " ".join(piece for piece in pieces if piece)
     return remainder or original
+
+
+def _proof_reads_a_request_in_what_was_cut(ledger: RequirementLedger, original: str) -> bool:
+    """Whether the turn's proof gave a verdict over a sentence the reading holds as asking nothing."""
+    read = _spans_that_ask_nothing(original)
+    if read is None:
+        return False
+    asks_nothing, _asks = read
+    for lo, hi in asks_nothing:
+        if _verdict_kind(_proven_families_for_clause(ledger, original[lo:hi])) is not None:
+            return True
+    return False
 
 
 def _written_in_another_language(text: str) -> bool:
@@ -3138,8 +3143,21 @@ def plan_conductor_turn(
     # each day next week? i sell handmade candles at markets" spent a planner call to learn that
     # the second sentence asks nothing (case X11, qwen3:8b, the Oct 28 rechecks), and before that
     # clause was dropped the reply ended in "Could not be answered: - i sell handmade candles ...".
+    early_ledger: RequirementLedger | None = None
     if not turn_may_hold_several_requests(without_sentences_that_ask_nothing(original)):
-        return _declined("one request beside sentences that ask nothing")
+        # In another language the reading tells a request from a statement by its full stop alone, so
+        # "Écris-moi un petit poème sur la pluie." beside a question was cut as context here and
+        # never planned. The turn's proof reads any language: a sentence it gives a verdict over asks
+        # something, and the turn is planned. Asked only of such a message, and reused below, so the
+        # proof is still asked once per turn.
+        if propose_semantics is None or not _written_in_another_language(original):
+            return _declined("one request beside sentences that ask nothing")
+        try:
+            early_ledger = capture_requirements(original, propose=propose_semantics)
+        except Exception:
+            return None
+        if not _proof_reads_a_request_in_what_was_cut(early_ledger, original):
+            return _declined("one request beside sentences that ask nothing")
     # One question about the speaker's own facts is one reader call from memory. A planner call
     # here returns a single clause (and so None) at the price of a whole model call; the joiner
     # inside "between the day I X and the day I Y" is what admitted it above.
@@ -3234,10 +3252,12 @@ def plan_conductor_turn(
     # The turn's proof, captured ONCE here: it decides which clauses ask something (below) and
     # then types them (`build_plan_from_clauses`). It reads any language; a failure leaves both to
     # the runtime's own readings, exactly as without a proposer.
-    try:
-        turn_ledger: RequirementLedger | None = capture_requirements(original, propose=propose_semantics)
-    except Exception:
-        turn_ledger = None
+    turn_ledger: RequirementLedger | None = early_ledger
+    if turn_ledger is None:
+        try:
+            turn_ledger = capture_requirements(original, propose=propose_semantics)
+        except Exception:
+            turn_ledger = None
     if turn_ledger is not None:
         _PLAN_LOG.info("conductor proof: %s", ",".join(sorted(
             str(requirement.family) for requirement in turn_ledger.requirements)) or "nothing proven")
