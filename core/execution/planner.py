@@ -471,9 +471,19 @@ def _matched_tool_skill_releases_the_lane(
             return False
         from core.tool_registry import tool_for_intent
 
-        for skill in rank_skills(skills, str(text or ""), limit=len(skills)):
-            if not skill_match_is_real(skill, str(text or "")):
-                continue
+        real = tuple(
+            skill for skill in rank_skills(skills, str(text or ""), limit=len(skills))
+            if skill_match_is_real(skill, str(text or ""))
+        )
+        if not real:
+            # Words are not meaning: an ask in another language, or one that names a file rather than the skill's
+            # topic, matches no word of the card. The tool skill the ask is judged to be for releases the lane the
+            # same way (core.tool_offer_assembly.judged_tool_skill_name).
+            from core.tool_offer_assembly import judged_tool_skill_name
+
+            judged = judged_tool_skill_name(str(text or ""), source_context=source_context).lower()
+            real = tuple(s for s in skills if str(getattr(s, "name", "") or "").strip().lower() == judged)[:1] if judged else ()
+        for skill in real:
             names = tuple(str(name) for name in (getattr(skill, "allowed_tools", ()) or ()))
             if not names:
                 continue

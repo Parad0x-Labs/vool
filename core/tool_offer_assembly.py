@@ -759,7 +759,10 @@ def skill_guidance_for(
 
     # 1. The operator's own skills.
     if user_made:
-        ranked = plugin_skills.rank_skills(user_made, str(user_text), limit=budget)
+        ranked = _or_judged(
+            plugin_skills.rank_skills(user_made, str(user_text), limit=budget), user_made, str(user_text),
+            source_context,
+        )
         remaining = _render_lexical(
             ranked, remaining=remaining, blocks=blocks, provenance=provenance, allowed=allowed,
             complete_only=True,
@@ -821,7 +824,10 @@ def skill_guidance_for(
             from core.native_skill_library import skill_cards
 
             peers = skill_cards()
-        ranked = plugin_skills.rank_skills(others, str(user_text), limit=budget - filled, peers=peers)
+        ranked = _or_judged(
+            plugin_skills.rank_skills(others, str(user_text), limit=budget - filled, peers=peers), others,
+            str(user_text), source_context,
+        )
         remaining = _render_lexical(
             ranked, remaining=remaining, blocks=blocks, provenance=provenance, allowed=allowed,
             complete_only=False,
@@ -866,6 +872,7 @@ def added_skill_for(user_text: str, *, source_context: dict[str, Any] | None = N
             peers = skill_cards()
         others = tuple(skill for skill in added if not _user_authored(skill))
         ranked = plugin_skills.rank_skills(others, text, limit=1, peers=peers) if others else ()
+    ranked = _or_judged(tuple(ranked), added, text, source_context)
     return str(ranked[0].name) if ranked else ""
 
 
@@ -1112,6 +1119,91 @@ def _turn_asks_for_something(text: str) -> bool:
     return opens_with_typed_rating(text)
 
 
+#: The turn texts whose judged skill pick is known, newest last: every lane that weighs skills asks the
+#: same question of the same text in one turn, and only the first asks the model.
+_JUDGED_PICKS: dict[str, str] = {}
+_JUDGED_PICKS_KEPT = 64
+_JUDGED_PICKS_LOCK = threading.Lock()
+
+
+def _judgeable_tool_skills(source_context: dict[str, Any] | None) -> tuple[Any, ...]:
+    """The skills a judged pick may name: added by the person (not VOOL's built-in library or bundled packs),
+    turned on, declaring at least one tool, one per name, this chat's copy first."""
+    from core.skill_origin import ORIGIN_BUNDLED, ORIGIN_NATIVE, origin_of
+
+    disabled = _disabled_skill_names()
+    pool: list[Any] = []
+    seen: set[str] = set()
+    for skill in _installed_and_scoped_skills(source_context if isinstance(source_context, dict) else None):
+        name = str(getattr(skill, "name", "") or "").strip()
+        key = name.lower()
+        if not name or key in seen or name in disabled:
+            continue
+        if origin_of(skill) in (ORIGIN_NATIVE, ORIGIN_BUNDLED):
+            continue
+        if not tuple(getattr(skill, "allowed_tools", ()) or ()):
+            continue
+        seen.add(key)
+        pool.append(skill)
+    return tuple(pool)
+
+
+def judged_tool_skill_name(user_text: str, *, source_context: dict[str, Any] | None = None) -> str:
+    """The name of the person's turned-on tool skill this ask is for, judged by meaning, or "".
+
+    The word ranker (`core.plugin_skills.rank_skills`) is the first reader and stays so: it costs nothing. But words
+    are not meaning. On main e7a7e77d (Mac, qwen3:8b) csv-insights was ON and lost "Look at <file>.csv: which week
+    sold the most?" and "Dans <file>.csv, quelles lignes sont vides ?" to the folder and file fast paths, because
+    the asks share no word with the skill's card; a skill installed for exactly that work was never weighed. Where
+    the words picked nothing, the turn's own model is asked once which skill, if any, the ask is for
+    (`core.intent_arbiter.arbitrate_skill_pick`), in any language. Only skills the person added and turned on that
+    declare tools are named to it, so a turn with none asks nothing. No judge, a failed call or "none" is ""."""
+    text = " ".join(str(user_text or "").split())
+    if len(text.split()) < 2:
+        return ""
+    try:
+        pool = _judgeable_tool_skills(source_context)
+    except Exception:
+        return ""
+    if not pool:
+        return ""
+    names = tuple(str(skill.name) for skill in pool)
+    key = hashlib.sha256(("\x00".join((text, *names))).encode("utf-8")).hexdigest()
+    with _JUDGED_PICKS_LOCK:
+        if key in _JUDGED_PICKS:
+            return _JUDGED_PICKS[key]
+    picked = ""
+    try:
+        from core.intent_arbiter import arbitrate_skill_pick
+
+        number = arbitrate_skill_pick(
+            text,
+            [(str(skill.name), str(getattr(skill, "description", "") or "")) for skill in pool],
+            source_context=source_context if isinstance(source_context, dict) else None,
+        )
+    except Exception:
+        number = None
+    if number:
+        picked = names[number - 1] if 0 < number <= len(names) else ""
+    with _JUDGED_PICKS_LOCK:
+        _JUDGED_PICKS[key] = picked
+        while len(_JUDGED_PICKS) > _JUDGED_PICKS_KEPT:
+            _JUDGED_PICKS.pop(next(iter(_JUDGED_PICKS)))
+    return picked
+
+
+def _or_judged(
+    ranked: tuple[Any, ...], candidates: tuple[Any, ...], text: str, source_context: dict[str, Any] | None
+) -> tuple[Any, ...]:
+    """``ranked`` when the words picked any skill; else the judged tool skill, when it is one of ``candidates``."""
+    if ranked:
+        return ranked
+    name = judged_tool_skill_name(text, source_context=source_context).lower()
+    if not name:
+        return ()
+    return tuple(skill for skill in candidates if str(getattr(skill, "name", "") or "").strip().lower() == name)[:1]
+
+
 #: How many shared content words (stemmed, stopwords out) make a real topical match. One
 #: shared word is prose coincidence ("today" in a weather question); three is the ask being
 #: about what the skill is about.
@@ -1203,24 +1295,30 @@ def matched_skill_tool_seats(
         candidates = tuple(s for s in candidates if may_add_tools(s))
     if not candidates:
         return ()
-    return _real_match_declarations(candidates, text, limit=limit)
+    return _real_match_declarations(candidates, text, limit=limit, source_context=source_context)
 
 
-def _really_matched(candidates: tuple[Any, ...], text: str, *, limit: int) -> tuple[Any, ...]:
-    """The candidates the words REALLY match (``skill_match_is_real``), in rank order, at most *limit*."""
+def _really_matched(
+    candidates: tuple[Any, ...], text: str, *, limit: int, source_context: dict[str, Any] | None = None
+) -> tuple[Any, ...]:
+    """The candidates the words REALLY match (``skill_match_is_real``), in rank order, at most *limit*; where the
+    words match none, the tool skill the ask is judged to be for (``judged_tool_skill_name``), if a candidate."""
     from core.plugin_skills import rank_skills
 
     # Rank the WHOLE candidate set, then keep the real matches: the ranker itself only
     # returns its top `limit`, and one description-heavy skill must not crowd a real match
     # out of the slots before the real-match filter ever sees it.
     ranked = rank_skills(candidates, text, limit=max(limit, len(candidates)))
-    return tuple(skill for skill in ranked if skill_match_is_real(skill, text))[: max(0, limit)]
+    real = tuple(skill for skill in ranked if skill_match_is_real(skill, text))[: max(0, limit)]
+    return _or_judged(real, candidates, text, source_context) if limit > 0 else ()
 
 
-def _real_match_declarations(candidates: tuple[Any, ...], text: str, *, limit: int) -> tuple[str, ...]:
+def _real_match_declarations(
+    candidates: tuple[Any, ...], text: str, *, limit: int, source_context: dict[str, Any] | None = None
+) -> tuple[str, ...]:
     """The ``allowed-tools`` the REALLY matched candidates declare, in rank order."""
     seats: list[str] = []
-    for skill in _really_matched(candidates, text, limit=limit):
+    for skill in _really_matched(candidates, text, limit=limit, source_context=source_context):
         for name in getattr(skill, "allowed_tools", ()) or ():
             clean = str(name).strip()
             if clean and clean not in seats:
@@ -1254,14 +1352,14 @@ def vool_browse_skill_seats(
     on the social list only. The owner-local gate is the caller's (``_owner_skill_seats``). The
     private reads such a skill may seat are a separate law (``vool_browse_private_read_seats``).
     """
-    del source_context  # the same candidates on every surface; the caller gates the owner
+    # The same candidates on every surface; the caller gates the owner. The context only binds the turn's judge.
     text = str(user_text or "").strip()
     if not text:
         return ()
     candidates = _vool_browse_candidates(text)
     if not candidates:
         return ()
-    return _social_seats(_real_match_declarations(candidates, text, limit=limit))
+    return _social_seats(_real_match_declarations(candidates, text, limit=limit, source_context=source_context))
 
 
 @dataclass(frozen=True)
@@ -1431,7 +1529,7 @@ def vool_browse_private_read_seats(
         from core.skill_origin import vool_browse_pin
 
         seats: list[PrivateReadSeat] = []
-        for skill in _really_matched(candidates, ask, limit=limit):
+        for skill in _really_matched(candidates, ask, limit=limit, source_context=source_context):
             pinned = vool_browse_pin(skill)
             if pinned is None:
                 continue
