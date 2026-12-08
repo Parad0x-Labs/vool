@@ -76,3 +76,49 @@ def test_a_missing_zip_is_read_as_before(_own_home):
     from core.agent_runtime.fast_paths_skill import named_skill_package
 
     assert named_skill_package("import this skill ~/Downloads/not-there.zip") == ""
+
+
+# The clean files loop runs before the skill lane. On main e7a7e77d it took the English "Could you pull in the
+# skill from <path> so I can use it?" and read the zip as a file; the import card never came. A named package on
+# disk leaves that loop, whatever the words, so the skill lane gets it.
+_LOOP_ASKS = (
+    "Could you pull in the skill from {p} so I can try it?",
+    "what does {p} do once it's in?",
+    "set up {p}",
+    "Pourrais-tu installer {p} ?",
+    "Ich möchte {p} benutzen",
+    "Puoi caricare {p}?",
+)
+
+
+def _loop_decision(text: str):
+    from core.clean_loop.route import decide
+
+    return decide(
+        text,
+        source_context={"surface": "desktop", "_owner_local": True, "client_host": "127.0.0.1"},
+        session_id="named-zip-loop",
+        resolve_brain=lambda: object(),
+        env={},
+        file_words=lambda: {"skill", "zip", "downloads", "test", "notes", "helper", "log", "rota"},
+        document_match=lambda _ask: True,
+    )
+
+
+@pytest.mark.parametrize("seed", range(len(_LOOP_ASKS)))
+def test_the_files_loop_leaves_a_named_skill_package_to_the_skill_lane(_own_home, seed):
+    rng = random.Random(f"named-zip-loop-{seed}")
+    shown = _package_in_downloads(_own_home, rng)
+    decision = _loop_decision(_LOOP_ASKS[seed].format(p=shown))
+    assert decision.admit is False
+    # A turn the trust check already declines ("red_turn") leaves the loop before this gate; either way the
+    # skill lane gets it.
+    assert decision.reason in {"skill_package_named", "red_turn"}
+
+
+def test_the_files_loop_still_takes_a_plain_zip_question(_own_home):
+    folder = _own_home / "Downloads"
+    folder.mkdir()
+    (folder / "garden-receipts.zip").write_bytes(_zip([("receipts/march.txt", b"compost 12.50")]))
+    decision = _loop_decision("what's inside ~/Downloads/garden-receipts.zip?")
+    assert decision.reason != "skill_package_named"

@@ -1290,6 +1290,15 @@ def _moved_to_a_folder(source_context: Mapping[str, Any] | None) -> bool:
     return bool(context.get("_conversation_changed") and isinstance(slots, dict) and str(slots.get("path") or "").strip())
 
 
+def _names_a_skill_package(text: str) -> bool:
+    try:
+        from core.agent_runtime.fast_paths_skill import named_skill_package
+
+        return bool(named_skill_package(text))
+    except Exception:
+        return False
+
+
 def decide(
     text: str,
     *,
@@ -1325,6 +1334,12 @@ def decide(
         text = own
     if _memory_lane_owns(text, session_id, source_context):
         return RouteDecision(False, "memory_command")
+    if _names_a_skill_package(text):
+        # A message naming a skill package on disk is an import, whatever its words: the file decides
+        # (core.agent_runtime.fast_paths_skill.named_skill_package). This loop only reads files, so taking the
+        # turn read the zip as a file and the import card never came (TS19-C on e7a7e77d: "Could you pull in
+        # the skill from <path> so I can use it?" was answered here; the same ask in French reached the card).
+        return RouteDecision(False, "skill_package_named")
     if _asks_about_this_chat(text, session_id):
         return RouteDecision(False, "same_chat_recall")
     owned = _vool_lane_owns(text)
