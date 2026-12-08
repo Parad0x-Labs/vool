@@ -387,7 +387,9 @@
     "judged_memory_ask": "transform",
     "recall_names": "reader",
     "keep_stated_facts": "writer",
-    "held_fact_answer_before_a_lookup": "reader"
+    "held_fact_answer_before_a_lookup": "reader",
+    "answer_from_own_records": "reader",
+    "a_recall_beside_other_asks": "transform"
   },
   "core/vool_memory.py": {
     "MemoryNode.to_row": "transform",

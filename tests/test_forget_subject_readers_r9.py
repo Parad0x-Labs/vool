@@ -116,13 +116,13 @@ def test_unrelated_source_survives_subject_withdrawal(tmp_path):
     }),
     ("core.persistent_memory", {
         "augment_history_from_session_log", "memory_lifecycle_snapshot", "maybe_handle_memory_command",
-        "held_fact_answer_before_a_lookup", "recall_names",
+        "held_fact_answer_before_a_lookup", "recall_names", "answer_from_own_records",
     }, {
         "has_relevant_memory_candidate", "ensure_memory_files", "append_conversation_event",
         "open_transcript_commit_boundary", "transcript_commit_boundary_open", "has_staged_conversation_event",
         "persist_staged_conversation_event", "flush_staged_conversation_events", "append_assistant_artifact_event",
         "memory_command_owns_turn", "whole_memory_erase_request", "everyday_memory_turn", "keep_stated_facts",
-        "judged_memory_ask",
+        "judged_memory_ask", "a_recall_beside_other_asks",
     }),
     ("core.agent_runtime.same_chat_recall", {
         "gate_transcript_recall", "same_chat_transcript_recall_fast_path", "same_chat_math_recall_fast_path",
