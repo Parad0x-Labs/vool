@@ -5997,7 +5997,7 @@
     "disclosure.cloud_notice.your_message": "votre message",
     "disclosure.cloud_notice.the_cloud": "le modèle cloud"
   },
-  "source_catalog_sha256": "6d458eb217b269cfbc3f26000173c990cf6d88d9579b869a4f445daf662ea81d",
+  "source_catalog_sha256": "bd80408b64f46f2cb6f55cb8b959ec7d8bf67ba9d3280c68f9336a458afe6ba4",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
