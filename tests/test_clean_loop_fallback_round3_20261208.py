@@ -12,7 +12,8 @@ from core.clean_loop import outcome as evidence_outcome
 from core.clean_loop.registry import SHOWN_CHARS, ToolContext, default_registry
 from core.clean_loop.tools import home_dir
 
-# The round-1 seam fixture, used by name.
+# The round-1 seam fixture and the round-2 admitted-run helper, used by name.
+from tests.test_clean_loop_fallback_round2_20261208 import _admitted
 from tests.test_clean_loop_fallback_seam_20261207 import _context, seam
 
 _LEDGER = "Documents/Garden/supplies-2026.csv"
@@ -62,3 +63,36 @@ def test_a_fallback_answer_from_a_long_file_is_published_as_the_loop_wrote_it(se
     assert lifecycle is not None  # the turn is held to current information: the publication gate judges it
     verdict = publication_verdict(lifecycle, replaced["response"])
     assert (verdict.state, verdict.content) == (STAGE_PUBLISHED, answer)
+
+
+# --- R3-b: an answer resting on a measurement is weighed by the reply, not by shared words ----------------------------
+
+
+#: Asks the size of the owner's things with words no listing or size line holds.
+_SIZE_ASK = "how much storage is this account consuming?"
+_MEASURE = ['{"tool": "list_dir", "path": ""}', '{"tool": "largest", "path": ""}',
+            '{"answer": "The largest file is Documents/Garden/plot-14-letter.txt, 87 bytes."}']
+
+
+def test_the_built_in_measuring_tools_say_so_and_the_readers_do_not():
+    registry = default_registry()
+    assert all(registry.tool(name).measures for name in ("list_dir", "largest", "disk_usage", "system_info"))
+    assert not any(registry.tool(name).measures for name in ("find", "read_file", "propose_change"))
+
+
+def test_an_answer_from_a_listing_and_a_size_measurement_is_kept(seam):
+    agent, model, _home = seam
+    model.loop_replies[:] = _MEASURE
+    context = _context()
+    kept = _admitted(agent, _SIZE_ASK, context)
+    assert kept is not None, context.get("clean_local_loop_route")
+    assert {r["tool_name"] for r in kept["tool_receipts"]} >= {"machine.list_directory", "machine.find_largest"}
+
+
+def test_the_reply_judge_still_decides_an_answer_from_a_measurement(seam):
+    agent, model, _home = seam
+    model.loop_replies[:] = _MEASURE
+    model.verdict = "no"
+    context = _context()
+    assert _admitted(agent, _SIZE_ASK, context) is None
+    assert context["clean_local_loop_route"] == "found_nothing_fell_through"
