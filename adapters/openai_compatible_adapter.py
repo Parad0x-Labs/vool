@@ -623,7 +623,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 data = anthropic_response_to_openai(response.json())
                 # A marked call whose response leaves out its write count settles at the worst
                 # case; the marker is a fact of this call, recorded now (core.prompt_cache).
-                data["usage"] = record_cache_breakpoints(data.get("usage"), payload.get("messages"))
+                data["usage"] = record_cache_breakpoints(data.get("usage"), payload.get("messages"), payload.get("tools"))
                 if payload.get("response_format"):
                     _unfence_claude_json(data)
             else:
@@ -1099,7 +1099,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                             )
                 if assembler is not None:
                     final = assembler.finalize()
-                    stream_usage = record_cache_breakpoints(final.get("usage"), payload.get("messages"))
+                    stream_usage = record_cache_breakpoints(final.get("usage"), payload.get("messages"), payload.get("tools"))
                     finish_reason = str(final.get("finish_reason") or finish_reason)
                     attested_model = attested_model or (str(final["model"]) if final.get("model") else None)
                 _assert_response_timely(request, response)
@@ -1336,20 +1336,22 @@ class OpenAICompatibleAdapter(ModelAdapter):
         # same plan, at the cache-write price.
         from core.prompt_cache import apply_cache_breakpoints, cache_breakpoint_plan
 
-        messages, _cache_breakpoints = apply_cache_breakpoints(
-            messages,
-            cache_breakpoint_plan(
-                openrouter_lane=self._is_openrouter_lane(),
-                model_id=str(self.manifest.model_name or ""),
-                local_runtime=self._runtime_family() == "ollama",
-                messages_dialect=self._uses_messages_dialect(),
-            ),
+        _cache_plan = cache_breakpoint_plan(
+            openrouter_lane=self._is_openrouter_lane(),
+            model_id=str(self.manifest.model_name or ""),
+            local_runtime=self._runtime_family() == "ollama",
+            messages_dialect=self._uses_messages_dialect(),
+        )
+        # A route that marks the whole request prefix (tools, then system) is marked below, once the
+        # tool definitions are on the payload.
+        messages, _cache_breakpoints = (
+            (messages, 0) if _cache_plan.marks_request_prefix else apply_cache_breakpoints(messages, _cache_plan)
         )
 
         # OpenAI models that cache only at breakpoints (GPT-5.6 and later), on the direct OpenAI lane
         # and the OpenRouter lane (core.prompt_cache.apply_openai_cache_breakpoints). Every other
         # lane is sent what it was.
-        if not _cache_breakpoints:
+        if not _cache_breakpoints and not _cache_plan.marks_request_prefix:
             from core.prompt_cache import apply_openai_cache_breakpoints, openai_cache_plan
 
             messages, _cache_breakpoints = apply_openai_cache_breakpoints(
@@ -1455,6 +1457,16 @@ class OpenAICompatibleAdapter(ModelAdapter):
             ):
                 raise RuntimeError("provider tools refused: this lane cannot carry the model's own tools")
             payload["tools"] = [dict(tool) for tool in provider_tools]
+        if _cache_plan.marks_request_prefix:
+            # The Claude API: one breakpoint at the end of the stable prefix (the tools, then the
+            # leading system message), whatever number of messages follows (core.prompt_cache).
+            from core.prompt_cache import apply_prefix_breakpoint
+
+            payload["messages"], marked_tools, _cache_breakpoints = apply_prefix_breakpoint(
+                payload["messages"], payload.get("tools"), _cache_plan
+            )
+            if marked_tools is not None and "tools" in payload:
+                payload["tools"] = marked_tools
         # OpenRouter only: an opaque per-chat session value keeps one chat on one provider
         # (core.router_session_key). Absent unless its flag is on and the request names a chat.
         if self._runtime_family() != "ollama":
