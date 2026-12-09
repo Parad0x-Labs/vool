@@ -1272,7 +1272,38 @@ def _fallback_eligible(
         return blocked
     if route._own_words_before_a_paste(text) is not None:
         return "pasted_material"
+    if _names_forgotten_words(text, session_id, context):
+        return "forgotten_subject"
     return ""
+
+
+def _names_forgotten_words(text: str, session_id: str, context: dict[str, Any]) -> bool:
+    """Whether the ask names what a completed forget revoked, in any chat (NO RECORD = REFUSE after a forget).
+
+    The lane's refusal is then the turn's answer: the person's papers are not read for what they asked VOOL to
+    forget, and the ask is not sent to a model. Read as the memory lanes read it: the ask carries the forgotten
+    words, or shares with them a word no fact VOOL still holds has (core.persistent_memory._judged_forgotten_named).
+    A forget list that cannot be read counts as naming them."""
+    try:
+        from core.memory import entries as memory_entries
+        from core.memory.carriers import carries
+        from core.memory.revocation import revoked_tokens
+        from core.persistent_memory import _judged_forgotten_named
+
+        forgotten = revoked_tokens(None, context.get("runtime_home"))
+        if not forgotten:
+            return False
+        if any(carries(text, token) for token in forgotten):
+            return True
+        try:
+            saved = memory_entries.list_memory_entries(chat_id=session_id, limit=100000)
+        except ValueError:
+            saved = []  # a chat that holds nothing yet: no held word excuses a forgotten one
+        held = [str(row.get("text") or "") for row in saved]
+        return bool(_judged_forgotten_named(text, held, session_id=session_id, source_context=context))
+    except Exception:
+        _LOG.exception("clean loop fallback: the forget list is unreadable; the seam stays closed")
+        return True
 
 
 def _fallback_order_reason(text: str, effective_input: str, session_id: str, context: dict[str, Any]) -> str:
