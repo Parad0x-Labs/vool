@@ -54,6 +54,7 @@ from core.normalized_provider_result import (
     MalformedProviderResponseError,
 )
 from core.prompt_budget import PromptBudgetExceededError, fit_messages_to_context_window
+from core.prompt_cache import record_cache_breakpoints
 from core.prompt_debug import dump_outbound_prompt
 from core.provider_http import is_loopback_url
 from core.provider_invocation_gateway import (
@@ -620,6 +621,9 @@ class OpenAICompatibleAdapter(ModelAdapter):
             request.raise_if_cancelled()
             if messages_dialect:
                 data = anthropic_response_to_openai(response.json())
+                # A marked call whose response leaves out its write count settles at the worst
+                # case; the marker is a fact of this call, recorded now (core.prompt_cache).
+                data["usage"] = record_cache_breakpoints(data.get("usage"), payload.get("messages"))
                 if payload.get("response_format"):
                     _unfence_claude_json(data)
             else:
@@ -1095,7 +1099,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                             )
                 if assembler is not None:
                     final = assembler.finalize()
-                    stream_usage = dict(final.get("usage") or {})
+                    stream_usage = record_cache_breakpoints(final.get("usage"), payload.get("messages"))
                     finish_reason = str(final.get("finish_reason") or finish_reason)
                     attested_model = attested_model or (str(final["model"]) if final.get("model") else None)
                 _assert_response_timely(request, response)
@@ -1326,9 +1330,10 @@ class OpenAICompatibleAdapter(ModelAdapter):
 
             messages = apply_prompt_layout(messages)
         messages = _finalize_provider_evidence_messages(request, messages)
-        # Explicit prompt-cache breakpoints (core.prompt_cache): only Anthropic models on the
-        # OpenRouter lane, only with the prompt_cache_breakpoints flag on. The reservation for
-        # this call was sized from the same plan, at the cache-write price.
+        # Explicit prompt-cache breakpoints (core.prompt_cache): Claude models on the first-party
+        # Claude API (Messages dialect) always; Anthropic models on the OpenRouter lane only with
+        # the prompt_cache_breakpoints flag on. The reservation for this call was sized from the
+        # same plan, at the cache-write price.
         from core.prompt_cache import apply_cache_breakpoints, cache_breakpoint_plan
 
         messages, _cache_breakpoints = apply_cache_breakpoints(
@@ -1337,6 +1342,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 openrouter_lane=self._is_openrouter_lane(),
                 model_id=str(self.manifest.model_name or ""),
                 local_runtime=self._runtime_family() == "ollama",
+                messages_dialect=self._uses_messages_dialect(),
             ),
         )
         payload: dict[str, Any] = {
