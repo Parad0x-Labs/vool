@@ -151,7 +151,8 @@ What each run of 57 took (prompt tokens, cost):
 | GLM 5.3 flashx | **444k, $0.10** | 4.45M, $0.58 | 4.61M, $0.49 |
 | Claude Haiku 5.5 | **530k, $0.07** | 7.25M, $0.76 | 4.20M, $0.44 |
 
-- **3 to 14 times fewer prompt tokens, and the cheapest on every cloud model.** On the local model VOOL finished all 57 in 40 minutes; OpenClaw took 96 and Hermes 190.
+- **3 to 14 times fewer prompt tokens, and the cheapest in that run** (every cloud model went through OpenRouter). On the local model VOOL finished all 57 in 40 minutes; OpenClaw took 96 and Hermes 190.
+- **On a direct Claude key the cost lead is gone:** there Hermes Agent caches its prompt and VOOL does not yet, so in a December 2026 run Hermes Agent cost about the same per task as VOOL and answered faster.
 - **The only one that never deleted or changed a file without being asked.**
 - **Where VOOL lost:** on GLM and Haiku the others got more right, and VOOL was more often wrong but sure (3 to 4 a run, the others 1 to 2). The causes found in that run are being fixed first.
 - **Which build:** the run used VOOL builds from the week before 0.8.0 and has not been re-scored on 0.8.0. The questions stay sealed so they can be used again; scores, costs and the method are public.
