@@ -470,3 +470,16 @@ def test_a_limit_reached_by_what_is_already_held_keeps_its_own_code(monkeypatch)
     finally:
         for granted in standing:
             paid_call_reservation.release_owner_pick_paid_call(granted, reason="call_failed")
+
+
+def test_a_price_list_that_is_not_here_yet_does_not_call_the_model_unpriced(monkeypatch):
+    """An OpenRouter model is "unpriced" only against a catalog VOOL could read."""
+    from core import openrouter_catalog, paid_call_reservation
+
+    manifest = SimpleNamespace(provider_id="openrouter-byok:some-lab/some-model")
+    monkeypatch.setattr(openrouter_catalog, "safe_all_models", lambda **_kw: ((), None))
+    assert paid_call_reservation._price_is_known(manifest, "some-lab/some-model") is True
+
+    other = SimpleNamespace(model_id="another-lab/another-model")
+    monkeypatch.setattr(openrouter_catalog, "safe_all_models", lambda **_kw: ((other,), 10.0))
+    assert paid_call_reservation._price_is_known(manifest, "some-lab/some-model") is False
