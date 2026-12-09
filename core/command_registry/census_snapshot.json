@@ -1254,6 +1254,20 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:GET:/api/memory/external-access": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/memory/external-access",
+      "note": "owner-local state of the coding-agent memory tick",
+      "registry_command_id": "",
+      "surface": "http"
+    },
+    "http:GET:/api/memory/recall": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "GET /api/memory/recall",
+      "note": "read-only memory search for a coding agent on this computer (token + owner tick, apps/vool_memory_mcp.py)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:GET:/api/mobile/devices": {
       "classification": "EXTERNAL_TRANSPORT_ONLY",
       "name": "GET /api/mobile/devices",
@@ -2661,6 +2675,13 @@
       "registry_command_id": "",
       "surface": "http"
     },
+    "http:POST:/api/memory/external-access": {
+      "classification": "EXTERNAL_TRANSPORT_ONLY",
+      "name": "POST /api/memory/external-access",
+      "note": "owner-local coding-agent memory tick (opens or closes the read-only door)",
+      "registry_command_id": "",
+      "surface": "http"
+    },
     "http:POST:/api/memory/forget": {
       "classification": "GENERATED_ADAPTER",
       "name": "POST /api/memory/forget",
@@ -3798,7 +3819,7 @@
   },
   "totals": {
     "DEAD": 0,
-    "EXTERNAL_TRANSPORT_ONLY": 356,
+    "EXTERNAL_TRANSPORT_ONLY": 359,
     "GENERATED_ADAPTER": 177,
     "LEGACY_UNMIGRATED": 0,
     "REGISTRY_OWNED": 8
