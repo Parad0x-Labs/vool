@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "Пока ничего. Факты, которые VOOL подтверждает в ваших чатах, появляются здесь, и любой из них можно забыть.",
     "vx.memory.forget": "забыть",
     "vx.memory.forget_title": "Забыть ровно эту запись",
+    "vx.memory.agents": "Разрешить агентам-программистам на этом компьютере читать мою память",
+    "vx.memory.agents_hint": "Только чтение, для приложений вроде Claude Code или Codex, в которые вы добавили инструмент памяти VOOL. То, что они читают, уходит в их собственную модель ИИ. По умолчанию выключено.",
     "vx.memory.not_removed": "не удалено",
     "vx.memory.reading": "Чтение памяти…",
     "vx.memory.title": "Память",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "Теннисные расписания, результаты в реальном времени и рейтинги. Платный тариф.",
     "connections.provider.datagolf.what": "Рейтинги, прогнозы и статистика гольфа. Платный тариф."
   },
-  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
+  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
