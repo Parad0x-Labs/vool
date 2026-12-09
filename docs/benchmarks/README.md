@@ -33,7 +33,7 @@ home folder), the same model for VOOL, OpenClaw and Hermes Agent, graded blind. 
 
 VOOL used 3 to 14 times fewer prompt tokens and was the cheapest on every cloud model in that run (all
 through OpenRouter); it lost on GLM and Haiku. On a direct Claude key, where Hermes Agent caches its
-prompt and VOOL does not yet, a December 2026 run had Hermes Agent about as cheap as VOOL and faster. It ran on builds from the week before 0.8.0. Costs, times and the weak spots:
+prompt and VOOL did not before 0.8.1, a December 2026 run had Hermes Agent about as cheap as VOOL and faster. It ran on builds from the week before 0.8.0. Costs, times and the weak spots:
 [v0.8-computer-tasks.md](v0.8-computer-tasks.md#round-3-sealed-rerun-on-four-models-27-28-november-2026).
 
 ## Memory (VOOL 0.7)
