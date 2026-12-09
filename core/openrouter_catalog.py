@@ -42,6 +42,10 @@ class OpenRouterModel:
     # disabled", measured 2026-10-05 on z-ai/glm-5.3-flashx). Empty efforts = none published.
     reasoning_mandatory: bool = False
     reasoning_efforts: tuple[str, ...] = ()
+    # The catalog's prompt-cache prices (``pricing.input_cache_read`` / ``input_cache_write``), per
+    # token. None means unpublished: a cache read is then priced at the full input rate, never free.
+    input_cache_read_usd_per_token: float | None = None
+    input_cache_write_usd_per_token: float | None = None
 
     def estimate_cost(self, *, input_tokens: int, output_tokens: int, retries: int = 0) -> float | None:
         """The estimated spend, or None when a price this depends on was never published.
@@ -156,6 +160,8 @@ def parse_openrouter_catalog(payload: dict[str, Any], *, fetched_at: str) -> tup
                     for value in list(reasoning.get("supported_efforts") or [])
                     if str(value).strip()
                 ),
+                input_cache_read_usd_per_token=_price(pricing.get("input_cache_read")),
+                input_cache_write_usd_per_token=_price(pricing.get("input_cache_write")),
             )
         )
     return tuple(models)
