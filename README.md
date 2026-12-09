@@ -9,7 +9,7 @@
 <p align="center"><strong>The open-source agent that remembers more, spends less, and runs on your machine.</strong><br />Free. MIT-licensed. No account. Local model or your own key.</p>
 
 <p align="center">
-  <a href="https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta"><img src="https://img.shields.io/badge/release-0.8.0_beta-eee8d5?style=for-the-badge&labelColor=1a1a1a" alt="Release 0.8.0 beta" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta"><img src="https://img.shields.io/badge/release-0.8.1_beta-eee8d5?style=for-the-badge&labelColor=1a1a1a" alt="Release 0.8.1 beta" /></a>
   <a href="#install"><img src="https://img.shields.io/badge/macOS_·_Linux_·_Android-download-eee8d5?style=for-the-badge&labelColor=1a1a1a" alt="Download for macOS, Linux and Android" /></a>
   <a href="#head-to-head"><img src="https://img.shields.io/badge/prompt_tokens-3--14x_fewer-eee8d5?style=for-the-badge&labelColor=1a1a1a" alt="3 to 14 times fewer prompt tokens than OpenClaw and Hermes" /></a><br />
   <a href="https://github.com/Parad0x-Labs/vool/actions/workflows/ci.yml"><img src="https://github.com/Parad0x-Labs/vool/actions/workflows/ci.yml/badge.svg" alt="CI" /></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5" alt="MIT license" /></a> <a href="https://github.com/Parad0x-Labs/vool/stargazers"><img src="https://img.shields.io/github/stars/Parad0x-Labs/vool?label=stars&color=eee8d5" alt="GitHub stars" /></a> <a href="https://github.com/Parad0x-Labs/vool/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fparad0x-labs.github.io%2Fvool%2Fbadges%2Fapps.json" alt="App installer downloads across all versions" /></a> <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5" alt="Discord community" /></a>
@@ -23,16 +23,16 @@
 
 ## Install
 
-**Current version: 0.8.0-beta.** Download the app for your computer, open it, done. Source installs are [further down](#from-source).
+**Current version: 0.8.1-beta.** Download the app for your computer, open it, done. Source installs are [further down](#from-source).
 
 | Your computer | Download |
 | --- | --- |
-| **Mac with Apple Silicon** (M1 and later) | [`VOOL-0.8.0-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-arm64.dmg) |
-| **Mac with an Intel chip** | [`VOOL-0.8.0-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-0.8.0-beta-macos-x86_64.dmg) |
-| **Linux x86_64** (Ubuntu 22.04 / 24.04) | [`vool-0.8.0-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/vool-0.8.0-beta-linux-x86_64.tar.gz) |
-| **Android phone** (works with VOOL on your computer) | [`VOOL-Companion-0.8.0-beta-android.apk`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/VOOL-Companion-0.8.0-beta-android.apk), or scan the code in VOOL's **Settings → Phone and chat apps** ([phone guide](docs/guides/phone.md)) |
+| **Mac with Apple Silicon** (M1 and later) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| **Mac with an Intel chip** | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| **Linux x86_64** (Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
+| **Android phone** (works with VOOL on your computer) | [`VOOL-Companion-0.8.1-beta-android.apk`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-Companion-0.8.1-beta-android.apk), or scan the code in VOOL's **Settings → Phone and chat apps** ([phone guide](docs/guides/phone.md)) |
 
-Each download has a SHA-256 checksum on the [release page](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.0-beta); check it before you open the file ([how](docs/getting-started/install.md#verify-a-download)). Not sure which Mac you have? Apple menu > **About This Mac**: "Apple M…" means Apple Silicon. The Mac app needs macOS 14 Sonoma or newer.
+Each download has a SHA-256 checksum on the [release page](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta); check it before you open the file ([how](docs/getting-started/install.md#verify-a-download)). Not sure which Mac you have? Apple menu > **About This Mac**: "Apple M…" means Apple Silicon. The Mac app needs macOS 14 Sonoma or newer.
 
 **First open on a Mac.** This beta is not notarized by Apple yet, so macOS asks once:
 
@@ -73,8 +73,8 @@ Model choices, system requirements and troubleshooting: [install guide](docs/INS
 macOS / Linux: download the bootstrap script, then run it.
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.0-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.0-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 Windows PowerShell:
@@ -89,9 +89,9 @@ The installer prepares the Python environment, checks your hardware, sets up the
 The default profile is picked from your hardware. To choose it yourself:
 
 ```bash
-bash bootstrap_vool.sh --ref v0.8.0-beta --install-profile local-only
+bash bootstrap_vool.sh --ref v0.8.1-beta --install-profile local-only
 # Or use the larger local model profile:
-bash bootstrap_vool.sh --ref v0.8.0-beta --install-profile local-max
+bash bootstrap_vool.sh --ref v0.8.1-beta --install-profile local-max
 ```
 
 Windows accepts `-InstallProfile local-only` or `-InstallProfile local-max`. Use `--no-start` with the shell bootstrap to install without launching. From a checkout, run `bash Install_And_Run_VOOL.sh` on macOS/Linux or double-click `Install_And_Run_VOOL.bat` on Windows.
