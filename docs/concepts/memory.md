@@ -137,3 +137,5 @@ applied and names what is left.
 * Words are matched without regard to case. A forgotten number matches only where it stands as its
   own number: forgetting "12" erases "code 12" and "B12", but not "room 312", "12.5" or "12:30".
 * Deleting memory files by hand is not a way to forget. Use the forget command or Settings.
+* Coding agents on this computer (Claude Code, Codex and others) can read your memory, read-only,
+  once you allow it: see [Let coding agents read your VOOL memory](../guides/memory-for-coding-agents.md).
