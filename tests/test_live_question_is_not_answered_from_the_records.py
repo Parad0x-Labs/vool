@@ -58,6 +58,11 @@ class OfflineOpenRouterDaemon(OpenRouterCompatibleDaemon):
         # Web lookups are on (with them off nothing is looked up at all); the fence above is what
         # makes every lookup fail.
         env["VOOL_ENABLE_WEB"] = "1"
+        # "A chat with no records" is also a person with no papers about it. Without this the
+        # daemon reads whatever is under the home folder of the machine running the test.
+        owner_home = self.home.parent / "owner-home"
+        owner_home.mkdir(parents=True, exist_ok=True)
+        env["HOME"] = str(owner_home)
         return env
 
 
