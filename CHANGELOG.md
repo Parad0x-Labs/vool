@@ -5,7 +5,9 @@ history is not republished here.
 
 ## [Unreleased]
 
-On `main`, not in the 0.8.0-beta downloads. These ship in the next release.
+## [0.8.1-beta] — 2026-12-09
+
+The last big core release of 0.8. Coding agents on your computer can read your memory (off until you allow it), cloud costs drop on keys that cache prompts, and answers look in your own files before saying nothing was found.
 
 ### Added
 - **Connections.** Settings → API Keys becomes **Connections**: a Connected card shows every
