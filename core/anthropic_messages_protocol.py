@@ -244,6 +244,12 @@ def _tools(tools: Any) -> list[dict[str, Any]]:
         description = str(function.get("description") or "").strip()
         if description:
             entry["description"] = description
+        if "cache_control" in tool:
+            # The prompt-cache breakpoint at the end of the tool definitions (core.prompt_cache):
+            # only the 5-minute marker the reservation priced is carried.
+            if tool.get("cache_control") != _EPHEMERAL_MARKER:
+                raise ProtocolTranslationError("cache_control_not_expressible")
+            entry["cache_control"] = dict(_EPHEMERAL_MARKER)
         translated.append(entry)
     return translated
 
