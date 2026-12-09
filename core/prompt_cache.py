@@ -67,6 +67,12 @@ One breakpoint, at the end of the leading system message: tools and the stable s
 cached, the history is not. (A history breakpoint was tried and removed: when a route folds every
 system message into one top-level block, it writes every turn and never reads.)
 
+On the Claude API the breakpoint is placed on the whole request prefix
+(:func:`apply_prefix_breakpoint`): a request without a stable leading system message (the one-message
+side calls: judges, the memory tool lane, recall) is marked on its last tool definition, a leading
+system message that opens with per-turn text is never marked, and a prefix under the minimum is not
+marked at all.
+
 Billing facts
 -------------
 Settlement never asks today's flag what a past call did. It prices a cache write from what the
@@ -76,6 +82,7 @@ count (:func:`cache_write_surcharge_tokens`).
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -92,6 +99,10 @@ class CachePlan:
     enabled: bool
     reason: str
     write_multiplier: float = 1.0
+    #: The route carries ``cache_control`` on a tool definition too (the Messages API does), so the
+    #: breakpoint is placed on the whole request prefix (:func:`apply_prefix_breakpoint`), not on the
+    #: messages alone.
+    marks_request_prefix: bool = False
 
 
 def _is_anthropic_model(model_id: str) -> bool:
@@ -128,7 +139,7 @@ def cache_breakpoint_plan(
     from core.runtime_flags import flag_enabled
 
     if messages_dialect and not local_runtime and _is_native_claude_model(model_id):
-        return CachePlan(True, "claude_messages_api", ANTHROPIC_CACHE_WRITE_MULTIPLIER)
+        return CachePlan(True, "claude_messages_api", ANTHROPIC_CACHE_WRITE_MULTIPLIER, marks_request_prefix=True)
     if not flag_enabled("prompt_cache_breakpoints"):
         return CachePlan(False, "flag_off")
     if local_runtime:
@@ -189,6 +200,18 @@ def _message_text(message: Any) -> str:
     return ""
 
 
+def _per_turn_system_text(text: str) -> bool:
+    """Whether a system text opens with what changes every turn: the per-turn context header, or a
+    retrieved-records capsule (the grounding preamble excepted, which is the same every turn)."""
+    from core.internal_message_schema import TURN_DIRECTIVES_HEADER
+
+    if text.startswith(TURN_DIRECTIVES_HEADER):
+        return True
+    return text.startswith("<retrieved_context>") and not text.startswith(
+        "<retrieved_context>\nGrounding observations for this turn."
+    )
+
+
 def stable_lead_run_end(messages: list[dict[str, Any]]) -> int | None:
     """Index of the last message of the stable leading run, or None when the run is too short to cache.
 
@@ -198,19 +221,13 @@ def stable_lead_run_end(messages: list[dict[str, Any]]) -> int | None:
     3 characters per token so it is never over-counted) is not marked: the provider would ignore the
     marker, and marking a prefix too short to be cached buys nothing.
     """
-    from core.internal_message_schema import TURN_DIRECTIVES_HEADER
-
     end = -1
     chars = 0
     for index, message in enumerate(messages):
         if not isinstance(message, dict) or str(message.get("role") or "").lower() != "system":
             break
         text = _message_text(message)
-        if text.startswith(TURN_DIRECTIVES_HEADER):
-            break
-        if text.startswith("<retrieved_context>") and not text.startswith(
-            "<retrieved_context>\nGrounding observations for this turn."
-        ):
+        if _per_turn_system_text(text):
             break
         end = index
         chars += len(text)
@@ -252,6 +269,66 @@ def apply_cache_breakpoints(messages: list[dict[str, Any]], plan: CachePlan) -> 
             first["content"] = parts
             placed += 1
     return (marked, placed) if placed else (messages, 0)
+
+
+def _tool_definition_chars(tools: Any) -> int:
+    """Characters of the tool definitions as the model reads them: name, description, parameters."""
+    total = 0
+    for tool in tools if isinstance(tools, list) else ():
+        definition = tool.get("function", tool) if isinstance(tool, dict) else None
+        if isinstance(definition, dict):
+            total += len(str(definition.get("name") or "")) + len(str(definition.get("description") or ""))
+            total += len(json.dumps(definition.get("parameters") or {}, ensure_ascii=False, separators=(",", ":")))
+    return total
+
+
+def apply_prefix_breakpoint(
+    messages: list[dict[str, Any]], tools: Any, plan: CachePlan
+) -> tuple[list[dict[str, Any]], Any, int]:
+    """(messages, tools, breakpoints placed) for a route that marks the whole request prefix.
+
+    The provider renders ``tools``, then ``system``, then the messages, and caches everything up to a
+    breakpoint. The stable prefix is the tool definitions plus the leading system message, unless
+    that message opens with per-turn text (then the tools alone). One breakpoint goes at its end:
+
+    * on the leading system message when it is stable (the encoder sends it as the marked lead
+      block, everything after it outside the cached block), as this route always did;
+    * otherwise on the last tool definition, when the definitions reach :data:`MIN_CACHEABLE_TOKENS`
+      (counted at 3 characters per token, so never over-counted; the tool-use preamble the provider
+      adds is not counted either). Under it the provider would ignore the marker;
+    * nowhere else: a leading system message that opens with per-turn text is never marked (a
+      prefix that changes every call writes every call and is never read).
+
+    How many messages follow does not matter: a one-message side call with the same tools on every
+    call reads them back like a long chat does. Nothing is kept between calls; a prefix written once
+    and never read again costs the 0.25x write premium on that prefix, which one read within the
+    cache lifetime pays back, and the reservation holds that write either way.
+
+    Only ``cache_control`` is added: the inputs are never mutated, and an unmarked result returns
+    the same objects.
+    """
+    if not plan.enabled or not plan.marks_request_prefix or not messages:
+        return messages, tools, 0
+    first = messages[0]
+    lead_text = ""
+    if isinstance(first, dict) and str(first.get("role") or "").lower() == "system":
+        text = _message_text(first)
+        if text.strip() and not _per_turn_system_text(text):
+            lead_text = text
+    tool_list = tools if isinstance(tools, list) and tools else []
+    if lead_text:
+        parts = _marked_parts(first.get("content"))
+        if parts is not None:
+            marked = copy.deepcopy(messages)
+            marked[0]["content"] = parts
+            return marked, tools, 1
+    if not tool_list or not isinstance(tool_list[-1], dict):
+        return messages, tools, 0
+    if _tool_definition_chars(tool_list) / _CHARS_PER_TOKEN_FLOOR < MIN_CACHEABLE_TOKENS:
+        return messages, tools, 0
+    marked_tools = [dict(tool) if isinstance(tool, dict) else tool for tool in tool_list]
+    marked_tools[-1]["cache_control"] = dict(_EPHEMERAL)
+    return messages, marked_tools, 1
 
 
 #: A text part as a breakpoint leaves it: Anthropic/OpenRouter ``cache_control``, or OpenAI's own
@@ -475,14 +552,19 @@ def count_cache_breakpoints(messages: Any) -> int:
     return count
 
 
-def record_cache_breakpoints(usage: Any, messages: Any) -> dict[str, Any]:
+def count_tool_cache_breakpoints(tools: Any) -> int:
+    """How many tool definitions carry ``cache_control``."""
+    return sum(1 for tool in tools if isinstance(tool, dict) and "cache_control" in tool) if isinstance(tools, list) else 0
+
+
+def record_cache_breakpoints(usage: Any, messages: Any, tools: Any = None) -> dict[str, Any]:
     """``usage`` with the breakpoints the request carried recorded on it, when it carried any.
 
     Called by the adapter on the Claude API route, where the payload it sent is at hand. A request
     without a marker, or a response that reported no usage at all, gets its usage back unchanged:
     an empty usage stays empty, so a missing report is still read as missing."""
     block = dict(usage or {})
-    sent = count_cache_breakpoints(messages)
+    sent = count_cache_breakpoints(messages) + count_tool_cache_breakpoints(tools)
     if sent and block:
         block[CACHE_BREAKPOINTS_SENT_KEY] = sent
     return block
@@ -527,11 +609,13 @@ __all__ = [
     "MIN_CACHEABLE_TOKENS",
     "CachePlan",
     "apply_cache_breakpoints",
+    "apply_prefix_breakpoint",
     "bills_cache_writes_at_premium",
     "cache_breakpoint_plan",
     "cache_write_prompt_tokens",
     "cache_write_surcharge_tokens",
     "count_cache_breakpoints",
+    "count_tool_cache_breakpoints",
     "record_cache_breakpoints",
     "reservation_cache_plan",
     "stable_lead_run_end",
