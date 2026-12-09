@@ -218,11 +218,23 @@ UNPRICED_MODEL_CAP_CODE = "model_price_unknown"
 
 
 def _price_is_known(manifest: Any, model_id: str) -> bool:
-    """Whether VOOL has a published price for the model (else it is held at the ceiling)."""
-    try:
-        from core.model_pricing import lookup_model_price
+    """Whether VOOL has a published price for the model (else it is held at the ceiling).
 
-        return bool(lookup_model_price(str(getattr(manifest, "provider_id", "") or ""), model_id).known)
+    Only a price list VOOL could read and that does not carry the model counts as "no published
+    price". A list that is not on this computer yet (the OpenRouter catalog before its first fetch)
+    says nothing about the model, so the ledger's own code stands."""
+    try:
+        from core.model_pricing import lookup_model_price, provider_slot
+
+        provider_id = str(getattr(manifest, "provider_id", "") or "")
+        if lookup_model_price(provider_id, model_id).known:
+            return True
+        if provider_slot(provider_id) == "openrouter":
+            from core.openrouter_catalog import safe_all_models
+
+            models, _age = safe_all_models(allow_network=False)
+            return not models
+        return False
     except Exception:  # pragma: no cover - defensive: keep the ledger's own code
         return True
 
