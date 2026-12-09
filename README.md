@@ -19,7 +19,9 @@
 
 **VOOL is a local-first personal agent from Parad0x Labs.** It reads your projects, edits files, runs tests, researches the web, and remembers what matters for next time. Start on a local model with no cloud key, or bring your own provider.
 
-> **New in 0.8:** a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the VOOL Companion app for Android, chat from Telegram and Discord, VOOL Browser with Tor, Drop for sending files to a friend's VOOL, plugins from the Skill Codex, and Mac permissions that survive updates. [All changes](CHANGELOG.md)
+> **New in 0.8.1:** answers that look in your files before saying nothing was found, coding agents on your computer reading your VOOL memory (read-only, after one tick), a prompt cache on Claude and GPT 5.6+ keys, one Extra privacy switch, Connections for every outside service, Kalshi and Polymarket, and your theme and language kept after a restart. [What changed in 0.8.1](CHANGELOG.md#081-beta--2026-12-09)
+>
+> **Also in 0.8:** a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the VOOL Companion app for Android, chat from Telegram and Discord, VOOL Browser with Tor, Drop for sending files to a friend's VOOL, plugins from the Skill Codex, and Mac permissions that survive updates. [All changes](CHANGELOG.md)
 
 ## Install
 
@@ -168,7 +170,7 @@ What each run of 57 took (prompt tokens, cost):
 - **On a direct Claude key the cost lead is gone:** there Hermes Agent caches its prompt and VOOL did not before 0.8.1, so in a December 2026 run Hermes Agent cost about the same per task as VOOL and answered faster.
 - **The only one that never deleted or changed a file without being asked.**
 - **Where VOOL lost:** on GLM and Haiku the others got more right, and VOOL was more often wrong but sure (3 to 4 a run, the others 1 to 2). The causes found in that run are being fixed first.
-- **Which build:** the run used VOOL builds from the week before 0.8.0 and has not been re-scored on 0.8.0. The questions stay sealed so they can be used again; scores, costs and the method are public.
+- **Which build:** that November run used VOOL builds from the week before 0.8.0 and was not re-scored on 0.8.0 or 0.8.1. The questions stay sealed so they can be used again; scores, costs and the method are public.
 
 Earlier rounds on a 0.8 development build publish every task and answer: 39 right for VOOL against 32 and 25 on a cloud model, and 33 against 0 on qwen3:8b. VOOL 0.7's memory scored 82.7% on 150 [LoCoMo](https://github.com/snap-research/locomo) questions against 71.3% and 62.7%; that test has not been rerun on 0.8. [**Every round, the method and the weak spots**](docs/benchmarks/README.md)
 
