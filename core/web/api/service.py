@@ -2671,58 +2671,45 @@ def _dispatch_get(
         # rows that were already admitted under that law).
         if not is_loopback_host(client_host):
             return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
-        from core.context_namespace import list_chat_namespaces
-        from core.memory.entries import list_memory_entries
-
         try:
             limit = int(str((query.get("limit") or ["50"])[0] or "50"))
         except (TypeError, ValueError):
             limit = 50
         limit = max(1, min(limit, 200))
-        # Memory reads are governed per chat namespace: a listing is read under the policy of the
-        # chat it belongs to, or it is refused (core/memory/entries.py resolve_memory_access_policy).
-        # `?session=` names one chat, canonicalised the way the chat door canonicalises it. Without
-        # it -- the Settings surface has no chat -- every ACTIVE namespace is read under its own
-        # policy and the rows merged, de-duplicated by record id. Before this, a bare read raised
-        # inside the except below and the route answered an empty list to every caller.
         mem_session = str((query.get("session") or [""])[0] or "").strip()
-        if mem_session:
-            chat_ids = [stable_openclaw_session_id(body={"session_id": mem_session}, history=[], headers={})]
-        else:
-            try:
-                chat_ids = [ns.chat_id for ns in list_chat_namespaces(limit=None) if ns.lifecycle_state == "active"]
-            except Exception:
-                chat_ids = []
-        merged: dict[str, dict[str, Any]] = {}
-        for chat_id in chat_ids:
-            try:
-                chat_rows = list_memory_entries(chat_id=chat_id, limit=limit)
-            except Exception:
-                continue
-            for row in chat_rows:
-                record_id = str(row.get("record_id") or "")
-                if record_id and record_id not in merged:
-                    merged[record_id] = row
-        # One listing keeps the store's own order; several are merged by creation time.
-        rows = list(merged.values())
-        if len(chat_ids) > 1:
-            rows = sorted(rows, key=lambda r: (str(r.get("created_at") or ""), str(r.get("record_id") or "")))
-        rows = rows[-limit:]
-        entries = [
-            {
-                "record_id": str(row.get("record_id") or ""),
-                "fact": str(row.get("fact") or row.get("text") or ""),
-                "category": str(row.get("category") or ""),
-                "scope": str(row.get("scope") or ""),
-                "source": str(row.get("source") or ""),
-                "authority": str(row.get("authority") or ""),
-                "created_at": str(row.get("created_at") or ""),
-                "project_id": str(row.get("project_id") or ""),
-                "session_id": str(row.get("session_id") or ""),
-            }
-            for row in rows
-        ]
-        return apply_runtime_headers(json_response(200, {"ok": True, "entries": entries}), runtime)
+        rows = _released_memory_rows(mem_session, limit)[-limit:]
+        return apply_runtime_headers(json_response(200, {"ok": True, "entries": [_memory_entry_view(r) for r in rows]}), runtime)
+
+    if normalized_path == "/api/memory/external-access":
+        # The one tick in Settings > Memory: is the read-only door for coding agents open?
+        # Owner-local, same-origin; never returns the token (the MCP server reads it from disk).
+        if not is_loopback_host(client_host) or _header_value(headers, "sec-fetch-site") not in {"", "same-origin", "none"}:
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.memory.external_access import is_enabled
+
+        return apply_runtime_headers(json_response(200, {"ok": True, "enabled": is_enabled()}), runtime)
+
+    if normalized_path == "/api/memory/recall":
+        # Read-only memory search for a coding agent on this computer (apps/vool_memory_mcp.py).
+        # Three gates, all fail closed: loopback peer, the owner's tick (off by default), and the
+        # per-install token. Rows are exactly what /api/memory/entries releases (each chat's own
+        # policy plus the forget/revocation authority); nothing is written.
+        if not is_loopback_host(client_host) or _header_value(headers, "sec-fetch-site") not in {"", "none"}:
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        from core.memory.external_access import MAX_RESULTS, is_enabled, search_rows, token_accepted
+
+        if not is_enabled():
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "memory_access_off", "message": "Reading VOOL memory from other apps is off. Turn it on in VOOL Settings > Memory."}), runtime)
+        if not token_accepted(headers):
+            return apply_runtime_headers(json_response(401, {"ok": False, "error": "token_required"}), runtime)
+        try:
+            limit = int(str((query.get("limit") or ["10"])[0] or "10"))
+        except (TypeError, ValueError):
+            limit = 10
+        limit = max(1, min(limit, MAX_RESULTS))
+        question = str((query.get("q") or [""])[0] or "")[:500]
+        rows = search_rows(_released_memory_rows("", 200), question, limit)
+        return apply_runtime_headers(json_response(200, {"ok": True, "entries": [_memory_entry_view(r) for r in rows]}), runtime)
 
     if normalized_path == "/api/cloud/market-events":
         # The model-market feed (typed catalog-diff events). Owner-local like every other
@@ -4319,6 +4306,52 @@ def _cloud_model_write(
             ),
         )
     return apply_runtime_headers(json_response(status_code, pin_payload), runtime)
+
+
+def _released_memory_rows(session: str, limit: int) -> list[dict[str, Any]]:
+    """Memory rows the store releases, oldest first: one chat when ``session`` names it, else every
+    ACTIVE chat namespace read under its own policy (core/memory/entries.py
+    resolve_memory_access_policy) and merged, de-duplicated by record id. A chat whose read is
+    refused contributes nothing."""
+    from core.context_namespace import list_chat_namespaces
+    from core.memory.entries import list_memory_entries
+
+    if session:
+        chat_ids = [stable_openclaw_session_id(body={"session_id": session}, history=[], headers={})]
+    else:
+        try:
+            chat_ids = [ns.chat_id for ns in list_chat_namespaces(limit=None) if ns.lifecycle_state == "active"]
+        except Exception:
+            chat_ids = []
+    merged: dict[str, dict[str, Any]] = {}
+    for chat_id in chat_ids:
+        try:
+            chat_rows = list_memory_entries(chat_id=chat_id, limit=limit)
+        except Exception:
+            continue
+        for row in chat_rows:
+            record_id = str(row.get("record_id") or "")
+            if record_id and record_id not in merged:
+                merged[record_id] = row
+    rows = list(merged.values())
+    if len(chat_ids) > 1:
+        rows = sorted(rows, key=lambda r: (str(r.get("created_at") or ""), str(r.get("record_id") or "")))
+    return rows
+
+
+def _memory_entry_view(row: dict[str, Any]) -> dict[str, str]:
+    return {
+        "record_id": str(row.get("record_id") or ""),
+        "fact": str(row.get("fact") or row.get("text") or ""),
+        "category": str(row.get("category") or ""),
+        "scope": str(row.get("scope") or ""),
+        "source": str(row.get("source") or ""),
+        "authority": str(row.get("authority") or ""),
+        "created_at": str(row.get("created_at") or ""),
+        "project_id": str(row.get("project_id") or ""),
+        "session_id": str(row.get("session_id") or ""),
+    }
+
 
 
 def _header_value(headers: dict[str, Any] | None, name: str) -> str:
@@ -7070,6 +7103,21 @@ def _dispatch_post_inner(
         from core.web.api.context_pages_api import handle_context_pages_post
 
         return handle_context_pages_post(body=body, runtime=runtime, client_host=client_host)
+
+    if normalized_path == "/api/memory/external-access":
+        # The one tick: open (fresh token) or close (token file removed) the read-only memory door
+        # for coding agents on this computer. Owner-local, JSON, same-origin (the app-wide Origin
+        # guard already refused a foreign page).
+        _ea_ct = _header_value(headers, "content-type").lower()
+        if _ea_ct and "json" not in _ea_ct:
+            return apply_runtime_headers(json_response(415, {"error": "content-type must be application/json"}), runtime)
+        if not is_loopback_host(client_host) or _header_value(headers, "sec-fetch-site") not in {"", "same-origin", "none"}:
+            return apply_runtime_headers(json_response(403, {"ok": False, "error": "owner_local_required"}), runtime)
+        if set(body.keys()) - {"enabled"} or not isinstance(body.get("enabled"), bool):
+            return apply_runtime_headers(json_response(400, {"error": "send {\"enabled\": true|false}"}), runtime)
+        from core.memory.external_access import set_enabled
+
+        return apply_runtime_headers(json_response(200, {"ok": True, "enabled": set_enabled(body["enabled"])}), runtime)
 
     if normalized_path == "/api/memory/forget":
         # Remove exactly one remembered entry by record id. Owner-local + the standard POST

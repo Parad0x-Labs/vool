@@ -30,6 +30,7 @@ _EXTRAS_CSS = """
 .vs-tag{font-family:ui-monospace,Menlo,monospace;font-size:9px;padding:2px 6px;border-radius:4px;flex:none;margin-top:2px;background:var(--field,#1d2129);color:var(--muted,#9aa1af);border:1px solid var(--border,#262b35);text-transform:uppercase}
 .vs-forget{margin-left:auto;color:var(--muted,#9aa1af);font-size:11px;background:none;border:none;cursor:pointer;flex:none}
 .vs-forget:hover{color:var(--bad,#f2545b)}
+.vs-mem-agents{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--ink,#e8eaf0)}
 .vs-empty{font-size:12px;color:var(--muted,#9aa1af);padding:6px 0}
 .vs-privacy p{font-size:12px;color:var(--muted,#9aa1af);margin:4px 0}
 .vs-privacy b{color:var(--ink,#e8eaf0)}
@@ -234,7 +235,22 @@ function section(which){
   var node = document.createElement('div');
   if (which === 'memory') {
     node.className = 'vs-sec'; node.id = 'vsMemorySec';
-    node.innerHTML = '<h4>' + XT('vx.memory.title', 'Memory') + '</h4><div class="vs-mem-list"></div>';
+    node.innerHTML = '<h4>' + XT('vx.memory.title', 'Memory') + '</h4><div class="vs-mem-list"></div>' +
+      '<label class="vs-mem-agents"><input type="checkbox" id="vsMemAgents" disabled> ' +
+      esc(XE('vx.memory.agents', 'Let coding agents on this computer read my memory')) + '</label>' +
+      '<div class="vs-empty">' + esc(XE('vx.memory.agents_hint', 'Read-only, for apps like Claude Code or Codex that you add the VOOL memory tool to. What they read goes to their own AI model. Off by default.')) + '</div>';
+    var agentsBox = node.querySelector('#vsMemAgents');
+    fetch('/api/memory/external-access').then(function(r){ return r.json(); }).then(function(j){
+      agentsBox.checked = !!(j && j.enabled); agentsBox.disabled = false;
+    }).catch(function(){});
+    agentsBox.addEventListener('change', function(){
+      var want = agentsBox.checked; agentsBox.disabled = true;
+      fetch('/api/memory/external-access', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: want }),
+      }).then(function(r){ return r.json(); }).then(function(j){
+        agentsBox.checked = !!(j && j.enabled); agentsBox.disabled = false;
+      }).catch(function(){ agentsBox.checked = !want; agentsBox.disabled = false; });
+    });
   } else if (which === 'privacy') {
     node.className = 'vs-sec vs-privacy'; node.id = 'vsPrivacySec';
     node.innerHTML = '<h4>' + XT('vx.privacy.title', 'Privacy &amp; data') + '</h4>' +
