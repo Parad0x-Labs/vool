@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "Nada aún. Los hechos que VOOL confirma en tus chats aparecen aquí, y puedes olvidar cualquiera.",
     "vx.memory.forget": "olvidar",
     "vx.memory.forget_title": "Olvidar exactamente esta entrada",
+    "vx.memory.agents": "Permitir que los agentes de programación de este ordenador lean mi memoria",
+    "vx.memory.agents_hint": "Solo lectura, para apps como Claude Code o Codex a las que añadas la herramienta de memoria de VOOL. Lo que lean va a su propio modelo de IA. Desactivado por defecto.",
     "vx.memory.not_removed": "no se eliminó",
     "vx.memory.reading": "Leyendo la memoria…",
     "vx.memory.title": "Memoria",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "Calendarios, resultados en directo y clasificaciones de tenis. Plan de pago.",
     "connections.provider.datagolf.what": "Clasificaciones, predicciones y estadísticas de golf. Plan de pago."
   },
-  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
+  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

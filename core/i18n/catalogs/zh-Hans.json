@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "还没有内容。VOOL 在你的聊天中确认的事实会列在这里，你可以让它忘记其中任何一项。",
     "vx.memory.forget": "遗忘",
     "vx.memory.forget_title": "只遗忘这一条",
+    "vx.memory.agents": "允许这台电脑上的编程助手读取我的记忆",
+    "vx.memory.agents_hint": "只读，适用于你添加了 VOOL 记忆工具的 Claude Code 或 Codex 等应用。它们读取的内容会发送给它们自己的 AI 模型。默认关闭。",
     "vx.memory.not_removed": "未移除",
     "vx.memory.reading": "正在读取记忆…",
     "vx.memory.title": "记忆",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
     "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
   },
-  "source_catalog_sha256": "a515fed493520d99395e271a684720bf298a9a47f9640ace78d031b9b84e6440",
+  "source_catalog_sha256": "69e30a8c57a14fa0a9c16548906f4448fc18e29d4357868851835304a0d8ad50",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
