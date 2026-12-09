@@ -54,8 +54,11 @@ def _token(home: Path) -> str:
 
 
 def _mcp(home: Path, base_url: str, *messages: dict) -> list[dict]:
-    env = dict(os.environ, VOOL_HOME=str(home), VOOL_URL=base_url)
-    env.pop("VOOL_MEMORY_ACCESS_FILE", None)
+    # A proxy in the agent's environment must never receive the token: point one at a dead port.
+    env = dict(os.environ, VOOL_HOME=str(home), VOOL_URL=base_url,
+               HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
+    for name in ("VOOL_MEMORY_ACCESS_FILE", "NO_PROXY", "no_proxy"):
+        env.pop(name, None)
     lines = "".join(json.dumps(m) + "\n" for m in messages)
     done = subprocess.run([sys.executable, str(REPO_ROOT / "apps" / "vool_memory_mcp.py")], input=lines,
                           capture_output=True, text=True, env=env, timeout=120, cwd=str(home))
