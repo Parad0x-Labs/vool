@@ -178,6 +178,56 @@ def _append(messages: list[dict[str, Any]], role: str, blocks: list[dict[str, An
         messages.append({"role": role, "content": list(blocks)})
 
 
+_EPHEMERAL_MARKER = {"type": "ephemeral"}
+
+
+def _cache_marker(content: Any) -> bool:
+    """Whether a system message's content carries the prompt-cache breakpoint (``core.prompt_cache``).
+
+    Only the 5-minute ``ephemeral`` marker VOOL places is carried; any other ``cache_control`` is
+    refused rather than dropped or passed on unpriced (the reservation holds the 5-minute rate)."""
+    if not isinstance(content, list):
+        return False
+    marked = False
+    for part in content:
+        if isinstance(part, Mapping) and "cache_control" in part:
+            if part.get("cache_control") != _EPHEMERAL_MARKER:
+                raise ProtocolTranslationError("cache_control_not_expressible")
+            marked = True
+    return marked
+
+
+def _system_field(parts: list[str], marked_through: int | None) -> str | list[dict[str, Any]]:
+    """The Messages ``system`` field for the folded system texts.
+
+    Unmarked: one string, as always. Marked: the stable lead (every text up to and including the
+    marked one) as one text block carrying the breakpoint, then the rest as a second block. Render
+    order is tools, then system, so the cached prefix is the tools plus that stable lead; the
+    per-turn system text and the history behind it are never inside it."""
+    if marked_through is None:
+        return "\n\n".join(parts)
+    blocks: list[dict[str, Any]] = [
+        {"type": "text", "text": "\n\n".join(parts[: marked_through + 1]), "cache_control": dict(_EPHEMERAL_MARKER)}
+    ]
+    tail = "\n\n".join(parts[marked_through + 1 :])
+    if tail:
+        blocks.append({"type": "text", "text": tail})
+    return blocks
+
+
+def _with_system_tail(system: Any, extra: list[str]) -> str | list[dict[str, Any]]:
+    """``system`` with ``extra`` instructions after everything in it, outside any cached block."""
+    if not isinstance(system, list):
+        return "\n\n".join([part for part in [system or "", *extra] if part])
+    blocks = [dict(block) for block in system]
+    addition = "\n\n".join(extra)
+    if len(blocks) > 1 and "cache_control" not in blocks[-1]:
+        blocks[-1]["text"] = "\n\n".join([blocks[-1]["text"], addition])
+    else:
+        blocks.append({"type": "text", "text": addition})
+    return blocks
+
+
 def _tools(tools: Any) -> list[dict[str, Any]]:
     if not isinstance(tools, list):
         raise ProtocolTranslationError("tools_not_a_list")
@@ -235,6 +285,7 @@ def openai_request_to_anthropic(payload: Mapping[str, Any]) -> dict[str, Any]:
         raise ProtocolTranslationError("messages_missing")
 
     system_parts: list[str] = []
+    marked_through: int | None = None
     messages: list[dict[str, Any]] = []
     for raw in raw_messages:
         if not isinstance(raw, Mapping):
@@ -242,8 +293,11 @@ def openai_request_to_anthropic(payload: Mapping[str, Any]) -> dict[str, Any]:
         role = str(raw.get("role") or "")
         if role in {"system", "developer"}:
             text = _text_of(raw.get("content"), where="system")
+            marked = _cache_marker(raw.get("content"))
             if text.strip():
                 system_parts.append(text)
+                if marked:
+                    marked_through = len(system_parts) - 1
             continue
         if role == "user":
             _append(messages, "user", _user_blocks(raw.get("content")))
@@ -267,7 +321,7 @@ def openai_request_to_anthropic(payload: Mapping[str, Any]) -> dict[str, Any]:
 
     body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": messages}
     if system_parts:
-        body["system"] = "\n\n".join(system_parts)
+        body["system"] = _system_field(system_parts, marked_through)
     for key in ("temperature", "top_p"):
         if payload.get(key) is not None:
             body[key] = payload[key]
@@ -466,7 +520,7 @@ def openai_request_to_claude_api(payload: Mapping[str, Any]) -> dict[str, Any]:
     if output_config:
         body["output_config"] = output_config
     if instructions:
-        body["system"] = "\n\n".join([part for part in [body.get("system", ""), *instructions] if part])
+        body["system"] = _with_system_tail(body.get("system", ""), instructions)
     return body
 
 

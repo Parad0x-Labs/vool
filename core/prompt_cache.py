@@ -25,11 +25,41 @@ module owns both halves, so the wire and the wallet cannot disagree:
 
 Scope
 -----
-Only the OpenRouter lane with an ``anthropic/`` model gets explicit breakpoints: OpenRouter
-documents ``cache_control`` on content parts for those models and passes it through. Anthropic's
-own OpenAI-compatibility endpoint does not take it, and the automatic providers need nothing on
-the wire. Everything is behind the ``prompt_cache_breakpoints`` runtime flag, OFF by default: with
-the flag off the payload is byte-identical to the one sent before this module existed.
+Two routes carry explicit breakpoints:
+
+* The first-party Claude API (a lane whose recorded protocol is the Messages dialect,
+  ``core.anthropic_messages_protocol``) with a ``claude-`` model. ON by default, no flag: the
+  Messages API takes ``cache_control`` on a ``system`` text block, and the encoder there carries the
+  marker this module puts on the leading system message onto that block. Before this, the Claude
+  key got no cache reads at all (measured: 2.90M input tokens over 250 tasks, all at full price).
+* The OpenRouter lane with an ``anthropic/`` model: OpenRouter documents ``cache_control`` on
+  content parts for those models and passes it through. Behind the ``prompt_cache_breakpoints``
+  runtime flag, OFF by default: with the flag off that payload is byte-identical to the one sent
+  before this module existed.
+
+Every other lane carries nothing: the automatic providers need nothing on the wire.
+
+Why on by default for the Claude key (Anthropic's prompt-caching documentation, read 2026-12-09):
+
+* a prefix shorter than the model's minimum is "processed without caching, and no error is
+  returned": both cache usage counts are 0, so an ignored breakpoint writes nothing and costs
+  nothing. Minimums: 512 tokens on Claude Haiku 5.5, Sonnet 5.5, Opus 5.5, Opus 5, Fable 5.x;
+  1,024 on Opus 4.8, Sonnet 5, Sonnet 4.6; 2,048 on Opus 4.7; 4,096 on Opus 4.6, Opus 4.5,
+  Haiku 4.5;
+* a 5-minute write costs 1.25x the input price and a read 0.1x (0.05x on Opus 5.5 and Sonnet
+  5.5, 0.025x on Fable 5.1/5.2), so one reuse inside five minutes pays the write back
+  (1.25 + 0.1 < 2);
+* the reservation holds the write price for every bare ``claude-`` model before the call
+  (:func:`reservation_cache_plan`), and settlement prices the write from the
+  ``cache_creation_input_tokens`` the response reports, or, for a call the adapter recorded as
+  marked (:func:`record_cache_breakpoints`), the whole prompt when it reports none.
+
+The breakpoint covers ``tools`` and the stable system text (render order is tools, system,
+messages), at most one of the four breakpoints a request may carry. The Messages API folds every
+system message into its one ``system`` field, so the encoder sends that field as two blocks: the
+marked stable lead, then everything else (the per-turn segments, any instruction). A reported cache
+read is still settled at the full input rate (an upper bound of the bill), as before this route
+was marked.
 
 Placement
 ---------
@@ -69,8 +99,23 @@ def _is_anthropic_model(model_id: str) -> bool:
     return model.startswith("anthropic/") or model.startswith("~anthropic/")
 
 
-def cache_breakpoint_plan(*, openrouter_lane: bool, model_id: str, local_runtime: bool = False) -> CachePlan:
+def _is_native_claude_model(model_id: str) -> bool:
+    """A model id as the first-party Claude API names it (``claude-...``), no route prefix."""
+    return str(model_id or "").strip().lower().startswith("claude")
+
+
+def cache_breakpoint_plan(
+    *,
+    openrouter_lane: bool,
+    model_id: str,
+    local_runtime: bool = False,
+    messages_dialect: bool = False,
+) -> CachePlan:
     """Decide whether this call gets explicit breakpoints. Pure: no network, no catalog read.
+
+    ``messages_dialect`` is the lane's recorded protocol (the first-party Claude API). That route
+    is marked for every ``claude-`` model whatever the flag says; every other route is decided
+    exactly as before it existed.
 
     The same answer feeds the wire (:func:`apply_cache_breakpoints`) and the reservation
     (``core.paid_call_reservation``), so a call that may write the cache is always reserved at the
@@ -82,6 +127,8 @@ def cache_breakpoint_plan(*, openrouter_lane: bool, model_id: str, local_runtime
     """
     from core.runtime_flags import flag_enabled
 
+    if messages_dialect and not local_runtime and _is_native_claude_model(model_id):
+        return CachePlan(True, "claude_messages_api", ANTHROPIC_CACHE_WRITE_MULTIPLIER)
     if not flag_enabled("prompt_cache_breakpoints"):
         return CachePlan(False, "flag_off")
     if local_runtime:
@@ -100,7 +147,13 @@ def reservation_cache_plan(model_id: str) -> CachePlan:
     URL); the reservation only sees a provider string, which cannot always tell those routes
     apart. Holding the write price for every route of a markable model keeps the reservation at or
     above what the call can cost.
+
+    A bare ``claude-`` id is the first-party Claude API's naming, whose lane is always marked, so
+    it is held at the write price whatever the flag says and whichever provider string carries it.
     """
+    native = cache_breakpoint_plan(openrouter_lane=False, model_id=model_id, messages_dialect=True)
+    if native.enabled:
+        return native
     return cache_breakpoint_plan(openrouter_lane=True, model_id=model_id)
 
 
@@ -264,6 +317,43 @@ def bills_cache_writes_at_premium(model_id: str) -> bool:
     return model.startswith("anthropic/") or model.startswith("claude")
 
 
+#: The usage key on which the adapter records how many breakpoints the request carried. It is a
+#: fact of the call, made when the call is sent, so settlement can tell a marked call whose
+#: response left out its write count (charged the worst case) from a call that never carried one.
+CACHE_BREAKPOINTS_SENT_KEY = "vool_cache_breakpoints_sent"
+
+
+def count_cache_breakpoints(messages: Any) -> int:
+    """How many ``cache_control`` markers the OpenAI-shaped messages carry."""
+    count = 0
+    for message in messages if isinstance(messages, list) else ():
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            count += sum(1 for part in content if isinstance(part, dict) and "cache_control" in part)
+    return count
+
+
+def record_cache_breakpoints(usage: Any, messages: Any) -> dict[str, Any]:
+    """``usage`` with the breakpoints the request carried recorded on it, when it carried any.
+
+    Called by the adapter on the Claude API route, where the payload it sent is at hand. A request
+    without a marker, or a response that reported no usage at all, gets its usage back unchanged:
+    an empty usage stays empty, so a missing report is still read as missing."""
+    block = dict(usage or {})
+    sent = count_cache_breakpoints(messages)
+    if sent and block:
+        block[CACHE_BREAKPOINTS_SENT_KEY] = sent
+    return block
+
+
+def _breakpoints_recorded(usage: Any) -> bool:
+    try:
+        value = dict(usage or {}).get(CACHE_BREAKPOINTS_SENT_KEY)
+    except Exception:
+        return False
+    return _nonnegative_int(value) not in (None, 0)
+
+
 def cache_write_surcharge_tokens(usage: Any, *, model_id: str, prompt_tokens: int) -> int:
     """Prompt tokens a settlement must price at the cache-write rate, from facts that cannot change.
 
@@ -271,8 +361,11 @@ def cache_write_surcharge_tokens(usage: Any, *, model_id: str, prompt_tokens: in
 
     * The provider reported what it wrote: those tokens, for a model billed a write premium. A
       reported write is billed whatever VOOL's flag says now, and a reported 0 is a real zero.
-    * Nothing reported, for a model VOOL can mark: every prompt token, the worst case. Whether
-      this call carried a breakpoint is not known here, and an unknown write is a liability.
+    * Nothing reported, for a model VOOL can mark on OpenRouter (``anthropic/``): every prompt
+      token, the worst case. Whether that call carried a breakpoint is not known here, and an
+      unknown write is a liability.
+    * Nothing reported, for a call the adapter recorded as carrying a breakpoint
+      (:data:`CACHE_BREAKPOINTS_SENT_KEY`, set on the Claude API route): every prompt token too.
     * Anything else: no surcharge.
     """
     tokens = max(0, int(prompt_tokens))
@@ -281,11 +374,14 @@ def cache_write_surcharge_tokens(usage: Any, *, model_id: str, prompt_tokens: in
     written = cache_write_prompt_tokens(usage)
     if written is not None:
         return min(written, tokens)
-    return tokens if _is_anthropic_model(model_id) else 0
+    if _is_anthropic_model(model_id) or _breakpoints_recorded(usage):
+        return tokens
+    return 0
 
 
 __all__ = [
     "ANTHROPIC_CACHE_WRITE_MULTIPLIER",
+    "CACHE_BREAKPOINTS_SENT_KEY",
     "MIN_CACHEABLE_TOKENS",
     "CachePlan",
     "apply_cache_breakpoints",
@@ -293,6 +389,8 @@ __all__ = [
     "cache_breakpoint_plan",
     "cache_write_prompt_tokens",
     "cache_write_surcharge_tokens",
+    "count_cache_breakpoints",
+    "record_cache_breakpoints",
     "reservation_cache_plan",
     "stable_lead_run_end",
     "unmarked_messages",
