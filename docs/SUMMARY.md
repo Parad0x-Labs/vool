@@ -36,6 +36,7 @@
 * [Prediction markets](guides/prediction-markets.md)
 * [Connect OpenRouter](guides/openrouter.md)
 * [Code with VOOL](guides/coding.md)
+* [Let coding agents read your VOOL memory](guides/memory-for-coding-agents.md)
 * [Skills and plugins](guides/skills-and-plugins.md)
 * [Make your own skill](guides/make-your-own-skill.md)
 * [Build and test a skill](guides/build-and-test-a-skill.md)
