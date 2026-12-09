@@ -6,6 +6,44 @@ description: Notable changes to VOOL.
 
 Entries are added as builds go out to testers. Newest first.
 
+## 0.8.1-beta — 2026-12-09
+
+Downloads: Apple Silicon Mac, Intel Mac, Linux x86_64 and the Android companion on the
+[v0.8.1-beta release](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta). From
+0.8.0-beta, VOOL updates itself when **Go online on its own** is on: press **Update**.
+
+* **Coding agents can read your VOOL memory**, read-only, after one tick in **Settings → Memory**
+  ([how](../guides/memory-for-coding-agents.md)).
+* **Answers look in your files first.** When VOOL has nothing saved, or a lookup is switched off,
+  it reads your files before it answers, and says what it searched when they hold nothing.
+* **Prompt cache** on a direct Claude key and on GPT 5.6 and later, so repeated parts of the
+  prompt cost less ([details](../guides/provider-keys.md#prompt-cache)).
+* **One Privacy switch**, **Extra privacy**, with a **Customize** list. Files go to the cloud model
+  you picked without a stop unless you turn the preview on; the first cloud send shows one notice
+  ([details](../guides/what-leaves-your-computer.md)).
+* **Connections** replaces API Keys in Settings, with **Kalshi and Polymarket**
+  ([prediction markets](../guides/prediction-markets.md)) and sports data services.
+* **Local model apps that ask for a key** can be added, and a model that failed its check can be
+  checked again or used anyway ([local models](../guides/local-models.md)).
+* **Theme and app language stay** for every window and after a restart; **message times** on hover
+  or tap.
+* **Send USDC on Solana Mainnet** from chat; **x402 payments** are built by VOOL's own client and
+  MPP charges are no longer paid.
+* **Free cloud models have their own switch**; saving a cloud key no longer turns them on.
+
+**Fixes**
+* **A Claude API key works with current Claude models.**
+* **Questions about your own past are answered from memory in any language**, and nothing is saved
+  in passing: a message that asks something saves nothing unless you ask VOOL to remember it.
+* **Reading a binary file never shows its raw bytes**, and a PDF goes to the PDF reader.
+* **Spreadsheets:** a column of counts is not read as money.
+* **Startup:** a profile VOOL cannot unlock gives a plain message instead of a silent quit.
+* **Security:** more than sixty text patterns that could slow down on long input run in linear
+  time, and dependencies with published advisories are updated.
+
+Results against Hermes Agent 1.0 on 250 sealed tasks, including where Hermes Agent won:
+[benchmarks](https://github.com/Parad0x-Labs/vool/tree/main/docs/benchmarks) (page `v0.8.1-hermes-1.0`).
+
 ## 0.8.0-beta — 2026-11-29
 
 Downloads: Apple Silicon Mac, Intel Mac and Linux x86_64 on the

@@ -1,14 +1,29 @@
 ---
-description: Review the exact request before files or remembered information go to a cloud model, trim or anonymise it, or keep it on this computer.
+description: What goes to a cloud model, the one Privacy switch, and how to review a request first, trim or anonymise it, or keep it on this computer.
 ---
 
 # See what leaves your computer
 
-When a chat first sends files or remembered information to a cloud model, VOOL shows a
-preview: **See what leaves your computer**. It shows the complete request and where it goes.
-*Nothing is sent until you choose.* With the preview switched off in Settings, your saved
-facts and files go to the cloud model you chose without it; project rules set to ask, and
-private data sent by VOOL's own helper tasks, still ask for a preview.
+Files and things you told VOOL to remember go to the cloud model you picked without a stop.
+The first time anything goes to a cloud model, one notice says what went where, with a link to
+**Settings → Privacy & Permissions**. It never holds the send back, and it does not come back
+after you answer it.
+
+If you want to see each request first, turn on the preview: **See what leaves your computer**.
+It shows the complete request and where it goes, and *nothing is sent until you choose.* Project
+rules set to ask, and private data sent by VOOL's own helper tasks, ask for a preview even when
+it is off.
+
+## One Privacy switch
+
+**Settings → Privacy & Permissions** has a Privacy card with one switch, **Extra privacy**:
+
+* **Off** (the default): files go straight to the model you picked.
+* **On**: the preview is on, and **Web lookups**, web pages and **Go online on its own** are off.
+* **Customize** lists those four ticks to choose one by one; any other mix shows **Custom**.
+
+Turning the switch off from On turns only the preview off, so it never puts VOOL online by itself.
+**Keep VOOL offline**, money and the wallet keep their own settings.
 
 ## Choose what to send
 

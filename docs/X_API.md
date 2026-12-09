@@ -1,8 +1,8 @@
 # X features and spending
 
-In the 0.8.0-beta release. For everyday use, see [X integration](guides/x-integration.md).
+In VOOL 0.8. For everyday use, see [X integration](guides/x-integration.md).
 
-On `main` (after 0.8.0-beta), the feature list, costs, access profile and limits below sit under
+From 0.8.1-beta, the feature list, costs, access profile and limits below sit under
 **Advanced: X features, costs and limits** in the X setup, and the off button reads **Stop X
 requests**.
 
@@ -12,7 +12,7 @@ turn it on, goes through one door that checks your choices and limits, and leave
 ## Off until you choose
 
 - On a fresh install no X feature is enabled and nothing is sent to X.
-- In Settings, under **X features and spending** (0.8.0-beta), you name your X access profile, pick the
+- In Settings, under **X features and spending** (0.8.0-beta; **Advanced: X features, costs and limits** from 0.8.1-beta), you name your X access profile, pick the
   features your X access allows, and set a cost reservation for each one plus four spending
   limits: per call, per chat, per day and per month.
 - Saving a profile with calls enabled asks for a device approval. Turning calls off never asks.

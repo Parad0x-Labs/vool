@@ -3,7 +3,23 @@
 Every benchmark VOOL has published, with the release it belongs to. Each page lists every run,
 including the ones that went worse for VOOL, the setup, the spend and what limits the numbers.
 
-## Newest: head to head on four models
+## Newest: VOOL 0.8.1 against Hermes Agent 1.0
+
+9 December 2026: 250 sealed tasks (210 jobs in a made-up home folder, 40 memory questions), the
+same model for both, graded blind by five judges. Right answers out of 250:
+
+| Same model for both | VOOL | Hermes Agent 1.0 |
+| --- | --- | --- |
+| Claude Haiku 5.5 | **203** | 151 |
+| GPT 6 Luna | **204** | 112 |
+| Claude Sonnet 5.5 | **209** | 180 |
+
+Hermes Agent was better at memory on all three models (36, 38 and 40 of 40 against 30, 32 and 33),
+and on a direct Claude key it was cheaper and faster, because it reads its prompt from Anthropic's
+cache and the VOOL build in this run did not. Costs, times, categories and limits:
+[v0.8.1-hermes-1.0.md](v0.8.1-hermes-1.0.md).
+
+## Head to head on four models (November)
 
 Sealed rerun, 27-28 November 2026: 57 tasks no agent had seen (12 memory questions, 45 jobs in a made-up
 home folder), the same model for VOOL, OpenClaw and Hermes Agent, graded blind. Right answers out of 57:
@@ -42,8 +58,9 @@ every round and the weak spots: [v0.7-memory-locomo.md](v0.7-memory-locomo.md).
 | Benchmark | What it measures | Release | Page |
 | --- | --- | --- | --- |
 | Memory (LoCoMo) | How well VOOL remembers a long conversation, against Hermes Agent, OpenClaw and the whole chat pasted into the prompt | Released in 0.7 | [v0.7-memory-locomo.md](v0.7-memory-locomo.md) |
-| Prompt caching and cost | What caching saves on Claude, and VOOL's cost and answer quality next to Claude Code on the same messages | Off by default; on by default is planned, not released yet | [v0.7.3-prompt-caching.md](v0.7.3-prompt-caching.md) |
+| Prompt caching and cost | What caching saves on Claude, and VOOL's cost and answer quality next to Claude Code on the same messages | Measured on the Claude-through-OpenRouter route, still off by default there. From 0.8.1 the cache is on by default on a direct Claude key and for GPT 5.6 and later | [v0.7.3-prompt-caching.md](v0.7.3-prompt-caching.md) |
 | Computer tasks | Everyday "do this on my computer" requests against OpenClaw and Hermes Agent, blind-graded (rounds 1-2 publish every task and answer) | Released in 0.8 (rounds 1-2 on a 0.8 development build; round 3 a sealed rerun on four models, with the losses) | [v0.8-computer-tasks.md](v0.8-computer-tasks.md) |
+| VOOL 0.8.1 against Hermes Agent 1.0 | 250 sealed tasks on Claude Haiku 5.5, GPT 6 Luna and Claude Sonnet 5.5, blind-graded, with cost and time | 0.8.1 development build; the released 0.8.1 is not re-scored yet | [v0.8.1-hermes-1.0.md](v0.8.1-hermes-1.0.md) |
 
 Page names start with the VOOL release they test. "Released" means that build is out; "planned" means
 the feature is still on its way and the page describes a development build.

@@ -1,5 +1,5 @@
 ---
-description: What is new in VOOL 0.8 - a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
+description: What is new in VOOL 0.8 - a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer and one Privacy switch, coding agents reading your memory, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
 ---
 
 # What's new in 0.8
@@ -8,6 +8,25 @@ VOOL 0.8 is about trust: you can see where each answer came from, what VOOL did,
 cost. It also reaches further: a real browser window, chats from Telegram and Discord, and a
 way to send files to another VOOL. Everything here is off or asks you first until you choose
 otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
+
+## New in 0.8.1
+
+* **Coding agents can read your VOOL memory**, read-only, after one tick in **Settings → Memory**.
+  [Let coding agents read your VOOL memory](memory-for-coding-agents.md)
+* **Answers look in your files first.** When VOOL has nothing saved, or a lookup is switched off,
+  it reads your files before it answers, and says what it searched when they hold nothing.
+* **Lower cloud cost with a prompt cache** on a direct Claude key and on GPT 5.6 and later.
+  [Provider keys](provider-keys.md#prompt-cache)
+* **One Privacy switch.** **Extra privacy** turns the file preview on and the online extras off in
+  one go; **Customize** chooses each one. Files go to the model you picked without a stop while it
+  is off. [What leaves your computer](what-leaves-your-computer.md)
+* **Connections** in Settings for every outside service, **Kalshi and Polymarket**
+  ([Prediction markets](prediction-markets.md)), and **sports data services**.
+* **Local model apps that ask for a key**, and **Use anyway** for a model that failed its check.
+  [Local models](local-models.md)
+* **Your theme and app language stay** for every window and after a restart, and **message times**
+  show when you rest the mouse on a message or tap it.
+* **Send USDC on Solana Mainnet** from chat, with the usual card, PIN and limits. [Wallet](wallet.md)
 
 ## See what VOOL did
 
@@ -26,9 +45,10 @@ otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
   or did the wrong action. [Bug reporting and privacy](../trust/bug-reporting.md)
 * **A clearer first run.** Setup walks you through a few short steps.
   [First run](../getting-started/first-run.md)
-* **See what leaves your computer.** Before files or remembered information first go to a
-  cloud model, VOOL shows the whole request. You can **Send only these parts**, **Replace names
-  and details**, or **Try this with another model**. Nothing is sent until you choose.
+* **See what leaves your computer.** With the preview on, VOOL shows the whole request before
+  files or remembered information go to a cloud model. You can **Send only these parts**,
+  **Replace names and details**, or **Try this with another model**, and nothing is sent until you
+  choose. From 0.8.1 the preview is off until you turn it on with **Extra privacy**.
   [See what leaves your computer](what-leaves-your-computer.md)
 
 ## Your own private model

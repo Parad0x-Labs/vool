@@ -15,7 +15,7 @@ which X features VOOL may use.
 ## Connect X
 
 In **Settings → Connections**, under **Accounts**, press **Connect** next to **X (Twitter)**
-(in the 0.8.0-beta downloads: **Settings → API Keys → X**, then **Connect X**). There are two ways in:
+(before 0.8.1-beta: **Settings → API Keys → X**, then **Connect X**). There are two ways in:
 
 * **Research public posts (Bearer Token).** Paste your app's Bearer Token from
   developer.x.com → your app → Keys and tokens. VOOL asks X for one public profile to check
