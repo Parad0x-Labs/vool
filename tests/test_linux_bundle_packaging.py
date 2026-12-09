@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import socket
@@ -194,13 +195,15 @@ def test_bootstrap_explicit_beta_pin_and_trunk_override_resolve_correct_archives
 
 
 def test_user_install_docs_pin_shell_script_and_source_to_the_beta_tag():
+    # The pinned tag is the release the update channel names, so a version bump moves docs and test together.
+    release = json.loads((ROOT / "config/release/update_channel.json").read_text())["release_version"]
     for name in ("README.md", "docs/INSTALL.md", "docs/getting-started/install.md"):
         content = (ROOT / name).read_text()
         assert "/vool/main/installer/bootstrap_vool.sh" not in content
         assert "/vool/main/installer/bootstrap_vool.ps1" in content
         for line in content.splitlines():
             if "bash bootstrap_vool.sh" in line or 'bash "$tmp"' in line:
-                assert "--ref v0.8.0-beta" in line
+                assert f"--ref v{release}" in line
             if "bootstrap_vool.ps1" in line and " -File " in line:
                 assert "-Ref" not in line
 

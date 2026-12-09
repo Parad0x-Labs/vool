@@ -8,6 +8,7 @@ drift from the runtime fault catalog it is derived from.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -17,22 +18,24 @@ DOCS = REPO_ROOT / "docs"
 
 def test_readme_frontloads_install_and_honest_platform_claims() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    # The release the update channel names is the one the README must lead with and link.
+    version = json.loads((REPO_ROOT / "config/release/update_channel.json").read_text())["release_version"]
     early = "\n".join(readme.splitlines()[:90])
 
     # The flag banner opens the page; the VOOL title sits right under it.
     assert "docs/assets/vool-flag-banner.png" in "\n".join(readme.splitlines()[:3])
     assert '<h1 align="center">VOOL</h1>' in "\n".join(readme.splitlines()[:8])
     assert "local-first personal agent" in readme
-    assert "0.8.0-beta" in early, "current beta version must be stated up front"
+    assert version in early, "current beta version must be stated up front"
     assert "## ⚡ Install" in early or "## Install" in early
-    # v0.8.0-beta is published with app downloads: the README links each one on the
+    # The current beta is published with app downloads: the README links each one on the
     # release, tells people to check the published checksum, and gives the first-open
     # steps for the non-notarized Mac app. Source installation stays documented.
-    release = "https://github.com/Parad0x-Labs/vool/releases/download/v0.8.0-beta/"
+    release = f"https://github.com/Parad0x-Labs/vool/releases/download/v{version}/"
     for asset in (
-        "VOOL-0.8.0-beta-macos-arm64.dmg",
-        "VOOL-0.8.0-beta-macos-x86_64.dmg",
-        "vool-0.8.0-beta-linux-x86_64.tar.gz",
+        f"VOOL-{version}-macos-arm64.dmg",
+        f"VOOL-{version}-macos-x86_64.dmg",
+        f"vool-{version}-linux-x86_64.tar.gz",
     ):
         assert release + asset in early, asset
     assert "SHA-256" in early
