@@ -479,5 +479,12 @@
     "note_refused": "writer",
     "stamp": "writer",
     "receipt_for": "reader"
+  },
+  "core/memory/external_access.py": {
+    "access_file": "configuration",
+    "is_enabled": "configuration",
+    "set_enabled": "configuration",
+    "token_accepted": "authority",
+    "search_rows": "transform"
   }
 }

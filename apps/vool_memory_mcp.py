@@ -87,6 +87,16 @@ def _base_url() -> str:
     return url.rstrip("/")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # the token never follows a redirect
+
+
+# Loopback only: no proxy (an HTTP_PROXY in the agent's environment would otherwise receive the
+# token) and no redirects. _base_url already refuses any host but this computer.
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def _recall(query: str, limit: int) -> dict[str, Any]:
     token = _token()
     if not token:
@@ -96,7 +106,7 @@ def _recall(query: str, limit: int) -> dict[str, Any]:
         f"{_base_url()}/api/memory/recall?{params}", headers={"Authorization": f"Bearer {token}"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:  # loopback only, checked in _base_url
+        with _LOOPBACK_OPENER.open(request, timeout=20) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         try:
