@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "まだありません。VOOL がチャットで確認した事実がここに表示され、どれでも忘れさせることができます。",
     "vx.memory.forget": "忘れる",
     "vx.memory.forget_title": "この項目だけを忘れる",
+    "vx.memory.agents": "このコンピューターのコーディングエージェントに記憶の読み取りを許可する",
+    "vx.memory.agents_hint": "読み取り専用です。VOOL の記憶ツールを追加した Claude Code や Codex などのアプリ向けです。読み取った内容はそのアプリ自身の AI モデルに送られます。初期設定はオフです。",
     "vx.memory.not_removed": "削除されませんでした",
     "vx.memory.reading": "メモリーを読み込み中…",
     "vx.memory.title": "メモリー",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "テニスの日程、ライブスコア、ランキング。有料プラン。",
     "connections.provider.datagolf.what": "ゴルフのランキング、予測、統計。有料プラン。"
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

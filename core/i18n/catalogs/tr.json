@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "Henüz bir şey yok. VOOL'un sohbetlerinizde doğruladığı bilgiler burada listelenir ve herhangi birini unutturabilirsiniz.",
     "vx.memory.forget": "unut",
     "vx.memory.forget_title": "Tam olarak bu kaydı unut",
+    "vx.memory.agents": "Bu bilgisayardaki kodlama ajanlarının hafızamı okumasına izin ver",
+    "vx.memory.agents_hint": "Yalnızca okuma; VOOL hafıza aracını eklediğiniz Claude Code veya Codex gibi uygulamalar için. Okudukları kendi yapay zekâ modellerine gider. Varsayılan olarak kapalı.",
     "vx.memory.not_removed": "kaldırılmadı",
     "vx.memory.reading": "Hafıza okunuyor…",
     "vx.memory.title": "Hafıza",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
     "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

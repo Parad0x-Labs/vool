@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "Kol kas nieko. Faktai, kuriuos VOOL patvirtina jūsų pokalbiuose, rodomi čia, ir bet kurį galite pamiršti.",
     "vx.memory.forget": "užmiršti",
     "vx.memory.forget_title": "Užmiršti būtent šį įrašą",
+    "vx.memory.agents": "Leisti šio kompiuterio programavimo agentams skaityti mano atmintį",
+    "vx.memory.agents_hint": "Tik skaitymas, programoms kaip Claude Code ar Codex, į kurias įdėjote VOOL atminties įrankį. Tai, ką jos perskaito, keliauja į jų pačių DI modelį. Numatytai išjungta.",
     "vx.memory.not_removed": "nepašalinta",
     "vx.memory.reading": "Skaitoma atmintis…",
     "vx.memory.title": "Atmintis",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
     "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

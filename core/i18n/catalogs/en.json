@@ -2187,6 +2187,8 @@
     "vx.memory.empty": "Nothing yet. Facts VOOL confirms in your chats are listed here, and you can forget any of them.",
     "vx.memory.forget": "forget",
     "vx.memory.forget_title": "Forget exactly this entry",
+    "vx.memory.agents": "Let coding agents on this computer read my memory",
+    "vx.memory.agents_hint": "Read-only, for apps like Claude Code or Codex that you add the VOOL memory tool to. What they read goes to their own AI model. Off by default.",
     "vx.memory.not_removed": "not removed",
     "vx.memory.reading": "Reading memory…",
     "vx.memory.title": "Memory",

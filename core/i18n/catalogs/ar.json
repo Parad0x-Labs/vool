@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "لا شيء بعد. الحقائق التي يؤكدها VOOL في محادثاتك تظهر هنا، ويمكنك نسيان أي منها.",
     "vx.memory.forget": "انسَ",
     "vx.memory.forget_title": "انسَ هذا المدخل بالضبط",
+    "vx.memory.agents": "السماح لوكلاء البرمجة على هذا الكمبيوتر بقراءة ذاكرتي",
+    "vx.memory.agents_hint": "للقراءة فقط، لتطبيقات مثل Claude Code أو Codex التي تضيف إليها أداة ذاكرة VOOL. ما تقرؤه يُرسل إلى نموذج الذكاء الاصطناعي الخاص بها. متوقف افتراضيًا.",
     "vx.memory.not_removed": "لم يُزَل",
     "vx.memory.reading": "جارٍ قراءة الذاكرة…",
     "vx.memory.title": "الذاكرة",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
     "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

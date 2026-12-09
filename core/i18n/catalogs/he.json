@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "עדיין כלום. עובדות ש-VOOL מאשר בצ׳אטים שלך מופיעות כאן, ואפשר לשכוח כל אחת מהן.",
     "vx.memory.forget": "שכחו",
     "vx.memory.forget_title": "שכחו בדיוק את הרשומה הזאת",
+    "vx.memory.agents": "לאפשר לסוכני תכנות במחשב הזה לקרוא את הזיכרון שלי",
+    "vx.memory.agents_hint": "קריאה בלבד, לאפליקציות כמו Claude Code או Codex שהוספת להן את כלי הזיכרון של VOOL. מה שהן קוראות נשלח למודל ה-AI שלהן. כבוי כברירת מחדל.",
     "vx.memory.not_removed": "לא הוסר",
     "vx.memory.reading": "קורא זיכרון…",
     "vx.memory.title": "זיכרון",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
     "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

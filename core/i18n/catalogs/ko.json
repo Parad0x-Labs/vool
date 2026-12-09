@@ -2186,6 +2186,8 @@
     "vx.memory.empty": "아직 없습니다. VOOL이 채팅에서 확인한 사실이 여기에 나오며, 무엇이든 잊게 할 수 있습니다.",
     "vx.memory.forget": "잊기",
     "vx.memory.forget_title": "정확히 이 항목만 잊기",
+    "vx.memory.agents": "이 컴퓨터의 코딩 에이전트가 내 기억을 읽도록 허용",
+    "vx.memory.agents_hint": "읽기 전용이며, VOOL 기억 도구를 추가한 Claude Code나 Codex 같은 앱용입니다. 읽은 내용은 해당 앱의 AI 모델로 전송됩니다. 기본값은 꺼짐입니다.",
     "vx.memory.not_removed": "제거되지 않음",
     "vx.memory.reading": "메모리를 읽는 중…",
     "vx.memory.title": "메모리",
@@ -6009,7 +6011,7 @@
     "connections.provider.api_tennis.what": "테니스 일정, 실시간 점수, 랭킹. 유료 요금제.",
     "connections.provider.datagolf.what": "골프 랭킹, 예측, 통계. 유료 요금제."
   },
-  "source_catalog_sha256": "3b16ec2c09ddf8ffc3154917b3aa2f834d36bab8d5fc60a2ea951bdb5c56b357",
+  "source_catalog_sha256": "b3ed70fb4902e7018c12941c7526f380c113e800238114c40fd59368c017a46e",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
