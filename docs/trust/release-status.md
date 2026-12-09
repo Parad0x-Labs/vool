@@ -55,7 +55,7 @@ release.
 | Dictation and voice conversation | The buttons are shown but unavailable in this beta build. |
 | Local models | Before a local model can answer, VOOL checks it once: **Settings → Models & Providers → This Mac** (or **This computer**), then **Use this model**. |
 | Intel Macs | Local models run on the processor and are slow. A long memory answer can time out, so use a cloud model there for now. |
-| Other model apps | **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service reached over `https://` can be added as a [custom endpoint](../guides/provider-keys.md#a-custom-endpoint). Adding an app that asks for a key is fixed after 0.8.0 (see below). |
+| Other model apps | **Find local servers** adds model apps on this computer. An app that asks for a key is added with its key. An app on another computer can't be added there; a service reached over `https://` can be added as a [custom endpoint](../guides/provider-keys.md#a-custom-endpoint). |
 | Private chat | Say "private chat", "don't record this" or "off the record", and nothing from that chat is saved. |
 | Forget | Forget clears VOOL's memory and the matching run history, so the item isn't recalled or listed again, and erases the forgotten words from VOOL's local memory file and its search index. See [Memory](../concepts/memory.md). |
 | PDFs | Read in a locked-down sandbox on macOS and Linux. On Linux this needs bubblewrap or a kernel with Landlock. Scanned PDFs are read with the Mac's own text recognition, so Macs only. |
@@ -65,13 +65,16 @@ release.
 | Phone | The VOOL Companion app is for Android. There is no iPhone app yet. See [Phone](../guides/phone.md). |
 | Media | Media Studio edits video and audio when FFmpeg is installed. Pictures are made only with your own image-service key. VOOL makes no videos. See [Media Studio](../guides/media-studio.md). |
 
-## On `main`, not in the 0.8.0-beta downloads
+## New in 0.8.1-beta
 
-These were added after 0.8.0-beta was published. They are in the source on `main` and ship in the
-next release; the 0.8.0-beta app does not have them.
+These came after 0.8.0-beta; the 0.8.0-beta app does not have them. The full list is in the
+[changelog](../help/changelog.md).
 
 | Change | Where it is described |
 | --- | --- |
+| Coding agents on this computer can read VOOL's memory, read-only, after one tick | [Let coding agents read your VOOL memory](../guides/memory-for-coding-agents.md) |
+| One **Extra privacy** switch; files go to the cloud model you picked without a stop unless you turn the preview on | [What leaves your computer](../guides/what-leaves-your-computer.md) |
+| Prompt cache on a direct Claude key and on GPT 5.6 and later | [Provider keys](../guides/provider-keys.md) |
 | **Connections** replaces **API Keys** in Settings: a Connected card with a light, Test, Change key and Disconnect for every service, and every supported service by category | [Provider keys](../guides/provider-keys.md) |
 | Kalshi and Polymarket connections, and Kalshi bets under your own limits | [Prediction markets](../guides/prediction-markets.md) |
 | A local model app that asks for a key can be added; a model that failed its check can be checked again or used anyway; a custom endpoint on this computer is checked like other model apps | [Local models](../guides/local-models.md) |

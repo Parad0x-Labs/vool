@@ -7,9 +7,39 @@ history is not republished here.
 
 ## [0.8.1-beta] — 2026-12-09
 
-The last big core release of 0.8. Coding agents on your computer can read your memory (off until you allow it), cloud costs drop on keys that cache prompts, and answers look in your own files before saying nothing was found.
+The last big core release of 0.8. Coding agents on your computer can read your memory (off until you allow it), cloud costs drop on keys that cache prompts, and answers look in your own files before saying nothing was found. Results against Hermes Agent 1.0 on 250 sealed tasks: [v0.8.1-hermes-1.0.md](docs/benchmarks/v0.8.1-hermes-1.0.md).
 
 ### Added
+- **Coding agents can read your VOOL memory, read-only.** Claude Code, Codex and other coding
+  agents on this computer can search and list what VOOL remembers through a small MCP server that
+  ships with VOOL. It is off until you tick it in **Settings → Memory**; unticking removes its key.
+  It cannot save or change anything, a forgotten fact is never returned, and what the agent reads
+  goes to that agent's own model. See
+  [Let coding agents read your VOOL memory](docs/guides/memory-for-coding-agents.md).
+- **Prompt cache on a direct Claude key and on GPT 5.6 and later.** VOOL marks the part of its
+  prompt that repeats so the provider can read it from its cache, and the spending ledger prices
+  cache reads and writes from what the provider reports. On 12 fresh tasks through OpenRouter with
+  GPT 6 Luna, 30% of prompt tokens came from the cache and the cost per task fell by about a
+  quarter. Other models send the same request as before.
+- **One Privacy switch.** **Settings → Privacy & Permissions** has a Privacy card with **Extra
+  privacy** and a **Customize** list (file preview, Web lookups, web pages, going online on its own).
+  Off is the default: files go to the cloud model you picked without a stop. The first time
+  anything goes to a cloud model, one notice says what went where and links to this switch; it never
+  blocks the send and does not come back. Money and wallet rules are not part of the switch.
+- **Message times.** Rest the mouse on a message, or tap it, to see when it was written; each
+  working-card line shows when it appeared.
+- **Send USDC on Solana Mainnet** from chat, with the same approval card, PIN and limits as USDT.
+- **Free cloud models have their own switch:** **Off — stay on this computer** in **Settings →
+  Models → Auto backup**. Saving a cloud key no longer turns them on.
+- **A local app can notify you.** A dashboard or script on this computer can put a notice in VOOL's
+  bell, on the Mac and on your phone, under its own name.
+- **Model-written web lookups ask first.** With Web lookups on, an address or search the model wrote
+  itself (not one you typed or a search returned) waits for one card. A link in an answer that hides
+  part of its address shows the full address before it opens.
+- **Quotes for platinum and palladium**, and a plain answer when nothing can quote an asset.
+- **Unit conversion, percentages and plain sums** are computed, in any language.
+- **Skills:** bring in a skill zip by naming its path, and a turned-on tool skill is picked by what
+  you ask, even when no word matches.
 - **Connections.** Settings → API Keys becomes **Connections**: a Connected card shows every
   service you connected with its light (Working, Needs attention, or not checked yet), **Test**,
   **Change key** and **Disconnect**, and below it every supported service by category, with
@@ -34,6 +64,15 @@ The last big core release of 0.8. Coding agents on your computer can read your m
   data yet.
 
 ### Changed
+- **Answers look in your files before saying nothing was found.** When a part of VOOL has nothing
+  to answer with ("not saved", "Web lookups are off", "Crypto is switched off"), VOOL reads your
+  files first. If they hold the answer, you get it; if not, the reply says what was searched.
+- **Your theme and app language stay** for every VOOL window and after a restart. Status lights in
+  Settings are brighter, and a Connected service shows a green dot.
+- **Replies VOOL writes itself come in the language you asked in**, including the file search.
+- **Settings** sections open with a short glance of what is set.
+- **A chat's file approval lasts for the conversation**, so you are not asked again on every turn.
+- **The phone app's version follows the VOOL release.**
 - **x402 payments are built by VOOL's own client.** Paying a site in USDC or SOL on Solana, and in
   USDC on Base, no longer goes through Solana pay-kit or the x402 Foundation SDK. The payment is the
   same canonical x402 `exact` payment, still signed only after the wallet checks it moves exactly
@@ -43,10 +82,43 @@ The last big core release of 0.8. Coding agents on your computer can read your m
 - The optional `pay` and `x402` extras are gone, and with them anchorpy, web3 and the older Solana
   library they pulled in.
 
+### Fixed
+- **A Claude API key works with current Claude models.** Claude 5.5 models refused VOOL's requests
+  on a direct key; VOOL now talks to them in Anthropic's own format and knows their prices.
+- **Questions about your own past are answered from memory in any language**, and a "remember this"
+  said beside a question is kept while the question is answered.
+- **Nothing is kept in passing.** A message that asks a question or makes a request saves nothing to
+  memory unless you ask VOOL to remember it, and a forget that also asks for something else erases
+  only what you named.
+- **Files:** reading a binary file never returns its raw bytes, and a PDF goes to the PDF reader. A
+  named skill package goes to the import card instead of the file search.
+- **Spreadsheets:** a column of counts is not read as money, and a totals question that names a CSV
+  uses that file or says it is not there.
+- **Startup:** an identity record VOOL cannot unlock gives a plain message instead of a silent quit.
+- **Lend a job:** Revoke answers while a lent job is running, and large photos stay inside the
+  worker's memory.
+- **Plugin folder notice and Rescan** read in the app language.
+- A turn that answers in plain text says when its skill's tools did not run.
+
+### Security
+- More than sixty text-reading patterns that could slow down on long input now run in linear time
+  (code scanning alerts closed).
+- Updated dependencies with published advisories (pypdf, reportlab, filelock, and the phone app's
+  build tools).
+- Skill Codex publisher names that only look like VOOL's are kept back.
+- The badge issuer list answers to its own owner key instead of the registry root key.
+
 ### Removed
+- The UsePod and Eyebrow plugins and every trace of them in VOOL.
 - **MPP charges** (the Machine Payments Protocol `Payment` challenge) are no longer paid. A site
   that asks only for MPP gets a plain refusal that names it, and an MPP charge parked by an earlier
   version is never quoted or paid.
+
+### Updating
+- **From 0.8.0-beta:** with **Go online on its own** on, the update notice comes by itself. Press
+  **Update**; if the update fails, 0.8.0 comes back. Your chats, memory and settings stay in your
+  profile.
+- **From an older version:** download 0.8.1-beta and install it over your current one.
 
 ## [0.8.0-beta] — 2026-11-29
 

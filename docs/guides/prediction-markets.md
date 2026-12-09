@@ -4,8 +4,7 @@ description: Connect Kalshi and Polymarket, see your balance and positions, let 
 
 # Prediction markets
 
-> **Not in the 0.8.0-beta downloads.** Prediction markets were added on `main` after 0.8.0 and
-> ship in the next release. The 0.8.0-beta app has no Prediction markets section.
+> **New in 0.8.1-beta.** The 0.8.0-beta app has no Prediction markets section.
 
 VOOL can connect to your **Kalshi** and **Polymarket** accounts to read your balance and the value
 of your positions. Polymarket is read-only. On Kalshi, VOOL can also place bets for you, but only
