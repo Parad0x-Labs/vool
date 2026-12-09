@@ -642,11 +642,8 @@ def _bound_judge(source_context: object) -> Callable[[str], str] | None:
     return getattr(_THIS_THREAD, "judge", None)
 
 
-def _judged_for_the_turn(
-    prompt: str, source_context: object, parse: Callable[[str], str | None] | None = None
-) -> str | None:
-    """``"yes"`` / ``"no"`` from the judge bound for this turn, or None: no judge bound, a failed call, an
-    unreadable answer. None is what "no local model" always was: the caller decides nothing on it."""
+def _answer_for_the_turn(prompt: str, source_context: object) -> str | None:
+    """The text the judge bound for this turn answered *prompt* with, or None: no judge bound, a failed call."""
     judge = _bound_judge(source_context)
     if judge is None:
         # Nothing was asked, so nothing failed: a routing call's own failure, read by the front door after every
@@ -655,9 +652,19 @@ def _judged_for_the_turn(
             _LAST_FAILURE["reason"] = "no_keep_judge_model"
         return None
     try:
-        content = str(judge(prompt) or "")
+        return str(judge(prompt) or "")
     except Exception as exc:
         _LAST_FAILURE["reason"] = f"turn_judge:{type(exc).__name__}"
+        return None
+
+
+def _judged_for_the_turn(
+    prompt: str, source_context: object, parse: Callable[[str], str | None] | None = None
+) -> str | None:
+    """``"yes"`` / ``"no"`` from the judge bound for this turn, or None: no judge bound, a failed call, an
+    unreadable answer. None is what "no local model" always was: the caller decides nothing on it."""
+    content = _answer_for_the_turn(prompt, source_context)
+    if content is None:
         return None
     decision = (parse or parse_followup_decision)(content)
     if decision is None:
@@ -3156,6 +3163,78 @@ _KEEP_KINDS = {"remember": "yes", "tell": "yes", "dont": "no"}
 #: `_keep_wanted_prompt`'s answer as an ask to keep: only "remember" asks for it.
 _KEEP_ASKED = {"remember": "yes", "tell": "no", "dont": "no"}
 
+#: The keep question's own answer, held by turn and folded message. `arbitrate_keep_asked` and
+#: `arbitrate_keep_wanted` put the SAME prompt to the same model and read the one answer two ways, and a keep beside
+#: an ask is put to both in one turn (`core.persistent_memory._judged_memory_door`, whose trim loop can also ask the
+#: first reading again for a part of the message). A second call sends identical bytes for identical text and buys
+#: nothing: the second reading parses the answer this holds. Only an answer at least one reading understood is held;
+#: a failed or unreadable one is asked again exactly as before.
+_KEEP_ANSWERS: OrderedDict[tuple[str, str], str] = OrderedDict()
+_KEEP_ANSWERS_KEPT = 64
+_KEEP_ANSWERS_LOCK = threading.Lock()
+
+
+def _keep_answer_key(message: str, source_context: object) -> tuple[str, str]:
+    """Where the keep question's answer is held: the turn and the whitespace-folded, case-folded message. ``("", "")``
+    outside a turn, which is never held: a message answered outside one has no turn to keep it for."""
+    turn = _turn_key(source_context)
+    if not turn:
+        return "", ""
+    return turn, " ".join(str(message or "").split()).casefold()
+
+
+def forget_keep_answers() -> None:
+    """Drop the held keep answers (a test's isolation; nothing in the runtime needs to call this)."""
+    with _KEEP_ANSWERS_LOCK:
+        _KEEP_ANSWERS.clear()
+
+
+def _hold_keep_answer(key: tuple[str, str], content: str) -> None:
+    with _KEEP_ANSWERS_LOCK:
+        _KEEP_ANSWERS[key] = content
+        _KEEP_ANSWERS.move_to_end(key)
+        while len(_KEEP_ANSWERS) > _KEEP_ANSWERS_KEPT:
+            _KEEP_ANSWERS.popitem(last=False)
+
+
+def _keep_answer(
+    message: str,
+    *,
+    operation: str,
+    reader: Callable[[str], str | None],
+    request_id: str = "",
+    chat_id: str = "",
+    source_context: dict[str, object] | None = None,
+) -> str | None:
+    """``"yes"`` / ``"no"`` to the keep question for *message*, asked at most once per turn: `reader` reads the one
+    answer. None when nothing judged it, which is never held."""
+    prompt = _keep_wanted_prompt(message)
+    model = _judge_model_for(source_context)
+    key = _keep_answer_key(message, source_context)
+    if key[0]:
+        with _KEEP_ANSWERS_LOCK:
+            held = _KEEP_ANSWERS.get(key)
+        if held is not None:
+            # The call this replaces started by clearing the turn's last failure (`arbitrate_followup` does), and
+            # the front door reads that after the turn's judgements: a held answer clears it the same way.
+            if model:
+                _LAST_FAILURE["reason"] = ""
+            return reader(held)
+
+    def _asked(content: str) -> str | None:
+        decision = reader(content)
+        if decision is not None and key[0]:
+            _hold_keep_answer(key, content)
+        return decision
+
+    if not model:
+        return _judged_for_the_turn(prompt, source_context, _asked)
+    return arbitrate_followup(
+        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
+        prompt=prompt, operation=operation, model=model, runner_role="general",
+        call_role=_judgement_role(), parse=_asked,
+    )
+
 
 def _keep_asked_reader(content: str) -> str | None:
     return _named_answer(content, _KEEP_ASKED)
@@ -3173,13 +3252,9 @@ def arbitrate_keep_asked(
     the other way: a keep beside a question is saved only when it was asked for."""
     if not str(message or "").strip():
         return None
-    model = _judge_model_for(source_context)
-    if not model:
-        return _judged_for_the_turn(_keep_wanted_prompt(message), source_context, _keep_asked_reader)
-    return arbitrate_followup(
-        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
-        prompt=_keep_wanted_prompt(message), operation="keep_asked_arbitration", model=model,
-        runner_role="general", call_role=_judgement_role(), parse=_keep_asked_reader,
+    return _keep_answer(
+        message, operation="keep_asked_arbitration", reader=_keep_asked_reader,
+        request_id=request_id, chat_id=chat_id, source_context=source_context,
     )
 
 
@@ -3217,13 +3292,9 @@ def arbitrate_keep_wanted(
     keep it, None when nothing judged it. Same call path as the other judgements."""
     if not str(message or "").strip():
         return None
-    model = _judge_model_for(source_context)
-    if not model:
-        return _judged_for_the_turn(_keep_wanted_prompt(message), source_context, _keep_refused_reader)
-    return arbitrate_followup(
-        "", "", "", request_id=request_id, chat_id=chat_id, source_context=source_context,
-        prompt=_keep_wanted_prompt(message), operation="keep_wanted_arbitration", model=model,
-        runner_role="general", call_role=_judgement_role(), parse=_keep_refused_reader,
+    return _keep_answer(
+        message, operation="keep_wanted_arbitration", reader=_keep_refused_reader,
+        request_id=request_id, chat_id=chat_id, source_context=source_context,
     )
 
 
