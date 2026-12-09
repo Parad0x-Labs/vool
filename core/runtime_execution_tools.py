@@ -6060,27 +6060,35 @@ def _is_probably_text(path: Path) -> bool:
     return _bytes_look_like_text(sample)
 
 
-def _pdf_text_for_read(path: Path) -> tuple[str | None, str]:
-    """A read of a PDF is a read of its text: (the text layer, "") when the file is a PDF whose text was read,
-    (None, why) when it is a PDF whose text could not be read (a scan, a broken file), (None, "") when it is no PDF.
-
-    The same reader as pdf.extract_text (core.pdf_tools.extract_text), so a model that reaches a PDF through
-    read_file gets what the PDF tool would have given it, never the file's raw bytes."""
+def _is_pdf(path: Path) -> bool:
     try:
         with path.open("rb") as stream:
-            if not stream.read(5).startswith(b"%PDF-"):
-                return None, ""
+            return stream.read(5).startswith(b"%PDF-")
     except OSError:
-        return None, ""
-    try:
-        from core import pdf_tools
+        return False
 
-        result = pdf_tools.extract_text(str(path))
-    except Exception as exc:  # the reader's own failure, said plainly
-        return None, f"its text could not be read ({type(exc).__name__})"
-    if str(result.get("status") or "") == "ok" and str(result.get("text") or "").strip():
-        return str(result.get("text") or ""), ""
-    return None, str(result.get("reason") or "its text could not be read")
+
+def _pdf_is_read_by_its_own_reader(shown: str, *, intent: str, tool_surface: str) -> RuntimeExecutionResult:
+    """A read_file of a PDF: no bytes, and no second copy of the PDF reader either.
+
+    A PDF's text has one reader, pdf.extract_text (a scan: pdf.ocr), under that intent's own permit, limits and
+    failures. read_file once handed on "%PDF-1.x ... stream" as text (Mac recheck on main e7a7e77d); running the PDF
+    reader inside read_file instead put a second, ungoverned route to it beside the real one, so a PDF the PDF
+    reader could not open came back "recovered" through read_file (the files loop's raw-text fallback).
+    So read_file names the file and the tool that reads it, and the model's next call reads it there."""
+    text = (
+        f"File `{shown}` is a PDF. read_file gives plain text files only: read this PDF's text with "
+        "pdf.extract_text, or with pdf.ocr if it is a scan."
+    )
+    return RuntimeExecutionResult(
+        handled=True, ok=False, status="pdf_needs_pdf_reader", response_text=text,
+        details={
+            "path": shown,
+            "observation": _tool_observation(
+                intent=intent, tool_surface=tool_surface, ok=False, status="pdf_needs_pdf_reader", path=shown,
+            ),
+        },
+    )
 
 
 def _list_files(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExecutionResult:
@@ -6842,22 +6850,11 @@ def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None =
                 ),
             },
         )
-    pdf_text, pdf_problem = _pdf_text_for_read(target)
-    if pdf_problem:
-        return RuntimeExecutionResult(
-            handled=True,
-            ok=False,
-            status="no_text_layer",
-            response_text=f"Local file `{_home_relative_label(target)}` is a PDF, and {pdf_problem}.",
-            details={
-                "path": _home_relative_label(target),
-                "observation": _tool_observation(
-                    intent="machine.read_file", tool_surface="machine", ok=False, status="no_text_layer",
-                    path=_home_relative_label(target),
-                ),
-            },
+    if _is_pdf(target):
+        return _pdf_is_read_by_its_own_reader(
+            _home_relative_label(target), intent="machine.read_file", tool_surface="machine",
         )
-    if pdf_text is None and not _is_probably_text(target):
+    if not _is_probably_text(target):
         return RuntimeExecutionResult(
             handled=True,
             ok=False,
@@ -6877,7 +6874,7 @@ def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None =
     start_line = max(1, int(arguments.get("start_line") or 1))
     max_lines = max(1, min(int(arguments.get("max_lines") or _READ_FILE_DEFAULT_LINES), _READ_FILE_CEILING))
     verbatim = bool(arguments.get("verbatim", False))
-    full_text = pdf_text if pdf_text is not None else target.read_text(encoding="utf-8", errors="replace")
+    full_text = target.read_text(encoding="utf-8", errors="replace")
     content_hash = content_sha256(full_text)
     content = full_text.splitlines()
     chunk = content[start_line - 1 : start_line - 1 + max_lines]
@@ -7796,24 +7793,11 @@ def _read_file(
                     ),
                 },
             )
-    pdf_text, pdf_problem = _pdf_text_for_read(target)
-    if pdf_problem:
-        shown = _relative_path(target, workspace_root=workspace_root)
-        return RuntimeExecutionResult(
-            handled=True, ok=False, status="no_text_layer",
-            response_text=f"File `{shown}` is a PDF, and {pdf_problem}.",
-            details={
-                "path": shown,
-                "observation": _tool_observation(
-                    intent="workspace.read_file", tool_surface="workspace", ok=False, status="no_text_layer", path=shown,
-                ),
-            },
+    if _is_pdf(target):
+        return _pdf_is_read_by_its_own_reader(
+            _relative_path(target, workspace_root=workspace_root), intent="workspace.read_file", tool_surface="workspace",
         )
-    if pdf_text is not None:
-        readable = True
-        raw_bytes = pdf_text.encode("utf-8")
-    else:
-        readable = _bytes_look_like_text(raw_bytes) if raw_bytes is not None else _is_probably_text(target)
+    readable = _bytes_look_like_text(raw_bytes) if raw_bytes is not None else _is_probably_text(target)
     if not readable:
         return RuntimeExecutionResult(
             handled=True,

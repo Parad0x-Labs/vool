@@ -1,10 +1,10 @@
-"""A read_file of a PDF gives the PDF's text, never its raw bytes.
+"""A read_file of a PDF never gives the PDF's raw bytes, and never reads the PDF behind the PDF reader's back.
 
 Mac recheck on main e7a7e77d (qwen3:8b, from source): with pdf-document-review and pdf-share-check on, the model
 reached the PDFs through workspace.read_file and machine.read_file and got "%PDF-1.x ... stream ..." as the file's
-"text": the NUL sniff passed them, since a PDF often carries no NUL byte up front. Both readers now read a PDF's
-text layer with the same reader as pdf.extract_text, say so plainly when a PDF has none (a scan), and refuse other
-binary formats by their opening bytes. Wording and file names are fresh.
+"text": the NUL sniff passed them, since a PDF often carries no NUL byte up front. A PDF's text has one reader,
+pdf.extract_text (pdf.ocr for a scan), under its own permit and failures; read_file now names the file as a PDF and
+points to that reader, and refuses other binary formats by their opening bytes. Wording and file names are fresh.
 """
 from __future__ import annotations
 
@@ -39,32 +39,41 @@ def _workspace_read(root: Path, rel: str):
     return _read_file({"path": rel}, workspace_root=root)
 
 
-def test_the_machine_reader_gives_a_pdfs_text(home):
+def _says_pdf_reader_and_no_bytes(result, shown: str) -> None:
+    assert result.ok is False
+    assert result.status == "pdf_needs_pdf_reader"
+    assert shown in result.response_text and "pdf.extract_text" in result.response_text
+    for noise in ("%PDF", "endobj", "stream", "Rent: 42.00"):
+        assert noise not in result.response_text
+
+
+def test_the_machine_reader_points_a_pdf_to_the_pdf_reader(home):
     pdf = home / "Downloads" / "plot-14-lease.pdf"
     pdf.write_bytes(pdf_with_text(_LINES))
-    result = _machine_read(pdf)
-    assert result.ok, result.response_text
-    assert "Rent: 42.00 per season" in result.response_text
-    assert "%PDF" not in result.response_text and "endobj" not in result.response_text
+    _says_pdf_reader_and_no_bytes(_machine_read(pdf), "plot-14-lease.pdf")
 
 
-def test_the_workspace_reader_gives_a_pdfs_text(tmp_path):
+def test_the_workspace_reader_points_a_pdf_to_the_pdf_reader(tmp_path):
     root = tmp_path / "project"
     root.mkdir()
     (root / "lease.pdf").write_bytes(pdf_with_text(_LINES))
-    result = _workspace_read(root, "lease.pdf")
-    assert result.ok, result.response_text
-    assert "Tenant: R. Okafor" in result.response_text
-    assert "%PDF" not in result.response_text
+    _says_pdf_reader_and_no_bytes(_workspace_read(root, "lease.pdf"), "lease.pdf")
 
 
-def test_a_scanned_pdf_says_it_has_no_text_and_gives_no_bytes(home):
+def test_a_scanned_pdf_is_pointed_to_ocr_and_gives_no_bytes(home):
     pdf = home / "Downloads" / "permit-scan.pdf"
     pdf.write_bytes(scanned_pdf(["PERMIT 0093"]))
     result = _machine_read(pdf)
-    assert result.ok is False
-    assert result.status == "no_text_layer"
-    assert "is a PDF" in result.response_text and "%PDF" not in result.response_text
+    assert result.ok is False and result.status == "pdf_needs_pdf_reader"
+    assert "pdf.ocr" in result.response_text and "%PDF" not in result.response_text
+
+
+def test_the_pdf_tool_still_reads_the_text_read_file_points_to(home):
+    from core.pdf_tools import extract_text
+
+    pdf = home / "Downloads" / "plot-14-lease.pdf"
+    pdf.write_bytes(pdf_with_text(_LINES))
+    assert "Tenant: R. Okafor" in str(extract_text(str(pdf)).get("text") or "")
 
 
 @pytest.mark.parametrize("name", ["notes.docx", "photo.png", "skill.zip"])

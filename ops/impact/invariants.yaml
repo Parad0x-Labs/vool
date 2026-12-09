@@ -363,20 +363,22 @@ invariants:
     surfaces:
       - core/skill_keys.py
 
-  - id: INV-A-FILE-READ-GIVES-TEXT-NEVER-RAW-BYTES
+  - id: INV-A-FILE-READ-NEVER-GIVES-RAW-BYTES
     statement: >
       Reading one of the owner's files hands on words, never a binary file's raw bytes: a PDF read
-      through the workspace or the machine reader gives its text, a PDF with no text layer says so
-      and gives nothing else, other binary formats (zip, images, archives) are refused as text,
-      and a plain text file still reads as before.
-    scenario: "A tool skill reads the club statement PDF in Downloads and quotes its lines, not '%PDF-1.7 ...' and stream bytes."
+      through the workspace or the machine reader is named as a PDF and pointed to the PDF reader
+      (pdf.extract_text, pdf.ocr for a scan), which alone reads its text under its own permit and
+      failures; other binary formats (zip, images, archives) are refused as text, and a plain text
+      file still reads as before.
+    scenario: "A tool skill asks read_file for the club statement PDF in Downloads, is told to use the PDF reader, and quotes its lines from there, never '%PDF-1.7 ...' and stream bytes."
     severity: major
     proofs:
-      - tests/test_a_file_read_of_a_pdf_gives_its_text_not_its_bytes.py
+      - tests/test_a_file_read_of_a_pdf_never_gives_its_bytes.py
     surfaces:
       - core/runtime_execution_tools.py::_bytes_look_like_text
       - core/runtime_execution_tools.py::_is_probably_text
-      - core/runtime_execution_tools.py::_pdf_text_for_read
+      - core/runtime_execution_tools.py::_is_pdf
+      - core/runtime_execution_tools.py::_pdf_is_read_by_its_own_reader
       - core/runtime_execution_tools.py::_read_machine_file
       - core/runtime_execution_tools.py::_read_file
 
