@@ -6041,12 +6041,54 @@ def _iter_workspace_files(
     )
 
 
+#: File openings that mark bytes no text reader should hand on as text, whatever the first 4 KB hold. A PDF or a zip
+#: (docx, xlsx, a skill package) often carries no NUL byte up front, so the NUL sniff alone passed it, and a model
+#: that asked read_file for a PDF got "%PDF-1.7 ... stream x\x9c..." as the file's text (Mac recheck on main
+#: e7a7e77d: pdf-document-review and pdf-share-check answered from that).
+_BINARY_OPENINGS = (b"%PDF-", b"PK\x03\x04", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"\x1f\x8b", b"7z\xbc\xaf")
+
+
+def _bytes_look_like_text(sample: bytes) -> bool:
+    return b"\x00" not in sample[:4096] and not sample.startswith(_BINARY_OPENINGS)
+
+
 def _is_probably_text(path: Path) -> bool:
     try:
         sample = path.read_bytes()[:4096]
     except Exception:
         return False
-    return b"\x00" not in sample
+    return _bytes_look_like_text(sample)
+
+
+def _is_pdf(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            return stream.read(5).startswith(b"%PDF-")
+    except OSError:
+        return False
+
+
+def _pdf_is_read_by_its_own_reader(shown: str, *, intent: str, tool_surface: str) -> RuntimeExecutionResult:
+    """A read_file of a PDF: no bytes, and no second copy of the PDF reader either.
+
+    A PDF's text has one reader, pdf.extract_text (a scan: pdf.ocr), under that intent's own permit, limits and
+    failures. read_file once handed on "%PDF-1.x ... stream" as text (Mac recheck on main e7a7e77d); running the PDF
+    reader inside read_file instead put a second, ungoverned route to it beside the real one, so a PDF the PDF
+    reader could not open came back "recovered" through read_file (the files loop's raw-text fallback).
+    So read_file names the file and the tool that reads it, and the model's next call reads it there."""
+    text = (
+        f"File `{shown}` is a PDF. read_file gives plain text files only: read this PDF's text with "
+        "pdf.extract_text, or with pdf.ocr if it is a scan."
+    )
+    return RuntimeExecutionResult(
+        handled=True, ok=False, status="pdf_needs_pdf_reader", response_text=text,
+        details={
+            "path": shown,
+            "observation": _tool_observation(
+                intent=intent, tool_surface=tool_surface, ok=False, status="pdf_needs_pdf_reader", path=shown,
+            ),
+        },
+    )
 
 
 def _list_files(arguments: dict[str, Any], *, workspace_root: Path) -> RuntimeExecutionResult:
@@ -6807,6 +6849,10 @@ def _read_machine_file(arguments: dict[str, Any], *, project_root: Path | None =
                     path=_home_relative_label(target),
                 ),
             },
+        )
+    if _is_pdf(target):
+        return _pdf_is_read_by_its_own_reader(
+            _home_relative_label(target), intent="machine.read_file", tool_surface="machine",
         )
     if not _is_probably_text(target):
         return RuntimeExecutionResult(
@@ -7747,7 +7793,11 @@ def _read_file(
                     ),
                 },
             )
-    readable = b"\x00" not in raw_bytes[:4096] if raw_bytes is not None else _is_probably_text(target)
+    if _is_pdf(target):
+        return _pdf_is_read_by_its_own_reader(
+            _relative_path(target, workspace_root=workspace_root), intent="workspace.read_file", tool_surface="workspace",
+        )
+    readable = _bytes_look_like_text(raw_bytes) if raw_bytes is not None else _is_probably_text(target)
     if not readable:
         return RuntimeExecutionResult(
             handled=True,
