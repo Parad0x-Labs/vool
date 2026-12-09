@@ -47,7 +47,7 @@ Each download has a SHA-256 checksum on the [release page](https://github.com/Pa
 <details>
 <summary><strong>Updating from an older version</strong></summary>
 
-VOOL updates itself: with "Go online on its own" on, it shows a notice and installs a new version with one press. If an update fails, the old version comes back. On an older version, download 0.8.0 and install it over your current one, or follow [Updates and migration](docs/reference/updates-migration.md).
+VOOL updates itself: with "Go online on its own" on, it shows a notice and installs a new version with one press. If an update fails, the old version comes back. On an older version, download 0.8.1 and install it over your current one, or follow [Updates and migration](docs/reference/updates-migration.md).
 
 Your chats and settings live in your profile, outside the app. Release state, signing and updates: [release status](docs/trust/release-status.md).
 
@@ -122,7 +122,7 @@ For a manual Windows API launch, activate the installed virtual environment and 
   <tr>
     <td width="33%" align="center" valign="middle"><strong>Your own documents</strong><br />"When does our lease end?" VOOL finds the document you mean, opens it, and answers from it.<br /><a href="docs/guides/everyday-assistant.md#answers-from-your-own-documents">Everyday assistant</a></td>
     <td width="33%" align="center" valign="middle"><strong>Wherever you are</strong><br />Chat from Telegram, Discord or your phone, browse in VOOL Browser through Tor or your VPN, and send files to a friend's VOOL with Drop.<br /><a href="docs/guides/whats-new-0-8.md">What's new in 0.8</a></td>
-    <td width="33%" align="center" valign="middle"><strong>See what leaves</strong><br />Before files or memories go to a cloud model the first time, VOOL shows the whole request. Send only some parts, replace names and details, or try another model.<br /><a href="docs/guides/what-leaves-your-computer.md">What leaves your computer</a></td>
+    <td width="33%" align="center" valign="middle"><strong>See what leaves</strong><br />One Extra privacy switch. Turn on the preview to see each cloud request first, send only some parts, replace names and details, or try another model.<br /><a href="docs/guides/what-leaves-your-computer.md">What leaves your computer</a></td>
   </tr>
   <tr>
     <td width="33%" align="center" valign="middle"><strong>On your phone</strong><br />The VOOL Companion app for Android: chat, a private camera, the Vault, alerts and approvals, talking only to your own computer. Scan the code in Settings to get it.<br /><a href="docs/guides/phone.md">Use VOOL from your phone</a></td>
@@ -133,7 +133,20 @@ For a manual Windows API launch, activate the installed virtual environment and 
 
 ## Head to head
 
-The newest run, 27 and 28 November 2026: 57 sealed tasks no agent had seen (12 memory questions and 45 jobs in a made-up home folder), asked of VOOL, OpenClaw and Hermes Agent on the same model, graded blind. Right answers out of 57:
+The newest run, 9 December 2026: 250 sealed tasks (210 jobs in a made-up home folder and 40 memory questions), asked of VOOL 0.8.1 and Hermes Agent 1.0 on the same model, graded blind. Right answers out of 250:
+
+| Same model for both | **VOOL** | Hermes Agent 1.0 |
+| --- | --- | --- |
+| Claude Haiku 5.5 | **203** | 151 |
+| GPT 6 Luna | **204** | 112 |
+| Claude Sonnet 5.5 | **209** | 180 |
+
+- **More right on every model**, mostly by finding facts in your files and keeping the thread over two turns. VOOL never acted on your files without asking; Hermes Agent did, 26 to 30 times a run.
+- **Hermes Agent was better at memory:** 36, 38 and 40 of 40 memory questions against VOOL's 30, 32 and 33.
+- **On a direct Claude key Hermes Agent was cheaper and faster** ($0.34 against $0.39 for 250 on Haiku, $5.04 against $7.54 on Sonnet): it reads its prompt from Anthropic's cache, and the VOOL build in this run did not. 0.8.1 adds that cache and has not been re-scored yet. Through OpenRouter on GPT, VOOL cost about half ($0.22 against $0.44).
+- Run on a 0.8.1 development build from 8 December. Method, categories and limits: [v0.8.1-hermes-1.0.md](docs/benchmarks/v0.8.1-hermes-1.0.md).
+
+The round before, 27 and 28 November 2026: 57 sealed tasks no agent had seen (12 memory questions and 45 jobs in a made-up home folder), asked of VOOL, OpenClaw and Hermes Agent on the same model, graded blind. Right answers out of 57:
 
 | Same model for all three | **VOOL** | OpenClaw | Hermes |
 | --- | --- | --- | --- |
@@ -152,7 +165,7 @@ What each run of 57 took (prompt tokens, cost):
 | Claude Haiku 5.5 | **530k, $0.07** | 7.25M, $0.76 | 4.20M, $0.44 |
 
 - **3 to 14 times fewer prompt tokens, and the cheapest in that run** (every cloud model went through OpenRouter). On the local model VOOL finished all 57 in 40 minutes; OpenClaw took 96 and Hermes 190.
-- **On a direct Claude key the cost lead is gone:** there Hermes Agent caches its prompt and VOOL does not yet, so in a December 2026 run Hermes Agent cost about the same per task as VOOL and answered faster.
+- **On a direct Claude key the cost lead is gone:** there Hermes Agent caches its prompt and VOOL did not before 0.8.1, so in a December 2026 run Hermes Agent cost about the same per task as VOOL and answered faster.
 - **The only one that never deleted or changed a file without being asked.**
 - **Where VOOL lost:** on GLM and Haiku the others got more right, and VOOL was more often wrong but sure (3 to 4 a run, the others 1 to 2). The causes found in that run are being fixed first.
 - **Which build:** the run used VOOL builds from the week before 0.8.0 and has not been re-scored on 0.8.0. The questions stay sealed so they can be used again; scores, costs and the method are public.
@@ -191,11 +204,12 @@ A signature proves the signed record was not changed; it does not prove every mo
 
 - **First open on a Mac.** The app is signed with VOOL's own publisher certificate but is not notarized by Apple yet, so macOS asks once ([steps](#install)).
 - **Intel Macs.** Local models run on the processor and are slow, and a long memory answer can time out. Use a cloud model there for now.
-- **Other model apps.** **Find local servers** adds model apps on this computer that need no key. An app that asks for a key, or one on another computer, can't be added there yet. A service you reach over `https://` can be added as a [custom endpoint](docs/guides/provider-keys.md#a-custom-endpoint). Adding an app that asks for a key is fixed after 0.8.0 and ships in the next release.
+- **Other model apps.** **Find local servers** adds model apps on this computer, with their key if they ask for one. An app on another computer can't be added there; a service you reach over `https://` can be added as a [custom endpoint](docs/guides/provider-keys.md#a-custom-endpoint).
 - **Voice.** The dictation and voice conversation buttons are shown but switched off in this beta. Type your message instead.
 - **Phone.** The VOOL Companion app is for Android. There is no iPhone app yet.
 - **Sharing skills.** Only a skill's text is shared, so a skill with extra files can't be shared yet.
-- **Paying websites on Solana.** The 0.8.0 downloads can't pay a website through x402 on Solana. VOOL now builds these payments with its own x402 client, and that ships in the next release. MPP charges are no longer paid ([paid resources](docs/guides/paid-resources.md)).
+- **Memory against Hermes Agent.** In the 9 December run Hermes Agent answered more memory questions right than VOOL on every model; updating a fact you changed is VOOL's weakest spot.
+- **Paying websites.** MPP charges are not paid; x402 on Solana and Base is ([paid resources](docs/guides/paid-resources.md)).
 - **Other languages.** Screens come in 17 languages and VOOL answers in the language you write in, but some questions about facts, your memory or which tool to use still work best in English. In German, French or Spanish a few of them get a general answer or are refused.
 - **Early test versions.** [Drop](docs/guides/drop.md) and [Lend a job](docs/guides/lend-a-job.md) are early test versions, and Lend a job runs on Macs only. Scanned PDFs are read with the Mac's own text recognition, so on Macs only.
 

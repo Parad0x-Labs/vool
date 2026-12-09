@@ -8,7 +8,7 @@ Cloud models, web search APIs, blockchain data and crypto prices each need a key
 company that provides them. VOOL keeps those keys on this computer and uses each one only for
 the service you added it for. Local models need no key at all.
 
-Everything here lives in **Settings → Connections**. (In the 0.8.0-beta downloads this group is
+Everything here lives in **Settings → Connections**. (Before 0.8.1-beta this group is
 called **API Keys**, with **Find a provider** and **Your keys** in place of the parts below.)
 
 ## Connected
@@ -90,8 +90,8 @@ Choose **Custom (OpenAI-compatible)** to use your own server or another compatib
 * For a model app on this computer, use **Other model apps on this computer** under
   **Settings → Models & Providers** instead ([how](local-models.md)). VOOL checks a model there
   before it answers. A custom endpoint at an address on this computer (such as `127.0.0.1`) is
-  listed there too, checked with the key you saved, and can answer once it passes. (In the
-  0.8.0-beta downloads such an endpoint is saved but never checked, so it can't answer.)
+  listed there too, checked with the key you saved, and can answer once it passes. (In
+  0.8.0-beta such an endpoint is saved but never checked, so it can't answer.)
 * Choose where the key goes: as a Bearer token (most APIs), in a header you name, or no key for
   an open server.
 * If the endpoint answers but cannot confirm the key, VOOL offers **Use this endpoint anyway**.
@@ -125,6 +125,18 @@ A key saved for a service this version of VOOL no longer has is listed under **P
 protect stored data) and connection keys saved by plugins. They are listed so nothing is hidden,
 but they have no **Remove**: deleting a storage key would make protected data unreadable. Plugin
 connections are managed in **Skills & Plugins**; see [Skills and plugins](skills-and-plugins.md).
+
+## Prompt cache
+
+From 0.8.1-beta, VOOL marks the part of its prompt that repeats from one request to the next so
+the provider can read it from its cache, which costs less. This is on by itself for a direct
+Claude key. For GPT 5.6 and later models (on a direct OpenAI key or through OpenRouter) it is on
+when the price list VOOL has read gives the model a cache price. Other models get the same
+requests as before. Your spending record prices cached tokens from what the
+provider reports; when the provider reports nothing usable, the full price is charged.
+
+Short requests below the provider's minimum size are not cached. VOOL's prompt also changes with
+the kind of turn, so the cache helps most within one task and between turns of the same kind.
 
 ## What permission or connection it needs
 

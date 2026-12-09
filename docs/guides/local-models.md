@@ -53,7 +53,7 @@ final answers.
   **Check again** runs the check once more. **Use anyway** lets VOOL answer with the model, tools
   included, under a one-line warning that answers and tool use may go wrong; your spending limits,
   approvals and receipts still apply, and **Stop using it** turns this off. (**Check again** and
-  **Use anyway** are not in the 0.8.0-beta downloads; they ship in the next release.)
+  **Use anyway** are new in 0.8.1-beta.)
 * **Check didn't finish:** make sure Ollama is open, then press **Try again**. A slow computer may
   need a second try.
 
@@ -89,8 +89,8 @@ Good to know:
   [custom endpoint](provider-keys.md#a-custom-endpoint) instead.
 * An app that asks for a key (for example LM Studio with **Require API key**, or `llama-server
   --api-key`): VOOL says the app asks for a key. Type the key you set in that app and press
-  **Connect**. VOOL keeps a key only after the app accepts it. In the 0.8.0-beta downloads such an
-  app can't be added yet; this ships in the next release.
+  **Connect**. VOOL keeps a key only after the app accepts it. (New in 0.8.1-beta; 0.8.0-beta can't
+  add such an app.)
 * If VOOL says no model is loaded, load one in the app, then try again.
 
 ## Which model is answering
