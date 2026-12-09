@@ -254,6 +254,11 @@ def apply_cache_breakpoints(messages: list[dict[str, Any]], plan: CachePlan) -> 
     return (marked, placed) if placed else (messages, 0)
 
 
+#: A text part as a breakpoint leaves it: Anthropic/OpenRouter ``cache_control``, or OpenAI's own
+#: ``prompt_cache_breakpoint`` (:func:`apply_openai_cache_breakpoints`).
+_MARKED_TEXT_PART_KEYS = ({"type", "text", "cache_control"}, {"type", "text", "prompt_cache_breakpoint"})
+
+
 def unmarked_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The messages as they were before :func:`apply_cache_breakpoints` marked them.
 
@@ -271,7 +276,7 @@ def unmarked_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             and len(content) == 1
             and isinstance(content[0], dict)
             and content[0].get("type") == "text"
-            and set(content[0]) == {"type", "text", "cache_control"}
+            and set(content[0]) in _MARKED_TEXT_PART_KEYS
         ):
             restored = dict(message)
             restored["content"] = content[0]["text"]
@@ -280,6 +285,143 @@ def unmarked_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             out.append(message)
     return out if changed else messages
+
+
+# --- OpenAI models that cache only at breakpoints (GPT-5.6 and later) -----------------------------
+#
+# On the direct OpenAI lane and the OpenRouter lane.
+#
+# OpenAI's prompt caching (developers.openai.com/api/docs/guides/prompt-caching, read 2026-12-09)
+# works two ways:
+#
+# * Models before GPT-5.6 reuse any identical request prefix of 1,024 tokens or more, in 128-token
+#   steps. VOOL's layout already keeps the tools and the leading system text identical, so those
+#   models need nothing on the wire.
+# * GPT-5.6 and later reuse a prefix only where a cache entry was WRITTEN, and an entry is written
+#   only at a breakpoint. With no marker the request has one implicit breakpoint, at the end of its
+#   latest eligible message (in VOOL's requests, the final user message, i.e. the whole prompt).
+#   A later request reads only if one of its own eligible message endings (or explicit breakpoints)
+#   is exactly an earlier write. Every write is billed at 1.25x the input rate.
+#
+# VOOL rebuilds every request: the per-turn context sits after the history and is replaced on the
+# next turn, and a tool round's observations are re-rendered into a message that sits before the
+# current request. So no request's end is ever a prefix of the next one: every call wrote its whole
+# prompt at 1.25x and none read anything back.
+#
+# It marks (at most three; OpenAI writes the latest three explicit breakpoints beside the implicit
+# one) text that stays the same on later calls, so the next call finds a written entry there:
+#
+# 1. the end of the leading system message (the same opening on every call of every turn, with the
+#    tools in front of it);
+# 2. the last two user messages before the final message: in a chat, the last history question
+#    (reused by the next turn, whose history extends this one's) and the turn's evidence message
+#    (reused by every later call of the same turn: the tool rounds, the answer, a repair).
+#
+# Only ``cache_control``/``prompt_cache_breakpoint`` is added and a string content becomes one text
+# part: the text the model reads is byte-identical, and the evidence seal reads the request without
+# the markers (:func:`unmarked_messages`). A message whose content is not a plain
+# string is never marked.
+#
+# Cost: a GPT-5.6+ request already writes its whole prompt at the write rate through the implicit
+# breakpoint, and a token is billed at one rate (uncached, cached or written), so a marker adds no
+# write cost; what it adds is reads.
+#
+# Only an OpenAI model whose price row publishes a cache-write price above its input rate
+# (``core.model_pricing.explicit_cache_breakpoints_supported``):
+#
+# * the direct OpenAI lane (``api.openai.com``): ``prompt_cache_breakpoint`` on the text part, as the
+#   Chat Completions reference documents it;
+# * the OpenRouter lane with an ``openai/`` model: ``cache_control`` on the text part, which OpenRouter
+#   documents translating to a ``prompt_cache_breakpoint`` for OpenAI models that support it.
+#
+# Every other lane and model (local runtimes, a custom endpoint, GLM, DeepSeek, Groq, Gemini, Claude,
+# an OpenAI model before GPT-5.6, a model whose price is not known) is sent exactly what it was sent
+# before.
+
+#: OpenAI writes the latest three explicit breakpoints beside its implicit one.
+OPENAI_MAX_BREAKPOINTS = 3
+
+OPENAI_ROUTE_DIRECT = "openai_direct"
+OPENAI_ROUTE_OPENROUTER = "openrouter"
+
+_OPENAI_MARKERS: dict[str, tuple[str, dict[str, str]]] = {
+    OPENAI_ROUTE_DIRECT: ("prompt_cache_breakpoint", {"mode": "explicit"}),
+    OPENAI_ROUTE_OPENROUTER: ("cache_control", {"type": "ephemeral"}),
+}
+
+
+@dataclass(frozen=True)
+class OpenAICachePlan:
+    enabled: bool
+    reason: str
+    route: str = ""
+
+
+def openai_cache_plan(
+    *, provider_slot: str, model_id: str, openrouter_lane: bool, local_runtime: bool = False
+) -> OpenAICachePlan:
+    """Whether this call carries breakpoints and which marker it uses. Pure apart from a cache-only
+    price lookup: no network."""
+    if local_runtime:
+        return OpenAICachePlan(False, "local_runtime")
+    if openrouter_lane:
+        route, provider = OPENAI_ROUTE_OPENROUTER, "openrouter"
+    elif str(provider_slot or "") == "openai":
+        route, provider = OPENAI_ROUTE_DIRECT, "openai"
+    else:
+        return OpenAICachePlan(False, "route_without_openai_breakpoints")
+    from core.model_pricing import explicit_cache_breakpoints_supported
+
+    if not explicit_cache_breakpoints_supported(provider, model_id):
+        return OpenAICachePlan(False, "model_caches_prefixes_or_price_unknown")
+    return OpenAICachePlan(True, "openai_breakpoint_caching", route)
+
+
+def _openai_role(message: Any) -> str:
+    return str(message.get("role") or "").strip().lower() if isinstance(message, dict) else ""
+
+
+def _openai_markable(message: Any) -> bool:
+    return isinstance(message, dict) and isinstance(message.get("content"), str) and bool(message["content"].strip())
+
+
+def openai_breakpoint_targets(messages: list[dict[str, Any]]) -> list[int]:
+    """Indexes to mark, in request order, at most :data:`OPENAI_MAX_BREAKPOINTS`.
+
+    The leading system message (the same on every call; with the tools in front of it), then the
+    last user messages before the final message. Under the provider's minimum prefix nothing is
+    written, and that costs nothing.
+    """
+    if len(messages) < 2:
+        return []
+    targets: list[int] = []
+    if _openai_role(messages[0]) == "system" and _openai_markable(messages[0]):
+        targets.append(0)
+    users = [
+        index
+        for index in range(1, len(messages) - 1)
+        if _openai_role(messages[index]) == "user" and _openai_markable(messages[index])
+    ]
+    room = OPENAI_MAX_BREAKPOINTS - len(targets)
+    targets.extend(users[-room:] if room > 0 and users else [])
+    return targets
+
+
+def apply_openai_cache_breakpoints(
+    messages: list[dict[str, Any]], plan: OpenAICachePlan
+) -> tuple[list[dict[str, Any]], int]:
+    """(messages with breakpoints, breakpoints placed). The input list is never mutated; a plan
+    that is not enabled returns the same list object."""
+    if not plan.enabled or not messages:
+        return messages, 0
+    key, value = _OPENAI_MARKERS[plan.route]
+    targets = openai_breakpoint_targets(messages)
+    if not targets:
+        return messages, 0
+    marked = copy.deepcopy(messages)
+    for index in targets:
+        marked[index]["content"] = [{"type": "text", "text": marked[index]["content"], key: dict(value)}]
+    return marked, len(targets)
 
 
 def _nonnegative_int(value: Any) -> int | None:

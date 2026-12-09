@@ -44,7 +44,8 @@ The three options were: settle at $0, refuse the call up front, or settle at a c
   being a week old. That converts a metering gap into an outage.
 * A ceiling keeps the call working AND keeps the ledger moving. The error is deliberately
   biased against the user's wallet: an unknown model is charged at :func:`unknown_price_ceiling`,
-  which is the highest per-token rate in the table below (Claude Opus 4.1, $15/$75 per 1M), so
+  which is the highest per-token rate in the table below and its tiers (since 2026-12-08: $20 in,
+  GPT-6 Astra above 272K input; $75 out), so
   a real unpriced model can only ever be cheaper than what it settles at. The cap therefore trips
   early rather than late, and the estimate is flagged ``known=False`` so a surface can render it
   as an upper bound rather than a bill.
@@ -80,9 +81,9 @@ BASIS_NO_USAGE = "no_usage"  # provider returned neither a cost nor any token co
 #
 # USD per 1M tokens, (prompt, completion). Every entry carries the vendor's own published rate
 # and the date it was read, because an undated price table is indistinguishable from a guess.
-# Standard (non-cached, non-batch) rates only: caching discounts and batch pricing make a call
-# CHEAPER, so quoting the standard rate keeps the bias against the wallet, which is the direction
-# a spend cap must err in.
+# Standard (non-cached, non-batch) rates only: batch pricing makes a call CHEAPER, so quoting the
+# standard rate keeps the bias against the wallet, which is the direction a spend cap must err in.
+# Prompt-cache prices are kept apart (_CACHE_PRICES) and used only where the provider publishes them.
 #
 # Model ids are matched by longest prefix on a separator boundary, so a dated or suffixed id
 # ("claude-sonnet-4-5-20250929", "gpt-4.1-mini-2025-04-14") prices off its base entry.
@@ -111,6 +112,14 @@ _DIRECT_PRICE_TABLE: dict[str, dict[str, tuple[float, float]]] = {
         "gpt-4o-mini": (0.15, 0.60),
         "o4-mini": (1.10, 4.40),
         "o3": (2.00, 8.00),
+        # developers.openai.com/api/docs/pricing — read 2026-12-08; short-context (<=272K input)
+        # standard rates, the long-context tier is in _PROMPT_TIERS.
+        "gpt-5.6-sol": (5.00, 30.00),
+        "gpt-5.6-terra": (2.00, 12.00),
+        "gpt-5.6-luna": (0.20, 1.20),
+        "gpt-6-astra": (10.00, 50.00),
+        "gpt-6-sol": (2.00, 10.00),
+        "gpt-6-luna": (0.10, 0.50),
     },
     # groq.com/pricing — read 2026-07-20.
     "groq": {
@@ -152,14 +161,59 @@ _PROMPT_TIERS: dict[tuple[str, str], tuple[int, float, float]] = {
     # Claude Haiku 5.5 steps up past a 100K-token prompt, cache reads and writes counted
     # (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-08).
     ("anthropic", "claude-haiku-5-5"): (100_000, 0.50, 2.50),
+    # Above 272K input tokens (developers.openai.com/api/docs/pricing, read 2026-12-08).
+    ("openai", "gpt-5.6-sol"): (272_000, 10.00, 45.00),
+    ("openai", "gpt-5.6-terra"): (272_000, 4.00, 18.00),
+    ("openai", "gpt-5.6-luna"): (272_000, 0.40, 1.80),
+    ("openai", "gpt-6-astra"): (272_000, 20.00, 75.00),
+    ("openai", "gpt-6-sol"): (272_000, 4.00, 15.00),
+    ("openai", "gpt-6-luna"): (272_000, 0.20, 0.75),
 }
+
+# Prompt-cache prices, USD per 1M tokens: {(slot, table key): (cached read, cache write)}, for the
+# short tier and (in _CACHE_PRICE_TIERS) for the tier above the _PROMPT_TIERS threshold. None =
+# not published. A model with no row here has no known cache price: a reported cache read is then
+# settled at the full input rate. A published write price above the input rate means the
+# provider bills what it writes to its cache (OpenAI: GPT-5.6 and later, 30-minute TTL, 1.25x; it
+# caches only at breakpoints, see core.prompt_cache.apply_openai_cache_breakpoints).
+# developers.openai.com/api/docs/pricing — read 2026-12-08.
+_CACHE_PRICES: dict[tuple[str, str], tuple[float | None, float | None]] = {
+    ("openai", "gpt-4.1"): (0.50, None),
+    ("openai", "gpt-4.1-mini"): (0.10, None),
+    ("openai", "gpt-4o"): (1.25, None),
+    ("openai", "gpt-4o-mini"): (0.075, None),
+    ("openai", "o3"): (0.50, None),
+    ("openai", "gpt-5.6-sol"): (0.50, 6.25),
+    ("openai", "gpt-5.6-terra"): (0.20, 2.50),
+    ("openai", "gpt-5.6-luna"): (0.02, 0.25),
+    ("openai", "gpt-6-astra"): (1.00, 12.50),
+    ("openai", "gpt-6-sol"): (0.20, 2.50),
+    ("openai", "gpt-6-luna"): (0.01, 0.125),
+}
+_CACHE_PRICE_TIERS: dict[tuple[str, str], tuple[float | None, float | None]] = {
+    ("openai", "gpt-5.6-sol"): (1.00, 12.50),
+    ("openai", "gpt-5.6-terra"): (0.40, 5.00),
+    ("openai", "gpt-5.6-luna"): (0.04, 0.50),
+    ("openai", "gpt-6-astra"): (2.00, 25.00),
+    ("openai", "gpt-6-sol"): (0.40, 5.00),
+    ("openai", "gpt-6-luna"): (0.02, 0.25),
+}
+#: OpenAI's 30-minute cache-write rate as a multiple of the input rate (GPT-5.6 and later). Held for
+#: an OpenAI model whose cache prices are not known, because its writes may be billed at it.
+OPENAI_CACHE_WRITE_MULTIPLIER = 1.25
 
 # A dated snapshot is only honest if a reader can tell how old it is.
 PRICE_TABLE_READ_ON = "2026-07-20"
 # Entries read later than the table as a whole, so a price's source names the day it was read.
 _READ_ON: dict[tuple[str, str], str] = {
-    ("anthropic", key): "2026-12-08"
-    for key in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+    **{
+        ("anthropic", key): "2026-12-08"
+        for key in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+    },
+    **{
+        ("openai", key): "2026-12-08"
+        for key in ("gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna")
+    },
 }
 
 _SEPARATORS = frozenset("-._:/@ ")
@@ -179,6 +233,9 @@ class ModelPrice:
     # What the rate is, when it is neither a published price nor the table ceiling (e.g. an
     # owner-approved marketplace ceiling). Empty = derive from ``known``.
     basis: str = ""
+    # Prompt-cache prices per token, None = not published (see _CACHE_PRICES).
+    cached_prompt_usd_per_token: float | None = None
+    cache_write_usd_per_token: float | None = None
 
     def usd_for(self, *, prompt_tokens: int, completion_tokens: int, attempts: int = 1) -> float:
         per_attempt = (
@@ -321,6 +378,8 @@ def _openrouter_price(model_id: str) -> ModelPrice | None:
                 request_usd=float(model.request_usd or 0.0),
                 source=f"openrouter /models catalog, fetched {model.fetched_at}",
                 known=True,
+                cached_prompt_usd_per_token=getattr(model, "input_cache_read_usd_per_token", None),
+                cache_write_usd_per_token=getattr(model, "input_cache_write_usd_per_token", None),
             )
     except Exception as exc:  # pragma: no cover - defensive; pricing never breaks a turn
         logger.debug("openrouter price lookup failed for %s (%s)", model_id, exc)
@@ -432,16 +491,81 @@ def lookup_model_price(provider_id: str, model_id: str, *, prompt_tokens: int = 
             if key is not None:
                 prompt_per_m, completion_per_m = table[key]
                 tier = _PROMPT_TIERS.get((provider, key))
+                cache_prices = _CACHE_PRICES.get((provider, key), (None, None))
                 if tier is not None and max(0, int(prompt_tokens)) > tier[0]:
                     prompt_per_m, completion_per_m = tier[1], tier[2]
+                    cache_prices = _CACHE_PRICE_TIERS.get((provider, key), (None, None))
+                cached_per_m, write_per_m = cache_prices
                 return ModelPrice(
                     prompt_usd_per_token=prompt_per_m / _PER_MILLION,
                     completion_usd_per_token=completion_per_m / _PER_MILLION,
                     request_usd=0.0,
                     source=f"{provider} published price for {key} (${prompt_per_m}/${completion_per_m} per 1M, read {_READ_ON.get((provider, key), PRICE_TABLE_READ_ON)})",
                     known=True,
+                    cached_prompt_usd_per_token=None if cached_per_m is None else cached_per_m / _PER_MILLION,
+                    cache_write_usd_per_token=None if write_per_m is None else write_per_m / _PER_MILLION,
                 )
     return _ceiling_price()
+
+
+def _openai_family(provider_id: str, model_id: str) -> bool:
+    """A model OpenAI serves: the direct OpenAI slot, or an ``openai/`` id on OpenRouter."""
+    model = str(model_id or "").strip().lower().lstrip("~")
+    return provider_slot(provider_id) == "openai" or model.startswith("openai/")
+
+
+def cache_write_usd_per_token(price: ModelPrice, *, provider_id: str, model_id: str) -> float | None:
+    """The per-token rate at which the provider bills the prompt tokens it writes to its cache, or
+    None when it bills no write premium. Anthropic's write premium is priced by core.prompt_cache.
+
+    An OpenAI model with a published write price above its input rate is billed that rate for what
+    it writes, automatically (GPT-5.6 and later). One whose cache prices are published without a
+    write price writes for free. One with no cache price known at all (the unknown-price ceiling, a
+    catalog row without cache fields) may be either, so it is held at the documented 1.25x.
+    """
+    if not _openai_family(provider_id, model_id):
+        return None
+    prompt = float(price.prompt_usd_per_token)
+    write = price.cache_write_usd_per_token
+    if write is not None:
+        return float(write) if float(write) > prompt else None
+    if price.cached_prompt_usd_per_token is not None:
+        return None
+    if provider_slot(provider_id) != "openai":
+        # An ``openai/`` id on another route whose row says nothing about caching: OpenAI's own
+        # published row for the same model says whether it bills writes, and at what multiple.
+        own = lookup_model_price("openai", model_id)
+        if own.known and (own.cached_prompt_usd_per_token is not None or own.cache_write_usd_per_token is not None):
+            own_write = own.cache_write_usd_per_token
+            if own_write is None or float(own_write) <= float(own.prompt_usd_per_token):
+                return None
+            return prompt * float(own_write) / float(own.prompt_usd_per_token)
+    return prompt * OPENAI_CACHE_WRITE_MULTIPLIER
+
+
+def explicit_cache_breakpoints_supported(provider_id: str, model_id: str) -> bool:
+    """Whether this OpenAI model publishes a cache-write price above its input rate.
+
+    That is the GPT-5.6-and-later caching: it bills what it writes and reuses a prefix only at a
+    breakpoint (core.prompt_cache.apply_openai_cache_breakpoints). Read from the price row,
+    cache-only, so a model whose price is not known (or an OpenRouter catalog that was never
+    fetched) is never marked.
+    """
+    if not _openai_family(provider_id, model_id):
+        return False
+    try:
+        price = lookup_model_price(provider_id, model_id)
+    except Exception:  # pragma: no cover - defensive; pricing never breaks a request
+        return False
+    write = price.cache_write_usd_per_token
+    return bool(price.known and write is not None and float(write) > float(price.prompt_usd_per_token))
+
+
+def _valid_count(value: int | None, *, ceiling: int) -> int | None:
+    """A reported token count that can be true of this call (0 to ``ceiling``), else None."""
+    if value is None or isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= ceiling else None
 
 
 def estimate_call_usd(
@@ -482,6 +606,18 @@ def estimate_call_usd(
         )
         usd = round(usd + surcharge, 8)
         source = f"{source}; prompt at the {plan.write_multiplier}x cache-write rate"
+    elif include_cache_write:
+        # An OpenAI model that bills cache writes writes the prompt on its own (no marker needed):
+        # every prompt token may be billed at the write rate, so that is what is held.
+        write = cache_write_usd_per_token(price, provider_id=provider_id, model_id=model_id)
+        if write is not None:
+            surcharge = (
+                max(0, int(prompt_tokens))
+                * (write - float(price.prompt_usd_per_token))
+                * max(1, int(attempts))
+            )
+            usd = round(usd + surcharge, 8)
+            source = f"{source}; prompt at the cache-write rate"
     return CostEstimate(
         usd=usd,
         known=price.known,
@@ -633,8 +769,12 @@ def settlement_usd(
         )
     # Cache writes are priced from the call's own facts (what the adapter sent, what the provider
     # reported), never from today's flag: see core.prompt_cache.cache_write_surcharge_tokens.
-    # Cache READS stay at the full input rate here (no discount is assumed without a reported cost).
-    from core.prompt_cache import ANTHROPIC_CACHE_WRITE_MULTIPLIER, cache_write_surcharge_tokens
+    # Cache READS are discounted only at a published cached-input rate (see below).
+    from core.prompt_cache import (
+        ANTHROPIC_CACHE_WRITE_MULTIPLIER,
+        cache_write_prompt_tokens,
+        cache_write_surcharge_tokens,
+    )
 
     base = estimate_call_usd(
         provider_id=provider_id,
@@ -644,16 +784,41 @@ def settlement_usd(
         attempts=attempts,
         include_cache_write=False,
     )
-    written = cache_write_surcharge_tokens(usage, model_id=model_id, prompt_tokens=prompt_tokens)
-    if written <= 0:
-        return base
     price = lookup_model_price(provider_id, model_id, prompt_tokens=prompt_tokens)
-    surcharge = written * float(price.prompt_usd_per_token) * (ANTHROPIC_CACHE_WRITE_MULTIPLIER - 1.0) * attempts
+    input_rate = float(price.prompt_usd_per_token)
+    adjustment = 0.0
+    notes: list[str] = []
+    # Cache READS: at the published cached-input rate when the price row carries one and the
+    # reported count can be true (0 to the prompt); anything else is settled at the full input rate.
+    cached = _valid_count(cached_prompt_tokens(usage), ceiling=prompt_tokens) or 0
+    cached_rate = price.cached_prompt_usd_per_token
+    if cached and cached_rate is not None and float(cached_rate) < input_rate:
+        adjustment -= cached * (input_rate - float(cached_rate)) * attempts
+        notes.append(f"{cached} prompt tokens at the cached-input rate")
+    else:
+        cached = 0
+    written = cache_write_surcharge_tokens(usage, model_id=model_id, prompt_tokens=prompt_tokens)
+    if written > 0:
+        adjustment += written * input_rate * (ANTHROPIC_CACHE_WRITE_MULTIPLIER - 1.0) * attempts
+        notes.append(f"{written} prompt tokens at the {ANTHROPIC_CACHE_WRITE_MULTIPLIER}x cache-write rate")
+    else:
+        write_rate = cache_write_usd_per_token(price, provider_id=provider_id, model_id=model_id)
+        if write_rate is not None:
+            # What the provider says it wrote, when that can be true; otherwise every prompt token
+            # it did not read from the cache, the worst case.
+            uncached = prompt_tokens - cached
+            reported = _valid_count(cache_write_prompt_tokens(usage), ceiling=uncached)
+            openai_written = uncached if reported is None else reported
+            if openai_written > 0:
+                adjustment += openai_written * (write_rate - input_rate) * attempts
+                notes.append(f"{openai_written} prompt tokens at the cache-write rate")
+    if not notes:
+        return base
     return CostEstimate(
-        usd=round(base.usd + surcharge, 8),
+        usd=round(max(0.0, base.usd + adjustment), 8),
         known=base.known,
         basis=base.basis,
-        source=f"{base.source}; {written} prompt tokens at the {ANTHROPIC_CACHE_WRITE_MULTIPLIER}x cache-write rate",
+        source=f"{base.source}; " + "; ".join(notes),
         provider_id=base.provider_id,
         model_id=base.model_id,
         prompt_tokens=base.prompt_tokens,
@@ -667,11 +832,15 @@ __all__ = [
     "BASIS_PROVIDER_REPORTED",
     "BASIS_PUBLISHED_PRICE",
     "BASIS_UNKNOWN_CEILING",
+    "OPENAI_CACHE_WRITE_MULTIPLIER",
     "PRICE_TABLE_READ_ON",
     "UNPRICED_BUILTIN_TOOLS_REFUSAL",
     "CostEstimate",
     "ModelPrice",
+    "cache_write_usd_per_token",
+    "cached_prompt_tokens",
     "estimate_call_usd",
+    "explicit_cache_breakpoints_supported",
     "lookup_model_price",
     "provider_reported_usd",
     "settlement_usd",

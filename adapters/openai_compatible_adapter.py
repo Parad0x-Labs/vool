@@ -1345,6 +1345,22 @@ class OpenAICompatibleAdapter(ModelAdapter):
                 messages_dialect=self._uses_messages_dialect(),
             ),
         )
+
+        # OpenAI models that cache only at breakpoints (GPT-5.6 and later), on the direct OpenAI lane
+        # and the OpenRouter lane (core.prompt_cache.apply_openai_cache_breakpoints). Every other
+        # lane is sent what it was.
+        if not _cache_breakpoints:
+            from core.prompt_cache import apply_openai_cache_breakpoints, openai_cache_plan
+
+            messages, _cache_breakpoints = apply_openai_cache_breakpoints(
+                messages,
+                openai_cache_plan(
+                    provider_slot=provider_slot_for_manifest(self.manifest),
+                    model_id=str(self.manifest.model_name or ""),
+                    openrouter_lane=self._is_openrouter_lane(),
+                    local_runtime=self._runtime_family() == "ollama",
+                ),
+            )
         payload: dict[str, Any] = {
             "model": self.manifest.model_name,
             "messages": messages,
