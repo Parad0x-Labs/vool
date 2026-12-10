@@ -99,7 +99,9 @@ def home_key(runtime_home=None, *, create: bool = False) -> tuple[str, bytes] | 
                 return None
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                # O_BINARY: on Windows os.open defaults to text mode, which writes each 0x0A key byte as
+                # \r\n and leaves a key file longer than 32 bytes. It is 0 where the flag does not exist.
+                fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
             except FileExistsError:
                 key = path.read_bytes()
             else:

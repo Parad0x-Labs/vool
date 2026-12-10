@@ -17,6 +17,7 @@ def test_windows_fresh_host_gauntlet_covers_release_acceptance_chain() -> None:
         "tests\\test_install_script_contract.py",
         "tests\\test_install_surface_contracts.py",
         "tests\\test_local_only_policy.py",
+        "tests\\test_forget_list_key_keeps_line_feed_bytes.py",
         "installer\\provider_probe.py",
         "--benchmark",
         "--benchmark-timeout",

@@ -153,7 +153,8 @@ function Invoke-FocusedRegression {
         "tests\test_install_script_contract.py",
         "tests\test_install_surface_contracts.py",
         "tests\test_local_only_policy.py",
-        "tests\test_validate_install_profile.py"
+        "tests\test_validate_install_profile.py",
+        "tests\test_forget_list_key_keeps_line_feed_bytes.py"
     )
     Invoke-Checked -Name "Focused Windows regression tests" -FilePath $python -Arguments (@("-m", "pytest") + $tests + @("-q", "--tb=short"))
 }
