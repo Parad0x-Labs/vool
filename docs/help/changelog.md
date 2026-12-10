@@ -6,20 +6,6 @@ description: Notable changes to VOOL.
 
 Entries are added as builds go out to testers. Newest first.
 
-## 0.8.2-beta — 2026-12-10
-
-Downloads: Apple Silicon Mac, Intel Mac, Linux x86_64 and the Android companion on the
-[v0.8.2-beta release](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta). From
-0.8.1-beta, VOOL updates itself when **Go online on its own** is on: press **Update**.
-
-* **Fewer side calls per answer**: the keep question is asked once per turn.
-* **Prompt cache on short Claude calls**: quick checks beside an answer read their repeated tool
-  list from the cache on a direct Claude key.
-* **Advice is answered, not searched for**, in any language, also when the message first tells
-  about your own things.
-* **Livelier working card** with step rows and the time left on long jobs.
-* **Forget works on every fresh install.**
-
 ## 0.8.1-beta — 2026-12-09
 
 Downloads: Apple Silicon Mac, Intel Mac, Linux x86_64 and the Android companion on the

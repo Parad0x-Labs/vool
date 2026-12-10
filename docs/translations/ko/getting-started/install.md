@@ -6,7 +6,7 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # 설치
 
-VOOL 0.8.2-beta는 [v0.8.2-beta 릴리스](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta)에서
+VOOL 0.8.1-beta는 [v0.8.1-beta 릴리스](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta)에서
 Apple Silicon Mac, Intel Mac, Linux x86_64용 앱을 내려받을 수 있습니다.
 macOS, Linux, Windows에서는 부트스트랩 스크립트로 소스에서 설치할 수도 있습니다.
 서명과 업데이트에 관한 자세한 내용은 [릴리스 상태](../trust/release-status.md)를 참고하세요.
@@ -28,9 +28,9 @@ macOS, Linux, Windows에서는 부트스트랩 스크립트로 소스에서 설�
 
 | 내 컴퓨터 | 다운로드 |
 | --- | --- |
-| Apple Silicon Mac(M1 이상) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Intel 칩 Mac | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64(Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Apple Silicon Mac(M1 이상) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Intel 칩 Mac | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64(Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 Mac의 칩을 확인하려면 Apple 메뉴를 열고 **이 Mac에 관하여**를 선택하세요. 'Apple M…'이면
 Apple Silicon이고, 'Intel'이면 Intel입니다. Apple Silicon용 앱은 Intel Mac에서 실행되지 않으며,
@@ -58,9 +58,9 @@ macOS 14 Sonoma에서는 대신 응용 프로그램 폴더에서 VOOL을 Control
 실행합니다. sudo나 시스템 Python은 필요하지 않습니다.
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ VOOL은 멈추지 않습니다. VOOL을 제거하려면 `bash ~/.local/share/voo
 사용하는 플랫폼에 맞는 부트스트랩 스크립트를 실행합니다.
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux 명령은 부트스트랩 스크립트와 소스 다운로드를 모두 `v0.8.2-beta`로 고정합니다. 다른 릴리스를 고르려면 스크립트 URL의 태그와 `--ref`를 모두 바꾸세요. 부트스트랩은 브랜치 이름이나 릴리스 태그를 받으며, 커밋 해시는 받지 않습니다.
+macOS / Linux 명령은 부트스트랩 스크립트와 소스 다운로드를 모두 `v0.8.1-beta`로 고정합니다. 다른 릴리스를 고르려면 스크립트 URL의 태그와 `--ref`를 모두 바꾸세요. 부트스트랩은 브랜치 이름이나 릴리스 태그를 받으며, 커밋 해시는 받지 않습니다.
 
 소스에서 설치하려면 Python 3.11 이상이 필요합니다. 찾지 못하면 설치 프로그램이
 Python을 내려받아 설정합니다. 앱 다운로드에는 자체 Python이 들어 있습니다.
@@ -118,7 +118,7 @@ Intel 다운로드나 소스로 실행됩니다. 소스 설치 프로그램은 I
 
 Intel Mac에서는 로컬 모델이 프로세서에서 실행되어 느립니다. 메모리를 쓰는 긴 답변은 시간 초과될 수 있으니, 당분간은 클라우드 모델을 사용하세요. 로컬 모델 인증은 느린 프로세서를 감안합니다.
 
-Intel Mac용 다운로드는 따로 있습니다: `VOOL-0.8.2-beta-macos-x86_64.dmg`. Apple Silicon용
+Intel Mac용 다운로드는 따로 있습니다: `VOOL-0.8.1-beta-macos-x86_64.dmg`. Apple Silicon용
 다운로드는 Intel에서 실행되지 않으며, 시작할 때 그렇다고 알려 줍니다.
 
 ## 다운로드 검증

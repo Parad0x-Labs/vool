@@ -4,7 +4,7 @@ description: How to install the VOOL AI assistant on macOS (Apple Silicon or Int
 
 # Install
 
-VOOL 0.8.2-beta has app downloads for Apple Silicon Macs, Intel Macs and Linux x86_64. The
+VOOL 0.8.1-beta has app downloads for Apple Silicon Macs, Intel Macs and Linux x86_64. The
 installers are on the [GitHub releases page](https://github.com/Parad0x-Labs/vool/releases).
 You can also install from source with the bootstrap script on macOS or Linux.
 See [Release status](../trust/release-status.md) for signing and update details.
@@ -126,8 +126,8 @@ your profile, outside the app. Crypto features are off by default.
 Run the bootstrap script for your platform:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -135,7 +135,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-The macOS / Linux commands pin both the bootstrap script and its source download to `v0.8.2-beta`. To choose another release, change both the tag in the script URL and `--ref`. The bootstrap accepts a branch name or a release tag, not a commit hash.
+The macOS / Linux commands pin both the bootstrap script and its source download to `v0.8.1-beta`. To choose another release, change both the tag in the script URL and `--ref`. The bootstrap accepts a branch name or a release tag, not a commit hash.
 
 Installing from source needs Python 3.11 or newer. If none is found, the installer
 downloads one and sets it up. The app downloads include their own Python.

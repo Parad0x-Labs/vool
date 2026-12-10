@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Встановлення
 
-Для VOOL 0.8.2-beta є завантаження застосунку для Mac з Apple Silicon, Mac з Intel і Linux x86_64 на
-сторінці [випуску v0.8.2-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta).
+Для VOOL 0.8.1-beta є завантаження застосунку для Mac з Apple Silicon, Mac з Intel і Linux x86_64 на
+сторінці [випуску v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta).
 Також можна встановити VOOL з вихідного коду за допомогою скрипта початкового встановлення на macOS, Linux або Windows.
 Подробиці про підпис і оновлення — у розділі [Статус випуску](../trust/release-status.md).
 
@@ -28,9 +28,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 | Ваш компʼютер | Завантаження |
 | --- | --- |
-| Mac з Apple Silicon (M1 і новіші) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Mac із процесором Intel | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Mac з Apple Silicon (M1 і новіші) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Mac із процесором Intel | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 Щоб дізнатися, який процесор у вашому Mac, відкрийте меню Apple і виберіть **Про цей компʼютер**. «Apple M…»
 означає Apple Silicon, «Intel» — Intel. Застосунок для Apple Silicon не працює на Mac з Intel
@@ -58,9 +58,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 інсталятор, що входить до нього. Ні sudo, ні системний Python не потрібні.
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -85,8 +85,8 @@ VOOL продовжить працювати. Щоб видалити VOOL, ви
 Запустіть скрипт початкового встановлення для вашої платформи:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -94,7 +94,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-Команди для macOS / Linux фіксують і скрипт початкового встановлення, і завантаження його вихідного коду на `v0.8.2-beta`. Щоб вибрати інший випуск, змініть і тег в URL скрипта, і `--ref`. Скрипт початкового встановлення приймає назву гілки або тег випуску, але не хеш коміту.
+Команди для macOS / Linux фіксують і скрипт початкового встановлення, і завантаження його вихідного коду на `v0.8.1-beta`. Щоб вибрати інший випуск, змініть і тег в URL скрипта, і `--ref`. Скрипт початкового встановлення приймає назву гілки або тег випуску, але не хеш коміту.
 
 Для встановлення з вихідного коду потрібен Python 3.11 або новіший. Якщо його не знайдено, інсталятор
 завантажить і налаштує його. Завантаження застосунку містять власний Python.
@@ -120,7 +120,7 @@ VOOL працює на Mac з Intel і macOS 14 або новішою (напр�
 
 На Mac з Intel локальні моделі працюють на процесорі й повільні. Довга відповідь з опорою на памʼять може не вкластися в час очікування, тому поки що використовуйте там хмарну модель. Сертифікація локальних моделей враховує повільніші процесори.
 
-Для Mac з Intel є окреме завантаження, `VOOL-0.8.2-beta-macos-x86_64.dmg`. Завантаження для Apple Silicon
+Для Mac з Intel є окреме завантаження, `VOOL-0.8.1-beta-macos-x86_64.dmg`. Завантаження для Apple Silicon
 не працює на Intel і повідомляє про це під час запуску.
 
 ## Перевірка завантаження

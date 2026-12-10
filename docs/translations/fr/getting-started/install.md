@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Installation
 
-VOOL 0.8.2-beta propose des téléchargements de l’app pour les Mac Apple Silicon, les Mac Intel et Linux x86_64
-sur la [version v0.8.2-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta).
+VOOL 0.8.1-beta propose des téléchargements de l’app pour les Mac Apple Silicon, les Mac Intel et Linux x86_64
+sur la [version v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta).
 Vous pouvez aussi l’installer depuis les sources avec le script d’amorçage sur macOS, Linux ou Windows.
 Consultez [État des versions](../trust/release-status.md) pour la signature et les mises à jour.
 
@@ -28,9 +28,9 @@ dimensionnement se trouvent dans [Exécuter un modèle local](../guides/local-mo
 
 | Votre ordinateur | Téléchargement |
 | --- | --- |
-| Mac avec Apple Silicon (M1 et ultérieur) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Mac avec une puce Intel | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Mac avec Apple Silicon (M1 et ultérieur) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Mac avec une puce Intel | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 Pour connaître la puce de votre Mac, ouvrez le menu Apple et choisissez **À propos de ce Mac**. « Apple M… »
 signifie Apple Silicon ; « Intel » signifie Intel. L’app Apple Silicon ne fonctionne pas sur un Mac Intel,
@@ -58,9 +58,9 @@ Téléchargez l’archive tar et son fichier `.sha256` depuis la version, vérif
 l’installateur fourni. Ni sudo ni Python système ne sont nécessaires.
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -85,8 +85,8 @@ se trouvent dans votre profil, en dehors de l’app. Les fonctions crypto sont d
 Exécutez le script d’amorçage pour votre plateforme :
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -94,7 +94,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-Les commandes macOS / Linux fixent à la fois le script d’amorçage et son téléchargement des sources sur `v0.8.2-beta`. Pour choisir une autre version, changez à la fois le tag dans l’URL du script et `--ref`. Le script d’amorçage accepte un nom de branche ou un tag de version, pas un hash de commit.
+Les commandes macOS / Linux fixent à la fois le script d’amorçage et son téléchargement des sources sur `v0.8.1-beta`. Pour choisir une autre version, changez à la fois le tag dans l’URL du script et `--ref`. Le script d’amorçage accepte un nom de branche ou un tag de version, pas un hash de commit.
 
 L’installation depuis les sources nécessite Python 3.11 ou plus récent. S’il n’en trouve aucun, l’installateur
 en télécharge un et l’installe. Les téléchargements de l’app incluent leur propre Python.
@@ -120,7 +120,7 @@ et installe les versions Intel de chaque dépendance. Deux limites sont propres 
 
 Sur les Mac Intel, les modèles locaux tournent sur le processeur et sont lents. Une longue réponse de mémoire peut dépasser le délai, donc utilisez pour l’instant un modèle cloud sur ces Mac. La certification des modèles locaux tient compte des processeurs plus lents.
 
-Les Mac Intel ont leur propre téléchargement, `VOOL-0.8.2-beta-macos-x86_64.dmg`. Le téléchargement Apple Silicon
+Les Mac Intel ont leur propre téléchargement, `VOOL-0.8.1-beta-macos-x86_64.dmg`. Le téléchargement Apple Silicon
 ne fonctionne pas sur Intel et le signale au lancement.
 
 ## Vérifier un téléchargement

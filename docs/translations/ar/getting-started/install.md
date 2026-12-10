@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # التثبيت
 
-يوفّر VOOL 0.8.2-beta تنزيلات للتطبيق لأجهزة Mac بمعالجات Apple Silicon وأجهزة Mac بمعالجات Intel وLinux x86_64 في
-[الإصدار v0.8.2-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta).
+يوفّر VOOL 0.8.1-beta تنزيلات للتطبيق لأجهزة Mac بمعالجات Apple Silicon وأجهزة Mac بمعالجات Intel وLinux x86_64 في
+[الإصدار v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta).
 ويمكنك أيضًا التثبيت من الشيفرة المصدرية باستخدام سكربت التمهيد على macOS أو Linux أو Windows.
 راجع [حالة الإصدار](../trust/release-status.md) لتفاصيل التوقيع والتحديثات.
 
@@ -28,9 +28,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 | حاسوبك | التنزيل |
 | --- | --- |
-| Mac بمعالج Apple Silicon ‏(M1 والأحدث) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Mac بشريحة Intel | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64 ‏(Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Mac بمعالج Apple Silicon ‏(M1 والأحدث) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Mac بشريحة Intel | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64 ‏(Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 لمعرفة شريحة جهاز Mac لديك، افتح قائمة Apple واختر **حول هذا الـ Mac**. تعني «Apple M…‎»
 ‏Apple Silicon، وتعني «Intel» معالج Intel. لا يعمل تطبيق Apple Silicon على جهاز Mac بمعالج Intel،
@@ -58,9 +58,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 المثبّت المرفق. لا حاجة إلى sudo ولا إلى Python الخاص بالنظام.
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ bash vool-0.8.2-beta-linux-x86_64/install.sh
 شغّل سكربت التمهيد الخاص بمنصتك:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-تثبّت أوامر macOS / Linux كلًّا من سكربت التمهيد وتنزيل شيفرته المصدرية على `v0.8.2-beta`. لاختيار إصدار آخر، غيّر الوسم في رابط السكربت و`--ref` كليهما. يقبل سكربت التمهيد اسم فرع أو وسم إصدار، لا تجزئة commit.
+تثبّت أوامر macOS / Linux كلًّا من سكربت التمهيد وتنزيل شيفرته المصدرية على `v0.8.1-beta`. لاختيار إصدار آخر، غيّر الوسم في رابط السكربت و`--ref` كليهما. يقبل سكربت التمهيد اسم فرع أو وسم إصدار، لا تجزئة commit.
 
 يتطلب التثبيت من الشيفرة المصدرية Python 3.11 أو أحدث. وإذا لم يُعثر على أي منها، ينزّل المثبّت
 نسخة ويُعدّها. تتضمن تنزيلات التطبيق نسخة Python خاصة بها.
@@ -118,7 +118,7 @@ powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 
 على أجهزة Mac بمعالجات Intel، تعمل النماذج المحلية على المعالج وتكون بطيئة. قد تتجاوز الإجابة الطويلة المعتمدة على الذاكرة المهلة المحددة، لذا استخدم نموذجًا سحابيًا هناك في الوقت الحالي. يأخذ اعتماد النماذج المحلية المعالجات الأبطأ في الحسبان.
 
-لأجهزة Mac بمعالجات Intel تنزيلها الخاص، `VOOL-0.8.2-beta-macos-x86_64.dmg`. لا يعمل تنزيل Apple Silicon
+لأجهزة Mac بمعالجات Intel تنزيلها الخاص، `VOOL-0.8.1-beta-macos-x86_64.dmg`. لا يعمل تنزيل Apple Silicon
 على Intel ويخبرك بذلك عند التشغيل.
 
 ## التحقق من التنزيل

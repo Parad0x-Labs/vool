@@ -5,9 +5,7 @@ history is not republished here.
 
 ## [Unreleased]
 
-## [0.8.2-beta] — 2026-12-10
-
-A focused update on 0.8.1: fewer and cheaper model calls per answer, advice asks answered in any language, and a livelier working card.
+On `main`, not on the releases page yet: the next release is built from here.
 
 ### Changed
 - **Fewer side calls per answer.** VOOL asks whether to keep something once per turn instead of once per step (#498, thanks @TheNinoDev).
@@ -15,12 +13,8 @@ A focused update on 0.8.1: fewer and cheaper model calls per answer, advice asks
 - **Working card.** The card shown while VOOL works has a livelier look, its own working words, step rows and the time left on long jobs.
 
 ### Fixed
-- **Advice is answered, not searched for.** A message that tells about your own things and then asks for advice, such as which tools to give someone who repairs bikes, is answered in any language instead of being sent to a file search.
-- **Forget on every fresh install.** The forget list key is written byte for byte on every platform, so forgetting works on a brand-new home folder.
-
-### Install
-- **From 0.8.1-beta:** VOOL updates itself when **Go online on its own** is on: press **Update**.
-- **From an older version:** download 0.8.2-beta and install it over your current one.
+- **Advice is answered, not searched for.** A message that tells about your own things and then asks for advice is answered in any language instead of being sent to a file search.
+- **Forget on every fresh install.** The forget list key is written byte for byte on every platform.
 
 ## [0.8.1-beta] — 2026-12-09
 

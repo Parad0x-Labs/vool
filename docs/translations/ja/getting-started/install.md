@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # インストール
 
-VOOL 0.8.2-betaには、Apple Silicon搭載Mac、Intel搭載Mac、Linux x86_64向けのアプリのダウンロードが
-[v0.8.2-betaリリース](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta)にあります。
+VOOL 0.8.1-betaには、Apple Silicon搭載Mac、Intel搭載Mac、Linux x86_64向けのアプリのダウンロードが
+[v0.8.1-betaリリース](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta)にあります。
 macOS、Linux、Windowsでは、ブートストラップスクリプトを使ってソースからインストールすることもできます。署名とアップデートの詳細は[リリース状況](../trust/release-status.md)をご覧ください。
 
 ## 動作環境
@@ -26,9 +26,9 @@ macOS、Linux、Windowsでは、ブートストラップスクリプトを使っ
 
 | お使いのコンピュータ | ダウンロード |
 | --- | --- |
-| Apple Silicon搭載Mac（M1以降） | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Intelチップ搭載Mac | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64（Ubuntu 22.04 / 24.04） | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Apple Silicon搭載Mac（M1以降） | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Intelチップ搭載Mac | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64（Ubuntu 22.04 / 24.04） | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 お使いのMacのチップを確認するには、Appleメニューを開いて **このMacについて** を選びます。「Apple M…」なら
 Apple Silicon、「Intel」ならIntelです。Apple Silicon版のアプリはIntel搭載Macでは動作せず、開くとその旨が表示されます。
@@ -50,9 +50,9 @@ macOS 14 Sonomaでは、代わりにアプリケーションフォルダでContr
 リリースからtarballとその `.sha256` ファイルをダウンロードして検証し、同梱のインストーラを実行します。sudoもシステムのPythonも必要ありません。
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -71,8 +71,8 @@ VOOLは `~/.local/share/vool` にインストールされ、`vool` コマンド�
 お使いのプラットフォーム用のブートストラップスクリプトを実行します。
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -80,7 +80,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux用のコマンドは、ブートストラップスクリプトとそのソースのダウンロードの両方を `v0.8.2-beta` に固定します。別のリリースを選ぶには、スクリプトのURL内のタグと `--ref` の両方を変更してください。ブートストラップが受け付けるのはブランチ名かリリースタグで、コミットハッシュは使えません。
+macOS / Linux用のコマンドは、ブートストラップスクリプトとそのソースのダウンロードの両方を `v0.8.1-beta` に固定します。別のリリースを選ぶには、スクリプトのURL内のタグと `--ref` の両方を変更してください。ブートストラップが受け付けるのはブランチ名かリリースタグで、コミットハッシュは使えません。
 
 ソースからのインストールにはPython 3.11以降が必要です。見つからない場合、インストーラがダウンロードしてセットアップします。アプリのダウンロード版には専用のPythonが含まれています。
 
@@ -96,7 +96,7 @@ Intel版のダウンロードまたはソースから動作します。ソース
 
 Intel搭載Macでは、ローカルモデルはプロセッサ上で動作するため遅くなります。メモリーを使う長い回答はタイムアウトすることがあるため、当面はクラウドモデルを使ってください。ローカルモデルの認定は、遅いプロセッサも考慮しています。
 
-Intel搭載Mac用には専用のダウンロード `VOOL-0.8.2-beta-macos-x86_64.dmg` があります。Apple Silicon用のダウンロードはIntelでは動作せず、起動時にその旨が表示されます。
+Intel搭載Mac用には専用のダウンロード `VOOL-0.8.1-beta-macos-x86_64.dmg` があります。Apple Silicon用のダウンロードはIntelでは動作せず、起動時にその旨が表示されます。
 
 ## ダウンロードを検証する
 
