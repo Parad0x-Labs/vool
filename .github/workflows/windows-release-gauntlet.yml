@@ -20,6 +20,7 @@ on:
       - "core/hardware_tier.py"
       - "core/install_recommendations.py"
       - "core/local_model_bundles.py"
+      - "core/memory/forget_marks.py"
       - "core/model_store_planner.py"
       - "core/provider_routing.py"
       - "core/public_hive_bridge.py"
@@ -33,6 +34,7 @@ on:
       - "tests/test_install_surface_contracts.py"
       - "tests/test_local_only_policy.py"
       - "tests/test_validate_install_profile.py"
+      - "tests/test_forget_list_key_keeps_line_feed_bytes.py"
   push:
     branches: [main, develop]
     paths:
@@ -48,6 +50,7 @@ on:
       - "core/hardware_tier.py"
       - "core/install_recommendations.py"
       - "core/local_model_bundles.py"
+      - "core/memory/forget_marks.py"
       - "core/model_store_planner.py"
       - "core/provider_routing.py"
       - "core/public_hive_bridge.py"
@@ -61,6 +64,7 @@ on:
       - "tests/test_install_surface_contracts.py"
       - "tests/test_local_only_policy.py"
       - "tests/test_validate_install_profile.py"
+      - "tests/test_forget_list_key_keeps_line_feed_bytes.py"
   workflow_dispatch:
 
 # These jobs read source and upload run artifacts; repository write access is unnecessary.
