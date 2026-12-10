@@ -119,6 +119,19 @@ def plugins_page(page, daemon):
     page.get_by_role("heading", name="Install from a folder", exact=True).wait_for()
 
 
+def notice_waits_under_the_open_dialog(page):
+    """The first cloud send leaves a notice up until the owner answers it. While a dialog is open the
+    notice waits under it: a click at its spot reaches the dialog's own overlay, never the notice or
+    its Settings link (on top, it swallowed the install click and left the dialog)."""
+    notice = page.locator("#cloudNotice")
+    notice.wait_for()
+    hit = notice.evaluate(
+        """el => { const r = el.getBoundingClientRect();
+                   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                   return { inNotice: el.contains(top), inOverlay: !!(top && top.closest('.modal-overlay')) }; }""")
+    assert hit == {"inNotice": False, "inOverlay": True}, hit
+
+
 def install_folder(page, folder, identity):
     page.locator("#pluginLocalFolder").fill(str(folder))
     page.get_by_role("button", name="Review folder", exact=True).click()
@@ -205,6 +218,7 @@ def test_native_provider_and_confined_template_in_normal_served_chat(tmp_path, h
         page.screenshot(path=str(tmp_path / "provider-chat.png"), full_page=True)
 
         plugins_page(page, daemon)
+        notice_waits_under_the_open_dialog(page)
         card = install_folder(page, ROOT / "examples/plugins/template", "text-digest-example")
         accept_access(page, card)
         # Plugin tools ship on in 0.8: with no choice saved, chats may use an enabled plugin's

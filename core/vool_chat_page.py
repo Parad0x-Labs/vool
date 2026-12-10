@@ -207,7 +207,9 @@ code { background:var(--bg); border:1px solid var(--border); border-radius:5px; 
 /* Screen-reader-only: present to assistive technology, removed from sight. */
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .n-toast { position:fixed; left:50%; bottom:96px; transform:translateX(-50%) translateY(8px); max-width:520px; background:var(--bg2,#1b1b1f); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.35); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:60; }
-.cloud-notice { position:fixed; left:50%; bottom:96px; transform:translateX(-50%); max-width:560px; display:flex; align-items:center; gap:12px; background:var(--bg2,#1b1b1f); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:60; }
+/* The first-cloud-send notice waits UNDER any open dialog (.modal-overlay is 50): sitting on top it could
+   catch a click meant for the dialog, and its link would leave the dialog for Settings. */
+.cloud-notice { position:fixed; left:50%; bottom:96px; transform:translateX(-50%); max-width:560px; display:flex; align-items:center; gap:12px; background:var(--bg2,#1b1b1f); color:var(--ink); border:1px solid var(--border); border-radius:10px; padding:10px 14px; font-size:13px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:45; }
 .cloud-notice-link { color:var(--accent); text-decoration:underline; cursor:pointer; }
 .cloud-notice-ok { flex:none; background:transparent; color:var(--ink); border:1px solid var(--border); border-radius:6px; padding:3px 12px; font:inherit; font-size:12px; cursor:pointer; }
 .cloud-notice-ok:hover { border-color:var(--accent); }
