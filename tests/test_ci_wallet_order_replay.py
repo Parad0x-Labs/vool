@@ -151,7 +151,8 @@ def test_workflow_is_manual_diagnostic_with_exact_existing_confinement() -> None
     assert diagnostic.get("on", diagnostic.get(True)) == {"workflow_dispatch": None}
     assert diagnostic["permissions"] == {"contents": "read", "actions": "read"}
     job = diagnostic["jobs"]["replay"]
-    assert job["runs-on"] == "ubuntu-latest"
+    # Same image as the CI shards it replays (pinned there; ubuntu-latest drifted to 26.04 hosts).
+    assert job["runs-on"] == ci["jobs"]["tests"]["runs-on"]
     steps = job["steps"]
     originals = ci["jobs"]["tests"]["steps"]
     boundary = next(i for i, step in enumerate(originals)

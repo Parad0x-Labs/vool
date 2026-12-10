@@ -92,7 +92,9 @@ jobs:
     # skipped, every file runs exactly once; invalid evidence falls back to
     # size round-robin (the previous partition) with a visible warning.
     timeout-minutes: 150
-    runs-on: ubuntu-latest
+    # ubuntu-latest now also lands on ubuntu-26.04 hosts whose apt sees no Ubuntu archive, so Playwright's
+    # --with-deps font packages are not found there: pin the image these browser lanes are tested on.
+    runs-on: ubuntu-24.04
     needs: verify
     # Draft PRs stop after `verify`; pushes, manual runs and ready PRs always run this job.
     # (`if` without a status function keeps the implicit success() on `needs: verify`.)
@@ -539,7 +541,9 @@ jobs:
     # it is never the merge gate and says so in its name.
     name: selected-tests-not-merge-gate
     if: github.event_name == 'workflow_dispatch' && inputs.focused_ci && (inputs.tests != '' || inputs.shards != '')
-    runs-on: ubuntu-latest
+    # ubuntu-latest now also lands on ubuntu-26.04 hosts whose apt sees no Ubuntu archive, so Playwright's
+    # --with-deps font packages are not found there: pin the image these browser lanes are tested on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7

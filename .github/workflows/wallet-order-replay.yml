@@ -18,7 +18,9 @@ env:
 jobs:
   replay:
     name: diagnostic-wallet-order-replay
-    runs-on: ubuntu-latest
+    # ubuntu-latest now also lands on ubuntu-26.04 hosts whose apt sees no Ubuntu archive, so Playwright's
+    # --with-deps font packages are not found there: pin the image these browser lanes are tested on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
