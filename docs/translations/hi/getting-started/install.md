@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # इंस्टॉल करना
 
-VOOL 0.8.1-beta के ऐप डाउनलोड Apple Silicon वाले Mac, Intel वाले Mac और Linux x86_64 के लिए
-[v0.8.1-beta रिलीज़](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta) पर उपलब्ध हैं।
+VOOL 0.8.2-beta के ऐप डाउनलोड Apple Silicon वाले Mac, Intel वाले Mac और Linux x86_64 के लिए
+[v0.8.2-beta रिलीज़](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta) पर उपलब्ध हैं।
 आप macOS, Linux या Windows पर बूटस्ट्रैप स्क्रिप्ट से सोर्स से भी इंस्टॉल कर सकते हैं।
 साइनिंग और अपडेट की जानकारी के लिए [रिलीज़ की स्थिति](../trust/release-status.md) देखें।
 
@@ -28,9 +28,9 @@ VOOL 0.8.1-beta के ऐप डाउनलोड Apple Silicon वाले M
 
 | आपका कंप्यूटर | डाउनलोड |
 | --- | --- |
-| Apple Silicon वाला Mac (M1 और बाद के) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
-| Intel चिप वाला Mac | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
+| Apple Silicon वाला Mac (M1 और बाद के) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
+| Intel चिप वाला Mac | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
 
 अपने Mac की चिप जानने के लिए Apple मेनू खोलें और **About This Mac** चुनें। "Apple M…" का मतलब
 Apple Silicon है; "Intel" का मतलब Intel। Apple Silicon वाला ऐप Intel वाले Mac पर नहीं चलता, और खोलने पर
@@ -58,9 +58,9 @@ macOS 14 Sonoma पर आप इसकी जगह ऐप्लिकेशन
 इंस्टॉलर चलाएँ। sudo या सिस्टम Python की ज़रूरत नहीं है।
 
 ```bash
-sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
-bash vool-0.8.1-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
+bash vool-0.8.2-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ VOOL बंद नहीं होता। VOOL हटाने के लि�
 अपने प्लेटफ़ॉर्म के लिए बूटस्ट्रैप स्क्रिप्ट चलाएँ:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.1-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.2-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux कमांड बूटस्ट्रैप स्क्रिप्ट और उसके सोर्स डाउनलोड, दोनों को `v0.8.1-beta` पर तय कर देते हैं। कोई दूसरी रिलीज़ चुनने के लिए स्क्रिप्ट URL में टैग और `--ref`, दोनों बदलें। बूटस्ट्रैप किसी ब्रांच का नाम या रिलीज़ टैग स्वीकार करता है, कमिट हैश नहीं।
+macOS / Linux कमांड बूटस्ट्रैप स्क्रिप्ट और उसके सोर्स डाउनलोड, दोनों को `v0.8.2-beta` पर तय कर देते हैं। कोई दूसरी रिलीज़ चुनने के लिए स्क्रिप्ट URL में टैग और `--ref`, दोनों बदलें। बूटस्ट्रैप किसी ब्रांच का नाम या रिलीज़ टैग स्वीकार करता है, कमिट हैश नहीं।
 
 सोर्स से इंस्टॉल करने के लिए Python 3.11 या नया चाहिए। अगर कोई नहीं मिलता, तो इंस्टॉलर
 एक डाउनलोड करके सेट करता है। ऐप डाउनलोड में उनका अपना Python शामिल होता है।
@@ -118,7 +118,7 @@ Intel डाउनलोड से या सोर्स से। सोर्
 
 Intel वाले Mac पर स्थानीय मॉडल प्रोसेसर पर चलते हैं और धीमे हैं। स्मृति पर आधारित कोई लंबा जवाब टाइम आउट हो सकता है, इसलिए अभी वहाँ क्लाउड मॉडल इस्तेमाल करें। स्थानीय मॉडल का सर्टिफ़िकेशन धीमे प्रोसेसर का ध्यान रखता है।
 
-Intel वाले Mac का अपना डाउनलोड है, `VOOL-0.8.1-beta-macos-x86_64.dmg`। Apple Silicon वाला
+Intel वाले Mac का अपना डाउनलोड है, `VOOL-0.8.2-beta-macos-x86_64.dmg`। Apple Silicon वाला
 डाउनलोड Intel पर नहीं चलता और शुरू होते समय यही बताता है।
 
 ## डाउनलोड की जाँच

@@ -9,7 +9,7 @@ in passing; when they disagree with this page, this page wins.
 
 ## Current stage
 
-VOOL is in **beta**. These docs describe **0.8.1-beta**. Its installers are on the
+VOOL is in **beta**. These docs describe **0.8.2-beta**. Its installers are on the
 [GitHub releases page](https://github.com/Parad0x-Labs/vool/releases), each with a published
 SHA-256 checksum. Installing from source with the bootstrap script is supported on macOS and
 Linux; see [Install](../getting-started/install.md).
@@ -64,6 +64,12 @@ release.
 | Drop | An early test version. See [Drop](../guides/drop.md). |
 | Phone | The VOOL Companion app is for Android. There is no iPhone app yet. See [Phone](../guides/phone.md). |
 | Media | Media Studio edits video and audio when FFmpeg is installed. Pictures are made only with your own image-service key. VOOL makes no videos. See [Media Studio](../guides/media-studio.md). |
+
+## New in 0.8.2-beta
+
+A focused update: fewer and cheaper model calls per answer, advice asks answered in any
+language, a livelier working card, and forget on every fresh install. The full list is in the
+[changelog](../help/changelog.md).
 
 ## New in 0.8.1-beta
 
