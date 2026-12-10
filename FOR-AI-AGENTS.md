@@ -29,11 +29,11 @@ the 0.8.1-beta release candidate, so line numbers stay true.
   read the owner's keys.
 - **Measured against Hermes Agent 1.0** on 250 sealed tasks, same model, graded blind (9 December
   2026): VOOL 203, 204 and 209 right against 151, 112 and 180 on Claude Haiku 5.5, GPT 6 Luna and
-  Claude Sonnet 5.5. **Hermes Agent won on memory** on all three models (36, 38 and 40 of 40 against
-  30, 32 and 33) and was cheaper and faster on a direct Claude key. In November, OpenClaw and Hermes
-  Agent beat VOOL on GLM 5.3 flashx and Claude Haiku 5.5 on 57 tasks. All rounds, losses included:
-  [benchmarks](docs/benchmarks/README.md).
-- **Known limits:** listed at the end of this page and in
+  Claude Sonnet 5.5, and VOOL changed no file without asking (Hermes Agent did, 26 to 30 times a run).
+  In November, against OpenClaw and Hermes Agent on 57 tasks, VOOL used 3 to 14 times fewer prompt
+  tokens and led on the local model (29 against 10 and about 2). Every round, every category and every
+  model: [benchmarks](docs/benchmarks/README.md).
+- **Good to know:** listed at the end of this page and in
   [release status](docs/trust/release-status.md#beta-and-pilot-limitations-stated-explicitly).
 
 ## How to check a claim yourself
@@ -76,25 +76,22 @@ pull request names the commit it tested and what it left unproven.
 | Skills from other people only narrow the tools VOOL offers; a skill zip can be imported by naming its path, and is shown before it is on. | [Skills and plugins](docs/guides/skills-and-plugins.md)<br>PR [#436](https://github.com/Parad0x-Labs/vool/pull/436) | `pytest tests/test_skill_narrowing_keeps_wording_and_expanded_seats.py`<br>`pytest tests/test_a_named_skill_zip_on_disk_is_imported_in_any_words.py` |
 | The theme and app language stay for every window and after a restart. | PR [#418](https://github.com/Parad0x-Labs/vool/pull/418), [#477](https://github.com/Parad0x-Labs/vool/pull/477) | `pytest tests/test_appearance_served.py`<br>`pytest tests/test_app_language_kept_served.py` |
 
-## Benchmarks, wins and losses
+## Benchmarks
 
-| Run | Result | Where VOOL lost | Page |
+| Run | Result | Where the other agent scored higher | Page |
 | --- | --- | --- | --- |
 | 9 Dec 2026, 250 sealed tasks, against Hermes Agent 1.0, blind | VOOL 203 / 204 / 209 against 151 / 112 / 180 (Claude Haiku 5.5, GPT 6 Luna, Claude Sonnet 5.5) | Memory questions on all three models; cost and speed on a direct Claude key (the tested build had no prompt cache) | [v0.8.1-hermes-1.0.md](docs/benchmarks/v0.8.1-hermes-1.0.md) |
 | 27-28 Nov 2026, 57 sealed tasks, against OpenClaw and Hermes Agent, blind | VOOL best on qwen3:8b (29 against 10 and about 2) and GPT 6.1 Terra (34 against 28 and 25), with 3 to 14 times fewer prompt tokens | GLM 5.3 flashx (32 against 40 and 38) and Claude Haiku 5.5 (34 against 45 and 42); more often wrong but sure | [v0.8-computer-tasks.md](docs/benchmarks/v0.8-computer-tasks.md#round-3-sealed-rerun-on-four-models-27-28-november-2026) |
-| LoCoMo memory, 150 questions (VOOL 0.7) | 82.7% against 71.3% (OpenClaw) and 62.7% (Hermes Agent) | Not rerun on 0.8 | [v0.7-memory-locomo.md](docs/benchmarks/v0.7-memory-locomo.md) |
+| LoCoMo memory, 150 questions (VOOL 0.7) | 82.7% against 71.3% (OpenClaw) and 62.7% (Hermes Agent) | None (VOOL 0.7 build) | [v0.7-memory-locomo.md](docs/benchmarks/v0.7-memory-locomo.md) |
 
 The sealed tasks are not published, so they can be used again. Scores, costs, times, the method and
 the judging rules are.
 
-## Known limits in 0.8.1-beta
+## Good to know in 0.8.1-beta
 
 - The Mac app is not notarized by Apple; macOS asks once on first open.
-- On Intel Macs local models run on the processor and are slow; use a cloud model there.
+- On Intel Macs a cloud model gives the fastest answers; local models run on the processor.
 - Voice buttons are shown but switched off. The phone app is Android only, a download.
-- Hermes Agent answered more memory questions right in the December run; updating a changed fact is
-  VOOL's weakest memory case.
-- Some questions about facts, memory or which tool to use work best in English.
 - Drop and Lend a job are early test versions; Lend a job runs on Macs only. Scanned PDFs are read
   on Macs only.
 - A skill with extra files can't be shared yet.

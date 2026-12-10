@@ -43,8 +43,9 @@ def test_readme_frontloads_install_and_honest_platform_claims() -> None:
     assert "**Beta, shipped**" not in readme
     assert "**macOS / Apple Silicon**" in early
     assert "**Linux**" in early and "Linux test shards" in early
-    assert "**Windows**" in early and "Experimental" in early
-    assert "WSL2/Linux" in early
+    # Windows is a source install: the README says so and links no Windows download.
+    assert "**Windows**" in early and "From source with the PowerShell installer" in early
+    assert not [line for line in early.splitlines() if release in line and "windows" in line.lower()]
     assert "bootstrap_vool.sh" in early and "bootstrap_vool.ps1" in early
     assert "docs/assets/vool-flag-banner.png" in early
     assert (REPO_ROOT / "docs/assets/vool-flag-banner.png").is_file()

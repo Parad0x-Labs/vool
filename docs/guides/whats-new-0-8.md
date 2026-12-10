@@ -146,7 +146,7 @@ Read [Skills and plugins](skills-and-plugins.md) and [Add-on security](addon-sec
 
 ## Wallet
 
-The wallet is still off until you turn it on.
+The wallet is off until you turn it on, and every payment needs your OK.
 
 * **Named wallets:** Main, Everyday and Burner, with rename, make main and delete.
 * **Backups** sealed with a backup password in your computer's secure store or on a USB stick,

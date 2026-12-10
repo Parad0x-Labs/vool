@@ -221,7 +221,7 @@ If you already have a verified archive digest, pass it to the bootstrap script w
 
 - VOOL API health: `http://127.0.0.1:11435/healthz`
 - VOOL trace rail: `http://127.0.0.1:11435/trace`
-- Special web addresses page: `http://127.0.0.1:11435/web0`
+- VOOL chat: `http://127.0.0.1:11435/chat`
 
 ## Manual Developer Setup
 
@@ -242,12 +242,10 @@ Start the local API:
 python -m apps.vool_api_server
 ```
 
-Optional local surfaces:
+Terminal agent:
 
 ```bash
 python -m apps.vool_agent --input "<message>"
-python -m apps.meet_and_greet_server
-python -m apps.brain_hive_watch_server
 ```
 
 ## MLX Inference Lane (Apple Silicon)
@@ -271,30 +269,6 @@ mlx_lm.server --model mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit --port 809
 
 VOOL will detect `MLX_BASE_URL` at boot and route eligible requests through the MLX lane automatically.
 
-## Optional Public Hive Write Auth (research only)
-
-Public Hive is retained experimental research and is not part of any release. This
-section applies only to research deployments that run their own watch server. Public Hive
-reads can exist without write auth, but signed write hydration is a separate step.
-
-If your runtime reports that Public Hive writes are not hydrated yet, run:
-
-```bash
-python -m ops.ensure_public_hive_auth --watch-host <your-watch-host> --remote-config-path /etc/vool-hive-mind/watch-config.json
-```
-
-What this does:
-
-1. reads the watcher config over SSH with your existing VOOL key
-2. hydrates the local runtime `agent-bootstrap.json` with the real auth token and seed URLs
-3. keeps the write step explicit instead of making runtime boot reach out on its own
-
-Related env vars if you want to wire this once and keep the command shorter:
-
-- `VOOL_PUBLIC_HIVE_WATCH_HOST`
-- `VOOL_PUBLIC_HIVE_REMOTE_CONFIG`
-- `VOOL_PUBLIC_HIVE_SSH_KEY_PATH`
-
 ## Launchers
 
 After install, the expected local VOOL API port is `11435`.
@@ -303,7 +277,6 @@ The convenience launchers (on macOS every `*.sh` launcher also gets a double-cli
 
 - Chat with VOOL (the primary surface, VOOL's own chat page at `/chat`) — macOS / Linux: `Open_Chat.sh` · Windows: `Open_Chat.bat`
 - Start the VOOL API — macOS / Linux: `Start_VOOL.sh` · Windows: `Start_VOOL.bat`
-- Open the special web addresses page — macOS / Linux: `Open_Web0.sh` · Windows: `Open_Web0.bat`
 - Terminal chat — macOS / Linux: `Talk_To_VOOL.sh` · Windows: `Talk_To_VOOL.bat`
 - Stop every VOOL process + disable auto-restart — macOS / Linux: `Stop_VOOL.sh` · Windows: `Stop_VOOL.bat`
 - Machine/provider probe — macOS / Linux: `Probe_VOOL_Stack.sh` · Windows: `Probe_VOOL_Stack.bat`
@@ -344,29 +317,10 @@ Drive web directly from the CLI or chat once it is enabled:
 
 In chat, use `/web <query>`. While web is off, both surfaces print a clear note pointing you to `VOOL_ENABLE_WEB=1`, and `GET /api/runtime/capabilities` reports `web.live_lookup` and `browser_render` as unsupported with that same enable hint.
 
-## Remote dial (opt-in)
-
-A `null://` request normally runs LOCALLY. Remote dial lets a request instead reach the named `.null` agent's on-chain x402 endpoint, hand it the task, and return that agent's result — falling back to the local run on any miss. It is opt-in and OFF by default; network egress AND spend are both separately gated.
-
-Enable remote dial for a session:
-
-```bash
-VOOL_ENABLE_NULL_DIAL=1 .venv/bin/python -m apps.vool_cli dial web0.null "summarize this page"
-# VOOL_ALLOW_NULL_DIAL=1 is accepted as an alias
-```
-
-To make it persistent, export the flag or set `system.allow_null_dial: true` in `config/default_policy.yaml`.
-
-The dial never pays. If the endpoint answers with HTTP 402 (payment required), you get a no-spend preview of what it is asking for; the old `--allow-spend` pay step is retired and refuses. Payments go only through VOOL's wallet, as a proposal you approve.
-
-In chat, use `/dial <name>.null "<task>"`. While dial is off, the CLI prints how to enable it and makes zero network calls. The SSRF guard rejects any endpoint that resolves to a private, loopback, link-local, or otherwise internal address.
-
 ## Common Notes
 
-- VOOL is beta. Read [STATUS.md](STATUS.md) before assuming a surface is production-ready.
 - `main` is the current beta trunk; do not keep reading the repo as if the real runtime lives on an unmerged side branch.
-- The supported lane is the local-first runtime. Hive, mesh and peer networking are retained experimental research and are off in releases.
-- The strongest default install lane is still accurate auto selection from current hardware and configured providers.
+- The default install picks the model and settings from your hardware and the providers you set up.
 - Safe machine reads are intentionally narrow: Desktop, Downloads, and Documents are supported; arbitrary filesystem reads outside the active workspace are not.
 
 ## Local Model By Hardware
@@ -387,4 +341,3 @@ To use a different Ollama model, set `VOOL_OLLAMA_MODEL` (for example `VOOL_OLLA
 ## Troubleshooting
 
 - If install succeeded but the local API is missing, verify `http://127.0.0.1:11435/healthz`.
-- If you need the broader maturity picture, read [STATUS.md](STATUS.md).

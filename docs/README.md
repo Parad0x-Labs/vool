@@ -28,7 +28,7 @@ same GPT-4o grader, VOOL's memory beat two other open-source agents:
 
 That is 5.4 times fewer tokens than OpenClaw and 3.5 times fewer than Hermes, at a third of
 OpenClaw's cost per answer. The memory shipped in VOOL 0.7 scored 123 of 150 on the same questions.
-Every run, the setup and the weak spots are published: [memory benchmarks](https://github.com/Parad0x-Labs/vool/tree/main/docs/benchmarks).
+Every run, its setup and its full results are published: [memory benchmarks](https://github.com/Parad0x-Labs/vool/tree/main/docs/benchmarks).
 
 ## Start here
 

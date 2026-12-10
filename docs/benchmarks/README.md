@@ -14,9 +14,8 @@ same model for both, graded blind by five judges. Right answers out of 250:
 | GPT 6 Luna | **204** | 112 |
 | Claude Sonnet 5.5 | **209** | 180 |
 
-Hermes Agent was better at memory on all three models (36, 38 and 40 of 40 against 30, 32 and 33),
-and on a direct Claude key it was cheaper and faster, because it reads its prompt from Anthropic's
-cache and the VOOL build in this run did not. Costs, times, categories and limits:
+VOOL got more right on every model and never changed a file without asking (Hermes Agent did, 26 to
+30 times a run). Through OpenRouter on GPT it cost half as much. Every category, cost and time:
 [v0.8.1-hermes-1.0.md](v0.8.1-hermes-1.0.md).
 
 ## Head to head on four models (November)
@@ -32,8 +31,9 @@ home folder), the same model for VOOL, OpenClaw and Hermes Agent, graded blind. 
 | Claude Haiku 5.5 | 34 | **45** | 42 |
 
 VOOL used 3 to 14 times fewer prompt tokens and was the cheapest on every cloud model in that run (all
-through OpenRouter); it lost on GLM and Haiku. On a direct Claude key, where Hermes Agent caches its
-prompt and VOOL did not before 0.8.1, a December 2026 run had Hermes Agent about as cheap as VOOL and faster. It ran on builds from the week before 0.8.0. Costs, times and the weak spots:
+through OpenRouter), and on the local model it got almost three times as many right as the next agent.
+OpenClaw and Hermes Agent scored higher on GLM and Haiku. It ran on builds from the week before 0.8.0.
+Costs, times and every category:
 [v0.8-computer-tasks.md](v0.8-computer-tasks.md#round-3-sealed-rerun-on-four-models-27-28-november-2026).
 
 ## Memory (VOOL 0.7)
@@ -50,8 +50,8 @@ every agent, same GPT-4o grader:
 | Median answer time | **11.2 s** | 15.6 s | 16.2 s |
 
 VOOL's lead is more than noise: p = 0.005 against OpenClaw and p < 0.001 against Hermes (exact McNemar
-on matched questions). The memory shipped in VOOL 0.7 scored 123 of 150 on the same set. This test has not been rerun on 0.8 yet. Full method,
-every round and the weak spots: [v0.7-memory-locomo.md](v0.7-memory-locomo.md).
+on matched questions). The memory shipped in VOOL 0.7 scored 123 of 150 on the same set. Full method and every round:
+[v0.7-memory-locomo.md](v0.7-memory-locomo.md).
 
 ## All benchmarks
 

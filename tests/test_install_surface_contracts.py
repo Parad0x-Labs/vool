@@ -133,7 +133,9 @@ def test_installers_use_module_entrypoints_and_runtime_extra_without_pythonpath_
 
 
 def test_install_doc_exposes_explicit_public_hive_auth_hydration_step() -> None:
-    install_doc = (REPO_ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8")
+    # The research-only write-auth step lives with the research architecture doc, not in the
+    # public install guide.
+    install_doc = (REPO_ROOT / "docs" / "BRAIN_HIVE_ARCHITECTURE.md").read_text(encoding="utf-8")
 
     assert "python -m ops.ensure_public_hive_auth" in install_doc
     assert "VOOL_PUBLIC_HIVE_WATCH_HOST" in install_doc

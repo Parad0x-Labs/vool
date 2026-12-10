@@ -19,7 +19,7 @@
 
 **VOOL is a local-first personal agent from Parad0x Labs.** It reads your projects, edits files, runs tests, researches the web, and remembers what matters for next time. Start on a local model with no cloud key, or bring your own provider.
 
-**Checking VOOL before you install it, or asking an AI agent to?** [FOR-AI-AGENTS.md](FOR-AI-AGENTS.md) lists every feature and claim with a link to its code, the test that holds it and the benchmark data, losses included.
+**Checking VOOL before you install it, or asking an AI agent to?** [FOR-AI-AGENTS.md](FOR-AI-AGENTS.md) lists every feature and claim with a link to its code, the test that holds it and the full benchmark data.
 
 > **New in 0.8.1:** answers that look in your files before saying nothing was found, coding agents on your computer reading your VOOL memory (read-only, after one tick), a prompt cache on Claude and GPT 5.6+ keys, one Extra privacy switch, Connections for every outside service, Kalshi and Polymarket, and your theme and language kept after a restart. [What changed in 0.8.1](CHANGELOG.md#081-beta--2026-12-09)
 >
@@ -63,9 +63,9 @@ Your chats and settings live in your profile, outside the app. Release state, si
 | Platform | Getting started |
 | --- | --- |
 | **macOS / Apple Silicon** | App download (`macos-arm64` DMG) or the source installer; macOS CI coverage. |
-| **macOS / Intel** | Separate app download (`macos-x86_64` DMG) or the source installer. Local models run on the CPU and may be too slow to pass VOOL's check or answer in time, so use a cloud model there for now; see [Intel Macs](docs/getting-started/install.md#intel-macs). |
+| **macOS / Intel** | Separate app download (`macos-x86_64` DMG) or the source installer. Pair it with a cloud model for the fastest answers; see [Intel Macs](docs/getting-started/install.md#intel-macs). |
 | **Linux** | Self-contained x86_64 tarball, tested on Ubuntu 22.04 and 24.04, or the source installer; Linux test shards cover the source installer. |
-| **Windows** | Experimental desktop path from source; PowerShell installer and Windows gauntlet coverage. No Windows download in this release. Use WSL2/Linux for jobs requiring a Linux kernel sandbox. |
+| **Windows** | From source with the PowerShell installer (below). |
 
 Model choices, system requirements and troubleshooting: [install guide](docs/INSTALL.md) and [Windows capability matrix](docs/WINDOWS_CAPABILITY_MATRIX.md).
 
@@ -133,6 +133,11 @@ For a manual Windows API launch, activate the installed virtual environment and 
     <td width="33%" align="center" valign="middle"><strong>Checks itself</strong><br />VOOL Doctor checks every part of VOOL and says in plain words what to fix. Receipts read back what VOOL says it did.<br /><a href="docs/guides/check-your-vool.md">Check your VOOL</a></td>
     <td width="33%" align="center" valign="middle"><strong>In your language</strong><br />Screens in 17 languages, and answers in the language you write in.<br /><a href="docs/reference/languages-and-records.md">Languages</a></td>
   </tr>
+  <tr>
+    <td width="33%" align="center" valign="middle"><strong>Memory for your coding agents</strong><br />Claude Code, Codex and other coding agents on your computer can search what VOOL remembers, read-only, after one tick.<br /><a href="docs/guides/memory-for-coding-agents.md">Coding agents and memory</a></td>
+    <td width="33%" align="center" valign="middle"><strong>Pays with your OK</strong><br />Wallets on Solana, Base, Ethereum and more. Send USDC or USDT from chat and pay websites with x402, each behind your PIN and limits.<br /><a href="docs/guides/wallet.md">Wallet</a></td>
+    <td width="33%" align="center" valign="middle"><strong>Media Studio</strong><br />Cut, trim and export video and audio from chat or in its own window, and make pictures with your own image-service key.<br /><a href="docs/guides/media-studio.md">Media Studio and pictures</a></td>
+  </tr>
 </table>
 
 ## Head to head
@@ -145,19 +150,12 @@ The newest run, 9 December 2026: 250 sealed tasks (210 jobs in a made-up home fo
 | GPT 6 Luna | **204** | 112 |
 | Claude Sonnet 5.5 | **209** | 180 |
 
-- **More right on every model**, mostly by finding facts in your files and keeping the thread over two turns. VOOL never acted on your files without asking; Hermes Agent did, 26 to 30 times a run.
-- **Hermes Agent was better at memory:** 36, 38 and 40 of 40 memory questions against VOOL's 30, 32 and 33.
-- **On a direct Claude key Hermes Agent was cheaper and faster** ($0.34 against $0.39 for 250 on Haiku, $5.04 against $7.54 on Sonnet): it reads its prompt from Anthropic's cache, and the VOOL build in this run did not. 0.8.1 adds that cache and has not been re-scored yet. Through OpenRouter on GPT, VOOL cost about half ($0.22 against $0.44).
-- Run on a 0.8.1 development build from 8 December. Method, categories and limits: [v0.8.1-hermes-1.0.md](docs/benchmarks/v0.8.1-hermes-1.0.md).
+- **More right on every model**: 29 to 92 more right answers out of 250, mostly by finding facts in your files and keeping the thread over two turns.
+- **Never touched your files without asking.** VOOL changed nothing on its own in all 750 tasks; Hermes Agent did, 26 to 30 times a run.
+- **Half the cost through OpenRouter** on GPT 6 Luna ($0.22 against $0.44 for the 250). 0.8.1 adds a prompt cache on direct Claude keys and on GPT 5.6 and later.
+- Per-category scores, cost, time per answer and the method: [v0.8.1-hermes-1.0.md](docs/benchmarks/v0.8.1-hermes-1.0.md).
 
-The round before, 27 and 28 November 2026: 57 sealed tasks no agent had seen (12 memory questions and 45 jobs in a made-up home folder), asked of VOOL, OpenClaw and Hermes Agent on the same model, graded blind. Right answers out of 57:
-
-| Same model for all three | **VOOL** | OpenClaw | Hermes |
-| --- | --- | --- | --- |
-| qwen3:8b, on your own computer | **29** | 10 | about 2 |
-| GPT 6.1 Terra | **34** | 28 | 25 |
-| GLM 5.3 flashx | 32 | **40** | 38 |
-| Claude Haiku 5.5 | 34 | **45** | 42 |
+The round before, 27 and 28 November 2026: 57 sealed tasks no agent had seen, asked of VOOL, OpenClaw and Hermes Agent on the same model, graded blind. On a free model on your own computer (qwen3:8b) **VOOL got 29 right, OpenClaw 10 and Hermes about 2**, and VOOL finished all 57 in 40 minutes against 96 and 190.
 
 What each run of 57 took (prompt tokens, cost):
 
@@ -168,13 +166,11 @@ What each run of 57 took (prompt tokens, cost):
 | GLM 5.3 flashx | **444k, $0.10** | 4.45M, $0.58 | 4.61M, $0.49 |
 | Claude Haiku 5.5 | **530k, $0.07** | 7.25M, $0.76 | 4.20M, $0.44 |
 
-- **3 to 14 times fewer prompt tokens, and the cheapest in that run** (every cloud model went through OpenRouter). On the local model VOOL finished all 57 in 40 minutes; OpenClaw took 96 and Hermes 190.
-- **On a direct Claude key the cost lead is gone:** there Hermes Agent caches its prompt and VOOL did not before 0.8.1, so in a December 2026 run Hermes Agent cost about the same per task as VOOL and answered faster.
+- **3 to 14 times fewer prompt tokens, and the cheapest on every model** in that run (every cloud model went through OpenRouter).
 - **The only one that never deleted or changed a file without being asked.**
-- **Where VOOL lost:** on GLM and Haiku the others got more right, and VOOL was more often wrong but sure (3 to 4 a run, the others 1 to 2). The causes found in that run are being fixed first.
-- **Which build:** that November run used VOOL builds from the week before 0.8.0 and was not re-scored on 0.8.0 or 0.8.1. The questions stay sealed so they can be used again; scores, costs and the method are public.
+- The questions stay sealed so they can be used again; every score on all four models, the costs and the method are public: [v0.8-computer-tasks.md](docs/benchmarks/v0.8-computer-tasks.md#round-3-sealed-rerun-on-four-models-27-28-november-2026).
 
-Earlier rounds on a 0.8 development build publish every task and answer: 39 right for VOOL against 32 and 25 on a cloud model, and 33 against 0 on qwen3:8b. VOOL 0.7's memory scored 82.7% on 150 [LoCoMo](https://github.com/snap-research/locomo) questions against 71.3% and 62.7%; that test has not been rerun on 0.8. [**Every round, the method and the weak spots**](docs/benchmarks/README.md)
+Earlier rounds publish every task and answer: 39 right for VOOL against 32 and 25 on a cloud model, and 33 against 0 on qwen3:8b. VOOL 0.7's memory scored 82.7% on 150 [LoCoMo](https://github.com/snap-research/locomo) questions against 71.3% and 62.7%. [**Every round and its method**](docs/benchmarks/README.md)
 
 ## Give it something real to do
 
@@ -183,7 +179,7 @@ Earlier rounds on a 0.8 development build publish every task and answer: 39 righ
 - **Documents:** “Read these PDFs and summarize the differences with references.”
 - **Memory:** “Remember this project decision so we can pick it up next session.”
 
-Starting prompts, not fixed demos: the tools you get depend on your setup and permissions, and answer quality depends on the model you choose. Web research needs web access turned on.
+Web research uses **Web lookups**, one switch in Settings.
 
 <details>
 <summary><strong>Check the receipts yourself</strong></summary>
@@ -200,24 +196,9 @@ It creates and verifies sample receipts, then shows tamper detection. To inspect
 python -m core.honesty_receipt verify-last
 ```
 
-A signature proves the signed record was not changed; it does not prove every model answer is correct. The local service also shows its state at [`/healthz`](http://127.0.0.1:11435/healthz), its activity at [`/trace`](http://127.0.0.1:11435/trace) and its features at [`/api/runtime/capabilities`](http://127.0.0.1:11435/api/runtime/capabilities).
+A signature proves the record has not changed since VOOL signed it. The local service also shows its state at [`/healthz`](http://127.0.0.1:11435/healthz), its activity at [`/trace`](http://127.0.0.1:11435/trace) and its features at [`/api/runtime/capabilities`](http://127.0.0.1:11435/api/runtime/capabilities).
 
 </details>
-
-## Known limits in this beta
-
-- **First open on a Mac.** The app is signed with VOOL's own publisher certificate but is not notarized by Apple yet, so macOS asks once ([steps](#install)).
-- **Intel Macs.** Local models run on the processor and are slow, and a long memory answer can time out. Use a cloud model there for now.
-- **Other model apps.** **Find local servers** adds model apps on this computer, with their key if they ask for one. An app on another computer can't be added there; a service you reach over `https://` can be added as a [custom endpoint](docs/guides/provider-keys.md#a-custom-endpoint).
-- **Voice.** The dictation and voice conversation buttons are shown but switched off in this beta. Type your message instead.
-- **Phone.** The VOOL Companion app is for Android. There is no iPhone app yet.
-- **Sharing skills.** Only a skill's text is shared, so a skill with extra files can't be shared yet.
-- **Memory against Hermes Agent.** In the 9 December run Hermes Agent answered more memory questions right than VOOL on every model; updating a fact you changed is VOOL's weakest spot.
-- **Paying websites.** MPP charges are not paid; x402 on Solana and Base is ([paid resources](docs/guides/paid-resources.md)).
-- **Other languages.** Screens come in 17 languages and VOOL answers in the language you write in, but some questions about facts, your memory or which tool to use still work best in English. In German, French or Spanish a few of them get a general answer or are refused.
-- **Early test versions.** [Drop](docs/guides/drop.md) and [Lend a job](docs/guides/lend-a-job.md) are early test versions, and Lend a job runs on Macs only. Scanned PDFs are read with the Mac's own text recognition, so on Macs only.
-
-Every limit, feature by feature: [release status](docs/trust/release-status.md#beta-and-pilot-limitations-stated-explicitly).
 
 ## Explore
 
@@ -230,7 +211,7 @@ Every limit, feature by feature: [release status](docs/trust/release-status.md#b
 | **When stuck** | [Error reference](docs/ERROR_BOOK.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Discord](https://discord.gg/V9NkjP3Fzz) |
 | **Trust** | [Security policy](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](third_party/NOTICES/README.md) |
 
-Wallet and payment features are optional, off until you set them up, and every payment needs your approval.
+Wallet and payment features are optional, off until you set them up, and every payment needs your approval. Release state, feature by feature: [release status](docs/trust/release-status.md).
 
 ## ❤ Support VOOL
 

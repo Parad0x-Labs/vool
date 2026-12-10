@@ -270,3 +270,28 @@ Still pending:
 - full UI
 - proof on live meet deployment
 - stronger key-revocation and identity lifecycle policy
+
+## Write auth for research deployments
+
+Public Hive is retained experimental research and is not part of any release. This
+section applies only to research deployments that run their own watch server. Public Hive
+reads can exist without write auth, but signed write hydration is a separate step.
+
+If your runtime reports that Public Hive writes are not hydrated yet, run:
+
+```bash
+python -m ops.ensure_public_hive_auth --watch-host <your-watch-host> --remote-config-path /etc/vool-hive-mind/watch-config.json
+```
+
+What this does:
+
+1. reads the watcher config over SSH with your existing VOOL key
+2. hydrates the local runtime `agent-bootstrap.json` with the real auth token and seed URLs
+3. keeps the write step explicit instead of making runtime boot reach out on its own
+
+Related env vars if you want to wire this once and keep the command shorter:
+
+- `VOOL_PUBLIC_HIVE_WATCH_HOST`
+- `VOOL_PUBLIC_HIVE_REMOTE_CONFIG`
+- `VOOL_PUBLIC_HIVE_SSH_KEY_PATH`
+
