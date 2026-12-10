@@ -24,7 +24,8 @@ outside reviewer yet.
 The wallet runs on the main networks: Solana, Base, Ethereum, BNB Smart Chain, Arbitrum One and
 Robinhood Chain. Each wallet belongs to one network. **Which coins can I send?** under **Your
 wallets** lists what each network can send: its own coin (for example SOL or ETH) and, on some
-networks, USDT. Other tokens may show a balance but cannot be sent from here.
+networks, USDT, and USDC on Solana. Ask in chat, for example "send 20 USDC to Sam" for a contact named Sam, and VOOL shows the
+approval card, with your PIN and limits.
 
 ## Your wallets
 

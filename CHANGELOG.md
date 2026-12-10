@@ -60,8 +60,7 @@ The last big core release of 0.8. Coding agents on your computer can read your m
   gives, whether it is free or needs your own key, and its licence or terms line. A key is saved only
   after its service accepts it and is never shown again; **Test** makes one small real request and
   says what the service answered. Open services (OpenLigaDB, nflverse, NHL, MLB, ClubElo,
-  openfootball, StatsBomb open data, Cricsheet, OpenDota) need no key. No chat tool reads sports
-  data yet.
+  openfootball, StatsBomb open data, Cricsheet, OpenDota) need no key.
 
 ### Changed
 - **Answers look in your files before saying nothing was found.** When a part of VOOL has nothing

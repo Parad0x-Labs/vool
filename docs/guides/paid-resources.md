@@ -8,10 +8,10 @@ Some websites and AI services charge per request. Instead of a login, they answe
 *Payment Required* and an offer: an amount, a coin, who gets paid, on which network. x402 is a
 standard for that offer. VOOL's wallet can pay it, and every money decision stays yours.
 
-In this release, websites that ask for x402 payment in USDC on Base can be paid from your
-wallet: one approval with your PIN, password or Touch ID, within your limits. The website's payment service pays
-the network fee. No live mainnet payment has been made with this yet. See
-[Release status](../trust/release-status.md).
+Websites that ask for x402 payment in USDC or SOL on Solana, or in USDC on Base, are paid from
+your wallet: one approval with your PIN, password or Touch ID, within your limits. VOOL builds the
+payment with its own x402 client and signs it only after the wallet checks that it moves exactly the
+amount you approved to the payee you approved. The website's payment service pays the network fee.
 
 ## What is this for?
 
