@@ -9,7 +9,7 @@ in passing; when they disagree with this page, this page wins.
 
 ## Current stage
 
-VOOL is in **beta**. These docs describe **v0.8**. Its installers are on the
+VOOL is in **beta**. These docs describe **0.8.1-beta**. Its installers are on the
 [GitHub releases page](https://github.com/Parad0x-Labs/vool/releases), each with a published
 SHA-256 checksum. Installing from source with the bootstrap script is supported on macOS and
 Linux; see [Install](../getting-started/install.md).
@@ -67,7 +67,7 @@ release.
 
 ## New in 0.8.1-beta
 
-These came after 0.8.0-beta; the 0.8.0-beta app does not have them. The full list is in the
+The full list is in the
 [changelog](../help/changelog.md).
 
 | Change | Where it is described |

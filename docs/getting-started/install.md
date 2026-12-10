@@ -4,7 +4,7 @@ description: How to install the VOOL AI assistant on macOS (Apple Silicon or Int
 
 # Install
 
-VOOL v0.8 has app downloads for Apple Silicon Macs, Intel Macs and Linux x86_64. The
+VOOL 0.8.1-beta has app downloads for Apple Silicon Macs, Intel Macs and Linux x86_64. The
 installers are on the [GitHub releases page](https://github.com/Parad0x-Labs/vool/releases).
 You can also install from source with the bootstrap script on macOS or Linux.
 See [Release status](../trust/release-status.md) for signing and update details.
@@ -23,7 +23,7 @@ Local models need considerably more memory than the app itself. Sizing guidance 
 
 ## Download the app
 
-Open the newest v0.8 release on the [releases page](https://github.com/Parad0x-Labs/vool/releases)
+Open the newest release on the [releases page](https://github.com/Parad0x-Labs/vool/releases)
 and pick the file for your computer:
 
 | Your computer | File name ends in |

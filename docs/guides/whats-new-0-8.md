@@ -1,10 +1,10 @@
 ---
-description: What is new in VOOL 0.8 - a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer and one Privacy switch, coding agents reading your memory, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
+description: What is new in VOOL 0.8.1 - a free private model picked for your computer, LM Studio and llama.cpp, the model named on every answer, answers from your own documents, the browser window, Drop, chatting from Telegram and Discord, VOOL on your phone, a preview of what leaves your computer and one Privacy switch, coding agents reading your memory, My things and routines, Doctor and Today, clearer spending, safer skills and plugins, named wallets and backups, and a chat that keeps up.
 ---
 
-# What's new in 0.8
+# What's new in 0.8.1
 
-VOOL 0.8 is about trust: you can see where each answer came from, what VOOL did, and what it
+VOOL 0.8.1 is built on trust: you can see where each answer came from, what VOOL did, and what it
 cost. It also reaches further: a real browser window, chats from Telegram and Discord, and a
 way to send files to another VOOL. Everything here is off or asks you first until you choose
 otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
@@ -27,6 +27,8 @@ otherwise. The full list of fixes is in the [changelog](../help/changelog.md).
 * **Your theme and app language stay** for every window and after a restart, and **message times**
   show when you rest the mouse on a message or tap it.
 * **Send USDC on Solana Mainnet** from chat, with the usual card, PIN and limits. [Wallet](wallet.md)
+
+Everything below arrived with 0.8 and is part of 0.8.1.
 
 ## See what VOOL did
 

@@ -125,7 +125,7 @@ For a manual Windows API launch, activate the installed virtual environment and 
   </tr>
   <tr>
     <td width="33%" align="center" valign="middle"><strong>Your own documents</strong><br />"When does our lease end?" VOOL finds the document you mean, opens it, and answers from it.<br /><a href="docs/guides/everyday-assistant.md#answers-from-your-own-documents">Everyday assistant</a></td>
-    <td width="33%" align="center" valign="middle"><strong>Wherever you are</strong><br />Chat from Telegram, Discord or your phone, browse in VOOL Browser through Tor or your VPN, and send files to a friend's VOOL with Drop.<br /><a href="docs/guides/whats-new-0-8.md">What's new in 0.8</a></td>
+    <td width="33%" align="center" valign="middle"><strong>Wherever you are</strong><br />Chat from Telegram, Discord or your phone, browse in VOOL Browser through Tor or your VPN, and send files to a friend's VOOL with Drop.<br /><a href="docs/guides/whats-new-0-8.md">What's new in 0.8.1</a></td>
     <td width="33%" align="center" valign="middle"><strong>See what leaves</strong><br />One Extra privacy switch. Turn on the preview to see each cloud request first, send only some parts, replace names and details, or try another model.<br /><a href="docs/guides/what-leaves-your-computer.md">What leaves your computer</a></td>
   </tr>
   <tr>

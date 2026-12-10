@@ -1,7 +1,7 @@
 # Table of contents
 
 * [VOOL](README.md)
-* [What's new in 0.8](guides/whats-new-0-8.md)
+* [What's new in 0.8.1](guides/whats-new-0-8.md)
 
 ## Getting started
 
