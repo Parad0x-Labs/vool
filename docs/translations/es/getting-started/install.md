@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # Instalación
 
-VOOL 0.8.1-beta tiene descargas de la app para Mac con Apple Silicon, Mac con Intel y Linux x86_64 en
-la [versión v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta).
+VOOL 0.8.2-beta tiene descargas de la app para Mac con Apple Silicon, Mac con Intel y Linux x86_64 en
+la [versión v0.8.2-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta).
 También puedes instalarlo desde el código fuente con el script de arranque en macOS, Linux o Windows.
 Consulta el [Estado de las versiones](../trust/release-status.md) para los detalles de firma y actualizaciones.
 
@@ -28,9 +28,9 @@ Los modelos locales necesitan bastante más memoria RAM que la propia app. Hay o
 
 | Tu ordenador | Descarga |
 | --- | --- |
-| Mac con Apple Silicon (M1 y posteriores) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
-| Mac con chip Intel | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
-| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
+| Mac con Apple Silicon (M1 y posteriores) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
+| Mac con chip Intel | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
+| Linux x86_64 (Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
 
 Para saber qué chip tiene tu Mac, abre el menú Apple y elige **Acerca de este Mac**. «Apple M…»
 significa Apple Silicon; «Intel» significa Intel. La app para Apple Silicon no funciona en un Mac con Intel,
@@ -58,9 +58,9 @@ Descarga el archivo tar y su archivo `.sha256` de la versión, compruébalo y de
 instalador incluido. No hace falta sudo ni el Python del sistema.
 
 ```bash
-sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
-bash vool-0.8.1-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
+bash vool-0.8.2-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -85,8 +85,8 @@ están en tu perfil, fuera de la app. Las funciones de criptomonedas están desa
 Ejecuta el script de arranque para tu plataforma:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.1-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.2-beta
 ```
 
 ```powershell
@@ -94,7 +94,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-Los comandos de macOS / Linux fijan tanto el script de arranque como su descarga del código fuente en `v0.8.1-beta`. Para elegir otra versión, cambia tanto la etiqueta en la URL del script como `--ref`. El script de arranque acepta un nombre de rama o una etiqueta de versión, no un hash de commit.
+Los comandos de macOS / Linux fijan tanto el script de arranque como su descarga del código fuente en `v0.8.2-beta`. Para elegir otra versión, cambia tanto la etiqueta en la URL del script como `--ref`. El script de arranque acepta un nombre de rama o una etiqueta de versión, no un hash de commit.
 
 Instalar desde el código fuente requiere Python 3.11 o posterior. Si no encuentra ninguno, el instalador
 descarga uno y lo configura. Las descargas de la app incluyen su propio Python.
@@ -120,7 +120,7 @@ e instala las versiones para Intel de todas las dependencias. Hay dos límites p
 
 En los Mac con Intel, los modelos locales se ejecutan en el procesador y son lentos. Una respuesta larga de memoria puede agotar el tiempo de espera, así que de momento usa ahí un modelo en la nube. La certificación de modelos locales tiene en cuenta los procesadores más lentos.
 
-Los Mac con Intel tienen su propia descarga, `VOOL-0.8.1-beta-macos-x86_64.dmg`. La descarga para Apple Silicon
+Los Mac con Intel tienen su propia descarga, `VOOL-0.8.2-beta-macos-x86_64.dmg`. La descarga para Apple Silicon
 no funciona en Intel y lo indica al iniciarse.
 
 ## Verificar una descarga
