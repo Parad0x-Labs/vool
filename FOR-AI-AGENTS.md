@@ -11,7 +11,7 @@ the 0.8.1-beta release candidate, so line numbers stay true.
 - **What it is:** a local-first personal agent for macOS (Apple Silicon and Intel) and Linux, with an
   Android companion app. It chats, reads and edits files, runs commands and tests, browses the web,
   remembers across chats, and keeps signed receipts of what it did. MIT licence, no account.
-- **Current release:** 0.8.2-beta (10 December 2026). Beta: the Mac app is signed with VOOL's own
+- **Current release:** 0.8.1-beta (9 December 2026). Beta: the Mac app is signed with VOOL's own
   publisher certificate but not notarized by Apple.
 - **Models:** a free local model picked for the computer at setup, model apps already on the
   computer (Ollama, LM Studio, llama.cpp's server, vLLM, Jan, KoboldCpp, text-generation-webui), or

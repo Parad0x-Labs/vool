@@ -6,7 +6,7 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # 安装
 
-VOOL 0.8.2-beta 在 [v0.8.2-beta 发布版](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta)中提供适用于 Apple Silicon Mac、Intel Mac 和 Linux x86_64 的应用下载。在 macOS、Linux 或 Windows 上，你也可以用引导脚本从源码安装。签名和更新的详细信息见[发布状态](../trust/release-status.md)。
+VOOL 0.8.1-beta 在 [v0.8.1-beta 发布版](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta)中提供适用于 Apple Silicon Mac、Intel Mac 和 Linux x86_64 的应用下载。在 macOS、Linux 或 Windows 上，你也可以用引导脚本从源码安装。签名和更新的详细信息见[发布状态](../trust/release-status.md)。
 
 ## 系统要求
 
@@ -24,9 +24,9 @@ VOOL 0.8.2-beta 在 [v0.8.2-beta 发布版](https://github.com/Parad0x-Labs/vool
 
 | 你的电脑 | 下载 |
 | --- | --- |
-| 搭载 Apple Silicon 的 Mac（M1 及更新） | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| 搭载 Intel 芯片的 Mac | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64（Ubuntu 22.04 / 24.04） | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| 搭载 Apple Silicon 的 Mac（M1 及更新） | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| 搭载 Intel 芯片的 Mac | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64（Ubuntu 22.04 / 24.04） | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 要查看你的 Mac 用的是哪种芯片，请打开苹果菜单并选取 **关于本机**。“Apple M…”表示 Apple Silicon，
 “Intel”表示 Intel。Apple Silicon 版应用无法在 Intel Mac 上运行，打开时会提示这一点。
@@ -48,9 +48,9 @@ VOOL 0.8.2-beta 在 [v0.8.2-beta 发布版](https://github.com/Parad0x-Labs/vool
 从发布版下载 tar 包及其 `.sha256` 文件并进行校验，然后运行附带的安装程序。不需要 sudo，也不需要系统自带的 Python。
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -70,8 +70,8 @@ VOOL 会自动切换回旧版本。
 运行适用于你的平台的引导脚本：
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -79,7 +79,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-macOS / Linux 命令会把引导脚本及其源码下载都固定到 `v0.8.2-beta`。要选择其他发布版，请同时修改脚本 URL 中的标签和 `--ref`。引导脚本接受分支名或发布标签，不接受提交哈希。
+macOS / Linux 命令会把引导脚本及其源码下载都固定到 `v0.8.1-beta`。要选择其他发布版，请同时修改脚本 URL 中的标签和 `--ref`。引导脚本接受分支名或发布标签，不接受提交哈希。
 
 从源码安装需要 Python 3.11 或更新版本。如果找不到，安装程序会下载一个并完成配置。应用下载版自带 Python。
 
@@ -96,7 +96,7 @@ VOOL 可以在装有 macOS 14 或更新版本的 Intel Mac 上运行（例如 20
 
 在 Intel Mac 上，本地模型在处理器上运行，速度较慢。较长的记忆类回答可能会超时，因此目前请在这些 Mac 上使用云端模型。本地模型认证已考虑到较慢的处理器。
 
-Intel Mac 有单独的下载文件 `VOOL-0.8.2-beta-macos-x86_64.dmg`。Apple Silicon 版下载无法在
+Intel Mac 有单独的下载文件 `VOOL-0.8.1-beta-macos-x86_64.dmg`。Apple Silicon 版下载无法在
 Intel 上运行，启动时会提示这一点。
 
 ## 校验下载文件

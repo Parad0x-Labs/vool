@@ -6,8 +6,8 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 # התקנה
 
-ל-VOOL 0.8.2-beta יש הורדות של היישום למחשבי Mac עם Apple Silicon, למחשבי Mac עם Intel ול-Linux x86_64,
-בדף [הגרסה v0.8.2-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.2-beta).
+ל-VOOL 0.8.1-beta יש הורדות של היישום למחשבי Mac עם Apple Silicon, למחשבי Mac עם Intel ול-Linux x86_64,
+בדף [הגרסה v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta).
 אפשר גם להתקין מקוד המקור עם סקריפט האתחול (bootstrap) ב-macOS, ב-Linux או ב-Windows.
 פרטים על חתימה ועדכונים בדף [מצב הגרסה](../trust/release-status.md).
 
@@ -28,9 +28,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 
 | המחשב שלכם | הורדה |
 | --- | --- |
-| Mac עם Apple Silicon ‏(M1 ואילך) | [`VOOL-0.8.2-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-arm64.dmg) |
-| Mac עם שבב Intel | [`VOOL-0.8.2-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/VOOL-0.8.2-beta-macos-x86_64.dmg) |
-| Linux x86_64 ‏(Ubuntu 22.04 / 24.04) | [`vool-0.8.2-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.2-beta/vool-0.8.2-beta-linux-x86_64.tar.gz) |
+| Mac עם Apple Silicon ‏(M1 ואילך) | [`VOOL-0.8.1-beta-macos-arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-arm64.dmg) |
+| Mac עם שבב Intel | [`VOOL-0.8.1-beta-macos-x86_64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/VOOL-0.8.1-beta-macos-x86_64.dmg) |
+| Linux x86_64 ‏(Ubuntu 22.04 / 24.04) | [`vool-0.8.1-beta-linux-x86_64.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v0.8.1-beta/vool-0.8.1-beta-linux-x86_64.tar.gz) |
 
 כדי לדעת איזה שבב יש ב-Mac שלכם, פתחו את תפריט Apple ובחרו **מידע על Mac זה**. אם מופיע
 "Apple M…‎", זה Apple Silicon; אם מופיע "Intel", זה מעבד Intel. היישום ל-Apple Silicon לא
@@ -58,9 +58,9 @@ source_sha256: a674148a99297acd314681d6a04bcf2e87e1c88bf00c9e3f25cd22a4083f2177
 שמגיע איתו. אין צורך ב-sudo או ב-Python של המערכת.
 
 ```bash
-sha256sum -c vool-0.8.2-beta-linux-x86_64.tar.gz.sha256
-tar -xzf vool-0.8.2-beta-linux-x86_64.tar.gz
-bash vool-0.8.2-beta-linux-x86_64/install.sh
+sha256sum -c vool-0.8.1-beta-linux-x86_64.tar.gz.sha256
+tar -xzf vool-0.8.1-beta-linux-x86_64.tar.gz
+bash vool-0.8.1-beta-linux-x86_64/install.sh
 ~/.local/bin/vool
 ```
 
@@ -84,8 +84,8 @@ VOOL מותקן ב-`~/.local/share/vool`, מציב את הפקודה `vool` ב-`
 הריצו את סקריפט האתחול של הפלטפורמה שלכם:
 
 ```bash
-curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.2-beta/installer/bootstrap_vool.sh
-bash bootstrap_vool.sh --ref v0.8.2-beta
+curl -fsSLo bootstrap_vool.sh https://raw.githubusercontent.com/Parad0x-Labs/vool/v0.8.1-beta/installer/bootstrap_vool.sh
+bash bootstrap_vool.sh --ref v0.8.1-beta
 ```
 
 ```powershell
@@ -93,7 +93,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/Parad0x-Labs/vool/main/insta
 powershell -ExecutionPolicy Bypass -File .\bootstrap_vool.ps1
 ```
 
-הפקודות ל-macOS / Linux מקבעות ל-`v0.8.2-beta` גם את סקריפט האתחול וגם את הורדת קוד המקור שלו. כדי לבחור גרסה אחרת, שנו גם את התג בכתובת של הסקריפט וגם את `--ref`. סקריפט האתחול מקבל שם של ענף (branch) או תג של גרסה, לא hash של commit.
+הפקודות ל-macOS / Linux מקבעות ל-`v0.8.1-beta` גם את סקריפט האתחול וגם את הורדת קוד המקור שלו. כדי לבחור גרסה אחרת, שנו גם את התג בכתובת של הסקריפט וגם את `--ref`. סקריפט האתחול מקבל שם של ענף (branch) או תג של גרסה, לא hash של commit.
 
 התקנה מקוד המקור דורשת Python 3.11 ומעלה. אם לא נמצאת גרסה כזו, המתקין
 מוריד גרסה ומתקין אותה. הורדות היישום כוללות Python משלהן.
@@ -118,7 +118,7 @@ VOOL פועל במחשבי Mac עם Intel ו-macOS 14 ומעלה (למשל MacBo
 
 ב-Mac עם Intel, מודלים מקומיים רצים על המעבד ואיטיים. תשובה ארוכה מהזיכרון עלולה לחרוג מהזמן המוקצב, ולכן בינתיים השתמשו שם במודל ענן. האישור של מודלים מקומיים (Certify) לוקח בחשבון מעבדים איטיים יותר.
 
-למחשבי Mac עם Intel יש הורדה משלהם, `VOOL-0.8.2-beta-macos-x86_64.dmg`. ההורדה ל-Apple Silicon
+למחשבי Mac עם Intel יש הורדה משלהם, `VOOL-0.8.1-beta-macos-x86_64.dmg`. ההורדה ל-Apple Silicon
 לא פועלת על Intel, ומודיעה על כך כשמפעילים אותה.
 
 ## אימות הורדה

@@ -4041,7 +4041,7 @@ wheels = [
 
 [[package]]
 name = "vool"
-version = "0.8.2"
+version = "0.8.1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
