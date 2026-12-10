@@ -91,7 +91,9 @@ def test_the_weekly_fast_lane_is_provisioned_like_the_ci_shards_that_run_the_sam
     the checkout depth the 48h inventory needs, and the explicit job bound."""
     workflow = _load_workflow()
     fast = workflow["jobs"]["llm-acceptance-fast"]
-    assert fast["runs-on"] == "ubuntu-latest"
+    ci = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text())
+    # Same image as the CI shards that run these files (pinned there; ubuntu-latest drifted to 26.04 hosts).
+    assert fast["runs-on"] == ci["jobs"]["tests"]["runs-on"]
     assert isinstance(fast.get("timeout-minutes"), int), "the fast job needs an explicit execution bound"
 
     install = _install_step_run(fast)
