@@ -118,7 +118,7 @@ desktop = [
 # until the person adds a key or a Ledger; without them Settings says they are not supported here and nothing else changes.
 keys = [
     "fido2==2.2.1",
-    "hidapi==0.15.0",
+    "hidapi==0.16.0",
 ]
 proof = [
     "pytest>=7.0",
