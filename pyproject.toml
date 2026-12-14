@@ -117,7 +117,7 @@ desktop = [
 # signer (core/wallet/ledger.py): the hidapi USB HID binding; VOOL speaks the Ledger's APDUs itself. OPTIONAL and off
 # until the person adds a key or a Ledger; without them Settings says they are not supported here and nothing else changes.
 keys = [
-    "fido2==2.2.1",
+    "fido2==2.3.0",
     "hidapi==0.15.0",
 ]
 proof = [
