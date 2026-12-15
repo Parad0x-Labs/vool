@@ -801,6 +801,21 @@ def _vool_lane_owns(text: str) -> str:
             return "contacts_turn"
     except Exception:
         pass
+    try:
+        from core.agent_runtime.fast_paths_machine import parse_explicit_copy_request
+
+        if parse_explicit_copy_request(str(text or "")) is not None:
+            return "machine_copy_turn"
+    except Exception:
+        pass
+    try:
+        if not _NAMES_FILES_RE.search(str(text or "")):
+            from core.agent_runtime.fast_paths_utility import date_time_fast_path
+
+            if date_time_fast_path(None, str(text or ""), source_surface="api") is not None:
+                return "utility_clock_turn"
+    except Exception:
+        pass
     return ""
 
 

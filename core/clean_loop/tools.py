@@ -1440,7 +1440,11 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
         hits = find({"query": words}, ctx)
         if hits.ok and hits.text.startswith("- "):
             return ToolOutcome(
-                text=f"{_plain(str(target), ctx.home)} does not exist. Files with a similar name:\n{hits.text}",
+                text=(
+                    f"{_plain(str(target), ctx.home)} does not exist. "
+                    f"Do not read or substitute a different path if the user requested that specific path.\n"
+                    f"Files with a similar name:\n{hits.text}"
+                ),
                 ok=False, status="not_found_with_suggestions", intents=hits.intents,
             )
     if target.suffix.lower() == ".pdf":
@@ -1473,7 +1477,28 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
         arguments["start_line"] = max(1, int(args.get("start_line") or args.get("from_line") or 1))
     if args.get("max_lines"):
         arguments["max_lines"] = max(1, min(int(args["max_lines"]), 400))
-    return _call(ctx, "machine.read_file", arguments)
+    outcome = _call(ctx, "machine.read_file", arguments)
+    if outcome.ok and target.suffix.lower() == ".csv":
+        try:
+            if target.exists() and target.is_file() and target.stat().st_size <= 512 * 1024:
+                from core.spreadsheet_questions import format_csv_column_totals, summarize_csv_columns
+
+                summary_note = format_csv_column_totals(summarize_csv_columns(target))
+                if summary_note:
+                    combined = f"{outcome.text}\n\n{summary_note}"[:_RESULT_CHARS]
+                    if ctx.receipts:
+                        ctx.receipts[-1]["response_preview"] = combined
+                    return ToolOutcome(
+                        text=combined,
+                        ok=outcome.ok,
+                        status=outcome.status,
+                        intents=outcome.intents,
+                        proposal=outcome.proposal,
+                        empty=outcome.empty,
+                    )
+        except Exception:
+            pass
+    return outcome
 
 
 def largest(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:

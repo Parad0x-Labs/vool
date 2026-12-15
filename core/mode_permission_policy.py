@@ -2856,6 +2856,8 @@ def _actions_for_tool(
                     actions.add(PermissionAction.OVERWRITE_EXISTING_FILES)
             else:
                 actions.add(PermissionAction.MODIFY_FILES if exists or "replace" in name or "apply_unified_diff" in name else PermissionAction.CREATE_FILES)
+        elif name == "machine.copy_file":
+            actions.update({PermissionAction.READ_FILES, PermissionAction.CREATE_FILES})
         elif "move_path" in name:
             actions.update({PermissionAction.MODIFY_FILES, PermissionAction.DELETE_FILES})
         elif any(part in name for part in ("delete", "remove", "rollback")):

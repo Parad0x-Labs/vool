@@ -217,16 +217,25 @@ def _parse_amount(raw: str) -> _Amount | None:
     decimals, comma, grouped = 0, False, False
     if separators:
         if len(set(separators)) == 2:
+            # Both '.' and ',' present: the last one is the decimal mark and every
+            # preceding separator must be the opposite thousands separator with 3-digit groups.
+            dec_sep = separators[-1]
+            if any(sep == dec_sep for sep in separators[:-1]):
+                return None
+            if len(groups[0]) > 3 or any(len(g) != 3 for g in groups[1:-1]):
+                return None
             decimals = len(groups[-1])
-            comma = separators[-1] == ","
-            grouped = len(separators) > 1
+            comma = dec_sep == ","
+            grouped = True
         elif len(separators) == 1:
-            if len(groups[-1]) <= 2:
+            if groups[0] == "0" or len(groups[-1]) != 3:
                 decimals = len(groups[-1])
                 comma = separators[0] == ","
             else:
                 grouped = True
         else:
+            if len(groups[0]) > 3 or any(len(g) != 3 for g in groups[1:]):
+                return None
             grouped = True
     value = Decimal(digits).scaleb(-decimals)
     return _Amount(-value if negative else value, decimals, comma, grouped, currency, suffix)
@@ -887,3 +896,278 @@ def _date_sep(data: list[list[str]], plan: _ColumnPlan) -> str:
                 fmt = parsed[1]
                 return "/" if "/" in fmt else "." if "." in fmt else "-"
     return "/"
+
+
+@dataclass(frozen=True)
+class CsvSumResult:
+    """Exact deterministic Decimal sum over a CSV column, failing closed on ambiguity or malformed rows."""
+
+    ok: bool
+    status: str
+    column: str | None
+    total: Decimal | None
+    rows_counted: int
+    blank_rows: int
+    malformed_rows: tuple[tuple[int, str], ...] = ()
+    ambiguous_rows: tuple[tuple[int, str], ...] = ()
+    detail: str = ""
+
+
+def _parse_csv_decimal_cell(raw: str, *, decimal_sep: str | None = None) -> tuple[Decimal | None, str]:
+    """Parse one non-empty CSV numeric cell into exact Decimal or return an explicit error tag.
+
+    Returns `(Decimal, "ok")`, `(None, "ambiguous")`, or `(None, "malformed")`.
+    Never coerces malformed cells or silently guesses ambiguous 3-digit single-separator numbers.
+    """
+    cell = str(raw or "").strip()
+    if not cell:
+        return None, "blank"
+    negative = False
+    if len(cell) >= 3 and cell.startswith("(") and cell.endswith(")"):
+        cell, negative = cell[1:-1].strip(), True
+    cell, _cur, _suf = _strip_currency(cell)
+    if cell.endswith("-") and len(cell) > 1:
+        cell, negative = cell[:-1].strip(), True
+    if len(cell) > 1 and cell[0] in "+-":
+        negative = negative or cell[0] == "-"
+        cell = cell[1:].strip()
+    cell, _cur2, _suf2 = _strip_currency(cell)
+    if not _NUMERIC_BODY_RE.fullmatch(cell):
+        return None, "malformed"
+
+    groups = _DIGITS_RE.findall(cell)
+    seps = _SEPARATORS_RE.findall(cell)
+    digits = "".join(groups)
+    decimals = 0
+    if not seps:
+        decimals = 0
+    elif len(set(seps)) == 2:
+        dec = seps[-1]
+        if decimal_sep and dec != decimal_sep:
+            return None, "ambiguous"
+        if any(s == dec for s in seps[:-1]) or len(groups[0]) > 3 or any(len(g) != 3 for g in groups[1:-1]):
+            return None, "malformed"
+        decimals = len(groups[-1])
+    elif len(seps) == 1:
+        sep = seps[0]
+        if decimal_sep is not None:
+            if sep == decimal_sep:
+                decimals = len(groups[-1])
+            elif len(groups[0]) <= 3 and len(groups[-1]) == 3 and groups[0] != "0":
+                decimals = 0
+            else:
+                return None, "malformed"
+        else:
+            if groups[0] == "0" or len(groups[-1]) != 3:
+                decimals = len(groups[-1])
+            else:
+                # e.g. "1,234" or "1.234" with no column-level convention: genuinely ambiguous
+                # between 1234 (thousands grouping) and 1.234 (3 decimal places).
+                return None, "ambiguous"
+    else:
+        sep = seps[0]
+        if decimal_sep is not None and sep == decimal_sep:
+            return None, "malformed"
+        if len(groups[0]) > 3 or any(len(g) != 3 for g in groups[1:]):
+            return None, "malformed"
+        decimals = 0
+
+    value = Decimal(digits).scaleb(-decimals)
+    return (-value if negative else value), "ok"
+
+
+def _infer_column_decimal_separator(cells: list[str]) -> tuple[str | None, bool]:
+    """Infer an unambiguous column-wide decimal separator (`"."` or `","`), or detect conflict.
+
+    Returns `(decimal_sep_or_None, has_conflict)`.
+    """
+    evidence: set[str] = set()
+    for raw in cells:
+        cell = str(raw or "").strip()
+        if not cell:
+            continue
+        if len(cell) >= 3 and cell.startswith("(") and cell.endswith(")"):
+            cell = cell[1:-1].strip()
+        cell, _, _ = _strip_currency(cell)
+        if cell.endswith("-") and len(cell) > 1:
+            cell = cell[:-1].strip()
+        if len(cell) > 1 and cell[0] in "+-":
+            cell = cell[1:].strip()
+        cell, _, _ = _strip_currency(cell)
+        if not _NUMERIC_BODY_RE.fullmatch(cell):
+            continue
+        groups = _DIGITS_RE.findall(cell)
+        seps = _SEPARATORS_RE.findall(cell)
+        if len(set(seps)) == 2:
+            evidence.add(seps[-1])
+        elif len(seps) == 1 and (groups[0] == "0" or len(groups[-1]) != 3):
+            evidence.add(seps[0])
+        elif len(seps) >= 2 and len(set(seps)) == 1 and len(groups[0]) <= 3 and all(len(g) == 3 for g in groups[1:]):
+            # Repeated separator is grouping -> decimal separator is the opposite mark.
+            evidence.add("," if seps[0] == "." else ".")
+    if len(evidence) > 1:
+        return None, True
+    if len(evidence) == 1:
+        return next(iter(evidence)), False
+    return None, False
+
+
+def sum_csv_table(
+    source: str | Path,
+    *,
+    column: str | None = None,
+    decimal_separator: str | None = None,
+    is_text: bool = False,
+) -> CsvSumResult:
+    """Deterministically sum one CSV column with exact Decimal arithmetic.
+
+    Handles quoted separators, blanks, negatives (`-x`, `(x)`, `x-`), and fails closed on
+    malformed non-blank rows or unresolved decimal point/comma ambiguity without silent coercion.
+    """
+    if decimal_separator not in {None, ".", ","}:
+        raise ValueError("decimal_separator must be '.', ',', or None")
+    raw_text = str(source) if is_text else _read_text(Path(source).expanduser())
+    if raw_text is None or not raw_text.strip():
+        return CsvSumResult(False, "empty", column, None, 0, 0, detail="CSV is empty or unreadable.")
+
+    rows = _csv_rows(raw_text)
+    if len(rows) < 2:
+        return CsvSumResult(False, "no_data_rows", column, None, 0, 0, detail="CSV has no data rows.")
+
+    header = [(c or "").strip() for c in rows[0]]
+    data = rows[1:]
+    target_idx: int | None = None
+    if column is not None:
+        wanted = column.strip().casefold()
+        for idx, name in enumerate(header):
+            if name.casefold() == wanted:
+                target_idx = idx
+                break
+        if target_idx is None:
+            return CsvSumResult(False, "column_not_found", column, None, 0, 0, detail=f"Column {column!r} not found.")
+    else:
+        plan = _plan_columns(header, data)
+        target_idx = plan.amount_idx
+        if target_idx is None:
+            return CsvSumResult(False, "ambiguous_column", None, None, 0, 0, detail="Could not uniquely identify numeric column.")
+
+    col_name = header[target_idx] if target_idx < len(header) else f"column_{target_idx + 1}"
+    raw_cells = [(row[target_idx] if target_idx < len(row) else "") for row in data]
+
+    inferred_sep = decimal_separator
+    if inferred_sep is None:
+        inferred_sep, conflict = _infer_column_decimal_separator(raw_cells)
+        if conflict:
+            return CsvSumResult(
+                False,
+                "ambiguous_separator",
+                col_name,
+                None,
+                0,
+                0,
+                detail="Column mixes conflicting decimal point and decimal comma conventions.",
+            )
+
+    total = Decimal(0)
+    counted = 0
+    blanks = 0
+    malformed: list[tuple[int, str]] = []
+    ambiguous: list[tuple[int, str]] = []
+
+    for row_num, raw_cell in enumerate(raw_cells, start=1):
+        val, status = _parse_csv_decimal_cell(raw_cell, decimal_sep=inferred_sep)
+        if status == "blank":
+            blanks += 1
+        elif status == "ok" and val is not None:
+            total += val
+            counted += 1
+        elif status == "ambiguous":
+            ambiguous.append((row_num, raw_cell.strip()))
+        else:
+            malformed.append((row_num, raw_cell.strip()))
+
+    if malformed:
+        return CsvSumResult(
+            False,
+            "malformed_rows",
+            col_name,
+            None,
+            counted,
+            blanks,
+            malformed_rows=tuple(malformed),
+            ambiguous_rows=tuple(ambiguous),
+            detail=f"Refused to sum {col_name!r}: {len(malformed)} malformed row(s) found.",
+        )
+    if ambiguous:
+        return CsvSumResult(
+            False,
+            "ambiguous_separator",
+            col_name,
+            None,
+            counted,
+            blanks,
+            ambiguous_rows=tuple(ambiguous),
+            detail=f"Refused to sum {col_name!r}: ambiguous decimal/thousands separator in {len(ambiguous)} row(s).",
+        )
+    return CsvSumResult(True, "ok", col_name, total, counted, blanks)
+
+
+def summarize_csv_columns(
+    source: str | Path,
+    *,
+    is_text: bool = False,
+    max_columns: int = 12,
+) -> list[CsvSumResult]:
+    """Compute exact Decimal column totals for every numeric-looking column in a CSV.
+
+    Pure text columns (0 parseable numeric rows) are skipped; columns with any numeric rows
+    return either an exact Decimal total or an explicit fail-closed malformed/ambiguous status.
+    """
+    raw_text = str(source) if is_text else _read_text(Path(source).expanduser())
+    if raw_text is None or not raw_text.strip():
+        return []
+    rows = _csv_rows(raw_text)
+    if len(rows) < 2:
+        return []
+    header = [(c or "").strip() for c in rows[0]]
+    results: list[CsvSumResult] = []
+    seen: set[str] = set()
+    for name in header[:max_columns]:
+        if not name or name.casefold() in seen:
+            continue
+        seen.add(name.casefold())
+        res = sum_csv_table(raw_text, column=name, is_text=True)
+        if (res.ok and res.rows_counted > 0) or (
+            not res.ok
+            and (
+                res.status == "ambiguous_separator"
+                or (res.status == "malformed_rows" and res.rows_counted > 0)
+            )
+        ):
+            results.append(res)
+    return results
+
+
+def format_csv_column_totals(results: list[CsvSumResult]) -> str:
+    """Format exact Decimal column totals for tool observation context."""
+    lines: list[str] = []
+    for res in results:
+        if res.ok and res.total is not None:
+            total_str = format(res.total.normalize(), "f") if res.total != 0 else "0"
+            if "." in total_str:
+                total_str = total_str.rstrip("0").rstrip(".") or "0"
+            # Preserve exact fixed decimal places from Decimal arithmetic (not float).
+            exact_str = format(res.total, "f")
+            note = f"{exact_str}" if exact_str == total_str else f"{exact_str} (normalized: {total_str})"
+            blank_note = f", {res.blank_rows} blank" if res.blank_rows else ""
+            lines.append(f"- {res.column}: exact Decimal sum = {note} ({res.rows_counted} numeric rows{blank_note})")
+        elif res.status == "malformed_rows":
+            bad = ", ".join(f"row {r}={v!r}" for r, v in res.malformed_rows[:5])
+            lines.append(f"- {res.column}: REFUSED (malformed rows: {bad})")
+        elif res.status == "ambiguous_separator":
+            amb = ", ".join(f"row {r}={v!r}" for r, v in res.ambiguous_rows[:5])
+            extra = f" ({amb})" if amb else ""
+            lines.append(f"- {res.column}: REFUSED (ambiguous decimal/thousands separator{extra})")
+    if not lines:
+        return ""
+    return "[Verified exact Decimal CSV column summary]\n" + "\n".join(lines)

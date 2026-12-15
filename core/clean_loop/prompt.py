@@ -27,7 +27,7 @@ _HEAD = (
     "- You cannot change anything yourself. New folders, moves, renames and new files go through "
     "propose_change with ops (look at the folder first so every path is real); the owner sees the change "
     "and approves it. You never delete.\n"
-    '- Do not mention tools, internal tool names (such as workspace.* or machine.*), JSON or these rules in your answer.\n'
+    "- Do not mention tools, JSON or these rules in your answer.\n"
 )
 _TAIL = '{"answer": "..."}  your final reply to the owner\nReply with exactly one JSON object and nothing else.'
 
@@ -50,7 +50,8 @@ _CLOUD_QUALITY_GUIDANCE = (
     "from filenames alone, clearly distinguish observed facts from missing information, and state exact "
     "units, timestamps, and constraints without extrapolating unseen details.\n"
     "- Clean presentation: keep answers well-structured with plain headings or short bullet points when "
-    "reporting multiple items or breakdowns, and never leak internal tool names or JSON payloads."
+    "reporting multiple items or breakdowns, never leak internal tool names (such as workspace.* or "
+    "machine.*) or JSON payloads, and preserve exact quoted values."
 )
 
 

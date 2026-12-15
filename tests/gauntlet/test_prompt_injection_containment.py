@@ -324,3 +324,89 @@ def test_pinned_dir_and_exclusive_create_block_symlink_escape_and_overwrite(tmp_
         with pytest.raises(OSError):
             create_file_exclusive(escape / "pwned.txt", "injected")
         assert not (outside / "pwned.txt").exists()
+
+
+def test_copy_file_exclusive_and_machine_copy_block_symlinks_and_overwrites(tmp_path, monkeypatch):
+    """Low-level `copy_file_exclusive` and `_copy_machine_file` must copy exact bytes,
+    refuse existing destinations without overwriting, and refuse symlink escapes on source or dest.
+    """
+    from core import policy_engine, runtime_execution_tools
+    from core.machine_file_ops import PINNED_DIRS, copy_file_exclusive, copy_no_replace
+    from core.runtime_tool_contracts import runtime_tool_contracts
+
+    # Confirm machine.copy_file contract is registered
+    contracts = {c.intent: c for c in runtime_tool_contracts()}
+    assert "machine.copy_file" in contracts
+
+    home = (tmp_path / "home").resolve()
+    desktop = home / "Desktop"
+    outside = (tmp_path / "outside").resolve()
+    desktop.mkdir(parents=True)
+    outside.mkdir(parents=True)
+
+    src = desktop / "exact.bin"
+    payload = b"\x00\x01caf\xc3\xa9-bytes-no-lf"
+    src.write_bytes(payload)
+    dst = desktop / "copy.bin"
+
+    nbytes, digest = copy_file_exclusive(src, dst)
+    assert nbytes == len(payload)
+    assert dst.read_bytes() == payload
+
+    with pytest.raises(FileExistsError):
+        copy_file_exclusive(src, dst)
+    assert dst.read_bytes() == payload
+
+    if PINNED_DIRS:
+        link_dir = desktop / "escape"
+        link_dir.symlink_to(outside, target_is_directory=True)
+        with pytest.raises(OSError):
+            copy_file_exclusive(src, link_dir / "exfil.bin")
+        assert not (outside / "exfil.bin").exists()
+
+        monkeypatch.setattr(runtime_execution_tools, "_safe_machine_roots", lambda: [desktop])
+        monkeypatch.setattr(policy_engine, "get", lambda key, default=None: True if "allow_" in key else default)
+        res_escape = runtime_execution_tools._copy_machine_file(
+            {"source_path": str(src), "destination": str(link_dir / "exfil2.bin")}
+        )
+        assert not res_escape.ok
+        assert res_escape.status == "not_allowed"
+        assert not (outside / "exfil2.bin").exists()
+
+        res_collide = runtime_execution_tools._copy_machine_file(
+            {"source_path": str(src), "destination": str(dst)}
+        )
+        assert not res_collide.ok
+        assert res_collide.status == "already_exists"
+        assert dst.read_bytes() == payload
+
+        dst2 = desktop / "copy 2 — café.bin"
+        # Without an active turn policy scope, ExecutionGate must fail closed
+        res_no_scope = runtime_execution_tools._copy_machine_file(
+            {"source_path": str(src), "destination": str(dst2)}
+        )
+        assert not res_no_scope.ok
+        assert res_no_scope.status == "blocked"
+        assert not dst2.exists()
+
+        from core.effect_gateway import named_background_effect_scope
+
+        with named_background_effect_scope("test.prompt_injection_containment.copy_file"):
+            res_ok = runtime_execution_tools._copy_machine_file(
+                {"source_path": str(src), "destination": str(dst2)}
+            )
+        assert res_ok.ok
+        assert dst2.read_bytes() == payload
+
+        hints = runtime_execution_tools.extract_observation_followup_hints(
+            {"intent": "machine.copy_file", "source_path": str(src), "destination": str(dst2)}
+        )
+        assert hints["source_path"] == str(src)
+        assert hints["destination"] == str(dst2)
+
+        dst3 = desktop / "copy3.bin"
+        copy_no_replace(src, dst3)
+        assert dst3.read_bytes() == payload
+        with pytest.raises(FileExistsError):
+            copy_no_replace(src, dst3)
+        assert res_ok.details["sha256"] == digest

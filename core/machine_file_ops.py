@@ -415,3 +415,91 @@ def copy_no_replace(src: Path, dst: Path) -> None:
         if os.path.lexists(src):
             os.unlink(dst)  # the source is still whole: the copy goes, so there is one copy, not two
         raise
+
+
+def copy_file_exclusive(source: Path, dest: Path) -> tuple[int, str]:
+    """Copy raw bytes from absolute resolved `source` to new `dest`, never following symlinks in
+    any path component, never overwriting an existing destination, and verifying exact byte count
+    and SHA-256 digest before returning `(byte_count, sha256_hex)`.
+    """
+    import hashlib
+    import stat
+
+    if ".." in source.parts or ".." in dest.parts:
+        raise ValueError("paths must be canonical without '..' segments")
+    if not source.is_absolute() or not dest.is_absolute():
+        raise ValueError("source and destination must be absolute paths")
+
+    binary_flag = getattr(os, "O_BINARY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+
+    def _stream_and_verify(src_fd: int, dst_fd: int) -> tuple[int, str]:
+        st = os.fstat(src_fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "source is not a regular file", str(source))
+        src_hasher = hashlib.sha256()
+        total = 0
+        while True:
+            chunk = os.read(src_fd, 1 << 20)
+            if not chunk:
+                break
+            src_hasher.update(chunk)
+            _write_all(dst_fd, chunk)
+            total += len(chunk)
+        os.lseek(dst_fd, 0, os.SEEK_SET)
+        dst_hasher = hashlib.sha256()
+        verified = 0
+        while True:
+            chunk = os.read(dst_fd, 1 << 20)
+            if not chunk:
+                break
+            dst_hasher.update(chunk)
+            verified += len(chunk)
+        expected_digest = src_hasher.hexdigest()
+        if verified != total or dst_hasher.hexdigest() != expected_digest:
+            raise OSError("Copied bytes failed SHA-256 verification")
+        return total, expected_digest
+
+    if not PINNED_DIRS:
+        if source.is_symlink() or dest.is_symlink():
+            raise OSError(errno.ELOOP, "refusing symlink copy", str(source))
+        sfd = os.open(source, os.O_RDONLY | binary_flag)
+        try:
+            dfd = os.open(dest, os.O_RDWR | os.O_CREAT | os.O_EXCL | binary_flag, 0o644)
+            try:
+                result = _stream_and_verify(sfd, dfd)
+            except BaseException:
+                os.close(dfd)
+                os.unlink(dest)
+                raise
+            os.close(dfd)
+            return result
+        finally:
+            os.close(sfd)
+
+    src_dir_fd = open_pinned_dir(source.parent)
+    try:
+        dst_dir_fd = open_pinned_dir(dest.parent)
+        try:
+            sfd = os.open(source.name, os.O_RDONLY | nofollow_flag, dir_fd=src_dir_fd)
+            try:
+                dfd = os.open(
+                    dest.name,
+                    os.O_RDWR | os.O_CREAT | os.O_EXCL | nofollow_flag,
+                    0o644,
+                    dir_fd=dst_dir_fd,
+                )
+                try:
+                    result = _stream_and_verify(sfd, dfd)
+                except BaseException:
+                    os.close(dfd)
+                    os.unlink(dest.name, dir_fd=dst_dir_fd)
+                    raise
+                os.close(dfd)
+                return result
+            finally:
+                os.close(sfd)
+        finally:
+            os.close(dst_dir_fd)
+    finally:
+        os.close(src_dir_fd)

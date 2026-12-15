@@ -957,6 +957,69 @@ def folder_read_fast_path_result(
     return result
 
 
+_COPY_PATH_OPERAND = r"""(?:`[^`\r\n]+`|"[^"\r\n]+"|'[^'\r\n]+'|(?:/|~/)[^\s`"'<>|;?!]+)"""
+_COPY_LEAD_RE = re.compile(
+    r"(?is)^\s*(?:(?:please|prašau|bitte|s['’]il\s+vous\s+pla[îi]t|por\s+favor|пожалуйста|proszę)\s+)?"
+    r"(?:"
+    r"copy|duplicate|back\s*up|backup|clone|"
+    r"(?:make|create|save)\s+(?:a\s+|an\s+)?(?:byte[\s-]for[\s-]byte\s+|exact\s+)?(?:copy|backup)\s+of|"
+    r"kopijuok(?:ite)?|kopijuoti|nukopijuok(?:ite)?|nukopijuoti|padaryk(?:ite)?\s+kopij[aą]|"
+    r"kopier(?:e|en)|duplizier(?:e|en)|"
+    r"copier|copie(?:z)?|dupliquer|"
+    r"copiar|copia|duplicar|"
+    r"скопируй(?:те)?|скопировать|сделай(?:те)?\s+копию|"
+    r"skopiuj|skopiować|zduplikuj"
+    r")\s+"
+    r"(?:(?:the\s+)?file\s+)?"
+    r"(?P<src>" + _COPY_PATH_OPERAND + r")\s+"
+    r"(?:to|into|as|at|į|nach|in|zu|vers|dans|en|a|в|на|do)\s+"
+    r"(?P<dst>" + _COPY_PATH_OPERAND + r")"
+    r"(?P<tail>.*)$"
+)
+_COPY_CONJUNCTION_ACTION_RE = re.compile(
+    r"(?i)\b(?:and\s+then|then\s+(?:edit|delete|remove|move|rename|modify|sum|read|open|overwrite)|"
+    r"also\s+(?:edit|delete|remove|move|rename|create|write))\b"
+)
+
+
+def parse_explicit_copy_request(text: str) -> tuple[str, str] | None:
+    """Parse an explicit single-file copy/duplicate request across English and multilingual phrasings.
+
+    Requires two explicit absolute or `~/` paths (quoted/backticked for Unicode/spaces) and
+    declines ambiguous relative names, decoys, or multi-step chained mutations.
+    """
+    raw = str(text or "").strip()
+    if not raw or len(raw) > 2000:
+        return None
+    m = _COPY_LEAD_RE.match(raw)
+    if not m:
+        return None
+    tail = str(m.group("tail") or "").strip()
+    if tail and _COPY_CONJUNCTION_ACTION_RE.search(tail):
+        return None
+    # Decline multi-file copy requests carrying extra explicit paths in the tail.
+    if tail and re.search(r'(?:^|\s)(?:`|")?(?:/|~/)\S+', tail):
+        return None
+
+    def _clean_path(token: str) -> str:
+        t = token.strip()
+        if len(t) >= 2 and t[0] == t[-1] and t[0] in {"`", '"', "'"}:
+            t = t[1:-1].strip()
+        else:
+            t = t.rstrip(".,;:!?")
+        return t
+
+    src = _clean_path(m.group("src"))
+    dst = _clean_path(m.group("dst"))
+    if not src.startswith(("/", "~/")) or not dst.startswith(("/", "~/")):
+        return None
+    if ".." in Path(src).parts or ".." in Path(dst).parts:
+        return None
+    if src == dst:
+        return None
+    return src, dst
+
+
 def maybe_handle_direct_machine_write_request(
     agent: Any,
     user_input: str,
@@ -972,6 +1035,52 @@ def maybe_handle_direct_machine_write_request(
         source_context=source_context,
     ):
         return None
+    copy_pair = parse_explicit_copy_request(user_input)
+    if copy_pair is not None:
+        from core.turn_prohibitions import (
+            FAMILY_TOOLS,
+            FAMILY_WRITE,
+            conserved_request_prohibitions,
+            prohibitions_from_text,
+        )
+
+        prohib = (
+            conserved_request_prohibitions(dict(source_context or {})).families
+            | prohibitions_from_text(str(user_input or "")).families
+        )
+        if prohib & {FAMILY_TOOLS, FAMILY_WRITE}:
+            return agent._fast_path_result(
+                session_id=session_id,
+                user_input=user_input,
+                response="This turn prohibits file writes or tool execution, so nothing was copied.",
+                confidence=0.95,
+                source_context=source_context,
+                reason="machine_copy_prohibited",
+            )
+        src_path, dst_path = copy_pair
+        execution = execute_authorized_runtime_tool(
+            "machine.copy_file",
+            {"source_path": src_path, "destination": dst_path},
+            source_context=dict(source_context or {}),
+        )
+        if execution is None:
+            return agent._fast_path_result(
+                session_id=session_id,
+                user_input=user_input,
+                response="The local file copy tool is unavailable right now, so nothing was copied.",
+                confidence=0.9,
+                source_context=source_context,
+                reason="machine_copy_unavailable",
+            )
+        return _machine_tool_fast_path_result(
+            agent,
+            user_input=user_input,
+            session_id=session_id,
+            source_context=source_context,
+            intent="machine.copy_file",
+            execution=execution,
+            reason="machine_copy_fast_path",
+        )
     transcript_export_target = _extract_machine_transcript_export_target(user_input)
     if transcript_export_target:
         transcript, _source = canonical_runtime_transcript(

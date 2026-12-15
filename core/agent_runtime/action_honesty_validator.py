@@ -867,7 +867,7 @@ def _claims_false_payment(text: str) -> bool:
 #: is not an action: "workspace.read_file" and "pdf.extract_text" read a file and make nothing, so a
 #: name that merely mentions a file can never back a claim that one was made.
 _FILE_WRITE_ACTIONS = frozenset({
-    "write", "save", "export", "generate", "render", "create", "convert", "attach", "deliver",
+    "write", "save", "export", "generate", "render", "create", "convert", "attach", "deliver", "copy",
 })
 #: Segments that mark a tool as reading or inspecting, never producing, whatever else it names.
 _FILE_READ_ACTIONS = frozenset({
