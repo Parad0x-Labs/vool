@@ -280,7 +280,8 @@ def run_loop(
             from core.clean_loop.tools import content_absence_claim
 
             content_search_complete = any(
-                item.get("tool") == "find" and item.get("status") == "content_search_complete"
+                item.get("tool") == "find"
+                and item.get("status") in {"content_search_complete", "explicit_path_not_found"}
                 for item in result.steps
             )
             if (

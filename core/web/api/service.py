@@ -3682,6 +3682,54 @@ def _verify_buffered_seal(
     return _guarded
 
 
+def _close_denied_waiting_attempt(approval: dict[str, Any], *, fallback_session: str = "") -> dict[str, Any] | None:
+    """Durably close the paused WAITING_APPROVAL runtime attempt when an operator denies approval."""
+    from core.invocation.ledger import set_execution_terminal
+    from core.runtime_continuity import (
+        AttemptLifecycle,
+        recent_runtime_attempts,
+        update_runtime_attempt,
+    )
+
+    approval_session = str(approval.get("session_id") or fallback_session or "").strip()
+    if not approval_session:
+        return None
+    approval_task_id = str(approval.get("task_id") or "").strip()
+    waiting_rows = [
+        row
+        for row in recent_runtime_attempts(approval_session, limit=16)
+        if str(row.get("lifecycle_state") or "") == AttemptLifecycle.WAITING_APPROVAL.value
+    ]
+    if not waiting_rows:
+        return None
+    target_row = next(
+        (
+            row
+            for row in waiting_rows
+            if approval_task_id
+            and approval_task_id
+            in {
+                str(row.get("checkpoint_id") or "").strip(),
+                str(row.get("origin_user_turn_id") or "").strip(),
+                str(row.get("trigger_user_turn_id") or "").strip(),
+                str(row.get("plan_id") or "").strip(),
+            }
+        ),
+        waiting_rows[0],
+    )
+    updated = update_runtime_attempt(
+        str(target_row.get("attempt_id") or ""),
+        lifecycle_state=AttemptLifecycle.REFUSED_POLICY.value,
+        terminal_reason="permission_denied",
+        retryable=False,
+        completed=True,
+    )
+    exec_id = str(target_row.get("execution_id") or "").strip()
+    if exec_id:
+        set_execution_terminal(exec_id, "FAILED")
+    return updated
+
+
 def dispatch_post(
     *,
     path: str,
@@ -5831,6 +5879,9 @@ def _dispatch_post_inner(
             if approval is None:
                 return apply_runtime_headers(json_response(409, {"error": "approval is missing, stale, or already resolved"}), runtime)
             allowed = str(approval.get("status") or "") == "approved"
+            if not allowed:
+                with contextlib.suppress(Exception):
+                    _close_denied_waiting_attempt(approval, fallback_session=mode_session)
             emit_runtime_event(
                 event_context,
                 event_type="permission_approved" if allowed else "permission_denied",

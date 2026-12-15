@@ -570,7 +570,84 @@ def _what_the_one_hit_says(hits: list[str], outcomes: list[ToolOutcome]) -> list
     return []
 
 
+# Shape-only explicit filesystem path extractor (language-agnostic).
+# Recognizes quoted or unquoted `~/...` or absolute `/...` paths including spaces and Unicode
+# characters so exact-path requests never fall back to broad `machine.find_file` discovery.
+_QUOTED_EXPLICIT_PATH_RE = re.compile(
+    r"""(?P<q>[`"'])(?P<path>(?:~/|/)(?:(?!(?P=q))[^\r\n])+)(?P=q)"""
+)
+_UNQUOTED_EXPLICIT_FILE_RE = re.compile(
+    r"""(?<![\w/])(?P<path>(?:~/|/(?:Users|home|Volumes|tmp|var|private)/)[^\r\n`"';,!?]+?\.[A-Za-z0-9]{1,10})(?=$|[\s.,;!?)\]}'"])"""
+)
+
+
+def explicit_paths_in_ask(ask: str, home: Path) -> tuple[Path, ...]:
+    """Return resolved in-home explicit filesystem paths named in `ask`, by path shape only.
+
+    Handles spaces and Unicode characters in folder and file names without any language-specific
+    keyword lists. Paths outside `home` are ignored here (never widened).
+    """
+    text = str(ask or "")
+    if "~/" not in text and "/" not in text:
+        return ()
+    candidates: list[str] = []
+    covered_spans: list[tuple[int, int]] = []
+    for match in _QUOTED_EXPLICIT_PATH_RE.finditer(text):
+        raw = match.group("path").strip()
+        if "/" in raw[2:] or raw.startswith("~/"):
+            candidates.append(raw)
+            covered_spans.append(match.span())
+    for match in _UNQUOTED_EXPLICIT_FILE_RE.finditer(text):
+        s, e = match.span()
+        if any(cs <= s and e <= ce for cs, ce in covered_spans):
+            continue
+        raw = match.group("path").strip()
+        candidates.append(raw)
+    resolved: list[Path] = []
+    seen: set[Path] = set()
+    for raw in candidates:
+        try:
+            target = scope_path(raw, home)
+        except OutsideHome:
+            continue
+        if target == home or target in seen:
+            continue
+        seen.add(target)
+        resolved.append(target)
+    return tuple(resolved)
+
+
 def find(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
+    explicit = explicit_paths_in_ask(getattr(ctx, "ask", ""), ctx.home)
+    if explicit:
+        present: list[str] = []
+        missing: list[str] = []
+        for target in explicit:
+            if ctx.scope and not _in_scope(target, ctx):
+                missing.append(_plain(str(target), ctx.home))
+                continue
+            if target.exists():
+                present.append(f"- {describe(target, ctx.home)}")
+            else:
+                missing.append(_plain(str(target), ctx.home))
+        if present and not missing:
+            return ToolOutcome(text="\n".join(present), ok=True, status="explicit_path_found")
+        if present and missing:
+            lines = [
+                *present,
+                "Exact path not found (do not substitute another file): " + ", ".join(missing),
+            ]
+            return ToolOutcome(text="\n".join(lines), ok=True, status="explicit_path_partial")
+        return ToolOutcome(
+            text=(
+                "Exact path not found: "
+                + ", ".join(missing)
+                + ". Do not search other folders or substitute a similarly named file."
+            ),
+            ok=False,
+            status="explicit_path_not_found",
+            empty=True,
+        )
     words = _query_words(args.get("query") or args.get("name") or "")
     if not words:
         return ToolOutcome(text="tell me a word from the file name to look for", ok=False, status="missing_argument")

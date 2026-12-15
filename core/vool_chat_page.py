@@ -2377,6 +2377,7 @@ function newChatState(chatId) {
     bypassGrant: null,
     approvalToken: '',
     pendingApproval: null,
+    resolvedApprovalIds: new Set(),
     // The run whose stream raised `pendingApproval`, and -- once it is allowed -- that run plus the
     // grant, waiting to be resumed. An approval belongs to the TURN that asked: the resume re-sends
     // that turn's own message under its own turn id, never whatever the chat said last.
@@ -4773,6 +4774,7 @@ async function restorePendingApproval(chatId) {
   owner.approvalAskedElsewhere = false;
   for (let r = rows.length - 1; r >= 0; r--) {
     const a = rows[r];
+    if (owner.resolvedApprovalIds.has(a.approval_id)) continue;
     const asked = String(a.request_text || '').trim();
     // A grant is bound to the turn that asked (its task id). A turn sent without one (another
     // client) cannot be resumed from here under the same identity: Allow would only ask again.
@@ -7398,6 +7400,9 @@ function showCloudNotice(what, to) {
   document.body.appendChild(box);
 }
 function finishRun(run, kind, summaryText, tsIso) {
+  if (run.permissionDenied && (kind === 'completed' || kind === 'awaiting_approval')) {
+    kind = 'failed'; summaryText = pageT('run.permission_denied', 'Permission denied');
+  }
   if (run.ended) return; run.ended = true; run.status = kind;
   maybeShowCloudNotice();
   // A reply can change what Auto answers with next (a model loaded, memory used): ask again once.
@@ -7591,7 +7596,10 @@ function applyTaskEvent(run, ev) {
       if (said) { run.last = said; run.lastAt = at; }
       break;
     }
-    case 'permission.required':
+    case 'permission.required': {
+      const eventApprovalId = ev.approval && ev.approval.approval_id;
+      if (eventApprovalId ? ownerOf(run).resolvedApprovalIds.has(eventApprovalId) : (run.permissionResolved || run.permissionDenied)) break;
+      if (eventApprovalId) run.permissionResolved = false;
       run.permission = true; run.action = ev.summary || pageT('run.status_waiting', 'Waiting for your approval'); run.actionAt = at;
       if (run.card) run.card.classList.add('tc-hold');   // the mark holds: nothing is running
       // The prompt is recorded against the chat that raised it, and only PAINTED into the single
@@ -7600,6 +7608,7 @@ function applyTaskEvent(run, ev) {
       showPermBar(run.chatId, ev);
       if (ev.approval && ev.approval.approval_id) ownerOf(run).pendingApprovalRun = run;
       break;
+    }
     case 'verification.started':
       // The primary answer is done; the verifier now runs a second model call. Show
       // "Answer ready · verifying…". The composer stays usable throughout (a send while a turn
@@ -15891,7 +15900,13 @@ async function resolvePermission(decision, scope) {
   const asking = owner.pendingApprovalRun;
   try {
     const data = await postMode({ op: 'resolve_approval', approval_id: approval.approval_id, decision: decision, scope: scope || 'once' });
-    hidePermBar(); owner.pendingApproval = null; owner.goalApproval = null;
+    owner.resolvedApprovalIds.add(approval.approval_id);
+    if (asking) asking.permissionResolved = true;
+    hidePermBar();
+    if (owner.pendingApproval && owner.pendingApproval.approval_id === approval.approval_id) {
+      owner.pendingApproval = null; owner.pendingApprovalRun = null;
+    }
+    owner.goalApproval = null;
     if (goalApproval) {
       if (decision === 'allow') {
         const response = await fetch('/api/goal/retry', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -15925,7 +15940,8 @@ async function resolvePermission(decision, scope) {
       releaseApprovalTokenFor(chatId);
       // A denial answers its own request; an allowed one from an earlier turn still resumes.
       if (!owner.approvalResume || owner.approvalResume.token === approval.approval_id) { owner.resumeApprovedTurn = false; owner.approvalResume = null; }
-      if (owner.run) { owner.run.permission = false; owner.run.permissionDenied = true; owner.run.action = pageT('run.permission_denied', 'Permission denied'); renderCard(owner.run); settleDeniedRun(owner.run); }
+      const deniedRun = asking || owner.run;
+      if (deniedRun) { deniedRun.permission = false; deniedRun.permissionDenied = true; deniedRun.permissionResolved = true; deniedRun.action = pageT('run.permission_denied', 'Permission denied'); renderCard(deniedRun); settleDeniedRun(deniedRun); }
       toast(pageT('permissions.denied_toast', 'Denied. The action did not run.'));
     }
   } catch (e) { toast(pageT('permissions.resolve_failed', 'This approval could not be answered. Please try again.')); }

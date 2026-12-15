@@ -892,6 +892,7 @@ def log_prewarm_results(
             requested_profile=requested_profile,
             honor_install_profile=bool(requested_profile or runtime_home),
             run_prewarm=True,
+            prewarm_primary_only=True,
             env=provider_env,
         )
         raw_results = snapshot.prewarm_results

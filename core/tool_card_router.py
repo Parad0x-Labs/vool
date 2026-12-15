@@ -30,12 +30,18 @@ is pure and always available to tests and the measuring harness.
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import json
 import math
+import os
 import re
+import tempfile
 import threading
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 #: A card whose best example scores at least this is SEATED (offered to the model).
@@ -298,6 +304,85 @@ def _embed_asks(texts: list[str]) -> tuple[list[list[float]], str] | None:
     return embed_texts_neural(texts, query=True)
 
 
+def _vector_cache_path(backend: str, texts: list[str]) -> tuple[Path, str] | None:
+    if str(os.environ.get("VOOL_TOOL_CARD_VECTOR_CACHE") or "").strip().lower() in {"0", "false", "no", "off"}:
+        return None
+    try:
+        from core.runtime_paths import data_path
+
+        hasher = hashlib.sha256()
+        hasher.update(backend.encode("utf-8"))
+        hasher.update(b"\0")
+        for text in texts:
+            hasher.update(text.encode("utf-8"))
+            hasher.update(b"\0")
+        digest = hasher.hexdigest()
+        return data_path("cache", "tool_card_vectors", f"{digest}.json"), digest
+    except Exception:
+        return None
+
+
+def _load_cached_vectors(backend: str, texts: list[str]) -> dict[str, list[float]] | None:
+    located = _vector_cache_path(backend, texts)
+    if located is None:
+        return None
+    path, digest = located
+    try:
+        if not path.is_file():
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema") != "vool.tool_card_vectors.v1"
+        or payload.get("backend") != backend
+        or payload.get("digest") != digest
+    ):
+        return None
+    raw = payload.get("vectors")
+    if not isinstance(raw, dict) or len(raw) != len(texts):
+        return None
+    by_text: dict[str, list[float]] = {}
+    for text in texts:
+        vec = raw.get(text)
+        if not isinstance(vec, list) or not vec or not all(isinstance(v, (int, float)) for v in vec):
+            return None
+        by_text[text] = [float(v) for v in vec]
+    return by_text
+
+
+def _save_cached_vectors(backend: str, texts: list[str], by_text: dict[str, list[float]]) -> None:
+    located = _vector_cache_path(backend, texts)
+    if located is None:
+        return
+    path, digest = located
+    tmp_path: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = json.dumps(
+            {
+                "schema": "vool.tool_card_vectors.v1",
+                "backend": backend,
+                "digest": digest,
+                "vectors": by_text,
+            },
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+        fd, tmp_name = tempfile.mkstemp(prefix=".vec-", suffix=".tmp", dir=str(path.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            os.write(fd, body.encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+
+
 def _build_vectors(index: _Index, backend: str) -> None:
     # Many examples per request, not one: on the Mac (0.8 install, 2026-11-21) the one-at-a-time
     # build sent ~2,600 embedding requests at every launch, each sealed and receipted as its own
@@ -317,6 +402,7 @@ def _build_vectors(index: _Index, backend: str) -> None:
     finally:
         with _vectors_lock:
             _vectors["building"] = False
+    _save_cached_vectors(backend, texts, by_text)
     with _vectors_lock:
         _vectors.update(key=index.key, backend=backend, by_text=by_text)
 
@@ -333,6 +419,12 @@ def _semantic_vectors(index: _Index, *, wait: bool) -> dict[str, list[float]]:
         if _vectors["building"]:
             return {}
         _vectors["building"] = True
+    texts = sorted({a.text for e in index.entries for a in (*e.examples, *e.not_for)})
+    cached = _load_cached_vectors(backend, texts)
+    if cached is not None:
+        with _vectors_lock:
+            _vectors.update(key=index.key, backend=backend, by_text=cached, building=False)
+            return _vectors["by_text"]
     if wait:
         _build_vectors(index, backend)
         with _vectors_lock:

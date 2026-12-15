@@ -244,14 +244,29 @@ PINNED_DIRS = os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW")
 
 
 def open_pinned_dir(folder: Path) -> int:
-    """A descriptor for an absolute, already-resolved folder, opened one part at a time from "/"
-    without following links: a link swapped in anywhere on the way fails instead of being followed."""
+    """Pin an absolute resolved directory without following links in any component.
+
+    On Darwin (macOS 11+), uses atomic `O_NOFOLLOW_ANY` so ancestor directories need not be
+    opened for enumeration (essential under least-privilege sandboxes), falling back to a
+    component-by-component `O_NOFOLLOW` descriptor walk on older systems or other POSIX OSes.
+    """
     if not PINNED_DIRS:
         raise OSError(errno.ENOTSUP, "folders cannot be pinned on this system", str(folder))
     parts = Path(folder).parts
     if not parts or parts[0] != os.sep:
         raise ValueError(f"not an absolute path: {folder}")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    if sys.platform == "darwin" and int(os.uname().release.split(".", 1)[0]) >= 20:
+        if ".." in parts:
+            raise ValueError(f"not a canonical directory path: {folder}")
+        nofollow_any = getattr(os, "O_NOFOLLOW_ANY", 0x20000000)
+        try:
+            # Darwin rejects O_NOFOLLOW combined with O_NOFOLLOW_ANY (EINVAL);
+            # O_NOFOLLOW_ANY already rejects symlinks in every path component, final included.
+            return os.open(os.fspath(folder), flags | nofollow_any)
+        except OSError as exc:
+            if exc.errno not in {errno.EINVAL, errno.ENOTSUP, errno.ENOSYS}:
+                raise
     fd = os.open(os.sep, flags)
     try:
         for part in parts[1:]:
@@ -328,10 +343,17 @@ def create_file_exclusive(target: Path, content: str) -> None:
     through a link on the way (its folder is opened link by link). FileExistsError when taken. A
     write that fails part way removes the file it began, so "nothing was written" stays true."""
     data = content.encode("utf-8")
+
+    def _write_verified(fd: int) -> None:
+        _write_all(fd, data)
+        os.lseek(fd, 0, os.SEEK_SET)
+        if os.read(fd, len(data) + 1) != data:
+            raise OSError("Created bytes failed verification")
+
     if not PINNED_DIRS:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+        fd = os.open(target, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
         try:
-            _write_all(fd, data)
+            _write_verified(fd)
         except BaseException:
             os.close(fd)
             os.unlink(target)
@@ -341,10 +363,10 @@ def create_file_exclusive(target: Path, content: str) -> None:
     parent_fd = open_pinned_dir(target.parent)
     try:
         fd = os.open(
-            target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=parent_fd
+            target.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=parent_fd
         )
         try:
-            _write_all(fd, data)
+            _write_verified(fd)
         except BaseException:
             os.close(fd)
             os.unlink(target.name, dir_fd=parent_fd)
