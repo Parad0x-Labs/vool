@@ -383,7 +383,32 @@ def _save_cached_vectors(backend: str, texts: list[str], by_text: dict[str, list
                 tmp_path.unlink(missing_ok=True)
 
 
-def _build_vectors(index: _Index, backend: str) -> None:
+_FOREGROUND_LOCK = threading.Condition()
+_FOREGROUND_ACTIVE = 0
+
+
+@contextlib.contextmanager
+def foreground_turn_scope():
+    """Mark a foreground user turn in flight so background vector builds yield Ollama to it."""
+    global _FOREGROUND_ACTIVE
+    with _FOREGROUND_LOCK:
+        _FOREGROUND_ACTIVE += 1
+    try:
+        yield
+    finally:
+        with _FOREGROUND_LOCK:
+            _FOREGROUND_ACTIVE = max(0, _FOREGROUND_ACTIVE - 1)
+            if _FOREGROUND_ACTIVE == 0:
+                _FOREGROUND_LOCK.notify_all()
+
+
+def _wait_for_foreground_idle(timeout_s: float = 120.0) -> None:
+    with _FOREGROUND_LOCK:
+        if _FOREGROUND_ACTIVE > 0:
+            _FOREGROUND_LOCK.wait_for(lambda: _FOREGROUND_ACTIVE == 0, timeout=timeout_s)
+
+
+def _build_vectors(index: _Index, backend: str, *, yield_to_foreground: bool = False) -> None:
     # Many examples per request, not one: on the Mac (0.8 install, 2026-11-21) the one-at-a-time
     # build sent ~2,600 embedding requests at every launch, each sealed and receipted as its own
     # provider call, for 95 s; the first chat after that launch waited the same 95 s.
@@ -391,6 +416,8 @@ def _build_vectors(index: _Index, backend: str) -> None:
     by_text: dict[str, list[float]] = {}
     try:
         for start in range(0, len(texts), _BUILD_BATCH):
+            if yield_to_foreground:
+                _wait_for_foreground_idle()
             group = texts[start:start + _BUILD_BATCH]
             embedded = _embed_asks(group)
             if embedded is None or not embedded[1].startswith(backend.split("#", 1)[0]):
@@ -429,7 +456,13 @@ def _semantic_vectors(index: _Index, *, wait: bool) -> dict[str, list[float]]:
         _build_vectors(index, backend)
         with _vectors_lock:
             return _vectors["by_text"] if _vectors["key"] == index.key else {}
-    threading.Thread(target=_build_vectors, args=(index, backend), daemon=True, name="tool-card-vectors").start()
+    threading.Thread(
+        target=_build_vectors,
+        args=(index, backend),
+        kwargs={"yield_to_foreground": True},
+        daemon=True,
+        name="tool-card-vectors",
+    ).start()
     return {}
 
 

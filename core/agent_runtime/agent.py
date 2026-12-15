@@ -2042,7 +2042,9 @@ class VoolAgent(
                     # A checkpoint that wedges AFTER startup used to stay `running` for the life of the
                     # process, because the only sweep ran at process start. Throttled to once a minute.
                     sweep_stale_checkpoints_if_due()
-                    with observe_turn(observed_context) as observation, clean_loop_turn_scope():
+                    from core.tool_card_router import foreground_turn_scope
+
+                    with observe_turn(observed_context) as observation, clean_loop_turn_scope(), foreground_turn_scope():
                         result = self._run_once_inner(
                             user_input,
                             session_id_override=session_id_override,

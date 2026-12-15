@@ -122,6 +122,36 @@ def test_tool_card_vectors_persist_and_reload_without_re_embedding(tmp_path: Pat
     assert vecs_second == vecs_first
 
 
+def test_background_vector_build_yields_during_foreground_turn(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    import time
+
+    monkeypatch.setenv("VOOL_HOME", str(tmp_path / "vool-home-yield"))
+    monkeypatch.setenv("VOOL_TOOL_CARD_VECTOR_CACHE", "0")
+    fake_entry = SimpleNamespace(
+        examples=(SimpleNamespace(text="check disk space"),),
+        not_for=(),
+    )
+    fake_index = SimpleNamespace(key=("yield-epoch", 1), entries=(fake_entry,))
+    started = threading.Event()
+
+    def _fake_embed_asks(group: list[str]):
+        started.set()
+        return ([[0.5, 0.5] for _ in group], "neural:nomic-embed-text#v1")
+
+    monkeypatch.setattr(tool_card_router, "_semantic_backend", lambda: "neural:nomic-embed-text#v1")
+    monkeypatch.setattr(tool_card_router, "_embed_asks", _fake_embed_asks)
+    with tool_card_router._vectors_lock:
+        tool_card_router._vectors.update(key=None, backend="", by_text={}, building=False)
+
+    with tool_card_router.foreground_turn_scope():
+        tool_card_router._semantic_vectors(fake_index, wait=False)
+        time.sleep(0.08)
+        assert not started.is_set()
+
+    assert started.wait(timeout=2.0)
+
+
 def test_clean_loop_max_output_tokens_above_old_truncation_floor() -> None:
     assert clean_brain._MAX_OUTPUT_TOKENS >= 1536
 
