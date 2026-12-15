@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-STEP_IDS: tuple[str, ...] = ("thinking", "folder", "permissions", "name", "tryit")
+STEP_IDS: tuple[str, ...] = ("thinking", "folder", "permissions", "tryit")
 
 
 @dataclass(frozen=True)
@@ -58,12 +58,6 @@ STEPS: tuple[StepSpec, ...] = (
         title="What may it do alone?",
         sentence="Choose how often it should stop and ask you before it changes anything.",
         later="Settings → Privacy & Permissions → What VOOL may do alone",
-    ),
-    StepSpec(
-        id="name",
-        title="What should it call you?",
-        sentence="Optional. A first name or nickname is enough, and it stays on this computer.",
-        later="Settings → Memory & Personalisation, in the name field",
     ),
     StepSpec(
         id="tryit",
@@ -144,7 +138,6 @@ _PREDICATES: dict[str, Callable[[], bool]] = {
     "thinking": thinking_done,
     "folder": folder_done,
     "permissions": permissions_done,
-    "name": name_done,
 }
 
 

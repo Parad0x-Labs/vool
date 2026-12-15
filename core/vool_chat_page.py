@@ -1412,7 +1412,7 @@ body:not(.panel-open) #xpanel { display:none; }
 <div id="jumpLatestWrap"><button type="button" id="jumpLatest" hidden title="Jump to the latest message" aria-label="Jump to the latest message" data-i18n="chat.jump_latest" data-i18n-title="chat.jump_latest_title" data-i18n-aria-label="chat.jump_latest_title">&darr; Latest</button></div>
 <footer>
   <div id="setupLine" class="setup-line" role="status" hidden>
-    <span class="setup-line-text setup-line-plain" id="setupLineText" data-i18n="chat.setup_line_text">Finish setting up VOOL &mdash; five quick steps.</span>
+    <span class="setup-line-text setup-line-plain" id="setupLineText" data-i18n="chat.setup_line_text">Finish setting up VOOL &mdash; four quick steps.</span>
     <button type="button" class="setup-line-open setup-line-plain" id="setupLineOpen" data-i18n="chat.setup_line_open">Finish setup</button>
     <button type="button" class="setup-line-x setup-line-plain" id="setupLineHide" aria-label="Don&rsquo;t remind me" title="Don&rsquo;t remind me &mdash; you can still finish setup from Settings rows" data-i18n-aria-label="chat.setup_line_hide_aria" data-i18n-title="chat.setup_line_hide_title">&times;</button>
     <span class="setup-line-text no-model-part" id="noModelLineText" data-i18n="chat.no_model.line_text">VOOL needs an AI model before it can answer. Setting one up takes about two minutes.</span>
