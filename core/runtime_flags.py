@@ -170,11 +170,11 @@ _FLAGS: tuple[RuntimeFlag, ...] = (
     RuntimeFlag(
         name="prompt_cache_breakpoints",
         env_var="VOOL_PROMPT_CACHE_BREAKPOINTS",
-        default=True,
+        default=False,
         description=(
-            "Mark the stable prefix of an Anthropic request on the OpenRouter lane as cacheable "
-            "(core.prompt_cache). Default ON: a cached prefix is re-billed at a tenth of the input "
-            "price (writes 1.25x, reserved upfront). Set VOOL_PROMPT_CACHE_BREAKPOINTS=0 to opt out."
+            "Mark the stable opening of an Anthropic request on the OpenRouter lane as cacheable "
+            "(core.prompt_cache). Default OFF until measured via live A/B: with it off, the wire "
+            "and reservation are byte-identical to main (opt in with VOOL_PROMPT_CACHE_BREAKPOINTS=1)."
         ),
     ),
 )

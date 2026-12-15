@@ -59,6 +59,8 @@ SHIPS_OFF = {
     # Lets a model restructure an already-sanitized bug-report draft. Off by design: the local
     # model-free formatter is the working path; the cloud path is opt-in and fail-closed.
     "bug_report_cloud_synthesis",
+    # Experimental until live A/B measurement: OpenRouter Anthropic cache breakpoints stay opt-in.
+    "prompt_cache_breakpoints",
 }
 
 

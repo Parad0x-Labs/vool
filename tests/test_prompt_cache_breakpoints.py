@@ -37,19 +37,12 @@ def flag_on():
         yield
 
 
-def test_flag_off_leaves_the_wire_untouched() -> None:
+def test_flag_off_by_default_leaves_the_wire_untouched() -> None:
     messages = _messages()
-    with runtime_flags.override("prompt_cache_breakpoints", False):
-        plan = cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
+    plan = cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
     out, placed = apply_cache_breakpoints(messages, plan)
     assert plan.enabled is False and plan.reason == "flag_off"
     assert out is messages and placed == 0
-
-
-def test_default_flag_enables_openrouter_anthropic_breakpoints() -> None:
-    plan = cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
-    assert plan.enabled is True
-    assert plan.reason == "anthropic_on_openrouter"
 
 
 def test_only_claude_on_openrouter_is_marked(flag_on) -> None:
@@ -81,8 +74,8 @@ def test_only_the_system_opening_is_ever_marked_when_per_turn_system_exists(flag
     assert out[3]["content"].startswith(TURN_DIRECTIVES_HEADER)  # the per-turn block is never marked
 
 
-def test_pure_static_system_multi_step_marks_system_and_last_prior_user(flag_on) -> None:
-    """With pure static system only (no trailing per-turn system block), the prior user step is also marked."""
+def test_pure_static_system_multi_step_is_opt_in_only(flag_on, monkeypatch) -> None:
+    """Default places 1 breakpoint (leading system); VOOL_PROMPT_CACHE_STATIC_HISTORY=1 adds prior user."""
     messages = [
         {"role": "system", "content": "You are VOOL. Static system rules."},
         {"role": "user", "content": "Find my notes"},
@@ -92,6 +85,13 @@ def test_pure_static_system_multi_step_marks_system_and_last_prior_user(flag_on)
         {"role": "user", "content": "[tool result]\nTotal: 42 EUR"},
     ]
     before = copy.deepcopy(messages)
+    out_default, placed_default = apply_cache_breakpoints(
+        messages, cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
+    )
+    assert placed_default == 1
+    assert out_default[1:] == before[1:]
+
+    monkeypatch.setenv("VOOL_PROMPT_CACHE_STATIC_HISTORY", "1")
     out, placed = apply_cache_breakpoints(messages, cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE))
     assert placed == 2
     assert messages == before
@@ -119,11 +119,10 @@ def test_reservation_holds_the_write_price_on_every_route_that_could_mark(flag_o
 def test_reservation_is_unchanged_when_the_flag_is_off() -> None:
     from core.model_pricing import estimate_call_usd
 
-    with runtime_flags.override("prompt_cache_breakpoints", False):
-        a = estimate_call_usd(provider_id="openrouter-byok:" + CLAUDE, model_id=CLAUDE, prompt_tokens=50_000, completion_tokens=100)
-        b = estimate_call_usd(
-            provider_id="openrouter-byok:" + CLAUDE, model_id=CLAUDE, prompt_tokens=50_000, completion_tokens=100, include_cache_write=False
-        )
+    a = estimate_call_usd(provider_id="openrouter-byok:" + CLAUDE, model_id=CLAUDE, prompt_tokens=50_000, completion_tokens=100)
+    b = estimate_call_usd(
+        provider_id="openrouter-byok:" + CLAUDE, model_id=CLAUDE, prompt_tokens=50_000, completion_tokens=100, include_cache_write=False
+    )
     assert a.usd == b.usd
 
 

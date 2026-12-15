@@ -34,7 +34,7 @@ Two routes carry explicit breakpoints:
   key got no cache reads at all (measured: 2.90M input tokens over 250 tasks, all at full price).
 * The OpenRouter lane with an ``anthropic/`` model: OpenRouter documents ``cache_control`` on
   content parts for those models and passes it through. Behind the ``prompt_cache_breakpoints``
-  runtime flag, ON by default: set ``VOOL_PROMPT_CACHE_BREAKPOINTS=0`` to opt out.
+  runtime flag, OFF by default (enable with ``VOOL_PROMPT_CACHE_BREAKPOINTS=1``).
 
 Every other lane carries nothing: the automatic providers need nothing on the wire.
 
@@ -82,6 +82,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -236,9 +237,10 @@ def stable_lead_run_end(messages: list[dict[str, Any]]) -> int | None:
 
 
 def _mark_last_prior_user_if_static_system(messages: list[dict[str, Any]]) -> int:
-    """When ``messages[0]`` is the ONLY system message (pure static system, e.g. clean-loop steps or
-    static chats with no trailing per-turn system block), mark the last non-final ``user`` message
-    with a second ephemeral breakpoint so multi-step / multi-turn history is cached too."""
+    """Opt-in multi-step history breakpoint for pure-static-system requests
+    (enabled only when ``VOOL_PROMPT_CACHE_STATIC_HISTORY=1``). Default OFF until measured live."""
+    if str(os.environ.get("VOOL_PROMPT_CACHE_STATIC_HISTORY") or "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return 0
     if len(messages) < 3:
         return 0
     if any(
