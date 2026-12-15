@@ -33,6 +33,7 @@ egress adapters that still serialize them.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -150,8 +151,13 @@ class TurnRequest:
             # tool floors into the same frozen set, so a web-blocked lesson
             # cannot reach the web through a child lane even when the student's
             # own words never mentioned it (goal §26: machine-enforced).
-            prohibitions=_school_union(
-                prohibitions_from_text(str(user_text or "")), context
+            prohibitions=_session_tool_prohibition_union(
+                _school_union(
+                    prohibitions_from_text(str(user_text or "")), context
+                ),
+                session_id=str(session_id or ""),
+                user_text=str(user_text or ""),
+                context=context,
             ),
         )
 
@@ -192,6 +198,95 @@ def _school_union(prohibitions, context: dict | None):
         )
     except Exception:
         return prohibitions
+
+
+_SINGLE_TURN_ONLY_NO_TOOLS_RE = re.compile(
+    r"\b(?:this\s+turn(?:\s+only)?|this\s+reply(?:\s+only)?|this\s+answer(?:\s+only)?|"
+    r"this\s+message(?:\s+only)?|just\s+this\s+once|for\s+this\s+one\s+(?:turn|reply|answer))\b",
+    re.IGNORECASE,
+)
+_REENABLE_TOOLS_RE = re.compile(
+    r"\b(?:you\s+(?:can|may)\s+use\s+tools|use\s+tools\s+now|"
+    r"tools\s+are\s+(?:allowed|enabled|back\s+on)|turn\s+tools\s+back\s+on|"
+    r"allow\s+tools\s+again|re-?enable\s+tools)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_FILE_PATH_RE = re.compile(
+    r"(?:^|[\s`\"'])(?:~/|/(?:Users|home|Volumes|tmp|var|private)/)\S+",
+)
+
+
+def _session_tool_prohibition_union(
+    prohibitions,
+    *,
+    session_id: str,
+    user_text: str,
+    context: dict | None,
+):
+    """Conserve an explicit chat-scoped 'do not use tools' rule across turns of the same chat.
+
+    If an earlier user turn in THIS exact session forbade tools (without limiting that rule to
+    a single turn) and no later turn explicitly re-enabled tools or named a concrete file path,
+    union `FAMILY_TOOLS` + `FAMILY_WEB` into this turn's frozen prohibitions. Strictly scoped to
+    `session_id` (never cross-chat) and fail-soft on unreadable storage.
+    """
+    from core.turn_prohibitions import (
+        FAMILY_TOOLS,
+        FAMILY_WEB,
+        TurnProhibitions,
+        prohibitions_from_text,
+    )
+
+    if prohibitions.prohibits_family(FAMILY_TOOLS):
+        return prohibitions
+    current = str(user_text or "")
+    if _REENABLE_TOOLS_RE.search(current) or _EXPLICIT_FILE_PATH_RE.search(current):
+        return prohibitions
+
+    prior_user_texts: list[str] = []
+    ctx = dict(context or {})
+    hist = ctx.get("conversation_history")
+    if isinstance(hist, list):
+        for item in hist:
+            if isinstance(item, dict) and str(item.get("role") or "").strip().lower() == "user":
+                txt = str(item.get("content") or "").strip()
+                if txt:
+                    prior_user_texts.append(txt)
+
+    sid = str(session_id or "").strip()
+    if sid and not prior_user_texts:
+        try:
+            from storage.dialogue_memory import recent_dialogue_turns
+
+            turns = recent_dialogue_turns(sid, limit=24, speaker_roles=("user",))
+            for turn in reversed(turns):
+                txt = str(turn.get("raw_input") or turn.get("normalized_input") or "").strip()
+                if txt:
+                    prior_user_texts.append(txt)
+        except Exception:
+            pass
+
+    if not prior_user_texts:
+        return prohibitions
+
+    frozen = False
+    for msg in prior_user_texts:
+        if _REENABLE_TOOLS_RE.search(msg):
+            frozen = False
+            continue
+        if prohibitions_from_text(msg).prohibits_family(FAMILY_TOOLS):
+            if not _SINGLE_TURN_ONLY_NO_TOOLS_RE.search(msg):
+                frozen = True
+
+    if not frozen:
+        return prohibitions
+
+    return TurnProhibitions(
+        families=prohibitions.families | {FAMILY_TOOLS, FAMILY_WEB},
+        prohibited_toolsets=prohibitions.prohibited_toolsets,
+        reason_codes=tuple(dict.fromkeys((*prohibitions.reason_codes, "session_tool_prohibition_conserved"))),
+        clauses=prohibitions.clauses,
+    )
 
 
 #: The source_context key the server-written turn state rides under. Reserved like

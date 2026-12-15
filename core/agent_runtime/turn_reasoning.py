@@ -627,9 +627,13 @@ def execute_grounded_turn(
         ActionPolicy,
         action_policy_from_context,
     )
+    from core.turn_prohibitions import FAMILY_TOOLS, conserved_request_prohibitions
 
     action_forbidden = (
         action_policy_from_context(source_context) is ActionPolicy.FORBIDDEN
+        or conserved_request_prohibitions(
+            dict(source_context or {}) if isinstance(source_context, dict) else None
+        ).prohibits_family(FAMILY_TOOLS)
     )
     from core.canonical_project_knowledge import retrieve_canonical_passages
     from core.plain_task_routing import plain_task_kind
@@ -846,16 +850,20 @@ def execute_grounded_turn(
             curiosity_result.candidate_ids
         )
     try:
-        tool_execution = agent._maybe_execute_model_tool_intent(
-            task=task,
-            effective_input=effective_input,
-            classification=classification,
-            interpretation=interpreted,
-            context_result=context_result,
-            persona=persona,
-            session_id=session_id,
-            source_context=source_context,
-            surface=surface,
+        tool_execution = (
+            None
+            if action_forbidden
+            else agent._maybe_execute_model_tool_intent(
+                task=task,
+                effective_input=effective_input,
+                classification=classification,
+                interpretation=interpreted,
+                context_result=context_result,
+                persona=persona,
+                session_id=session_id,
+                source_context=source_context,
+                surface=surface,
+            )
         )
     finally:
         if isinstance(source_context, dict):

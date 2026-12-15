@@ -1335,6 +1335,21 @@ def decide(
     # and a forget said in a files chat, still gets the turn.
     if is_red(text):
         return RouteDecision(False, "red_turn")
+    try:
+        from core.turn_prohibitions import (
+            FAMILY_TOOLS,
+            conserved_request_prohibitions,
+            prohibitions_from_text,
+        )
+
+        _prohib_families = (
+            conserved_request_prohibitions(dict(source_context or {})).families
+            | prohibitions_from_text(str(text or "")).families
+        )
+        if FAMILY_TOOLS in _prohib_families:
+            return RouteDecision(False, "tools_prohibited")
+    except Exception:
+        pass
     fenced = _owner_context_blocks(dict(source_context or {}), session_id)
     if fenced in {"private_turn", "not_owner_local"}:
         return RouteDecision(False, fenced)
