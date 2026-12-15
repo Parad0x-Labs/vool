@@ -125,8 +125,13 @@ def _user_blocks(content: Any) -> list[dict[str, Any]]:
             kind = part.get("type")
             if kind == "text":
                 text = str(part.get("text") or "")
+                if "cache_control" in part and part.get("cache_control") != _EPHEMERAL_MARKER:
+                    raise ProtocolTranslationError("cache_control_not_expressible")
                 if text:
-                    blocks.append({"type": "text", "text": text})
+                    block: dict[str, Any] = {"type": "text", "text": text}
+                    if "cache_control" in part:
+                        block["cache_control"] = dict(_EPHEMERAL_MARKER)
+                    blocks.append(block)
             elif kind == "image_url":
                 blocks.append(_image_block(part))
             else:

@@ -31,7 +31,10 @@ MODEL_ENV = "VOOL_CLEAN_LOOP_MODEL"
 CLOUD_ENV = "VOOL_CLEAN_LOOP_CLOUD"
 _TRUTHY = {"1", "true", "yes", "on"}
 _CALL_SECONDS = float(os.environ.get("VOOL_CLEAN_LOOP_CALL_SECONDS", "120") or 120)
-_MAX_OUTPUT_TOKENS = 700
+_MAX_OUTPUT_TOKENS = max(
+    700,
+    int(os.environ.get("VOOL_CLEAN_LOOP_MAX_OUTPUT_TOKENS", "1536") or 1536),
+)
 
 
 def _is_local(manifest: Any) -> bool:
@@ -288,6 +291,7 @@ def make_brain(router: Any, manifest: Any, source_context: dict[str, Any] | None
     loop_task_id = f"clean-loop-{uuid.uuid4().hex[:12]}"
 
     def call(messages: list[dict[str, str]]) -> str:
+        call.completed_response = {}
         from core import runtime_active_clock
         from core.clean_loop.loop import BoundaryStop, carries_owner_evidence
         from core.disclosure.wire import STOP_NOTE_KEY
@@ -350,6 +354,12 @@ def make_brain(router: Any, manifest: Any, source_context: dict[str, Any] | None
                 # The owner's cloud boundary stopped this step before anything was sent.
                 raise BoundaryStop(stop_note.get("kind", ""), stop_note.get("message", ""))
             raise RuntimeError(str(error or "no_response"))
+        call.completed_response = {
+            "model_call_id": str(getattr(response, "model_call_id", "") or ""),
+            "response_id": str(getattr(response, "response_id", "") or ""),
+            "model_id": str(getattr(manifest, "model_name", "") or ""),
+            "provider_id": str(getattr(manifest, "provider_id", "") or ""),
+        }
         return str(getattr(response, "output_text", "") or "")
 
     return call

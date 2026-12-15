@@ -801,6 +801,21 @@ def _vool_lane_owns(text: str) -> str:
             return "contacts_turn"
     except Exception:
         pass
+    try:
+        from core.agent_runtime.fast_paths_machine import parse_explicit_copy_request
+
+        if parse_explicit_copy_request(str(text or "")) is not None:
+            return "machine_copy_turn"
+    except Exception:
+        pass
+    try:
+        if not _NAMES_FILES_RE.search(str(text or "")):
+            from core.agent_runtime.fast_paths_utility import date_time_fast_path
+
+            if date_time_fast_path(None, str(text or ""), source_surface="api") is not None:
+                return "utility_clock_turn"
+    except Exception:
+        pass
     return ""
 
 
@@ -1320,6 +1335,21 @@ def decide(
     # and a forget said in a files chat, still gets the turn.
     if is_red(text):
         return RouteDecision(False, "red_turn")
+    try:
+        from core.turn_prohibitions import (
+            FAMILY_TOOLS,
+            conserved_request_prohibitions,
+            prohibitions_from_text,
+        )
+
+        _prohib_families = (
+            conserved_request_prohibitions(dict(source_context or {})).families
+            | prohibitions_from_text(str(text or "")).families
+        )
+        if FAMILY_TOOLS in _prohib_families:
+            return RouteDecision(False, "tools_prohibited")
+    except Exception:
+        pass
     fenced = _owner_context_blocks(dict(source_context or {}), session_id)
     if fenced in {"private_turn", "not_owner_local"}:
         return RouteDecision(False, fenced)

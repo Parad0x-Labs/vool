@@ -71,19 +71,19 @@ _QUOTED_SPAN_RES = (
 # pattern names the prohibition itself, not a topic.
 _WRITE_PROHIBITION_RE = re.compile(
     r"\b(?:no|without)\s+(?:any\s+|file\s+|disk\s+|filesystem\s+)?writes?\b"
-    r"|\bdo(?:n['’]?t|not)\s+write\s+(?:to\s+)?(?:any\s+|the\s+)?"
+    r"|\bdo(?:n['’]?t|\s*not)\s+write\s+(?:to\s+)?(?:any\s+|the\s+)?"
     r"(?:files?|disk|filesystem)\b",
     re.IGNORECASE,
 )
 _SPEND_PROHIBITION_RE = re.compile(
     r"\b(?:no|without)\s+(?:any\s+)?"
     r"(?:spending|paid\s+(?:services?|apis?|models?|tools?|requests?|lookups?))\b"
-    r"|\bdo(?:n['’]?t|not)\s+(?:spend|pay\s+for)\b",
+    r"|\bdo(?:n['’]?t|\s*not)\s+(?:spend|pay\s+for)\b",
     re.IGNORECASE,
 )
 _LOCAL_MODEL_PROHIBITION_RE = re.compile(
     r"\bno\s+local\s+models?\b"
-    r"|\bdo(?:n['’]?t|not)\s+use\s+(?:the\s+|any\s+)?local\s+models?\b",
+    r"|\bdo(?:n['’]?t|\s*not)\s+use\s+(?:the\s+|any\s+)?local\s+models?\b",
     re.IGNORECASE,
 )
 

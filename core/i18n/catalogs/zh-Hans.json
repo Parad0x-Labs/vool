@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "不再提醒我 — 你仍可随时在设置里完成配置",
     "chat.setup_line_open": "完成配置",
     "chat.setup_line_progress": "完成 VOOL 配置 — 已完成 {n}/{m} 项。",
-    "chat.setup_line_text": "完成 VOOL 配置 — 五个快速步骤。",
+    "chat.setup_line_text": "完成 VOOL 配置 — 四个快速步骤。",
     "chat.sidebar_resize": "拖动以调整侧栏大小",
     "chat.still_unreachable": "仍然无法连接 VOOL。它会继续尝试。",
     "chat.toast_copy_empty": "{label} 里还没有可复制的内容。",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "示例",
     "setup.copy.finish": "完成",
     "setup.copy.later": "稍后处理",
-    "setup.copy.lead": "五个快速步骤。可以跳过任何一步 — VOOL 已经可以使用。",
+    "setup.copy.lead": "四个快速步骤。可以跳过任何一步 — VOOL 已经可以使用。",
     "setup.copy.next": "下一步",
     "setup.copy.pause": "暂停",
     "setup.copy.play": "播放",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "电竞赛程、赛果和战队。",
     "connections.provider.cricketdata.what": "板球赛程、实时比分和系列赛。",
     "connections.provider.api_tennis.what": "网球赛程、实时比分和排名。付费套餐。",
-    "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。"
+    "connections.provider.datagolf.what": "高尔夫排名、预测和统计。付费套餐。",
+    "settings.row.require_local_model_certification.label": "回答前要求检查本地模型",
+    "settings.row.require_local_model_certification.hint": "在本地模型通过 VOOL 回答检查前将其阻止。",
+    "settings.row.require_local_model_certification.help": "默认关闭，以便已安装的任何本地模型都能立即回答。如果希望 VOOL 在未通过内置检查或点击“仍然使用”之前拒绝未检查的本地模型，请开启此项。",
+    "settings.row.require_local_model_certification.effect": "立即生效。"
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

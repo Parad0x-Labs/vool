@@ -117,11 +117,84 @@ def _emit(ctx: NodeContext, event_type: str, detail: dict[str, Any]) -> None:
         emit(event_type, detail)
 
 
+class ConductorPolicyRefusalError(RuntimeError):
+    """Typed refusal raised when a Conductor node violates conserved turn prohibitions."""
+
+
 def _door_refusal(exc: BaseException) -> bool:
-    """Whether an operation's exception is the network door's own refusal (no socket opened)."""
+    """Whether an operation's exception is a policy refusal (no socket or tool executed)."""
     from core.remote_fetch_policy import RemoteFetchRefusedError
 
-    return isinstance(exc, RemoteFetchRefusedError)
+    return isinstance(exc, (RemoteFetchRefusedError, ConductorPolicyRefusalError))
+
+
+_MUTATING_INTENT_TOKENS = frozenset({
+    "write", "create", "delete", "remove", "move", "rename", "copy", "edit",
+    "mkdir", "ensure_directory", "patch", "overwrite", "unlink", "save",
+})
+_TOOL_OPERATIONS = frozenset({
+    "machine_observation", "workspace_investigation",
+    "weather_lookup", "market_quote", "water_temperature",
+    "fx_quote", "place_search", "structured_research",
+})
+_NETWORK_OPERATIONS = frozenset({
+    "weather_lookup", "market_quote", "water_temperature",
+    "fx_quote", "place_search", "structured_research",
+})
+
+
+def _intent_is_mutating(tool_intent: str) -> bool:
+    raw = str(tool_intent or "").strip().lower()
+    if not raw:
+        return False
+    if raw in _MUTATING_INTENT_TOKENS:
+        return True
+    parts = [part for seg in raw.split(".") for part in seg.split("_") if part]
+    if any(part in _MUTATING_INTENT_TOKENS for part in parts):
+        return True
+    return any(tok in raw for tok in ("ensure_directory", "write_file", "delete_file", "move_path", "copy_file"))
+
+
+def _execution_boundary_refusal(
+    node: ConductorNode, spec: Any, ctx: NodeContext
+) -> str | None:
+    """Enforce conserved turn prohibitions (FAMILY_TOOLS, FAMILY_WEB, FAMILY_WRITE)
+    and skill egress locks BEFORE `spec.run(node, ctx)` executes.
+    """
+    from core.conductor.capabilities import REMOTE_FETCH_EFFECT_CLASS
+    from core.turn_prohibitions import (
+        FAMILY_TOOLS,
+        FAMILY_WEB,
+        FAMILY_WRITE,
+        conserved_request_prohibitions,
+        prohibitions_from_text,
+    )
+
+    source_ctx = dict(ctx.source_context or {})
+    conserved = conserved_request_prohibitions(source_ctx)
+    original = ""
+    shared = getattr(ctx, "shared_context", None)
+    if shared is not None:
+        original = str(getattr(shared, "original_request", "") or "").strip()
+    text_prohib = prohibitions_from_text(original or str(node.request_text or ""))
+    families = conserved.families | text_prohib.families
+
+    tool_intent = str(node.tool_intent or getattr(spec, "tool_intent", "") or "").strip()
+    capability = getattr(spec, "capability", None)
+    is_remote = (
+        node.operation in _NETWORK_OPERATIONS
+        or tool_intent == "web.research"
+        or getattr(capability, "effect_class", "") == REMOTE_FETCH_EFFECT_CLASS
+    )
+    is_tool = bool(tool_intent) or node.operation in _TOOL_OPERATIONS or is_remote
+
+    if FAMILY_WRITE in families and _intent_is_mutating(tool_intent):
+        return f"this turn forbids writes, so {tool_intent or node.operation} was refused"
+    if FAMILY_TOOLS in families and is_tool:
+        return f"this turn forbids tools, so {node.operation} was refused"
+    if FAMILY_WEB in families and is_remote:
+        return f"this turn forbids external web retrieval, so {node.operation} was refused"
+    return None
 
 
 def _transport_family(exc: BaseException) -> bool:
@@ -221,6 +294,14 @@ def _run_one(
         spec = operation_spec(node.operation)
         if spec is None:
             raise ValueError(f"no registered operation named {node.operation!r}")
+        boundary_refusal = _execution_boundary_refusal(node, spec, ctx)
+        if boundary_refusal is not None:
+            outcome.state = NodeLifecycle.FAILED
+            outcome.failure_code = NodeFailureCode.LOOKUP_REFUSED
+            outcome.receipt_id = _new_receipt_id()
+            outcome.failure_detail_full = boundary_refusal
+            outcome.failure_reason = boundary_refusal[:200]
+            return outcome
         result = spec.run(node, ctx)
         if not isinstance(result, dict):
             raise TypeError(f"{node.operation} returned {type(result).__name__}, expected a mapping")

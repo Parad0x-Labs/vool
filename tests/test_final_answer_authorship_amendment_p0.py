@@ -50,7 +50,8 @@ MODEL_FINGERPRINT = "never false negatives"
 
 
 @pytest.fixture(autouse=True)
-def _clean_authorship_state():
+def _clean_authorship_state(monkeypatch):
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
     from core.final_answer_authorship import reset_for_tests
     from storage.db import get_connection
 

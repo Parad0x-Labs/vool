@@ -173,9 +173,8 @@ _FLAGS: tuple[RuntimeFlag, ...] = (
         default=False,
         description=(
             "Mark the stable opening of an Anthropic request on the OpenRouter lane as cacheable "
-            "(core.prompt_cache). A cached prefix is re-billed at a tenth of the input price, but "
-            "the first write costs 1.25x, so every such call is reserved at the write price. "
-            "Default OFF until measured: with it off the wire is byte-identical."
+            "(core.prompt_cache). Default OFF until measured via live A/B: with it off, the wire "
+            "and reservation are byte-identical to main (opt in with VOOL_PROMPT_CACHE_BREAKPOINTS=1)."
         ),
     ),
 )

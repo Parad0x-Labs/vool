@@ -34,8 +34,7 @@ Two routes carry explicit breakpoints:
   key got no cache reads at all (measured: 2.90M input tokens over 250 tasks, all at full price).
 * The OpenRouter lane with an ``anthropic/`` model: OpenRouter documents ``cache_control`` on
   content parts for those models and passes it through. Behind the ``prompt_cache_breakpoints``
-  runtime flag, OFF by default: with the flag off that payload is byte-identical to the one sent
-  before this module existed.
+  runtime flag, OFF by default (enable with ``VOOL_PROMPT_CACHE_BREAKPOINTS=1``).
 
 Every other lane carries nothing: the automatic providers need nothing on the wire.
 
@@ -83,6 +82,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -236,6 +236,29 @@ def stable_lead_run_end(messages: list[dict[str, Any]]) -> int | None:
     return end
 
 
+def _mark_last_prior_user_if_static_system(messages: list[dict[str, Any]]) -> int:
+    """Opt-in multi-step history breakpoint for pure-static-system requests
+    (enabled only when ``VOOL_PROMPT_CACHE_STATIC_HISTORY=1``). Default OFF until measured live."""
+    if str(os.environ.get("VOOL_PROMPT_CACHE_STATIC_HISTORY") or "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return 0
+    if len(messages) < 3:
+        return 0
+    if any(
+        isinstance(m, dict) and str(m.get("role") or "").strip().lower() in {"system", "developer"}
+        for m in messages[1:]
+    ):
+        return 0
+    for idx in range(len(messages) - 2, 0, -1):
+        msg = messages[idx]
+        if not isinstance(msg, dict) or str(msg.get("role") or "").strip().lower() != "user":
+            continue
+        parts = _marked_parts(msg.get("content"))
+        if parts is not None:
+            msg["content"] = parts
+            return 1
+    return 0
+
+
 def apply_cache_breakpoints(messages: list[dict[str, Any]], plan: CachePlan) -> tuple[list[dict[str, Any]], int]:
     """Return (messages with breakpoints, breakpoints placed). The input list is never mutated.
 
@@ -264,10 +287,13 @@ def apply_cache_breakpoints(messages: list[dict[str, Any]], plan: CachePlan) -> 
     placed = 0
     first = marked[0]
     if isinstance(first, dict) and first.get("role") == "system":
-        parts = _marked_parts(first.get("content"))
-        if parts is not None:
-            first["content"] = parts
-            placed += 1
+        first_text = _message_text(first)
+        if first_text.strip() and not _per_turn_system_text(first_text):
+            parts = _marked_parts(first.get("content"))
+            if parts is not None:
+                first["content"] = parts
+                placed += 1
+                placed += _mark_last_prior_user_if_static_system(marked)
     return (marked, placed) if placed else (messages, 0)
 
 
@@ -321,7 +347,8 @@ def apply_prefix_breakpoint(
         if parts is not None:
             marked = copy.deepcopy(messages)
             marked[0]["content"] = parts
-            return marked, tools, 1
+            placed = 1 + _mark_last_prior_user_if_static_system(marked)
+            return marked, tools, placed
     if not tool_list or not isinstance(tool_list[-1], dict):
         return messages, tools, 0
     if _tool_definition_chars(tool_list) / _CHARS_PER_TOKEN_FLOOR < MIN_CACHEABLE_TOKENS:

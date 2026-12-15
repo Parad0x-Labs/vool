@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Nicht mehr erinnern — die Einrichtung lässt sich jederzeit über die Einstellungen fortsetzen",
     "chat.setup_line_open": "Einrichtung abschließen",
     "chat.setup_line_progress": "VOOL-Einrichtung abschließen — {n} von {m} erledigt.",
-    "chat.setup_line_text": "VOOL-Einrichtung abschließen — fünf schnelle Schritte.",
+    "chat.setup_line_text": "VOOL-Einrichtung abschließen — vier schnelle Schritte.",
     "chat.sidebar_resize": "Ziehen, um die Seitenleiste zu skalieren",
     "chat.still_unreachable": "VOOL ist immer noch nicht erreichbar. Es wird weiter versucht.",
     "chat.toast_copy_empty": "In {label} gibt es noch nichts zu kopieren.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Beispiel",
     "setup.copy.finish": "Fertig",
     "setup.copy.later": "Später erledigen",
-    "setup.copy.lead": "Fünf schnelle Schritte. Überspringe jeden — VOOL funktioniert schon.",
+    "setup.copy.lead": "Vier schnelle Schritte. Überspringe jeden — VOOL funktioniert schon.",
     "setup.copy.next": "Weiter",
     "setup.copy.pause": "Pausieren",
     "setup.copy.play": "Abspielen",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "E-Sport-Spielpläne, Ergebnisse und Teams.",
     "connections.provider.cricketdata.what": "Cricket-Spielpläne, Live-Ergebnisse und Serien.",
     "connections.provider.api_tennis.what": "Tennis-Spielpläne, Live-Ergebnisse und Ranglisten. Kostenpflichtiger Tarif.",
-    "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif."
+    "connections.provider.datagolf.what": "Golf-Ranglisten, Prognosen und Statistiken. Kostenpflichtiger Tarif.",
+    "settings.row.require_local_model_certification.label": "Prüfung lokaler Modelle vor dem Antworten verlangen",
+    "settings.row.require_local_model_certification.hint": "Lokale Modelle blockieren, bis sie die Antwortprüfung von VOOL bestehen.",
+    "settings.row.require_local_model_certification.help": "Standardmäßig aus, damit jedes installierte lokale Modell sofort antworten kann. Schalte dies ein, wenn VOOL ungeprüfte lokale Modelle ablehnen soll, bis sie die integrierte Antwortprüfung bestehen oder du auf Trotzdem verwenden klickst.",
+    "settings.row.require_local_model_certification.effect": "Wirkt sofort."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

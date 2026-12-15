@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Больше не напоминать — настройку всё равно можно завершить в разделе Настроек",
     "chat.setup_line_open": "Завершить настройку",
     "chat.setup_line_progress": "Завершите настройку VOOL — выполнено {n} из {m}.",
-    "chat.setup_line_text": "Завершите настройку VOOL — пять быстрых шагов.",
+    "chat.setup_line_text": "Завершите настройку VOOL — четыре быстрых шага.",
     "chat.sidebar_resize": "Потяните, чтобы изменить размер боковой панели",
     "chat.still_unreachable": "VOOL по-прежнему недоступен. Попытки продолжатся.",
     "chat.toast_copy_empty": "В «{label}» пока нечего копировать.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Пример",
     "setup.copy.finish": "Завершить",
     "setup.copy.later": "Позже",
-    "setup.copy.lead": "Пять быстрых шагов. Пропустите любой — VOOL уже работает.",
+    "setup.copy.lead": "Четыре быстрых шага. Пропустите любой — VOOL уже работает.",
     "setup.copy.next": "Далее",
     "setup.copy.pause": "Пауза",
     "setup.copy.play": "Показ",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "Расписания, результаты и команды киберспорта.",
     "connections.provider.cricketdata.what": "Расписания, результаты в реальном времени и серии по крикету.",
     "connections.provider.api_tennis.what": "Теннисные расписания, результаты в реальном времени и рейтинги. Платный тариф.",
-    "connections.provider.datagolf.what": "Рейтинги, прогнозы и статистика гольфа. Платный тариф."
+    "connections.provider.datagolf.what": "Рейтинги, прогнозы и статистика гольфа. Платный тариф.",
+    "settings.row.require_local_model_certification.label": "Требовать проверку локальной модели перед ответом",
+    "settings.row.require_local_model_certification.hint": "Блокировать локальные модели, пока они не пройдут проверку ответов VOOL.",
+    "settings.row.require_local_model_certification.help": "По умолчанию выключено, чтобы любая установленная локальная модель отвечала сразу. Включите, если хотите, чтобы VOOL отклонял непроверенные локальные модели до прохождения встроенной проверки или нажатия «Использовать всё равно».",
+    "settings.row.require_local_model_certification.effect": "Применяется сразу."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

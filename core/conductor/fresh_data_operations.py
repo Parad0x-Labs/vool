@@ -159,11 +159,16 @@ def _turn_retrieval_constraints(node: ConductorNode, ctx: NodeContext):
     which text is analysed: "don't look up the weather in Vilnius, but get me the gold price"
     yields a negative clause whose domain is `weather` alone, so the market node is untouched.
     """
+    from core.turn_prohibitions import conserve_retrieval_constraints
+
     original = ""
     shared = getattr(ctx, "shared_context", None)
     if shared is not None:
         original = str(getattr(shared, "original_request", "") or "").strip()
-    return analyze_retrieval_constraints(original or node.request_text)
+    return conserve_retrieval_constraints(
+        analyze_retrieval_constraints(original or node.request_text),
+        dict(ctx.source_context or {}),
+    )
 
 
 def _fx_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:

@@ -31,7 +31,7 @@ from core.ui_palette import APPEARANCE_JS, DARK_PALETTE_CSS, LIGHT_PALETTE_CSS, 
 
 COPY = {
     "title": "Set up VOOL",
-    "lead": "Five quick steps. Skip any of them — VOOL already works.",
+    "lead": "Four quick steps. Skip any of them — VOOL already works.",
     "later": "Do this later",
     "back": "Back",
     "next": "Next",
@@ -52,7 +52,6 @@ CAPTIONS = {
     "thinking": "The pointer clicks “On this computer”. A tick appears — nothing you type leaves this computer.",
     "folder": "The pointer clicks “+ Project”, picks the Documents folder, and the folder appears in the list.",
     "permissions": "The pointer opens the list and picks “Ask me first”. It saves right away.",
-    "name": "The pointer clicks the box, types a name, and presses Save.",
     "tryit": "Three asks go into the chat one by one, and each gets a tick when it really ran.",
     # With no private model on this computer the example picks the choice that can work here.
     "thinking_online": "The pointer clicks “Online”. A tick appears — then you paste a key from a company you pay.",
@@ -184,17 +183,6 @@ h2 { margin:0 0 6px; font-size:28px; font-weight:700; letter-spacing:-.3px; line
 .mock[data-step="permissions"] .mk-sel-b { animation-name:sel-b; }
 .mock[data-step="permissions"] .mk-saved { animation-name:saved-in; }
 
-/* name */
-@keyframes cur-name { 0% { left:82%; top:86%; } 22%,50% { left:40%; top:50%; } 64%,100% { left:76%; top:50%; } }
-@keyframes typed { 0%,30% { width:0; } 50%,100% { width:3ch; } }
-@keyframes caret { 0%,27% { opacity:0; } 28%,34% { opacity:1; } 35%,41% { opacity:0; } 42%,48% { opacity:1; } 49%,54% { opacity:0; } 55%,60% { opacity:1; } 61%,100% { opacity:0; } }
-@keyframes save-hot { 0%,66% { filter:none; } 69%,74% { filter:brightness(1.25); } 78%,100% { filter:none; } }
-.mock[data-step="name"] .cursor { animation-name:cur-name; }
-.mock[data-step="name"] .cursor::after { animation-name:click, click3; animation-duration:6s, 6s; }
-.mock[data-step="name"] .mk-typed { animation-name:typed; animation-timing-function:steps(3, end); }
-.mock[data-step="name"] .mk-caret { animation-name:caret; animation-timing-function:step-end; }
-.mock[data-step="name"] .mk-save { animation-name:save-hot; }
-.mock[data-step="name"] .mk-saved { animation-name:saved-in; }
 @keyframes cur-tryit { 0% { left:82%; top:86%; } 30%,100% { left:62%; top:90%; } }
 .mock[data-step="tryit"] .cursor { animation-name:cur-tryit; }
 .mock[data-step="tryit"] .cursor::after { animation-name:click; }
@@ -475,7 +463,6 @@ function mockBody(id, onlineExample) {
       + '<div class="mk-choice' + (onlineExample ? ' on' : '') + '"><b>' + M('online', 'Online') + '</b><span>' + M('needs_key', 'Smarter. Needs a key.') + '</span>' + (onlineExample ? tick : '') + '</div></div>';
   }
   if (id === 'permissions') return '<div class="mk-row"><b>' + esc(T('setup.step.permissions.title', 'What may it do alone?')) + '</b><span class="mk-select"><span class="mk-sel-a">' + esc(AUTONOMY[2].title) + '</span><span class="mk-sel-b">' + esc(AUTONOMY[0].title) + '</span></span><div class="mk-menu"><div>' + esc(AUTONOMY[2].title) + '</div><div>' + esc(AUTONOMY[1].title) + '</div><div class="pick">' + esc(AUTONOMY[0].title) + '</div></div></div><span class="mk-saved">' + M('saved', 'Saved') + ' &#10003;</span>';
-  if (id === 'name') return '<div class="mk-field"><span class="mk-input"><span class="mk-typed">' + M('name', 'Sam') + '</span><span class="mk-caret"></span></span><span class="mk-save">' + M('save', 'Save') + '</span></div><span class="mk-saved">' + M('saved', 'Saved') + ' &#10003;</span>';
   if (id === 'tryit') return TRIES.map((t) => '<div class="mk-row"><b>' + esc(t.title) + '</b> <span class="mk-saved">&#10003;</span></div>').join('');
   return '<div class="mk-row"><b>' + M('pick_folder', 'Pick a folder') + '</b></div>';
 }
@@ -590,7 +577,6 @@ function renderControl(step) {
   if (step.id === 'thinking') return controlThinking(host, step);
   if (step.id === 'folder') return controlFolder(host, step);
   if (step.id === 'permissions') return controlPermissions(host, step);
-  if (step.id === 'name') return controlName(host, step);
   if (step.id === 'tryit') return controlTryit(host, step);
 }
 // One error slot per step: the newest reason replaces the last one (it never stacks).
@@ -816,33 +802,6 @@ function controlPermissions(host, step) {
     host.appendChild(el('p', 'hint', fmt(T('setup.autonomy.running_now', 'Right now VOOL uses “{mode}”, the starting setting. Pick one to keep it or change it.'), { mode: running.title })));
   }
   host.appendChild(el('p', 'hint', T('setup.autonomy.hint', 'Whatever you pick, sending a message, posting or spending money always asks you first.')));
-}
-
-function controlName(host, step) {
-  const row = el('div', 'inline');
-  const input = document.createElement('input');
-  input.className = 'inp'; input.id = 'nameInput'; input.type = 'text'; input.maxLength = 60; input.placeholder = T('setup.name.placeholder', 'e.g. Sam');
-  input.setAttribute('aria-label', T('setup.name.aria', 'What VOOL should call you')); input.autocomplete = 'off';
-  input.value = draft('name');
-  input.addEventListener('input', () => { draft('name', input.value); clearFailNote(); });
-  const save = el('button', 'btn primary', T('setup.name.save', 'Save')); save.type = 'button'; save.id = 'saveName';
-  const submit = async () => {
-    const value = input.value.trim();
-    if (!value) { fail(host, T('setup.name.err_empty', 'Type a name first, or skip this step.')); return; }
-    save.disabled = true;
-    const res = await postJSON('/api/profile/remember', { category: 'preferred_name', value: value, scope: 'global', replace: true });
-    save.disabled = false;
-    if (!res.ok) { fail(host, notSaved(res, res.json && (res.json.error || (res.json.change && res.json.change.report) || res.json.detail))); return; }
-    draft('name', '');
-    await refresh();
-    if (current().done) setNote('done', fmt(T('setup.status.saved_name', 'Saved. VOOL will call you {name}.'), { name: value }));
-    live(current().done ? fmt(T('setup.status.saved_name', 'Saved. VOOL will call you {name}.'), { name: value }) : T('setup.status.not_confirmed', 'Not confirmed yet.'));
-  };
-  save.addEventListener('click', submit);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-  row.appendChild(input); row.appendChild(save);
-  host.appendChild(row);
-  host.appendChild(el('p', 'hint', T('setup.name.hint', 'Kept as one remembered item you can edit or forget in Settings.')));
 }
 
 

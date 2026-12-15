@@ -83,6 +83,7 @@ def _builtin_capabilities() -> list[MutationCapability]:
         {"tool": "workspace.run_lint", **workspace_scan},
         {"tool": "workspace.run_formatter", **workspace_scan},
         {"tool": "machine.write_file", **machine_declared},
+        {"tool": "machine.copy_file", **machine_declared},
         {"tool": "machine.ensure_directory", **machine_declared},
         {"tool": "machine.move_path", **machine_declared},
         {"tool": "skill.create", **machine_declared},

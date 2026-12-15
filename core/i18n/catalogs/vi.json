@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Đừng nhắc tôi nữa — bạn vẫn có thể hoàn tất thiết lập từ các dòng trong Cài đặt",
     "chat.setup_line_open": "Hoàn tất thiết lập",
     "chat.setup_line_progress": "Hoàn tất thiết lập VOOL — đã xong {n} trên {m}.",
-    "chat.setup_line_text": "Hoàn tất thiết lập VOOL — năm bước nhanh.",
+    "chat.setup_line_text": "Hoàn tất thiết lập VOOL — bốn bước nhanh.",
     "chat.sidebar_resize": "Kéo để đổi kích thước thanh bên",
     "chat.still_unreachable": "Vẫn không kết nối được với VOOL. Sẽ tiếp tục thử.",
     "chat.toast_copy_empty": "Chưa có gì để sao chép trong {label}.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Ví dụ",
     "setup.copy.finish": "Hoàn tất",
     "setup.copy.later": "Để sau",
-    "setup.copy.lead": "Năm bước nhanh. Bỏ qua bước nào cũng được — VOOL đã hoạt động.",
+    "setup.copy.lead": "Bốn bước nhanh. Bỏ qua bước nào cũng được — VOOL đã hoạt động.",
     "setup.copy.next": "Tiếp",
     "setup.copy.pause": "Tạm dừng",
     "setup.copy.play": "Phát",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "Lịch thi đấu, kết quả và đội thể thao điện tử.",
     "connections.provider.cricketdata.what": "Lịch thi đấu, tỷ số trực tiếp và loạt trận cricket.",
     "connections.provider.api_tennis.what": "Lịch thi đấu, tỷ số trực tiếp và bảng xếp hạng quần vợt. Gói trả phí.",
-    "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí."
+    "connections.provider.datagolf.what": "Bảng xếp hạng, dự đoán và thống kê golf. Gói trả phí.",
+    "settings.row.require_local_model_certification.label": "Yêu cầu kiểm tra mô hình cục bộ trước khi trả lời",
+    "settings.row.require_local_model_certification.hint": "Chặn mô hình cục bộ cho đến khi vượt qua kiểm tra trả lời của VOOL.",
+    "settings.row.require_local_model_certification.help": "Mặc định tắt để mọi mô hình cục bộ đã cài có thể trả lời ngay lập tức. Hãy bật nếu bạn muốn VOOL từ chối mô hình cục bộ chưa kiểm tra cho đến khi vượt qua kiểm tra tích hợp hoặc bạn nhấn Vẫn dùng.",
+    "settings.row.require_local_model_certification.effect": "Áp dụng ngay."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

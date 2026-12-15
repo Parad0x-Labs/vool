@@ -2172,11 +2172,12 @@ _TIME_IS_HEAD = (
     r"[a-z]+)"
 )
 _ASKS_TIME_RE = re.compile(
-    r"\bwhat(?:'?s| is| was)?\s+(?:the\s+)?(?:current\s+|local\s+|exact\s+)?" + _TIME_IS_HEAD +
+    r"\bwhat(?:'?s| is| was)?\s+(?:the\s+)?(?:(?:current|local|exact)\s+)*" + _TIME_IS_HEAD +
     r"|\bwhat\s+" + _TIME_IS_HEAD +
     r"|\b(?:current|local)\s+time\b"
+    r"|\bdate\s*(?:,\s*|\s+and\s+)" + _TIME_IS_HEAD +
     r"|\btime\s+(?:is\s+it|now|right\s+now)\b"
-    r"|\b(?:tell|give)\s+me\s+(?:the\s+)?time\b"
+    r"|\b(?:tell|give)\s+me\s+(?:the\s+)?(?:(?:current|local|exact)\s+)*time\b"
     r"|\bdo\s+you\s+(?:know|have)\s+(?:the\s+)?time\b"
     r"|\bgot\s+the\s+time\b",
     re.IGNORECASE,
@@ -2216,7 +2217,7 @@ _ASKS_DATE_RE = re.compile(
     # "I fly from Vilnius to Lisbon on 14 March and stay 5 nights", the follow-up "What date do I
     # fly back?" was claimed here and answered "Today is Tuesday, 2026-11-10." in 0.6s; the
     # earlier negative list (of/for/on) could never enumerate "do I fly", "is my flight", ...
-    r"what(?:'?s| is| was)?\s+(?:the\s+)?date"
+    r"what(?:'?s| is| was)?\s+(?:the\s+)?(?:(?:current|local|exact)\s+)*date"
     r"(?=\s*(?:[?.!,;:]|$)"
     r"|\s+(?:today|now|right\s+now|currently|exactly|please|here|is\s+(?:it|today|this)\b|in\s|and\s+time\b))"
     r"|(?:what|wat)\s+date\s+is\s+(?:it|today|this)\b"

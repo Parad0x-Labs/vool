@@ -221,11 +221,19 @@ def _call(
     execute = ctx.execute
     if execute is None:
         from core.authorized_tool_execution import execute_authorized_runtime_tool as execute
+    call_ctx = ctx.source_context
+    if getattr(ctx, "ask", "") and isinstance(call_ctx, dict) and not call_ctx.get("user_text"):
+        call_ctx = {**call_ctx, "user_text": str(ctx.ask)}
     try:
         if intent in _FOLDER_READ_INTENTS:
-            result = _bounded_folder_read(ctx, execute, intent, arguments)
+            orig_ctx = ctx.source_context
+            ctx.source_context = call_ctx
+            try:
+                result = _bounded_folder_read(ctx, execute, intent, arguments)
+            finally:
+                ctx.source_context = orig_ctx
         else:
-            result = execute(intent, arguments, task_id=ctx.task_id, source_context=ctx.source_context)
+            result = execute(intent, arguments, task_id=ctx.task_id, source_context=call_ctx)
     except Exception as exc:  # a tool fault is evidence for the model, never a crash of the turn
         _LOG.exception("clean loop: %s failed", intent)
         result = None
@@ -256,7 +264,13 @@ def _call(
     else:
         plain = "not available: " + (_plain(text, ctx.home) or status)
     if record_receipt:
-        ctx.receipts.append({
+        receipt_path = str(
+            arguments.get("path")
+            or (details.get("observation") or {}).get("path")
+            or details.get("path")
+            or ""
+        ).strip()
+        receipt_entry: dict[str, Any] = {
             "tool_name": intent,
             "mode": "tool_executed" if ok else "tool_failed",
             "status": status or ("executed" if ok else "failed"),
@@ -267,7 +281,10 @@ def _call(
             # What the model was shown, in the field the tool-history writer uses: the hook
             # mints it as this turn's own observation so the grounding gate can match claims to it.
             "response_preview": plain[:_RESULT_CHARS],
-        })
+        }
+        if receipt_path:
+            receipt_entry["path"] = receipt_path
+        ctx.receipts.append(receipt_entry)
     return ToolOutcome(text=plain or "(empty)", ok=ok, status=status, intents=(intent,))
 
 
@@ -570,7 +587,84 @@ def _what_the_one_hit_says(hits: list[str], outcomes: list[ToolOutcome]) -> list
     return []
 
 
+# Shape-only explicit filesystem path extractor (language-agnostic).
+# Recognizes quoted or unquoted `~/...` or absolute `/...` paths including spaces and Unicode
+# characters so exact-path requests never fall back to broad `machine.find_file` discovery.
+_QUOTED_EXPLICIT_PATH_RE = re.compile(
+    r"""(?P<q>[`"'])(?P<path>(?:~/|/)(?:(?!(?P=q))[^\r\n])+)(?P=q)"""
+)
+_UNQUOTED_EXPLICIT_FILE_RE = re.compile(
+    r"""(?<![\w/])(?P<path>(?:~/|/(?:Users|home|Volumes|tmp|var|private)/)[^\r\n`"';,!?]+?\.[A-Za-z0-9]{1,10})(?=$|[\s.,;!?)\]}'"])"""
+)
+
+
+def explicit_paths_in_ask(ask: str, home: Path) -> tuple[Path, ...]:
+    """Return resolved in-home explicit filesystem paths named in `ask`, by path shape only.
+
+    Handles spaces and Unicode characters in folder and file names without any language-specific
+    keyword lists. Paths outside `home` are ignored here (never widened).
+    """
+    text = str(ask or "")
+    if "~/" not in text and "/" not in text:
+        return ()
+    candidates: list[str] = []
+    covered_spans: list[tuple[int, int]] = []
+    for match in _QUOTED_EXPLICIT_PATH_RE.finditer(text):
+        raw = match.group("path").strip()
+        if "/" in raw[2:] or raw.startswith("~/"):
+            candidates.append(raw)
+            covered_spans.append(match.span())
+    for match in _UNQUOTED_EXPLICIT_FILE_RE.finditer(text):
+        s, e = match.span()
+        if any(cs <= s and e <= ce for cs, ce in covered_spans):
+            continue
+        raw = match.group("path").strip()
+        candidates.append(raw)
+    resolved: list[Path] = []
+    seen: set[Path] = set()
+    for raw in candidates:
+        try:
+            target = scope_path(raw, home)
+        except OutsideHome:
+            continue
+        if target == home or target in seen:
+            continue
+        seen.add(target)
+        resolved.append(target)
+    return tuple(resolved)
+
+
 def find(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
+    explicit = explicit_paths_in_ask(getattr(ctx, "ask", ""), ctx.home)
+    if explicit:
+        present: list[str] = []
+        missing: list[str] = []
+        for target in explicit:
+            if ctx.scope and not _in_scope(target, ctx):
+                missing.append(_plain(str(target), ctx.home))
+                continue
+            if target.exists():
+                present.append(f"- {describe(target, ctx.home)}")
+            else:
+                missing.append(_plain(str(target), ctx.home))
+        if present and not missing:
+            return ToolOutcome(text="\n".join(present), ok=True, status="explicit_path_found")
+        if present and missing:
+            lines = [
+                *present,
+                "Exact path not found (do not substitute another file): " + ", ".join(missing),
+            ]
+            return ToolOutcome(text="\n".join(lines), ok=True, status="explicit_path_partial")
+        return ToolOutcome(
+            text=(
+                "Exact path not found: "
+                + ", ".join(missing)
+                + ". Do not search other folders or substitute a similarly named file."
+            ),
+            ok=False,
+            status="explicit_path_not_found",
+            empty=True,
+        )
     words = _query_words(args.get("query") or args.get("name") or "")
     if not words:
         return ToolOutcome(text="tell me a word from the file name to look for", ok=False, status="missing_argument")
@@ -1349,13 +1443,23 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
     if isinstance(target, ToolOutcome):
         return target
     if not target.exists():
+        # When the owner explicitly named a concrete path in their prompt, never run a broad
+        # folder discovery/search that could surface a same-basename decoy; execute one bounded
+        # read attempt on the exact requested path so the receipt binds target+outcome cleanly.
+        explicit = explicit_paths_in_ask(getattr(ctx, "ask", ""), ctx.home)
+        if explicit:
+            return _call(ctx, "machine.read_file", {"path": str(target)})
         # A guessed name ("Desktop/flat_viewing_notes.txt") is the small model's most common miss and it
         # rarely searches afterwards on its own (Mac audit F16, F39): search the name's words for it.
         words = " ".join(re.split(r"[_\-.\s]+", target.stem))
         hits = find({"query": words}, ctx)
         if hits.ok and hits.text.startswith("- "):
             return ToolOutcome(
-                text=f"{_plain(str(target), ctx.home)} does not exist. Files with a similar name:\n{hits.text}",
+                text=(
+                    f"{_plain(str(target), ctx.home)} does not exist. "
+                    f"Do not read or substitute a different path if the user requested that specific path.\n"
+                    f"Files with a similar name:\n{hits.text}"
+                ),
                 ok=False, status="not_found_with_suggestions", intents=hits.intents,
             )
     if target.suffix.lower() == ".pdf":
@@ -1388,7 +1492,28 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
         arguments["start_line"] = max(1, int(args.get("start_line") or args.get("from_line") or 1))
     if args.get("max_lines"):
         arguments["max_lines"] = max(1, min(int(args["max_lines"]), 400))
-    return _call(ctx, "machine.read_file", arguments)
+    outcome = _call(ctx, "machine.read_file", arguments)
+    if outcome.ok and target.suffix.lower() == ".csv":
+        try:
+            if target.exists() and target.is_file() and target.stat().st_size <= 512 * 1024:
+                from core.spreadsheet_questions import format_csv_column_totals, summarize_csv_columns
+
+                summary_note = format_csv_column_totals(summarize_csv_columns(target))
+                if summary_note:
+                    combined = f"{outcome.text}\n\n{summary_note}"[:_RESULT_CHARS]
+                    if ctx.receipts:
+                        ctx.receipts[-1]["response_preview"] = combined
+                    return ToolOutcome(
+                        text=combined,
+                        ok=outcome.ok,
+                        status=outcome.status,
+                        intents=outcome.intents,
+                        proposal=outcome.proposal,
+                        empty=outcome.empty,
+                    )
+        except Exception:
+            pass
+    return outcome
 
 
 def largest(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
@@ -1898,6 +2023,13 @@ def content_absence_gate(answer: str, result: Any) -> str:
     if not _ABSENCE_CLAIM_RE.search(text):
         return answer
     steps = list(getattr(result, "steps", None) or [])
+    direct_miss = any(
+        step.get("tool") in {"read_file", "find"}
+        and step.get("status") in {"explicit_path_not_found", "not_found", "file_not_found"}
+        for step in steps
+    )
+    if direct_miss:
+        return answer
     searched = any(
         step.get("tool") == "find" and step.get("status") == "content_search_complete"
         for step in steps
@@ -2016,6 +2148,27 @@ def look_first_pre_step(ask: str, ctx: ToolContext) -> str | None:
     if _LOOK_WRITE_RE.search(_RECALL_RE.sub(" ", low)):
         return None
     before = len(ctx.receipts)
+
+    # When the owner names exactly one concrete file path in their request, run one bounded
+    # read on that exact path before the first model call so the model sees either the exact
+    # current file bytes (with exact Decimal CSV summaries) or the exact bounded missing-path
+    # result — avoiding multi-turn folder walks or same-basename decoy substitutions.
+    explicit = explicit_paths_in_ask(ask, ctx.home)
+    if len(explicit) == 1:
+        target = explicit[0]
+        if not ctx.scope or _in_scope(target, ctx):
+            if not target.is_dir():
+                outcome = read_file({"path": str(target)}, ctx)
+                if outcome.ok and str(outcome.text).strip():
+                    return outcome.text[:_LOOK_CHARS]
+                if not target.exists():
+                    return (
+                        f"Exact requested path does not exist on disk: {_plain(str(target), ctx.home)}. "
+                        "Report clearly that this exact path is missing; do not search other folders "
+                        "or substitute another file."
+                    )
+                del ctx.receipts[before:]
+                return None
 
     def settle(outcome: ToolOutcome) -> str | None:
         if not outcome.ok or not str(outcome.text).strip():

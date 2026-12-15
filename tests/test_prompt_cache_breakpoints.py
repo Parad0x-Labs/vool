@@ -37,7 +37,7 @@ def flag_on():
         yield
 
 
-def test_flag_off_leaves_the_wire_untouched() -> None:
+def test_flag_off_by_default_leaves_the_wire_untouched() -> None:
     messages = _messages()
     plan = cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
     out, placed = apply_cache_breakpoints(messages, plan)
@@ -64,14 +64,44 @@ def test_system_placement_marks_the_stable_opening_and_keeps_the_text(flag_on) -
     assert out[1:] == before[1:]
 
 
-def test_only_the_system_opening_is_ever_marked(flag_on, monkeypatch) -> None:
-    """The history variant is gone: an old placement setting cannot bring a history mark back."""
+def test_only_the_system_opening_is_ever_marked_when_per_turn_system_exists(flag_on, monkeypatch) -> None:
+    """When a trailing per-turn system message exists, history is not marked."""
     monkeypatch.setenv("VOOL_PROMPT_CACHE_PLACEMENT", "system_history")
     messages = _messages()
     out, placed = apply_cache_breakpoints(messages, cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE))
     assert placed == 1
     assert out[1:] == messages[1:]
     assert out[3]["content"].startswith(TURN_DIRECTIVES_HEADER)  # the per-turn block is never marked
+
+
+def test_pure_static_system_multi_step_is_opt_in_only(flag_on, monkeypatch) -> None:
+    """Default places 1 breakpoint (leading system); VOOL_PROMPT_CACHE_STATIC_HISTORY=1 adds prior user."""
+    messages = [
+        {"role": "system", "content": "You are VOOL. Static system rules."},
+        {"role": "user", "content": "Find my notes"},
+        {"role": "assistant", "content": '{"tool": "find", "query": "notes"}'},
+        {"role": "user", "content": "[tool result]\nnotes.txt: 42 EUR"},
+        {"role": "assistant", "content": '{"tool": "read_file", "path": "notes.txt"}'},
+        {"role": "user", "content": "[tool result]\nTotal: 42 EUR"},
+    ]
+    before = copy.deepcopy(messages)
+    out_default, placed_default = apply_cache_breakpoints(
+        messages, cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE)
+    )
+    assert placed_default == 1
+    assert out_default[1:] == before[1:]
+
+    monkeypatch.setenv("VOOL_PROMPT_CACHE_STATIC_HISTORY", "1")
+    out, placed = apply_cache_breakpoints(messages, cache_breakpoint_plan(openrouter_lane=True, model_id=CLAUDE))
+    assert placed == 2
+    assert messages == before
+    assert out[0]["content"] == [
+        {"type": "text", "text": "You are VOOL. Static system rules.", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert out[3]["content"] == [
+        {"type": "text", "text": "[tool result]\nnotes.txt: 42 EUR", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert isinstance(out[5]["content"], str)
 
 
 def test_reservation_holds_the_write_price_on_every_route_that_could_mark(flag_on) -> None:

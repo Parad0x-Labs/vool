@@ -77,7 +77,7 @@ def served(tmp_path_factory):
 def _wait_frame(page) -> None:
     page.wait_for_function(
         "(() => { const f = document.getElementById('settingsFrame'); const d = f && f.contentDocument;"
-        " return !!(d && d.readyState === 'complete' && d.getElementById('nextBtn') && d.querySelectorAll('.dot').length === 5); })()",
+        " return !!(d && d.readyState === 'complete' && d.getElementById('nextBtn') && d.querySelectorAll('.dot').length === 4); })()",
         timeout=30_000,
     )
 
@@ -105,7 +105,7 @@ def test_fresh_home_shows_the_line_not_the_checklist_and_the_window_walks_skips_
     _wait_frame(page)
     assert page.evaluate("document.getElementById('settingsFrame').contentWindow.location.pathname") == "/setup"
     frame = page.frame_locator("#settingsFrame")
-    assert frame.locator(".dot").count() == 5
+    assert frame.locator(".dot").count() == 4
     assert frame.locator(".dot.current").get_attribute("data-step") == "thinking"
     assert frame.locator("#stepTitle").inner_text() == "Where should it think?"
     assert frame.locator(".mock-badge").inner_text().strip().lower() == "example"
@@ -134,7 +134,7 @@ def test_fresh_home_shows_the_line_not_the_checklist_and_the_window_walks_skips_
     page.wait_for_selector("#settingsFrameOverlay", state="hidden", timeout=15_000)
     assert page.input_value("#input") == DRAFT
     assert page.evaluate("location.href") == href_before
-    page.wait_for_function("document.getElementById('setupLineText').textContent.includes('1 of 5')", timeout=15_000)
+    page.wait_for_function("document.getElementById('setupLineText').textContent.includes('1 of 4')", timeout=15_000)
     page.close()
 
 
@@ -171,17 +171,9 @@ def test_settings_entry_ticks_a_step_configured_in_settings_and_vanishes_when_ev
     page.goto(daemon.base_url + "/settings", wait_until="networkidle")
     page.wait_for_selector("#setupCount", timeout=15_000)
     assert page.evaluate("window.__voolSettings.groups()[0]") == "setup"
-    assert page.inner_text("#setupCount") == "1 of 5 done"   # the strict choice made in the window above
+    assert page.inner_text("#setupCount") == "1 of 4 done"   # the strict choice made in the window above
     assert page.locator("#setupSteps [data-step='permissions']").get_attribute("data-done") == "true"
-    assert page.locator("#setupSteps [data-step='name']").get_attribute("data-done") == "false"
-
-    # Configure the name directly through the runtime's own profile door (what Settings' Memory
-    # section and the chat both write), never through the setup window: the tick must appear anyway.
-    status, body = _post(daemon.base_url, "/api/profile/remember", {"category": "preferred_name", "value": "Sam", "scope": "global", "replace": True})
-    assert status == 200, body
-    page.evaluate("window.__voolSettings.reconcile()")
-    page.wait_for_function("document.getElementById('setupCount').textContent === '2 of 5 done'", timeout=15_000)
-    assert page.locator("#setupSteps [data-step='name']").get_attribute("data-done") == "true"
+    assert page.locator("#setupSteps [data-step='tryit']").get_attribute("data-done") == "false"
 
     # The first tries: something kept, a reminder set and a file found, through the doors the tools write.
     status, body = _post(daemon.base_url, "/api/profile/remember", {"category": "response_style", "value": "short answers", "scope": "global", "replace": True})
@@ -196,7 +188,7 @@ assert record_execution(session_id="openclaw:setup-served", turn_key="try-find",
                         ok=True, status="executed", detail={"summary": "found notes.txt"})
 """)
     page.evaluate("window.__voolSettings.reconcile()")
-    page.wait_for_function("document.getElementById('setupCount').textContent === '3 of 5 done'", timeout=15_000)
+    page.wait_for_function("document.getElementById('setupCount').textContent === '2 of 4 done'", timeout=15_000)
     assert page.locator("#setupSteps [data-step='tryit']").get_attribute("data-done") == "true"
 
     # Finish the remaining two through their real doors; the entry must disappear, not tick to 5.

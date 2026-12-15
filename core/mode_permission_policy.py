@@ -2856,6 +2856,8 @@ def _actions_for_tool(
                     actions.add(PermissionAction.OVERWRITE_EXISTING_FILES)
             else:
                 actions.add(PermissionAction.MODIFY_FILES if exists or "replace" in name or "apply_unified_diff" in name else PermissionAction.CREATE_FILES)
+        elif name == "machine.copy_file":
+            actions.update({PermissionAction.READ_FILES, PermissionAction.CREATE_FILES})
         elif "move_path" in name:
             actions.update({PermissionAction.MODIFY_FILES, PermissionAction.DELETE_FILES})
         elif any(part in name for part in ("delete", "remove", "rollback")):
@@ -3392,7 +3394,7 @@ def _affected_resources(arguments: dict[str, Any]) -> list[str]:
     # the Manual-mode card for email.send said "Affects: No specific path reported" while the
     # model had addressed it to an invented address -- the one fact the person needed was absent.
     # "query": a web search sends its words to a search site; a card for one shows them (G1).
-    for key in ("path", "paths", "cwd", "resource", "url", "query", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
+    for key in ("path", "paths", "source_path", "destination", "cwd", "resource", "url", "query", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
         value = arguments.get(key)
         if isinstance(value, list):
             resources.extend(str(item) for item in value[:12] if isinstance(item, str) and item.strip())

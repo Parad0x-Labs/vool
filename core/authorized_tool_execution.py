@@ -297,6 +297,20 @@ def _execute_authorized_runtime_tool(
             cancelled=True,
         )
 
+    if not authority_token and not context.get("internal_authority_token"):
+        from core.turn_prohibitions import FAMILY_TOOLS, conserved_request_prohibitions
+
+        if conserved_request_prohibitions(context).prohibits_family(FAMILY_TOOLS):
+            return _refusal_result(
+                intent,
+                None,
+                status="blocked_by_mode",
+                response_text=(
+                    f"`{intent}` was not executed: tools are disabled for this conversation "
+                    "by an explicit no-tools instruction."
+                ),
+            )
+
     if permission_decision is None and intent in {"operator.cancel_reminder", "operator.move_reminder"}:
         # Found before the decision, as on the model route (core.tool_intent_executor): the card names the reminder,
         # the approved call runs by its id, and one that cannot be found is refused without asking.

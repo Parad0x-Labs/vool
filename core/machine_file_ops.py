@@ -244,14 +244,29 @@ PINNED_DIRS = os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW")
 
 
 def open_pinned_dir(folder: Path) -> int:
-    """A descriptor for an absolute, already-resolved folder, opened one part at a time from "/"
-    without following links: a link swapped in anywhere on the way fails instead of being followed."""
+    """Pin an absolute resolved directory without following links in any component.
+
+    On Darwin (macOS 11+), uses atomic `O_NOFOLLOW_ANY` so ancestor directories need not be
+    opened for enumeration (essential under least-privilege sandboxes), falling back to a
+    component-by-component `O_NOFOLLOW` descriptor walk on older systems or other POSIX OSes.
+    """
     if not PINNED_DIRS:
         raise OSError(errno.ENOTSUP, "folders cannot be pinned on this system", str(folder))
     parts = Path(folder).parts
     if not parts or parts[0] != os.sep:
         raise ValueError(f"not an absolute path: {folder}")
+    if ".." in parts:
+        raise ValueError(f"not a canonical directory path: {folder}")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    if sys.platform == "darwin" and int(os.uname().release.split(".", 1)[0]) >= 20:
+        nofollow_any = getattr(os, "O_NOFOLLOW_ANY", 0x20000000)
+        try:
+            # Darwin rejects O_NOFOLLOW combined with O_NOFOLLOW_ANY (EINVAL);
+            # O_NOFOLLOW_ANY already rejects symlinks in every path component, final included.
+            return os.open(os.fspath(folder), flags | nofollow_any)
+        except OSError as exc:
+            if exc.errno not in {errno.EINVAL, errno.ENOTSUP, errno.ENOSYS}:
+                raise
     fd = os.open(os.sep, flags)
     try:
         for part in parts[1:]:
@@ -328,10 +343,17 @@ def create_file_exclusive(target: Path, content: str) -> None:
     through a link on the way (its folder is opened link by link). FileExistsError when taken. A
     write that fails part way removes the file it began, so "nothing was written" stays true."""
     data = content.encode("utf-8")
+
+    def _write_verified(fd: int) -> None:
+        _write_all(fd, data)
+        os.lseek(fd, 0, os.SEEK_SET)
+        if os.read(fd, len(data) + 1) != data:
+            raise OSError("Created bytes failed verification")
+
     if not PINNED_DIRS:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+        fd = os.open(target, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
         try:
-            _write_all(fd, data)
+            _write_verified(fd)
         except BaseException:
             os.close(fd)
             os.unlink(target)
@@ -341,10 +363,10 @@ def create_file_exclusive(target: Path, content: str) -> None:
     parent_fd = open_pinned_dir(target.parent)
     try:
         fd = os.open(
-            target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=parent_fd
+            target.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=parent_fd
         )
         try:
-            _write_all(fd, data)
+            _write_verified(fd)
         except BaseException:
             os.close(fd)
             os.unlink(target.name, dir_fd=parent_fd)
@@ -393,3 +415,91 @@ def copy_no_replace(src: Path, dst: Path) -> None:
         if os.path.lexists(src):
             os.unlink(dst)  # the source is still whole: the copy goes, so there is one copy, not two
         raise
+
+
+def copy_file_exclusive(source: Path, dest: Path) -> tuple[int, str]:
+    """Copy raw bytes from absolute resolved `source` to new `dest`, never following symlinks in
+    any path component, never overwriting an existing destination, and verifying exact byte count
+    and SHA-256 digest before returning `(byte_count, sha256_hex)`.
+    """
+    import hashlib
+    import stat
+
+    if ".." in source.parts or ".." in dest.parts:
+        raise ValueError("paths must be canonical without '..' segments")
+    if not source.is_absolute() or not dest.is_absolute():
+        raise ValueError("source and destination must be absolute paths")
+
+    binary_flag = getattr(os, "O_BINARY", 0)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", 0)
+
+    def _stream_and_verify(src_fd: int, dst_fd: int) -> tuple[int, str]:
+        st = os.fstat(src_fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "source is not a regular file", str(source))
+        src_hasher = hashlib.sha256()
+        total = 0
+        while True:
+            chunk = os.read(src_fd, 1 << 20)
+            if not chunk:
+                break
+            src_hasher.update(chunk)
+            _write_all(dst_fd, chunk)
+            total += len(chunk)
+        os.lseek(dst_fd, 0, os.SEEK_SET)
+        dst_hasher = hashlib.sha256()
+        verified = 0
+        while True:
+            chunk = os.read(dst_fd, 1 << 20)
+            if not chunk:
+                break
+            dst_hasher.update(chunk)
+            verified += len(chunk)
+        expected_digest = src_hasher.hexdigest()
+        if verified != total or dst_hasher.hexdigest() != expected_digest:
+            raise OSError("Copied bytes failed SHA-256 verification")
+        return total, expected_digest
+
+    if not PINNED_DIRS:
+        if source.is_symlink() or dest.is_symlink():
+            raise OSError(errno.ELOOP, "refusing symlink copy", str(source))
+        sfd = os.open(source, os.O_RDONLY | binary_flag)
+        try:
+            dfd = os.open(dest, os.O_RDWR | os.O_CREAT | os.O_EXCL | binary_flag, 0o644)
+            try:
+                result = _stream_and_verify(sfd, dfd)
+            except BaseException:
+                os.close(dfd)
+                os.unlink(dest)
+                raise
+            os.close(dfd)
+            return result
+        finally:
+            os.close(sfd)
+
+    src_dir_fd = open_pinned_dir(source.parent)
+    try:
+        dst_dir_fd = open_pinned_dir(dest.parent)
+        try:
+            sfd = os.open(source.name, os.O_RDONLY | nofollow_flag, dir_fd=src_dir_fd)
+            try:
+                dfd = os.open(
+                    dest.name,
+                    os.O_RDWR | os.O_CREAT | os.O_EXCL | nofollow_flag,
+                    0o644,
+                    dir_fd=dst_dir_fd,
+                )
+                try:
+                    result = _stream_and_verify(sfd, dfd)
+                except BaseException:
+                    os.close(dfd)
+                    os.unlink(dest.name, dir_fd=dst_dir_fd)
+                    raise
+                os.close(dfd)
+                return result
+            finally:
+                os.close(sfd)
+        finally:
+            os.close(dst_dir_fd)
+    finally:
+        os.close(src_dir_fd)

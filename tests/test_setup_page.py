@@ -113,7 +113,6 @@ def test_the_page_writes_only_through_existing_doors() -> None:
         "/api/onboarding/cloud-default",
         "/api/projects",
         "/api/settings/prefs",
-        "/api/profile/remember",
         # The first-run model picker uses the same local-model doors Settings > Local models uses:
         # download a suggested model, add it, check it. No door of its own.
         "/api/models/local/pull",

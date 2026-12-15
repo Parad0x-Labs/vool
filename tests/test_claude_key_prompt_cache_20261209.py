@@ -391,3 +391,42 @@ def test_an_unmarked_claude_call_without_cache_counts_settles_plain(monkeypatch)
     request = ModelRequest(task_kind="chat", prompt="hi", messages=[{"role": "user", "content": "hi"}])
     _, result = _send(adapter, request, usage={"input_tokens": 3200, "output_tokens": 100})
     assert _response_actual_usd(manifest, result) == pytest.approx(0.00032 + 0.00005)
+
+
+def test_pure_static_multi_step_claude_api_opt_in_marks_system_and_last_prior_user(monkeypatch):
+    from core.prompt_cache import (
+        CACHE_BREAKPOINTS_SENT_KEY,
+        CachePlan,
+        apply_prefix_breakpoint,
+        count_cache_breakpoints,
+    )
+
+    adapter = OpenAICompatibleAdapter(_claude_lane(monkeypatch))
+    static_steps = [
+        {"role": "system", "content": LEAD},
+        {"role": "user", "content": "step 1 query"},
+        {"role": "assistant", "content": '{"tool": "find", "query": "budget"}'},
+        {"role": "user", "content": "[tool result]\nbudget.csv"},
+        {"role": "assistant", "content": '{"tool": "read_file", "path": "budget.csv"}'},
+        {"role": "user", "content": "[tool result]\nrow1,10.00\nrow2,20.00"},
+    ]
+    request = ModelRequest(task_kind="chat", prompt="step", messages=static_steps)
+    # Default remains single-breakpoint on system lead
+    body_default, result_default = _send(adapter, request, usage={"input_tokens": 200, "output_tokens": 20})
+    assert _markers(body_default) == [".system[0]"]
+    assert result_default.usage.get(CACHE_BREAKPOINTS_SENT_KEY) == 1
+
+    # Opt-in enables second breakpoint on last prior user message
+    monkeypatch.setenv("VOOL_PROMPT_CACHE_STATIC_HISTORY", "1")
+    body, result = _send(adapter, request, usage={"input_tokens": 200, "output_tokens": 20})
+    assert ".system[0]" in _markers(body)
+    assert _markers(body["messages"]) == ["[2].content[0]"]
+    assert body["messages"][2]["content"][0]["cache_control"] == EPHEMERAL
+    assert count_cache_breakpoints(static_steps) == 0  # input never mutated
+    assert result.usage.get(CACHE_BREAKPOINTS_SENT_KEY) == 2
+
+    marked_msgs, _, count = apply_prefix_breakpoint(
+        static_steps, None, CachePlan(True, "claude_messages_api", 1.25, marks_request_prefix=True)
+    )
+    assert count == 2
+    assert unmarked_messages(marked_msgs) == static_steps

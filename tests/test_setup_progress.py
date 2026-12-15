@@ -54,8 +54,8 @@ def _steps(snap: dict) -> dict:
 
 def test_a_fresh_home_has_five_undone_steps_and_shows_the_entry(home):
     snap = setup_progress.snapshot()
-    assert [s["id"] for s in snap["steps"]] == ["thinking", "folder", "permissions", "name", "tryit"]
-    assert snap["total"] == 5 and snap["done_count"] == 0
+    assert [s["id"] for s in snap["steps"]] == ["thinking", "folder", "permissions", "tryit"]
+    assert snap["total"] == 4 and snap["done_count"] == 0
     assert [t["id"] for t in snap["first_tries"]["tries"]] == ["remember", "reminder", "find"]
     assert all(t["done"] is False and not t["last_failure"] for t in snap["first_tries"]["tries"]), "nothing ran yet"
     assert all(s["done"] is False and s["skipped"] is False for s in snap["steps"])
@@ -128,29 +128,27 @@ def test_skipped_is_never_done_and_resume_passes_over_skipped_steps(home):
     assert snap["done_count"] == 0 and snap["complete"] is False
     assert snap["skipped"] == ["thinking", "folder"], "unknown ids are dropped, duplicates collapse, order is the step order"
     assert snap["first_undone"] == "permissions", "resuming does not nag about a step the user skipped"
-    assert _prefs_door({"setup_skipped_steps": "thinking,folder,permissions,name,tryit"}) == 200
+    assert _prefs_door({"setup_skipped_steps": "thinking,folder,permissions,tryit"}) == 200
     snap = setup_progress.snapshot()
     assert snap["complete"] is False and snap["show_entry"] is True
     assert snap["first_undone"] == "thinking", "when everything left is skipped, resume from the first undone step"
 
 
 def test_everything_done_hides_the_entry_and_the_chat_line(home, tmp_path):
-    from core import first_run, operator_profile, project_store
+    from core import first_run, project_store
 
     first_run.choose("local_only")
     folder = tmp_path / "Docs"
     folder.mkdir()
     assert project_store.create_project("Docs", str(folder))[0]
     assert _prefs_door({"autonomy_mode": "balanced"}) == 200
-    change = operator_profile.remember(operator_profile.OWNER_PRINCIPAL, "preferred_name", "Sam", origin="explicit", actor="operator", replace=True)
-    assert change.persisted, change.report
     snap = setup_progress.snapshot()
-    assert snap["done_count"] == 4 and snap["complete"] is False, "a saved name is not a first try"
+    assert snap["done_count"] == 3 and snap["complete"] is False, "choosing permissions is not a first try"
     _ran("profile.remember", True)
     _ran("operator.schedule_reminder", True)
     _ran("machine.find_file", True)
     snap = setup_progress.snapshot()
-    assert snap["done_count"] == 5 and snap["complete"] is True
+    assert snap["done_count"] == 4 and snap["complete"] is True
     assert snap["show_entry"] is False and snap["show_chat_line"] is False
     assert snap["first_undone"] is None
 
@@ -213,7 +211,7 @@ def test_a_failing_predicate_reports_unverified_instead_of_breaking_the_page(hom
     step = _steps(snap)["folder"]
     assert step["done"] is False
     assert step["check_failed"] == "RuntimeError"
-    assert snap["total"] == 5
+    assert snap["total"] == 4
 
 
 def _ran(name: str, ok: bool, summary: str = "") -> None:

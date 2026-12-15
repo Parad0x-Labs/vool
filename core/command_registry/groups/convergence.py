@@ -241,6 +241,7 @@ def _handle_prefs_list(inp, ctx):
             "setup_dismissed": p.setup_dismissed,
             "speech_notice_dismissed": p.speech_notice_dismissed,
             "hide_name_on_screen": p.hide_name_on_screen,
+            "require_local_model_certification": p.require_local_model_certification,
         },
         summary="User preferences",
     )

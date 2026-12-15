@@ -164,6 +164,7 @@ def build_provider_registry_snapshot(
     requested_profile: str | None = None,
     honor_install_profile: bool = False,
     run_prewarm: bool = False,
+    prewarm_primary_only: bool = False,
     env: dict[str, str] | None = None,
 ) -> ProviderRegistrySnapshot:
     active_registry = registry or ModelRegistry()
@@ -214,7 +215,24 @@ def build_provider_registry_snapshot(
     prewarm_results: tuple[dict[str, Any], ...] = tuple()
     if run_prewarm:
         try:
-            prewarm_results = tuple(active_registry.prewarm_enabled_providers(provider_ids=visible_provider_ids or None))
+            if prewarm_primary_only:
+                primary = str(model_tag or "").strip().casefold()
+                candidates = [
+                    m.provider_id
+                    for m in manifests
+                    if primary
+                    and str(m.model_name or "").casefold() == primary
+                    and str(m.provider_id or "").startswith("ollama-local:")
+                    and (not honor_install_profile or m.provider_id in visible_provider_ids)
+                ]
+                if candidates:
+                    prewarm_results = tuple(
+                        active_registry.prewarm_enabled_providers(provider_ids=tuple(candidates[:1]))
+                    )
+            else:
+                prewarm_results = tuple(
+                    active_registry.prewarm_enabled_providers(provider_ids=visible_provider_ids or None)
+                )
         except Exception:
             prewarm_results = tuple()
     # Web0 background workers (task poll loop) — start once at boot. The starter

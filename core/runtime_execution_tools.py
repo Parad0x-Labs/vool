@@ -879,6 +879,12 @@ def extract_observation_followup_hints(observation: dict[str, Any] | None) -> di
             "line_count": int(payload.get("line_count") or 0),
             "action": str(payload.get("action") or "").strip(),
         }
+    if intent == "machine.copy_file":
+        return {
+            "intent": intent,
+            "source_path": str(payload.get("source_path") or payload.get("source") or "").strip(),
+            "destination": str(payload.get("destination") or payload.get("path") or "").strip(),
+        }
     if intent == "web0.open_builder_draft":
         return {
             "intent": intent,
@@ -2415,6 +2421,145 @@ def _machine_move_path(
     )
 
 
+def _copy_machine_file(arguments: dict[str, Any]) -> RuntimeExecutionResult:
+    """Copy one explicit regular file byte-for-byte to a new destination inside safe machine roots.
+
+    Refuses symlinks/redirections, parent traversal, overwrite collisions, missing sources,
+    same-path copies, and policy/ExecutionGate denials.
+    """
+    from core.machine_file_ops import copy_file_exclusive
+
+    def _fail(status: str, message: str, **extra: Any) -> RuntimeExecutionResult:
+        return RuntimeExecutionResult(
+            handled=True,
+            ok=False,
+            status=status,
+            response_text=message,
+            details={
+                **extra,
+                "observation": _tool_observation(
+                    intent="machine.copy_file",
+                    tool_surface="machine",
+                    ok=False,
+                    status=status,
+                    **extra,
+                ),
+            },
+        )
+
+    if not policy_engine.get("filesystem.allow_read_workspace", True) or not policy_engine.get(
+        "filesystem.allow_write_workspace", False
+    ):
+        return _fail("disabled", "Safe local machine file copying is disabled by policy.")
+
+    raw_src = str((arguments or {}).get("source_path") or (arguments or {}).get("source") or "").strip()
+    raw_dst = str((arguments or {}).get("destination") or (arguments or {}).get("path") or "").strip()
+    if not raw_src or not raw_dst:
+        return _fail("invalid_arguments", "Both source_path and destination are required.")
+
+    def _resolve_strict(raw: str, *, write: bool) -> Path:
+        if not raw.startswith(("/", "~/")) or ".." in Path(raw).parts:
+            raise ValueError("An explicit absolute or home-relative path without '..' is required.")
+        literal = Path(raw).expanduser()
+        resolved = _resolve_machine_directory(raw, write=write)
+        # Reject symlinks anywhere along the literal path (intermediate or leaf).
+        # Compare parent against canonicalized home root so macOS /var -> /private/var doesn't false-positive,
+        # while checking each component from the allowed root down via lstat/is_symlink.
+        if literal.is_symlink():
+            raise ValueError("Copy refuses symlink paths.")
+        cur = Path(literal.anchor)
+        for part in literal.parts[1:]:
+            cur = cur / part
+            if cur.is_symlink():
+                # Allow OS-level /var -> /private/var or /tmp -> /private/tmp only when parent is root.
+                if str(cur) not in {"/var", "/tmp", "/etc"}:
+                    raise ValueError("Copy refuses paths traversing a symlink.")
+        return resolved
+
+    try:
+        src = _resolve_strict(raw_src, write=False)
+        dst = _resolve_strict(raw_dst, write=True)
+    except ValueError as exc:
+        return _fail(
+            "not_allowed",
+            str(exc),
+            allowed_roots=[_home_relative_label(root) for root in _safe_machine_roots()],
+        )
+
+    if src == dst:
+        return _fail("invalid_arguments", "Source and destination must be different paths.")
+    if not os.path.lexists(src):
+        return _fail("missing", f"Source file does not exist: {_home_relative_label(src)}", source=str(src))
+    if src.is_dir():
+        return _fail("not_a_file", f"Source is a directory, not a regular file: {_home_relative_label(src)}", source=str(src))
+    if os.path.lexists(dst):
+        return _fail(
+            "already_exists",
+            f"Destination already exists, so nothing was overwritten: {_home_relative_label(dst)}",
+            source=str(src),
+            path=str(dst),
+        )
+    if not dst.parent.exists():
+        return _fail(
+            "dest_parent_missing",
+            f"Destination folder does not exist: {_home_relative_label(dst.parent)}",
+            source=str(src),
+            path=str(dst),
+        )
+
+    gate_decision = ExecutionGate.evaluate_machine_effect(
+        effect_type="machine.copy_file",
+        resolved_path=str(dst),
+    )
+    if gate_decision.get("decision") != "authorized":
+        return _fail(
+            "blocked",
+            str(gate_decision.get("reason") or "ExecutionGate refused this copy."),
+            source=str(src),
+            path=str(dst),
+        )
+
+    try:
+        byte_count, digest = copy_file_exclusive(src, dst)
+    except FileExistsError:
+        return _fail(
+            "already_exists",
+            f"Destination already exists, so nothing was overwritten: {_home_relative_label(dst)}",
+            source=str(src),
+            path=str(dst),
+        )
+    except OSError as exc:
+        return _fail("error", f"Could not copy file: {exc}", source=str(src), path=str(dst))
+
+    src_label = _home_relative_label(src)
+    dst_label = _home_relative_label(dst)
+    return RuntimeExecutionResult(
+        handled=True,
+        ok=True,
+        status="executed",
+        response_text=f"Copied {src_label} to {dst_label} ({byte_count} bytes, verified exact copy).",
+        details={
+            "source": str(src),
+            "path": str(dst),
+            "destination": str(dst),
+            "bytes": byte_count,
+            "sha256": digest,
+            "action": "copied",
+            "observation": _tool_observation(
+                intent="machine.copy_file",
+                tool_surface="machine",
+                ok=True,
+                status="executed",
+                source=str(src),
+                path=str(dst),
+                bytes=byte_count,
+                sha256=digest,
+                action="copied",
+            ),
+        },
+    )
+
+
 def _operator_profile_tool(intent: str, arguments: dict[str, Any], source_context: dict[str, Any] | None) -> RuntimeExecutionResult:
     """The model lane into the Operator Profile: a structured tool call becomes the same typed
     proposal the deterministic front-door lane emits, applied by the ONE authority."""
@@ -3748,6 +3893,25 @@ def _guessed_path_lookup(
     raw = str(arguments.get("path") or "").strip()
     if not raw or _reader_target_exists(intent, raw, workspace_root=workspace_root):
         return None
+    # Never substitute a similarly named file from another folder when the user themselves
+    # supplied an explicit filesystem path in their request (language-agnostic shape check).
+    if isinstance(source_context, dict):
+        ask_text = str(
+            source_context.get("user_text")
+            or source_context.get("original_request")
+            or source_context.get("user_input")
+            or ""
+        ).strip()
+        if not ask_text:
+            from core.turn_contract import TURN_REQUEST_KEY
+
+            turn_req = source_context.get(TURN_REQUEST_KEY)
+            ask_text = str(getattr(turn_req, "user_text", "") or "").strip()
+        if ask_text:
+            from core.clean_loop.tools import explicit_paths_in_ask
+
+            if explicit_paths_in_ask(ask_text, _machine_home()):
+                return None
     project_root = _bound_project_root(source_context)
     if intent == "machine.read_file":
         try:
@@ -4109,6 +4273,8 @@ def _dispatch_runtime_tool(
                     reviewed_destination=_approved_destination_for(source_context, intent, arguments.get("path")),
                 )
             )
+        if intent == "machine.copy_file":
+            return _covered(lambda: _copy_machine_file(arguments))
         if intent == "pdf.extract_text":
             return _pdf_extract_text(arguments)
         if intent == "pdf.ocr":

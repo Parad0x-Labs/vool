@@ -10,6 +10,7 @@ runtime events, which the execution-truth ledger records), and any pending propo
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
@@ -141,15 +142,24 @@ def _emit_tool_events(agent: Any, source_context: dict[str, Any], receipts: list
         name = str(receipt.get("tool_name") or "")
         if not name or name == "propose_change":
             continue
-        ok = bool((receipt.get("execution") or {}).get("ok"))
+        execution = dict(receipt.get("execution") or {})
+        ok = bool(execution.get("ok"))
+        status = str(receipt.get("status") or execution.get("status") or ("executed" if ok else "failed"))
+        observation = dict(receipt.get("observation") or {})
+        target_path = str(receipt.get("path") or observation.get("path") or "").strip()
+        extra: dict[str, Any] = {"ok": ok, "outcome_status": status}
+        if target_path:
+            extra["path"] = target_path
+            extra["target_path"] = target_path
         try:
             agent._emit_runtime_event(
                 source_context,
                 event_type="tool_executed" if ok else "tool_failed",
                 message=f"{name} {'ran' if ok else 'did not run'} (clean local loop)",
                 tool_name=name,
-                status=str(receipt.get("status") or ""),
+                status=status,
                 lane=REASON,
+                **extra,
             )
         except Exception:
             continue
@@ -743,6 +753,11 @@ def _run_admitted(
             # Evidence the last turn read is a look already: a follow-up answered from it needs no reminder to look.
             looked=bool(prior_evidence.strip()),
             reply_language=_reply_language(text, context),
+            cloud_quality_guidance=(
+                not brain_kind.get("local", True)
+                and str(os.environ.get("VOOL_CLEAN_LOOP_CLOUD_GUIDANCE") or "").strip().lower()
+                in {"1", "true", "yes", "on"}
+            ),
         )
         read_nothing = not productive_steps(loop_result)
         # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
@@ -955,6 +970,26 @@ def _run_admitted(
     context["tool_receipts"] = list(context.get("tool_receipts") or []) + ctx.receipts
     context[REASON] = trace
     _emit_tool_events(agent, context, ctx.receipts)
+    completed_meta = dict(getattr(loop_brain, "completed_response", None) or {})
+    if (
+        loop_result.model_calls > 0
+        and str(loop_result.answer or "").strip()
+        and completed_meta.get("model_call_id")
+        and completed_meta.get("response_id")
+    ):
+        import hashlib
+
+        agent._emit_runtime_event(
+            context,
+            event_type="answer_authorship_candidate",
+            message="Recorded clean-loop answer candidate",
+            author_kind="model",
+            author_model=str(completed_meta.get("model_id") or model_id or ""),
+            author_provider=str(completed_meta.get("provider_id") or provider_id or ""),
+            model_call_id=str(completed_meta.get("model_call_id") or ""),
+            response_id=str(completed_meta.get("response_id") or ""),
+            answer_sha256="sha256:" + hashlib.sha256(str(loop_result.answer).encode("utf-8")).hexdigest(),
+        )
     result = agent._fast_path_result(
         session_id=session_id,
         user_input=effective_input,
