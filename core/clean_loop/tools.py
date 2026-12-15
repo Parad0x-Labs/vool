@@ -1983,6 +1983,13 @@ def content_absence_gate(answer: str, result: Any) -> str:
     if not _ABSENCE_CLAIM_RE.search(text):
         return answer
     steps = list(getattr(result, "steps", None) or [])
+    direct_miss = any(
+        step.get("tool") in {"read_file", "find"}
+        and step.get("status") in {"explicit_path_not_found", "not_found", "file_not_found"}
+        for step in steps
+    )
+    if direct_miss:
+        return answer
     searched = any(
         step.get("tool") == "find" and step.get("status") == "content_search_complete"
         for step in steps

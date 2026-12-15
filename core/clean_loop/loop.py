@@ -280,8 +280,8 @@ def run_loop(
             from core.clean_loop.tools import content_absence_claim
 
             content_search_complete = any(
-                item.get("tool") == "find"
-                and item.get("status") in {"content_search_complete", "explicit_path_not_found"}
+                (item.get("tool") == "find" and item.get("status") in {"content_search_complete", "explicit_path_not_found"})
+                or (item.get("tool") == "read_file" and item.get("status") in {"not_found", "file_not_found"})
                 for item in result.steps
             )
             if (
@@ -329,7 +329,11 @@ def run_loop(
                     continue
                 from core.clean_loop.tools import NOT_FOUND_TEXT, UNSEARCHED_TEXT
 
-                searched = any(i.get("tool") == "find" and i.get("status") == "content_search_complete" for i in result.steps)
+                searched = any(
+                    (i.get("tool") == "find" and i.get("status") in {"content_search_complete", "explicit_path_not_found"})
+                    or (i.get("tool") == "read_file" and i.get("status") in {"not_found", "file_not_found"})
+                    for i in result.steps
+                )
                 candidate = NOT_FOUND_TEXT if searched else UNSEARCHED_TEXT
             result.answer = candidate
             break

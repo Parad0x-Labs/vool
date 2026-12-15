@@ -229,6 +229,11 @@ def test_guessed_path_lookup_refuses_decoy_when_user_named_explicit_path(tmp_pat
         )
         assert res is None
 
+    # content_absence_gate must preserve a truthful missing-path reply after direct read_file/find miss.
+    fake_res = SimpleNamespace(steps=[{"tool": "read_file", "status": "not_found"}])
+    reply = "That file does not exist at the path you gave."
+    assert clean_tools.content_absence_gate(reply, fake_res) == reply
+
 
 def test_open_pinned_dir_and_create_file_exclusive_reject_symlinks_and_verify_bytes(tmp_path: Path) -> None:
     real_dir = tmp_path / "real"
