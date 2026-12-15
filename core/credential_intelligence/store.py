@@ -928,9 +928,9 @@ class CredentialStore:
         rows = load_index()
         active = rows.get(descriptor.provider_id)
         if isinstance(active, dict):
-            for field in ("quarantine_endpoint", "quarantine_generation", "quarantine_epoch",
-                          "quarantine_operation_id", "quarantine_auth", "last_outcome"):
-                active.pop(field, None)
+            for key in ("quarantine_endpoint", "quarantine_generation", "quarantine_epoch",
+                        "quarantine_operation_id", "quarantine_auth", "last_outcome"):
+                active.pop(key, None)
             save_index(rows)
         return binding
 

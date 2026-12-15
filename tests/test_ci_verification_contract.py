@@ -21,7 +21,7 @@ WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 # The authoritative gate is the shard matrix the migration-era CI adopted (owner commits
 # 9fd7ee7/006d874 + PR #11's hidden-file artifact law): the verify job lints with the PINNED
 # ruff and produces the canonical pytest collection, every collected file runs in exactly one
-# of the ten Linux shards (duration-aware through ops/shard_resolver.py over the committed
+# of the sixteen Linux shards (duration-aware through ops/shard_resolver.py over the committed
 # evidence snapshot) or the routed macOS job, and every job's logs
 # upload unconditionally. The single-job `ops/verify.py` gate this suite pinned before the
 # migration no longer exists in the workflow; the weakening law it enforced — exact commands,
@@ -76,7 +76,7 @@ EXPECTED_COLLECTION_COMMAND = (
     "python ops/pytest_manifest.py --repo-root . --output .verification-logs/pytest-manifest.json -- -q"
 )
 SHARD_FILE_LIST_REF = "shard-${{ matrix.shard }}-files.txt"
-EXPECTED_SHARDS = [str(index) for index in range(10)]
+EXPECTED_SHARDS = [str(index) for index in range(16)]
 #: The one condition the full-suite jobs (shards, macOS) may carry: a DRAFT pull request stops
 #: after `verify`. Every push, manual run and ready pull request runs them, and drafts cannot be
 #: merged, so every mergeable head still runs every shard. Pinned exactly: any other condition
@@ -135,10 +135,21 @@ def _assert_authoritative_contract(workflow: dict[str, Any]) -> None:
     assert tests["needs"] == "verify" or tests["needs"] == ["verify"]
     assert tests.get("if") == EXPECTED_DRAFT_GATE
     matrix_shards = tests["strategy"]["matrix"]["shard"]
+    assert len(set(matrix_shards)) == len(matrix_shards), "duplicate shard entry in matrix"
     assert matrix_shards == EXPECTED_SHARDS, "every shard must stay in the matrix: none may be dropped"
 
     resolver = _named_step(tests, "Resolve this shard's test files")
     assert "if" not in resolver
+    resolver_run = str(resolver["run"])
+    assert "ops/shard_resolver.py" in resolver_run
+    assert re.search(rf"--shards\s+{len(EXPECTED_SHARDS)}\b", resolver_run), (
+        f"shard resolver step must pass --shards {len(EXPECTED_SHARDS)}"
+    )
+    if "selected_tests" in workflow["jobs"]:
+        selected_resolver = _named_step(workflow["jobs"]["selected_tests"], "Resolve the selected test files")
+        selected_run = str(selected_resolver["run"])
+        assert re.search(rf"--shards\s+{len(EXPECTED_SHARDS)}\b", selected_run)
+        assert "[0-9]|1[0-5]" in selected_run
     run_step = _named_step(tests, "Run shard ${{ matrix.shard }}")
     assert "if" not in run_step
     command_text = str(run_step["run"])
@@ -201,6 +212,10 @@ def test_push_and_pr_ci_use_the_exact_authoritative_gate() -> None:
         "macos_gate_widened",
         "ready_trigger_dropped",
         "build_gated",
+        "shard_dropped",
+        "shard_duplicated",
+        "resolver_shards_mismatch",
+        "paths_ignore_added",
     ),
 )
 def test_contract_mutations_are_rejected(mutation: str) -> None:
@@ -229,6 +244,18 @@ def test_contract_mutations_are_rejected(mutation: str) -> None:
         triggers["pull_request"]["types"] = ["opened", "synchronize", "reopened"]
     elif mutation == "build_gated":
         workflow["jobs"]["build"]["if"] = "github.event_name == 'push'"
+    elif mutation == "shard_dropped":
+        workflow["jobs"]["tests"]["strategy"]["matrix"]["shard"] = EXPECTED_SHARDS[:-1]
+    elif mutation == "shard_duplicated":
+        shards = list(EXPECTED_SHARDS)
+        shards[-1] = "0"
+        workflow["jobs"]["tests"]["strategy"]["matrix"]["shard"] = shards
+    elif mutation == "resolver_shards_mismatch":
+        resolver = _named_step(workflow["jobs"]["tests"], "Resolve this shard's test files")
+        resolver["run"] = str(resolver["run"]).replace("--shards 16", "--shards 10")
+    elif mutation == "paths_ignore_added":
+        triggers = workflow.get("on", workflow.get(True))
+        triggers["push"]["paths-ignore"] = ["docs/**"]
     else:
         verify["if"] = False
 
@@ -292,7 +319,7 @@ LLM_YML = REPO_ROOT / ".github" / "workflows" / "llm_acceptance.yml"
 
 # ---------------------------------------------------------------------------
 # Browser preflight contracts (folded here from a standalone file: every new
-# collected test file re-partitions the ten shards through ops/shard_resolver.py,
+# collected test file re-partitions the sixteen shards through ops/shard_resolver.py,
 # and the documented TestTemporaryRules order-dependence (served-fixture-lane
 # owner) makes a partition shift a gate roulette until that owner lands the fix).
 # These contracts belong to this file's subject anyway: the ci.yml preflight step.
@@ -603,3 +630,64 @@ def test_chromium_provisioning_accepted_and_refused_shapes(apparmor_rc, tmp_path
         assert "stub apparmor_parser diagnostic" in out
         assert not bins_log.exists(), "a refused profile must fail before any render probe"
     assert "sysctl" not in sudo_log
+
+
+def test_sixteen_shard_resolver_partition_is_complete_and_detects_gaps(tmp_path: Path) -> None:
+    """Real 16-shard partition over repo tests must cover every file once (measured & fallback),
+    and the partition validator must catch omitted or duplicated test files.
+    """
+    from ops.shard_plan import _assignment_is_exactly_one_each
+    from ops.shard_resolver import MODE_FALLBACK, MODE_MEASURED, ResolverError, resolve_shard
+
+    all_files = sorted(p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "tests").rglob("test_*.py"))
+    assert len(all_files) >= 16
+
+    measured = [
+        resolve_shard(
+            all_files,
+            shard=index,
+            shards=16,
+            snapshot_path=REPO_ROOT / "ops" / "shard_weights.json",
+            repo_root=REPO_ROOT,
+            sys_platform="linux",
+        )
+        for index in range(16)
+    ]
+    assert all(res.mode == MODE_MEASURED for res in measured)
+    assert all(len(res.files) > 0 for res in measured)
+    assert sum(len(res.files) for res in measured) == len(all_files)
+    assert set().union(*(res.files for res in measured)) == set(all_files)
+
+    fallback = [
+        resolve_shard(
+            all_files,
+            shard=index,
+            shards=16,
+            snapshot_path=tmp_path / "missing_weights.json",
+            repo_root=REPO_ROOT,
+            sys_platform="linux",
+        )
+        for index in range(16)
+    ]
+    assert all(res.mode == MODE_FALLBACK for res in fallback)
+    assert all(len(res.files) > 0 for res in fallback)
+    assert sum(len(res.files) for res in fallback) == len(all_files)
+    assert set().union(*(res.files for res in fallback)) == set(all_files)
+
+    omitted = [list(res.files) for res in measured]
+    omitted[0] = omitted[0][:-1]
+    assert "missing:" in _assignment_is_exactly_one_each(omitted, all_files)
+
+    duplicated = [list(res.files) for res in measured]
+    duplicated[1].append(duplicated[0][0])
+    assert "duplicated:" in _assignment_is_exactly_one_each(duplicated, all_files)
+
+    with pytest.raises(ResolverError, match="duplicates"):
+        resolve_shard(
+            [all_files[0], all_files[0], *all_files[1:]],
+            shard=0,
+            shards=16,
+            snapshot_path=REPO_ROOT / "ops" / "shard_weights.json",
+            repo_root=REPO_ROOT,
+            sys_platform="linux",
+        )

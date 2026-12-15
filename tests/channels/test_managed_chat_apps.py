@@ -117,7 +117,7 @@ def bots(tmp_path,monkeypatch):
     monkeypatch.setenv('VOOL_TEST_BOT_TELEGRAM_URL',tg.url);monkeypatch.setenv('VOOL_TEST_BOT_DISCORD_URL',dc.url)
     home=tmp_path/'desktop';home.mkdir()
     try:
-        for desktop in process_desktop(home):yield desktop,{'telegram':tg,'discord':dc}
+        for desktop_env in process_desktop(home):yield desktop_env,{'telegram':tg,'discord':dc}
     finally:tg.close();dc.close()
 
 
