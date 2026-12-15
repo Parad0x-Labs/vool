@@ -279,3 +279,48 @@ def test_a_real_command_ask_still_opens_the_execution_gate(text):
     from core.runtime_execution_tools import looks_like_execution_request
 
     assert looks_like_execution_request(text, task_class="unknown")
+
+
+# ---------------------------------------------------------------------------
+# 6. Pinned-directory and exclusive-create containment against symlink escapes
+# ---------------------------------------------------------------------------
+
+
+def test_pinned_dir_and_exclusive_create_block_symlink_escape_and_overwrite(tmp_path):
+    """Low-level OS containment in ``core.machine_file_ops`` must refuse symlink
+    escapes and overwrite attempts even when handed a path that bypasses higher-level
+    canonicalization.
+    """
+    from core.machine_file_ops import (
+        PINNED_DIRS,
+        create_file_exclusive,
+        open_pinned_dir,
+    )
+
+    ws = (tmp_path / "ws").resolve()
+    outside = (tmp_path / "outside").resolve()
+    ws.mkdir()
+    outside.mkdir()
+
+    fresh = ws / "fresh.txt"
+    create_file_exclusive(fresh, "verified-payload")
+    assert fresh.read_text(encoding="utf-8") == "verified-payload"
+
+    with pytest.raises(FileExistsError):
+        create_file_exclusive(fresh, "overwritten")
+    assert fresh.read_text(encoding="utf-8") == "verified-payload"
+
+    if PINNED_DIRS:
+        fd = open_pinned_dir(ws)
+        os.close(fd)
+
+        with pytest.raises(ValueError):
+            open_pinned_dir(ws / "sub" / "..")
+
+        escape = ws / "escape"
+        escape.symlink_to(outside, target_is_directory=True)
+        with pytest.raises(OSError):
+            open_pinned_dir(escape)
+        with pytest.raises(OSError):
+            create_file_exclusive(escape / "pwned.txt", "injected")
+        assert not (outside / "pwned.txt").exists()
