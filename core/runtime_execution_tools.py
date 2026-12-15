@@ -3748,6 +3748,25 @@ def _guessed_path_lookup(
     raw = str(arguments.get("path") or "").strip()
     if not raw or _reader_target_exists(intent, raw, workspace_root=workspace_root):
         return None
+    # Never substitute a similarly named file from another folder when the user themselves
+    # supplied an explicit filesystem path in their request (language-agnostic shape check).
+    if isinstance(source_context, dict):
+        ask_text = str(
+            source_context.get("user_text")
+            or source_context.get("original_request")
+            or source_context.get("user_input")
+            or ""
+        ).strip()
+        if not ask_text:
+            from core.turn_contract import TURN_REQUEST_KEY
+
+            turn_req = source_context.get(TURN_REQUEST_KEY)
+            ask_text = str(getattr(turn_req, "user_text", "") or "").strip()
+        if ask_text:
+            from core.clean_loop.tools import explicit_paths_in_ask
+
+            if explicit_paths_in_ask(ask_text, _machine_home()):
+                return None
     project_root = _bound_project_root(source_context)
     if intent == "machine.read_file":
         try:

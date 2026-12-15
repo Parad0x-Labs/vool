@@ -204,6 +204,32 @@ def test_explicit_path_in_ask_blocks_fuzzy_find_and_decoy_read_across_languages(
     assert not any(step.get("nudge") == "content_search_incomplete" for step in res.steps)
 
 
+def test_guessed_path_lookup_refuses_decoy_when_user_named_explicit_path(tmp_path: Path, monkeypatch) -> None:
+    from core.runtime_execution_tools import _guessed_path_lookup
+
+    home = tmp_path / "home"
+    target = home / "Documents" / "Lab Δ" / "missing 99.txt"
+    target.parent.mkdir(parents=True)
+    decoy = home / "Downloads" / "Decoy" / "missing 99.txt"
+    decoy.parent.mkdir(parents=True)
+    decoy.write_text("DECOY-SECRET", encoding="utf-8")
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr("core.runtime_execution_tools._machine_home", lambda: home.resolve())
+
+    for ask in (
+        f"Read {target}. I do not want another file.",
+        f"Lies bitte {target} direkt.",
+    ):
+        res = _guessed_path_lookup(
+            "machine.read_file",
+            {"path": str(target)},
+            workspace_root=home,
+            source_context={"_owner_local": True, "user_text": ask},
+        )
+        assert res is None
+
+
 def test_open_pinned_dir_and_create_file_exclusive_reject_symlinks_and_verify_bytes(tmp_path: Path) -> None:
     real_dir = tmp_path / "real"
     real_dir.mkdir()

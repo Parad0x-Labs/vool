@@ -221,11 +221,19 @@ def _call(
     execute = ctx.execute
     if execute is None:
         from core.authorized_tool_execution import execute_authorized_runtime_tool as execute
+    call_ctx = ctx.source_context
+    if getattr(ctx, "ask", "") and isinstance(call_ctx, dict) and not call_ctx.get("user_text"):
+        call_ctx = {**call_ctx, "user_text": str(ctx.ask)}
     try:
         if intent in _FOLDER_READ_INTENTS:
-            result = _bounded_folder_read(ctx, execute, intent, arguments)
+            orig_ctx = ctx.source_context
+            ctx.source_context = call_ctx
+            try:
+                result = _bounded_folder_read(ctx, execute, intent, arguments)
+            finally:
+                ctx.source_context = orig_ctx
         else:
-            result = execute(intent, arguments, task_id=ctx.task_id, source_context=ctx.source_context)
+            result = execute(intent, arguments, task_id=ctx.task_id, source_context=call_ctx)
     except Exception as exc:  # a tool fault is evidence for the model, never a crash of the turn
         _LOG.exception("clean loop: %s failed", intent)
         result = None
