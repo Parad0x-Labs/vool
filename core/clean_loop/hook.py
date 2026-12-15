@@ -142,15 +142,24 @@ def _emit_tool_events(agent: Any, source_context: dict[str, Any], receipts: list
         name = str(receipt.get("tool_name") or "")
         if not name or name == "propose_change":
             continue
-        ok = bool((receipt.get("execution") or {}).get("ok"))
+        execution = dict(receipt.get("execution") or {})
+        ok = bool(execution.get("ok"))
+        status = str(receipt.get("status") or execution.get("status") or ("executed" if ok else "failed"))
+        observation = dict(receipt.get("observation") or {})
+        target_path = str(receipt.get("path") or observation.get("path") or "").strip()
+        extra: dict[str, Any] = {"ok": ok, "outcome_status": status}
+        if target_path:
+            extra["path"] = target_path
+            extra["target_path"] = target_path
         try:
             agent._emit_runtime_event(
                 source_context,
                 event_type="tool_executed" if ok else "tool_failed",
                 message=f"{name} {'ran' if ok else 'did not run'} (clean local loop)",
                 tool_name=name,
-                status=str(receipt.get("status") or ""),
+                status=status,
                 lane=REASON,
+                **extra,
             )
         except Exception:
             continue

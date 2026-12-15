@@ -264,7 +264,13 @@ def _call(
     else:
         plain = "not available: " + (_plain(text, ctx.home) or status)
     if record_receipt:
-        ctx.receipts.append({
+        receipt_path = str(
+            arguments.get("path")
+            or (details.get("observation") or {}).get("path")
+            or details.get("path")
+            or ""
+        ).strip()
+        receipt_entry: dict[str, Any] = {
             "tool_name": intent,
             "mode": "tool_executed" if ok else "tool_failed",
             "status": status or ("executed" if ok else "failed"),
@@ -275,7 +281,10 @@ def _call(
             # What the model was shown, in the field the tool-history writer uses: the hook
             # mints it as this turn's own observation so the grounding gate can match claims to it.
             "response_preview": plain[:_RESULT_CHARS],
-        })
+        }
+        if receipt_path:
+            receipt_entry["path"] = receipt_path
+        ctx.receipts.append(receipt_entry)
     return ToolOutcome(text=plain or "(empty)", ok=ok, status=status, intents=(intent,))
 
 
@@ -1434,6 +1443,12 @@ def read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutcome:
     if isinstance(target, ToolOutcome):
         return target
     if not target.exists():
+        # When the owner explicitly named a concrete path in their prompt, never run a broad
+        # folder discovery/search that could surface a same-basename decoy; execute one bounded
+        # read attempt on the exact requested path so the receipt binds target+outcome cleanly.
+        explicit = explicit_paths_in_ask(getattr(ctx, "ask", ""), ctx.home)
+        if explicit:
+            return _call(ctx, "machine.read_file", {"path": str(target)})
         # A guessed name ("Desktop/flat_viewing_notes.txt") is the small model's most common miss and it
         # rarely searches afterwards on its own (Mac audit F16, F39): search the name's words for it.
         words = " ".join(re.split(r"[_\-.\s]+", target.stem))
@@ -2133,6 +2148,27 @@ def look_first_pre_step(ask: str, ctx: ToolContext) -> str | None:
     if _LOOK_WRITE_RE.search(_RECALL_RE.sub(" ", low)):
         return None
     before = len(ctx.receipts)
+
+    # When the owner names exactly one concrete file path in their request, run one bounded
+    # read on that exact path before the first model call so the model sees either the exact
+    # current file bytes (with exact Decimal CSV summaries) or the exact bounded missing-path
+    # result — avoiding multi-turn folder walks or same-basename decoy substitutions.
+    explicit = explicit_paths_in_ask(ask, ctx.home)
+    if len(explicit) == 1:
+        target = explicit[0]
+        if not ctx.scope or _in_scope(target, ctx):
+            if not target.is_dir():
+                outcome = read_file({"path": str(target)}, ctx)
+                if outcome.ok and str(outcome.text).strip():
+                    return outcome.text[:_LOOK_CHARS]
+                if not target.exists():
+                    return (
+                        f"Exact requested path does not exist on disk: {_plain(str(target), ctx.home)}. "
+                        "Report clearly that this exact path is missing; do not search other folders "
+                        "or substitute another file."
+                    )
+                del ctx.receipts[before:]
+                return None
 
     def settle(outcome: ToolOutcome) -> str | None:
         if not outcome.ok or not str(outcome.text).strip():

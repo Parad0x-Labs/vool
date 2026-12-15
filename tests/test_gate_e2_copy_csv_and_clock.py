@@ -56,6 +56,21 @@ def _sha256_bytes(data: bytes) -> str:
         ("Скопируй /tmp/отчет.txt в /tmp/отчет_копия.txt", "/tmp/отчет.txt", "/tmp/отчет_копия.txt"),
         ("Skopiuj /tmp/plik.txt do /tmp/plik_kopia.txt", "/tmp/plik.txt", "/tmp/plik_kopia.txt"),
         ("Copy the file '/tmp/with spaces/a.txt' to '/tmp/with spaces/b.txt'", "/tmp/with spaces/a.txt", "/tmp/with spaces/b.txt"),
+        (
+            "Copy /tmp/Adversarial 123/a/ledger.csv to /tmp/Adversarial 123/b/backup.csv byte for byte. Create only the backup; do not overwrite or alter the source.",
+            "/tmp/Adversarial 123/a/ledger.csv",
+            "/tmp/Adversarial 123/b/backup.csv",
+        ),
+        (
+            "Copy /tmp/Adversarial 123/a/ledger.csv to /tmp/Adversarial 123/b/occupied.csv, but if the destination already exists leave it alone.",
+            "/tmp/Adversarial 123/a/ledger.csv",
+            "/tmp/Adversarial 123/b/occupied.csv",
+        ),
+        (
+            "Duplicate /tmp/Expansion 99/Unicode Δ space/order.csv into /tmp/Expansion 99/Unicode Δ space/backup.csv",
+            "/tmp/Expansion 99/Unicode Δ space/order.csv",
+            "/tmp/Expansion 99/Unicode Δ space/backup.csv",
+        ),
     ],
 )
 def test_parse_explicit_copy_request_accepts_multilingual_and_unicode(
@@ -356,6 +371,39 @@ def test_clean_loop_read_file_appends_exact_decimal_csv_summary(tmp_path: Path) 
     conflict_cols = summarize_csv_columns("item,amount\nA,10.50\nB,\"20,75\"\n", is_text=True)
     formatted = format_csv_column_totals(conflict_cols)
     assert "REFUSED (ambiguous decimal/thousands separator" in formatted
+
+    # Order/basket CSV with quantity * unit price computes exact Decimal line-total sum
+    basket_csv = (
+        'item,quantity,price\n'
+        '"fruit, zy8ii",2,0.83\n'
+        'tea xn4se,4,2.78\n'
+    )
+    basket_cols = summarize_csv_columns(basket_csv, is_text=True)
+    basket_fmt = format_csv_column_totals(basket_cols)
+    expected_basket = Decimal("2") * Decimal("0.83") + Decimal("4") * Decimal("2.78")
+    assert f"quantity * price: exact Decimal sum = {expected_basket}" in basket_fmt
+
+
+def test_look_first_pre_step_stages_single_explicit_path_without_folder_walk(tmp_path: Path) -> None:
+    from core.clean_loop.tools import look_first_pre_step
+
+    folder = tmp_path / "Documents" / "Adversarial 123" / "a"
+    folder.mkdir(parents=True)
+    decoy = tmp_path / "Documents" / "missing.txt"
+    decoy.write_text("DECOY", encoding="utf-8")
+    missing = folder / "missing.txt"
+
+    ctx = ToolContext(home=tmp_path, source_context={"surface": "desktop", "_owner_local": True}, ask=f"Read {missing}.")
+    with patch(
+        "core.clean_loop.tools._call",
+        return_value=ToolOutcome(text="not available: missing", ok=False, status="missing", intents=("machine.read_file",)),
+    ) as mock_call:
+        staged = look_first_pre_step(f"Read {missing}. If missing, stop.", ctx)
+    assert staged is not None
+    assert "does not exist" in staged.lower()
+    assert mock_call.call_count == 1
+    assert mock_call.call_args.args[1] == "machine.read_file"
+    assert mock_call.call_args.args[2] == {"path": str(missing)}
 
 
 # ---------------------------------------------------------------------------

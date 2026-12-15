@@ -1112,6 +1112,86 @@ def sum_csv_table(
     return CsvSumResult(True, "ok", col_name, total, counted, blanks)
 
 
+_QTY_COL_RE = re.compile(
+    r"^(?:qty|quantity|count|units?|kiekis|menge|quantit[eé]|cantidad|ilo[sś][cć])$",
+    re.IGNORECASE,
+)
+_UNIT_PRICE_COL_RE = re.compile(
+    r"^(?:price|unit[\s_-]*price|unit[\s_-]*cost|rate|cost|kaina|preis|prix|precio|cena)$",
+    re.IGNORECASE,
+)
+
+
+def sum_csv_line_products(
+    source: str | Path,
+    *,
+    is_text: bool = False,
+) -> CsvSumResult | None:
+    """Compute exact Decimal sum of `quantity * unit_price` when a CSV has both columns.
+
+    Returns `None` when the CSV does not have a single clear quantity + unit-price pair.
+    Fails closed on malformed rows or unresolved separator ambiguity without silent coercion.
+    """
+    raw_text = str(source) if is_text else _read_text(Path(source).expanduser())
+    if raw_text is None or not raw_text.strip():
+        return None
+    rows = _csv_rows(raw_text)
+    if len(rows) < 2:
+        return None
+    header = [(c or "").strip() for c in rows[0]]
+    qty_cols = [i for i, name in enumerate(header) if _QTY_COL_RE.fullmatch(name)]
+    price_cols = [i for i, name in enumerate(header) if _UNIT_PRICE_COL_RE.fullmatch(name)]
+    if len(qty_cols) != 1 or len(price_cols) != 1 or qty_cols[0] == price_cols[0]:
+        return None
+
+    q_idx, p_idx = qty_cols[0], price_cols[0]
+    label = f"{header[q_idx]} * {header[p_idx]}"
+    data = rows[1:]
+    q_cells = [(row[q_idx] if q_idx < len(row) else "") for row in data]
+    p_cells = [(row[p_idx] if p_idx < len(row) else "") for row in data]
+
+    q_sep, q_conflict = _infer_column_decimal_separator(q_cells)
+    p_sep, p_conflict = _infer_column_decimal_separator(p_cells)
+    if q_conflict or p_conflict:
+        return CsvSumResult(
+            False,
+            "ambiguous_separator",
+            label,
+            None,
+            0,
+            0,
+            detail=f"Conflicting decimal conventions in {label}.",
+        )
+
+    total = Decimal(0)
+    counted = 0
+    blanks = 0
+    malformed: list[tuple[int, str]] = []
+    ambiguous: list[tuple[int, str]] = []
+    for row_num, (rq, rp) in enumerate(zip(q_cells, p_cells, strict=True), start=1):
+        qv, qst = _parse_csv_decimal_cell(rq, decimal_sep=q_sep)
+        pv, pst = _parse_csv_decimal_cell(rp, decimal_sep=p_sep)
+        if qst == "blank" and pst == "blank":
+            blanks += 1
+            continue
+        if qst == "ambiguous" or pst == "ambiguous":
+            ambiguous.append((row_num, f"{rq.strip()} * {rp.strip()}"))
+            continue
+        if qst != "ok" or pst != "ok" or qv is None or pv is None:
+            malformed.append((row_num, f"{rq.strip()} * {rp.strip()}"))
+            continue
+        total += qv * pv
+        counted += 1
+
+    if malformed:
+        return CsvSumResult(False, "malformed_rows", label, None, counted, blanks, malformed_rows=tuple(malformed))
+    if ambiguous:
+        return CsvSumResult(False, "ambiguous_separator", label, None, counted, blanks, ambiguous_rows=tuple(ambiguous))
+    if counted == 0:
+        return None
+    return CsvSumResult(True, "ok", label, total, counted, blanks)
+
+
 def summarize_csv_columns(
     source: str | Path,
     *,
@@ -1122,6 +1202,8 @@ def summarize_csv_columns(
 
     Pure text columns (0 parseable numeric rows) are skipped; columns with any numeric rows
     return either an exact Decimal total or an explicit fail-closed malformed/ambiguous status.
+    When a CSV has a single clear quantity + unit-price pair, also includes the exact
+    Decimal sum of `quantity * unit_price` across rows.
     """
     raw_text = str(source) if is_text else _read_text(Path(source).expanduser())
     if raw_text is None or not raw_text.strip():
@@ -1145,6 +1227,9 @@ def summarize_csv_columns(
             )
         ):
             results.append(res)
+    line_prod = sum_csv_line_products(raw_text, is_text=True)
+    if line_prod is not None:
+        results.append(line_prod)
     return results
 
 

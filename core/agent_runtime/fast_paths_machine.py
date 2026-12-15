@@ -957,7 +957,14 @@ def folder_read_fast_path_result(
     return result
 
 
-_COPY_PATH_OPERAND = r"""(?:`[^`\r\n]+`|"[^"\r\n]+"|'[^'\r\n]+'|(?:/|~/)[^\s`"'<>|;?!]+)"""
+_COPY_QUOTED_OPERAND = r"""(?:`[^`\r\n]+`|"[^"\r\n]+"|'[^'\r\n]+')"""
+_COPY_SRC_OPERAND = r"(?:" + _COPY_QUOTED_OPERAND + r"""|(?:/|~/)[^\r\n`"'<>|;?!]+?)"""
+_COPY_DST_OPERAND = (
+    r"(?:"
+    + _COPY_QUOTED_OPERAND
+    + r"""|(?:/|~/)[^\r\n`"'<>|;?!,]+?\.[A-Za-z0-9]{1,10}(?=$|[\s.,;!?)\]}])"""
+    + r"""|(?:/|~/)[^\s`"'<>|;?!,]+)"""
+)
 _COPY_LEAD_RE = re.compile(
     r"(?is)^\s*(?:(?:please|prašau|bitte|s['’]il\s+vous\s+pla[îi]t|por\s+favor|пожалуйста|proszę)\s+)?"
     r"(?:"
@@ -971,9 +978,9 @@ _COPY_LEAD_RE = re.compile(
     r"skopiuj|skopiować|zduplikuj"
     r")\s+"
     r"(?:(?:the\s+)?file\s+)?"
-    r"(?P<src>" + _COPY_PATH_OPERAND + r")\s+"
+    r"(?P<src>" + _COPY_SRC_OPERAND + r")\s+"
     r"(?:to|into|as|at|į|nach|in|zu|vers|dans|en|a|в|на|do)\s+"
-    r"(?P<dst>" + _COPY_PATH_OPERAND + r")"
+    r"(?P<dst>" + _COPY_DST_OPERAND + r")"
     r"(?P<tail>.*)$"
 )
 _COPY_CONJUNCTION_ACTION_RE = re.compile(
