@@ -255,10 +255,10 @@ def open_pinned_dir(folder: Path) -> int:
     parts = Path(folder).parts
     if not parts or parts[0] != os.sep:
         raise ValueError(f"not an absolute path: {folder}")
+    if ".." in parts:
+        raise ValueError(f"not a canonical directory path: {folder}")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     if sys.platform == "darwin" and int(os.uname().release.split(".", 1)[0]) >= 20:
-        if ".." in parts:
-            raise ValueError(f"not a canonical directory path: {folder}")
         nofollow_any = getattr(os, "O_NOFOLLOW_ANY", 0x20000000)
         try:
             # Darwin rejects O_NOFOLLOW combined with O_NOFOLLOW_ANY (EINVAL);
