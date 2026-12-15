@@ -3394,7 +3394,7 @@ def _affected_resources(arguments: dict[str, Any]) -> list[str]:
     # the Manual-mode card for email.send said "Affects: No specific path reported" while the
     # model had addressed it to an invented address -- the one fact the person needed was absent.
     # "query": a web search sends its words to a search site; a card for one shows them (G1).
-    for key in ("path", "paths", "cwd", "resource", "url", "query", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
+    for key in ("path", "paths", "source_path", "destination", "cwd", "resource", "url", "query", "recipient", "to", "cc", "bcc", "sender", "channel", "target"):
         value = arguments.get(key)
         if isinstance(value, list):
             resources.extend(str(item) for item in value[:12] if isinstance(item, str) and item.strip())

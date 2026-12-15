@@ -1065,6 +1065,28 @@ def maybe_handle_direct_machine_write_request(
                 reason="machine_copy_prohibited",
             )
         src_path, dst_path = copy_pair
+        # Fail closed on missing source or existing destination BEFORE popping an approval card
+        # (never ask the owner to approve an impossible copy or an overwrite that will be refused).
+        src_p = Path(src_path).expanduser()
+        dst_p = Path(dst_path).expanduser()
+        if not os.path.lexists(src_p):
+            return agent._fast_path_result(
+                session_id=session_id,
+                user_input=user_input,
+                response=f"Source file does not exist, so nothing was copied: {src_path}",
+                confidence=0.95,
+                source_context=source_context,
+                reason="machine_copy_missing_source",
+            )
+        if os.path.lexists(dst_p):
+            return agent._fast_path_result(
+                session_id=session_id,
+                user_input=user_input,
+                response=f"Destination already exists, so nothing was overwritten: {dst_path}",
+                confidence=0.95,
+                source_context=source_context,
+                reason="machine_copy_collision_refused",
+            )
         execution = execute_authorized_runtime_tool(
             "machine.copy_file",
             {"source_path": src_path, "destination": dst_path},

@@ -250,6 +250,33 @@ def test_direct_copy_fast_path_respects_conserved_write_prohibition(tmp_path: Pa
     assert not dst.exists()
 
 
+def test_copy_approval_card_reports_affected_resources_and_prechecks_collision(tmp_path: Path) -> None:
+    from core.mode_permission_policy import _affected_resources
+
+    src = tmp_path / "source.csv"
+    dst = tmp_path / "existing.csv"
+    src.write_text("a,b\n1,2\n", encoding="utf-8")
+    dst.write_text("DO-NOT-TOUCH", encoding="utf-8")
+
+    # Approval card must report exact source_path and destination (never empty "No specific path reported")
+    resources = _affected_resources({"source_path": str(src), "destination": str(dst)})
+    assert str(src) in resources
+    assert str(dst) in resources
+
+    # Existing destination refuses immediately without popping an approval card or touching bytes
+    fake_agent = SimpleNamespace(_fast_path_result=lambda **kwargs: kwargs)
+    res_collide = maybe_handle_direct_machine_write_request(
+        fake_agent,
+        f"Copy {src} to {dst}, but if the destination already exists leave it alone.",
+        session_id="s-collide",
+        source_surface="api",
+        source_context={"surface": "desktop", "_owner_local": True},
+    )
+    assert res_collide is not None
+    assert res_collide["reason"] == "machine_copy_collision_refused"
+    assert dst.read_text(encoding="utf-8") == "DO-NOT-TOUCH"
+
+
 def test_clean_loop_route_declines_explicit_copy_requests_even_with_changes_flag() -> None:
     for prompt in (
         "Copy /tmp/a.txt to /tmp/b.txt",
