@@ -117,6 +117,11 @@ def _blocked_manifest():
     )
 
 
+@pytest.fixture(autouse=True)
+def _strict_local_cert_for_precall_block(monkeypatch):
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
+
+
 def _record_precall_block(source_context) -> None:
     """Exactly what the router does when the only candidate may not author."""
     manifest = _blocked_manifest()

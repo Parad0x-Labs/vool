@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Bana bir daha hatırlatma — kurulumu Ayarlar satırlarından yine bitirebilirsiniz",
     "chat.setup_line_open": "Kurulumu bitir",
     "chat.setup_line_progress": "VOOL kurulumunu bitirin — {m} adımdan {n} tanesi tamamlandı.",
-    "chat.setup_line_text": "VOOL kurulumunu bitirin — beş hızlı adım.",
+    "chat.setup_line_text": "VOOL kurulumunu bitirin — dört hızlı adım.",
     "chat.sidebar_resize": "Kenar çubuğunu yeniden boyutlandırmak için sürükleyin",
     "chat.still_unreachable": "VOOL'a hâlâ ulaşılamıyor. Denemeye devam edilecek.",
     "chat.toast_copy_empty": "{label} içinde henüz kopyalanacak bir şey yok.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Örnek",
     "setup.copy.finish": "Bitir",
     "setup.copy.later": "Daha sonra yap",
-    "setup.copy.lead": "Beş hızlı adım. İstediğinizi atlayın — VOOL zaten çalışıyor.",
+    "setup.copy.lead": "Dört hızlı adım. İstediğinizi atlayın — VOOL zaten çalışıyor.",
     "setup.copy.next": "İleri",
     "setup.copy.pause": "Duraklat",
     "setup.copy.play": "Oynat",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "E-spor fikstürleri, sonuçları ve takımları.",
     "connections.provider.cricketdata.what": "Kriket fikstürleri, canlı skorlar ve seriler.",
     "connections.provider.api_tennis.what": "Tenis fikstürleri, canlı skorlar ve sıralamalar. Ücretli plan.",
-    "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan."
+    "connections.provider.datagolf.what": "Golf sıralamaları, tahminler ve istatistikler. Ücretli plan.",
+    "settings.row.require_local_model_certification.label": "Yanıtlamadan önce yerel model denetimi iste",
+    "settings.row.require_local_model_certification.hint": "VOOL yanıt denetimini geçene kadar yerel modelleri engelle.",
+    "settings.row.require_local_model_certification.help": "Kurulu herhangi bir yerel modelin hemen yanıt verebilmesi için varsayılan olarak kapalıdır. VOOL'un yerleşik denetimi geçene veya Yine de kullan düğmesine basana kadar doğrulanmamış yerel modelleri reddetmesini istiyorsanız açın.",
+    "settings.row.require_local_model_certification.effect": "Hemen geçerli."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

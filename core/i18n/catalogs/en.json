@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Don’t remind me — you can still finish setup from Settings rows",
     "chat.setup_line_open": "Finish setup",
     "chat.setup_line_progress": "Finish setting up VOOL — {n} of {m} done.",
-    "chat.setup_line_text": "Finish setting up VOOL — five quick steps.",
+    "chat.setup_line_text": "Finish setting up VOOL — four quick steps.",
     "chat.sidebar_resize": "Drag to resize the sidebar",
     "chat.still_unreachable": "Still can't reach VOOL. It will keep trying.",
     "chat.toast_copy_empty": "Nothing to copy in {label} yet.",
@@ -1965,7 +1965,7 @@
     "setup.copy.example": "Example",
     "setup.copy.finish": "Finish",
     "setup.copy.later": "Do this later",
-    "setup.copy.lead": "Five quick steps. Skip any of them — VOOL already works.",
+    "setup.copy.lead": "Four quick steps. Skip any of them — VOOL already works.",
     "setup.copy.next": "Next",
     "setup.copy.pause": "Pause",
     "setup.copy.play": "Play",
@@ -6023,7 +6023,11 @@
     "connections.provider.pandascore.what": "Esports schedules, results and teams.",
     "connections.provider.cricketdata.what": "Cricket fixtures, live scores and series.",
     "connections.provider.api_tennis.what": "Tennis fixtures, live scores and rankings. Paid plan.",
-    "connections.provider.datagolf.what": "Golf rankings, predictions and stats. Paid plan."
+    "connections.provider.datagolf.what": "Golf rankings, predictions and stats. Paid plan.",
+    "settings.row.require_local_model_certification.label": "Require local model check before answering",
+    "settings.row.require_local_model_certification.hint": "Block local models until they pass VOOL's answer check.",
+    "settings.row.require_local_model_certification.help": "Off by default so any installed local model can answer right away. Turn this on if you want VOOL to refuse unchecked local models until they pass the built-in answer check or you press Use anyway.",
+    "settings.row.require_local_model_certification.effect": "Applies immediately."
   },
   "html_keys": [
     "bypass.modal_limits",

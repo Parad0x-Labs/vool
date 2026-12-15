@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "אל תזכיר לי שוב — תמיד אפשר להשלים את ההגדרה משורות ההגדרות",
     "chat.setup_line_open": "השלמת ההגדרה",
     "chat.setup_line_progress": "השלימו את הגדרת VOOL — {n} מתוך {m} הושלמו.",
-    "chat.setup_line_text": "השלימו את הגדרת VOOL — חמישה צעדים מהירים.",
+    "chat.setup_line_text": "השלימו את הגדרת VOOL — ארבעה צעדים מהירים.",
     "chat.sidebar_resize": "גררו כדי לשנות את גודל סרגל הצד",
     "chat.still_unreachable": "עדיין לא ניתן להגיע ל-VOOL. זה ימשיך לנסות.",
     "chat.toast_copy_empty": "אין עדיין מה להעתיק ב{label}.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "דוגמה",
     "setup.copy.finish": "סיום",
     "setup.copy.later": "לעשות זאת מאוחר יותר",
-    "setup.copy.lead": "חמישה צעדים מהירים. אפשר לדלג על כל אחד — VOOL כבר עובד.",
+    "setup.copy.lead": "ארבעה צעדים מהירים. אפשר לדלג על כל אחד — VOOL כבר עובד.",
     "setup.copy.next": "הבא",
     "setup.copy.pause": "השהיה",
     "setup.copy.play": "נגן",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "לוחות משחקים, תוצאות וקבוצות של ספורט אלקטרוני.",
     "connections.provider.cricketdata.what": "לוחות משחקים, תוצאות חיות וסדרות קריקט.",
     "connections.provider.api_tennis.what": "לוחות משחקים, תוצאות חיות ודירוגים בטניס. תוכנית בתשלום.",
-    "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום."
+    "connections.provider.datagolf.what": "דירוגים, תחזיות וסטטיסטיקות גולף. תוכנית בתשלום.",
+    "settings.row.require_local_model_certification.label": "לדרוש בדיקת מודל מקומי לפני מתן תשובה",
+    "settings.row.require_local_model_certification.hint": "חסום מודלים מקומיים עד שיעברו את בדיקת התשובות של VOOL.",
+    "settings.row.require_local_model_certification.help": "כבוי כברירת מחדל כדי שכל מודל מקומי מותקן יוכל לענות מיד. הפעל זאת אם ברצונך ש-VOOL יסרב למודלים מקומיים שלא נבדקו עד שיעברו את הבדיקה המובנית או שתלחץ על השתמש בכל זאת.",
+    "settings.row.require_local_model_certification.effect": "חל מיד."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

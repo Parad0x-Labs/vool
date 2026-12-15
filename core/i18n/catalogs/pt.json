@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Não me lembrar de novo — você ainda pode concluir a configuração nas linhas de Ajustes",
     "chat.setup_line_open": "Concluir configuração",
     "chat.setup_line_progress": "Termine de configurar o VOOL — {n} de {m} concluídos.",
-    "chat.setup_line_text": "Termine de configurar o VOOL — cinco passos rápidos.",
+    "chat.setup_line_text": "Termine de configurar o VOOL — quatro passos rápidos.",
     "chat.sidebar_resize": "Arraste para redimensionar a barra lateral",
     "chat.still_unreachable": "Ainda não é possível alcançar o VOOL. Ele vai continuar tentando.",
     "chat.toast_copy_empty": "Ainda não há nada para copiar em {label}.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Exemplo",
     "setup.copy.finish": "Concluir",
     "setup.copy.later": "Mais tarde",
-    "setup.copy.lead": "Cinco passos rápidos. Pule qualquer um — o VOOL já funciona.",
+    "setup.copy.lead": "Quatro passos rápidos. Pule qualquer um — o VOOL já funciona.",
     "setup.copy.next": "Próximo",
     "setup.copy.pause": "Pausar",
     "setup.copy.play": "Reproduzir",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "Calendários, resultados e equipas de esports.",
     "connections.provider.cricketdata.what": "Calendários, resultados em direto e séries de críquete.",
     "connections.provider.api_tennis.what": "Calendários, resultados em direto e rankings de ténis. Plano pago.",
-    "connections.provider.datagolf.what": "Rankings, previsões e estatísticas de golfe. Plano pago."
+    "connections.provider.datagolf.what": "Rankings, previsões e estatísticas de golfe. Plano pago.",
+    "settings.row.require_local_model_certification.label": "Exigir verificação do modelo local antes de responder",
+    "settings.row.require_local_model_certification.hint": "Bloqueie modelos locais até que passem na verificação de resposta do VOOL.",
+    "settings.row.require_local_model_certification.help": "Desativado por padrão para que qualquer modelo local instalado responda na hora. Ative se quiser que o VOOL recuse modelos locais não verificados até passarem na verificação integrada ou você clicar em Usar mesmo assim.",
+    "settings.row.require_local_model_certification.effect": "Vale imediatamente."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

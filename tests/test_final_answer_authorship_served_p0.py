@@ -110,6 +110,7 @@ class _Served:
         self.registered, self.certified = registered, certified
         self.home = Path(tempfile.mkdtemp(prefix="authorship-served-"))
         env = dict(env_extra or {})
+        env.setdefault("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
         if workspace_files:
             workspace = self.home / "ws"
             workspace.mkdir(parents=True, exist_ok=True)

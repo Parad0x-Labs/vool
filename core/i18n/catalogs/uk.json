@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Більше не нагадувати — налаштування все одно можна завершити у рядках Налаштувань",
     "chat.setup_line_open": "Завершити налаштування",
     "chat.setup_line_progress": "Заверште налаштування VOOL — виконано {n} з {m}.",
-    "chat.setup_line_text": "Заверште налаштування VOOL — п’ять швидких кроків.",
+    "chat.setup_line_text": "Заверште налаштування VOOL — чотири швидкі кроки.",
     "chat.sidebar_resize": "Потягніть, щоб змінити розмір бічної панелі",
     "chat.still_unreachable": "VOOL усе ще недосяжний. Спроби триватимуть.",
     "chat.toast_copy_empty": "У розділі {label} ще нічого копіювати.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Приклад",
     "setup.copy.finish": "Завершити",
     "setup.copy.later": "Пізніше",
-    "setup.copy.lead": "П’ять швидких кроків. Пропустіть будь-який — VOOL уже працює.",
+    "setup.copy.lead": "Чотири швидкі кроки. Пропустіть будь-який — VOOL уже працює.",
     "setup.copy.next": "Далі",
     "setup.copy.pause": "Пауза",
     "setup.copy.play": "Показ",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "Розклади, результати та команди кіберспорту.",
     "connections.provider.cricketdata.what": "Розклади, результати наживо та серії з крикету.",
     "connections.provider.api_tennis.what": "Тенісні розклади, результати наживо та рейтинги. Платний тариф.",
-    "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф."
+    "connections.provider.datagolf.what": "Рейтинги, прогнози та статистика гольфу. Платний тариф.",
+    "settings.row.require_local_model_certification.label": "Вимагати перевірку локальної моделі перед відповіддю",
+    "settings.row.require_local_model_certification.hint": "Блокувати локальні моделі, доки вони не пройдуть перевірку відповідей VOOL.",
+    "settings.row.require_local_model_certification.help": "Типово вимкнено, щоб будь-яка встановлена локальна модель відповідала одразу. Увімкніть, якщо хочете, щоб VOOL відхиляв неперевірені локальні моделі до проходження вбудованої перевірки або натискання «Використати все одно».",
+    "settings.row.require_local_model_certification.effect": "Діє негайно."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

@@ -1229,6 +1229,23 @@ def _settings_groups() -> list[dict]:
                     keywords="stream streaming streamer screen share sharing record recording hide name username user computer folder path home privacy private",
                 ),
                 _row(
+                    id="require_local_model_certification",
+                    card="screen",
+                    hint="Block local models until they pass VOOL's answer check.",
+                    label="Require local model check before answering",
+                    help=(
+                        "Off by default so any installed local model can answer right away. Turn this "
+                        "on if you want VOOL to refuse unchecked local models until they pass the "
+                        "built-in answer check or you press Use anyway."
+                    ),
+                    kind="toggle",
+                    read={"url": PREFS, "field": "require_local_model_certification"},
+                    write={"url": PREFS, "field": "require_local_model_certification", "type": "bool"},
+                    scope=SCOPE_GLOBAL,
+                    effect=EFFECT_IMMEDIATE,
+                    keywords="local model certify certification strict block unchecked gate privacy security advanced",
+                ),
+                _row(
                     id="advanced_surfaces",
                     card="pages",
                     hint="The activity page and the special web addresses page.",

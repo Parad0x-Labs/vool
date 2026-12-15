@@ -40,7 +40,8 @@ def _lane(**metadata: str) -> ModelProviderManifest:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_cache():
+def _fresh_cache(monkeypatch):
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
     authorship.reset_for_tests()
     yield
     authorship.reset_for_tests()

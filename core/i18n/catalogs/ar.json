@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "لا تذكّرني مرة أخرى — يمكنك دائمًا إكمال الإعداد من صفوف الإعدادات",
     "chat.setup_line_open": "أكمل الإعداد",
     "chat.setup_line_progress": "أكمل إعداد VOOL — اكتملت {n} من {m}.",
-    "chat.setup_line_text": "أكمل إعداد VOOL — خمس خطوات سريعة.",
+    "chat.setup_line_text": "أكمل إعداد VOOL — أربع خطوات سريعة.",
     "chat.sidebar_resize": "اسحب لتغيير حجم الشريط الجانبي",
     "chat.still_unreachable": "ما زال لا يمكن الوصول إلى VOOL. سيستمر في المحاولة.",
     "chat.toast_copy_empty": "لا شيء لنسخه في {label} بعد.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "مثال",
     "setup.copy.finish": "إنهاء",
     "setup.copy.later": "افعل هذا لاحقًا",
-    "setup.copy.lead": "خمس خطوات سريعة. تخطَّ أيًّا منها — VOOL يعمل بالفعل.",
+    "setup.copy.lead": "أربع خطوات سريعة. تخطَّ أيًّا منها — VOOL يعمل بالفعل.",
     "setup.copy.next": "التالي",
     "setup.copy.pause": "إيقاف مؤقت",
     "setup.copy.play": "تشغيل",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "مواعيد ونتائج وفرق الرياضات الإلكترونية.",
     "connections.provider.cricketdata.what": "مواعيد الكريكيت والنتائج المباشرة والسلاسل.",
     "connections.provider.api_tennis.what": "مواعيد التنس والنتائج المباشرة والتصنيفات. خطة مدفوعة.",
-    "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة."
+    "connections.provider.datagolf.what": "تصنيفات الغولف والتوقعات والإحصاءات. خطة مدفوعة.",
+    "settings.row.require_local_model_certification.label": "اشتراط فحص النموذج المحلي قبل الإجابة",
+    "settings.row.require_local_model_certification.hint": "احظر النماذج المحلية حتى تجتاز فحص الإجابات في VOOL.",
+    "settings.row.require_local_model_certification.help": "معطّل افتراضيًا ليتمكن أي نموذج محلي مثبّت من الإجابة فورًا. فعّله إذا أردت أن يرفض VOOL النماذج المحلية غير المفحوصة حتى تجتاز الفحص المدمج أو تضغط على استخدام على أي حال.",
+    "settings.row.require_local_model_certification.effect": "يسري فورًا."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

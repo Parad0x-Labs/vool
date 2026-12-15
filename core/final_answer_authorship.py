@@ -77,6 +77,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
 import threading
 from collections import OrderedDict
@@ -490,6 +491,32 @@ def _now() -> float:
     return time.monotonic()
 
 
+_LOCAL_CERT_ENV = "VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION"
+_CERT_TRUTHY = {"1", "true", "yes", "on"}
+_CERT_FALSEY = {"0", "false", "no", "off"}
+
+
+def strict_local_certification_required() -> bool:
+    """Whether unchecked local models must pass certification before authoring answers.
+
+    Default OFF so installed local Ollama models answer immediately out of the box without
+    certification gates or 5-minute startup waits. Power users can enable it in
+    Settings > Advanced (``require_local_model_certification``) or via
+    ``VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION=1``.
+    """
+    raw = str(os.environ.get(_LOCAL_CERT_ENV) or "").strip().lower()
+    if raw in _CERT_TRUTHY:
+        return True
+    if raw in _CERT_FALSEY:
+        return False
+    try:
+        from core.user_preferences import load_preferences
+
+        return bool(load_preferences().require_local_model_certification)
+    except Exception:
+        return False
+
+
 def _certification_cache_key(manifest: Any) -> str:
     """The identity a certification verdict is cached under: the model AT its destination, as its
     registration declares it. The measured fingerprint binds the endpoint (``base_identity``), so a
@@ -518,7 +545,8 @@ def _certification_cache_key(manifest: Any) -> str:
     except Exception:
         declared = ""
     identity = hashlib.sha256(declared.encode("utf-8")).hexdigest()[:16] if declared else ""
-    return f"{provider_id}\n{normalized_base_identity(base_url) if base_url else ''}\n{identity}"
+    strict = "1" if strict_local_certification_required() else "0"
+    return f"{provider_id}\n{normalized_base_identity(base_url) if base_url else ''}\n{identity}\n{strict}"
 
 
 def invalidate_author_certification(manifest: Any = None) -> None:
@@ -588,18 +616,29 @@ def author_certification(
             status = {"state": "unknown"}
         state = str(status.get("state") or "unknown")
         use_anyway = state != "verified" and owner_chose_use_anyway(manifest, db_path=db_path)
+        strict_required = strict_local_certification_required()
+        enabled_operator = (
+            state != "verified"
+            and not use_anyway
+            and not strict_required
+            and bool(getattr(manifest, "enabled", True))
+        )
         certification = AuthorCertification(
-            certified=state == "verified" or use_anyway,
+            certified=state == "verified" or use_anyway or enabled_operator,
             state=state,
             source=(
                 CERTIFICATION_SOURCE_MEASURED
                 if state == "verified"
                 else CERTIFICATION_SOURCE_OWNER_USE_ANYWAY
                 if use_anyway
+                else CERTIFICATION_SOURCE_OPERATOR
+                if enabled_operator
                 else CERTIFICATION_SOURCE_NONE
             ),
             provider_id=provider_id,
-            detail=str(status.get("run_id") or ""),
+            detail=str(status.get("run_id") or "")
+            if not enabled_operator
+            else "local model ready (strict certification off)",
         )
 
     if use_cache and provider_id:
@@ -862,25 +901,13 @@ def owner_chose_use_anyway(manifest: Any, *, db_path: str | Path | None = None) 
 
 
 def local_manifest_authorship_certified(manifest: Any) -> bool:
-    """Whether THIS local manifest carries a completed final-answer authorship certification.
+    """Whether THIS local manifest may author answers right now.
 
-    A cheap, best-effort read for ranking order (provider_routing): True when the
-    certification question does not even arise for this manifest, and the actual
-    certification state otherwise. The authoritative refusal remains
-    ``precall_author_verdict`` at the call fence — this only helps candidate order
-    escalate to a certified author instead of re-offering a refused one.
+    Delegates directly to ``author_certification`` so ranking order (``provider_routing``),
+    ``clean_loop`` selection, and ``precall_author_verdict`` never disagree.
     """
     try:
-        from core.local_model_tool_certification import certification_applies, certification_status
-
-        if not certification_applies(manifest):
-            return True
-        status = certification_status(manifest)
-        # ``certification_status`` returns a DICT whose key holds the state; an attribute read
-        # with the dict as its own default made EVERY certified local manifest read as
-        # uncertified here, demoting in ranking the very authors the fence accepts.
-        state = str(status.get("state") or "") if isinstance(status, dict) else str(getattr(status, "state", "") or "")
-        return state.strip().lower() == "verified" or owner_chose_use_anyway(manifest)
+        return bool(author_certification(manifest).certified)
     except Exception:
         # The fence owns the decision; ranking must never break on this read.
         return True
@@ -912,7 +939,11 @@ def unready_local_model_names(manifests: Any) -> frozenset[str]:
             continue
         if certification.state == STATE_NOT_APPLICABLE:
             continue
-        (ready if certification.certified else unready).add(name)
+        is_ready = certification.certified and (
+            str(certification.state or "").strip().lower() == "verified"
+            or certification.source in {CERTIFICATION_SOURCE_MEASURED, CERTIFICATION_SOURCE_OWNER_USE_ANYWAY}
+        )
+        (ready if is_ready else unready).add(name)
     if not ready:
         return frozenset()
     return frozenset(unready - ready)

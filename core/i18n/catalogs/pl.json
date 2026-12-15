@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Nie przypominaj mi — konfigurację zawsze dokończysz w Ustawieniach",
     "chat.setup_line_open": "Dokończ konfigurację",
     "chat.setup_line_progress": "Dokończ konfigurację VOOL — ukończono {n} z {m}.",
-    "chat.setup_line_text": "Dokończ konfigurację VOOL — pięć szybkich kroków.",
+    "chat.setup_line_text": "Dokończ konfigurację VOOL — cztery szybkie kroki.",
     "chat.sidebar_resize": "Przeciągnij, aby zmienić szerokość panelu bocznego",
     "chat.still_unreachable": "Nadal nie można połączyć się z VOOL. Próby będą trwały.",
     "chat.toast_copy_empty": "W {label} nie ma jeszcze niczego do skopiowania.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Przykład",
     "setup.copy.finish": "Zakończ",
     "setup.copy.later": "Zrobię to później",
-    "setup.copy.lead": "Pięć szybkich kroków. Pomiń dowolny — VOOL już działa.",
+    "setup.copy.lead": "Cztery szybkie kroki. Pomiń dowolny — VOOL już działa.",
     "setup.copy.next": "Dalej",
     "setup.copy.pause": "Wstrzymaj",
     "setup.copy.play": "Odtwórz",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "Terminarze, wyniki i drużyny e-sportu.",
     "connections.provider.cricketdata.what": "Terminarze, wyniki na żywo i serie krykieta.",
     "connections.provider.api_tennis.what": "Terminarze, wyniki na żywo i rankingi tenisowe. Plan płatny.",
-    "connections.provider.datagolf.what": "Rankingi, prognozy i statystyki golfowe. Plan płatny."
+    "connections.provider.datagolf.what": "Rankingi, prognozy i statystyki golfowe. Plan płatny.",
+    "settings.row.require_local_model_certification.label": "Wymagaj sprawdzenia modelu lokalnego przed odpowiedzią",
+    "settings.row.require_local_model_certification.hint": "Blokuj modele lokalne, dopóki nie przejdą kontroli odpowiedzi VOOL.",
+    "settings.row.require_local_model_certification.help": "Domyślnie wyłączone, aby każdy zainstalowany model lokalny odpowiadał od razu. Włącz, jeśli VOOL ma odrzucać niesprawdzone modele lokalne, dopóki nie przejdą wbudowanego testu lub nie klikniesz Użyj mimo to.",
+    "settings.row.require_local_model_certification.effect": "Działa natychmiast."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

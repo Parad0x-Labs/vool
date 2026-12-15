@@ -676,6 +676,8 @@ def test_the_actual_certification_authority_refuses_a_replaced_destination_for_a
     from core.model_spend_ledger import get_spend_reservation
     from tests.test_r5_flows import LATER_KEY, THIRD_KEY
 
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
+
     final_answer_authorship.reset_for_tests()
     with FakeProviderServer(_openai_chat([LATER_KEY], reply="lane A stand-in reply")) as a, \
          FakeProviderServer(_openai_chat([THIRD_KEY], reply="lane B stand-in reply")) as b:
@@ -715,6 +717,8 @@ def test_a_stale_lane_reaches_a_newly_certified_destination_buffered_and_streami
     from core.memory_first_router import MemoryFirstRouter
     from core.model_registry import ModelRegistry
     from tests.test_r5_flows import LATER_BEARER, LATER_KEY, THIRD_BEARER, THIRD_KEY
+
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
 
     final_answer_authorship.reset_for_tests()
     mode = {"stream": False}
@@ -761,6 +765,8 @@ def test_a_new_certification_run_supersedes_a_cached_refusal_for_that_destinatio
     from core.memory_first_router import MemoryFirstRouter
     from core.model_registry import ModelRegistry
     from tests.test_r5_flows import LATER_KEY, THIRD_BEARER, THIRD_KEY
+
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
 
     final_answer_authorship.reset_for_tests()
     with FakeProviderServer(_openai_chat([LATER_KEY], reply="lane A stand-in reply")) as a, \

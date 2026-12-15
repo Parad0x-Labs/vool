@@ -236,9 +236,10 @@ class _StubAdapter:
 
 
 @pytest.fixture(autouse=True)
-def _pinned_backend_identity():
+def _pinned_backend_identity(monkeypatch):
     """The certification fingerprint is taken against a fixed backend identity, so the tests do
     not depend on whether a real Ollama is listening on this machine."""
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
 
     def _clear_registry() -> None:
         """Each test starts with an EMPTY provider registry AND no certification history.

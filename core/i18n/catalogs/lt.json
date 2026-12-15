@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "Nepriminti man — sąranką vis tiek galite baigti per Nustatymus",
     "chat.setup_line_open": "Baigti sąranką",
     "chat.setup_line_progress": "Baikite VOOL sąranką — atlikta {n} iš {m}.",
-    "chat.setup_line_text": "Baikite VOOL sąranką — penki greiti žingsniai.",
+    "chat.setup_line_text": "Baikite VOOL sąranką — keturi greiti žingsniai.",
     "chat.sidebar_resize": "Vilkite, kad keistumėte šoninės juostos plotį",
     "chat.still_unreachable": "Vis dar nepavyksta pasiekti VOOL. Bus bandoma toliau.",
     "chat.toast_copy_empty": "„{label}“ dar nėra ką kopijuoti.",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "Pavyzdys",
     "setup.copy.finish": "Baigti",
     "setup.copy.later": "Padarysiu vėliau",
-    "setup.copy.lead": "Penki greiti žingsniai. Bet kurį praleiskite — VOOL jau veikia.",
+    "setup.copy.lead": "Keturi greiti žingsniai. Bet kurį praleiskite — VOOL jau veikia.",
     "setup.copy.next": "Toliau",
     "setup.copy.pause": "Pristabdyti",
     "setup.copy.play": "Leisti",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "E. sporto tvarkaraščiai, rezultatai ir komandos.",
     "connections.provider.cricketdata.what": "Kriketo tvarkaraščiai, tiesioginiai rezultatai ir serijos.",
     "connections.provider.api_tennis.what": "Teniso tvarkaraščiai, tiesioginiai rezultatai ir reitingai. Mokamas planas.",
-    "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas."
+    "connections.provider.datagolf.what": "Golfo reitingai, prognozės ir statistika. Mokamas planas.",
+    "settings.row.require_local_model_certification.label": "Reikalauti vietinio modelio patikros prieš atsakant",
+    "settings.row.require_local_model_certification.hint": "Blokuoti vietinius modelius, kol jie nepraeis VOOL atsakymų patikros.",
+    "settings.row.require_local_model_certification.help": "Numatytai išjungta, kad bet kuris įdiegtas vietinis modelis galėtų atsakyti iš karto. Įjunkite, jei norite, kad VOOL atmestų nepatikrintus vietinius modelius, kol jie nepraeis įmontuotos patikros arba nepaspausite Naudoti vis tiek.",
+    "settings.row.require_local_model_certification.effect": "Taikoma iškart."
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

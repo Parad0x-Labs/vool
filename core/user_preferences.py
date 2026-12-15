@@ -41,6 +41,10 @@ class UserPreferences:
     speech_notice_dismissed: bool = False  # durable even in private native web sessions
     # "Hide my name on screen" (core/screen_privacy.py): a display-only mask for streaming. OFF by default.
     hide_name_on_screen: bool = False
+    # Power-user local-model strictness: require measured local tool certification before answering.
+    # OFF by default so newly installed Ollama models answer right away; turn ON in Settings > Advanced
+    # or via VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION=1.
+    require_local_model_certification: bool = False
     # First-run setup (core/setup_progress.py). The flow persists ONLY these two: which steps the
     # user skipped and whether the "Complete setup" reminder was dismissed. Done-ness is never
     # stored -- it is derived from the authorities that own each value.
@@ -221,6 +225,7 @@ def load_preferences() -> UserPreferences:
             setup_dismissed=bool(raw.get("setup_dismissed", False)),
             speech_notice_dismissed=bool(raw.get("speech_notice_dismissed", False)),
             hide_name_on_screen=raw.get("hide_name_on_screen") is True,
+            require_local_model_certification=raw.get("require_local_model_certification") is True,
             autonomy_chosen_at=str(raw.get("autonomy_chosen_at", "") or "").strip()[:40],
         )
         return _apply_edition_clamps(prefs)
@@ -253,6 +258,7 @@ def save_preferences(prefs: UserPreferences) -> Path:
     payload["setup_skipped_steps"] = str(payload.get("setup_skipped_steps", "") or "").strip()[:200]
     payload["speech_notice_dismissed"] = bool(payload.get("speech_notice_dismissed", False))
     payload["hide_name_on_screen"] = payload.get("hide_name_on_screen") is True
+    payload["require_local_model_certification"] = payload.get("require_local_model_certification") is True
     payload["setup_dismissed"] = bool(payload.get("setup_dismissed", False))
     payload["autonomy_chosen_at"] = str(payload.get("autonomy_chosen_at", "") or "").strip()[:40]
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

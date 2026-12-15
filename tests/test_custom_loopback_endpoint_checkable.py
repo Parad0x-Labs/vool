@@ -21,6 +21,8 @@ def test_a_loopback_custom_endpoint_is_listed_checked_with_its_key_and_can_be_us
     from core import final_answer_authorship as authorship
     from core.model_registry import ModelRegistry
 
+    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
+
     with FakeProviderServer(_openai_chat([LATER_KEY])) as app:
         _point_custom_at(monkeypatch, app.url + "/v1")
         _served_verified_save(pact_rig, LATER_KEY, app.url + "/v1")

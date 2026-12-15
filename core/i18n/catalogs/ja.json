@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "今後は表示しない — 設定の行からいつでもセットアップを完了できます",
     "chat.setup_line_open": "セットアップを完了",
     "chat.setup_line_progress": "VOOLのセットアップを完了 — {m}ステップ中{n}ステップが完了。",
-    "chat.setup_line_text": "VOOLのセットアップを完了 — 5つの簡単なステップ。",
+    "chat.setup_line_text": "VOOLのセットアップを完了 — 4つの簡単なステップ。",
     "chat.sidebar_resize": "ドラッグしてサイドバーのサイズを変更",
     "chat.still_unreachable": "まだVOOLに接続できません。引き続き試します。",
     "chat.toast_copy_empty": "{label}にはまだコピーするものがありません。",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "例",
     "setup.copy.finish": "完了",
     "setup.copy.later": "後で行う",
-    "setup.copy.lead": "5つの簡単なステップ。どれでも省略できます — VOOLはすでに動作します。",
+    "setup.copy.lead": "4つの簡単なステップ。どれでも省略できます — VOOLはすでに動作します。",
     "setup.copy.next": "次へ",
     "setup.copy.pause": "一時停止",
     "setup.copy.play": "再生",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "e スポーツの日程、結果、チーム。",
     "connections.provider.cricketdata.what": "クリケットの日程、ライブスコア、シリーズ。",
     "connections.provider.api_tennis.what": "テニスの日程、ライブスコア、ランキング。有料プラン。",
-    "connections.provider.datagolf.what": "ゴルフのランキング、予測、統計。有料プラン。"
+    "connections.provider.datagolf.what": "ゴルフのランキング、予測、統計。有料プラン。",
+    "settings.row.require_local_model_certification.label": "回答前にローカルモデルのチェックを必須にする",
+    "settings.row.require_local_model_certification.hint": "VOOLの回答チェックに合格するまでローカルモデルをブロックします。",
+    "settings.row.require_local_model_certification.help": "インストール済みのローカルモデルがすぐ回答できるよう、既定ではオフです。組み込みの回答チェックに合格するか「このまま使う」を押すまで未確認のローカルモデルを拒否したい場合はオンにしてください。",
+    "settings.row.require_local_model_certification.effect": "即時に適用されます。"
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",

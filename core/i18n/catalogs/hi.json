@@ -738,7 +738,7 @@
     "chat.setup_line_hide_title": "मुझे दोबारा याद मत दिलाना — सेटिंग्स की पंक्तियों से आप अब भी सेटअप पूरा कर सकते हैं",
     "chat.setup_line_open": "सेटअप पूरा करें",
     "chat.setup_line_progress": "VOOL का सेटअप पूरा करें — {m} में से {n} पूर्ण।",
-    "chat.setup_line_text": "VOOL का सेटअप पूरा करें — पाँच तेज़ कदम।",
+    "chat.setup_line_text": "VOOL का सेटअप पूरा करें — चार तेज़ कदम।",
     "chat.sidebar_resize": "साइडबार का आकार बदलने के लिए खींचें",
     "chat.still_unreachable": "अभी भी VOOL तक नहीं पहुँचा जा सक रहा है। कोशिश जारी रहेगी।",
     "chat.toast_copy_empty": "{label} में अभी कॉपी करने को कुछ नहीं है।",
@@ -1964,7 +1964,7 @@
     "setup.copy.example": "उदाहरण",
     "setup.copy.finish": "पूरा करें",
     "setup.copy.later": "बाद में करें",
-    "setup.copy.lead": "पाँच छोटे क़दम। कोई भी छोड़ दें — VOOL पहले से काम करता है।",
+    "setup.copy.lead": "चार छोटे क़दम। कोई भी छोड़ दें — VOOL पहले से काम करता है।",
     "setup.copy.next": "आगे",
     "setup.copy.pause": "रोकें",
     "setup.copy.play": "चलाएँ",
@@ -6023,9 +6023,13 @@
     "connections.provider.pandascore.what": "ईस्पोर्ट्स के कार्यक्रम, नतीजे और टीमें।",
     "connections.provider.cricketdata.what": "क्रिकेट के कार्यक्रम, लाइव स्कोर और सीरीज़।",
     "connections.provider.api_tennis.what": "टेनिस के कार्यक्रम, लाइव स्कोर और रैंकिंग। सशुल्क प्लान।",
-    "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।"
+    "connections.provider.datagolf.what": "गोल्फ़ की रैंकिंग, पूर्वानुमान और आँकड़े। सशुल्क प्लान।",
+    "settings.row.require_local_model_certification.label": "उत्तर देने से पहले स्थानीय मॉडल की जाँच अनिवार्य करें",
+    "settings.row.require_local_model_certification.hint": "स्थानीय मॉडलों को तब तक रोकें जब तक वे VOOL की उत्तर जाँच पास न कर लें।",
+    "settings.row.require_local_model_certification.help": "डिफ़ॉल्ट रूप से बंद है ताकि कोई भी इंस्टॉल किया गया स्थानीय मॉडल तुरंत उत्तर दे सके। इसे चालू करें यदि आप चाहते हैं कि VOOL अनजाँचे स्थानीय मॉडलों को तब तक अस्वीकार करे जब तक वे अंतर्निहित जाँच पास न करें या आप फिर भी उपयोग करें दबाएँ।",
+    "settings.row.require_local_model_certification.effect": "तुरंत लागू।"
   },
-  "source_catalog_sha256": "952a2568a5f94f7f8196f55fff77ed362a5266935120ace137d976eca3f750c6",
+  "source_catalog_sha256": "a544b45cc8a8f4ffe1d1ec48a68743e3db6b5a40abb5c08f024c69ebdc5e6a7b",
   "generator": {
     "engine": "GLM-5.3 (ZCode idle translation agent)",
     "status": "MACHINE_DRAFT",
