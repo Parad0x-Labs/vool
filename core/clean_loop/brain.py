@@ -357,6 +357,8 @@ def make_brain(router: Any, manifest: Any, source_context: dict[str, Any] | None
         call.completed_response = {
             "model_call_id": str(getattr(response, "model_call_id", "") or ""),
             "response_id": str(getattr(response, "response_id", "") or ""),
+            "model_id": str(getattr(manifest, "model_name", "") or ""),
+            "provider_id": str(getattr(manifest, "provider_id", "") or ""),
         }
         return str(getattr(response, "output_text", "") or "")
 

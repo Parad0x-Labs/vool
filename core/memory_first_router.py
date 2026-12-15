@@ -4750,6 +4750,17 @@ class MemoryFirstRouter:
                     provider_links.append(link)
             record_provider_success(manifest.provider_id)
             _record_attachment_delivery(source_context, response_request, manifest=manifest)
+            _output_raw = str(getattr(response, "output_text", "") or "")
+            _output_sha256 = (
+                "sha256:" + hashlib.sha256(_output_raw.encode("utf-8")).hexdigest()
+                if _output_raw
+                else ""
+            )
+            _output_trimmed_sha256 = (
+                "sha256:" + hashlib.sha256(_output_raw.strip().encode("utf-8")).hexdigest()
+                if _output_raw.strip()
+                else ""
+            )
             _emit_model_routing_event(
                 source_context,
                 "model.call_completed",
@@ -4758,6 +4769,8 @@ class MemoryFirstRouter:
                 response_id=response_id,
                 provider_id=manifest.provider_id,
                 model_id=manifest.model_name,
+                output_sha256=_output_sha256,
+                output_trimmed_sha256=_output_trimmed_sha256,
                 # PB01 hook 3: the ROUTING task_kind rides the completed-call event so the
                 # sufficiency writer at the turn-finalize seam can key observations by the task
                 # kind the ModelSelectionRequest actually selected for — never inferred later.

@@ -809,14 +809,39 @@ def _machine_tool_fast_path_result(
             tool_name=intent,
             approval_request=approval_request,
         )
+    rendered = _home_shown_as_tilde(
+        str(response_text).strip()
+        if response_text is not None
+        else str(getattr(execution, "response_text", "") or "").strip()
+    )
+    if not approval_request and rendered and intent in {
+        "machine.read_file",
+        "machine.write_file",
+        "machine.ensure_directory",
+        "machine.copy_file",
+        "machine.create_files",
+        "machine.inspect_specs",
+        "machine.disk_usage",
+        "machine.find_largest",
+        "machine.inspect_runtime",
+        "machine.list_local_models",
+    }:
+        import hashlib
+
+        agent._emit_runtime_event(
+            source_context,
+            event_type="answer_authorship_candidate",
+            message="Recorded direct tool render candidate",
+            author_kind="deterministic",
+            author_tool=intent,
+            author_status=status,
+            tool_name=intent,
+            answer_sha256="sha256:" + hashlib.sha256(rendered.encode("utf-8")).hexdigest(),
+        )
     result = agent._fast_path_result(
         session_id=session_id,
         user_input=user_input,
-        response=_home_shown_as_tilde(
-            str(response_text).strip()
-            if response_text is not None
-            else str(getattr(execution, "response_text", "") or "").strip()
-        ),
+        response=rendered,
         confidence=0.98 if ok else 0.9,
         source_context=source_context,
         reason=reason,

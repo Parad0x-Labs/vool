@@ -781,11 +781,10 @@ def ready_a_local_model_on_boot(
     ).strip().lower()
     if explicit_auto in {"0", "false", "no", "off"}:
         return
-    if explicit_auto not in {"1", "true", "yes", "on"}:
-        from core.final_answer_authorship import strict_local_certification_required
+    from core.final_answer_authorship import strict_local_certification_required
 
-        if not strict_local_certification_required():
-            return
+    if not strict_local_certification_required():
+        return
     if not local_models_enabled(env=env) or not _automatic_ollama_access_allowed(env):
         return
     from core.local_model_readiness import mark_boot_readiness_check

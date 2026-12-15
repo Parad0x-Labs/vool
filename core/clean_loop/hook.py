@@ -961,6 +961,26 @@ def _run_admitted(
     context["tool_receipts"] = list(context.get("tool_receipts") or []) + ctx.receipts
     context[REASON] = trace
     _emit_tool_events(agent, context, ctx.receipts)
+    completed_meta = dict(getattr(loop_brain, "completed_response", None) or {})
+    if (
+        loop_result.model_calls > 0
+        and str(loop_result.answer or "").strip()
+        and completed_meta.get("model_call_id")
+        and completed_meta.get("response_id")
+    ):
+        import hashlib
+
+        agent._emit_runtime_event(
+            context,
+            event_type="answer_authorship_candidate",
+            message="Recorded clean-loop answer candidate",
+            author_kind="model",
+            author_model=str(completed_meta.get("model_id") or model_id or ""),
+            author_provider=str(completed_meta.get("provider_id") or provider_id or ""),
+            model_call_id=str(completed_meta.get("model_call_id") or ""),
+            response_id=str(completed_meta.get("response_id") or ""),
+            answer_sha256="sha256:" + hashlib.sha256(str(loop_result.answer).encode("utf-8")).hexdigest(),
+        )
     result = agent._fast_path_result(
         session_id=session_id,
         user_input=effective_input,

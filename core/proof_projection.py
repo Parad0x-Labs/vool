@@ -701,6 +701,139 @@ def _projection_of_events(turn_events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _bound_answer_author(events: list[dict[str, Any]], finalization: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Bind the persisted final output hash to its verified author record.
+
+    A model candidate must link to a unique `model.call_completed` event and a non-withdrawn
+    foreground `provider_dispatch`. A deterministic render must link to its preceding terminal
+    tool event. Ambiguous, withdrawn, or unverified candidates fail closed to `None`.
+    """
+    if not finalization or str(finalization.get("availability") or "AVAILABLE").upper() != "AVAILABLE":
+        return None
+    canonical = str(finalization.get("canonical_content") or "")
+    if not canonical:
+        return None
+    digest = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if digest != finalization.get("content_hash"):
+        return None
+    trimmed_digest = "sha256:" + hashlib.sha256(canonical.strip().encode("utf-8")).hexdigest()
+
+    withdrawn_dispatches = {
+        _clean(ev.get("route_dispatch_id"))
+        for ev in events
+        if ev.get("event_type") == "provider_dispatch_withdrawn" and _clean(ev.get("route_dispatch_id"))
+    }
+    answer_ops = {"chat", "stream", "reply_language_render"}
+
+    def _has_foreground_dispatch(earlier: list[dict[str, Any]], dispatch_id: str, bare_model: str) -> bool:
+        if not dispatch_id or dispatch_id in withdrawn_dispatches:
+            return False
+        return any(
+            ev.get("event_type") == "provider_dispatch"
+            and _clean(ev.get("route_dispatch_id")) == dispatch_id
+            and _clean(ev.get("route_operation")) in answer_ops
+            and _bare_model(ev.get("route_model")) == bare_model
+            for ev in earlier
+        )
+
+    matches: list[dict[str, Any]] = []
+    for idx, ev in enumerate(events):
+        if ev.get("event_type") != "answer_authorship_candidate":
+            continue
+        if ev.get("answer_sha256") not in {digest, trimmed_digest}:
+            continue
+        earlier = events[:idx]
+        kind = _clean(ev.get("author_kind"))
+        if kind == "model":
+            call_id = _clean(ev.get("model_call_id"))
+            response_id = _clean(ev.get("response_id"))
+            model = _clean(ev.get("author_model"))
+            provider = _clean(ev.get("author_provider"))
+            if not all((call_id, response_id, model, provider)):
+                continue
+            bare = _bare_model(model)
+            completed = [
+                row
+                for row in earlier
+                if row.get("event_type") == "model.call_completed"
+                and _clean(row.get("model_call_id")) == call_id
+                and _clean(row.get("response_id")) == response_id
+                and _bare_model(row.get("model_id")) == bare
+                and _clean(row.get("provider_id")) == provider
+            ]
+            if len(completed) != 1:
+                continue
+            dispatch = _clean(completed[0].get("provider_manifest_id"))
+            if not _has_foreground_dispatch(earlier, dispatch, bare):
+                continue
+            matches.append(
+                {
+                    "kind": "model",
+                    "model": bare,
+                    "provider": provider,
+                    "model_call_id": call_id,
+                    "response_id": response_id,
+                    "dispatch_id": dispatch,
+                    "content_hash": digest,
+                }
+            )
+        elif kind == "computed_record":
+            matches.append({"kind": "computed_record", "content_hash": digest})
+        elif kind == "deterministic":
+            tool = _clean(ev.get("author_tool"))
+            prior = next(
+                (row for row in reversed(earlier) if row.get("event_type") in {"tool_executed", "tool_failed"}),
+                None,
+            )
+            if tool and prior and _clean(prior.get("tool_name")) == tool:
+                matches.append(
+                    {
+                        "kind": "deterministic",
+                        "tool": tool,
+                        "status": _clean(ev.get("author_status")),
+                        "content_hash": digest,
+                    }
+                )
+    if matches:
+        return matches[0] if all(item == matches[0] for item in matches) else None
+
+    # Fallback: bind directly from a unique `model.call_completed` whose exact output hash
+    # matches the persisted finalization hash and links to a non-withdrawn foreground dispatch.
+    direct_matches: list[dict[str, Any]] = []
+    for idx, ev in enumerate(events):
+        if ev.get("event_type") != "model.call_completed":
+            continue
+        out_hashes = {
+            _clean(ev.get("output_sha256")),
+            _clean(ev.get("output_trimmed_sha256")),
+        } - {""}
+        if not (out_hashes & {digest, trimmed_digest}):
+            continue
+        call_id = _clean(ev.get("model_call_id"))
+        response_id = _clean(ev.get("response_id"))
+        bare = _bare_model(ev.get("model_id"))
+        provider = _clean(ev.get("provider_id"))
+        dispatch = _clean(ev.get("provider_manifest_id"))
+        if not all((call_id, response_id, bare, provider, dispatch)):
+            continue
+        if not _has_foreground_dispatch(events[: idx + 1], dispatch, bare):
+            continue
+        direct_matches.append(
+            {
+                "kind": "model",
+                "model": bare,
+                "provider": provider,
+                "model_call_id": call_id,
+                "response_id": response_id,
+                "dispatch_id": dispatch,
+                "content_hash": digest,
+            }
+        )
+    if direct_matches and all(item == direct_matches[0] for item in direct_matches):
+        return direct_matches[0]
+    return None
+
+
 def _answered_by(answer_model: str, route: dict[str, Any]) -> str:
     """The one model that wrote this reply: the lane that completed last, else the one model the
     turn sent anything to (a reply the runtime composed from one model's reading of the ask).
@@ -708,7 +841,13 @@ def _answered_by(answer_model: str, route: dict[str, Any]) -> str:
     named = _bare_model(answer_model)
     if named:
         return named
-    models = {_bare_model(str(call.get("model") or "")) for call in route.get("calls") or [] if isinstance(call, dict)}
+    models = {
+        _bare_model(str(call.get("model") or ""))
+        for call in route.get("calls") or []
+        if isinstance(call, dict)
+        and (not call.get("operations") or set(call.get("operations")) != {"embedding"})
+        and str(call.get("operation") or "") != "embedding"
+    }
     models.discard("")
     return next(iter(models)) if len(models) == 1 else ""
 
@@ -883,7 +1022,14 @@ def _build_turn_proof(
 
     # Where this answer was processed, from the turn's own dispatch receipts (core.answer_route).
     route = route_of_events(turn_events)
+    authorship = _bound_answer_author(turn_events, fin_row)
     answered_by = _answered_by(projections["answer_model"], route)
+    if authorship:
+        answered_by = authorship.get("model") or (
+            "No model (computed record)"
+            if authorship["kind"] == "computed_record"
+            else "No model (direct tool result)"
+        )
     from core.action_receipts import receipts_of_events
 
     # What each consequential action did, read from its own result and checked (core.action_receipts).
@@ -955,6 +1101,7 @@ def _build_turn_proof(
         },
         "expanded": {
             "turn_keys": turn_keys,
+            "answer_authorship": _redact_tree(authorship),
             "model": _redact_text(projections["model"]),
             "provider": _redact_text(projections["provider"]),
             "actions": _redact_tree(actions),

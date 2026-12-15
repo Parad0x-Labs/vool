@@ -88,12 +88,18 @@ def _local_judge_for(agent: Any, source_context: dict, session_id: str) -> Any |
             metadata = (getattr(manifest, "metadata", None) or {}) if manifest is not None else {}
             model = str(getattr(manifest, "model_name", "") or "").strip()
             ollama = str(metadata.get("runtime_family") or "").strip().lower() == "ollama"
+            requested = _requested_ollama_model(source_context)
+            explicit_pin = bool(
+                requested
+                or str(source_context.get("model_routing_mode") or "").strip().lower() == "manual"
+            )
             named = (model, str(metadata.get("bundle_role") or "general")) if model and ollama else None
-            named = named or _requested_ollama_model(source_context) or _registered_chat_model(
+            named = named or requested or _registered_chat_model(
                 router, in_use=str(source_context.get("runtime_model_in_use") or ""))
-            if named is not None:
+            if named is not None and not explicit_pin:
                 # VOOL's judgements are asked of a model they were proven on when the machine has one that fits
-                # (core.judgement_model_record); the turn's own model otherwise.
+                # (core.judgement_model_record); an explicit manual model pin keeps the owner's selected model
+                # so arbitration never silently loads a second local model behind the user's back.
                 from core.judgement_model_record import judge_model_for
 
                 judge_tag = judge_model_for(named[0])
