@@ -48,13 +48,13 @@ jobs:
     # deadline exceeded twice), so execution is partitioned across parallel
     # matrix jobs. Every collected test file runs in exactly one shard.
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Draft pull request notice
         # Says on the run page why the shards, macOS and build jobs show as skipped.
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: >-
-          echo "::notice title=Draft PR - verify only::The full suite (10 shards, macOS, build)
+          echo "::notice title=Draft PR - verify only::The full suite (16 shards, macOS, build)
           runs when this pull request is marked ready for review. This run is not merge evidence."
       - uses: actions/checkout@v7
         with:
@@ -102,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        shard: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -295,7 +295,7 @@ jobs:
           # round-robin, the previous partition) with a ::warning:: — coverage is never
           # reduced and no test is ever skipped.
           python ops/shard_resolver.py \
-            --shard "${{ matrix.shard }}" --shards 10 \
+            --shard "${{ matrix.shard }}" --shards 16 \
             --files .verification-logs/linux-collected.txt \
             --weights ops/shard_weights.json \
             --output ".verification-logs/shard-${{ matrix.shard }}-files.txt"
@@ -412,7 +412,7 @@ jobs:
 
   build:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.focused_ci && 'diagnostic-unused-build' || 'build' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [verify, tests, macos]
     steps:
       - uses: actions/checkout@v7
@@ -441,7 +441,7 @@ jobs:
   focused_ci_diagnostics:
     name: focused-ci-diagnostics-not-merge-gate
     if: github.event_name == 'workflow_dispatch' && inputs.focused_ci
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -742,9 +742,9 @@ jobs:
           # reduced and no test is ever skipped.
           : > .verification-logs/selected-files.txt
           for shard in $SELECTED_SHARDS; do
-            case "$shard" in [0-9]) ;; *) echo "::error::not a shard number: $shard"; exit 1 ;; esac
+            case "$shard" in [0-9]|1[0-5]) ;; *) echo "::error::not a shard number: $shard"; exit 1 ;; esac
             python ops/shard_resolver.py \
-              --shard "$shard" --shards 10 \
+              --shard "$shard" --shards 16 \
               --files .verification-logs/linux-collected.txt \
               --weights ops/shard_weights.json \
               --output ".verification-logs/shard-$shard-files.txt"

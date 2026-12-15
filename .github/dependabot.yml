@@ -1,15 +1,18 @@
 version: 2
-# Only ecosystems this repo actually has. npm and cargo were configured at "/" with no
-# package.json or Cargo.toml anywhere in the tree, so both failed every week and left
-# main permanently red -- which is how a real failure gets ignored.
+# Only ecosystems this repo actually has. Python uses uv so Dependabot updates
+# uv.lock alongside pyproject.toml instead of leaving uv sync --locked red.
 updates:
-  # pip / Python
-  - package-ecosystem: "pip"
+  # Python (uv)
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    groups:
+      python-dependencies:
+        patterns:
+          - "*"
     labels: ["dependencies", "security"]
 
   # GitHub Actions
