@@ -397,17 +397,38 @@ def _turn_forbids(node: ConductorNode, ctx: NodeContext, toolset: str) -> bool:
     clause whose domain is `weather` alone, so the market node still runs.
     """
     from core.retrieval_constraints import analyze_retrieval_constraints
+    from core.turn_prohibitions import conserve_retrieval_constraints
 
     original = ""
     shared = getattr(ctx, "shared_context", None)
     if shared is not None:
         original = str(getattr(shared, "original_request", "") or "").strip()
-    constraints = analyze_retrieval_constraints(original or node.request_text)
+    constraints = conserve_retrieval_constraints(
+        analyze_retrieval_constraints(original or node.request_text),
+        dict(ctx.source_context or {}),
+    )
     return bool(
         constraints.forbids_all_tools
         or constraints.forbids_external_retrieval
         or constraints.forbids(toolset)
     )
+
+
+def _turn_forbids_tools(node: ConductorNode | None, ctx: NodeContext) -> bool:
+    """Whether conserved turn prohibitions or the whole turn text forbid tool execution."""
+    from core.retrieval_constraints import analyze_retrieval_constraints
+    from core.turn_prohibitions import conserve_retrieval_constraints
+
+    original = ""
+    shared = getattr(ctx, "shared_context", None)
+    if shared is not None:
+        original = str(getattr(shared, "original_request", "") or "").strip()
+    fallback_text = str(getattr(node, "request_text", "") or "") if node is not None else ""
+    constraints = conserve_retrieval_constraints(
+        analyze_retrieval_constraints(original or fallback_text),
+        dict(ctx.source_context or {}),
+    )
+    return bool(constraints.forbids_all_tools)
 
 
 def _raise_door_refusal(outcome: Any) -> None:
@@ -645,6 +666,10 @@ def _search_workspace(ctx: NodeContext, query: str, *, limit: int = 60) -> dict[
     code, and letting documentation outrank it produces an answer that is about what the project
     SAYS rather than about what it DOES.
     """
+    if _turn_forbids_tools(None, ctx):
+        from core.conductor.scheduler import ConductorPolicyRefusalError
+
+        raise ConductorPolicyRefusalError("this turn forbids tool execution, so workspace search was refused")
     if ctx.run_tool_intent is None:
         raise ValueError("no tool seam available for workspace investigation")
     execution = ctx.run_tool_intent(
@@ -4597,6 +4622,10 @@ def _machine_expand(request_text: str) -> list[dict[str, Any]]:
 
 def _machine_run(node: ConductorNode, ctx: NodeContext) -> dict[str, Any]:
     """Execute the bound machine read through the ONE permission-gated tool seam."""
+    if _turn_forbids_tools(node, ctx):
+        from core.conductor.scheduler import ConductorPolicyRefusalError
+
+        raise ConductorPolicyRefusalError("this turn forbids tool execution, so the machine read was refused")
     if ctx.run_tool_intent is None:
         raise ValueError("no tool seam available for a machine observation")
     intent = str(node.arguments.get("intent") or "")

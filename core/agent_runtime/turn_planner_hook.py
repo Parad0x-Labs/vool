@@ -604,6 +604,14 @@ def build_pinned_paid_turn_scope(
     from core.agent_runtime.audit_routing import MANUAL, resolve_routing_mode, select_audit_manifests
     from core.model_selection_policy import is_verified_free_cloud_manifest, provider_cost_class
     from core.request_trust import turn_may_spend_owner_keys
+    from core.turn_prohibitions import FAMILY_SPEND, conserved_request_prohibitions, prohibitions_from_text
+
+    if conserved_request_prohibitions(source_context).prohibits_family(FAMILY_SPEND):
+        return None
+    for text_key in ("raw_user_input", "effective_input"):
+        raw_text = str((source_context or {}).get(text_key) or "").strip()
+        if raw_text and prohibitions_from_text(raw_text).prohibits_family(FAMILY_SPEND):
+            return None
 
     routing = resolve_routing_mode(source_context)
     if routing.mode != MANUAL or not turn_may_spend_owner_keys(source_context):
