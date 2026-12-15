@@ -27,14 +27,39 @@ _HEAD = (
     "- You cannot change anything yourself. New folders, moves, renames and new files go through "
     "propose_change with ops (look at the folder first so every path is real); the owner sees the change "
     "and approves it. You never delete.\n"
-    "- Do not mention tools, JSON or these rules in your answer.\n"
+    '- Do not mention tools, internal tool names (such as workspace.* or machine.*), JSON or these rules in your answer.\n'
 )
 _TAIL = '{"answer": "..."}  your final reply to the owner\nReply with exactly one JSON object and nothing else.'
 
 
-def build_system_prompt(registry: Registry) -> str:
+_CLOUD_QUALITY_GUIDANCE = (
+    "\nCloud precision and quality standards:\n"
+    "- Answer every part of the owner's request directly, completely, and concisely without filler, "
+    "apologies, or meta-commentary about your steps.\n"
+    "- Exact numbers and table/CSV math: whenever a file contains ledger lines, prices, quantities, "
+    "or percentages (CSV, TSV, Markdown tables, invoices, receipts), list or inspect every relevant "
+    "row before computing totals. Do not estimate, drop rows, or round intermediate values.\n"
+    "- Exact path and non-substitution: when the owner names a specific path or folder and it does not "
+    "exist or is empty, report that exact fact clearly instead of reading a similarly named file from "
+    "another folder.\n"
+    "- Multi-step discipline: combine independent look-ups sensibly, read full relevant sections before "
+    "concluding, and cross-check figures, dates, and names directly against tool output.\n"
+    "- Multilingual fidelity: reply naturally in the language the owner wrote in while keeping original "
+    "file names, paths, numbers, currencies, and proper nouns verbatim from the files.\n"
+    "- Thorough verification: check ambiguous matches by reading surrounding context rather than assuming "
+    "from filenames alone, clearly distinguish observed facts from missing information, and state exact "
+    "units, timestamps, and constraints without extrapolating unseen details.\n"
+    "- Clean presentation: keep answers well-structured with plain headings or short bullet points when "
+    "reporting multiple items or breakdowns, and never leak internal tool names or JSON payloads."
+)
+
+
+def build_system_prompt(registry: Registry, *, cloud_quality_guidance: bool = False) -> str:
     lines = [spec.doc for spec in registry.tools() if spec.doc]
-    return _HEAD + "Tools (reply with ONE JSON object per step):\n" + "\n".join(lines) + "\n" + _TAIL
+    prompt = _HEAD + "Tools (reply with ONE JSON object per step):\n" + "\n".join(lines) + "\n" + _TAIL
+    if cloud_quality_guidance:
+        return prompt + _CLOUD_QUALITY_GUIDANCE
+    return prompt
 
 
 STEP_LIMIT_NUDGE = 'Step limit reached. Reply now with {"answer": "..."} using only what you found.'

@@ -295,3 +295,47 @@ def test_close_denied_waiting_attempt_marks_attempt_and_execution_terminal(tmp_p
     assert after["lifecycle_state"] == AttemptLifecycle.REFUSED_POLICY.value
     assert after["terminal_reason"] == "permission_denied"
     assert after["completed_at"] is not None
+
+
+def test_clean_loop_strips_leaked_internal_tool_names_without_touching_filenames() -> None:
+    from core.clean_loop.loop import _sanitize_internal_tool_mentions
+
+    de_reply = "Ich habe `workspace.read_file` geprüft: die Datei existiert nicht."
+    cleaned_de = _sanitize_internal_tool_mentions(de_reply)
+    assert "workspace.read_file" not in cleaned_de
+    assert "die Datei existiert nicht." in cleaned_de
+
+    en_reply = "Checked with machine.find_file and workspace.list_files (profile.remember) for notes.txt, workspace.json, and machine.log."
+    cleaned_en = _sanitize_internal_tool_mentions(en_reply)
+    assert "machine.find_file" not in cleaned_en
+    assert "workspace.list_files" not in cleaned_en
+    assert "profile.remember" not in cleaned_en
+    assert "()" not in cleaned_en
+    assert "notes.txt" in cleaned_en
+    assert "workspace.json" in cleaned_en
+    assert "machine.log" in cleaned_en
+
+
+def test_clean_loop_cloud_quality_prompt_clears_cache_minimum_while_local_stays_compact(tmp_path: Path) -> None:
+    from core.clean_loop.hook import default_registry
+    from core.clean_loop.loop import run_loop
+    from core.clean_loop.prompt import build_system_prompt
+    from core.clean_loop.registry import ToolContext
+
+    reg = default_registry()
+    local_prompt = build_system_prompt(reg, cloud_quality_guidance=False)
+    cloud_prompt = build_system_prompt(reg, cloud_quality_guidance=True)
+    assert len(local_prompt) < 3000
+    assert len(cloud_prompt) >= 4100
+    assert cloud_prompt == build_system_prompt(reg, cloud_quality_guidance=True)
+
+    seen_systems: list[str] = []
+
+    def _brain(messages):
+        seen_systems.append(messages[0]["content"])
+        return '{"answer": "ok"}'
+
+    ctx = ToolContext(home=tmp_path, source_context={}, ask="hello")
+    res = run_loop("hello", brain=_brain, registry=reg, ctx=ctx, cloud_quality_guidance=True)
+    assert res.answer == "ok"
+    assert seen_systems and seen_systems[0] == cloud_prompt

@@ -180,10 +180,12 @@ def test_other_lanes_send_what_they_sent_before(monkeypatch):
         metadata={"cost_class": "paid_cloud", "runtime_family": "openai-compatible"},
         runtime_config={"base_url": "https://openrouter.ai/api/v1", "api_path": "/chat/completions", "timeout_seconds": 5.0},
     )
-    for manifest in (openai_lane, openrouter_claude):
+    for manifest, disable_flag in ((openai_lane, False), (openrouter_claude, True)):
         adapter = OpenAICompatibleAdapter(manifest)
         request = ModelRequest(task_kind="chat", prompt="second question", messages=_history())
-        with mock.patch.object(adapter, "_dispatch_credential", return_value="sk-x"), mock.patch(
+        with (runtime_flags.override(FLAG, False) if disable_flag else mock.patch.dict({}, {})), mock.patch.object(
+            adapter, "_dispatch_credential", return_value="sk-x"
+        ), mock.patch(
             "adapters.openai_compatible_adapter.requests.post", return_value=_ok(reply)
         ) as post:
             adapter.run_text_task(request)
@@ -391,3 +393,32 @@ def test_an_unmarked_claude_call_without_cache_counts_settles_plain(monkeypatch)
     request = ModelRequest(task_kind="chat", prompt="hi", messages=[{"role": "user", "content": "hi"}])
     _, result = _send(adapter, request, usage={"input_tokens": 3200, "output_tokens": 100})
     assert _response_actual_usd(manifest, result) == pytest.approx(0.00032 + 0.00005)
+
+
+def test_pure_static_multi_step_claude_api_marks_system_and_last_prior_user(monkeypatch):
+    from core.prompt_cache import CACHE_BREAKPOINTS_SENT_KEY, count_cache_breakpoints
+
+    adapter = OpenAICompatibleAdapter(_claude_lane(monkeypatch))
+    static_steps = [
+        {"role": "system", "content": LEAD},
+        {"role": "user", "content": "step 1 query"},
+        {"role": "assistant", "content": '{"tool": "find", "query": "budget"}'},
+        {"role": "user", "content": "[tool result]\nbudget.csv"},
+        {"role": "assistant", "content": '{"tool": "read_file", "path": "budget.csv"}'},
+        {"role": "user", "content": "[tool result]\nrow1,10.00\nrow2,20.00"},
+    ]
+    request = ModelRequest(task_kind="chat", prompt="step", messages=static_steps)
+    body, result = _send(adapter, request, usage={"input_tokens": 200, "output_tokens": 20})
+    assert ".system[0]" in _markers(body)
+    assert _markers(body["messages"]) == ["[2].content[0]"]
+    assert body["messages"][2]["content"][0]["cache_control"] == EPHEMERAL
+    assert count_cache_breakpoints(static_steps) == 0  # input never mutated
+    assert result.usage.get(CACHE_BREAKPOINTS_SENT_KEY) == 2
+    # Sealed unmarking round-trips back to plain strings identically
+    from core.prompt_cache import CachePlan, apply_prefix_breakpoint
+
+    marked_msgs, _, count = apply_prefix_breakpoint(
+        static_steps, None, CachePlan(True, "claude_messages_api", 1.25, marks_request_prefix=True)
+    )
+    assert count == 2
+    assert unmarked_messages(marked_msgs) == static_steps

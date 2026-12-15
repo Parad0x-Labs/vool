@@ -743,6 +743,7 @@ def _run_admitted(
             # Evidence the last turn read is a look already: a follow-up answered from it needs no reminder to look.
             looked=bool(prior_evidence.strip()),
             reply_language=_reply_language(text, context),
+            cloud_quality_guidance=not brain_kind.get("local", True),
         )
         read_nothing = not productive_steps(loop_result)
         # A find's lines are where words matched, not a document read: an answer built on them alone stands on a
