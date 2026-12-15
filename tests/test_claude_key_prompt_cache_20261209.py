@@ -394,7 +394,12 @@ def test_an_unmarked_claude_call_without_cache_counts_settles_plain(monkeypatch)
 
 
 def test_pure_static_multi_step_claude_api_opt_in_marks_system_and_last_prior_user(monkeypatch):
-    from core.prompt_cache import CACHE_BREAKPOINTS_SENT_KEY, CachePlan, apply_prefix_breakpoint, count_cache_breakpoints
+    from core.prompt_cache import (
+        CACHE_BREAKPOINTS_SENT_KEY,
+        CachePlan,
+        apply_prefix_breakpoint,
+        count_cache_breakpoints,
+    )
 
     adapter = OpenAICompatibleAdapter(_claude_lane(monkeypatch))
     static_steps = [

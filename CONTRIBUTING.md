@@ -145,8 +145,10 @@ vulnerability details that should not be public.
 - **Issues**: use the issue templates for bugs and feature requests.
 - **Security**: see [SECURITY.md](SECURITY.md).
 
-Contributors keep their own accurate authorship: commit and author metadata should
-identify whoever is actually responsible for the change.
+External contributors keep their own accurate Git identity. Maintainer-authorized automated
+changes follow the commit identity rules in [AGENTS.md](AGENTS.md), while engineering reports and
+handovers record executor and reviewer attribution accurately. All contributors follow the
+[Engineering Constitution](docs/engineering/CONSTITUTION.md).
 
 ## License
 

@@ -1,13 +1,18 @@
 # AGENTS.md
 
-Instructions for any automated agent or contributor working in this repository. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) first: its *Definition of done*, *Test discipline* and
-*CI evidence and failures* sections are binding and are not repeated here.
+Instructions for any automated agent or contributor working in this repository. Read the canonical
+[Engineering Constitution](docs/engineering/CONSTITUTION.md) and [CONTRIBUTING.md](CONTRIBUTING.md)
+first: the Constitution's 15 non-negotiable rules and `CONTRIBUTING.md`'s *Definition of done*,
+*Test discipline* and *CI evidence and failures* sections are binding and are not repeated here.
 
 ## Working rules
 
-1. Keep going until the authorized work is complete; spending limits stay as set.
-2. Verify claims (handovers, audits, READMEs, earlier agents) against source and raw evidence.
+1. Stay within explicit authorization: authorization overrides persistence, so never treat "keep
+   going" as permission to push, merge, tag, spend paid credits, or alter protected systems.
+2. Verify claims (handovers, audits, READMEs, earlier agents) and inspect `git status`, active
+   branch, pinned base revision, and diffs before editing. Recover from a local outside-repo
+   handover after interruptions or capacity errors without replaying uncertain side effects.
+3. Verify which instruction files the active tool actually loads rather than assuming discovery.
 3. Confirm the execution environment before preparing it or running tests.
 4. Identify the exact source: commit, working-tree changes, relevant untracked files,
    configuration and hashes. A commit hash alone does not identify a dirty candidate.
@@ -119,7 +124,7 @@ as in the guide's Route B).
 
 ## Fast local checks
 
-Use Python 3.12.13 and the exact tool pins in `pyproject.toml` (pytest, ruff 0.17.6).
+Use Python 3.12.13 and the exact tool pins in `pyproject.toml` (`pytest`, `ruff==0.17.6`).
 
     python -m pip install -e ".[dev,browser,companion,evm]"   # same extras CI installs
     python -m ruff check .                                    # pinned ruff, whole repo
@@ -127,15 +132,17 @@ Use Python 3.12.13 and the exact tool pins in `pyproject.toml` (pytest, ruff 0.1
                                                               # canonical collection, as CI runs it
     python3.12 ops/verify.py --workers 4 --tail-lines=200     # the lint/collection/stable-shard gate
 
-To find which CI shard holds a file, run `ops/shard_resolver.py` the way `ci.yml` does
-(`--shard N --shards 10 --files <collected list> --weights ops/shard_weights.json`).
+To find which CI shard holds a file, inspect `.github/workflows/ci.yml` for the current matrix
+shard count (`N`) and run `ops/shard_resolver.py`
+(`--shard <k> --shards <N> --files <collected list> --weights ops/shard_weights.json`).
 
-Then run the affected test files plus the previously working affected scope (rule 9). Run a
-full shard or the whole suite only when a cross-cutting dependency or a required gate calls
-for it. CI (verify, ten test shards, macOS, build, CodeQL) remains the merge gate; a local pass
-never replaces it, and an old head's green never covers a new head. A draft pull request runs
-`verify` only: mark it ready to start the full gate, and convert it back to draft to hold it
-(that cancels the full round in flight). A draft's green `verify` is not merge evidence.
+Then run the affected test files plus the previously working affected scope (cumulative regression).
+Run a full shard or the whole suite only when a cross-cutting dependency or a required gate calls
+for it. CI (`verify`, the Linux test shards in `.github/workflows/ci.yml`, `macos`, `build`,
+`CodeQL`) remains the merge gate; a local pass never replaces it, and an old head's green never
+covers a new head. A draft pull request runs `verify` only: mark it ready to start the full gate,
+and convert it back to draft to hold it (that cancels the full round in flight). A draft's green
+`verify` is not merge evidence.
 
 ## Change impact
 
@@ -161,7 +168,8 @@ fix the cause and record the same way.
 
 ## Evidence
 
-Every pull request names the exact tested commit, the commands run, pass/fail denominators,
-what user workflow was proven and the remaining limits. Keep raw logs, failed attempts and
-baselines in the maintainer's workspace; do not commit machine-local paths, private notes or
-generated runtime data.
+Every pull request or handover names the exact tested commit, owning path, why the old behavior
+failed, affected contracts/rollback steps, new dependencies or extra model calls if any, the
+commands run, raw pass/fail denominators, what user workflow was proven and the remaining limits.
+Keep raw logs, failed attempts and baselines in the maintainer's workspace; do not commit
+machine-local paths, private notes or generated runtime data.
