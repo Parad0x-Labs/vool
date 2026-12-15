@@ -615,10 +615,13 @@ def author_certification(
         except Exception:
             status = {"state": "unknown"}
         state = str(status.get("state") or "unknown")
+        normalized_state = state.strip().lower()
+        provider_name = str(getattr(manifest, "provider_name", "") or "").strip().lower()
         use_anyway = state != "verified" and owner_chose_use_anyway(manifest, db_path=db_path)
         strict_required = strict_local_certification_required()
         enabled_operator = (
-            state != "verified"
+            normalized_state in {"", "unknown", "not_checked"}
+            and provider_name != "custom-byok"
             and not use_anyway
             and not strict_required
             and bool(getattr(manifest, "enabled", True))

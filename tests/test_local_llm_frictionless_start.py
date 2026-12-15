@@ -74,6 +74,34 @@ def test_unchecked_local_model_is_immediately_eligible_by_default(isolated_home)
         assert verdict is not None and verdict.eligible is True
 
 
+def test_failed_local_model_and_unchecked_custom_byok_remain_gated_by_default(isolated_home) -> None:
+    local = _local_manifest()
+    with mock.patch("core.local_model_tool_certification.certification_applies", return_value=True), mock.patch(
+        "core.local_model_tool_certification.certification_status",
+        return_value={"state": "incompatible", "run_id": "run-fail"},
+    ):
+        cert = authorship.author_certification(local, use_cache=False)
+        assert cert.certified is False
+        assert cert.state == "incompatible"
+        assert cert.source == authorship.CERTIFICATION_SOURCE_NONE
+
+    custom = ModelProviderManifest(
+        provider_name="custom-byok",
+        model_name="lab/one",
+        source_type="http",
+        adapter_type="openai_compatible",
+        runtime_config={"base_url": "http://127.0.0.1:18080/v1"},
+        metadata={"runtime_family": "openai-compatible"},
+    )
+    with mock.patch("core.local_model_tool_certification.certification_applies", return_value=True), mock.patch(
+        "core.local_model_tool_certification.certification_status",
+        return_value={"state": "unknown", "run_id": ""},
+    ):
+        custom_cert = authorship.author_certification(custom, use_cache=False)
+        assert custom_cert.certified is False
+        assert custom_cert.source == authorship.CERTIFICATION_SOURCE_NONE
+
+
 def test_strict_preference_or_env_reenables_certification_gate(isolated_home, monkeypatch) -> None:
     manifest = _local_manifest()
     with mock.patch("core.local_model_tool_certification.certification_applies", return_value=True), mock.patch(

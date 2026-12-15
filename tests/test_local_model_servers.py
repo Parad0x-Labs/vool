@@ -730,12 +730,10 @@ def _listing_row() -> dict:
     return _json(listing)["servers"][0]
 
 
-def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(stand_in, clean_lanes, no_overrides, monkeypatch) -> None:
+def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(stand_in, clean_lanes, no_overrides) -> None:
     """The owner's rule (2026-11-30): a power user may use a model that failed its check anyway. It writes plain
     answers; the check verdict itself is untouched, and Stop using it puts the refusal back."""
     from core import final_answer_authorship as authorship
-
-    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
 
     manifest, check = _failed_lane(stand_in)
     assert authorship.author_certification(manifest).certified is False
@@ -755,7 +753,7 @@ def test_use_anyway_lets_a_failed_model_write_plain_answers_and_turns_back_off(s
     assert _listing_row()["use_anyway"] is False
 
 
-def test_a_use_anyway_model_answers_with_tools_like_any_model(stand_in, clean_lanes, no_overrides, monkeypatch) -> None:
+def test_a_use_anyway_model_answers_with_tools_like_any_model(stand_in, clean_lanes, no_overrides) -> None:
     """The owner's rule (2026-11-30): Use anyway means chat AND tools; only the warning line marks it. The call
     fence (the refusal before a final answer is written) lets it through, and a tool call goes on
     the wire with its tools."""
@@ -763,8 +761,6 @@ def test_a_use_anyway_model_answers_with_tools_like_any_model(stand_in, clean_la
     from core import final_answer_authorship as authorship
     from core.cloud_provider_contract import CloudToolDefinition
     from core.model_registry import ModelRegistry
-
-    monkeypatch.setenv("VOOL_REQUIRE_LOCAL_MODEL_CERTIFICATION", "1")
 
     manifest, check = _failed_lane(stand_in)
     fence = dict(manifest=manifest, source_context={}, output_mode="plain_text", request_text="hi")

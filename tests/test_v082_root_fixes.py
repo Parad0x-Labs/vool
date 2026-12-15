@@ -297,23 +297,24 @@ def test_close_denied_waiting_attempt_marks_attempt_and_execution_terminal(tmp_p
     assert after["completed_at"] is not None
 
 
-def test_clean_loop_strips_leaked_internal_tool_names_without_touching_filenames() -> None:
-    from core.clean_loop.loop import _sanitize_internal_tool_mentions
+def test_clean_loop_preserves_technical_dotted_identifiers_without_regex_corruption(tmp_path: Path) -> None:
+    from core.clean_loop.hook import default_registry
+    from core.clean_loop.loop import run_loop
+    from core.clean_loop.registry import ToolContext
 
-    de_reply = "Ich habe `workspace.read_file` geprüft: die Datei existiert nicht."
-    cleaned_de = _sanitize_internal_tool_mentions(de_reply)
-    assert "workspace.read_file" not in cleaned_de
-    assert "die Datei existiert nicht." in cleaned_de
-
-    en_reply = "Checked with machine.find_file and workspace.list_files (profile.remember) for notes.txt, workspace.json, and machine.log."
-    cleaned_en = _sanitize_internal_tool_mentions(en_reply)
-    assert "machine.find_file" not in cleaned_en
-    assert "workspace.list_files" not in cleaned_en
-    assert "profile.remember" not in cleaned_en
-    assert "()" not in cleaned_en
-    assert "notes.txt" in cleaned_en
-    assert "workspace.json" in cleaned_en
-    assert "machine.log" in cleaned_en
+    reg = default_registry()
+    technical_reply = (
+        "You can inspect `workspace.read_file` or call `memory.search` in that module, "
+        "alongside notes.txt and workspace.json."
+    )
+    ctx = ToolContext(home=tmp_path, source_context={}, ask="How does that module read files?")
+    res = run_loop(
+        "How does that module read files?",
+        brain=lambda _messages: f'{{"answer": "{technical_reply}"}}',
+        registry=reg,
+        ctx=ctx,
+    )
+    assert res.answer == technical_reply
 
 
 def test_clean_loop_cloud_quality_prompt_clears_cache_minimum_while_local_stays_compact(tmp_path: Path) -> None:

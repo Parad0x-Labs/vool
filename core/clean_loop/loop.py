@@ -90,38 +90,6 @@ class BoundaryStop(RuntimeError):
 
 _TRAILING_COMMA_RE = re.compile(r",(\s*[}\]])")
 _ANSWER_KEY_RE = re.compile(r'\{\s*"answer"\s*:\s*(?=")')
-_INTERNAL_TOOL_NAMESPACES = (
-    "workspace|machine|profile|operator|browser|memory|calendar|email|web|shell|files|notes"
-)
-_FILE_EXT_RE = re.compile(
-    r"^(?:txt|pdf|csv|tsv|md|json|yaml|yml|toml|py|js|ts|html|css|xml|log|docx|xlsx|pptx|zip|png|jpg|jpeg|gif|svg|sh|db|sqlite)$",
-    re.IGNORECASE,
-)
-_INTERNAL_TOOL_MENTION_RE = re.compile(
-    rf"(?P<prefix>(?:^|(?<=[\s(\[\"'`,:;])))(?P<bt>`?)(?P<ns>{_INTERNAL_TOOL_NAMESPACES})\.(?P<verb>[a-z][a-z0-9_]*)(?P=bt)\b"
-)
-
-
-def _sanitize_internal_tool_mentions(answer: str) -> str:
-    """Remove leaked internal dotted tool identifiers (e.g. `workspace.read_file`) without altering filenames."""
-    text = str(answer or "")
-    if not text or "." not in text:
-        return text
-
-    def _replace(match: re.Match[str]) -> str:
-        verb = match.group("verb")
-        if "_" not in verb and _FILE_EXT_RE.match(verb):
-            return match.group(0)
-        return ""
-
-    cleaned = _INTERNAL_TOOL_MENTION_RE.sub(_replace, text)
-    if cleaned == text:
-        return text
-    cleaned = re.sub(r"\(\s*\)", "", cleaned)
-    cleaned = re.sub(r"[ \t]+([,.;:!?])", r"\1", cleaned)
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\n[ \t]+", "\n", cleaned)
-    return cleaned.strip()
 
 
 def parse_action(text: str) -> dict[str, Any]:
@@ -407,13 +375,11 @@ def run_loop(
     result.proposals = list(ctx.proposals)
     if not result.answer:
         result.answer = GAVE_UP_TEXT if result.stopped == "max_steps" else NO_REPLY_TEXT
-    result.answer = _sanitize_internal_tool_mentions(result.answer)
     for _name, gate in registry.answer_gates():
         try:
             result.answer = str(gate(result.answer, result) or result.answer)
         except Exception:
             continue
-    result.answer = _sanitize_internal_tool_mentions(result.answer)
     return result
 
 
