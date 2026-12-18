@@ -1,8 +1,17 @@
+> [!IMPORTANT]
+> **VOOL Legacy — The original architecture**
+>
+> This repository contains the original VOOL architecture and remains available under the MIT license as an open-source historical and technical reference.
+>
+> Active development is transitioning to **VOOL 1.0 GOBLIN**, a ground-up architectural rebuild currently undergoing final validation.
+>
+> Existing releases, installation instructions, documentation, and contributor acknowledgements remain available. **[v0.8.1-beta](https://github.com/Parad0x-Labs/vool/releases/tag/v0.8.1-beta)** is the final published legacy release. [Browse all releases](https://github.com/Parad0x-Labs/vool/releases).
+
 <p align="center">
   <img src="docs/assets/vool-flag-banner.png" alt="VOOL flag — your machine, your agent" width="100%" />
 </p>
 
-<h1 align="center">VOOL</h1>
+<h1 align="center">VOOL Legacy</h1>
 
 <p align="center"><img src="docs/assets/vool-tagline.svg" alt="Remembers more. Spends less. Runs on your machine." width="560" /></p>
 
