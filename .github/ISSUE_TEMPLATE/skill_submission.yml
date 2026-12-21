@@ -1,0 +1,25 @@
+name: Skill Recipe Proposal
+description: Share or propose a local SKILL.md recipe for the VOOL Skills Hub
+title: "[Skill]: "
+labels: ["skill"]
+body:
+  - type: input
+    id: skill_name
+    attributes:
+      label: Skill Name & ID
+      placeholder: "Security Diff Auditor (security-diff-auditor)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What task does this Skill teach?
+      description: Remember — Skills in VOOL are pure instructions and never grant hidden tool or shell permissions.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Draft SKILL.md Instructions / Example Prompt
+    validations:
+      required: true

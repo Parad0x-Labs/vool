@@ -1,0 +1,11 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # Uncomment once desktop/src-tauri/Cargo.toml is pushed to this repository:
+  # - package-ecosystem: "cargo"
+  #   directory: "/desktop/src-tauri"
+  #   schedule:
+  #     interval: "weekly"

@@ -1,0 +1,192 @@
+<p align="center">
+  <img src="docs/assets/vool-flag-banner.png" alt="VOOL — Your machine, your agent" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/vool-icon.png" alt="VOOL wool emblem" width="84" />
+</p>
+
+<h1 align="center">VOOL &nbsp;<sub><code>v1.0 · Goblin Edition</code></sub></h1>
+
+<p align="center">
+  <img src="docs/assets/vool-tagline.svg" alt="0 npm deps. Remembers locally. Spends less." width="640" />
+</p>
+
+<p align="center">
+  <strong>The local-first personal AI workbench built on pure Node.js stdlib + native Tauri v2.</strong><br />
+  Free &amp; MIT-licensed · No account · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Local Ollama or 1,000+ OpenRouter models.
+</p>
+
+<p align="center">
+  <a href="#install"><img src="https://img.shields.io/badge/edition-v1.0_Goblin-ea580c?style=for-the-badge&labelColor=1c1917" alt="VOOL v1.0 Goblin Edition" /></a>
+  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/runtime_deps-0_npm_packages-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies" /></a>
+  <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/peak_RAM-~115_MiB-eee8d5?style=for-the-badge&labelColor=1c1917" alt="~115 MiB peak runtime RAM" /></a>
+  <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/tokens-3--12.5x_fewer-eee8d5?style=for-the-badge&labelColor=1c1917" alt="3 to 12.5x fewer tokens" /></a><br />
+  <a href="../../actions/workflows/ci.yml"><img src="../../actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="../../actions/workflows/security.yml"><img src="../../actions/workflows/security.yml/badge.svg" alt="Security" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5" alt="MIT License" /></a>
+  <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5" alt="Discord community" /></a>
+</p>
+
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#why-goblin-edition"><strong>Why Goblin Edition</strong></a> ·
+  <a href="#sealed-competitive-benchmarks"><strong>Benchmarks</strong></a> ·
+  <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
+  <a href="CONTRIBUTING.md"><strong>Contribute</strong></a> ·
+  <a href="FOR-AI-AGENTS.md"><strong>Facts with Proof</strong></a> ·
+  <a href="SECURITY.md"><strong>Security</strong></a>
+</p>
+
+> **What is Goblin Edition?** All `v1.x` releases of **VOOL** run on the **Goblin** engine — a ground-up rewrite replacing the `0.8.x` Python monolith with a zero-dependency Node.js `>=22.13.0` (`node:sqlite`) core and a thin **Tauri v2** native desktop shell. Looking for the Python `0.8.x` beta? It lives in `Parad0x-Labs/vool-legacy`.
+
+---
+
+## Inside the Workbench
+
+<p align="center">
+  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL v1.0 Goblin Edition workbench — governed workspace audit with live cloud token, cache hit %, and USD cost meter" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/ui-model-picker.png" alt="Folded OpenRouter model picker with Free & Trial models, Favorites, and live per-1M pricing" width="100%" />
+      <p align="center"><sub><strong>Instant Local ↔ Cloud Switch:</strong> Folded OpenRouter picker orders <em>Free &amp; Trial</em> → <em>★ Favorites</em> → alphabetical families with live <code>$in / $out</code> pricing and real-time cache/cost meters.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/ui-skills-hub.png" alt="VOOL Skills & Plugins Hub — drop-in SKILL.md recipes and opt-in local MCP servers" width="100%" />
+      <p align="center"><sub><strong>Skills &amp; Plugins Hub:</strong> Create or drop in <code>SKILL.md</code> workflows and opt-in stdio MCP tools. Disabled extensions consume <code>0</code> memory and <code>0</code> prompt tokens.</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Install
+
+### 1. Native Desktop App (Zero Terminal Required)
+
+The native **Tauri v2** desktop bundle ships its own verified Node 22 sidecar — **no terminal commands, no external browser, and no Node installation needed.**
+
+| Platform | Package | Bundle Size | Status |
+| :--- | :--- | :---: | :--- |
+| **macOS (Apple Silicon, M1+)** | `VOOL_<version>_aarch64.dmg` (`VOOL.app`) | `~41 MiB` | Ready (macOS 14+) |
+| **Linux (`x86_64` / `arm64`)** | `VOOL_<version>_amd64.deb` / `arm64.deb` | `~45 MiB` | Ready (Ubuntu 24.04+) |
+| **Portable Tarball (macOS & Linux)** | `vool-goblin-<version>-{macos,linux}-universal.tar.gz` | `~375 KiB` | Ready (`node >= 22.13.0`) |
+| **Windows 10/11 (`x64`)** | NSIS / MSI Desktop Installer & `.zip` | — | Pre-wired; final sign-off in progress |
+
+Every release publishes deterministic `SHA256SUMS.txt` digests so you can verify downloads offline before opening.
+
+### 2. Run from Source in 15 Seconds (Zero `npm install`)
+
+Because VOOL Goblin uses **only** Node.js built-in modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`), there is **no `node_modules` folder to download**:
+
+```bash
+git clone https://github.com/Parad0x-Labs/VOOL.git && cd VOOL
+
+# Prerequisites: Node.js >= 22.13.0 (includes built-in unflagged node:sqlite)
+node --version
+
+# Run all 198+ deterministic unit, security, privacy & cache-parity tests (~14s, $0 cloud spend)
+npm test
+
+# Launch the loopback workbench at http://127.0.0.1:41848
+npm start
+```
+
+Or use the lifecycle controller (`./goblin.sh prereq`, `./goblin.sh start --open-browser`, `./goblin.sh smoke`, `./goblin.sh status`, `./goblin.sh stop`).
+
+---
+
+## Why Goblin Edition
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong><code>0</code> Runtime npm Dependencies</strong><br /><br />
+      No supply-chain bloat, no 800 MB <code>node_modules</code>, no Electron Chromium tax. The persistent Node 22 + SQLite server idles around <code>~90–120 MiB</code> RSS — <strong>5×–10× lighter</strong> than competing local agents.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Private Memory Stays Local</strong><br /><br />
+      Facts you save carry across local Ollama chats automatically. Switch a chat to OpenRouter and <code>cloud_memory_policy: "exclude_all"</code> guarantees <strong><code>0%</code> of your private local memory is transmitted to cloud providers</strong> by default.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Local <code>$0</code> or 1,000+ Cloud Models</strong><br /><br />
+      Auto-detects local Ollama models at <code>$0.00</code> or connects your OpenRouter key with live pricing, <code>FREE</code> model grouping, favorites, Anthropic/OpenAI prompt caching, and exact settled USD meters per turn.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Governed Tools, Not Blind YOLO</strong><br /><br />
+      macOS confines shell commands with Apple Seatbelt (<code>workspace_sandbox</code>); Linux discloses unconfined host scope honestly before execution. Includes folder-access cards, 15-minute scoped single-command grants, and retry-spiral guards.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Deletion Recovery Vault</strong><br /><br />
+      When an agent deletes or replaces workspace files, VOOL moves originals into a local <strong>Recovery Vault</strong> instead of running irreversible <code>rm</code> — one click restores exact bytes and SHA-256 integrity.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Forensic Receipts &amp; Strict CSP</strong><br /><br />
+      Every turn records model digest, TTFT, prefill/decode timings, cached tokens, and tool decisions. The frontend enforces <code>style-src 'self'</code> with <code>0</code> <code>innerHTML</code> sinks and loopback-only Tauri IPC.
+    </td>
+  </tr>
+</table>
+
+---
+
+## Sealed Competitive Benchmarks
+
+<p align="center">
+  <img src="docs/assets/goblin-benchmark-card.svg" alt="VOOL Goblin Edition vs Hermes v1.0.0 and OpenClaw 2026.12.6 benchmark chart" width="100%" />
+</p>
+
+Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `concurrency = 1`, Apple M4 `24 GiB`, reconciled against OpenRouter `/api/v1/generation` billing records and `0.5s` continuous RAM sampling):
+
+| Model Lane | Platform | Full-16 Strict Pass | Total Tokens | Median TTFT | Pure Turn Wall | Peak Runtime RAM | Settled Cloud Cost | Private Memory Cloud Leak |
+| :--- | :--- | :---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **Local `qwen3.5:9b`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`110,721`** | **`599.5 ms`** | `783.2 s` | **`114.4 MiB`** | `$0.00` | **`0%`** |
+| Local `qwen3.5:9b` | Hermes `v1.0.0` | `12/16` (`75.0%`) | `807,439` | `2,673.5 ms` | **`760.7 s`** | `545.5 MiB` | `$0.00` | `0%` |
+| Local `qwen3.5:9b` | OpenClaw `2026.12.6` | `11/16` (`68.8%`) | `829,157` | `16,952.0 ms` | `899.7 s` | `1,120.1 MiB` | `$0.00` | `0%` |
+| **Cloud `claude-haiku-5.5`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`221,962`** | **`599.5 ms`** | **`102.4 s`** | **`120.4 MiB`** | **`$0.0142`** | **`0%` (`0/3` turns)** |
+| Cloud `claude-haiku-5.5` | Hermes `v1.0.0` | `13/16` (`81.3%`) | `773,650` | `991.5 ms` | `171.8 s` | `585.7 MiB` | `$0.0198` | Leaked (`2/3` turns) |
+| Cloud `claude-haiku-5.5` | OpenClaw `2026.12.6` | `13/16` (`81.3%`) | `678,900` | `1,308.5 ms` | `187.8 s` | `1,148.6 MiB` | `$0.0718` | Leaked (`2/3` turns) |
+| **Cloud `gpt-6-luna`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`55,029`** | `852.0 ms` | **`62.1 s`** | **`118.7 MiB`** | **`$0.0051`** | **`0%` (`0/3` turns)** |
+| Cloud `gpt-6-luna` | Hermes `v1.0.0` | `13/16` (`81.3%`) | `686,378` | `857.0 ms` | `228.1 s` | `553.0 MiB` | `$0.0316` | Leaked (`2/3` turns) |
+| Cloud `gpt-6-luna` | OpenClaw `2026.12.6` | `13/16` (`81.3%`) | `604,055` | **`836.5 ms`** | `221.6 s` | `1,191.7 MiB` | `$0.0242` | Leaked (`2/3` turns) |
+
+- **Why Goblin spends `3×–12.5×` fewer tokens:** Per-chat tool gating sends `0` tool schemas when tools are toggled off, keeps disabled Skills/MCP schemas out of the prompt (`0` overhead), and preserves a byte-identical static prefix for high KV-cache reuse.
+- **Full methodology, Common-14 denominator breakdown, paired common-success intersections, and failure taxonomy:** [docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md).
+
+---
+
+## Built for Fast External Contributions
+
+We designed this repository so outside developers can understand the codebase in 5 minutes and get CI feedback in **seconds, not hours**:
+
+- **Docs & Skill PRs finish CI in `~15 seconds`** via our scope-classified Docs Fast-Lane.
+- **Full runtime + security PR checks finish in `< 90 seconds`** (`npm test` runs 198+ deterministic checks in ~14s with zero `npm install`).
+- **24 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** — no bundler maze, no framework lock-in, no hidden build steps.
+
+| Want to... | Start here |
+| :--- | :--- |
+| **Understand the codebase layout & boundaries** | [Architecture & Module Map](docs/ARCHITECTURE.md) |
+| **Submit a bug fix, UI polish, or Skill PR** | [Contributing Guide](CONTRIBUTING.md) |
+| **Use Claude Code, Codex, Gemini, or Cursor on a PR** | [AI Coding Agent Rules (`AGENTS.md`)](AGENTS.md) |
+| **Verify every security, privacy & benchmark claim** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
+| **Report a security issue privately** | [Security Policy (`SECURITY.md`)](SECURITY.md) |
+
+---
+
+## Support VOOL
+
+VOOL is free, open-source, and MIT-licensed. If VOOL saves you time or money, consider starring the repository or [sponsoring Parad0x Labs on GitHub](https://github.com/sponsors/Parad0x-Labs). Sponsoring is completely optional and never gates features.
+
+---
+
+<p align="center">
+  Built by <a href="https://github.com/Parad0x-Labs"><strong>Parad0x Labs</strong></a> ·
+  Contributors: <a href="https://github.com/Parad0x-Labs"><strong>sls_0x</strong></a> ·
+  <a href="https://github.com/KAS-049"><strong>KAS</strong></a> ·
+  <a href="https://github.com/ermitdab"><strong>ermitdab</strong></a> ·
+  <strong>SteveON</strong> · <strong>P3dr0</strong>
+</p>
