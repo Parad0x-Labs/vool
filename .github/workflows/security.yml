@@ -1,0 +1,111 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 7 * * 1" # Weekly Monday 07:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  secret-and-policy-scan:
+    name: Secret scan & workflow guardrails
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks secret detection
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.24.2"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks git --no-banner --redact --verbose .
+      - name: Enforce bounded CI timeouts & least-privilege workflow permissions
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, yaml
+
+          max_allowed_timeout = 20
+          for wf in pathlib.Path(".github/workflows").glob("*.yml"):
+              data = yaml.safe_load(wf.read_text(encoding="utf-8"))
+              if "permissions" not in data:
+                  sys.exit(f"{wf}: top-level 'permissions' block is required")
+              for job_id, job in (data.get("jobs") or {}).items():
+                  t = job.get("timeout-minutes")
+                  if not isinstance(t, int) or t <= 0 or t > max_allowed_timeout:
+                      sys.exit(
+                          f"{wf} job '{job_id}': timeout-minutes must be set between 1 and {max_allowed_timeout} (got {t!r}) to prevent runaway CI"
+                      )
+          print("All workflows enforce explicit permissions and bounded timeouts (<= 20m).")
+          PY
+
+  dependency-review:
+    name: Dependency & Action vulnerability diff
+    # GitHub Dependency Review API is enabled automatically on public repositories.
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+
+  rust-advisory-audit:
+    name: Cargo security audit (Tauri shell)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if desktop Cargo.lock is present
+        id: check_cargo
+        run: |
+          if [ -f "desktop/src-tauri/Cargo.lock" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: taiki-e/install-action@cargo-audit
+        if: steps.check_cargo.outputs.present == 'true'
+      - name: Audit desktop/src-tauri/Cargo.lock
+        if: steps.check_cargo.outputs.present == 'true'
+        working-directory: desktop/src-tauri
+        run: cargo audit
+
+  codeql-js:
+    name: CodeQL static analysis (JS runtime)
+    # Runs automatically once the repository is public and JS runtime files are present.
+    if: github.event.repository.private == false
+    permissions:
+      contents: read
+      security-events: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if JS runtime exists
+        id: check_js
+        run: |
+          if [ -d "src" ] || [ -d "public" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: github/codeql-action/init@v3
+        if: steps.check_js.outputs.present == 'true'
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@v3
+        if: steps.check_js.outputs.present == 'true'

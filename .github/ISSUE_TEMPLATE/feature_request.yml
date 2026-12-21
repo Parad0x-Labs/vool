@@ -1,0 +1,31 @@
+name: Feature / RFC Proposal
+description: Propose an enhancement, UI improvement, or architectural RFC
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Component Area
+      options:
+        - Workbench UI / UX (public/)
+        - Model Providers (Ollama / OpenRouter)
+        - Skills & MCP Plugins Hub
+        - Desktop Shell & Packaging (macOS / Linux / Windows)
+        - Governance / Sandbox / Authority (RFC required before PR)
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Opportunity
+      description: What workflow is painful or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Keep VOOL Goblin's core principles in mind (0 runtime npm dependencies, strict CSP, local-first privacy).
+    validations:
+      required: true

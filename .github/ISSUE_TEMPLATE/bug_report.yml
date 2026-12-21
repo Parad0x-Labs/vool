@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a reproducible defect in VOOL (Goblin Edition)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Never paste API keys, `.secrets.json`, or private chat transcripts.**
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System & Install Type
+      options:
+        - macOS Apple Silicon (.dmg / VOOL.app)
+        - macOS Intel (.dmg / VOOL.app)
+        - Linux (.deb / AppImage)
+        - Portable Tarball / Source (Node.js >= 22.13.0)
+        - Windows (Source / Desktop preview)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VOOL Version & Model Provider
+      description: Shown in the bottom runtime status bar (e.g., 1.0.0-goblin / Ollama qwen3.5:9b or OpenRouter)
+      placeholder: "v1.0 Goblin · Local Ollama (qwen3.5:9b)"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open VOOL and select ...
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true

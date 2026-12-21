@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="310" viewBox="0 0 920 310" role="img" aria-label="VOOL 1.0 Goblin Edition vs Hermes v1.0.0 and OpenClaw 2026.12.6 — Phase B Sealed Benchmark">
+  <title>VOOL 1.0 Goblin Edition — Phase B Sealed Competitive Benchmark Summary</title>
+  <style>
+    .bg { fill: #faf8f5; stroke: #e5ded3; stroke-width: 1.5; }
+    .card { fill: #ffffff; stroke: #e7e0d6; stroke-width: 1; }
+    .h1 { font: 700 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #1c1917; }
+    .sub { font: 500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; fill: #78716c; }
+    .label { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #292524; }
+    .label-vool { font: 700 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #c2410c; }
+    .val { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #57534e; }
+    .val-vool { font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #c2410c; }
+    .bar-vool { fill: #ea580c; }
+    .bar-comp { fill: #cbd5e1; }
+    .track { fill: #f1ede7; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #141210; stroke: #292524; }
+      .card { fill: #1c1917; stroke: #292524; }
+      .h1 { fill: #fafaf9; }
+      .sub { fill: #a8a29e; }
+      .label { fill: #d6d3d1; }
+      .label-vool { fill: #fb923c; }
+      .val { fill: #a8a29e; }
+      .val-vool { fill: #fb923c; }
+      .bar-vool { fill: #f97316; }
+      .bar-comp { fill: #475569; }
+      .track { fill: #262320; }
+    }
+  </style>
+
+  <rect class="bg" x="1" y="1" width="918" height="308" rx="14" />
+  <text class="h1" x="24" y="32">VOOL 1.0 (Goblin Edition) vs. Hermes v1.0.0 &amp; OpenClaw 2026.12.6 — Sealed Phase B Holdout</text>
+  <text class="sub" x="24" y="51">Same models · 16 sealed scenarios (28 turns/lane) · Reconciled OpenRouter billing &amp; 0.5s continuous macOS M4 RAM sampling</text>
+
+  <!-- Panel 1: Strict Pass Rate -->
+  <rect class="card" x="20" y="68" width="280" height="222" rx="10" />
+  <text class="h1" x="36" y="94">Strict Pass Rate (Higher = Better)</text>
+  <text class="sub" x="36" y="111">Across Local Qwen 3.5, Haiku 5.5 &amp; GPT-6 Luna</text>
+
+  <text class="label-vool" x="36" y="142">VOOL Goblin</text>
+  <text class="val-vool" x="284" y="142" text-anchor="end">87.5% (42/48)</text>
+  <rect class="track" x="36" y="150" width="248" height="14" rx="7" />
+  <rect class="bar-vool" x="36" y="150" width="217" height="14" rx="7" />
+
+  <text class="label" x="36" y="190">Hermes v1.0</text>
+  <text class="val" x="284" y="190" text-anchor="end">79.2% (38/48)</text>
+  <rect class="track" x="36" y="198" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="36" y="198" width="196" height="14" rx="7" />
+
+  <text class="label" x="36" y="238">OpenClaw</text>
+  <text class="val" x="284" y="238" text-anchor="end">77.1% (37/48)</text>
+  <rect class="track" x="36" y="246" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="36" y="246" width="191" height="14" rx="7" />
+
+  <!-- Panel 2: Peak Platform RAM -->
+  <rect class="card" x="320" y="68" width="280" height="222" rx="10" />
+  <text class="h1" x="336" y="94">Platform Peak RAM (Lower = Better)</text>
+  <text class="sub" x="336" y="111">Runtime process tree RSS (excl. model weights)</text>
+
+  <text class="label-vool" x="336" y="142">VOOL Goblin</text>
+  <text class="val-vool" x="584" y="142" text-anchor="end">120 MiB (9.9x lighter)</text>
+  <rect class="track" x="336" y="150" width="248" height="14" rx="7" />
+  <rect class="bar-vool" x="336" y="150" width="25" height="14" rx="7" />
+
+  <text class="label" x="336" y="190">Hermes v1.0</text>
+  <text class="val" x="584" y="190" text-anchor="end">586 MiB</text>
+  <rect class="track" x="336" y="198" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="336" y="198" width="122" height="14" rx="7" />
+
+  <text class="label" x="336" y="238">OpenClaw</text>
+  <text class="val" x="584" y="238" text-anchor="end">1,192 MiB</text>
+  <rect class="track" x="336" y="246" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="336" y="246" width="248" height="14" rx="7" />
+
+  <!-- Panel 3: Combined Cloud Cost -->
+  <rect class="card" x="620" y="68" width="280" height="222" rx="10" />
+  <text class="h1" x="636" y="94">Cloud Run Cost (Lower = Better)</text>
+  <text class="sub" x="636" y="111">32 cloud scenarios (Haiku 5.5 + GPT-6 Luna)</text>
+
+  <text class="label-vool" x="636" y="142">VOOL Goblin</text>
+  <text class="val-vool" x="884" y="142" text-anchor="end">$0.0193 (5.0x cheaper)</text>
+  <rect class="track" x="636" y="150" width="248" height="14" rx="7" />
+  <rect class="bar-vool" x="636" y="150" width="50" height="14" rx="7" />
+
+  <text class="label" x="636" y="190">Hermes v1.0</text>
+  <text class="val" x="884" y="190" text-anchor="end">$0.0514</text>
+  <rect class="track" x="636" y="198" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="636" y="198" width="133" height="14" rx="7" />
+
+  <text class="label" x="636" y="238">OpenClaw</text>
+  <text class="val" x="884" y="238" text-anchor="end">$0.0960</text>
+  <rect class="track" x="636" y="246" width="248" height="14" rx="7" />
+  <rect class="bar-comp" x="636" y="246" width="248" height="14" rx="7" />
+</svg>

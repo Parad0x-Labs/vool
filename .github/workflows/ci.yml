@@ -1,0 +1,269 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    name: Classify change scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      run_runtime: ${{ steps.scope.outputs.run_runtime }}
+      run_desktop: ${{ steps.scope.outputs.run_desktop }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compute fast-lane scope
+        id: scope
+        run: |
+          set -euo pipefail
+          has_runtime=false
+          if [ -f "package.json" ] && [ -f "src/server.mjs" ]; then
+            has_runtime=true
+          fi
+
+          has_desktop=false
+          if [ -f "desktop/src-tauri/Cargo.toml" ]; then
+            has_desktop=true
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "run_runtime=$has_runtime" >> "$GITHUB_OUTPUT"
+            echo "run_desktop=$has_desktop" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" || true)
+          else
+            if git rev-parse HEAD~1 >/dev/null 2>&1; then
+              changed=$(git diff --name-only HEAD~1 HEAD || true)
+            else
+              changed=$(git ls-files)
+            fi
+          fi
+
+          echo "Changed files:"
+          echo "$changed"
+
+          docs_only=true
+          desktop_touched=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              *.md|docs/*|LICENSE|.github/*.md|.github/ISSUE_TEMPLATE/*|.github/FUNDING.yml)
+                ;;
+              *)
+                docs_only=false
+                ;;
+            esac
+            case "$file" in
+              desktop/*|.github/workflows/ci.yml)
+                desktop_touched=true
+                ;;
+            esac
+          done <<< "$changed"
+
+          run_runtime=false
+          if [ "$has_runtime" = "true" ] && [ "$docs_only" = "false" ]; then
+            run_runtime=true
+          fi
+
+          run_desktop=false
+          if [ "$has_desktop" = "true" ] && [ "$desktop_touched" = "true" ]; then
+            run_desktop=true
+          fi
+
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "run_runtime=$run_runtime" >> "$GITHUB_OUTPUT"
+          echo "run_desktop=$run_desktop" >> "$GITHUB_OUTPUT"
+
+  docs-hygiene:
+    name: Docs & workflow hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Markdown links, conflict markers & YAML syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys, yaml
+
+          root = pathlib.Path(".")
+
+          # 1. Reject unresolved Git merge markers across tracked text files
+          conflict_re = re.compile(r"^(<{7} |={7}$|>{7} )", re.M)
+          for p in list(root.rglob("*.md")) + list(root.glob(".github/**/*.yml")):
+              txt = p.read_text(encoding="utf-8")
+              if conflict_re.search(txt):
+                  sys.exit(f"Merge conflict marker found in {p}")
+
+          # 2. Validate YAML syntax for workflows and issue templates
+          for yml in list(root.glob(".github/**/*.yml")) + list(root.glob(".github/**/*.yaml")):
+              yaml.safe_load(yml.read_text(encoding="utf-8"))
+
+          # 3. Validate local relative file links in Markdown (ignoring external URLs, anchors, and future code paths if runtime not uploaded yet)
+          has_runtime = (root / "src" / "server.mjs").exists()
+          future_prefixes = ("src/", "public/", "desktop/", "packaging/", "scripts/", "tests/", "goblin.sh", "package.json")
+          link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+          code_block_re = re.compile(r"```.*?```", re.S)
+
+          errors = []
+          for md in root.rglob("*.md"):
+              cleaned = code_block_re.sub("", md.read_text(encoding="utf-8"))
+              for raw_target in link_re.findall(cleaned):
+                  target = raw_target.strip().split()[0]
+                  if target.startswith(("http://", "https://", "mailto:", "#", "../../actions/")):
+                      continue
+                  path_part = target.split("#", 1)[0]
+                  if not path_part:
+                      continue
+                  resolved = (md.parent / path_part).resolve()
+                  rel_to_root = None
+                  try:
+                      rel_to_root = resolved.relative_to(root.resolve()).as_posix()
+                  except ValueError:
+                      pass
+                  if not resolved.exists():
+                      if not has_runtime and rel_to_root and rel_to_root.startswith(future_prefixes):
+                          continue
+                      errors.append(f"{md}: broken link -> {path_part}")
+
+          if errors:
+              sys.exit("Broken Markdown links:\n  " + "\n  ".join(errors))
+          print("Docs & YAML hygiene passed.")
+          PY
+
+  runtime-linux:
+    name: Runtime & invariants (Linux)
+    needs: classify
+    if: needs.classify.outputs.run_runtime == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.0"
+      - name: Enforce zero runtime npm dependencies & strict CSP invariants
+        run: |
+          node - <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const deps = Object.keys(pkg.dependencies || {});
+          if (deps.length > 0) {
+            console.error(`Zero-dependency invariant violated! Found dependencies: ${deps.join(', ')}`);
+            process.exit(1);
+          }
+
+          if (fs.existsSync('public')) {
+            for (const name of fs.readdirSync('public')) {
+              const full = path.join('public', name);
+              if (!fs.statSync(full).isFile()) continue;
+              if (name.endsWith('.js') || name.endsWith('.mjs')) {
+                const src = fs.readFileSync(full, 'utf8');
+                if (/\.innerHTML\s*=/.test(src)) {
+                  console.error(`CSP hygiene violation (.innerHTML assignment) in ${full}`);
+                  process.exit(1);
+                }
+              }
+              if (name.endsWith('.html')) {
+                const html = fs.readFileSync(full, 'utf8');
+                if (/\sstyle\s*=\s*["']/.test(html)) {
+                  console.error(`CSP hygiene violation (inline style attribute) in ${full}`);
+                  process.exit(1);
+                }
+              }
+            }
+          }
+          console.log('Zero-dependency & CSP invariants verified.');
+          JS
+      - name: Run deterministic test suite
+        env:
+          GOBLIN_SECRET_STORE: memory
+        run: npm test
+      - name: Run portable launcher smoke check
+        if: hashFiles('goblin.sh') != ''
+        run: ./goblin.sh smoke
+
+  runtime-macos:
+    name: Runtime & Seatbelt sandbox (macOS)
+    needs: classify
+    if: needs.classify.outputs.run_runtime == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.0"
+      - name: Run deterministic test suite (incl. Apple Seatbelt confinement)
+        env:
+          GOBLIN_SECRET_STORE: memory
+        run: npm test
+
+  desktop-rust:
+    name: Desktop shell & ACL tests (Tauri v2)
+    needs: classify
+    if: needs.classify.outputs.run_desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux WebKitGTK development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Run Rust unit & ACL boundary tests
+        run: cargo test --lib
+      - name: Run Clippy lints
+        run: cargo clippy --lib -- -D warnings
+
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs: [classify, docs-hygiene, runtime-linux, runtime-macos, desktop-rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Evaluate required checks
+        run: |
+          set -euo pipefail
+          for res in \
+            "${{ needs.classify.result }}" \
+            "${{ needs.docs-hygiene.result }}" \
+            "${{ needs.runtime-linux.result }}" \
+            "${{ needs.runtime-macos.result }}" \
+            "${{ needs.desktop-rust.result }}"; do
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "::error::CI Gate failed because an upstream job finished with status: $res"
+              exit 1
+            fi
+          done
+          echo "CI Gate passed (docs_only=${{ needs.classify.outputs.docs_only }})."
