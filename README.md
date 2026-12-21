@@ -3,13 +3,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/vool-icon.png" alt="VOOL wool emblem" width="84" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/vool-hero-title-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/vool-hero-title-light.png" />
+    <img src="docs/assets/vool-hero-title-light.png" alt="VOOL — v1.0 Goblin Edition" height="62" />
+  </picture>
 </p>
 
-<h1 align="center">VOOL &nbsp;<sub><code>v1.0 · Goblin Edition</code></sub></h1>
-
 <p align="center">
-  <img src="docs/assets/vool-tagline.svg" alt="0 npm deps. Remembers locally. Spends less." width="640" />
+  <img src="docs/assets/vool-tagline.svg" alt="0 npm deps. Remembers locally. Spends less." width="580" />
 </p>
 
 <p align="center">
@@ -18,14 +20,13 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/edition-v1.0_Goblin-ea580c?style=for-the-badge&labelColor=1c1917" alt="VOOL v1.0 Goblin Edition" /></a>
-  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/runtime_deps-0_npm_packages-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies" /></a>
-  <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/peak_RAM-~115_MiB-eee8d5?style=for-the-badge&labelColor=1c1917" alt="~115 MiB peak runtime RAM" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/macOS_·_Linux_·_Portable-download-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download for macOS and Linux" /></a>
+  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/tokens-3--12.5x_fewer-eee8d5?style=for-the-badge&labelColor=1c1917" alt="3 to 12.5x fewer tokens" /></a><br />
-  <a href="../../actions/workflows/ci.yml"><img src="../../actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="../../actions/workflows/security.yml"><img src="../../actions/workflows/security.yml/badge.svg" alt="Security" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5" alt="MIT License" /></a>
-  <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5" alt="Discord community" /></a>
+  <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-%3C90s_fast--lane-22c55e?labelColor=1c1917" alt="CI <90s fast-lane" /></a>
+  <a href="../../actions/workflows/security.yml"><img src="https://img.shields.io/badge/security-Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Security Gitleaks + CSP" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5?labelColor=1c1917" alt="MIT License" /></a>
+  <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
 </p>
 
 <p align="center">
