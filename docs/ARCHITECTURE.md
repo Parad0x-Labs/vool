@@ -7,17 +7,17 @@ VOOL Goblin Edition is split into three clean, loosely coupled layers:
 3. **Thin Tauri v2 Native Desktop Shell (`desktop/src-tauri/`)** — Bundles a verified Node 22 sidecar binary (`vool-goblin-node`) with orphan-proof parent-pipe lifecycle management and native OS folder pickers.
 
 ```mermaid
-flowchart LR
-  UI["Workbench UI (public/)\nStrict CSP · 0 innerHTML"] <-->|"Loopback HTTP + SSE\n127.0.0.1"| SRV["src/server.mjs\nHTTP Router & Turn Stream"]
-  TAURI["Tauri v2 Shell (desktop/)\nNative Window & Folder Dialog"] <-->|"Restricted IPC\n127.0.0.1 only"| UI
-  TAURI -->|"stdin pipe + parent PID\n(0 orphan processes)"| SRV
-  SRV --> RT["src/chat_runtime.mjs\nStatic Prefix + Tool Loop"]
-  RT --> AUTH["src/authority.mjs\nApprovals & 15m Scoped Grants"]
-  AUTH --> TOOLS["src/tools.mjs\nWorkspace, Shell, Web, Vault"]
+flowchart TD
+  TAURI["Tauri v2 Native Shell (desktop/)"] -->|"stdin pipe + parent PID (0 orphans)"| SRV["src/server.mjs — Loopback HTTP & SSE Router"]
+  TAURI <-->|"Restricted IPC (127.0.0.1 only)"| UI["Workbench UI (public/) — Strict CSP, 0 innerHTML"]
+  UI <-->|"Loopback HTTP + SSE (127.0.0.1)"| SRV
+  SRV --> RT["src/chat_runtime.mjs — Static Prefix & Tool Loop"]
+  RT --> AUTH["src/authority.mjs — Approvals & 15m Scoped Grants"]
+  AUTH --> TOOLS["src/tools.mjs — Workspace, Shell, Web & Vault"]
   TOOLS --> SBX["macOS Seatbelt / Honest Unconfined Gate"]
-  RT --> DB[("src/db.mjs\nnode:sqlite + Recovery Vault")]
-  RT --> OLLAMA["src/ollama.mjs\nLocal Inference ($0)"]
-  RT --> OR["src/openrouter.mjs\nCloud SSE + Cache + Cost"]
+  RT --> DB[("src/db.mjs — node:sqlite & Recovery Vault")]
+  RT --> OLLAMA["src/ollama.mjs — Local Inference ($0)"]
+  RT --> OR["src/openrouter.mjs — Cloud SSE, Cache & Cost"]
 ```
 
 ---

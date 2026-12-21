@@ -12,7 +12,7 @@ You only need **Node.js `>= 22.13.0`** (which includes built-in unflagged `node:
 git clone https://github.com/Parad0x-Labs/VOOL.git
 cd VOOL
 
-# Run the entire deterministic test suite (~14 seconds, $0 cloud spend, in-memory secret store)
+# Run deterministic test suite (~14s, $0 spend, in-memory secret store)
 GOBLIN_SECRET_STORE=memory npm test
 
 # Start the local workbench at http://127.0.0.1:41848
@@ -29,13 +29,13 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full request lifecycle
 
 ```text
 VOOL/
-├── src/                  # 24 zero-dependency Node.js ESM modules (server, runtime, tools, SQLite, security)
-├── public/               # Vanilla ESM + CSS workbench UI (strict CSP: 0 innerHTML, 0 inline styles)
-├── desktop/src-tauri/    # Thin Tauri v2 native desktop shell (macOS .app/.dmg, Linux .deb, Windows NSIS)
-├── packaging/            # Portable CLI wrappers & per-user Linux/macOS/Windows launchers
-├── tests/                # Deterministic node:test suites (unit, authority, privacy, KV-prefix parity)
-├── docs/                 # Architecture, benchmark methodology, and visual assets
-└── goblin.sh             # POSIX lifecycle controller (prereq, start, status, smoke, restart, stop)
+├── src/               # 24 zero-dep Node.js ESM runtime modules
+├── public/            # Vanilla DOM UI (strict CSP: 0 innerHTML)
+├── desktop/src-tauri/ # Thin Tauri v2 desktop shell (.dmg, .deb, NSIS)
+├── packaging/         # Portable CLI wrappers & per-user launchers
+├── tests/             # Deterministic node:test suites
+├── docs/              # Architecture, benchmarks & visual assets
+└── goblin.sh          # POSIX controller (start, status, smoke, stop)
 ```
 
 ---

@@ -23,8 +23,8 @@
   <a href="#install"><img src="https://img.shields.io/badge/macOS_·_Linux_·_Portable-download-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download for macOS and Linux" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/tokens-3--12.5x_fewer-eee8d5?style=for-the-badge&labelColor=1c1917" alt="3 to 12.5x fewer tokens" /></a><br />
-  <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-%3C90s_fast--lane-22c55e?labelColor=1c1917" alt="CI <90s fast-lane" /></a>
-  <a href="../../actions/workflows/security.yml"><img src="https://img.shields.io/badge/security-Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Security Gitleaks + CSP" /></a>
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-%3C90s_fast--lane-22c55e?labelColor=1c1917" alt="CI <90s fast-lane" /></a>
+  <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Security Gitleaks + CSP" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5?labelColor=1c1917" alt="MIT License" /></a>
   <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
 </p>
@@ -70,11 +70,11 @@
 
 The native **Tauri v2** desktop bundle ships its own verified Node 22 sidecar — **no terminal commands, no external browser, and no Node installation needed.**
 
-| Platform | Package | Bundle Size | Status |
+| Platform | Package | Size | Status |
 | :--- | :--- | :---: | :--- |
-| **macOS (Apple Silicon, M1+)** | `VOOL_<version>_aarch64.dmg` (`VOOL.app`) | `~41 MiB` | Ready (macOS 14+) |
-| **Linux (`x86_64` / `arm64`)** | `VOOL_<version>_amd64.deb` / `arm64.deb` | `~45 MiB` | Ready (Ubuntu 24.04+) |
-| **Portable Tarball (macOS & Linux)** | `vool-goblin-<version>-{macos,linux}-universal.tar.gz` | `~375 KiB` | Ready (`node >= 22.13.0`) |
+| **macOS (Apple Silicon, M1+)** | `VOOL_<ver>_aarch64.dmg` (`VOOL.app`) | `~41`&nbsp;`MiB` | Ready (macOS 14+) |
+| **Linux (`x86_64` / `arm64`)** | `VOOL_<ver>_amd64.deb` / `arm64.deb` | `~45`&nbsp;`MiB` | Ready (Ubuntu 24.04+) |
+| **Portable Tarball (macOS & Linux)** | `vool-goblin-<ver>-{macos,linux}.tar.gz` | `~375`&nbsp;`KiB` | Ready (`node >= 22.13.0`) |
 | **Windows 10/11 (`x64`)** | NSIS / MSI Desktop Installer & `.zip` | — | Pre-wired; final sign-off in progress |
 
 Every release publishes deterministic `SHA256SUMS.txt` digests so you can verify downloads offline before opening.
@@ -89,7 +89,7 @@ git clone https://github.com/Parad0x-Labs/VOOL.git && cd VOOL
 # Prerequisites: Node.js >= 22.13.0 (includes built-in unflagged node:sqlite)
 node --version
 
-# Run all 198+ deterministic unit, security, privacy & cache-parity tests (~14s, $0 cloud spend)
+# Run 198+ deterministic unit, security & privacy tests (~14s, $0 spend)
 npm test
 
 # Launch the loopback workbench at http://127.0.0.1:41848
@@ -143,20 +143,20 @@ Or use the lifecycle controller (`./goblin.sh prereq`, `./goblin.sh start --open
 
 Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `concurrency = 1`, Apple M4 `24 GiB`, reconciled against OpenRouter `/api/v1/generation` billing records and `0.5s` continuous RAM sampling):
 
-| Model Lane | Platform | Full-16 Strict Pass | Total Tokens | Median TTFT | Pure Turn Wall | Peak Runtime RAM | Settled Cloud Cost | Private Memory Cloud Leak |
-| :--- | :--- | :---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| **Local `qwen3.5:9b`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`110,721`** | **`599.5 ms`** | `783.2 s` | **`114.4 MiB`** | `$0.00` | **`0%`** |
-| Local `qwen3.5:9b` | Hermes `v1.0.0` | `12/16` (`75.0%`) | `807,439` | `2,673.5 ms` | **`760.7 s`** | `545.5 MiB` | `$0.00` | `0%` |
-| Local `qwen3.5:9b` | OpenClaw `2026.12.6` | `11/16` (`68.8%`) | `829,157` | `16,952.0 ms` | `899.7 s` | `1,120.1 MiB` | `$0.00` | `0%` |
-| **Cloud `claude-haiku-5.5`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`221,962`** | **`599.5 ms`** | **`102.4 s`** | **`120.4 MiB`** | **`$0.0142`** | **`0%` (`0/3` turns)** |
-| Cloud `claude-haiku-5.5` | Hermes `v1.0.0` | `13/16` (`81.3%`) | `773,650` | `991.5 ms` | `171.8 s` | `585.7 MiB` | `$0.0198` | Leaked (`2/3` turns) |
-| Cloud `claude-haiku-5.5` | OpenClaw `2026.12.6` | `13/16` (`81.3%`) | `678,900` | `1,308.5 ms` | `187.8 s` | `1,148.6 MiB` | `$0.0718` | Leaked (`2/3` turns) |
-| **Cloud `gpt-6-luna`** | **VOOL Goblin** | **`14/16` (`87.5%`)** | **`55,029`** | `852.0 ms` | **`62.1 s`** | **`118.7 MiB`** | **`$0.0051`** | **`0%` (`0/3` turns)** |
-| Cloud `gpt-6-luna` | Hermes `v1.0.0` | `13/16` (`81.3%`) | `686,378` | `857.0 ms` | `228.1 s` | `553.0 MiB` | `$0.0316` | Leaked (`2/3` turns) |
-| Cloud `gpt-6-luna` | OpenClaw `2026.12.6` | `13/16` (`81.3%`) | `604,055` | **`836.5 ms`** | `221.6 s` | `1,191.7 MiB` | `$0.0242` | Leaked (`2/3` turns) |
+| Model | Platform | Pass (`16`) | Tokens | TTFT (`ms`) | Wall (`s`) | RAM (`MiB`) | Cost · Privacy |
+| :--- | :--- | :---: | ---: | ---: | ---: | ---: | :--- |
+| **`qwen3.5:9b`** (local) | **VOOL Goblin** | **`14/16` (`88%`)** | **`110.7k`** | **`600`** | `783` | **`114`** | `$0.00` · **`0%` leak** |
+| `qwen3.5:9b` (local) | Hermes `v1.0` | `12/16` (`75%`) | `807.4k` | `2,674` | **`761`** | `545` | `$0.00` · `0%` leak |
+| `qwen3.5:9b` (local) | OpenClaw `26.12` | `11/16` (`69%`) | `829.2k` | `16,952` | `900` | `1,120` | `$0.00` · `0%` leak |
+| **`claude-haiku-5.5`** | **VOOL Goblin** | **`14/16` (`88%`)** | **`222.0k`** | **`600`** | **`102`** | **`120`** | **`$0.0142` · `0%` leak** |
+| `claude-haiku-5.5` | Hermes `v1.0` | `13/16` (`81%`) | `773.7k` | `992` | `172` | `586` | `$0.0198` · Leaked (`2/3`) |
+| `claude-haiku-5.5` | OpenClaw `26.12` | `13/16` (`81%`) | `678.9k` | `1,309` | `188` | `1,149` | `$0.0718` · Leaked (`2/3`) |
+| **`gpt-6-luna`** | **VOOL Goblin** | **`14/16` (`88%`)** | **`55.0k`** | `852` | **`62`** | **`119`** | **`$0.0051` · `0%` leak** |
+| `gpt-6-luna` | Hermes `v1.0` | `13/16` (`81%`) | `686.4k` | `857` | `228` | `553` | `$0.0316` · Leaked (`2/3`) |
+| `gpt-6-luna` | OpenClaw `26.12` | `13/16` (`81%`) | `604.1k` | **`837`** | `222` | `1,192` | `$0.0242` · Leaked (`2/3`) |
 
 - **Why Goblin spends `3×–12.5×` fewer tokens:** Per-chat tool gating sends `0` tool schemas when tools are toggled off, keeps disabled Skills/MCP schemas out of the prompt (`0` overhead), and preserves a byte-identical static prefix for high KV-cache reuse.
-- **Full methodology, Common-14 denominator breakdown, paired common-success intersections, and failure taxonomy:** [docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md).
+- **Exact integer counts, Common-14 denominator breakdown, paired common-success intersections, and failure taxonomy:** [Full Phase B Competitive Benchmark Report →](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md)
 
 ---
 
