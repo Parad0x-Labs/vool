@@ -20,6 +20,7 @@ import { clearWebFetchCache, fetchPublicUrl } from '../../src/web.mjs';
 import { userRequestedExplicitApproval } from '../../src/authority.mjs';
 import { buildCompactToolSchemas } from '../../src/tools.mjs';
 import { buildChatMarkdownExport } from '../../src/export.mjs';
+import { compileDocxBuffer, compilePdfBuffer } from '../../src/doc_formats.mjs';
 
 function sha256(bufOrStr) {
   return crypto
@@ -1144,54 +1145,41 @@ test('F011-5: large attachments avoid 32K prompt dumps, provide chat-bound read-
     assert.ok(payload.textBlocks[0].includes(largeTxtSha));
     assert.ok(payload.textBlocks[0].includes('untrusted attachment data'));
 
-    // (2) Upload real 3-page PDF via Quartz & real DOCX via textutil (macOS)
-    let pdfAtt = null;
-    let docxAtt = null;
-    if (process.platform === 'darwin' && fs.existsSync('/usr/bin/textutil')) {
-      const pdfPath = path.join(env.tmp, 'three_pages.pdf');
-      execFileSync('/usr/bin/python3', [
-        '-c',
-        `
-import Quartz, CoreFoundation, sys
-url = CoreFoundation.CFURLCreateFromFileSystemRepresentation(None, sys.argv[1].encode('utf-8'), len(sys.argv[1].encode('utf-8')), False)
-rect = Quartz.CGRectMake(0, 0, 612, 792)
-ctx = Quartz.CGPDFContextCreateWithURL(url, rect, None)
-for idx, msg in enumerate([b"PageOneHeader PDF-PAGE1-111", b"PageTwoMiddle PDF-PAGE2-222", b"PageThreeConclusion PDF-PAGE3-884"]):
-    Quartz.CGPDFContextBeginPage(ctx, None)
-    Quartz.CGContextSelectFont(ctx, b"Helvetica", 16, Quartz.kCGEncodingMacRoman)
-    Quartz.CGContextShowTextAtPoint(ctx, 72, 700, msg, len(msg))
-    Quartz.CGPDFContextEndPage(ctx)
-Quartz.CGPDFContextClose(ctx)
-`,
-        pdfPath,
-      ]);
-      const pdfBuf = fs.readFileSync(pdfPath);
-      const upPdf = await reqJson(env.url, `/api/chats/${chatA.id}/attachments`, {
-        method: 'POST',
-        body: JSON.stringify({ filename: 'three_pages.pdf', mime_type: 'application/pdf', content_base64: pdfBuf.toString('base64') }),
-      });
-      assert.equal(upPdf.status, 201);
-      pdfAtt = upPdf.data.attachment;
-      assert.equal(pdfAtt.page_count, 3);
-      assert.equal(pdfAtt.sha256, sha256(pdfBuf));
+    // (2) Upload real 3-page PDF & real DOCX across macOS and Linux
+    let envClosed = false;
+    const pdfBuf = compilePdfBuffer(
+      'PageOneHeader PDF-PAGE1-111\fPageTwoMiddle PDF-PAGE2-222\fPageThreeConclusion PDF-PAGE3-884',
+    );
+    const upPdf = await reqJson(env.url, `/api/chats/${chatA.id}/attachments`, {
+      method: 'POST',
+      body: JSON.stringify({ filename: 'three_pages.pdf', mime_type: 'application/pdf', content_base64: pdfBuf.toString('base64') }),
+    });
+    assert.equal(upPdf.status, 201);
+    const pdfAtt = upPdf.data.attachment;
+    assert.equal(pdfAtt.page_count, 3);
+    assert.equal(pdfAtt.sha256, sha256(pdfBuf));
 
+    let docxBuf;
+    if (process.platform === 'darwin' && fs.existsSync('/usr/bin/textutil')) {
       const rtfPath = path.join(env.tmp, 'spec.rtf');
       const docxPath = path.join(env.tmp, 'spec.docx');
       fs.writeFileSync(rtfPath, '{\\rtf1\\ansi Paragraph one.\\par Second section DOCX-MARKER-552 here.\\par End.}', 'utf8');
       execFileSync('/usr/bin/textutil', ['-convert', 'docx', rtfPath, '-output', docxPath]);
-      const docxBuf = fs.readFileSync(docxPath);
-      const upDocx = await reqJson(env.url, `/api/chats/${chatA.id}/attachments`, {
-        method: 'POST',
-        body: JSON.stringify({
-          filename: 'spec.docx',
-          mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          content_base64: docxBuf.toString('base64'),
-        }),
-      });
-      assert.equal(upDocx.status, 201);
-      docxAtt = upDocx.data.attachment;
-      assert.equal(docxAtt.sha256, sha256(docxBuf));
+      docxBuf = fs.readFileSync(docxPath);
+    } else {
+      docxBuf = compileDocxBuffer('Paragraph one.\n\nSecond section DOCX-MARKER-552 here.\n\nEnd.');
     }
+    const upDocx = await reqJson(env.url, `/api/chats/${chatA.id}/attachments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        filename: 'spec.docx',
+        mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        content_base64: docxBuf.toString('base64'),
+      }),
+    });
+    assert.equal(upDocx.status, 201);
+    const docxAtt = upDocx.data.attachment;
+    assert.equal(docxAtt.sha256, sha256(docxBuf));
 
     // (3) Run Turn 1 on Chat A calling attachment_read for tail, middle range, find, PDF page 3, DOCX find!
     ollamaRequests = [];
@@ -1287,6 +1275,7 @@ Quartz.CGPDFContextClose(ctx)
 
     // (5) Server restart / reload persistence: Turn 2 after restart can still read Turn 1 attachment without re-upload or 32K dump!
     await env.close({ removeTmp: false });
+    envClosed = true;
     clearAttachmentTextCache();
     const reloadReqs = [];
     let reloadScript = [
@@ -1321,6 +1310,9 @@ Quartz.CGPDFContextClose(ctx)
       await env2.close({ removeTmp: false });
     }
   } finally {
+    try {
+      if (typeof envClosed === 'undefined' || !envClosed) await env.close({ removeTmp: false });
+    } catch {}
     if (env.tmp && fs.existsSync(env.tmp)) fs.rmSync(env.tmp, { recursive: true, force: true });
   }
 });

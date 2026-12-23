@@ -174,7 +174,7 @@ const NATIVE_GOBLIN_TOOL_NAMES = new Set([
 ]);
 
 const READONLY_HOST_DIAG_BINS = new Set([
-  'uname', 'sw_vers', 'uptime', 'hostname', 'arch', 'whoami', 'id', 'date', 'cal',
+  'pwd', 'uname', 'sw_vers', 'uptime', 'hostname', 'arch', 'whoami', 'id', 'date', 'cal',
   'df', 'vm_stat', 'memory_pressure', 'lscpu', 'free', 'lsblk', 'lspci', 'lsusb',
   'ps', 'top', 'sysctl', 'system_profiler', 'diskutil', 'ioreg',
 ]);
@@ -497,7 +497,8 @@ function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = p
       hasDestructivePattern = true;
     }
   }
-  if (commandReferencesPathOutsideWorkspace(trimmed, canonicalWsRoot, env)) {
+  const refsOutside = commandReferencesPathOutsideWorkspace(trimmed, canonicalWsRoot, env);
+  if (refsOutside) {
     warnings.push('References path outside workspace root');
   }
   if (scope === 'host_unconfined') {
@@ -507,7 +508,7 @@ function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = p
   const isLocalGit = /(?:^|[;&|(\s])git\b/i.test(trimmed);
   const readonlyGitSubMatch = /^git(?:\s+--no-(?:pager|optional-locks))*\s+(status|diff|log|show|rev-parse|branch)(?:\s+(.*))?$/.exec(trimmed);
   const isReadOnlyLocalGit = Boolean(
-    scope === 'workspace_sandbox' && !cwdOutsideWorkspace && !allowNetwork && warnings.length === 0 && !/[;&|><`$()\r\n]/.test(trimmed) && readonlyGitSubMatch &&
+    !cwdOutsideWorkspace && !allowNetwork && !hasDestructivePattern && !refsOutside && !/[;&|><`$()\r\n]/.test(trimmed) && readonlyGitSubMatch &&
       !/(?:^|\s)(?:--output(?:=|\s|$)|--ext-diff\b|--textconv\b|--exec(?:=|\s|$)|--git-dir(?:=|\s|$)|--work-tree(?:=|\s|$)|--config-env(?:=|\s|$)|-c\b|-D\b|-d\b|-m\b|-M\b|-f\b|--force\b|--delete\b|--unset\b)/.test(trimmed) &&
       (readonlyGitSubMatch[1] !== 'branch' || /^(?:(?:--show-current|-a|-r|-v|-vv|--list)(?:\s+|$))*$/.test(readonlyGitSubMatch[2] || '')),
   );

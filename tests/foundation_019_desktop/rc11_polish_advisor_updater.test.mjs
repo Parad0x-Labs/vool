@@ -400,7 +400,7 @@ test('F019-19B: Single-script CLI skill runs with 0 popups in mode="read", enfor
     await postSse(url, `/api/chats/${chatB.id}/messages`, { text: 'LOOKUP_BOB_CHAT_B' });
     snapB = (await reqJson(url, `/api/chats/${chatB.id}`)).data;
     assert.equal(snapB.pending_plans.length, 0);
-    assert.equal(snapB.turns[3].status, 'completed');
+    assert.equal(snapB.turns.at(-1).status, 'completed');
   } finally {
     await app.stop();
     await closeServer(mockOllama);

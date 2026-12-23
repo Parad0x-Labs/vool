@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { resolveRuntimeConfig } from '../../src/config.mjs';
 import { GoblinDB } from '../../src/db.mjs';
 import { buildAttachmentPayloadForTurn, ingestAttachment } from '../../src/attachments.mjs';
+import { compileDocxBuffer, compilePdfBuffer } from '../../src/doc_formats.mjs';
 import { createGoblinServer } from '../../src/server.mjs';
 import { SecretStore } from '../../src/secrets.mjs';
 
@@ -64,54 +65,41 @@ test('attachments ingest text/code, real PDF (Quartz), real RTF/DOCX (textutil),
     });
     assert.equal(fakeTxt.status, 'unsupported');
 
-    // 4. Real RTF -> DOCX via macOS textutil & local DOCX extraction
+    // 4. Real DOCX extraction (macOS textutil when present, zero-dep OOXML compiler fallback)
+    const docxPath = path.join(tmp, 'sample.docx');
     if (process.platform === 'darwin' && fs.existsSync('/usr/bin/textutil')) {
       const rtfPath = path.join(tmp, 'sample.rtf');
-      const docxPath = path.join(tmp, 'sample.docx');
       fs.writeFileSync(rtfPath, '{\\rtf1\\ansi Hello Goblin DOCX parser 42!}', 'utf8');
       execFileSync('/usr/bin/textutil', ['-convert', 'docx', rtfPath, '-output', docxPath]);
-      const docxAtt = ingestAttachment({
-        db,
-        config,
-        chatId: chat.id,
-        filename: 'sample.docx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        buffer: fs.readFileSync(docxPath),
-      });
-      assert.equal(docxAtt.status, 'ready');
-      assert.equal(docxAtt.kind, 'document');
-      assert.ok(docxAtt.extracted_text.includes('Hello Goblin DOCX parser 42!'));
-
-      // 5. Real PDF generated via macOS Quartz and extracted via Quartz.PDFKit
-      const pdfPath = path.join(tmp, 'sample.pdf');
-      execFileSync('/usr/bin/python3', [
-        '-c',
-        `
-import Quartz, CoreFoundation, sys
-url = CoreFoundation.CFURLCreateFromFileSystemRepresentation(None, sys.argv[1].encode('utf-8'), len(sys.argv[1].encode('utf-8')), False)
-rect = Quartz.CGRectMake(0, 0, 612, 792)
-ctx = Quartz.CGPDFContextCreateWithURL(url, rect, None)
-Quartz.CGPDFContextBeginPage(ctx, None)
-Quartz.CGContextSelectFont(ctx, b"Helvetica", 18, Quartz.kCGEncodingMacRoman)
-Quartz.CGContextShowTextAtPoint(ctx, 72, 700, b"Goblin Quartz PDF Text 777", 26)
-Quartz.CGPDFContextEndPage(ctx)
-Quartz.CGPDFContextClose(ctx)
-`,
-        pdfPath,
-      ]);
-      const pdfAtt = ingestAttachment({
-        db,
-        config,
-        chatId: chat.id,
-        filename: 'sample.pdf',
-        mimeType: 'application/pdf',
-        buffer: fs.readFileSync(pdfPath),
-      });
-      assert.equal(pdfAtt.status, 'ready');
-      assert.equal(pdfAtt.kind, 'pdf');
-      assert.equal(pdfAtt.page_count, 1);
-      assert.ok(pdfAtt.extracted_text.includes('Goblin Quartz PDF Text 777'));
+    } else {
+      fs.writeFileSync(docxPath, compileDocxBuffer('Hello Goblin DOCX parser 42!'));
     }
+    const docxAtt = ingestAttachment({
+      db,
+      config,
+      chatId: chat.id,
+      filename: 'sample.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: fs.readFileSync(docxPath),
+    });
+    assert.equal(docxAtt.status, 'ready');
+    assert.equal(docxAtt.kind, 'document');
+    assert.ok(docxAtt.extracted_text.includes('Hello Goblin DOCX parser 42!'));
+
+    // 5. Real PDF generation & extraction (Quartz when present, zero-dep PDF-1.4 compiler + FlateDecode extractor fallback)
+    const pdfBuf = compilePdfBuffer('Goblin Quartz PDF Text 777');
+    const pdfAtt = ingestAttachment({
+      db,
+      config,
+      chatId: chat.id,
+      filename: 'sample.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    assert.equal(pdfAtt.status, 'ready');
+    assert.equal(pdfAtt.kind, 'pdf');
+    assert.equal(pdfAtt.page_count, 1);
+    assert.ok(pdfAtt.extracted_text.includes('Goblin Quartz PDF Text 777'));
 
     // 6. Image vision gating: allowed on vision model, refused on text-only model
     const imgAtt = ingestAttachment({

@@ -1142,11 +1142,15 @@ export function compilePdfBuffer(rawContent) {
   const drawText = (x, baselineY, fontKey, size, text, rgb = '0.09 0.11 0.15') => {
     curStream().push(`BT ${rgb} rg /${fontKey} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${baselineY.toFixed(2)} Tm ${toWinAnsiPdfLiteral(text)} Tj ET`);
   };
-  const blocks = parseMarkdownDocumentBlocks(rawContent);
-  if (blocks.length === 0) {
-    blocks.push({ kind: 'paragraph', text: String(rawContent || '').trim() || ' ' });
-  }
+  const blocks = [];
+  const rawPages = String(rawContent || '').split('\f');
+  rawPages.forEach((part, pi) => {
+    if (pi > 0) blocks.push({ kind: 'page_break' });
+    const sub = parseMarkdownDocumentBlocks(part);
+    blocks.push(...(sub.length ? sub : [{ kind: 'paragraph', text: part.trim() || ' ' }]));
+  });
   for (const blk of blocks) {
+    if (blk.kind === 'page_break') { pages.push([]); y = TOP_Y; continue; }
     if (blk.kind === 'heading') {
       const sz = blk.level === 1 ? 19 : blk.level === 2 ? 14 : 11.5;
       const lineH = sz * 1.32;
@@ -1355,6 +1359,7 @@ export function extractPdfTextCrossPlatformFallback(buf) {
       .replace(/\\\)/g, ')')
       .replace(/\\\\/g, '\\');
   const extracted = [];
+  const pageStreams = [];
   let idx = 0;
   while (idx < buf.length) {
     const sIdx = latin.indexOf('stream', idx);
@@ -1381,6 +1386,7 @@ export function extractPdfTextCrossPlatformFallback(buf) {
         decoded = rawSlice.toString('latin1');
       }
       if (decoded && decoded.includes('BT')) {
+        const streamLines = [];
         for (const bt of decoded.matchAll(/BT([\s\S]*?)ET/g)) {
           const segs = [];
           for (const tj of bt[1].matchAll(/\((?:\\.|[^\\()])*\)\s*Tj|\[([\s\S]*?)\]\s*TJ/g)) {
@@ -1393,13 +1399,18 @@ export function extractPdfTextCrossPlatformFallback(buf) {
               segs.push(decodePdfStr(tj[0].slice(1, pEnd)));
             }
           }
-          if (segs.length > 0) extracted.push(segs.join(''));
+          if (segs.length > 0) streamLines.push(segs.join(''));
+        }
+        if (streamLines.length > 0) {
+          extracted.push(...streamLines);
+          pageStreams.push(streamLines.join('\n'));
         }
       }
     }
     idx = eIdx + 9;
   }
-  return { ok: true, page_count: pageCount, text: extracted.join('\n') };
+  const pages = pageStreams.length === pageCount ? pageStreams : Array.from({ length: pageCount }, (_, i) => pageStreams[i] || '');
+  return { ok: true, page_count: pageCount, text: extracted.join('\n'), pages };
 }
 const PDF_PREVIEW_CACHE = new Map();
 export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '', scale = 1.6 } = {}) {

@@ -89,14 +89,15 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
       previewSummary: 'Run local git',
       requiresExplicitApproval: true,
     });
+    const expectedShellDecision = hasSandboxExec() ? 'allow_once' : 'allow_unconfined_once';
     assert.equal(autoAllowedByGrant, false, 'shell_run must NEVER be auto-approved by workspace file grant');
-    assert.deepEqual(gitPlan.supported_choices, ['allow_once', 'deny']);
+    assert.deepEqual(gitPlan.supported_choices, [expectedShellDecision, 'deny']);
 
     const gitRes = await authority.resolveAndExecutePlanAsync({
       ownerId: 'owner_local',
       chatId: chat.id,
       planId: gitPlan.id,
-      decision: 'allow_once',
+      decision: expectedShellDecision,
       secretStore,
     });
     assert.equal(gitRes.result.ok, true);
@@ -109,7 +110,7 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
       ownerId: 'owner_local',
       chatId: chat.id,
       planId: gitPlan.id,
-      decision: 'allow_once',
+      decision: expectedShellDecision,
       secretStore,
     });
     assert.equal(replay.idempotent_replay, true);
@@ -197,7 +198,7 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
       ownerId: 'owner_local',
       chatId: chat.id,
       planId: slowPlan.id,
-      decision: 'allow_once',
+      decision: expectedShellDecision,
       signal: ac.signal,
     });
     assert.equal(cancelRes.result.cancelled, true);

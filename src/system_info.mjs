@@ -332,6 +332,24 @@ export function collectHostMemoryInfo() {
     };
   }
 
+  if (process.platform === 'linux') {
+    let availBytes = nodeFreeBytes;
+    try {
+      const m = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s*(\d+)\s*kB/mi);
+      if (m) availBytes = Math.min(totalBytes, Number(m[1]) * 1024);
+    } catch {}
+    const usedEst = Math.max(0, totalBytes - availBytes);
+    return {
+      source: 'linux_proc_meminfo', total_bytes: totalBytes, total_gib: bytesToGib(totalBytes),
+      free_bytes: nodeFreeBytes, free_gib: bytesToGib(nodeFreeBytes),
+      used_bytes_estimate: usedEst, used_gib_estimate: bytesToGib(usedEst),
+      estimated_available_bytes: availBytes, estimated_available_gib: bytesToGib(availBytes),
+      estimate_note: 'Linux /proc/meminfo MemAvailable reports reclaimable-aware available RAM without swapping.',
+      memory_pressure: { level: 'unavailable', system_free_percentage: null }, swap: null,
+      summary: `${bytesToGib(totalBytes)} GiB total; ~${bytesToGib(usedEst)} GiB used; ~${bytesToGib(availBytes)} GiB available (Linux /proc/meminfo)`,
+    };
+  }
+
   return {
     source: 'os_fallback',
     total_bytes: totalBytes,

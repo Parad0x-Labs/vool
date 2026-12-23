@@ -563,7 +563,15 @@ export function readChatAttachment({
   }
 
   if (att.kind === 'pdf' && Number.isInteger(page)) {
-    const pageRes = extractPdfPageViaQuartz(canonicalFile, page);
+    let pageRes = extractPdfPageViaQuartz(canonicalFile, page);
+    if (!pageRes.ok && pageRes.error_code !== 'page_out_of_range') {
+      const fb = extractPdfTextCrossPlatformFallback(rawBuf);
+      if (fb.ok && Array.isArray(fb.pages)) {
+        pageRes = page < 1 || page > fb.pages.length
+          ? { ok: false, error_code: 'page_out_of_range', page_count: fb.pages.length, error: `Requested page ${page} is outside 1..${fb.pages.length}.` }
+          : { ok: true, page, page_count: fb.pages.length, text: fb.pages[page - 1] || '' };
+      }
+    }
     if (!pageRes.ok) {
       return {
         ok: false,

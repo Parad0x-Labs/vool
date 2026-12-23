@@ -168,13 +168,16 @@ test('F018RC-1: Storage-mode precedence — explicit --portable/-Portable overri
   const workTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-f18rc-work-mode-'));
   const fakeHome = path.join(workTmp, 'fake-home');
   fs.mkdirSync(fakeHome, { recursive: true });
-  const appDataProfile = path.join(fakeHome, 'Library', 'Application Support', 'VOOL-Goblin', 'profile');
+  const appDataProfile = resolveRuntimeConfig({
+    env: { HOME: fakeHome, XDG_DATA_HOME: '' },
+    useOsAppData: true,
+  }).profileDir;
   const port = await getFreePort();
   let macRoot = null;
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', workTmp]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', workTmp]);
     macRoot = path.join(workTmp, manifest.packages.macos.root_folder);
 
     // 2a. Conflicting flags fail cleanly with exit code 2 without creating any profile
@@ -259,7 +262,7 @@ test('F018RC-1: Storage-mode precedence — explicit --portable/-Portable overri
     fs.rmSync(path.join(macRoot, 'profile'), { recursive: true, force: true });
     const startAppData = runCmd('./goblin.sh', ['start', '--use-os-appdata'], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
     });
     assert.equal(startAppData.status, 0, startAppData.combined);
     assert.equal(fs.existsSync(path.join(appDataProfile, 'goblin.sqlite')), true);
@@ -267,7 +270,7 @@ test('F018RC-1: Storage-mode precedence — explicit --portable/-Portable overri
 
     const stopAppData = runCmd('./goblin.sh', ['stop', '--use-os-appdata'], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
     });
     assert.equal(stopAppData.status, 0, stopAppData.combined);
 

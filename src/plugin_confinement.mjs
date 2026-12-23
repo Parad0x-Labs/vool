@@ -82,10 +82,19 @@ export function buildMacOsPluginSeatbeltProfile({
     }
   }
   const tmpPaths = bothPaths(os.tmpdir());
+  const xcodePaths = new Set(['/Applications/Xcode.app']);
+  for (const xp of ['/private/var/db/xcode_select_link', '/Applications/Xcode.app']) {
+    try {
+      const rp = fs.realpathSync.native(xp);
+      xcodePaths.add(rp);
+      const m = rp.match(/^(\/Applications\/[^/]+\.app)(?:\/|$)/);
+      if (m) xcodePaths.add(m[1]);
+    } catch {}
+  }
   const lines = [
     '(version 1)', '(deny default)', '(import "bsd.sb")', '(allow process-exec)', '(allow process-fork)', '(deny file-write*)',
     '(deny file-read* (subpath "/Users") (subpath "/Volumes"))',
-    '(allow file-read* (subpath "/Library/Developer") (subpath "/Applications/Xcode.app") (subpath "/Library/Frameworks") (subpath "/Library/Preferences") (subpath "/opt/homebrew") (subpath "/usr/local") (subpath "/private/etc") (subpath "/private/var/db/xcode_select_link"))',
+    `(allow file-read* (subpath "/Library/Developer") ${[...xcodePaths].map((p) => `(subpath "${escapeSeatbeltString(p)}")`).join(' ')} (subpath "/Library/Frameworks") (subpath "/Library/Preferences") (subpath "/opt/homebrew") (subpath "/usr/local") (subpath "/private/etc") (subpath "/private/var/db/xcode_select_link"))`,
     '(allow file-write* (literal "/dev/null") (literal "/dev/zero") (subpath "/tmp") (subpath "/private/tmp"))',
     ...[...tmpPaths].map((t) => `(allow file-read* file-write* (subpath "${escapeSeatbeltString(t)}"))`),
     ...[...rdirs].filter((d) => d && !forbiddenBroad.has(d)).map((d) => `(allow file-read* (subpath "${escapeSeatbeltString(d)}"))`),

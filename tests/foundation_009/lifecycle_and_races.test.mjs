@@ -888,12 +888,15 @@ test('L10: cancel during running shell_run interrupts cleanly with honest partia
     );
     const plan = t1.events.find((e) => e.event === 'approval_required')?.data?.plan;
     assert.ok(plan);
+    const shellDecision = plan.supported_choices?.includes('allow_unconfined_once')
+      ? 'allow_unconfined_once'
+      : 'allow_once';
 
     // Start executing approved shell command and wait deterministically for live STARTED_CMD output before cancelling!
     const apprRes = await fetch(`${url}/api/chats/${chatId}/approvals/${plan.id}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision: 'allow_once' }),
+      body: JSON.stringify({ decision: shellDecision }),
     });
     const reader = apprRes.body.getReader();
     const dec = new TextDecoder();
@@ -924,7 +927,7 @@ test('L10: cancel during running shell_run interrupts cleanly with honest partia
     // Replaying an interrupted plan MUST refuse 409 (never auto-replay!)
     const replay = await reqJson(url, `/api/chats/${chatId}/approvals/${plan.id}`, {
       method: 'POST',
-      body: JSON.stringify({ decision: 'allow_once' }),
+      body: JSON.stringify({ decision: shellDecision }),
     });
     assert.equal(replay.status, 409);
     assert.equal(replay.data.error_code, 'plan_already_closed');

@@ -661,7 +661,7 @@ export class AuthorityManager {
         !proposedPayload?.has_destructive_pattern &&
         (globalMode === 'host_yolo' || activeGrant?.mode === 'host_yolo'),
     );
-    const readonlyGitAutoShell = Boolean(isSandboxShell && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
+    const readonlyGitAutoShell = Boolean((isSandboxShell || isUnconfinedShell) && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
     const autoAllowedByShellGrant = Boolean(
       (activeShellGrant ||
         scratchpadAutoShell ||
@@ -2472,7 +2472,7 @@ export class AuthorityManager {
         (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
         !payload.has_destructive_pattern,
     );
-    const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && payload.execution_scope === 'workspace_sandbox' && !payload.allow_network && !payload.cwd_outside_workspace && payload.is_readonly_local_git === true && Boolean(payload.scoped_grant_sandbox_eligible));
+    const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_local_git === true);
     if (!liveGrant && !liveScratchpadAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {
       throw new WorkspaceError('explicit_approval_required', 'Chat shell grant missing, expired, or does not cover this command.');
     }

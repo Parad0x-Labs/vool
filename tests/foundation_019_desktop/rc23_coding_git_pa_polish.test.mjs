@@ -10,7 +10,7 @@ import { APP_VERSION, DEFAULT_PORT, REPO_ROOT } from '../../src/config.mjs';
 import { createGoblinServer } from '../../src/server.mjs';
 import { OpenRouterClient } from '../../src/openrouter.mjs';
 import { SecretStore } from '../../src/secrets.mjs';
-import { inspectShellCommand } from '../../src/shell.mjs';
+import { hasSandboxExec, inspectShellCommand } from '../../src/shell.mjs';
 import { ContinuityO1Manager } from '../../src/lab/continuity_o1.mjs';
 import { MemoryStore } from '../../src/memory.mjs';
 import { GoblinDB } from '../../src/db.mjs';
@@ -23,6 +23,7 @@ function listenEphemeral(server) {
 }
 
 function closeServer(server) {
+  server.closeAllConnections?.();
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
@@ -344,6 +345,9 @@ test('F019-30.3 (R6-03): Scratchpad / auto-granted shell_run streams incremental
   });
   const { url } = await app.start();
   try {
+    if (!hasSandboxExec()) {
+      await reqJson(url, '/api/settings', { method: 'PATCH', body: { default_permission_mode: 'host_yolo' } });
+    }
     const chat = (await reqJson(url, '/api/chats', { method: 'POST', body: { selected_model: 'qwen3.5:9b' } })).data.chat;
     const sse = await readSse(
       await fetch(`${url}/api/chats/${chat.id}/messages`, {

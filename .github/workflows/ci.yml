@@ -24,12 +24,12 @@ jobs:
       test_files_count: ${{ steps.static_gate.outputs.test_files_count }}
       ui_changed: ${{ steps.static_gate.outputs.ui_changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22.13.0'
+          node-version: '22.23.1'
       - id: static_gate
         name: Enforce Zero-Dep, Apache-2.0, CSP, Secret/PII & LOC Invariants
         run: |
@@ -112,7 +112,7 @@ jobs:
           if (!uiChanged) {
             try {
               const diffFiles = execFileSync('git', ['diff', '--name-only', 'HEAD~1', 'HEAD'], { encoding: 'utf8' });
-              uiChanged = /^(?:public|desktop)\//m.test(diffFiles);
+              uiChanged = /^(?:public|desktop|scripts\/foundation_01[89])\//m.test(diffFiles);
             } catch {
               uiChanged = false;
             }
@@ -136,10 +136,10 @@ jobs:
         os: [ubuntu-latest, macos-15]
         shard: [0, 1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22.13.0'
+          node-version: '22.23.1'
       - name: Run Deterministic 1/4 Test Shard (Zero External Packages)
         env:
           GOBLIN_SECRET_STORE: memory
@@ -180,10 +180,10 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22.13.0'
+          node-version: '22.23.1'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -236,11 +236,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22.13.0'
-      - uses: actions/setup-python@v5
+          node-version: '22.23.1'
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install Playwright Python Runner
@@ -266,10 +266,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22.13.0'
+          node-version: '22.23.1'
       - name: Build Reproducible Linux & macOS Universal Archives + Checksums
         run: |
           mkdir -p release-out
@@ -287,6 +287,7 @@ jobs:
           fs.writeFileSync("release-out/SHA3-512SUMS.txt", s512.join("\n") + "\n");
           '
       - name: Attest Build Provenance
-        uses: actions/attest-build-provenance@v2
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v3
         with:
           subject-path: 'release-out/*.tar.gz'

@@ -9,6 +9,7 @@ import { createGoblinServer } from '../../src/server.mjs';
 test('cancelling an active generation aborts upstream Ollama stream, keeps partial text, and allows subsequent turns', async () => {
   let upstreamAborted = false;
   let chatCallCount = 0;
+  const activeTimers = new Set();
 
   const mockOllama = http.createServer((req, res) => {
     if (req.url === '/api/version') {
@@ -33,14 +34,18 @@ test('cancelling an active generation aborts upstream Ollama stream, keeps parti
       if (chatCallCount === 1) {
         res.write(JSON.stringify({ model: 'slow-model:7b', message: { role: 'assistant', content: 'Partial chunk 1. ' }, done: false }) + '\n');
         const timer = setInterval(() => {
-          if (!res.writableEnded) {
+          if (!res.writableEnded && !res.destroyed) {
             res.write(JSON.stringify({ model: 'slow-model:7b', message: { role: 'assistant', content: 'more ' }, done: false }) + '\n');
           }
         }, 80);
-        req.on('close', () => {
+        activeTimers.add(timer);
+        const onAbort = () => {
           upstreamAborted = true;
           clearInterval(timer);
-        });
+          activeTimers.delete(timer);
+        };
+        req.on('close', onAbort);
+        res.on('close', onAbort);
         return;
       }
       // Second turn finishes cleanly
@@ -96,7 +101,9 @@ test('cancelling an active generation aborts upstream Ollama stream, keeps parti
 
     assert.equal(seenDelta, true);
     assert.ok(sseText.includes('event: turn_cancelled'));
-    await new Promise((r) => setTimeout(r, 120));
+    for (let i = 0; i < 20 && !upstreamAborted; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
     assert.equal(upstreamAborted, true);
 
     // Check persisted partial turn
@@ -116,7 +123,10 @@ test('cancelling an active generation aborts upstream Ollama stream, keeps parti
     assert.ok(text2.includes('event: turn_done'));
     assert.ok(text2.includes('Recovered cleanly!'));
   } finally {
+    for (const tm of activeTimers) clearInterval(tm);
+    activeTimers.clear();
     await app.stop();
+    mockOllama.closeAllConnections?.();
     await new Promise((resolve) => mockOllama.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

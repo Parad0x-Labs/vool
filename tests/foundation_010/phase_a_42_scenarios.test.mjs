@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { APP_VERSION } from '../../src/config.mjs';
 import { createGoblinServer } from '../../src/server.mjs';
 import { ingestAttachment, buildAttachmentPayloadForTurn } from '../../src/attachments.mjs';
+import { compileDocxBuffer, compilePdfBuffer } from '../../src/doc_formats.mjs';
 import { fetchPublicUrl, extractReadableHtml } from '../../src/web.mjs';
 import { userRequestedExplicitApproval } from '../../src/authority.mjs';
 import { renderMarkdownToFragment } from '../../public/markdown.js';
@@ -56,31 +57,18 @@ function makeFakeDomDoc() {
 }
 
 function createRealPdf(outPath, lines) {
-  const py = `
-import sys, Quartz, CoreFoundation
-out_path = sys.argv[1]
-lines = sys.argv[2:]
-rect = Quartz.CGRectMake(0, 0, 612, 792)
-url = CoreFoundation.CFURLCreateFromFileSystemRepresentation(None, out_path.encode('utf-8'), len(out_path.encode('utf-8')), False)
-ctx = Quartz.CGPDFContextCreateWithURL(url, rect, None)
-Quartz.CGPDFContextBeginPage(ctx, None)
-Quartz.CGContextSelectFont(ctx, b"Helvetica", 12, Quartz.kCGEncodingMacRoman)
-y = 740.0
-for line in lines:
-    b = line.encode('latin-1', 'replace')
-    Quartz.CGContextShowTextAtPoint(ctx, 50.0, y, b, len(b))
-    y -= 20.0
-Quartz.CGPDFContextEndPage(ctx)
-Quartz.CGPDFContextClose(ctx)
-`;
-  execFileSync('/usr/bin/python3', ['-c', py, outPath, ...lines], { stdio: 'pipe', timeout: 15_000 });
+  fs.writeFileSync(outPath, compilePdfBuffer(lines.join('\n\n')));
 }
 
 function createRealDocx(outPath, lines) {
-  const txtPath = `${outPath}.src.txt`;
-  fs.writeFileSync(txtPath, lines.join('\n') + '\n', 'utf8');
-  execFileSync('/usr/bin/textutil', ['-convert', 'docx', '-output', outPath, txtPath], { stdio: 'pipe', timeout: 15_000 });
-  fs.unlinkSync(txtPath);
+  if (process.platform === 'darwin' && fs.existsSync('/usr/bin/textutil')) {
+    const txtPath = `${outPath}.src.txt`;
+    fs.writeFileSync(txtPath, lines.join('\n') + '\n', 'utf8');
+    execFileSync('/usr/bin/textutil', ['-convert', 'docx', '-output', outPath, txtPath], { stdio: 'pipe', timeout: 15_000 });
+    fs.unlinkSync(txtPath);
+    return;
+  }
+  fs.writeFileSync(outPath, compileDocxBuffer(lines.join('\n\n')));
 }
 
 async function reqJson(baseUrl, pathname, opts = {}) {

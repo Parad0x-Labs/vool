@@ -333,16 +333,20 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', installParent]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', installParent]);
     macRoot = path.join(installParent, manifest.packages.macos.root_folder);
 
-    const expectedAppDataProfile = path.join(fakeHome, 'Library', 'Application Support', 'VOOL-Goblin', 'profile');
-    const expectedAppDataWorkspace = path.join(fakeHome, 'Library', 'Application Support', 'VOOL-Goblin', 'workspace');
+    const expectedAppDataCfg = resolveRuntimeConfig({
+      env: { HOME: fakeHome, XDG_DATA_HOME: '' },
+      useOsAppData: true,
+    });
+    const expectedAppDataProfile = expectedAppDataCfg.profileDir;
+    const expectedAppDataWorkspace = expectedAppDataCfg.workspaceBase;
 
     // 1. Portable mode (`./goblin.sh start` inside directory with spaces & non-ASCII)
     const startPortable = runCmd('./goblin.sh', ['start'], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
     });
     assert.equal(startPortable.status, 0, startPortable.combined);
     assert.equal(fs.existsSync(path.join(macRoot, 'profile', 'goblin.sqlite')), true);
@@ -359,14 +363,14 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
 
     const stopPortable = runCmd('./goblin.sh', ['stop'], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
     });
     assert.equal(stopPortable.status, 0, stopPortable.combined);
 
     // 2. OS AppData mode via Finder entry point (`Start VOOL Goblin.command`) with `GOBLIN_USE_OS_APPDATA=1`
     const startFinderAppData = runCmd(path.join(macRoot, 'Start VOOL Goblin.command'), [], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '1', GOBLIN_NO_OPEN: '1' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '1', GOBLIN_NO_OPEN: '1' },
     });
     assert.equal(startFinderAppData.status, 0, startFinderAppData.combined);
 
@@ -392,7 +396,7 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
     // Stop via Finder `Stop VOOL Goblin.command` using the same path rules
     const stopFinderAppData = runCmd(path.join(macRoot, 'Stop VOOL Goblin.command'), [], {
       cwd: macRoot,
-      env: { HOME: fakeHome, GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '1' },
+      env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '1' },
     });
     assert.equal(stopFinderAppData.status, 0, stopFinderAppData.combined);
     assert.equal(fs.existsSync(path.join(expectedAppDataProfile, 'goblin.pid')), false);
