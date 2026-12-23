@@ -12,14 +12,14 @@ You only need **Node.js `>= 22.13.0`** (which includes built-in unflagged `node:
 git clone https://github.com/Parad0x-Labs/VOOL.git
 cd VOOL
 
-# Run deterministic test suite (~14s, $0 spend, in-memory secret store)
+# Run deterministic test suite (~20s, 291 tests across 267 suites, $0 spend)
 GOBLIN_SECRET_STORE=memory npm test
 
-# Start the local workbench at http://127.0.0.1:41848
+# Start the local workbench at http://127.0.0.1:41866
 npm start
 ```
 
-> **Working on the Tauri v2 desktop shell (`desktop/`)?** You will also need a stable Rust toolchain (`cargo test --lib` inside `desktop/src-tauri`). Most runtime and UI contributions only touch `src/`, `public/`, and `tests/` and do **not** require Rust.
+> **Working on the Tauri v2 desktop shell (`desktop/`)?** Run `npm run desktop:stage` once to stage the bundled Node sidecar, then run `cargo test --lib && cargo clippy --lib -- -D warnings` inside `desktop/src-tauri`. Most runtime and UI contributions only touch `src/`, `public/`, and `tests/` and do **not** require Rust.
 
 ---
 
@@ -88,4 +88,4 @@ No 2-hour CI queues here:
 
 ## License
 
-By contributing to VOOL, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+By contributing to VOOL, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE) (see also [TRADEMARKS.md](TRADEMARKS.md)).

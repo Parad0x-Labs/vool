@@ -15,49 +15,51 @@
 </p>
 
 <p align="center">
-  <strong>The local-first personal AI workbench built on pure Node.js stdlib + native Tauri v2.</strong><br />
-  Free &amp; Apache-2.0 licensed · No account · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Local Ollama or 1,000+ OpenRouter models.
+  <strong>Local-First AI Personal Assistant &amp; Coding Workstation — Pure Node.js 22 Stdlib + Native Tauri v2 (`&lt;43 MiB`).</strong><br />
+  Free &amp; Apache-2.0 licensed · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Hybrid Post-Quantum TLS (<code>X25519MLKEM768</code>) · Self-Forged Seatbelt Skills &amp; MCP · <code>83.4%–97.2%</code> KV Prompt Caching · Local Ollama / Apple MLX / CUDA / ROCm (<code>$0.00</code>) or 300+ OpenRouter Cloud Models.
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/macOS_·_Linux_·_Portable-download-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download for macOS and Linux" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/macOS_arm64_&_x64_·_Linux-Download_v1.0.0-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download VOOL Goblin v1.0.0 for macOS and Linux" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
-  <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/tokens-3--12.5x_fewer-eee8d5?style=for-the-badge&labelColor=1c1917" alt="3 to 12.5x fewer tokens" /></a><br />
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-%3C90s_fast--lane-22c55e?labelColor=1c1917" alt="CI <90s fast-lane" /></a>
-  <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Security Gitleaks + CSP" /></a>
+  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-291_tests_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="CI 291 tests in under 90s" /></a>
+  <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Seatbelt_%2B_Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Seatbelt + Gitleaks + strict CSP" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-eee8d5?labelColor=1c1917" alt="Apache-2.0 License" /></a>
   <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
 </p>
 
 <p align="center">
   <a href="#install"><strong>Install</strong></a> ·
-  <a href="#why-goblin-edition"><strong>Why Goblin Edition</strong></a> ·
-  <a href="#sealed-competitive-benchmarks"><strong>Benchmarks</strong></a> ·
+  <a href="#inside-the-v10-workbench"><strong>Screenshots</strong></a> ·
+  <a href="#why-goblin-edition"><strong>9 Engineering Pillars</strong></a> ·
+  <a href="#sealed-competitive-benchmarks"><strong>H2H Benchmarks</strong></a> ·
+  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><strong>8-Family Cache Proof</strong></a> ·
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
-  <a href="CONTRIBUTING.md"><strong>Contribute</strong></a> ·
   <a href="FOR-AI-AGENTS.md"><strong>Facts with Proof</strong></a> ·
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
-> **What is Goblin Edition?** All `v1.x` releases of **VOOL** run on the **Goblin** engine — a ground-up rewrite replacing the `0.8.x` Python monolith with a zero-dependency Node.js `>=22.13.0` (`node:sqlite`) core and a thin **Tauri v2** native desktop shell. Looking for the Python `0.8.x` beta? It lives in `Parad0x-Labs/vool-legacy`.
+> **What is VOOL Goblin v1.0?** **VOOL Desktop** (`1.0.0`) is a clean-sheet local-first AI agent and coding assistant engineered without Electron bloat (`0` `node_modules`, `<60K` shipped LOC across 29 focused ESM modules + native **Tauri v2**). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` VRAM sizing), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero private-memory leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
 
 ---
 
-## Inside the Workbench
+## Inside the `v1.0` Workbench
 
 <p align="center">
-  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL v1.0 Goblin Edition workbench — governed workspace audit with live cloud token, cache hit %, and USD cost meter" width="100%" />
+  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.0 workbench — Post-Quantum TLS Ready, parallel fs_edit verification, inline compiled PNG chart with 1-click Hot-Edit, and 93% KV cache hit ($0.0029)" width="100%" />
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/assets/ui-model-picker.png" alt="Folded OpenRouter model picker with Free & Trial models, Favorites, and live per-1M pricing" width="100%" />
-      <p align="center"><sub><strong>Instant Local ↔ Cloud Switch:</strong> Folded OpenRouter picker orders <em>Free &amp; Trial</em> → <em>★ Favorites</em> → alphabetical families with live <code>$in / $out</code> pricing and real-time cache/cost meters.</sub></p>
+      <p align="center"><sub><strong>Instant Local ↔ Cloud Switch:</strong> Folded OpenRouter picker pins <em>Free &amp; Trial</em> → <em>★ Favorites</em> → alphabetical families (filtering non-chat audio/embedding endpoints automatically) alongside live <code>$in / $out</code> per-1M pricing and real-time KV cache/USD meters.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/ui-skills-hub.png" alt="VOOL Skills & Plugins Hub — drop-in SKILL.md recipes and opt-in local MCP servers" width="100%" />
-      <p align="center"><sub><strong>Skills &amp; Plugins Hub:</strong> Create or drop in <code>SKILL.md</code> workflows and opt-in stdio MCP tools. Disabled extensions consume <code>0</code> memory and <code>0</code> prompt tokens.</sub></p>
+      <img src="docs/assets/ui-skills-hub.png" alt="VOOL Self-Forged Skills & Blind Keychain Vault — SHA-256 hash-pinned skills inside OS Seatbelt" width="100%" />
+      <p align="center"><sub><strong>Self-Forged Skills &amp; Blind Keychain Vault:</strong> Zero reliance on hijacked 3rd-party skill registries. VOOL writes &amp; SHA-256 hash-pins its own zero-dep Skills/MCP tools inside OS Seatbelt with scoped OS Keychain secrets and Action PIN protection.</sub></p>
     </td>
   </tr>
 </table>
@@ -66,37 +68,41 @@
 
 ## Install
 
-### 1. Native Desktop App (Zero Terminal Required)
+### 1. Native Desktop App (`<43 MiB`, Zero Terminal or Node Install Required)
 
-The native **Tauri v2** desktop bundle ships its own verified Node 22 sidecar — **no terminal commands, no external browser, and no Node installation needed.**
+Every native **Tauri v2** desktop bundle ships its own verified Node.js `v22.23.1` sidecar (`OpenSSL 3.5.7`, `X25519MLKEM768` PQ-TLS, `0` non-OS dylibs) and verifies future 2-click updates via **Ed25519 + `SHA-256` + Post-Quantum `SHA3-512`** while preserving 100% of your chats, `KYU` memories, Vault backups, skills, and Keychain secrets.
 
-| Platform | Package | Size | Status |
+| Platform | Release Asset (`v1.0.0`) | Size | Integrity & Notes |
 | :--- | :--- | :---: | :--- |
-| **macOS (Apple Silicon, M1+)** | `VOOL_<ver>_aarch64.dmg` (`VOOL.app`) | `~41`&nbsp;`MiB` | Ready (macOS 14+) |
-| **Linux (`x86_64` / `arm64`)** | `VOOL_<ver>_amd64.deb` / `arm64.deb` | `~45`&nbsp;`MiB` | Ready (Ubuntu 24.04+) |
-| **Portable Tarball (macOS & Linux)** | `vool-goblin-<ver>-{macos,linux}.tar.gz` | `~375`&nbsp;`KiB` | Ready (`node >= 22.13.0`) |
-| **Windows 10/11 (`x64`)** | NSIS / MSI Desktop Installer & `.zip` | — | Pre-wired; final sign-off in progress |
+| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.0.0_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/latest) | `40.6 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
+| **macOS (Intel `x86_64`)** | [`VOOL_1.0.0_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/latest) | `42.6 MiB` | Native `x86_64` (`macOS 13+`) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.0-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/latest) | `668 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.0.0-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/latest) | `665 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Windows 10/11 (`x64`)** | Native Tauri NSIS Installer & Portable `.zip` | — | Pre-wired (`goblin.ps1` / `CUDA` `nvidia-smi`); installer following shortly |
 
-Every release publishes deterministic `SHA256SUMS.txt` digests so you can verify downloads offline before opening.
+> **macOS Sequoia / Tahoe First-Launch Note:** If browser quarantine flags a direct `.dmg` download before Apple notarization finishes propagating, run once after dragging `VOOL.app` to `/Applications`:
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/VOOL.app && open -a /Applications/VOOL.app
+> ```
 
 ### 2. Run from Source in 15 Seconds (Zero `npm install`)
 
-Because VOOL Goblin uses **only** Node.js built-in modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`), there is **no `node_modules` folder to download**:
+Because VOOL Goblin uses **only** Node.js built-in modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`, `node:zlib`), there is **no `node_modules` folder to download**:
 
 ```bash
-git clone https://github.com/Parad0x-Labs/VOOL.git && cd VOOL
+git clone https://github.com/Parad0x-Labs/vool.git && cd vool
 
-# Prerequisites: Node.js >= 22.13.0 (includes built-in unflagged node:sqlite)
+# Prerequisite: Node.js >= 22.13.0 (built-in unflagged node:sqlite)
 node --version
 
-# Run 198+ deterministic unit, security & privacy tests (~14s, $0 spend)
+# Run all 291 deterministic unit, Seatbelt, PQ-TLS, cache & privacy tests (~20s, $0 spend)
 npm test
 
 # Launch the loopback workbench at http://127.0.0.1:41866
 npm start
 ```
 
-Or use the lifecycle controller (`./goblin.sh prereq`, `./goblin.sh start --open-browser`, `./goblin.sh smoke`, `./goblin.sh status`, `./goblin.sh stop`).
+Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./goblin.sh start --open-browser`, `./goblin.sh smoke`, `./goblin.sh status`, `./goblin.sh stop`).
 
 ---
 
@@ -105,30 +111,44 @@ Or use the lifecycle controller (`./goblin.sh prereq`, `./goblin.sh start --open
 <table>
   <tr>
     <td width="33%" valign="top">
-      <strong><code>0</code> Runtime npm Dependencies</strong><br /><br />
-      No supply-chain bloat, no 800 MB <code>node_modules</code>, no Electron Chromium tax. The persistent Node 22 + SQLite server idles around <code>~90–120 MiB</code> RSS — <strong>5×–10× lighter</strong> than competing local agents.
+      <strong>1 · <code>0</code> Runtime npm Dependencies</strong><br /><br />
+      Zero supply-chain rot, zero 800 MB <code>node_modules</code>, zero Electron Chromium tax. Idles around <code>~90–120 MiB</code> RSS across <code>&lt;60K</code> auditable LOC — <strong>5×–10× lighter</strong> than competing local AI agents.
     </td>
     <td width="33%" valign="top">
-      <strong>Private Memory Stays Local</strong><br /><br />
-      Facts you save carry across local Ollama chats automatically. Switch a chat to OpenRouter and <code>cloud_memory_policy: "exclude_all"</code> guarantees <strong><code>0%</code> of your private local memory is transmitted to cloud providers</strong> by default.
+      <strong>2 · Post-Quantum TLS &amp; <code>0</code>-Packet Boot</strong><br /><br />
+      Cloud traffic negotiates hybrid Post-Quantum key exchange (<code>X25519MLKEM768</code>), updates verify <strong>Ed25519 + <code>SHA3-512</code></strong>, session tokens pass over <code>stdin</code> IPC (<code>0</code> tokens in <code>ps eww</code>), and cold boot emits <strong><code>0</code> unsolicited WAN packets</strong>.
     </td>
     <td width="33%" valign="top">
-      <strong>Local <code>$0</code> or 1,000+ Cloud Models</strong><br /><br />
-      Auto-detects local Ollama models at <code>$0.00</code> or connects your OpenRouter key with live pricing, <code>FREE</code> model grouping, favorites, Anthropic/OpenAI prompt caching, and exact settled USD meters per turn.
+      <strong>3 · Byte-Exact KV Prompt Caching</strong><br /><br />
+      Turn-1 2-breakpoint floor clearance, raw string <code>role: "tool"</code> preservation, sticky zero-PII <code>session_id</code>, and <code>&gt;=200K</code> uncompacted wire replay deliver <strong><code>83.4%–97.2%</code> KV cache hits</strong> across 21 model families.
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <strong>Governed Tools, Not Blind YOLO</strong><br /><br />
-      macOS confines shell commands with Apple Seatbelt (<code>workspace_sandbox</code>); Linux discloses unconfined host scope honestly before execution. Includes folder-access cards, 15-minute scoped single-command grants, and retry-spiral guards.
+      <strong>4 · Self-Forged Seatbelt Skills (<code>0</code> Registry Poisoning)</strong><br /><br />
+      Never pulls unvetted code from hijacked 3,000-skill community registries. VOOL forges zero-dep local Skills &amp; stdio MCP tools on the fly, SHA-256 hash-pinned inside <strong>macOS Apple Seatbelt</strong> with <code>0</code> disabled token overhead.
     </td>
     <td width="33%" valign="top">
-      <strong>Deletion Recovery Vault</strong><br /><br />
-      When an agent deletes or replaces workspace files, VOOL moves originals into a local <strong>Recovery Vault</strong> instead of running irreversible <code>rm</code> — one click restores exact bytes and SHA-256 integrity.
+      <strong>5 · Chief-of-Staff <code>KYU</code> Memory &amp; Privacy Wall</strong><br /><br />
+      O(1) local personal memory (<code>KYU</code>), <code>👍/👎</code> style learning, native Reminder Toasts, and host hardware/storage awareness carry across local chats while <code>cloud_memory_policy: "exclude_all"</code> scrubs <strong><code>100%</code> of local memories</strong> from cloud wire payloads.
     </td>
     <td width="33%" valign="top">
-      <strong>Forensic Receipts &amp; Strict CSP</strong><br /><br />
-      Every turn records model digest, TTFT, prefill/decode timings, cached tokens, and tool decisions. The frontend enforces <code>style-src 'self'</code> with <code>0</code> <code>innerHTML</code> sinks and loopback-only Tauri IPC.
+      <strong>6 · Zero-Dep PDF / Excel / Word / PNG + <code>Hot-Edit</code></strong><br /><br />
+      Reads and compiles real <code>.pdf</code>, <code>.xlsx</code> (with live <code>=SUM</code> formulas), <code>.docx</code>, <code>.rtf</code>, <code>&lt;svg&gt;→.png</code>, <code>.zip</code>, and <code>.tar.gz</code> natively, with inline previews and 1-click <code>fs_edit</code> binary hot-recompilation.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>7 · Metal / MLX / CUDA / ROCm Hardware Advisor</strong><br /><br />
+      Probes Apple Unified Memory, Linux/Windows NVIDIA <code>CUDA</code> (<code>nvidia-smi</code>), and AMD <code>ROCm</code> (<code>/sys/class/drm</code>) discrete GPU VRAM in <code>&lt;80 ms</code> to pick zero-lag local models (<code>qwen3.5:4b/9b</code>, <code>gemma4:12b</code>, <code>qwen3.8:27b</code>, <code>qwen4:35b-a3b</code>).
+    </td>
+    <td width="33%" valign="top">
+      <strong>8 · Smart <code>PERM: YOLO</code> + Deletion Recovery Vault</strong><br /><br />
+      <code>PERM: YOLO</code> auto-runs workspace edits, tests, and verified read-only host diagnostics with <code>0</code> popup fatigue while destructive commands always fail closed. Deleted files archive into a lossless <strong>SHA-256 Recovery Vault</strong>.
+    </td>
+    <td width="33%" valign="top">
+      <strong>9 · Blind Keychain Wallets &amp; 8-Locale UI</strong><br /><br />
+      OS Keychain Blind Skill Vault + fail-closed 4–6 digit <strong>Action PIN</strong> protect API keys (OpenRouter, Brave, Tavily, Fal.ai, Helius) and Solana burner wallets (keys never enter LLM context). Ships 1-click flag switching across <strong>8 languages</strong> (<code>EN/ES/ZH/PT/DE/FR/JA/KO</code>).
     </td>
   </tr>
 </table>
@@ -156,40 +176,57 @@ Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `conc
 | `gpt-6-luna` | OpenClaw `26.12` | `13/16` (`81%`) | `604.1k` | **`837`** | `222` | `1,192` | `$0.0242` · Leaked (`2/3`) |
 
 - **Why Goblin spends `3×–12.5×` fewer tokens:** Per-chat tool gating sends `0` tool schemas when tools are toggled off, keeps disabled Skills/MCP schemas out of the prompt (`0` overhead), and preserves a byte-identical static prefix for high KV-cache reuse.
-- **Exact integer counts, Common-14 denominator breakdown, paired common-success intersections, and failure taxonomy:** [Full Phase B Competitive Benchmark Report →](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md)
-
-### 8-Family Iterative Coding & Prompt-Caching Benchmark (`VOOL Desktop v1.0.0`)
-
-8 complete zero-dependency web applications built & tested in **VOOL Desktop** over hybrid Post-Quantum TLS (`X25519MLKEM768`) across 8 distinct model families on OpenRouter (`6,876,162` total input tokens, **`83.4%` KV prompt-cache hit rate**, **`$0.3487` total cloud spend** across all 8 full builds — including `tencent/hy4-flash` at `$0.0060` for a 7-turn app build). Architecture details: [OpenRouter Prompt-Caching Engineering Rules →](docs/OPENROUTER-ENGINEERING-RULES.md)
-
+- **Full methodology, Common-14 & Paired Common-Success breakdowns, and failure taxonomy:** [Phase B Competitive Benchmark Report →](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md)
 
 ---
 
-## Built for Fast External Contributions
+### 8-Family Iterative Coding & Prompt-Caching Benchmark (`VOOL Desktop v1.0.0`)
 
-We designed this repository so outside developers can understand the codebase in 5 minutes and get CI feedback in **seconds, not hours**:
+8 complete zero-dependency web applications built, quirk-tested, and refactored message-by-message in **VOOL Desktop** over hybrid Post-Quantum TLS (`X25519MLKEM768`) across **8 distinct provider families** on OpenRouter (`56` sequential coding turns, `344` tool executions, `6,876,162` prompt tokens → **`5,732,539` served from KV cache (`83.4%` global hit rate, peaking at `90.1%–97.2%` on Turn 7)** for **`$0.3487` total cloud spend across all 8 full app builds combined**):
 
-- **Docs & Skill PRs finish CI in `~15 seconds`** via our scope-classified Docs Fast-Lane.
-- **Full runtime + security PR checks finish in `< 90 seconds`** (`npm test` runs 198+ deterministic checks in ~14s with zero `npm install`).
-- **24 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** — no bundler maze, no framework lock-in, no hidden build steps.
+| # | Family & Model | VOOL Cache Strategy | Quality | Prompt Tokens | Cached Tokens | Hit % (All) | Peak T7 Hit % | Decode Speed | Billed USD *(vs Uncached)* | Net Saved |
+| :---: | :--- | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | **Anthropic** `claude-haiku-5.5` | `anthropic_ephemeral_breakpoints` | **10/10** | `478,976` | `363,623` | `75.9%` | **`90.8%`** | **492 tok/s** | **`$0.0328`** *(`$0.0642`)* | **48.9%** |
+| 2 | **Google** `gemini-3.5-flash-lite` | `gemini_ephemeral_breakpoints` | **10/10** | `489,807` | `362,031` | `73.9%` | **`97.2%`** | 98 tok/s | **`$0.1186`** *(`$0.1987`)* | **40.3%** |
+| 3 | **Tencent** `hy4-flash` | `tencent_ephemeral_breakpoints` | **10/10** | `458,517` | `390,266` | `85.1%` | **`96.6%`** | 192 tok/s | **`$0.0060`** *(`$0.0381`)* | **84.3%** |
+| 4 | **OpenAI** `gpt-6-luna-pro` | `implicit_prefix_stable_order` | **10/10** | `1,474,690` | `1,369,963` | **`92.9%`** | **`95.6%`** | **925 tok/s** | **`$0.0443`** *(`$0.1670`)* | **73.5%** |
+| 5 | **DeepSeek** `deepseek-v4.1-flash-1214` | `implicit_prefix_stable_order` | **10/10** | `819,395` | `731,648` | **`89.3%`** | **`90.1%`** | 422 tok/s | **`$0.0283`** *(`$0.0465`)* | **39.3%** |
+| 6 | **Qwen** `qwen3.7-flash` | `implicit_prefix_stable_order` | `6/10` | `2,226,312` | `1,922,496` | **`86.4%`** | `86.3%` | 121 tok/s | **`$0.0606`** *(`$0.0736`)* | 17.7% |
+| 7 | **Mistral** `mistral-5-nano` | `implicit_prefix_stable_order` | **10/10** | `377,697` | `263,296` | `69.7%` | **`93.7%`** | 315 tok/s | **`$0.0121`** *(`$0.0243`)* | **50.1%** |
+| 8 | **Z.AI** `glm-5.3-flash` | `implicit_prefix_stable_order` | **10/10** | `550,768` | `329,216` | `59.8%` | `71.6%` | 195 tok/s | **`$0.0460`** *(`$0.0921`)* | **50.1%** |
+| — | **TOTAL (`8` Built Apps)** | **3 Explicit + 5 Implicit** | **`76/80`** | **`6,876,162`** | **`5,732,539`** | **`83.4%`** | **`97.2%` max** | — | **`$0.3487`** *(`$0.7046`)* | **`50.5%`** |
+
+Full wire-shaping invariants (`CACHE-01..04` & `21`-family implicit prefix matrix): [OpenRouter Prompt-Caching Engineering Rules →](docs/OPENROUTER-ENGINEERING-RULES.md) (`tencent/hy4-flash` built a complete 7-turn tested app for `$0.0060`).
+
+---
+
+## Built for Fast External Contributions & Curated Skills (`0` Registry Poisoning)
+
+Outside developers can understand the entire codebase in 5 minutes and get CI feedback in **seconds, not hours**:
+
+- **Zero unvetted 3rd-party skill downloads:** Community `SKILL.md` recipes are proposed via audited GitHub Issue/PR templates ([Propose a Skill Recipe →](.github/ISSUE_TEMPLATE/skill_submission.yml)) and signed **VOOL Armory** packs (`vool.dev/armory`), never pulled blindly from public npm/community registries.
+- **Full runtime + Seatbelt + security PR checks finish in `< 90 seconds`** (`npm test` runs `291` deterministic checks across `267` files with zero `npm install`).
+- **29 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** — no bundler maze, no React/Webpack tax, no hidden build steps.
 
 | Want to... | Start here |
 | :--- | :--- |
-| **Understand the codebase layout & boundaries** | [Architecture & Module Map](docs/ARCHITECTURE.md) |
-| **Submit a bug fix, UI polish, or Skill PR** | [Contributing Guide](CONTRIBUTING.md) |
+| **Understand the 29-module layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
+| **Verify every PQ-TLS, Seatbelt, cache & privacy claim offline** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
+| **Inspect our 21-family KV prompt-caching wire rules** | [OpenRouter Engineering Rules (`docs/OPENROUTER-ENGINEERING-RULES.md`)](docs/OPENROUTER-ENGINEERING-RULES.md) |
+| **Submit a bug fix, UI polish, or `SKILL.md` recipe PR** | [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) |
 | **Use Claude Code, Codex, Gemini, or Cursor on a PR** | [AI Coding Agent Rules (`AGENTS.md`)](AGENTS.md) |
-| **Verify every security, privacy & benchmark claim** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
-| **Report a security issue privately** | [Security Policy (`SECURITY.md`)](SECURITY.md) |
+| **Review data-flow guarantees or report a vulnerability** | [Security Policy (`SECURITY.md`)](SECURITY.md) & [Trademarks (`TRADEMARKS.md`)](TRADEMARKS.md) |
 
 ---
 
 ## Support VOOL
 
-VOOL is free, open-source, and Apache-2.0 licensed. If VOOL saves you time or money, consider starring the repository or [sponsoring Parad0x Labs on GitHub](https://github.com/sponsors/Parad0x-Labs). Sponsoring is completely optional and never gates features.
+VOOL is free, open-source, and **Apache-2.0 licensed** (see [LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md)). If VOOL saves you time or cloud spend, star the repository or [sponsor Parad0x Labs on GitHub](https://github.com/sponsors/Parad0x-Labs).
 
 ---
 
 <p align="center">
+  <a href="https://vool.dev"><strong>vool.dev</strong></a> ·
   Built by <a href="https://github.com/Parad0x-Labs"><strong>Parad0x Labs</strong></a> ·
   Contributors: <a href="https://github.com/Parad0x-Labs"><strong>sls_0x</strong></a> ·
   <a href="https://github.com/KAS-049"><strong>KAS</strong></a> ·
