@@ -197,7 +197,7 @@ Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `conc
 | 8 | **Z.AI** `glm-5.3-flash` | `implicit_prefix_stable_order` | **10/10** | `550,768` | `329,216` | `59.8%` | `71.6%` | 195 tok/s | **`$0.0460`** *(`$0.0921`)* | **50.1%** |
 | — | **TOTAL (`8` Built Apps)** | **3 Explicit + 5 Implicit** | **`76/80`** | **`6,876,162`** | **`5,732,539`** | **`83.4%`** | **`97.2%` max** | — | **`$0.3487`** *(`$0.7046`)* | **`50.5%`** |
 
-Full wire-shaping invariants (`CACHE-01..04` & `21`-family implicit prefix matrix): [OpenRouter Prompt-Caching Engineering Rules →](docs/OPENROUTER-ENGINEERING-RULES.md) (`tencent/hy4-flash` built a complete 7-turn tested app for `$0.0060`).
+Full wire-shaping invariants (`CACHE-01..04` & `21`-family implicit prefix matrix): [OpenRouter Prompt-Caching Engineering Rules →](docs/OPENROUTER-ENGINEERING-RULES.md) (`tencent/hy4-flash` built a complete 7-turn tested app for `$0.0060`) · [Live `llama-server` (`llama.cpp`) KV Slot Prefix Benchmark (`97.4%` peak / `16.1×` TTFT speedup) →](docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md).
 
 ---
 

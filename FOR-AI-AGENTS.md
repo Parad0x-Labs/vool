@@ -30,3 +30,6 @@ This document is built for **human security/architecture reviewers** and **AI co
 2. **8-Family Iterative Coding & Prompt-Caching Benchmark (`8` complete apps, `56` sequential turns, `344` tool calls):**
    - **`5,732,539 / 6,876,162` prompt tokens served from KV cache (`83.4%` global hit rate, peaking at `90.1%–97.2%` on Turn 7)** across Anthropic, Google, Tencent, OpenAI, DeepSeek, Qwen, Mistral, and Z.AI for **`$0.3487` total combined cloud spend** (`$0.0060` for a complete 7-turn app build on `tencent/hy4-flash`).
    - Engineering specification: [docs/OPENROUTER-ENGINEERING-RULES.md](docs/OPENROUTER-ENGINEERING-RULES.md).
+3. **Live Local `llama-server` (`llama.cpp` `b9690`) Multi-Slot KV Prefix Benchmark (`5` coding turns, `10` `/v1` tool calls, `$0.00` spend):**
+   - **`10 / 10` calls preserved byte-identical `1,426 B` `system[0]`, `100%` flat strings (`0` array-wrapped `role: "tool"`), and `0` `cache_control` markers** (`custom_endpoint_unverified`), locking onto `llama-server`'s LCP slot matcher (`f_keep = 0.993`) with **`75.6%` warm KV reuse, peaking at `94.3%–97.4%` mid-loop (`3,697 ms → 230 ms` TTFT, `16.1×` faster)**.
+   - Full trace & reproduction commands: [docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md](docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md).
