@@ -41,7 +41,7 @@
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
-> **What is VOOL Goblin v1.0?** **VOOL Desktop** (`1.0.0`) is a clean-sheet local-first AI agent and coding assistant engineered without Electron bloat (`0` `node_modules`, `<60K` shipped LOC across 29 focused ESM modules + native **Tauri v2**). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` VRAM sizing), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero private-memory leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
+> **What is VOOL Goblin v1.0?** **VOOL Desktop** (`1.0.0`) is a clean-sheet local-first AI agent and coding assistant engineered without Electron bloat (`0` `node_modules`, `<40K` core engine LOC across 30 focused ESM modules + a `<700` LOC native **Tauri v2** Rust shell). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` VRAM sizing), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero private-memory leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
 
 ---
 
@@ -112,7 +112,7 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
   <tr>
     <td width="33%" valign="top">
       <strong>1 · <code>0</code> Runtime npm Dependencies</strong><br /><br />
-      Zero supply-chain rot, zero 800 MB <code>node_modules</code>, zero Electron Chromium tax. Idles around <code>~90–120 MiB</code> RSS across <code>&lt;60K</code> auditable LOC — <strong>5×–10× lighter</strong> than competing local AI agents.
+      Zero supply-chain rot, zero 800 MB <code>node_modules</code>, zero Electron Chromium tax. Idles around <code>~90–120 MiB</code> RSS across <code>&lt;40K</code> core engine LOC — <strong>5×–10× lighter</strong> than competing local AI agents.
     </td>
     <td width="33%" valign="top">
       <strong>2 · Post-Quantum TLS &amp; <code>0</code>-Packet Boot</strong><br /><br />
@@ -206,11 +206,11 @@ Outside developers can understand the entire codebase in 5 minutes and get CI fe
 
 - **Zero unvetted 3rd-party skill downloads:** Community `SKILL.md` recipes are proposed via audited GitHub Issue/PR templates ([Propose a Skill Recipe →](.github/ISSUE_TEMPLATE/skill_submission.yml)) and signed **VOOL Armory** packs (`vool.dev/armory`), never pulled blindly from public npm/community registries.
 - **Full cross-OS runtime, Seatbelt, CSP & headless browser PR checks finish in `< 90 seconds`** with zero `npm install` or external test runners.
-- **29 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** (`< 60K` shipped LOC) — easy to audit or extend without the million-LOC blast radius of sprawling agent frameworks.
+- **30 small, readable ESM modules in `src/` (`< 40K` core engine LOC)**, **8 vanilla DOM/CSS files in `public/`**, and a **`< 700` LOC Rust Tauri v2 shell** — easy to audit or extend without the million-LOC blast radius of sprawling agent frameworks.
 
 | Want to... | Start here |
 | :--- | :--- |
-| **Understand the 29-module layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
+| **Understand the 30-module layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
 | **Verify every PQ-TLS, Seatbelt, cache & privacy claim offline** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
 | **Inspect our 21-family KV prompt-caching wire rules** | [OpenRouter Engineering Rules (`docs/OPENROUTER-ENGINEERING-RULES.md`)](docs/OPENROUTER-ENGINEERING-RULES.md) |
 | **Submit a bug fix, UI polish, or `SKILL.md` recipe PR** | [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) |
