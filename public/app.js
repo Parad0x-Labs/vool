@@ -5955,16 +5955,16 @@ async function runInteractiveLocalScan({ includeDownloads = false, silentFocus =
     const curProv = activeProvider();
     if (scan?.ready && scan.ready_provider && scan.ready_model) {
       await refreshModels(true, scan.ready_provider);
-      // Never auto-hijack an explicit Local Server (:1234/:8080) or Cloud selection back to Ollama!
-      const allowAutoBind =
-        scan.ready_provider === curProv || (!silentFocus && curProv === 'ollama');
-      if (allowAutoBind && state.activeChatId) {
+      const hc = state.activeChat?.id === state.activeChatId ? state.activeChat : null;
+      const allowBind =
+        Boolean(hc) &&
+        (!silentFocus
+          ? scan.ready_provider === curProv || curProv === 'ollama'
+          : !hc.selected_model && (hc.provider || 'ollama') === scan.ready_provider);
+      if (allowBind && state.activeChatId) {
         await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            provider: scan.ready_provider,
-            selected_model: scan.ready_model,
-          }),
+          body: JSON.stringify({ provider: scan.ready_provider, selected_model: scan.ready_model }),
         }).catch(() => {});
         await syncActiveChat({ preserveScroll: true });
         setBanner(`✓ Found & connected to ${scan.ready_model} — ready to chat!`);
@@ -5976,16 +5976,11 @@ async function runInteractiveLocalScan({ includeDownloads = false, silentFocus =
     }
     return scan;
   } catch (err) {
-    if (!silentFocus) {
-      setBanner(`Local scan failed: ${err?.message || 'Unable to scan local servers.'}`);
-    }
+    if (!silentFocus) setBanner(`Local scan failed: ${err?.message || 'Unable to scan local servers.'}`);
     return null;
   } finally {
-    // CRITICAL: Flip setupScanInFlight to false BEFORE re-rendering so the button never stays stuck on "Scanning..."!
     state.setupScanInFlight = false;
-    if (!silentFocus || isZeroModelSetupState()) {
-      renderTranscript({ preserveScroll: true });
-    }
+    if (!silentFocus || isZeroModelSetupState()) renderTranscript({ preserveScroll: true });
   }
 }
 
@@ -7679,6 +7674,8 @@ async function selectChat(chatId) {
     saveCurrentScroll(state.activeChatId);
   }
   state.activeChatId = chatId;
+  const knownChat = (state.chats || []).find((c) => c.id === chatId);
+  if (knownChat) state.activeChat = knownChat;
   saveSelectedChatId(chatId);
   state.unreadCompletedChats.delete(chatId);
   state.unreadFailedChats.delete(chatId);

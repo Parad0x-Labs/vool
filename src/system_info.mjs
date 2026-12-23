@@ -756,6 +756,8 @@ export function collectMountedStorageInfo() {
             ],
             internal_mounted_count: 1,
             external_mounted_count: 0,
+            unmounted_volumes: [],
+            unmounted_count: 0,
             non_exhaustive_note: 'System drive capacity reported via Node statfsSync fallback.',
           };
         }
@@ -767,6 +769,8 @@ export function collectMountedStorageInfo() {
   return {
     ok: false,
     mounted_volumes: [],
+    unmounted_volumes: [],
+    unmounted_count: 0,
     internal_mounted_count: 0,
     external_mounted_count: 0,
     non_exhaustive_note: 'Mounted volume inventory unavailable on this platform.',

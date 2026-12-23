@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -1414,76 +1415,49 @@ export function extractPdfTextCrossPlatformFallback(buf) {
 }
 const PDF_PREVIEW_CACHE = new Map();
 export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '', scale = 1.6 } = {}) {
-  if (process.platform !== 'darwin') {
-    return { ok: false, error: 'Native Quartz PDF page preview is only available on macOS.' };
-  }
+  if (process.platform !== 'darwin') return { ok: false, error: 'Native Quartz PDF page preview is only available on macOS.' };
   const reqPage = Math.max(1, Math.floor(Number(pageNumber) || 1));
   const cacheKey = sha256 ? `${sha256}:${reqPage}` : '';
-  if (cacheKey && PDF_PREVIEW_CACHE.has(cacheKey)) {
-    return PDF_PREVIEW_CACHE.get(cacheKey);
-  }
-  const pyCode = `
-import sys, base64, json
-import Quartz, Foundation, AppKit
-url = Foundation.NSURL.fileURLWithPath_(sys.argv[1])
-req_page = int(sys.argv[2])
-scale = float(sys.argv[3])
-doc = Quartz.PDFDocument.alloc().initWithURL_(url)
-if doc is None:
-    print(json.dumps({"ok": False, "error": "Unable to open PDF"}))
-    sys.exit(0)
-count = int(doc.pageCount())
-if count < 1:
-    print(json.dumps({"ok": False, "error": "Empty PDF"}))
-    sys.exit(0)
-idx = max(0, min(count - 1, req_page - 1))
-page = doc.pageAtIndex_(idx)
-bounds = page.boundsForBox_(Quartz.kPDFDisplayBoxMediaBox)
-w = max(64, int(bounds.size.width * scale))
-h = max(64, int(bounds.size.height * scale))
-rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-    None, w, h, 8, 4, True, False, AppKit.NSCalibratedRGBColorSpace, 0, 0
-)
-AppKit.NSGraphicsContext.saveGraphicsState()
-ns_ctx = AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
-AppKit.NSGraphicsContext.setCurrentContext_(ns_ctx)
-cg = ns_ctx.CGContext()
-Quartz.CGContextSetRGBFillColor(cg, 1.0, 1.0, 1.0, 1.0)
-Quartz.CGContextFillRect(cg, Quartz.CGRectMake(0, 0, w, h))
-Quartz.CGContextScaleCTM(cg, scale, scale)
-page.drawWithBox_toContext_(Quartz.kPDFDisplayBoxMediaBox, cg)
-AppKit.NSGraphicsContext.restoreGraphicsState()
-png_data = rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {})
-b64 = base64.b64encode(bytes(png_data)).decode("ascii")
-print(json.dumps({"ok": True, "page": idx + 1, "page_count": count, "width": w, "height": h, "png_base64": b64}))
-`;
+  if (cacheKey && PDF_PREVIEW_CACHE.has(cacheKey)) return PDF_PREVIEW_CACHE.get(cacheKey);
+  const storeCache = (res) => {
+    if (cacheKey) {
+      PDF_PREVIEW_CACHE.set(cacheKey, res);
+      while (PDF_PREVIEW_CACHE.size > 24) PDF_PREVIEW_CACHE.delete(PDF_PREVIEW_CACHE.keys().next().value);
+    }
+    return res;
+  };
+  const pyCode = [
+    'import sys, base64, json, Quartz, Foundation, AppKit',
+    'doc = Quartz.PDFDocument.alloc().initWithURL_(Foundation.NSURL.fileURLWithPath_(sys.argv[1]))',
+    'if doc is None or int(doc.pageCount()) < 1: print(json.dumps({"ok": False, "error": "Unable to open PDF"})); sys.exit(0)',
+    'count = int(doc.pageCount()); idx = max(0, min(count - 1, int(sys.argv[2]) - 1)); scale = float(sys.argv[3])',
+    'page = doc.pageAtIndex_(idx); b = page.boundsForBox_(Quartz.kPDFDisplayBoxMediaBox)',
+    'w, h = max(64, int(b.size.width * scale)), max(64, int(b.size.height * scale))',
+    'rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(None, w, h, 8, 4, True, False, AppKit.NSCalibratedRGBColorSpace, 0, 0)',
+    'AppKit.NSGraphicsContext.saveGraphicsState(); ns_ctx = AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep); AppKit.NSGraphicsContext.setCurrentContext_(ns_ctx)',
+    'cg = ns_ctx.CGContext(); Quartz.CGContextSetRGBFillColor(cg, 1.0, 1.0, 1.0, 1.0); Quartz.CGContextFillRect(cg, Quartz.CGRectMake(0, 0, w, h)); Quartz.CGContextScaleCTM(cg, scale, scale)',
+    'page.drawWithBox_toContext_(Quartz.kPDFDisplayBoxMediaBox, cg); AppKit.NSGraphicsContext.restoreGraphicsState()',
+    'png = bytes(rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {}))',
+    'print(json.dumps({"ok": True, "page": idx + 1, "page_count": count, "width": w, "height": h, "png_base64": base64.b64encode(png).decode("ascii")}))',
+  ].join('\n');
   try {
     const out = execFileSync('/usr/bin/python3', ['-c', pyCode, filePath, String(reqPage), String(scale)], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 10_000,
-      maxBuffer: 24 * 1024 * 1024,
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000, maxBuffer: 24 * 1024 * 1024,
     });
-    const parsed = JSON.parse(out.trim());
-    if (!parsed.ok || !parsed.png_base64) {
-      return { ok: false, error: parsed.error || 'PDF preview render failed.' };
-    }
-    const result = {
-      ok: true,
-      page: parsed.page,
-      page_count: parsed.page_count,
-      width: parsed.width,
-      height: parsed.height,
-      buffer: Buffer.from(parsed.png_base64, 'base64'),
-    };
-    if (cacheKey) {
-      PDF_PREVIEW_CACHE.set(cacheKey, result);
-      while (PDF_PREVIEW_CACHE.size > 24) {
-        PDF_PREVIEW_CACHE.delete(PDF_PREVIEW_CACHE.keys().next().value);
-      }
-    }
-    return result;
+    const p = JSON.parse(out.trim());
+    if (!p.ok || !p.png_base64) return { ok: false, error: p.error || 'PDF preview render failed.' };
+    return storeCache({ ok: true, page: p.page, page_count: p.page_count, width: p.width, height: p.height, buffer: Buffer.from(p.png_base64, 'base64') });
   } catch (err) {
+    if (fs.existsSync('/usr/bin/sips')) {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-sips-pdf-'));
+      try {
+        const outPng = path.join(tmpDir, 'p1.png');
+        execFileSync('/usr/bin/sips', ['-s', 'format', 'png', filePath, '--out', outPng], { stdio: 'pipe', timeout: 8000 });
+        const buf = fs.readFileSync(outPng);
+        const fb = extractPdfTextCrossPlatformFallback(fs.readFileSync(filePath));
+        return storeCache({ ok: true, page: 1, page_count: fb.ok ? fb.page_count : 1, width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), buffer: buf });
+      } catch {} finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+    }
     return { ok: false, error: err?.message || 'PDF preview failed.' };
   }
 }
@@ -1812,33 +1786,37 @@ export function compileSvgToPngBuffer(rawContent) {
     throw new Error('SVG-to-PNG native rasterization requires macOS AppKit; write .svg directly on this host.');
   }
   const svgXml = str.slice(svgStart, svgEnd + 6);
-  const py = `
-import sys, base64, AppKit, Foundation
-raw = sys.stdin.buffer.read()
-data = Foundation.NSData.dataWithBytes_length_(raw, len(raw))
-img = AppKit.NSImage.alloc().initWithData_(data)
-if not img or img.size().width <= 0 or img.size().height <= 0:
-    sys.exit(2)
-w = max(64, min(3200, int(img.size().width * 2)))
-h = max(64, min(3200, int(img.size().height * 2)))
-rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-    None, w, h, 8, 4, True, False, AppKit.NSCalibratedRGBColorSpace, 0, 0
-)
-AppKit.NSGraphicsContext.saveGraphicsState()
-AppKit.NSGraphicsContext.setCurrentContext_(AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep))
-img.drawInRect_(Foundation.NSMakeRect(0, 0, w, h))
-AppKit.NSGraphicsContext.restoreGraphicsState()
-png = bytes(rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {}))
-sys.stdout.write(base64.b64encode(png).decode("ascii"))
-`;
-  const b64 = execFileSync('/usr/bin/python3', ['-c', py], {
-    input: Buffer.from(svgXml, 'utf8'),
-    encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'],
-    timeout: 8000,
-    maxBuffer: 16 * 1024 * 1024,
-  }).trim();
-  return injectPngZtxtChunk(Buffer.from(b64, 'base64'), 'vool-svg', svgXml);
+  const py = [
+    'import sys, base64, AppKit, Foundation',
+    'raw = sys.stdin.buffer.read(); img = AppKit.NSImage.alloc().initWithData_(Foundation.NSData.dataWithBytes_length_(raw, len(raw)))',
+    'if not img or img.size().width <= 0 or img.size().height <= 0: sys.exit(2)',
+    'w, h = max(64, min(3200, int(img.size().width * 2))), max(64, min(3200, int(img.size().height * 2)))',
+    'rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(None, w, h, 8, 4, True, False, AppKit.NSCalibratedRGBColorSpace, 0, 0)',
+    'AppKit.NSGraphicsContext.saveGraphicsState(); AppKit.NSGraphicsContext.setCurrentContext_(AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep))',
+    'img.drawInRect_(Foundation.NSMakeRect(0, 0, w, h)); AppKit.NSGraphicsContext.restoreGraphicsState()',
+    'sys.stdout.write(base64.b64encode(bytes(rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {}))).decode("ascii"))',
+  ].join('\n');
+  try {
+    const b64 = execFileSync('/usr/bin/python3', ['-c', py], {
+      input: Buffer.from(svgXml, 'utf8'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 8000, maxBuffer: 16 * 1024 * 1024,
+    }).trim();
+    return injectPngZtxtChunk(Buffer.from(b64, 'base64'), 'vool-svg', svgXml);
+  } catch (err) {
+    if (!fs.existsSync('/usr/bin/sips')) throw err;
+    const tag = svgXml.slice(0, Math.max(svgXml.indexOf('>'), 256));
+    const vb = tag.match(/viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+    const mw = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)/i);
+    const mh = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)/i);
+    const w = Math.max(64, Math.min(3200, Math.floor((Number(mw?.[1] || vb?.[1]) || 400) * 2)));
+    const h = Math.max(64, Math.min(3200, Math.floor((Number(mh?.[1] || vb?.[2]) || 300) * 2)));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-sips-svg-'));
+    try {
+      const inSvg = path.join(tmpDir, 'in.svg'), outPng = path.join(tmpDir, 'out.png');
+      fs.writeFileSync(inSvg, svgXml, 'utf8');
+      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-z', String(h), String(w), inSvg, '--out', outPng], { stdio: 'pipe', timeout: 8000 });
+      return injectPngZtxtChunk(fs.readFileSync(outPng), 'vool-svg', svgXml);
+    } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+  }
 }
 export function maybeCompileStructuredDocumentForWrite({ wsRoot, relativePath, rawContent }) {
   const lower = String(relativePath || '').toLowerCase();

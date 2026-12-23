@@ -1036,11 +1036,16 @@ def main():
             req_json(base, "/api/settings", method="PATCH", body={"cloud_memory_prompt_dismissed": False})
             page.reload()
             page.wait_for_selector("#composer-input", state="visible", timeout=8000)
+            wait_until(
+                lambda: page.locator("#provider-select").input_value() == "openrouter"
+                and page.locator("#messages-inner .turn-group").count() == 1,
+                timeout=10.0,
+            )
             page.fill("#composer-input", "CLOUD_CONSENT_TEST turn 2")
             page.click("#send-btn")
             wait_until(
                 lambda: page.locator("#messages-inner .turn-group").count() >= 2 and page.locator(".cloud-memory-consent-card").count() == 1,
-                timeout=8.0,
+                timeout=12.0,
             )
             page.click('.cloud-memory-consent-card button[data-cloud-consent-action="allow"]')
             wait_until(lambda: page.locator(".cloud-memory-consent-card").count() == 0, timeout=5.0)
