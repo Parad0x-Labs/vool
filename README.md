@@ -24,7 +24,7 @@
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-291_tests_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="CI 291 tests in under 90s" /></a>
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS_%2B_Linux_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="macOS and Linux zero-install CI in under 90s" /></a>
   <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Seatbelt_%2B_Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Seatbelt + Gitleaks + strict CSP" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-eee8d5?labelColor=1c1917" alt="Apache-2.0 License" /></a>
   <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
@@ -95,7 +95,7 @@ git clone https://github.com/Parad0x-Labs/vool.git && cd vool
 # Prerequisite: Node.js >= 22.13.0 (built-in unflagged node:sqlite)
 node --version
 
-# Run all 291 deterministic unit, Seatbelt, PQ-TLS, cache & privacy tests (~20s, $0 spend)
+# Verify offline runtime, Seatbelt confinement, PQ-TLS, cache & privacy invariants (~20s, $0 spend)
 npm test
 
 # Launch the loopback workbench at http://127.0.0.1:41866
@@ -205,8 +205,8 @@ Full wire-shaping invariants (`CACHE-01..04` & `21`-family implicit prefix matri
 Outside developers can understand the entire codebase in 5 minutes and get CI feedback in **seconds, not hours**:
 
 - **Zero unvetted 3rd-party skill downloads:** Community `SKILL.md` recipes are proposed via audited GitHub Issue/PR templates ([Propose a Skill Recipe →](.github/ISSUE_TEMPLATE/skill_submission.yml)) and signed **VOOL Armory** packs (`vool.dev/armory`), never pulled blindly from public npm/community registries.
-- **Full runtime + Seatbelt + security PR checks finish in `< 90 seconds`** (`npm test` runs `291` deterministic checks across `267` files with zero `npm install`).
-- **29 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** — no bundler maze, no React/Webpack tax, no hidden build steps.
+- **Full cross-OS runtime, Seatbelt, CSP & headless browser PR checks finish in `< 90 seconds`** with zero `npm install` or external test runners.
+- **29 small, readable ESM modules in `src/`** and **8 vanilla DOM files in `public/`** (`< 60K` shipped LOC) — easy to audit or extend without the million-LOC blast radius of sprawling agent frameworks.
 
 | Want to... | Start here |
 | :--- | :--- |

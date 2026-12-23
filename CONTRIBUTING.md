@@ -12,7 +12,7 @@ You only need **Node.js `>= 22.13.0`** (which includes built-in unflagged `node:
 git clone https://github.com/Parad0x-Labs/VOOL.git
 cd VOOL
 
-# Run deterministic test suite (~20s, 291 tests across 267 suites, $0 spend)
+# Verify offline runtime, Seatbelt, cache & privacy invariants (~20s, $0 spend)
 GOBLIN_SECRET_STORE=memory npm test
 
 # Start the local workbench at http://127.0.0.1:41866
@@ -29,7 +29,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full request lifecycle
 
 ```text
 VOOL/
-├── src/               # 24 zero-dep Node.js ESM runtime modules
+├── src/               # 29 zero-dep Node.js ESM runtime modules
 ├── public/            # Vanilla DOM UI (strict CSP: 0 innerHTML)
 ├── desktop/src-tauri/ # Thin Tauri v2 desktop shell (.dmg, .deb, NSIS)
 ├── packaging/         # Portable CLI wrappers & per-user launchers
@@ -78,7 +78,7 @@ No 2-hour CI queues here:
 
 1. Create a focused branch (`fix/short-description` or `feat/short-description`).
 2. Add or update a deterministic test in `tests/` covering both the fix and relevant edge/refusal cases.
-3. Run `GOBLIN_SECRET_STORE=memory npm test` locally and confirm `0` failures.
+3. Run `GOBLIN_SECRET_STORE=memory npm test` (plus `./goblin.sh smoke` if touching startup/packaging) and verify the real user workflow end-to-end — passing unit checks never substitutes for testing the live UX.
 4. Ensure no personal filesystem paths (`/Users/...`), API keys, or `profile/` databases are staged.
 5. Open your PR using the repository PR template!
 
