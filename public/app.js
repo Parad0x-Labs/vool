@@ -2580,12 +2580,14 @@ function renderExplorer() {
 }
 
 async function refreshWorkspaceSideData() {
-  if (!state.activeChatId) return;
+  const targetId = state.activeChatId;
+  if (!targetId) return;
   try {
     const [treeData, delData] = await Promise.all([
-      api(`/api/chats/${encodeURIComponent(state.activeChatId)}/workspace/tree`),
-      api(`/api/chats/${encodeURIComponent(state.activeChatId)}/deletions`),
+      api(`/api/chats/${encodeURIComponent(targetId)}/workspace/tree`),
+      api(`/api/chats/${encodeURIComponent(targetId)}/deletions`),
     ]);
+    if (state.activeChatId !== targetId) return;
     state.workspaceTree = treeData;
     state.workspaceGitStatus = treeData.git_status ?? null;
     state.deletions = delData.deletions || [];
@@ -7658,7 +7660,7 @@ async function syncActiveChat({ preserveScroll = true, restoreSavedScroll = fals
   renderTranscript({ preserveScroll, restoreSavedScroll });
   renderInspector();
   updateComposerState();
-  refreshWorkspaceSideData();
+  await refreshWorkspaceSideData();
 }
 
 async function selectChat(chatId) {
@@ -10286,6 +10288,10 @@ function handleServerEvent(eventName, payload) {
       saveScrollByChatToStorage();
       if (loadSelectedChatId() === payload.chat_id) saveSelectedChatId(null);
       if (payload.chat_id === state.activeChatId) {
+        if (state.pendingActiveSyncTimer) {
+          clearTimeout(state.pendingActiveSyncTimer);
+          state.pendingActiveSyncTimer = null;
+        }
         state.activeChatId = null;
         loadChats().catch(() => {});
       }

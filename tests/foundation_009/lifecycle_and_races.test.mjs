@@ -123,7 +123,15 @@ function startMockOllama(handler) {
       if (spec.streamChunks) {
         for (const ch of spec.streamChunks) {
           if (res.destroyed || res.writableEnded) return;
-          if (ch.delayMs) await new Promise((r) => setTimeout(r, ch.delayMs));
+          if (ch.delayMs) {
+            await new Promise((resolve) => {
+              const t = setTimeout(resolve, ch.delayMs);
+              res.once('close', () => {
+                clearTimeout(t);
+                resolve();
+              });
+            });
+          }
           if (res.destroyed || res.writableEnded) return;
           res.write(
             `${JSON.stringify({
@@ -743,7 +751,7 @@ test('L09: explicit cancel during reasoning, answer stream, multi-tool batch, an
         streamChunks: [
           { thinking: 'Thinking chunk 1... ', delayMs: 20 },
           { content: 'Partial visible text. ', delayMs: 30 },
-          { content: 'Should be aborted.', delayMs: 600 },
+          { content: 'Should be aborted.', delayMs: 2500 },
         ],
       };
     }
@@ -775,12 +783,23 @@ test('L09: explicit cancel during reasoning, answer stream, multi-tool batch, an
     const chatId = c.chat.id;
 
     // 1. Cancel mid-stream (reasoning + partial answer preserved) -> replacement runs immediately after quiescence
-    const s1Promise = fetch(`${url}/api/chats/${chatId}/messages`, {
+    const s1Res = await fetch(`${url}/api/chats/${chatId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: 'STREAM_REASONING_AND_ANSWER' }),
-    }).then(readSse);
-    await new Promise((r) => setTimeout(r, 90));
+    });
+    const s1Decoder = new TextDecoder();
+    let s1Raw = '';
+    const s1Promise = (async () => {
+      for await (const chunk of s1Res.body) {
+        s1Raw += s1Decoder.decode(chunk, { stream: true });
+      }
+      s1Raw += s1Decoder.decode();
+    })();
+    const streamDeadline = Date.now() + 3000;
+    while (!s1Raw.includes('Partial visible text.') && Date.now() < streamDeadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     const cancel1 = await reqJson(url, `/api/chats/${chatId}/cancel`, { method: 'POST' });
     assert.equal(cancel1.status, 200);
     assert.equal(cancel1.data.cancelled, true);
@@ -950,7 +969,12 @@ test('L10: cancel during running shell_run interrupts cleanly with honest partia
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision: 'allow_once' }),
     }).then(readSse);
-    await new Promise((r) => setTimeout(r, 120));
+    const committedPath = path.join(c.chat.workspace_root, 'committed-keep.txt');
+    const commitDeadline = Date.now() + 3000;
+    while (!fs.existsSync(committedPath) && Date.now() < commitDeadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 25));
     const wCancel = await reqJson(url, `/api/chats/${chatId}/cancel`, { method: 'POST' });
     await wApprPromise;
     assert.equal(wCancel.data.cancelled, true);

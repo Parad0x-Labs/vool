@@ -330,6 +330,7 @@ def main():
         [NODE_BIN, str(REPO_ROOT / "src/server.mjs")],
         cwd=str(REPO_ROOT),
         env=env,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -445,8 +446,12 @@ def main():
             page.screenshot(path=shot_reload, full_page=False)
             screenshots["selected_chat_reload"] = shot_reload
 
-            # Delete Chat Alpha, select Alpha first -> delete via API -> reload -> verify clean fallback
-            page.locator(f'.chat-item[data-chat-id="{alpha_id}"] .chat-item-main').click()
+            # Delete Chat Alpha, select Alpha first -> wait for Alpha's side-data fetches to settle -> delete via API -> reload -> verify clean fallback
+            with (
+                page.expect_response(lambda r: f"/api/chats/{alpha_id}/workspace/tree" in r.url and r.status == 200),
+                page.expect_response(lambda r: f"/api/chats/{alpha_id}/deletions" in r.url and r.status == 200),
+            ):
+                page.locator(f'.chat-item[data-chat-id="{alpha_id}"] .chat-item-main').click()
             wait_until(
                 lambda: page.locator(f'.chat-item[data-chat-id="{alpha_id}"]').evaluate("el => el.classList.contains('active')"),
                 timeout=6.0,
