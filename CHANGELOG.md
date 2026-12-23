@@ -9,7 +9,7 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 ## [1.0.0] — 2026-12-23 (`VOOL Goblin v1.0` Public Release)
 
 ### Zero-Dependency Goblin Core & Native Tauri v2 Desktop (`<43 MiB`)
-- **Pure Node.js `>=22.13.0` stdlib runtime (`src/`, 29 ESM modules, `0` npm dependencies):** Built on `node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`, and `node:zlib` (`~90–120 MiB` peak runtime RSS, `<60K` shipped LOC, default port `41866`).
+- **Pure Node.js `>=22.13.0` stdlib runtime (`src/`, 30 ESM modules, `<40K` core engine LOC, `0` npm dependencies):** Built on `node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`, and `node:zlib` (`~90–120 MiB` peak runtime RSS, default port `41866`).
 - **Native Tauri v2 Desktop Bundles (`desktop/`):** Self-contained macOS Apple Silicon (`arm64`, `40.6 MiB` `.dmg`), macOS Intel (`x64`, `42.6 MiB` `.dmg`), and reproducible Linux/macOS universal portable `.tar.gz` bundles with orphan-proof sidecar lifecycle and `stdin` session-token IPC (`0` tokens in `ps eww`).
 - **Post-Quantum Cryptography & Signed 2-Click Updater:** Hybrid Post-Quantum TLS (`X25519MLKEM768` via bundled `OpenSSL 3.5.7`) on cloud connections, `0` unsolicited cold-boot WAN packets, and dual-origin (`vool.dev` → GitHub Releases) 2-click updates verified with **Ed25519 + `SHA-256` + Post-Quantum `SHA3-512`** while preserving 100% of user chats, memories, skills, Vault files, and Keychain secrets.
 

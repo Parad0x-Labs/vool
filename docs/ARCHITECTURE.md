@@ -1,6 +1,6 @@
 # VOOL (`v1.0 · Goblin Edition`) — Architecture & Module Map
 
-VOOL Goblin Edition (`1.0.0`) is split into three clean, auditable layers (`< 60,000` shipped LOC, `0` npm dependencies):
+VOOL Goblin Edition (`1.0.0`) is split into three clean, auditable layers (`< 40K` core engine LOC in `src/`, `< 700` LOC Rust Tauri shell, and 8 vanilla DOM/CSS files in `public/` — `0` npm dependencies):
 
 1. **Zero-Dependency Node.js 22 Runtime (`src/`)** — Pure Node.js `>=22.13.0` ESM server (`node:http`, `node:sqlite`, `node:crypto`, `node:zlib`), loopback-only on `127.0.0.1:41866` with `stdin` session-token handshake (`0` tokens in `ps eww`).
 2. **CSP-Clean Vanilla Workbench Frontend (`public/`)** — Zero-framework, zero-bundler DOM UI served under `script-src 'self'; style-src 'self'` (`0` `.innerHTML` sinks, `0` inline `style=""` attributes, 8-language `i18n.js`).
@@ -23,7 +23,7 @@ flowchart TD
 
 ---
 
-## 1. Runtime Module Directory (`src/` — 29 Focused ESM Modules)
+## 1. Runtime Module Directory (`src/` — 30 Focused ESM Modules)
 
 | Module | Responsibility |
 | :--- | :--- |
@@ -42,7 +42,7 @@ flowchart TD
 | `src/secrets.mjs` | OS secret storage backend (macOS Keychain `vool-desktop`, Linux `secret-tool` / POSIX `0600` `.secrets.json`, Windows NTFS ACLs, `memory` test mode) + OS-filtered terminal key-store commands. |
 | `src/updater.mjs` | Dual-origin (`vool.dev` → GitHub Releases) 2-click updater verifying **Ed25519** signature + **SHA-256** + Post-Quantum **SHA3-512** while preserving 100% of user data. |
 | `src/vault.mjs` & `src/workspace.mjs` | Recoverable Deletion Vault (`<profile>/vault/`) with SHA-256 pre-delete snapshots, canonical path containment, symlink escape guards, and outside-folder bind cards. |
-| `src/memory.mjs` & `src/lab/continuity_o1.mjs` | O(1) Tier-1/Tier-2 personal memory (`KYU`), `👍/👎` style adaptation, calendar-validated follow-up reminders, and `exclude_all` cloud privacy enforcement. |
+| `src/memory.mjs`, `src/lab/continuity_o1.mjs`, `src/lab/evidence_ledger.mjs` & `src/lab/flags.mjs` | O(1) Tier-1/Tier-2 personal memory (`KYU`), `👍/👎` style adaptation, calendar-validated follow-up reminders, evidence ledger, and `exclude_all` cloud privacy enforcement. |
 | `src/shell.mjs` | Subprocess execution, GUI `PATH` & bare POSIX resolution, read-only host diagnostic classifier, Seatbelt confinement, and `host_unconfined` disclosures. |
 | `src/web.mjs` & `src/attachments.mjs` | Brave/Tavily API auto-upgrade with native browser/fetch fallback, SSRF guards, and multi-page PDF/XLSX/DOCX/image attachment ingestion. |
 | `src/budget.mjs`, `src/cost.mjs`, `src/system_info.mjs`, `src/export.mjs`, `src/launcher_ctl.mjs`, `src/scheduler.mjs`, `src/text_slicing.mjs` | `Think: Auto/Fast/Off` token budgets, settled cache-read/write USD attribution, live CPU/RAM-module/unmounted-drive introspection, PII-scrubbed audit/bug export, and daemon lifecycle control. |
