@@ -228,6 +228,5 @@ VOOL is free, open-source, and **Apache-2.0 licensed** (see [LICENSE](LICENSE) a
 <p align="center">
   <a href="https://vool.dev"><strong>vool.dev</strong></a> ·
   Built by <a href="https://github.com/Parad0x-Labs"><strong>Parad0x Labs</strong></a> ·
-  Contributors: <a href="https://github.com/Parad0x-Labs"><strong>sls_0x</strong></a> ·
-  <a href="https://github.com/KAS-049"><strong>KAS</strong></a>
+  Contributors: <a href="https://github.com/Parad0x-Labs"><strong>sls_0x</strong></a>, <a href="https://github.com/KAS-049"><strong>KAS</strong></a>
 </p>

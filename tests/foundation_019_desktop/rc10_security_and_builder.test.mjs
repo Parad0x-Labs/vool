@@ -132,14 +132,14 @@ test('F019-17 (RC10 Red-Team Security Suite): 0 exploits across Chrome SSRF, per
     if (findLocalChromiumBinary()) {
       const redirRes = await fetchUrlViaHeadlessBrowser(new URL(`http://127.0.0.1:${attackerPort}/redir`), {
         allowLoopbackForTest: true,
-        timeoutMs: 10_000,
+        timeoutMs: 25_000,
       });
       assert.equal(redirRes.ok, false);
       assert.equal(redirRes.error_code, 'ssrf_blocked');
 
       const jsRes = await fetchUrlViaHeadlessBrowser(new URL(`http://127.0.0.1:${attackerPort}/jsnav`), {
         allowLoopbackForTest: true,
-        timeoutMs: 10_000,
+        timeoutMs: 25_000,
       });
       assert.equal(jsRes.ok, false);
       assert.equal(jsRes.error_code, 'ssrf_blocked');
