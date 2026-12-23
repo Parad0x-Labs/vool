@@ -1,0 +1,1147 @@
+<!doctype html>
+<html lang="en" data-design="everyday">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <meta name="color-scheme" content="light dark" />
+    <title>VOOL</title>
+    <link rel="icon" type="image/png" href="/vool-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/designs.css" />
+  </head>
+  <body>
+    <div id="forge-shell" class="fb-shell">
+      <!-- 1. Slim 48px Activity Rail (Design Lab 03: Forge Bench) -->
+      <nav class="fb-rail" aria-label="Forge Bench Activity Rail">
+        <div class="fb-rail-logo" title="VOOL">
+          <img src="/vool-icon.png" class="vool-rail-logo-img" alt="VOOL" width="28" height="28" />
+        </div>
+        <button id="rail-chat-btn" type="button" class="fb-rail-btn is-active" data-view="chat" aria-label="Chat buffer" data-i18n-title="rail.chat" title="Chat & Explorer"></button>
+        <button id="rail-inspector-btn" type="button" class="fb-rail-btn" aria-label="Toggle live execution inspector" data-i18n-title="rail.inspector" title="Live Execution & Terminal Inspector"></button>
+        <button id="rail-files-btn" type="button" class="fb-rail-btn" data-view="files" aria-label="Workspace files and deletion vault" data-i18n-title="rail.files" title="Workspace Files & Vault"></button>
+        <button id="rail-memory-btn" type="button" class="fb-rail-btn" data-view="memory" aria-label="Personal memory and global rules" data-i18n-title="rail.memory" title="Memory & Global Rules"></button>
+        <button id="rail-extensions-btn" type="button" class="fb-rail-btn" data-view="extensions" aria-label="Skills and plugins" data-i18n-title="rail.extensions" title="Skills & Plugins"></button>
+        <div class="fb-rail-spacer"></div>
+        <button id="rail-cmd-btn" type="button" class="fb-rail-btn" aria-label="Command palette" data-i18n-title="rail.cmd" title="Command palette (⌘K)"></button>
+        <button id="rail-help-btn" type="button" class="fb-rail-btn" aria-label="Help, FAQ and report bug" data-i18n-title="rail.help" title="Help, FAQ &amp; Private Bug Report"></button>
+        <button id="rail-settings-btn" type="button" class="fb-rail-btn" data-view="settings" aria-label="Settings" data-i18n-title="rail.settings" title="Settings (⌘,)"></button>
+        <button id="rail-theme-btn" type="button" class="fb-rail-btn" aria-label="Toggle theme" data-i18n-title="rail.theme" title="Toggle dark/light theme"></button>
+      </nav>
+
+      <!-- 2. Collapsible 244px Left Explorer (Sessions + Workspace Files + Vault) -->
+      <aside id="explorer-pane" class="fb-explorer" aria-label="Explorer">
+        <div class="fb-pane-head">
+          <div class="fb-pane-brand">
+            <span>VOOL</span>
+            <span class="brand-tag">v1.0</span>
+          </div>
+          <div class="fb-head-actions">
+            <button id="explorer-close-mobile-btn" type="button" class="icon-btn fb-mobile-only" title="Close explorer" aria-label="Close explorer"></button>
+          </div>
+        </div>
+        <div class="fb-exp-body">
+          <button id="new-chat-btn" type="button" class="btn-primary-sm fb-new-chat-btn" title="Start a new chat session" aria-label="New chat">
+            <span data-i18n="explorer.new_chat">+ New Chat</span>
+          </button>
+          <input
+            id="explorer-filter"
+            type="search"
+            class="fb-exp-search"
+            data-i18n-placeholder="explorer.filter_placeholder"
+            placeholder="Filter threads & files…"
+            aria-label="Filter threads and files"
+          />
+
+          <section id="explorer-sessions-section" class="fb-exp-section fb-exp-sessions" aria-label="Chat history">
+            <div class="fb-exp-sec-title">
+              <span data-i18n="explorer.sessions">Sessions</span>
+              <span id="sessions-count" class="mono">0</span>
+            </div>
+            <nav id="chat-list" class="chat-list" aria-label="Chat sessions"></nav>
+            <details id="archived-chats-details" class="fb-archived-drawer hidden">
+              <summary class="fb-exp-sec-title fb-exp-collapse-summary">
+                <span data-i18n="explorer.archived">Archived</span>
+                <span id="archived-count" class="mono">0</span>
+              </summary>
+              <nav id="archived-chat-list" class="chat-list" aria-label="Archived chat sessions"></nav>
+            </details>
+          </section>
+
+          <div
+            id="resizer-sessions"
+            class="fb-splitter-h"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize sessions and workspace sections"
+            tabindex="0"
+            title="Drag to resize Sessions / Workspace (double-click to reset)"
+          ></div>
+
+          <section id="explorer-ws-section" class="fb-exp-section fb-exp-workspace" aria-label="Workspace files">
+            <details id="explorer-ws-details" class="fb-exp-collapse">
+              <summary class="fb-exp-sec-title fb-exp-collapse-summary">
+                <span id="exp-ws-label" data-i18n="explorer.workspace">Workspace</span>
+                <span class="fb-exp-ws-right">
+                  <span id="exp-ws-count" class="mono fb-exp-count"></span>
+                  <button id="exp-ws-bind-btn" type="button" class="fb-link-btn" title="Select or change chat workspace" data-i18n="explorer.bind">Bind</button>
+                </span>
+              </summary>
+              <div id="explorer-files-list" class="fb-tree-list"></div>
+            </details>
+          </section>
+
+          <section class="fb-exp-section" aria-label="Deletion vault">
+            <details id="explorer-vault-details" class="fb-exp-collapse">
+              <summary class="fb-exp-sec-title fb-exp-collapse-summary">
+                <span class="vool-label-with-help"><span data-i18n="explorer.vault">Deletion Vault</span><span data-help-topic="workspace_vault"></span></span>
+                <span id="vault-count" class="mono">0</span>
+              </summary>
+              <div id="explorer-vault-list" class="fb-tree-list"></div>
+            </details>
+          </section>
+        </div>
+      </aside>
+
+      <div
+        id="resizer-explorer"
+        class="fb-splitter-v"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize left sidebar"
+        tabindex="0"
+        title="Drag to resize sidebar (double-click to reset)"
+      ></div>
+
+      <!-- 3. Center Main Buffer Column -->
+      <main id="main-pane" class="fb-main">
+        <header class="fb-tabbar">
+          <div class="fb-tb-group">
+            <button id="toggle-explorer-btn" type="button" class="icon-btn" title="Toggle Explorer" aria-label="Toggle Explorer"></button>
+            <label for="provider-select" class="sr-only">Provider</label>
+            <select id="provider-select" class="ctl-select" aria-label="Model provider for this chat">
+              <option value="ollama" data-i18n="topbar.provider.ollama">Local Ollama</option>
+              <option value="local_openai" data-i18n="topbar.provider.local_openai">Local Server (LM Studio / llama.cpp)</option>
+              <option value="openrouter" data-i18n="topbar.provider.openrouter">OpenRouter (Cloud)</option>
+            </select>
+            <button
+              id="provider-status-pill"
+              type="button"
+              class="provider-status-pill is-pending"
+              title="Checking provider connection…"
+              aria-label="Provider connection status"
+            >
+              <span class="provider-status-dot" aria-hidden="true"></span>
+              <span id="provider-status-label" data-i18n="topbar.status.checking">Checking…</span>
+            </button>
+            <span data-help-topic="provider_pq"></span>
+            <label for="model-select" class="sr-only">Model</label>
+            <select id="model-select" class="ctl-select mono" aria-label="Selected model for this chat"></select>
+            <div id="or-model-picker-wrap" class="or-picker-wrap hidden">
+              <button
+                id="or-model-picker-btn"
+                type="button"
+                class="ctl-select or-picker-trigger mono"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-label="Choose OpenRouter model"
+              >
+                <span id="or-picker-btn-label" class="or-picker-btn-label">Select model…</span>
+                <span id="or-picker-btn-price" class="or-price-pill"></span>
+                <span class="or-picker-caret" aria-hidden="true">▾</span>
+              </button>
+              <div id="or-model-picker-panel" class="or-picker-panel hidden" role="dialog" aria-label="OpenRouter models">
+                <div class="or-picker-head">
+                  <input
+                    id="or-picker-search"
+                    type="search"
+                    class="fb-exp-search or-picker-search"
+                    placeholder="Search models, families, or free…"
+                    aria-label="Search OpenRouter models"
+                    autocomplete="off"
+                  />
+                  <span id="or-picker-count" class="or-picker-count mono"></span>
+                </div>
+                <div id="or-picker-list" class="or-picker-list"></div>
+                <div class="or-picker-foot">
+                  <span>Prices per 1M tokens (input / output) fetched live from OpenRouter · Click ★ to favorite</span>
+                </div>
+              </div>
+            </div>
+            <span id="model-meta-pill" class="model-meta-chip mono" title="Reported model metadata"></span>
+          </div>
+
+          <div class="fb-tb-group">
+            <div id="tools-controls" class="fb-tb-group hidden">
+              <label class="toggle-chip" title="Enable local tools for this chat (system facts, files, terminal, memory)">
+                <input id="tools-toggle" type="checkbox" />
+                <span data-i18n="topbar.tools">Tools</span>
+              </label>
+              <label id="web-toggle-chip" class="toggle-chip" title="Allow public web search and URL reading in this chat">
+                <input id="web-toggle" type="checkbox" />
+                <span data-i18n="topbar.web">Web</span>
+              </label>
+              <button id="think-mode-btn" type="button" class="btn-sm mono" title="Cycle thinking mode (Auto → Fast → Off)">Think: Auto</button>
+              <span data-help-topic="think_mode"></span>
+              <button id="workspace-pill" type="button" class="btn-sm mono hidden" title="Active workspace folder for this chat"></button>
+              <span id="workspace-git-pill" class="ws-git-badge mono hidden"></span>
+            </div>
+
+            <div class="fb-disclosure-dial" role="group" aria-label="Detail disclosure level">
+              <button type="button" class="fb-dial-btn" data-disclosure="everyday" aria-pressed="false" data-i18n="topbar.everyday">Everyday</button>
+              <button type="button" class="fb-dial-btn is-active" data-disclosure="detailed" aria-pressed="true" data-i18n="topbar.detailed">Detailed</button>
+              <button type="button" class="fb-dial-btn" data-disclosure="forensic" aria-pressed="false" data-i18n="topbar.forensic">Forensic</button>
+            </div>
+
+            <button id="update-pill" type="button" class="btn-sm update-pill hidden" title="Signed VOOL update available — click to download &amp; verify" aria-label="Signed update available"></button>
+            <button id="copy-all-btn" type="button" class="btn-sm copy-all-btn" title="Copy full conversation transcript, reasoning, approvals, and runtime evidence as readable Markdown" aria-label="Copy entire conversation" data-i18n="topbar.copy_all">
+              Copy All
+            </button>
+            <select id="topbar-lang-select" class="ctl-select topbar-lang-select" data-i18n-aria-label="topbar.lang_aria" aria-label="Interface language" title="Switch VOOL language (8 languages)">
+              <option value="en">🇬🇧 English</option>
+              <option value="es">🇪🇸 Español</option>
+              <option value="zh">🇨🇳 简体中文</option>
+              <option value="pt">🇧🇷 Português</option>
+              <option value="de">🇩🇪 Deutsch</option>
+              <option value="fr">🇫🇷 Français</option>
+              <option value="ja">🇯🇵 日本語</option>
+              <option value="ko">🇰🇷 한국어</option>
+            </select>
+            <div class="notif-bell-anchor">
+              <button
+                id="notif-bell-btn"
+                type="button"
+                class="icon-btn notif-bell-btn"
+                popovertarget="notif-popover"
+                aria-haspopup="dialog"
+                aria-controls="notif-popover"
+                title="Notifications and due reminders"
+                aria-label="Notifications and due reminders"
+              >
+                <span id="notif-bell-icon" aria-hidden="true"></span>
+                <span id="notif-bell-badge" class="notif-bell-badge hidden" aria-live="polite">0</span>
+              </button>
+              <div id="notif-popover" popover="auto" class="notif-popover" role="region" aria-label="Notifications and due reminders">
+                <div class="notif-popover-hdr">
+                  <span class="notif-popover-title">Notifications &amp; Reminders</span>
+                  <button id="notif-clear-all-btn" type="button" class="btn-sm">Clear all</button>
+                </div>
+                <div id="notif-list" class="notif-list"></div>
+              </div>
+            </div>
+            <button id="refresh-models-btn" type="button" class="icon-btn" title="Refresh models" aria-label="Refresh models"></button>
+            <button id="toggle-inspector-btn" type="button" class="btn-sm" title="Toggle Live Execution Inspector" aria-label="Toggle Live Execution Inspector" data-i18n="topbar.inspector">Inspector</button>
+          </div>
+        </header>
+
+        <div id="lang-detect-banner" class="lang-detect-banner hidden" role="region" aria-label="Language suggestion">
+          <div class="lang-detect-copy">
+            <p id="lang-detect-native" class="lang-detect-native"></p>
+            <p id="lang-detect-english" class="lang-detect-english" lang="en"></p>
+          </div>
+          <div class="lang-detect-actions">
+            <button id="lang-detect-accept-btn" type="button" class="btn-primary-sm"></button>
+            <button id="lang-detect-decline-btn" type="button" class="btn-sm"></button>
+          </div>
+        </div>
+
+        <div id="cloud-banner" class="cloud-egress-banner hidden" role="status">
+          <span class="cloud-banner-text"><strong>Cloud mode (OpenRouter):</strong> Messages in this chat are sent to OpenRouter. Your private local memory stays on this device.</span>
+          <div class="cloud-banner-actions">
+            <button id="dismiss-cloud-banner-btn" type="button" class="btn-sm btn-ghost" title="Hide this Cloud mode reminder banner (you can turn it back on in Settings → Privacy)">Don’t show again</button>
+            <button id="return-local-btn" type="button" class="btn-sm">Switch to Local</button>
+          </div>
+        </div>
+        <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+        <!-- VIEW A: Chat Conversation Buffer -->
+        <div id="view-chat" class="fb-view-pane">
+          <div class="messages-pane-wrap">
+            <section id="messages-scroll" class="messages-scroll" aria-label="Conversation transcript">
+              <div id="messages-inner" class="messages-inner"></div>
+            </section>
+            <button id="jump-latest-btn" type="button" class="jump-latest-btn hidden" aria-label="Jump to latest message">
+              ↓ Jump to latest
+            </button>
+          </div>
+
+          <footer class="fb-composer-bar">
+            <div id="slot-queue-notice" class="slot-queue-notice hidden" role="status" aria-live="polite"></div>
+            <div id="dispatch-queue-bar" class="dispatch-queue-bar hidden" role="region" aria-label="Queued messages"></div>
+            <div id="pending-attachments" class="attachment-bar hidden" aria-label="Attached files"></div>
+            <form id="composer-form" class="composer-form">
+              <input id="file-input" type="file" multiple class="sr-only" />
+              <button id="attach-btn" type="button" class="icon-btn attach-btn" title="Attach text, code, PDF, Word, Excel, PowerPoint, ZIP/TAR.GZ, or image (or drag & drop)" aria-label="Attach files"></button>
+              <label for="composer-input" class="sr-only">Message</label>
+              <textarea
+                id="composer-input"
+                class="composer-input"
+                rows="1"
+                data-i18n-placeholder="composer.placeholder"
+                placeholder="Ask VOOL anything… (Enter to send or queue while busy, Shift+Enter for newline)"
+                autocomplete="off"
+                spellcheck="true"
+                autocorrect="on"
+                autocapitalize="sentences"
+              ></textarea>
+              <div class="composer-actions">
+                <button id="stop-btn" type="button" class="btn-danger-sm hidden" title="Stop active generation or cancel pending approval cleanly" data-i18n="composer.stop">Stop</button>
+                <button id="stop-and-send-btn" type="button" class="btn-warn-sm hidden" title="Explicitly cancel the active or pending turn, revoke uncommitted approvals, and immediately send this replacement prompt" data-i18n="composer.stop_and_send">Stop &amp; Send Now</button>
+                <button id="send-btn" type="submit" class="btn-primary-sm" data-i18n="composer.send">Send</button>
+              </div>
+            </form>
+            <div class="composer-meta-row">
+              <div id="composer-hint" class="composer-hint">
+                Single-model local Ollama · No hidden inference · History stored locally
+              </div>
+              <div id="cloud-chat-meter" class="cloud-chat-meter mono hidden" title="Cumulative cloud token usage, cache hits, and billed cost for this chat"></div>
+            </div>
+          </footer>
+        </div>
+
+        <!-- VIEW B: Workspace Files & Deletion Vault Workbench -->
+        <section id="view-files" class="fb-view-pane fb-subview hidden" aria-label="Workspace files and deletion vault">
+          <div class="fb-subview-inner">
+            <div class="fb-subview-head">
+              <h1 class="fb-subview-title mono">WORKSPACE // FILES &amp; RECOVERY VAULT</h1>
+              <div class="fb-tb-group">
+                <button id="files-refresh-btn" type="button" class="btn-sm" data-i18n="nav.refresh">Refresh</button>
+                <button id="files-bind-btn" type="button" class="btn-sm" data-i18n="nav.change_folder">Change Folder…</button>
+                <button id="files-back-btn" type="button" class="btn-sm" data-i18n="nav.back_to_chat">Back to Chat</button>
+              </div>
+            </div>
+            <div id="files-workbench-content" class="fb-files-grid"></div>
+          </div>
+        </section>
+
+        <!-- VIEW C: Memory & Global Rules Workbench -->
+        <section id="view-memory" class="fb-view-pane fb-subview hidden" aria-label="Memory and global rules">
+          <div class="fb-subview-inner">
+            <div class="fb-subview-head">
+              <h1 class="fb-subview-title mono">MEMORY &amp; GLOBAL RULES</h1>
+              <button id="memory-back-btn" type="button" class="btn-sm" data-i18n="nav.back_to_chat">Back to Chat</button>
+            </div>
+            <div id="memory-view-content" class="settings-body"></div>
+          </div>
+        </section>
+
+        <!-- VIEW D: Settings Tabbed Workbench (Pinned Tabs + Scrollable Body) -->
+        <section id="view-settings" class="fb-view-pane fb-settings-view hidden" aria-label="Settings workbench">
+          <div class="fb-set-tabs" role="tablist" aria-label="Settings sections">
+            <button type="button" role="tab" class="fb-set-tab is-active" data-set-tab="model" aria-selected="true" data-i18n="settings.tab.model">Model &amp; Appearance</button>
+            <button type="button" role="tab" class="fb-set-tab" data-set-tab="tools" aria-selected="false" data-i18n="settings.tab.tools">Tools &amp; Web</button>
+            <button type="button" role="tab" class="fb-set-tab" data-set-tab="extensions" aria-selected="false" data-i18n="settings.tab.extensions">Skills &amp; Plugins</button>
+            <button type="button" role="tab" class="fb-set-tab" data-set-tab="privacy" aria-selected="false" data-i18n="settings.tab.privacy">Permissions &amp; Folders</button>
+            <button type="button" role="tab" class="fb-set-tab" data-set-tab="diagnostics" aria-selected="false" data-i18n="settings.tab.diagnostics">Advanced</button>
+          </div>
+          <div class="fb-settings-scroll">
+            <div class="fb-subview-inner">
+              <div class="fb-subview-head">
+                <h1 id="settings-view-heading" class="fb-subview-title">Settings · Model &amp; Appearance</h1>
+                <div class="fb-tb-group">
+                  <select id="settings-top-lang-select" class="ctl-select settings-top-lang-select" data-i18n-aria-label="topbar.lang_aria" aria-label="Interface language" title="Switch interface language immediately">
+                    <option value="en">🇬🇧 English</option>
+                    <option value="es">🇪🇸 Español</option>
+                    <option value="zh">🇨🇳 简体中文</option>
+                    <option value="pt">🇧🇷 Português</option>
+                    <option value="de">🇩🇪 Deutsch</option>
+                    <option value="fr">🇫🇷 Français</option>
+                    <option value="ja">🇯🇵 日本語</option>
+                    <option value="ko">🇰🇷 한국어</option>
+                  </select>
+                  <input id="settings-filter" type="search" class="fb-exp-search fb-set-search" data-i18n-placeholder="settings.search_placeholder" placeholder="Search settings…" aria-label="Filter settings" />
+                  <button id="settings-back-btn" type="button" class="btn-sm" data-i18n="nav.back_to_chat">Back to Chat</button>
+                </div>
+              </div>
+
+              <form id="settings-form" class="settings-body">
+                <section class="settings-group" data-set-panel="model">
+                  <div class="settings-card">
+                    <div class="settings-card-head">
+                      <div class="settings-card-title-row">
+                        <h2 data-i18n="settings.default_model_title">Default AI Model</h2>
+                        <span data-help-topic="default_provider"></span>
+                      </div>
+                      <p class="field-help" id="setting-default-provider-hint">Choose whether new chats start privately on your computer or use OpenRouter cloud models.</p>
+                    </div>
+                    <div class="settings-grid">
+                      <label class="field">
+                        <span class="field-label">Default provider for new chats</span>
+                        <select id="setting-default-provider" class="text-input">
+                          <option value="ollama">Local Ollama (private, on your device)</option>
+                          <option value="local_openai">Local Server — LM Studio / llama.cpp (private, on your device)</option>
+                          <option value="openrouter">OpenRouter (cloud models)</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Default local model</span>
+                        <select id="setting-default-model" class="text-input"></select>
+                      </label>
+                    </div>
+                    <div id="settings-local-server-install-row" class="setup-actions-row settings-local-install-row hidden"></div>
+                    <label class="checkbox-row">
+                      <input id="setting-show-thinking" type="checkbox" />
+                      <span>Show collapsible Thinking steps when a model reasons before answering</span>
+                    </label>
+                  </div>
+
+                  <div class="settings-card" id="appearance-customization-box">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2 data-i18n="settings.appearance_title">Appearance &amp; Reading</h2>
+                        <p class="field-help">Previews live as you pick colors or language — click Save settings to keep, or Cancel to undo.</p>
+                      </div>
+                      <button id="reset-appearance-btn" type="button" class="btn-sm" data-i18n="settings.reset">Reset</button>
+                    </div>
+                    <div class="settings-grid settings-grid-4">
+                      <label class="field lang-field-prominent">
+                        <span class="field-label">🌐 <span data-i18n="settings.language_label">Language</span></span>
+                        <select id="setting-ui-language" class="text-input lang-select-prominent">
+                          <option value="en">🇬🇧 English</option>
+                          <option value="es">🇪🇸 Español — Spanish</option>
+                          <option value="zh">🇨🇳 简体中文 — Chinese</option>
+                          <option value="pt">🇧🇷 Português — Portuguese</option>
+                          <option value="de">🇩🇪 Deutsch — German</option>
+                          <option value="fr">🇫🇷 Français — French</option>
+                          <option value="ja">🇯🇵 日本語 — Japanese</option>
+                          <option value="ko">🇰🇷 한국어 — Korean</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label" data-i18n="settings.theme_label">Theme</span>
+                        <select id="setting-theme" class="text-input">
+                          <option value="system">System default</option>
+                          <option value="light">Light</option>
+                          <option value="dark">Dark</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label" data-i18n="settings.accent_label">Accent color</span>
+                        <select id="setting-appearance-accent" class="text-input">
+                          <option value="amber">Warm Orange (default)</option>
+                          <option value="steel">Steel Blue</option>
+                          <option value="emerald">Emerald</option>
+                          <option value="violet">Violet</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label" data-i18n="settings.spacing_label">Spacing</span>
+                        <select id="setting-appearance-density" class="text-input">
+                          <option value="compact">Compact</option>
+                          <option value="comfortable">Comfortable (default)</option>
+                          <option value="spacious">Spacious</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label" data-i18n="settings.font_scale_label">Text size</span>
+                        <select id="setting-appearance-font-scale" class="text-input">
+                          <option value="95">95% (smaller)</option>
+                          <option value="100">100% (default)</option>
+                          <option value="110">110% (larger)</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="settings-card" id="settings-api-keys-card">
+                    <div class="settings-card-head">
+                      <div class="settings-card-title-row">
+                        <span class="vool-label-with-help"><h2>API Keys &amp; Blind Skill Vault</h2><span data-help-topic="api_keys_vault"></span></span>
+                        <span id="or-settings-status-pill" class="provider-status-pill is-pending">
+                          <span class="provider-status-dot" aria-hidden="true"></span>
+                          <span id="or-settings-status-label">Checking…</span>
+                        </span>
+                      </div>
+                      <p class="field-help" id="openrouter-key-status">Select whose key you are pasting — VOOL only checks that exact provider and stores keys exclusively in your OS Keychain.</p>
+                    </div>
+                    <div class="secret-row secret-row-multi">
+                      <select id="secret-provider-select" class="text-input secret-provider-select" aria-label="Select API key provider">
+                        <option value="openrouter_api_key">OpenRouter Cloud (300+ Models · PQ-TLS)</option>
+                        <option value="brave_search_api_key">Brave Search API (Fast Zero-CAPTCHA Web)</option>
+                        <option value="tavily_api_key">Tavily Search API (AI Research Web)</option>
+                        <option value="ext:fal-media:FAL_KEY">Fal.ai Media API (Image / Video / Audio Skill)</option>
+                        <option value="phone_telegram_bot_token">Telegram Bot Token (Phone Push Alerts)</option>
+                        <option value="custom_ext">Custom Skill Secret (ext:skill-id:ENV_VAR)</option>
+                      </select>
+                      <input id="secret-custom-ext-name" type="text" class="text-input mono hidden" placeholder="ext:my-skill:API_KEY" autocomplete="off" aria-label="Custom Blind Skill Vault key name" />
+                      <input id="openrouter-key-input" type="password" class="text-input mono" placeholder="sk-or-v1-… (saved safely in OS Keychain)" autocomplete="off" />
+                      <button id="verify-selected-key-btn" type="button" class="btn-sm">Test key</button>
+                      <button id="save-openrouter-key-btn" type="button" class="btn-primary-sm">Save key</button>
+                      <button id="clear-openrouter-key-btn" type="button" class="btn-sm">Clear</button>
+                    </div>
+                    <p id="secret-verify-feedback" class="field-help mono" role="status" aria-live="polite"></p>
+                    <div id="configured-keys-pills" class="configured-keys-pills"></div>
+                    <div id="settings-key-assist-host" class="setup-key-assist-host"></div>
+                  </div>
+
+                  <div class="settings-card" id="notifications-phone-card">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2>Notifications, Chimes &amp; Direct-to-Phone Push</h2>
+                        <p class="field-help">Proactive due-reminder alerts with cute macOS system chimes, Dock badge sync, and zero-server phone push via ntfy.sh or Telegram.</p>
+                      </div>
+                      <button id="test-phone-push-btn" type="button" class="btn-sm">Send Test to Phone</button>
+                    </div>
+                    <label class="checkbox-row">
+                      <input id="setting-sound-alerts" type="checkbox" checked />
+                      <span>Sound alerts — gentle macOS chime on due reminders and pending approvals</span>
+                    </label>
+                    <div class="settings-grid">
+                      <label class="field">
+                        <span class="field-label">Phone push channel</span>
+                        <select id="setting-phone-push-mode" class="text-input">
+                          <option value="off">Off (Mac only)</option>
+                          <option value="ntfy">ntfy.sh (topic push)</option>
+                          <option value="telegram">Telegram Bot</option>
+                        </select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">ntfy server URL</span>
+                        <input id="setting-phone-ntfy-server" type="url" class="text-input" placeholder="https://ntfy.sh" />
+                      </label>
+                    </div>
+                    <label class="checkbox-row">
+                      <input id="setting-phone-push-approvals" type="checkbox" />
+                      <span>Also push to phone when an approval or PIN awaits action for &gt; 15s</span>
+                    </label>
+                    <div id="phone-ntfy-secret-row" class="secret-row">
+                      <input id="phone-ntfy-topic-input" type="password" class="text-input" placeholder="ntfy secret topic (saved in OS Keychain)" autocomplete="off" />
+                      <button id="save-phone-ntfy-topic-btn" type="button" class="btn-primary-sm">Save topic</button>
+                      <button id="clear-phone-ntfy-topic-btn" type="button" class="btn-sm">Clear</button>
+                    </div>
+                    <div id="phone-telegram-secret-row" class="secret-row">
+                      <input id="phone-tg-token-input" type="password" class="text-input" placeholder="Telegram Bot Token (OS Keychain)" autocomplete="off" />
+                      <input id="phone-tg-chat-input" type="password" class="text-input" placeholder="Telegram Chat ID (OS Keychain)" autocomplete="off" />
+                      <button id="save-phone-tg-btn" type="button" class="btn-primary-sm">Save Telegram</button>
+                      <button id="clear-phone-tg-btn" type="button" class="btn-sm">Clear</button>
+                    </div>
+                    <div id="phone-push-status" class="field-help" role="status" aria-live="polite"></div>
+                  </div>
+
+                  <div class="settings-card" id="typing-shortcuts-card">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2>Typing Shortcuts &amp; Personal Typo Fixes</h2>
+                        <p class="field-help">Expands inline in the composer on Space or Enter (press Backspace immediately to revert). Uses 0 LLM tokens.</p>
+                      </div>
+                      <button id="shortcut-import-macos-btn" type="button" class="btn-sm">Import macOS Text Replacements</button>
+                    </div>
+                    <div class="secret-row">
+                      <input id="shortcut-trigger-input" type="text" class="text-input mono shortcut-trigger-col" maxlength="48" placeholder="Trigger (e.g. alr, /sol)" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                      <input id="shortcut-replacement-input" type="text" class="text-input" maxlength="500" placeholder="Replacement (e.g. already, wallet address)" />
+                      <button id="shortcut-add-btn" type="button" class="btn-primary-sm">Add</button>
+                    </div>
+                    <div id="shortcut-status-msg" class="field-help" role="status" aria-live="polite"></div>
+                    <div id="shortcut-list" class="shortcut-list"></div>
+                  </div>
+
+                  <details id="settings-advanced-model" class="settings-disclosure">
+                    <summary class="settings-disclosure-summary">Advanced model &amp; provider options</summary>
+                    <div class="settings-disclosure-body">
+                      <div class="settings-grid">
+                        <label class="field">
+                          <span class="field-label">Thinking mode</span>
+                          <select id="setting-think-mode" class="text-input">
+                            <option value="auto">Model default</option>
+                            <option value="fast">Fast (instant casual chat, think on tools/code/math)</option>
+                            <option value="off">Off (faster direct answers)</option>
+                          </select>
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Temperature</span>
+                          <input id="setting-temperature" type="number" class="text-input" min="0" max="2" step="0.05" />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Max output tokens (blank = auto)</span>
+                          <input id="setting-max-output" type="number" class="text-input" min="256" max="32768" step="128" placeholder="Auto" />
+                        </label>
+                      </div>
+                      <div class="settings-grid">
+                        <label class="field">
+                          <span class="field-label">Local OpenAI server URL (LM Studio :1234 / llama.cpp :8080)</span>
+                          <input id="setting-local-openai-url" type="url" class="text-input" placeholder="http://127.0.0.1:1234/v1" />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">OpenRouter-compatible base URL</span>
+                          <input id="setting-openrouter-url" type="url" class="text-input" placeholder="https://openrouter.ai/api/v1" />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Cloud prompt caching</span>
+                          <select id="setting-provider-prompt-caching" class="text-input">
+                            <option value="auto">Auto (recommended — saves cloud tokens)</option>
+                            <option value="conversation">Conversation (2-breakpoint rolling cache — max multi-turn savings)</option>
+                            <option value="off">Off</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label class="field">
+                        <span class="field-label">Custom system prompt (optional)</span>
+                        <textarea id="setting-system-prompt" class="text-input" rows="2" placeholder="Leave empty for defaults (use Global Rules for everyday rules)"></textarea>
+                      </label>
+                    </div>
+                  </details>
+                </section>
+
+                <section class="settings-group hidden" data-set-panel="tools">
+                  <div class="settings-card">
+                    <div class="settings-card-head">
+                      <h2>Tools &amp; Internet Access</h2>
+                      <p class="field-help">Control what new chats can use by default. You can also toggle Tools and Web on any individual chat.</p>
+                    </div>
+                    <label class="checkbox-row">
+                      <input id="setting-default-tools" type="checkbox" />
+                      <span>Enable tools by default in new chats (files, terminal, system info, memory)</span>
+                    </label>
+                    <label class="checkbox-row">
+                      <input id="setting-web-access" type="checkbox" />
+                      <span>Allow web search and reading public web pages</span>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Web search engine</span>
+                      <select id="setting-search-adapter" class="text-input">
+                        <option value="public_default">Built-in free public search (no API key needed)</option>
+                        <option value="brave">Brave Search API (requires key)</option>
+                        <option value="tavily">Tavily Search API (requires key)</option>
+                        <option value="searxng">Self-hosted SearXNG endpoint</option>
+                        <option value="custom_json">Custom JSON search endpoint</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <details class="settings-disclosure">
+                    <summary class="settings-disclosure-summary">Advanced search keys &amp; execution limits</summary>
+                    <div class="settings-disclosure-body">
+                      <div class="settings-grid">
+                        <label class="field">
+                          <span class="field-label">Max tool steps before pause/continue</span>
+                          <input id="setting-max-tool-steps" type="number" class="text-input" min="4" max="24" step="1" />
+                        </label>
+                        <label class="field">
+                          <span class="field-label">Cloud parallel chats (local Ollama stays 1 at a time)</span>
+                          <input id="setting-cloud-concurrency" type="number" class="text-input" min="1" max="8" step="1" />
+                        </label>
+                      </div>
+                      <label class="field">
+                        <span class="field-label">Custom / SearXNG search endpoint URL</span>
+                        <input id="setting-search-endpoint" type="url" class="text-input" placeholder="http://127.0.0.1:8080/search?format=json" />
+                      </label>
+                      <div class="secret-row">
+                        <input id="search-key-input" type="password" class="text-input" placeholder="Optional Brave or Tavily API key (saved to Keychain)" autocomplete="off" />
+                        <button id="save-search-key-btn" type="button" class="btn-sm">Save search key</button>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+
+                <section class="settings-group hidden" data-set-panel="extensions">
+                  <div class="settings-card">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2>Your Skills &amp; Plugins</h2>
+                        <p class="field-help">Turn skills on or off anytime. Disabled skills use zero memory or tokens.</p>
+                      </div>
+                      <button id="ext-refresh-btn" type="button" class="btn-sm">Refresh</button>
+                    </div>
+                    <div id="ext-overhead-banner" class="diag-box mono ext-overhead-banner">Disabled · 0 enabled · 0 extra schemas · 0 extra tokens (zero overhead)</div>
+                    <div id="ext-status-msg" class="field-help" role="status" aria-live="polite"></div>
+                    <div id="ext-list" class="ext-list"></div>
+                  </div>
+
+                  <details id="ext-quick-create-details" class="ext-quick-create">
+                    <summary class="field-label">+ Create a New Skill</summary>
+                    <div class="ext-quick-create-body">
+                      <div class="settings-grid">
+                        <div class="field">
+                          <label for="ext-new-skill-name" class="field-label">Skill Name</label>
+                          <input id="ext-new-skill-name" type="text" class="text-input" placeholder="e.g. Personal Assistant" />
+                        </div>
+                        <div class="field">
+                          <label for="ext-new-skill-id" class="field-label">Short ID (optional — auto-filled)</label>
+                          <input id="ext-new-skill-id" type="text" class="text-input mono" placeholder="e.g. personal-assistant" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                        </div>
+                        <div class="field">
+                          <label for="ext-new-skill-desc" class="field-label">When should VOOL use it?</label>
+                          <input id="ext-new-skill-desc" type="text" class="text-input" placeholder="Short description of what this skill does" />
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="ext-new-skill-body" class="field-label">Instructions</label>
+                        <textarea id="ext-new-skill-body" class="text-input" rows="4" placeholder="Step-by-step instructions or checklist VOOL should follow…"></textarea>
+                      </div>
+                      <div class="modal-actions modal-actions-start">
+                        <button id="ext-create-skill-btn" type="button" class="btn-primary-sm">Create &amp; Enable Skill</button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <div id="ext-skills-folder-box" class="settings-card">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2>Skills Folder</h2>
+                        <p class="field-help">Drop any skill folder containing a <code>SKILL.md</code> here and click Scan Folder.</p>
+                      </div>
+                      <div class="fb-tb-group">
+                        <button id="ext-open-skills-dir-btn" type="button" class="btn-sm hidden">Open Folder</button>
+                        <button id="ext-scan-skills-btn" type="button" class="btn-sm">Scan Folder</button>
+                      </div>
+                    </div>
+                    <div id="ext-skills-dir-path" class="field-help mono">Loading skills folder…</div>
+                    <div id="ext-discovered-skills" class="ext-discovered-list"></div>
+                  </div>
+
+                  <details id="ext-manual-register-details" class="settings-disclosure">
+                    <summary class="settings-disclosure-summary">Advanced: Add an external skill folder or local MCP plugin</summary>
+                    <div class="settings-disclosure-body">
+                      <fieldset class="ext-fieldset">
+                        <legend class="field-label">Connect Custom Folder or Local MCP Server</legend>
+                        <div class="settings-grid">
+                          <div class="field">
+                            <label for="ext-reg-id" class="field-label">Extension ID (lowercase, digits, _ or -)</label>
+                            <input id="ext-reg-id" name="ext_id" type="text" class="text-input mono" placeholder="e.g. local-notes" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                          </div>
+                          <div class="field">
+                            <label for="ext-reg-kind" class="field-label">Kind</label>
+                            <select id="ext-reg-kind" name="ext_kind" class="text-input">
+                              <option value="skill">Local Skill Directory (SKILL.md)</option>
+                              <option value="mcp_stdio">Local Stdio MCP Server</option>
+                            </select>
+                          </div>
+                          <div class="field">
+                            <label for="ext-reg-name" class="field-label">Display Name (optional)</label>
+                            <input id="ext-reg-name" name="ext_display_name" type="text" class="text-input" placeholder="Friendly label" />
+                          </div>
+                        </div>
+                        <div id="ext-skill-fields" class="field">
+                          <label for="ext-reg-path" class="field-label">Local Skill Directory Path (contains SKILL.md)</label>
+                          <div class="folder-picker-row">
+                            <input id="ext-reg-path" name="ext_path" type="text" class="text-input mono" placeholder="/path/to/my-skill" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                            <button id="ext-reg-browse-btn" type="button" class="btn-sm hidden">Browse Folder…</button>
+                          </div>
+                        </div>
+                        <div id="ext-mcp-fields" class="settings-grid hidden">
+                          <div class="field">
+                            <label for="ext-reg-cmd" class="field-label">Local Executable Command</label>
+                            <input id="ext-reg-cmd" name="ext_command" type="text" class="text-input mono" placeholder="node" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                          </div>
+                          <div class="field">
+                            <label for="ext-reg-args" class="field-label">Arguments (JSON array or space-separated)</label>
+                            <input id="ext-reg-args" name="ext_args" type="text" class="text-input mono" placeholder='["/path/to/server.mjs"]' autocorrect="off" autocapitalize="none" spellcheck="false" />
+                          </div>
+                          <div class="field">
+                            <label for="ext-reg-cwd" class="field-label">Working Directory (optional)</label>
+                            <input id="ext-reg-cwd" name="ext_cwd" type="text" class="text-input mono" placeholder="/path/to/dir" autocorrect="off" autocapitalize="none" spellcheck="false" />
+                          </div>
+                        </div>
+                        <div class="modal-actions modal-actions-start">
+                          <button id="ext-register-btn" type="button" class="btn-primary-sm">Register (starts disabled)</button>
+                        </div>
+                      </fieldset>
+                    </div>
+                  </details>
+
+                  <details id="ext-trust-notice" class="ext-trust-box">
+                    <summary class="ext-trust-title">Security &amp; Trust Notes</summary>
+                    <ul class="ext-trust-list">
+                      <li><strong>macOS Seatbelt Confinement:</strong> On macOS, bundled skill scripts (<code>ext_skill_run</code>) and local stdio MCP servers (<code>mcp_stdio</code>) execute confined inside macOS <code>sandbox-exec</code> Seatbelt (blocking sensitive credential paths and enforcing read-only <code>$VOOL_SKILL_DATA_DIR</code> in <code>mode="read"</code>; unconfined on Linux/Windows without Seatbelt). Only enable skills and MCP plugins you trust.</li>
+                      <li><strong>Explicit approval default:</strong> New plugins start disabled; mutating skill runs (<code>mode="write"</code>) and unapproved MCP tool calls require explicit Approve/Deny confirmation.</li>
+                      <li><strong>Cloud chats &amp; prompt caching:</strong> When using OpenRouter, enabled skill descriptions and tool outputs are shared with the cloud model you chose; Anthropic explicit cloud prompt-cache markers remain active with local skills (cache markers are suppressed only for custom system prompts or untrusted <code>mcp__*</code> tool schemas).</li>
+                    </ul>
+                  </details>
+                </section>
+
+                <section class="settings-group hidden" data-set-panel="privacy">
+                  <div class="settings-card" id="global-permissions-box">
+                    <div class="settings-card-head">
+                      <div class="settings-card-title-row">
+                        <h2>Permissions Across All Chats</h2>
+                        <span data-help-topic="permissions_seatbelt"></span>
+                      </div>
+                      <p class="field-help">Pick how much freedom VOOL has in your chosen folders. Deleting files always saves a backup in the Deletion Vault.</p>
+                    </div>
+                    <div class="field">
+                      <label for="setting-permission-mode" class="field-label">Permission level</label>
+                      <select id="setting-permission-mode" class="text-input">
+                        <option value="strict">Strict — Ask before every file change, delete, folder switch &amp; command</option>
+                        <option value="standard">Balanced (Default) — Ask before edits, with 1-click chat trust options</option>
+                        <option value="workspace_auto">Auto for bound folders — Auto-allow new files &amp; edits in chosen folders</option>
+                        <option value="workspace_yolo">YOLO (Folder + Read-Only Diagnostics) — Auto-allow folder edits/deletes, sandboxed commands &amp; read-only Mac hardware/load checks</option>
+                        <option value="host_yolo">Full Host YOLO — Also auto-allow non-destructive host shell commands (paid credits, rm -rf/sudo &amp; Action PIN still ask)</option>
+                      </select>
+                    </div>
+                    <p class="field-help">Tip: When VOOL asks to run a Mac app command (like Reminders or Calendar), you can click <strong>Allow in this chat (15m)</strong> once instead of approving every step.</p>
+                  </div>
+
+                  <div class="settings-card" id="action-pin-card">
+                    <div class="memory-entry-hdr">
+                      <div>
+                        <h2>High-Risk Action PIN (4–6 digits)</h2>
+                        <p class="field-help">Optional PBKDF2-verified numeric PIN required on skill entrypoints declared in <code>pin_entrypoints</code> (never bypassed by chat grants).</p>
+                      </div>
+                      <span id="action-pin-status-badge" class="scope-badge mono">Not configured</span>
+                    </div>
+                    <div class="secret-row">
+                      <input id="action-pin-current-input" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" class="text-input mono action-pin-input hidden" placeholder="Current PIN" autocomplete="off" aria-label="Current Action PIN" />
+                      <input id="action-pin-new-input" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" class="text-input mono action-pin-input" placeholder="New 4–6 digit PIN" autocomplete="off" aria-label="New 4 to 6 digit Action PIN" />
+                      <button id="action-pin-save-btn" type="button" class="btn-primary-sm">Set PIN</button>
+                      <button id="action-pin-clear-btn" type="button" class="btn-danger-sm hidden">Clear PIN</button>
+                    </div>
+                    <p id="action-pin-msg" class="field-help" role="status" aria-live="polite"></p>
+                  </div>
+
+                  <div class="settings-card">
+                    <div class="settings-card-head">
+                      <h2>Default Working Folder</h2>
+                      <p class="field-help">Leave blank to give each new chat its own private scratch folder. VOOL will still ask before touching any other folder you mention.</p>
+                    </div>
+                    <div class="folder-picker-row">
+                      <input id="setting-default-workspace" type="text" class="text-input mono" placeholder="Private scratch folder per chat (default)" />
+                      <button id="setting-default-ws-browse" type="button" class="btn-sm hidden">Browse Folder…</button>
+                      <button id="setting-default-ws-clear" type="button" class="btn-sm" title="Use a fresh private scratch folder per chat">Private per chat</button>
+                    </div>
+                    <div class="modal-actions modal-actions-start">
+                      <button id="open-onboarding-btn" type="button" class="btn-sm">Re-open Setup Wizard…</button>
+                      <button id="restore-cloud-banner-btn" type="button" class="btn-sm hidden">Show Cloud mode banner again</button>
+                    </div>
+                  </div>
+
+                  <details class="settings-disclosure">
+                    <summary class="settings-disclosure-summary">Local data &amp; storage locations</summary>
+                    <div class="settings-disclosure-body">
+                      <div id="settings-memory-summary" class="diag-box mono"></div>
+                    </div>
+                  </details>
+                </section>
+
+                <section class="settings-group hidden" data-set-panel="diagnostics">
+                  <div class="settings-card">
+                    <div class="settings-card-head">
+                      <h2>Local Performance &amp; Diagnostics</h2>
+                      <p class="field-help">Optional overrides for local Ollama memory and context limits, plus troubleshooting export.</p>
+                    </div>
+                    <div class="settings-grid">
+                      <label class="field">
+                        <span class="field-label">Context length cap (blank = smart auto)</span>
+                        <input id="setting-ctx-override" type="number" class="text-input" min="512" max="262144" step="512" placeholder="Auto" />
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Keep local model warm in RAM (blank = 15m)</span>
+                        <input id="setting-keep-alive" type="text" class="text-input" placeholder="e.g. 5m, 15m" />
+                      </label>
+                    </div>
+                    <label class="checkbox-row">
+                      <input id="setting-check-updates" type="checkbox" checked />
+                      <span>Automatically check for Ed25519-signed VOOL updates once every 24 hours (zero telemetry)</span>
+                    </label>
+                    <div class="modal-actions modal-actions-start">
+                      <button id="verify-pq-btn" type="button" class="btn-sm" data-i18n="settings.verify_pq">Verify Post-Quantum Security</button>
+                      <button id="check-updates-now-btn" type="button" class="btn-sm">Check for Updates…</button>
+                      <button id="export-diag-btn" type="button" class="btn-sm">Export diagnostic report (.json)</button>
+                    </div>
+                    <div id="pq-proof-box" class="pq-proof-box mono hidden" role="status" aria-live="polite"></div>
+                    <p id="update-check-status" class="field-help"></p>
+                    <details class="settings-disclosure">
+                      <summary class="settings-disclosure-summary">Build &amp; runtime details (JSON)</summary>
+                      <div class="settings-disclosure-body">
+                        <pre id="settings-diagnostics" class="diag-pre mono"></pre>
+                      </div>
+                    </details>
+                  </div>
+                </section>
+
+                <div class="modal-actions settings-sticky-actions">
+                  <button id="settings-cancel-btn" type="button" class="btn-sm" data-i18n="settings.cancel">Cancel</button>
+                  <button id="settings-save-btn" type="submit" class="btn-primary-sm" data-i18n="settings.save">Save settings</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Forge Bench Telemetry Statusbar (strictly 1-line max with unfold button on overflow) -->
+        <div id="forge-statusbar" class="fb-statusbar mono">
+          <div id="forge-statusbar-content" class="fb-statusbar-content">
+            <div class="fb-status-left">
+              <button id="status-ws-text" type="button" class="fb-status-ws-btn" title="Click to manage workspace folder and permission mode (Ask / Trust / YOLO)">WS: unbound</button>
+              <span id="status-git-badge" class="ws-git-badge fb-status-git-badge mono hidden"></span>
+              <button id="status-perm-btn" type="button" class="fb-status-perm-btn" title="Global default permission mode — click to change in Settings">PERM: STANDARD</button>
+              <button id="status-ext-btn" type="button" class="fb-status-ext-btn hidden" title="Active local extensions — click to inspect overhead and permissions"></button>
+            </div>
+            <span id="status-runtime-text" class="fb-status-runtime-text">RUNTIME: OLLAMA · VOOL v1.0 · KV_IMMUTABLE=1</span>
+          </div>
+          <button
+            id="status-unfold-btn"
+            type="button"
+            class="fb-status-unfold-btn hidden"
+            aria-expanded="false"
+            aria-controls="forge-statusbar-content"
+            title="Expand status bar to read all details"
+            aria-label="Expand status bar details"
+          ></button>
+        </div>
+      </main>
+
+      <div
+        id="resizer-inspector"
+        class="fb-splitter-v"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize execution inspector"
+        tabindex="0"
+        title="Drag to resize Execution Inspector (double-click to reset)"
+      ></div>
+
+      <!-- 4. Docked Right Live Execution & Terminal Inspector -->
+      <aside id="inspector-pane" class="fb-inspector" aria-label="Live Execution and Terminal Inspector">
+        <div class="fb-pane-head">
+          <span>Execution Inspector</span>
+          <div class="fb-head-actions">
+            <span id="inspector-status-pill" class="status-pill">idle</span>
+            <button id="inspector-download-btn" type="button" class="btn-sm" data-i18n="inspector.download_audit" title="Download full redacted chat audit (.md or .json)">Download Audit</button>
+            <button id="inspector-close-btn" type="button" class="icon-btn" title="Hide inspector" aria-label="Hide inspector"></button>
+          </div>
+        </div>
+        <div id="inspector-body" class="fb-insp-body"></div>
+      </aside>
+    </div>
+
+    <div id="reminder-toast-host" class="reminder-toast-host" role="status" aria-live="polite"></div>
+
+    <!-- Native Modal Dialogs (Modern Web Guidance compliant: no redundant role/aria-modal, h1 titles) -->
+    <dialog id="delete-dialog" class="modal-dialog" aria-labelledby="delete-dialog-title">
+      <h1 id="delete-dialog-title" class="modal-title">Delete conversation?</h1>
+      <p id="delete-dialog-body" class="modal-body"></p>
+      <form method="dialog" class="modal-actions">
+        <button value="cancel" class="btn-sm" autofocus>Cancel</button>
+        <button value="confirm" class="btn-danger-sm">Delete</button>
+      </form>
+    </dialog>
+
+    <dialog id="rename-dialog" class="modal-dialog" aria-labelledby="rename-dialog-title">
+      <h1 id="rename-dialog-title" class="modal-title">Rename conversation</h1>
+      <form id="rename-form" method="dialog" class="modal-form">
+        <label for="rename-input" class="field-label">Title</label>
+        <input id="rename-input" type="text" class="text-input" maxlength="120" required autofocus aria-describedby="rename-hint" />
+        <p id="rename-hint" class="field-help rename-hint">Press Enter to save, or Escape to cancel.</p>
+        <div class="modal-actions">
+          <button id="rename-cancel-btn" value="cancel" type="button" class="btn-sm">Cancel</button>
+          <button id="rename-save-btn" value="save" type="submit" class="btn-primary-sm">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="workspace-dialog" class="modal-dialog" aria-labelledby="workspace-dialog-title">
+      <div class="modal-header">
+        <h1 id="workspace-dialog-title" class="modal-title">Chat workspace</h1>
+        <button id="workspace-close-x" type="button" class="icon-btn" aria-label="Close workspace">✕</button>
+      </div>
+      <div id="workspace-dialog-content" class="settings-body"></div>
+    </dialog>
+
+    <dialog id="onboarding-dialog" class="modal-dialog modal-onboarding" aria-labelledby="onboarding-dialog-title">
+      <div class="modal-header">
+        <h1 id="onboarding-dialog-title" class="modal-title">Welcome to VOOL</h1>
+        <button id="onboarding-close-x" type="button" class="icon-btn" aria-label="Close setup">✕</button>
+      </div>
+      <div id="onboarding-dialog-content" class="settings-body"></div>
+    </dialog>
+
+    <dialog id="update-dialog" class="modal-dialog" aria-labelledby="update-dialog-title">
+      <div class="modal-header">
+        <h1 id="update-dialog-title" class="modal-title" data-i18n="update.dialog_title">Signed VOOL Update</h1>
+        <button id="update-dialog-close-x" type="button" class="icon-btn" aria-label="Close update dialog">✕</button>
+      </div>
+      <div id="update-dialog-content" class="settings-body"></div>
+    </dialog>
+
+    <dialog id="key-discovery-dialog" class="modal-dialog modal-onboarding" closedby="any" aria-labelledby="key-discovery-dialog-title">
+      <div class="modal-header">
+        <h1 id="key-discovery-dialog-title" class="modal-title">Find &amp; Connect Existing API Keys</h1>
+        <button id="key-discovery-close-x" type="button" class="icon-btn" aria-label="Close key discovery dialog">✕</button>
+      </div>
+      <div id="key-discovery-dialog-content" class="settings-body"></div>
+    </dialog>
+
+    <dialog id="cmd-palette-dialog" class="modal-dialog modal-cmd" closedby="any" aria-labelledby="cmd-palette-title">
+      <div class="modal-header">
+        <h1 id="cmd-palette-title" class="modal-title mono">COMMAND PALETTE</h1>
+        <button id="cmd-close-x" type="button" class="icon-btn" aria-label="Close command palette">✕</button>
+      </div>
+      <input id="cmd-search-input" type="search" class="text-input" placeholder="Type a command (new chat, theme, forensic, files, settings, copy all)…" aria-label="Filter commands" autofocus />
+      <div id="cmd-list" class="cmd-list"></div>
+    </dialog>
+
+    <dialog id="audit-export-dialog" class="modal-dialog" aria-labelledby="audit-export-title">
+      <h1 id="audit-export-title" class="modal-title" data-i18n="audit.dialog_title">Download Full Chat Audit</h1>
+      <div class="audit-warning-banner" role="note">
+        <strong>Handle with care:</strong> This audit file contains ALL details of this chat — full prompts, AI reasoning traces, tool arguments, skill &amp; terminal outputs, file paths, approval decisions, token cache metrics, and costs. Known Keychain API keys are automatically redacted (<code>[REDACTED_SECRET]</code>), but personal text, paths, and outputs remain visible. Handle with care before sharing with an external AI auditor.
+      </div>
+      <p id="audit-export-meta" class="field-help mono"></p>
+      <div class="modal-actions">
+        <button id="audit-cancel-btn" type="button" class="btn-sm" data-i18n="settings.cancel" autofocus>Cancel</button>
+        <button id="audit-download-md-btn" type="button" class="btn-sm" data-i18n="audit.download_md">Download Markdown (.md)</button>
+        <button id="audit-download-json-btn" type="button" class="btn-primary-sm" data-i18n="audit.download_json">Download JSON (.json)</button>
+      </div>
+    </dialog>
+
+    <dialog id="tx-receipt-dialog" class="modal-dialog modal-tx-receipt" aria-labelledby="tx-receipt-title">
+      <div class="modal-header">
+        <h1 id="tx-receipt-title" class="modal-title mono">VERIFIED ON-CHAIN RECEIPT</h1>
+        <button id="tx-receipt-close-x" type="button" class="icon-btn" aria-label="Close receipt card">✕</button>
+      </div>
+      <div class="tx-receipt-canvas-wrap">
+        <canvas id="tx-receipt-canvas" class="tx-receipt-canvas" width="1120" height="620"></canvas>
+      </div>
+      <p id="tx-receipt-status" class="field-help mono"></p>
+      <div class="modal-actions">
+        <button id="tx-download-png-btn" type="button" class="btn-primary-sm" autofocus>Download PNG</button>
+        <button id="tx-copy-image-btn" type="button" class="btn-sm">Copy Card Image</button>
+        <button id="tx-copy-share-btn" type="button" class="btn-sm">Copy Share Text</button>
+      </div>
+    </dialog>
+
+    <dialog id="media-lightbox-dialog" class="modal-dialog modal-media-lightbox" aria-labelledby="media-lightbox-title">
+      <div class="modal-header">
+        <h1 id="media-lightbox-title" class="modal-title mono">Preview</h1>
+        <button id="media-lightbox-close-x" type="button" class="icon-btn" aria-label="Close preview">✕</button>
+      </div>
+      <div class="media-lightbox-stage">
+        <img id="media-lightbox-img" class="media-lightbox-img" alt="Preview" />
+      </div>
+      <div id="media-lightbox-actions" class="modal-actions"></div>
+    </dialog>
+
+    <dialog id="help-support-dialog" class="modal-dialog modal-onboarding modal-help-wide" closedby="any" aria-labelledby="help-support-title">
+      <div class="modal-header">
+        <h1 id="help-support-title" class="modal-title" data-i18n="help.dialog_title">Help, FAQ &amp; Private Support</h1>
+        <button id="help-support-close-x" type="button" class="icon-btn" aria-label="Close help and support">✕</button>
+      </div>
+      <div class="help-tab-bar" role="tablist" aria-label="Help and bug reporting tabs">
+        <button id="help-tab-faq-btn" type="button" class="btn-sm is-active" role="tab" aria-selected="true" data-i18n="help.tab_faq">FAQ &amp; Security Guide</button>
+        <button id="help-tab-bug-btn" type="button" class="btn-sm" role="tab" aria-selected="false" data-i18n="help.tab_bug">Report a Bug (Private)</button>
+      </div>
+      <div id="help-panel-faq" class="settings-body help-faq-panel">
+        <div class="help-faq-toolbar">
+          <input
+            id="help-faq-search"
+            type="search"
+            class="text-input help-faq-search"
+            data-i18n-placeholder="help.faq_search_placeholder"
+            placeholder="Filter FAQ topics (keys, Ollama, YOLO, PDF, privacy)…"
+            aria-label="Filter FAQ topics"
+            autocomplete="off"
+          />
+          <button id="help-faq-toggle-all-btn" type="button" class="btn-sm" aria-expanded="false">
+            <span class="faq-expand-lbl" data-i18n="help.expand_all">Expand all</span>
+            <span class="faq-collapse-lbl" data-i18n="help.collapse_all">Collapse all</span>
+          </button>
+        </div>
+        <div id="help-faq-cats" class="help-faq-cats" role="group" aria-label="FAQ categories">
+          <button type="button" class="help-cat-chip is-active" data-faq-cat="all" aria-pressed="true" data-i18n="help.cat_all">All</button>
+          <button type="button" class="help-cat-chip" data-faq-cat="keys" aria-pressed="false" data-i18n="help.cat_keys">Keys &amp; Privacy</button>
+          <button type="button" class="help-cat-chip" data-faq-cat="models" aria-pressed="false" data-i18n="help.cat_models">Local vs Cloud</button>
+          <button type="button" class="help-cat-chip" data-faq-cat="perms" aria-pressed="false" data-i18n="help.cat_perms">Permissions &amp; YOLO</button>
+          <button type="button" class="help-cat-chip" data-faq-cat="files" aria-pressed="false" data-i18n="help.cat_files">Files &amp; Updates</button>
+        </div>
+        <div id="help-faq-accordion" class="help-faq-accordion" aria-label="Frequently asked questions">
+          <details class="help-faq-item" data-faq-category="keys" open>
+            <summary><span class="help-faq-badge" data-i18n="help.cat_keys">Keys &amp; Privacy</span><span class="help-faq-q" data-i18n="help.faq1.q">Where are my API keys stored, and does VOOL ever spray my key across providers?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq1.tldr">100% OS Keychain storage · Zero cross-provider key spraying.</div>
+              <ul class="help-faq-list">
+                <li>Saved only in <strong>macOS Keychain</strong> (<code>vool-desktop</code>) or <strong>Linux Keyring</strong> (<code>secret-tool</code>) — never in <code>goblin.sqlite</code> or LLM prompts.</li>
+                <li>You select the exact provider first (OpenRouter, Brave, Tavily, Fal.ai, Telegram) so VOOL checks only that door.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="help-faq-item" data-faq-category="models">
+            <summary><span class="help-faq-badge" data-i18n="help.cat_models">Local vs Cloud</span><span class="help-faq-q" data-i18n="help.faq2.q">Local Ollama vs. Local Server (:1234 / :8080) vs. OpenRouter Cloud — which should I use?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq2.tldr">Local Ollama (qwen3.5:9b) for $0 private zero-lag AI; OpenRouter Cloud for 300+ frontier models.</div>
+              <ul class="help-faq-list">
+                <li><strong>Local Ollama</strong> downloads in 1 click inside VOOL and runs 100% offline on your GPU.</li>
+                <li><strong>Local Server (:1234 / :8080)</strong> is optional for custom LM Studio MLX / <code>llama-server</code>; <strong>OpenRouter</strong> uses Post-Quantum TLS (<code>X25519MLKEM768</code>) + ~85% KV cache savings.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="help-faq-item" data-faq-category="keys">
+            <summary><span class="help-faq-badge" data-i18n="help.cat_keys">Keys &amp; Privacy</span><span class="help-faq-q" data-i18n="help.faq3.q">Does Cloud mode ever see my private local memories (KYU) or outside folders?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq3.tldr">Blocked by default (exclude_all firewall) + per-folder approval confinement.</div>
+              <ul class="help-faq-list">
+                <li>Names, preferences, and prior local memory recalls are scrubbed automatically before switching a chat from Local to Cloud.</li>
+                <li>Each chat lives in an isolated scratchpad until you explicitly bind or approve another folder.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="help-faq-item" data-faq-category="perms">
+            <summary><span class="help-faq-badge" data-i18n="help.cat_perms">Permissions &amp; YOLO</span><span class="help-faq-q" data-i18n="help.faq4.q">How do Permissions (STANDARD vs. YOLO vs. FULL YOLO), OS Seatbelt, and paid skills work?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq4.tldr">YOLO auto-runs folder work &amp; read-only Mac diagnostics; paid credits &amp; Action PIN stay guarded.</div>
+              <ul class="help-faq-list">
+                <li><code>PERM: YOLO</code> auto-allows edits, Vault deletes, sandboxed commands, and read-only host hardware/load checks (<code>ps</code>, <code>top -l 1</code>, <code>df</code>, <code>diskutil list</code>, <code>system_profiler</code>).</li>
+                <li><code>PERM: FULL YOLO</code> also auto-runs non-destructive host commands, while <code>rm -rf</code>/<code>sudo</code>, paid skills (<code>fal-media</code>), and Action PIN wallets always ask first.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="help-faq-item" data-faq-category="files">
+            <summary><span class="help-faq-badge" data-i18n="help.cat_files">Files &amp; Updates</span><span class="help-faq-q" data-i18n="help.faq5.q">How do PDF / Excel / Word / PNG / ZIP previews, Hot-Edit, and the Deletion Vault work?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq5.tldr">Zero-dependency document compiler + 1-click Hot-Edit + SHA-256 lossless Vault.</div>
+              <ul class="help-faq-list">
+                <li>Click <strong>✏️ Hot-Edit</strong> on any generated PDF, Excel (<code>.xlsx</code> with live formulas), Word (<code>.docx</code>), or SVG-backed PNG chart to tweak and recompile in place.</li>
+                <li>Every file deleted by a VOOL tool is archived in the <strong>Deletion Vault</strong> with SHA-256 verification for 1-click restore.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="help-faq-item" data-faq-category="files">
+            <summary><span class="help-faq-badge" data-i18n="help.cat_files">Files &amp; Updates</span><span class="help-faq-q" data-i18n="help.faq6.q">Do VOOL updates preserve my chats, memory, skills, and Keychain keys?</span></summary>
+            <div class="help-faq-body">
+              <div class="help-faq-tldr" data-i18n="help.faq6.tldr">Yes — 100% preserved across updates, signed with Ed25519 + SHA-256 + SHA3-512.</div>
+              <ul class="help-faq-list">
+                <li>Your profile lives in OS AppData + Keychain outside <code>VOOL.app</code>, so dragging a new <code>VOOL.app</code> over the old one never touches your work.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div id="help-panel-bug" class="settings-body hidden">
+        <div class="audit-warning-banner" role="note">
+          <strong>Private Team Triage by Default:</strong> VOOL automatically strips your name/surname, personal KYU memories, OS username, local file paths, emails, phone numbers, and all API keys locally. Review and edit the scrubbed report below before submitting — reports go privately to the VOOL team first.
+        </div>
+        <div class="settings-grid">
+          <label class="field">
+            <span class="field-label" data-i18n="help.bug_scope_label">What context to include</span>
+            <select id="bug-report-scope" class="text-input">
+              <option value="selected_turn" data-i18n="help.bug_scope_turn">Last / Selected Message Only (recommended)</option>
+              <option value="all_chat" data-i18n="help.bug_scope_all">All Messages in Current Chat (scrubbed)</option>
+              <option value="metadata_only" data-i18n="help.bug_scope_meta">No Chat Messages (App &amp; Hardware Info Only)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label" data-i18n="help.bug_title_label">Short bug title</span>
+            <input id="bug-report-title" type="text" class="text-input" maxlength="120" placeholder="e.g. Excel preview table clipped on wide sheet" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label" data-i18n="help.bug_notes_label">Describe what happened (auto-scrubbed into preview below)</span>
+          <textarea id="bug-report-notes" class="text-input" rows="2" placeholder="Steps to reproduce or what felt broken…"></textarea>
+        </label>
+        <div class="field">
+          <div class="settings-card-title-row">
+            <label for="bug-report-preview" class="field-label" data-i18n="help.bug_preview_label">Review &amp; edit scrubbed private report before sending</label>
+            <button id="bug-report-refresh-btn" type="button" class="btn-sm" data-i18n="help.bug_rescrub">↻ Re-scrub Preview</button>
+          </div>
+          <textarea id="bug-report-preview" class="text-input mono bug-report-preview" rows="9" spellcheck="false"></textarea>
+        </div>
+        <p id="bug-report-status" class="field-help mono" role="status" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button id="bug-report-copy-btn" type="button" class="btn-sm" data-i18n="help.bug_copy">Copy Scrubbed Report</button>
+          <a id="bug-report-private-gh-link" class="btn-sm hidden" target="_blank" rel="noopener noreferrer" data-i18n="help.bug_gh_private">🔒 Open Private Team Ticket on GitHub ↗</a>
+          <button id="bug-report-submit-btn" type="button" class="btn-primary-sm" data-i18n="help.bug_submit">Submit Private Bug Report</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

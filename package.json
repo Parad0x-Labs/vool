@@ -1,0 +1,40 @@
+{
+  "name": "vool",
+  "version": "1.0.0",
+  "private": false,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "VOOL Goblin v1.0 — Zero-dependency native local + cloud AI personal and coding workstation with Post-Quantum TLS, OS Seatbelt sandboxing, recovery vault, and byte-exact KV prompt caching.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "package:dist": "node scripts/foundation_018/build_packages.mjs",
+    "desktop:stage": "node desktop/scripts/stage_desktop_runtime.mjs",
+    "desktop:stage:arm64": "node desktop/scripts/stage_desktop_runtime.mjs --target-triple aarch64-apple-darwin",
+    "desktop:stage:x64": "node desktop/scripts/stage_desktop_runtime.mjs --target-triple x86_64-apple-darwin",
+    "test:lab002": "GOBLIN_SECRET_STORE=memory node --test tests/lab002/*.test.mjs",
+    "test:lab003": "GOBLIN_SECRET_STORE=memory node --test tests/lab003/*.test.mjs",
+    "test:f008": "GOBLIN_SECRET_STORE=memory node --test tests/readability_lab/*.test.mjs tests/foundation_008/*.test.mjs",
+    "test:f009": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_009/*.test.mjs",
+    "test:f010": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_010/*.test.mjs",
+    "test:f011": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_011/*.test.mjs",
+    "test:f012": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_012/*.test.mjs",
+    "test:f013": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_013/*.test.mjs",
+    "test:f014": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_014/*.test.mjs",
+    "test:f014c": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_014_closure/*.test.mjs",
+    "test:f015": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_015/*.test.mjs",
+    "test:f015c": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_015_closure/*.test.mjs",
+    "test:f016": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_016/*.test.mjs",
+    "test:f016c": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_016_closure/*.test.mjs",
+    "test:f017": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_017/*.test.mjs",
+    "test:f018": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_018/*.test.mjs",
+    "test:f018c": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_018_closure/*.test.mjs",
+    "test:f018rc": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_018_release_closure/*.test.mjs",
+    "test:f018rc2": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_018_rc2/*.test.mjs",
+    "test:release-prep": "GOBLIN_SECRET_STORE=memory node --test tests/foundation_018_release_prep/*.test.mjs",
+    "test:f019": "GOBLIN_SECRET_STORE=memory GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK=1 node --test tests/foundation_019_desktop/*.test.mjs",
+    "test": "GOBLIN_SECRET_STORE=memory GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK=1 node --test --test-concurrency=4 tests/milestone_a/*.test.mjs tests/milestone_b/*.test.mjs tests/foundation_002/*.test.mjs tests/foundation_003/*.test.mjs tests/foundation_004/*.test.mjs tests/foundation_005/*.test.mjs tests/foundation_006/*.test.mjs tests/foundation_007/*.test.mjs tests/lab002/*.test.mjs tests/lab003/*.test.mjs tests/readability_lab/*.test.mjs tests/foundation_008/*.test.mjs tests/foundation_009/*.test.mjs tests/foundation_010/*.test.mjs tests/foundation_011/*.test.mjs tests/foundation_012/*.test.mjs tests/foundation_013/*.test.mjs tests/foundation_014/*.test.mjs tests/foundation_014_closure/*.test.mjs tests/foundation_015/*.test.mjs tests/foundation_015_closure/*.test.mjs tests/foundation_016/*.test.mjs tests/foundation_016_closure/*.test.mjs tests/foundation_017/*.test.mjs tests/foundation_018/*.test.mjs tests/foundation_018_closure/*.test.mjs tests/foundation_018_release_closure/*.test.mjs tests/foundation_018_rc2/*.test.mjs tests/foundation_018_release_prep/*.test.mjs tests/foundation_019_desktop/*.test.mjs"
+  }
+}

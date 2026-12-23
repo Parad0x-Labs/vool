@@ -1,0 +1,596 @@
+import { normalizeReportedUsage } from './budget.mjs';
+import { APP_VERSION } from './config.mjs';
+
+const OLLAMA_UA_HEADERS = Object.freeze({ 'User-Agent': `VOOL/${String(APP_VERSION || '0.40.0').split('-')[0]}` });
+
+const THINK_TAG_NAMES = ['think', 'thinking', 'reasoning', 'thought'];
+const OPEN_TAGS = THINK_TAG_NAMES.map((n) => `<${n}>`);
+const CLOSE_TAGS = THINK_TAG_NAMES.map((n) => `</${n}>`);
+const MAX_TAG_LEN = Math.max(...OPEN_TAGS.map((t) => t.length), ...CLOSE_TAGS.map((t) => t.length));
+
+/**
+ * Stateful block-boundary scrubber for inline <think>...</think> reasoning blocks.
+ * Holds partial tags across token chunk boundaries; only opens a thinking block
+ * at stream start or after a newline/whitespace-only prefix so inline prose
+ * mentioning `<think>` mid-sentence is never swallowed.
+ */
+export class StreamingThinkScrubber {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.inBlock = false;
+    this.buf = '';
+    this.atLineStart = true;
+    this.activeCloseTag = null;
+  }
+
+  feed(chunk) {
+    if (!chunk) return { visible: '', thinking: '' };
+    let buf = this.buf + chunk;
+    this.buf = '';
+    let visible = '';
+    let thinking = '';
+
+    while (buf.length > 0) {
+      if (this.inBlock) {
+        const lower = buf.toLowerCase();
+        const closeTag = this.activeCloseTag;
+        const idx = lower.indexOf(closeTag);
+        if (idx !== -1) {
+          thinking += buf.slice(0, idx);
+          buf = buf.slice(idx + closeTag.length);
+          // Trim single leading newline immediately after closing tag
+          if (buf.startsWith('\r\n')) buf = buf.slice(2);
+          else if (buf.startsWith('\n')) buf = buf.slice(1);
+          this.inBlock = false;
+          this.activeCloseTag = null;
+          this.atLineStart = true;
+          continue;
+        }
+        // Check if tail of buf could be a partial prefix of closeTag
+        const holdLen = this.#partialSuffixLen(lower, [closeTag]);
+        if (holdLen > 0) {
+          thinking += buf.slice(0, buf.length - holdLen);
+          this.buf = buf.slice(buf.length - holdLen);
+          break;
+        }
+        thinking += buf;
+        break;
+      }
+
+      // Not inside a thinking block
+      const lower = buf.toLowerCase();
+      let foundOpen = null;
+      for (const tag of OPEN_TAGS) {
+        const idx = lower.indexOf(tag);
+        if (idx !== -1 && (foundOpen === null || idx < foundOpen.idx)) {
+          foundOpen = { idx, tag };
+        }
+      }
+
+      if (foundOpen) {
+        const before = buf.slice(0, foundOpen.idx);
+        // Determine if foundOpen sits at a line boundary
+        const lineStartBeforeTag =
+          before.length === 0
+            ? this.atLineStart
+            : before.endsWith('\n') || /^\s+$/.test(before.slice(before.lastIndexOf('\n') + 1));
+
+        if (lineStartBeforeTag) {
+          if (before) {
+            visible += before;
+            this.#updateLineStart(before);
+          }
+          this.inBlock = true;
+          this.activeCloseTag = `</${foundOpen.tag.slice(1)}`;
+          buf = buf.slice(foundOpen.idx + foundOpen.tag.length);
+          continue;
+        }
+        // Inline mention (not at line start): emit through end of tag as ordinary prose
+        const passthrough = buf.slice(0, foundOpen.idx + foundOpen.tag.length);
+        visible += passthrough;
+        this.#updateLineStart(passthrough);
+        buf = buf.slice(passthrough.length);
+        continue;
+      }
+
+      // Check for potential partial open tag at tail (only matters if at line start or after newline)
+      const holdLen = this.#partialSuffixLen(lower, OPEN_TAGS);
+      if (holdLen > 0) {
+        const head = buf.slice(0, buf.length - holdLen);
+        const tail = buf.slice(buf.length - holdLen);
+        if (head) {
+          visible += head;
+          this.#updateLineStart(head);
+        }
+        this.buf = tail;
+        break;
+      }
+
+      visible += buf;
+      this.#updateLineStart(buf);
+      break;
+    }
+
+    return { visible, thinking };
+  }
+
+  flush() {
+    const leftover = this.buf;
+    this.buf = '';
+    if (!leftover) return { visible: '', thinking: '' };
+    if (this.inBlock) {
+      return { visible: '', thinking: leftover };
+    }
+    this.#updateLineStart(leftover);
+    return { visible: leftover, thinking: '' };
+  }
+
+  #updateLineStart(str) {
+    for (let i = str.length - 1; i >= 0; i--) {
+      const ch = str[i];
+      if (ch === '\n') {
+        this.atLineStart = true;
+        return;
+      }
+      if (ch !== ' ' && ch !== '\t' && ch !== '\r') {
+        this.atLineStart = false;
+        return;
+      }
+    }
+  }
+
+  #partialSuffixLen(lowerStr, tags) {
+    const maxCheck = Math.min(lowerStr.length, MAX_TAG_LEN - 1);
+    for (let len = maxCheck; len >= 1; len--) {
+      const suffix = lowerStr.slice(lowerStr.length - len);
+      for (const tag of tags) {
+        if (tag.startsWith(suffix) && suffix.length < tag.length) {
+          return len;
+        }
+      }
+    }
+    return 0;
+  }
+}
+
+function extractContextLength(showData, tagEntry) {
+  const candidates = [];
+  if (showData?.model_info && typeof showData.model_info === 'object') {
+    for (const [k, v] of Object.entries(showData.model_info)) {
+      if (k.endsWith('.context_length') && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        candidates.push(Math.floor(v));
+      }
+    }
+  }
+  if (typeof tagEntry?.details?.context_length === 'number' && tagEntry.details.context_length > 0) {
+    candidates.push(Math.floor(tagEntry.details.context_length));
+  }
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
+function normalizeOllamaModelTag(tag) {
+  const s = String(tag || '').trim().toLowerCase();
+  if (!s) return '';
+  return s.endsWith(':latest') ? s.slice(0, -7) : s;
+}
+
+export class OllamaClient {
+  constructor(baseUrl = 'http://127.0.0.1:11434') {
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.showCache = new Map();
+    this._knownInstalledNames = null;
+  }
+
+  async getVersion(timeoutMs = 3000) {
+    const res = await fetch(`${this.baseUrl}/api/version`, {
+      headers: OLLAMA_UA_HEADERS,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`Ollama /api/version returned HTTP ${res.status}`);
+    const data = await res.json();
+    return data?.version || null;
+  }
+
+  async listRunning(timeoutMs = 3000) {
+    const res = await fetch(`${this.baseUrl}/api/ps`, {
+      headers: OLLAMA_UA_HEADERS,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`Ollama /api/ps returned HTTP ${res.status}`);
+    const data = await res.json();
+    return Array.isArray(data?.models)
+      ? data.models.map((m) => ({
+          name: m.name || m.model,
+          digest: m.digest || null,
+          size: typeof m.size === 'number' ? m.size : null,
+          size_vram: typeof m.size_vram === 'number' ? m.size_vram : null,
+          context_length: typeof m.context_length === 'number' ? m.context_length : null,
+          expires_at: m.expires_at || null,
+        }))
+      : [];
+  }
+
+  async unloadOtherLoadedModels(activeModelName, timeoutMs = 2500) {
+    const activeNorm = normalizeOllamaModelTag(activeModelName);
+    if (!activeNorm) return { unloaded: [] };
+    if (
+      Array.isArray(this._knownInstalledNames) &&
+      !this._knownInstalledNames.some((n) => normalizeOllamaModelTag(n) !== activeNorm)
+    ) {
+      return { unloaded: [], skipped_single_installed: true };
+    }
+    let running = [];
+    try {
+      running = await this.listRunning(1500);
+    } catch {
+      return { unloaded: [] };
+    }
+    const unloaded = [];
+    for (const m of running) {
+      const name = String(m?.name || '').trim();
+      if (!name || normalizeOllamaModelTag(name) === activeNorm) continue;
+      try {
+        const res = await fetch(`${this.baseUrl}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+          body: JSON.stringify({ model: name, prompt: '', keep_alive: 0 }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          await res.text().catch(() => '');
+          unloaded.push(name);
+        }
+      } catch {
+        // Non-fatal: mock or older Ollama servers without /api/generate unload must never fail a turn
+      }
+    }
+    return { unloaded };
+  }
+
+  async showModel(name, digest = null, { refresh = false } = {}) {
+    const cacheKey = `${name}::${digest || ''}`;
+    if (!refresh && this.showCache.has(cacheKey)) {
+      return this.showCache.get(cacheKey);
+    }
+    const res = await fetch(`${this.baseUrl}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+      body: JSON.stringify({ name }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    this.showCache.set(cacheKey, data);
+    return data;
+  }
+
+  async listModels({ refresh = false, timeoutMs = 5000 } = {}) {
+    const boundMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 5000));
+    const res = await fetch(`${this.baseUrl}/api/tags`, {
+      headers: OLLAMA_UA_HEADERS,
+      signal: AbortSignal.timeout(boundMs),
+    });
+    if (!res.ok) {
+      throw new Error(`Ollama /api/tags returned HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const rawModels = Array.isArray(data?.models) ? data.models : [];
+    this._knownInstalledNames = rawModels
+      .map((m) => String(m?.name || m?.model || '').trim())
+      .filter(Boolean);
+
+    const enriched = await Promise.all(
+      rawModels.map(async (m) => {
+        const name = m.name || m.model;
+        let show = null;
+        try {
+          show = await this.showModel(name, m.digest, { refresh });
+        } catch {
+          show = null;
+        }
+        const capabilities = Array.isArray(show?.capabilities)
+          ? show.capabilities
+          : Array.isArray(m.capabilities)
+            ? m.capabilities
+            : null;
+        const details = {
+          format: show?.details?.format || m.details?.format || null,
+          family: show?.details?.family || m.details?.family || null,
+          parameter_size: show?.details?.parameter_size || m.details?.parameter_size || null,
+          quantization_level: show?.details?.quantization_level || m.details?.quantization_level || null,
+          runner: show?.details?.runner || m.details?.runner || null,
+        };
+        const contextLength = extractContextLength(show, m);
+        const supportsTools = Array.isArray(capabilities) ? capabilities.includes('tools') : null;
+        const supportsThinking = Array.isArray(capabilities) ? capabilities.includes('thinking') : null;
+        const supportsVision = Array.isArray(capabilities) ? capabilities.includes('vision') : null;
+        const isEmbedding = Array.isArray(capabilities)
+          ? capabilities.includes('embedding') && !capabilities.includes('completion')
+          : false;
+
+        return {
+          provider: 'ollama',
+          name,
+          digest: m.digest || null,
+          size: typeof m.size === 'number' ? m.size : null,
+          size_bytes: typeof m.size === 'number' ? m.size : null,
+          modified_at: m.modified_at || null,
+          capabilities,
+          details,
+          context_length: contextLength,
+          context_length_verified: contextLength !== null,
+          supports_tools: supportsTools,
+          supports_thinking: supportsThinking,
+          supports_vision: supportsVision,
+          is_embedding: isEmbedding,
+          metadata_verified: show !== null,
+        };
+      }),
+    );
+
+    return enriched;
+  }
+
+  async streamChat({
+    model,
+    messages,
+    tools = null,
+    options = {},
+    keepAlive = null,
+    think = undefined,
+    signal = undefined,
+    onDelta = null,
+  }) {
+    const normalizedMessages = (messages || []).map((m) => {
+      if (m && Array.isArray(m.images) && m.images.length > 0) {
+        return {
+          ...m,
+          images: m.images.map((img) => (typeof img === 'string' ? img : img.base64)).filter(Boolean),
+        };
+      }
+      return m;
+    });
+    const body = {
+      model,
+      messages: normalizedMessages,
+      stream: true,
+    };
+    if (Array.isArray(tools) && tools.length > 0) {
+      body.tools = tools;
+    }
+    const cleanOptions = {};
+    for (const [k, v] of Object.entries(options || {})) {
+      if (v !== undefined && v !== null) cleanOptions[k] = v;
+    }
+    if (Object.keys(cleanOptions).length > 0) {
+      body.options = cleanOptions;
+    }
+    if (keepAlive !== undefined && keepAlive !== null && keepAlive !== '') {
+      body.keep_alive = keepAlive;
+    }
+    if (think !== undefined) {
+      body.think = think;
+    }
+
+    const startedAt = performance.now();
+    let ttftMs = null;
+    let contentText = '';
+    let thinkingText = '';
+    let reportedModel = null;
+    let doneReason = null;
+    let toolCalls = [];
+    let finalChunk = null;
+    const scrubber = new StreamingThinkScrubber();
+
+    let res;
+    try {
+      res = await fetch(`${this.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        return {
+          aborted: true,
+          contentText,
+          thinkingText,
+          toolCalls,
+          reportedModel,
+          doneReason: 'cancelled',
+          ttftMs,
+          wallMs: Math.round(performance.now() - startedAt),
+          usage: emptyUsage(),
+        };
+      }
+      throw new Error(`Cannot reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
+    }
+
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const text = await res.text();
+        try {
+          detail = JSON.parse(text)?.error || text;
+        } catch {
+          detail = text;
+        }
+      } catch {
+        detail = '';
+      }
+      throw new Error(`Ollama /api/chat failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}`);
+    }
+
+    if (!res.body) {
+      throw new Error('Ollama /api/chat returned an empty response body.');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let lineBuf = '';
+
+    const processLine = (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let chunk;
+      try {
+        chunk = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
+      if (chunk.error) {
+        throw new Error(`Ollama stream error: ${chunk.error}`);
+      }
+      if (chunk.model && !reportedModel) {
+        reportedModel = chunk.model;
+      }
+      const msg = chunk.message || {};
+      if (typeof msg.thinking === 'string' && msg.thinking.length > 0) {
+        if (ttftMs === null) ttftMs = Math.round(performance.now() - startedAt);
+        thinkingText += msg.thinking;
+        if (onDelta) onDelta({ type: 'thinking', text: msg.thinking });
+      }
+      if (typeof msg.content === 'string' && msg.content.length > 0) {
+        const { visible, thinking } = scrubber.feed(msg.content);
+        if (thinking) {
+          if (ttftMs === null) ttftMs = Math.round(performance.now() - startedAt);
+          thinkingText += thinking;
+          if (onDelta) onDelta({ type: 'thinking', text: thinking });
+        }
+        if (visible) {
+          if (ttftMs === null) ttftMs = Math.round(performance.now() - startedAt);
+          contentText += visible;
+          if (onDelta) onDelta({ type: 'content', text: visible });
+        }
+      }
+      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+        if (ttftMs === null) ttftMs = Math.round(performance.now() - startedAt);
+        toolCalls.push(...msg.tool_calls);
+      }
+      if (chunk.done === true) {
+        finalChunk = chunk;
+        doneReason = chunk.done_reason || 'stop';
+        if (chunk.model) reportedModel = chunk.model;
+      }
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        lineBuf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = lineBuf.indexOf('\n')) !== -1) {
+          const line = lineBuf.slice(0, nl);
+          lineBuf = lineBuf.slice(nl + 1);
+          processLine(line);
+        }
+      }
+      lineBuf += decoder.decode();
+      if (lineBuf.trim()) {
+        processLine(lineBuf);
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        const flushed = scrubber.flush();
+        if (flushed.thinking) {
+          thinkingText += flushed.thinking;
+          if (onDelta) onDelta({ type: 'thinking', text: flushed.thinking });
+        }
+        if (flushed.visible) {
+          contentText += flushed.visible;
+          if (onDelta) onDelta({ type: 'content', text: flushed.visible });
+        }
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore
+        }
+        return {
+          aborted: true,
+          contentText,
+          thinkingText,
+          toolCalls,
+          reportedModel,
+          doneReason: 'cancelled',
+          ttftMs,
+          wallMs: Math.round(performance.now() - startedAt),
+          usage: extractUsage(finalChunk),
+        };
+      }
+      throw err;
+    }
+
+    const flushed = scrubber.flush();
+    if (flushed.thinking) {
+      thinkingText += flushed.thinking;
+      if (onDelta) onDelta({ type: 'thinking', text: flushed.thinking });
+    }
+    if (flushed.visible) {
+      contentText += flushed.visible;
+      if (onDelta) onDelta({ type: 'content', text: flushed.visible });
+    }
+
+    return {
+      aborted: false,
+      contentText,
+      thinkingText,
+      toolCalls,
+      reportedModel,
+      doneReason: doneReason || (finalChunk ? 'stop' : 'unexpected_eof'),
+      completedCleanly: Boolean(finalChunk && finalChunk.done === true),
+      ttftMs,
+      wallMs: Math.round(performance.now() - startedAt),
+      cacheStrategy: 'ollama_native_prefix_kv',
+      usage: extractUsage(finalChunk),
+    };
+  }
+}
+
+function emptyUsage() {
+  return {
+    prompt_eval_count: null,
+    prompt_eval_cached_count: null,
+    prompt_eval_uncached_count: null,
+    cache_write_tokens: null,
+    provider_cost_usd: null,
+    eval_count: null,
+    usage_anomaly: null,
+    load_duration_ns: null,
+    prompt_eval_duration_ns: null,
+    eval_duration_ns: null,
+    total_duration_ns: null,
+  };
+}
+
+function numOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function extractUsage(chunk) {
+  if (!chunk || typeof chunk !== 'object') return emptyUsage();
+  const norm = normalizeReportedUsage({
+    promptTokens: chunk.prompt_eval_count,
+    cachedTokens: chunk.prompt_eval_cached_count,
+    cacheWriteTokens: null,
+    providerCostUsd: null,
+    evalTokens: chunk.eval_count,
+  });
+  return {
+    prompt_eval_count: norm.prompt_eval_count,
+    prompt_eval_cached_count: norm.prompt_eval_cached_count,
+    prompt_eval_uncached_count: norm.prompt_eval_uncached_count,
+    cache_write_tokens: null,
+    provider_cost_usd: null,
+    eval_count: norm.eval_count,
+    usage_anomaly: norm.usage_anomaly,
+    load_duration_ns: numOrNull(chunk.load_duration),
+    prompt_eval_duration_ns: numOrNull(chunk.prompt_eval_duration),
+    eval_duration_ns: numOrNull(chunk.eval_duration),
+    total_duration_ns: numOrNull(chunk.total_duration),
+  };
+}

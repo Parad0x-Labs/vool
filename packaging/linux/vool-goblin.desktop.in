@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=VOOL 1.0 GOBLIN
+GenericName=Local AI Workbench
+Comment=Lightweight local-first AI and coding workbench
+Exec=@EXEC_CMD@
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true

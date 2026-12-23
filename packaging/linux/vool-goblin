@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  case "$SOURCE" in
+    */*) LINK_DIR="$(cd -P "${SOURCE%/*}" >/dev/null 2>&1 && pwd)" ;;
+    *) LINK_DIR="$(pwd -P)" ;;
+  esac
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$LINK_DIR/$SOURCE" ;;
+  esac
+done
+case "$SOURCE" in
+  */*) ROOT_DIR="$(cd -P "${SOURCE%/*}" >/dev/null 2>&1 && pwd)" ;;
+  *) ROOT_DIR="$(pwd -P)" ;;
+esac
+
+exec "$ROOT_DIR/goblin.sh" "$@"

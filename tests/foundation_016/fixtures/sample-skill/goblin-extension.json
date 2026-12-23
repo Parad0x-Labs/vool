@@ -1,0 +1,6 @@
+{
+  "name": "Sample Checklist Skill",
+  "version": "1.2.0",
+  "description": "Local release checklist reference skill with marker CODE-SK-416.",
+  "entry": "SKILL.md"
+}

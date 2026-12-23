@@ -16,7 +16,7 @@
 
 <p align="center">
   <strong>The local-first personal AI workbench built on pure Node.js stdlib + native Tauri v2.</strong><br />
-  Free &amp; MIT-licensed · No account · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Local Ollama or 1,000+ OpenRouter models.
+  Free &amp; Apache-2.0 licensed · No account · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Local Ollama or 1,000+ OpenRouter models.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="#sealed-competitive-benchmarks"><img src="https://img.shields.io/badge/tokens-3--12.5x_fewer-eee8d5?style=for-the-badge&labelColor=1c1917" alt="3 to 12.5x fewer tokens" /></a><br />
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-%3C90s_fast--lane-22c55e?labelColor=1c1917" alt="CI <90s fast-lane" /></a>
   <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Security Gitleaks + CSP" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-eee8d5?labelColor=1c1917" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-eee8d5?labelColor=1c1917" alt="Apache-2.0 License" /></a>
   <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
 </p>
 
@@ -92,7 +92,7 @@ node --version
 # Run 198+ deterministic unit, security & privacy tests (~14s, $0 spend)
 npm test
 
-# Launch the loopback workbench at http://127.0.0.1:41848
+# Launch the loopback workbench at http://127.0.0.1:41866
 npm start
 ```
 
@@ -158,6 +158,11 @@ Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `conc
 - **Why Goblin spends `3×–12.5×` fewer tokens:** Per-chat tool gating sends `0` tool schemas when tools are toggled off, keeps disabled Skills/MCP schemas out of the prompt (`0` overhead), and preserves a byte-identical static prefix for high KV-cache reuse.
 - **Exact integer counts, Common-14 denominator breakdown, paired common-success intersections, and failure taxonomy:** [Full Phase B Competitive Benchmark Report →](docs/benchmarks/PHASE-B-COMPETITIVE-BENCHMARK.md)
 
+### 8-Family Iterative Coding & Prompt-Caching Benchmark (`VOOL Desktop v1.0.0`)
+
+8 complete zero-dependency web applications built & tested in **VOOL Desktop** over hybrid Post-Quantum TLS (`X25519MLKEM768`) across 8 distinct model families on OpenRouter (`6,876,162` total input tokens, **`83.4%` KV prompt-cache hit rate**, **`$0.3487` total cloud spend** across all 8 full builds — including `tencent/hy4-flash` at `$0.0060` for a 7-turn app build). Architecture details: [OpenRouter Prompt-Caching Engineering Rules →](docs/OPENROUTER-ENGINEERING-RULES.md)
+
+
 ---
 
 ## Built for Fast External Contributions
@@ -180,7 +185,7 @@ We designed this repository so outside developers can understand the codebase in
 
 ## Support VOOL
 
-VOOL is free, open-source, and MIT-licensed. If VOOL saves you time or money, consider starring the repository or [sponsoring Parad0x Labs on GitHub](https://github.com/sponsors/Parad0x-Labs). Sponsoring is completely optional and never gates features.
+VOOL is free, open-source, and Apache-2.0 licensed. If VOOL saves you time or money, consider starring the repository or [sponsoring Parad0x Labs on GitHub](https://github.com/sponsors/Parad0x-Labs). Sponsoring is completely optional and never gates features.
 
 ---
 

@@ -1,0 +1,11 @@
+title = "VOOL Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic mock test keys and Ed25519 test fixtures in deterministic test suites"
+paths = [
+  '''^tests/.*''',
+  '''^scripts/foundation_018/windows_kas049_verify\.mjs$''',
+]

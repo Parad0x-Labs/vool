@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VOOL</title>
+    <link rel="stylesheet" href="./boot.css" />
+  </head>
+  <body>
+    <main class="boot-shell" role="status" aria-live="polite">
+      <div class="boot-mark" aria-hidden="true">
+        <img src="./vool-icon.png" class="boot-logo-img" width="64" height="64" alt="VOOL" />
+      </div>
+      <h1 class="boot-title">VOOL</h1>
+      <p id="boot-status" class="boot-status">Starting local runtime…</p>
+      <p id="boot-detail" class="boot-detail">Local-first AI assistant · 127.0.0.1</p>
+      <pre id="boot-error" class="boot-error hidden"></pre>
+    </main>
+    <script src="./boot.js"></script>
+  </body>
+</html>

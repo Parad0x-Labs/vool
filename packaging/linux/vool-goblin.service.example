@@ -1,0 +1,25 @@
+# VOOL 1.0 GOBLIN — Example systemd user service (Linux)
+#
+# Optional: copy to ~/.config/systemd/user/vool-goblin.service, replace /opt/vool-goblin
+# with your unpacked release folder, then run:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now vool-goblin.service
+#
+# Loopback-only binding (127.0.0.1:41843) and XDG per-user storage
+# (${XDG_DATA_HOME:-~/.local/share}/vool-goblin) are used by default below.
+
+[Unit]
+Description=VOOL 1.0 GOBLIN Local AI Workbench
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vool-goblin
+Environment=GOBLIN_USE_OS_APPDATA=1
+Environment=GOBLIN_NO_OPEN=1
+ExecStart=/opt/vool-goblin/goblin.sh foreground --use-os-appdata
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

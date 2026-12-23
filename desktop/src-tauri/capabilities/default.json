@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "VOOL Goblin desktop capability strictly scoped to loopback runtime on 127.0.0.1",
+  "windows": ["main"],
+  "local": true,
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "allow-get-desktop-runtime-info",
+    "allow-pick-folder",
+    "allow-reveal-in-file-manager",
+    "allow-set-dock-badge"
+  ]
+}

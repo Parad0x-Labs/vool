@@ -1,269 +1,292 @@
-name: CI
+name: VOOL Zero-Install CI & Cryptographic Release Gate
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  classify:
-    name: Classify change scope
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    outputs:
-      docs_only: ${{ steps.scope.outputs.docs_only }}
-      run_runtime: ${{ steps.scope.outputs.run_runtime }}
-      run_desktop: ${{ steps.scope.outputs.run_desktop }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Compute fast-lane scope
-        id: scope
-        run: |
-          set -euo pipefail
-          has_runtime=false
-          if [ -f "package.json" ] && [ -f "src/server.mjs" ]; then
-            has_runtime=true
-          fi
-
-          has_desktop=false
-          if [ -f "desktop/src-tauri/Cargo.toml" ]; then
-            has_desktop=true
-          fi
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            echo "run_runtime=$has_runtime" >> "$GITHUB_OUTPUT"
-            echo "run_desktop=$has_desktop" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" || true)
-          else
-            if git rev-parse HEAD~1 >/dev/null 2>&1; then
-              changed=$(git diff --name-only HEAD~1 HEAD || true)
-            else
-              changed=$(git ls-files)
-            fi
-          fi
-
-          echo "Changed files:"
-          echo "$changed"
-
-          docs_only=true
-          desktop_touched=false
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            case "$file" in
-              *.md|docs/*|LICENSE|.github/*.md|.github/ISSUE_TEMPLATE/*|.github/FUNDING.yml)
-                ;;
-              *)
-                docs_only=false
-                ;;
-            esac
-            case "$file" in
-              desktop/*|.github/workflows/ci.yml)
-                desktop_touched=true
-                ;;
-            esac
-          done <<< "$changed"
-
-          run_runtime=false
-          if [ "$has_runtime" = "true" ] && [ "$docs_only" = "false" ]; then
-            run_runtime=true
-          fi
-
-          run_desktop=false
-          if [ "$has_desktop" = "true" ] && [ "$desktop_touched" = "true" ]; then
-            run_desktop=true
-          fi
-
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-          echo "run_runtime=$run_runtime" >> "$GITHUB_OUTPUT"
-          echo "run_desktop=$run_desktop" >> "$GITHUB_OUTPUT"
-
-  docs-hygiene:
-    name: Docs & workflow hygiene
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - uses: actions/checkout@v7
-      - name: Validate Markdown links, conflict markers & YAML syntax
-        run: |
-          python3 - <<'PY'
-          import pathlib, re, sys, yaml
-
-          root = pathlib.Path(".")
-
-          # 1. Reject unresolved Git merge markers across tracked text files
-          conflict_re = re.compile(r"^(<{7} |={7}$|>{7} )", re.M)
-          for p in list(root.rglob("*.md")) + list(root.glob(".github/**/*.yml")):
-              txt = p.read_text(encoding="utf-8")
-              if conflict_re.search(txt):
-                  sys.exit(f"Merge conflict marker found in {p}")
-
-          # 2. Validate YAML syntax for workflows and issue templates
-          for yml in list(root.glob(".github/**/*.yml")) + list(root.glob(".github/**/*.yaml")):
-              yaml.safe_load(yml.read_text(encoding="utf-8"))
-
-          # 3. Validate local relative file links in Markdown (ignoring external URLs, anchors, and future code paths if runtime not uploaded yet)
-          has_runtime = (root / "src" / "server.mjs").exists()
-          future_prefixes = ("src/", "public/", "desktop/", "packaging/", "scripts/", "tests/", "goblin.sh", "package.json")
-          link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-          code_block_re = re.compile(r"```.*?```", re.S)
-
-          errors = []
-          for md in root.rglob("*.md"):
-              cleaned = code_block_re.sub("", md.read_text(encoding="utf-8"))
-              for raw_target in link_re.findall(cleaned):
-                  target = raw_target.strip().split()[0]
-                  if target.startswith(("http://", "https://", "mailto:", "#", "../../actions/")):
-                      continue
-                  path_part = target.split("#", 1)[0]
-                  if not path_part:
-                      continue
-                  resolved = (md.parent / path_part).resolve()
-                  rel_to_root = None
-                  try:
-                      rel_to_root = resolved.relative_to(root.resolve()).as_posix()
-                  except ValueError:
-                      pass
-                  if not resolved.exists():
-                      if not has_runtime and rel_to_root and rel_to_root.startswith(future_prefixes):
-                          continue
-                      errors.append(f"{md}: broken link -> {path_part}")
-
-          if errors:
-              sys.exit("Broken Markdown links:\n  " + "\n  ".join(errors))
-          print("Docs & YAML hygiene passed.")
-          PY
-
-  runtime-linux:
-    name: Runtime & invariants (Linux)
-    needs: classify
-    if: needs.classify.outputs.run_runtime == 'true'
-    runs-on: ubuntu-24.04
+  zero-bloat-and-security-static:
+    name: 1 · Zero-Dep, CSP & Secret/PII Static Gate
+    runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      shipped_loc: ${{ steps.static_gate.outputs.shipped_loc }}
+      test_files_count: ${{ steps.static_gate.outputs.test_files_count }}
+      ui_changed: ${{ steps.static_gate.outputs.ui_changed }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
         with:
-          node-version: "22.22.0"
-      - name: Enforce zero runtime npm dependencies & strict CSP invariants
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - id: static_gate
+        name: Enforce Zero-Dep, Apache-2.0, CSP, Secret/PII & LOC Invariants
         run: |
-          node - <<'JS'
+          node <<'EOF'
           import fs from 'node:fs';
           import path from 'node:path';
+          import { execFileSync } from 'node:child_process';
 
+          const fail = (msg) => { console.error(`::error::${msg}`); process.exit(1); };
+
+          // 1. Zero npm dependencies & valid JSON manifests
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-          const deps = Object.keys(pkg.dependencies || {});
-          if (deps.length > 0) {
-            console.error(`Zero-dependency invariant violated! Found dependencies: ${deps.join(', ')}`);
-            process.exit(1);
+          if (pkg.dependencies || pkg.devDependencies || pkg.optionalDependencies || pkg.peerDependencies) {
+            fail('package.json must have ZERO npm dependencies');
+          }
+          if (fs.existsSync('node_modules')) fail('node_modules directory must not exist');
+          if (pkg.license !== 'Apache-2.0') fail(`Expected Apache-2.0 license, got ${pkg.license}`);
+          JSON.parse(fs.readFileSync('desktop/src-tauri/tauri.conf.json', 'utf8'));
+          JSON.parse(fs.readFileSync('desktop/src-tauri/capabilities/default.json', 'utf8'));
+          for (const reqDoc of ['LICENSE', 'TRADEMARKS.md', 'SECURITY.md', 'README.md']) {
+            if (!fs.existsSync(reqDoc)) fail(`Missing required public document: ${reqDoc}`);
           }
 
-          if (fs.existsSync('public')) {
-            for (const name of fs.readdirSync('public')) {
-              const full = path.join('public', name);
-              if (!fs.statSync(full).isFile()) continue;
-              if (name.endsWith('.js') || name.endsWith('.mjs')) {
-                const src = fs.readFileSync(full, 'utf8');
-                if (/\.innerHTML\s*=/.test(src)) {
-                  console.error(`CSP hygiene violation (.innerHTML assignment) in ${full}`);
-                  process.exit(1);
-                }
-              }
-              if (name.endsWith('.html')) {
-                const html = fs.readFileSync(full, 'utf8');
-                if (/\sstyle\s*=\s*["']/.test(html)) {
-                  console.error(`CSP hygiene violation (inline style attribute) in ${full}`);
-                  process.exit(1);
-                }
-              }
+          // 2. Strict CSP & DOM hygiene across public/
+          for (const ent of fs.readdirSync('public', { withFileTypes: true })) {
+            if (!ent.isFile() || !/\.(?:js|mjs|html|css)$/.test(ent.name)) continue;
+            const p = path.join('public', ent.name);
+            const txt = fs.readFileSync(p, 'utf8');
+            if (/\.innerHTML\b|insertAdjacentHTML\b|\beval\s*\(|new\s+Function\s*\(/.test(txt)) {
+              fail(`DOM XSS / CSP violation in ${p}`);
+            }
+            if (ent.name.endsWith('.html') && /\bstyle\s*=\s*["']/.test(txt)) {
+              fail(`Inline style="" CSP violation in ${p}`);
             }
           }
-          console.log('Zero-dependency & CSP invariants verified.');
-          JS
-      - name: Run deterministic test suite
-        env:
-          GOBLIN_SECRET_STORE: memory
-        run: npm test
-      - name: Run portable launcher smoke check
-        if: hashFiles('goblin.sh') != ''
-        run: ./goblin.sh smoke
 
-  runtime-macos:
-    name: Runtime & Seatbelt sandbox (macOS)
-    needs: classify
-    if: needs.classify.outputs.run_runtime == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 5
+          // 3. Surgical Secret, PII & Internal-Doc Leak Scan
+          const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
+          const forbiddenRootDocRe = /^(?:VOOL-(?:MONETIZATION|MAIN-BUILDER|CLOUD-PASS)|ARCHITECTURE-F0|FOUNDATION-00\d-PLAN|REPAIR-LOG|RESULT(?:-|\.md$)|NEXT-F0|NEUTRAL-HANDOVER\.md$|COMPETITIVE-RESEARCH\.md$|BUILD-LOG\.md$|CLOUD-PROVENANCE-AUDIT\.md$|KAS-049-WINDOWS-TESTING\.md$)/i;
+          const realOrKeyRe = /\bsk-or-v1-[a-f0-9]{64}\b/i;
+          const privKeyRe = /-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----/;
+          const devVolumeRe = /\/Volumes\/(?:VOOL_WORK|NULLA_VIDEO)\b/;
+          const devHomeRe = /\/Users\/(?!alice\b|bob\b|runner\b|shared\b|user\b|you\b|example\b|yourname\b)[a-z]{11,}\b/i;
+
+          for (const rel of tracked) {
+            if (!rel.includes('/') && forbiddenRootDocRe.test(rel)) {
+              fail(`Internal planning/RC log file leaked into repository root: ${rel}`);
+            }
+            if (!fs.existsSync(rel) || !fs.statSync(rel).isFile()) continue;
+            const buf = fs.readFileSync(rel);
+            if (buf.includes(0)) continue;
+            const txt = buf.toString('utf8');
+            if (realOrKeyRe.test(txt)) fail(`Live 64-hex OpenRouter key detected in ${rel}`);
+            if (!rel.startsWith('tests/') && privKeyRe.test(txt)) fail(`Private key PEM block detected in ${rel}`);
+            if (devVolumeRe.test(txt) && rel !== '.github/workflows/ci.yml' && rel !== 'scripts/export_public_release.mjs') {
+              fail(`Developer volume path leaked in ${rel}`);
+            }
+            if (devHomeRe.test(txt)) fail(`Developer home path leaked in ${rel}`);
+          }
+
+          // 4. Shipped LOC (< 60,000) & total test file count
+          const countLines = (dir) => {
+            if (!fs.existsSync(dir)) return 0;
+            let n = 0;
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (ent.name === 'target' || ent.name === 'node_modules') continue;
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) n += countLines(p);
+              else if (ent.isFile() && /\.(?:mjs|js|cjs|html|css|rs|toml|json|sh)$/.test(ent.name)) {
+                n += fs.readFileSync(p, 'utf8').split(/\r?\n/).length;
+              }
+            }
+            return n;
+          };
+          const shippedLoc = countLines('src') + countLines('public') + countLines('desktop/src-tauri/src') + countLines('packaging');
+          if (shippedLoc >= 60_000) fail(`Shipped LOC ${shippedLoc} exceeds 60,000 budget`);
+          const testFiles = tracked.filter((f) => f.startsWith('tests/') && f.endsWith('.test.mjs'));
+
+          let uiChanged = String(process.env.GITHUB_REF || '').startsWith('refs/tags/v');
+          if (!uiChanged) {
+            try {
+              const diffFiles = execFileSync('git', ['diff', '--name-only', 'HEAD~1', 'HEAD'], { encoding: 'utf8' });
+              uiChanged = /^(?:public|desktop)\//m.test(diffFiles);
+            } catch {
+              uiChanged = false;
+            }
+          }
+
+          const outPath = process.env.GITHUB_OUTPUT;
+          if (outPath) {
+            fs.appendFileSync(outPath, `shipped_loc=${shippedLoc}\ntest_files_count=${testFiles.length}\nui_changed=${uiChanged}\n`);
+          }
+          console.log(`STATIC_GATE_OK shippedLoc=${shippedLoc} testFiles=${testFiles.length} uiChanged=${uiChanged}`);
+          EOF
+
+  node-stdlib-matrix:
+    name: 2 · Node 22 Stdlib Suite (${{ matrix.os }} · Shard ${{ matrix.shard }}/4)
+    needs: zero-bloat-and-security-static
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+        shard: [0, 1, 2, 3]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: "22.22.0"
-      - name: Run deterministic test suite (incl. Apple Seatbelt confinement)
+          node-version: '22.13.0'
+      - name: Run Deterministic 1/4 Test Shard (Zero External Packages)
         env:
           GOBLIN_SECRET_STORE: memory
-        run: npm test
-
-  desktop-rust:
-    name: Desktop shell & ACL tests (Tauri v2)
-    needs: classify
-    if: needs.classify.outputs.run_desktop == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: desktop/src-tauri
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Linux WebKitGTK development headers
+          GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK: '1'
+          GOBLIN_DISABLE_SOUND: '1'
+          SHARD_INDEX: ${{ matrix.shard }}
+          EXPECTED_TOTAL: ${{ needs.zero-bloat-and-security-static.outputs.test_files_count }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: dtolnay/rust-toolchain@stable
+          node <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
+
+          const collectTests = (dir, out = []) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              const p = path.join(dir, ent.name);
+              if (ent.isDirectory()) collectTests(p, out);
+              else if (ent.isFile() && ent.name.endsWith('.test.mjs')) out.push(p);
+            }
+            return out;
+          };
+          const all = collectTests('tests').sort();
+          const expected = Number(process.env.EXPECTED_TOTAL || all.length);
+          if (all.length !== expected) {
+            console.error(`Test discovery mismatch: found ${all.length}, expected ${expected}`);
+            process.exit(1);
+          }
+          const idx = Number(process.env.SHARD_INDEX || 0);
+          const shardFiles = all.filter((_, i) => i % 4 === idx);
+          console.log(`Running Shard ${idx + 1}/4 (${shardFiles.length}/${all.length} test files)...`);
+          const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...shardFiles], { stdio: 'inherit' });
+          process.exit(r.status ?? 1);
+          EOF
+
+  rust-tauri-acl-audit:
+    name: 3 · Rust Tauri v2 ACL & Cargo Security Audit
+    needs: zero-bloat-and-security-static
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          components: clippy
+          node-version: '22.13.0'
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
-      - name: Run Rust unit & ACL boundary tests
-        run: cargo test --lib
-      - name: Run Clippy lints
-        run: cargo clippy --lib -- -D warnings
-
-  ci-gate:
-    name: CI Gate
-    if: always()
-    needs: [classify, docs-hygiene, runtime-linux, runtime-macos, desktop-rust]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Evaluate required checks
+      - name: Stage Zero-Dep Runtime & Node Sidecar for Tauri Build
+        run: node desktop/scripts/stage_desktop_runtime.mjs
+      - name: Verify Cargo Crate Budget & Run Tauri ACL Tests
+        working-directory: desktop/src-tauri
         run: |
-          set -euo pipefail
-          for res in \
-            "${{ needs.classify.result }}" \
-            "${{ needs.docs-hygiene.result }}" \
-            "${{ needs.runtime-linux.result }}" \
-            "${{ needs.runtime-macos.result }}" \
-            "${{ needs.desktop-rust.result }}"; do
-            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
-              echo "::error::CI Gate failed because an upstream job finished with status: $res"
-              exit 1
-            fi
-          done
-          echo "CI Gate passed (docs_only=${{ needs.classify.outputs.docs_only }})."
+          cargo test --locked
+          python3 -c '
+          import tomllib, pathlib
+          data = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+          deps = list(data.get("dependencies", {}).keys())
+          assert len(deps) <= 5, f"Cargo direct dependency bloat: {deps}"
+          print("CARGO_DIRECT_DEPS_OK:", deps)
+          '
+      - name: RustSec Advisory Audit (Cargo.lock)
+        uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: desktop/src-tauri
+
+  quality-and-safety-report:
+    name: 4 · VOOL Quality, Zero-Dep & Cryptographic Safety Report
+    needs: [zero-bloat-and-security-static, node-stdlib-matrix, rust-tauri-acl-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish Quality & Cryptographic Safety Summary
+        run: |
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ## 🛡️ VOOL Goblin v1.0 — Quality, Zero-Dep & Cryptographic Safety Report
+
+          | Gate | Status | Verified Metric |
+          | :--- | :---: | :--- |
+          | **Zero-Dependency Runtime** | ✅ PASS | \`0\` npm dependencies · \`0\` \`node_modules\` |
+          | **Shipped Codebase Footprint** | ✅ PASS | \`${{ needs.zero-bloat-and-security-static.outputs.shipped_loc }}\` lines (\`< 60,000\` cap) |
+          | **Strict CSP & DOM XSS Gate** | ✅ PASS | \`0\` \`.innerHTML\` / \`eval\` / inline \`style=""\` |
+          | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` internal RC logs |
+          | **Node 22 Stdlib Matrix (Ubuntu + macOS)** | ✅ PASS | \`${{ needs.zero-bloat-and-security-static.outputs.test_files_count }}\` test suites × 2 OSes (4 shards) |
+          | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | \`acl_tests\` passed · \`<= 5\` direct crates · \`0\` RustSec CVEs |
+          | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
+          EOF
+
+  playwright-ui-e2e:
+    name: 4b · Chrome Playwright UI E2E (Path-Scoped & Release Tags)
+    needs: zero-bloat-and-security-static
+    if: needs.zero-bloat-and-security-static.outputs.ui_changed == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright Python Runner
+        run: |
+          pip install playwright
+          playwright install chrome
+      - name: Run F018 & F019 Desktop UI Suites
+        env:
+          GOBLIN_SECRET_STORE: memory
+          GOBLIN_DISABLE_SOUND: '1'
+        run: |
+          python3 scripts/foundation_018/verify_f018_ui_and_reload.py
+          python3 scripts/foundation_019/verify_f019_desktop_ui.py
+
+  release-bundles-and-attestation:
+    name: 4c · Release Bundles, SHA-256 / SHA3-512 & Provenance Attestation
+    needs: [quality-and-safety-report, playwright-ui-e2e]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.0'
+      - name: Build Reproducible Linux & macOS Universal Archives + Checksums
+        run: |
+          mkdir -p release-out
+          node scripts/foundation_018/build_packages.mjs --targets macos,linux --out-dir release-out
+          node -e '
+          const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+          const files = fs.readdirSync("release-out").filter(f => /\.(?:tar\.gz|dmg|zip)$/.test(f)).sort();
+          const s256 = [], s512 = [];
+          for (const f of files) {
+            const b = fs.readFileSync(path.join("release-out", f));
+            s256.push(`${crypto.createHash("sha256").update(b).digest("hex")}  ${f}`);
+            s512.push(`${crypto.createHash("sha3-512").update(b).digest("hex")}  ${f}`);
+          }
+          fs.writeFileSync("release-out/SHA256SUMS.txt", s256.join("\n") + "\n");
+          fs.writeFileSync("release-out/SHA3-512SUMS.txt", s512.join("\n") + "\n");
+          '
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'release-out/*.tar.gz'

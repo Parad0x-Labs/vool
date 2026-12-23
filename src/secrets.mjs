@@ -1,0 +1,534 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+export const DEFAULT_SERVICE_NAME = 'vool-desktop';
+export const ACTION_PIN_SECRET_KEY = 'vool_action_pin_verifier';
+export const LEGACY_FALLBACK_SERVICE_NAMES = Object.freeze([
+  'vool-goblin-foundation-032',
+  'vool-goblin-foundation-031',
+  'vool-goblin-foundation-030',
+  'vool-goblin-foundation-029',
+  'vool-goblin-foundation-028',
+]);
+export const ALLOWED_SECRET_KEYS = Object.freeze([
+  'openrouter_api_key',
+  'brave_search_api_key',
+  'tavily_api_key',
+  'phone_ntfy_topic',
+  'phone_telegram_bot_token',
+  'phone_telegram_chat_id',
+  ACTION_PIN_SECRET_KEY,
+]);
+
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+export function encodeBase58(buf) {
+  const bytes = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  if (!bytes.length) return '';
+  let zeros = 0, num = 0n, out = '';
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
+  for (const b of bytes) num = (num << 8n) + BigInt(b);
+  while (num > 0n) { out = BASE58_ALPHABET[Number(num % 58n)] + out; num /= 58n; }
+  return '1'.repeat(zeros) + out;
+}
+
+export function generateBlindBurnerWallet({ chain = 'solana' } = {}) {
+  if (String(chain || 'solana').trim().toLowerCase() !== 'solana') {
+    throw Object.assign(new Error(`Unsupported burner wallet chain "${chain}".`), { code: 'unsupported_wallet_chain', statusCode: 400 });
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pkcs8 = privateKey.export({ type: 'pkcs8', format: 'der' }), spki = publicKey.export({ type: 'spki', format: 'der' });
+  const pub = spki.subarray(spki.length - 32), keypair = Buffer.concat([pkcs8.subarray(pkcs8.length - 32), pub]);
+  const secretValue = encodeBase58(keypair), publicAddress = encodeBase58(pub);
+  keypair.fill(0); pkcs8.fill(0);
+  return { chain: 'solana', publicAddress, secretValue };
+}
+
+export const isValidActionPin = (pin) => typeof pin === 'string' && /^[0-9]{4,6}$/.test(pin.trim());
+
+export function hashActionPin(pin) {
+  const clean = String(pin ?? '').trim();
+  if (!isValidActionPin(clean)) throw Object.assign(new Error('Action PIN must be 4 to 6 numeric digits (0-9).'), { code: 'invalid_action_pin_format', statusCode: 400 });
+  const salt = crypto.randomBytes(16), dk = crypto.pbkdf2Sync(clean, salt, 100_000, 32, 'sha256');
+  return `pbkdf2_sha256$100000$${salt.toString('hex')}$${dk.toString('hex')}`;
+}
+
+export function verifyActionPin(pin, verifier) {
+  const clean = String(pin ?? '').trim();
+  if (!isValidActionPin(clean) || typeof verifier !== 'string') return false;
+  const [alg, iterStr, saltHex, hashHex] = verifier.trim().split('$'), iters = Number(iterStr);
+  if (alg !== 'pbkdf2_sha256' || !saltHex || !hashHex || !Number.isInteger(iters) || iters < 10_000 || iters > 1_000_000) return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  return expected.length === 32 && crypto.timingSafeEqual(crypto.pbkdf2Sync(clean, Buffer.from(saltHex, 'hex'), iters, 32, 'sha256'), expected);
+}
+
+const EXT_SECRET_KEY_RE = /^ext:([a-z0-9][a-z0-9_-]{0,47}):([A-Z][A-Z0-9_]{1,63})$/;
+
+export function parseExtensionSecretKey(key) {
+  const m = String(key || '').trim().match(EXT_SECRET_KEY_RE);
+  if (!m) return null;
+  return { extensionId: m[1], envName: m[2], key: `ext:${m[1]}:${m[2]}` };
+}
+
+export function isAllowedSecretKey(key) {
+  const clean = String(key || '').trim();
+  return ALLOWED_SECRET_KEYS.includes(clean) || EXT_SECRET_KEY_RE.test(clean);
+}
+
+export function detectLinuxSecretToolPath(candidates = ['/usr/bin/secret-tool', '/usr/local/bin/secret-tool', '/bin/secret-tool']) {
+  for (const bin of candidates) {
+    try {
+      if (bin && fs.existsSync(bin)) return bin;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+const SECRET_KEY_LABELS = Object.freeze({
+  openrouter_api_key: 'OpenRouter API Key',
+  brave_search_api_key: 'Brave Search API Key',
+  tavily_api_key: 'Tavily Search API Key',
+});
+
+/**
+ * Deterministic OS-filtered terminal command builder for blind/hidden secret storage.
+ * Tested across macOS ('darwin'), Linux ('linux' with/without secret-tool), and Windows ('win32'),
+ * while returning ONLY the single command matching the requested OS platform.
+ */
+export function buildOsSecretStoreCommand({
+  platform = process.platform,
+  secretKey = 'openrouter_api_key',
+  label = undefined,
+  serviceName = DEFAULT_SERVICE_NAME,
+  hasSecretTool = undefined,
+} = {}) {
+  const cleanKey = isAllowedSecretKey(secretKey) ? String(secretKey).trim() : 'openrouter_api_key';
+  const cleanSvc = String(serviceName || DEFAULT_SERVICE_NAME).trim().replace(/[^a-zA-Z0-9._-]/g, '') || DEFAULT_SERVICE_NAME;
+  const humanLabel = String(label || SECRET_KEY_LABELS[cleanKey] || cleanKey).replace(/["`$\\]/g, '');
+
+  if (platform === 'darwin') {
+    return {
+      platform: 'darwin',
+      secret_key: cleanKey,
+      os_label: 'macOS Keychain',
+      storage_backend: 'macos_keychain',
+      command: `printf "${humanLabel} (hidden): " && read -rs VOOL_K && echo && /usr/bin/security add-generic-password -U -s ${cleanSvc} -a ${cleanKey} -w "$VOOL_K" && unset VOOL_K && echo "Saved to macOS Keychain (${cleanSvc}/${cleanKey})"`,
+      verify_hint: 'Key is prompted silently (0 terminal echo, 0 shell history) and stored directly in macOS Keychain. Click Scan & Connect or Refresh in VOOL after running.',
+    };
+  }
+
+  if (platform === 'linux') {
+    const useSecretTool =
+      hasSecretTool !== undefined ? Boolean(hasSecretTool) : Boolean(detectLinuxSecretToolPath());
+    if (useSecretTool) {
+      return {
+        platform: 'linux',
+        secret_key: cleanKey,
+        os_label: 'Linux OS Keyring (secret-tool)',
+        storage_backend: 'linux_secret_tool',
+        command: `secret-tool store --label="VOOL Desktop (${cleanKey})" service ${cleanSvc} account ${cleanKey} && echo "Saved to Linux OS Keyring (${cleanSvc}/${cleanKey})"`,
+        verify_hint: 'secret-tool prompts for your key silently via Freedesktop Secret Service (GNOME Keyring / KDE KWallet). Click Scan & Connect or Refresh in VOOL after running.',
+      };
+    }
+    return {
+      platform: 'linux',
+      secret_key: cleanKey,
+      os_label: 'Linux 0600 Secret Vault',
+      storage_backend: 'linux_0600_file',
+      command: `printf "${humanLabel} (hidden): " && read -rs VOOL_K && echo && VOOL_K="$VOOL_K" node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.HOME,".local/share/VOOL-Goblin/profile/.secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true,mode:0o700});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2),{mode:0o600});' && unset VOOL_K && echo "Saved to 0600 Linux Secret Vault (${cleanKey})"`,
+      verify_hint: 'Prompts with hidden input and writes a 0600 owner-only vault file (install libsecret-tools / secret-tool for native GNOME/KDE Keyring integration).',
+    };
+  }
+
+  return {
+    platform: 'win32',
+    secret_key: cleanKey,
+    os_label: 'Windows NTFS-ACL Secret Vault',
+    storage_backend: 'windows_ntfs_acl',
+    command: `$s = Read-Host "${humanLabel} (hidden)" -AsSecureString; $k = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); $env:VOOL_K = $k; node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.APPDATA,"VOOL-Goblin","profile",".secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2));'; Remove-Item Env:VOOL_K`,
+    verify_hint: 'Prompts silently via PowerShell SecureString and stores in your per-user Windows AppData vault.',
+  };
+}
+
+export function buildOsSecretStoreCatalog({
+  platform = process.platform,
+  serviceName = DEFAULT_SERVICE_NAME,
+  hasSecretTool = undefined,
+} = {}) {
+  return {
+    platform,
+    service_name: serviceName,
+    openrouter_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openrouter_api_key', serviceName, hasSecretTool }),
+    brave_search_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'brave_search_api_key', serviceName, hasSecretTool }),
+    tavily_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'tavily_api_key', serviceName, hasSecretTool }),
+  };
+}
+
+/**
+ * Secret store using macOS Keychain (`/usr/bin/security`) by default, with a
+ * clean in-memory or restricted-file backend for isolated unit tests so tests
+ * never touch the user's real macOS login Keychain.
+ */
+export class SecretStore {
+  constructor({
+    mode = process.env.GOBLIN_SECRET_STORE ||
+      (process.platform === 'darwin'
+        ? 'keychain'
+        : process.platform === 'linux' && process.env.DBUS_SESSION_BUS_ADDRESS && detectLinuxSecretToolPath()
+          ? 'secret-tool'
+          : 'file'),
+    serviceName = DEFAULT_SERVICE_NAME,
+    legacyFallbackServices = undefined,
+    profileDir = null,
+    secretToolBin = undefined,
+  } = {}) {
+    this.mode = mode;
+    this.serviceName = serviceName;
+    this.secretToolBin = secretToolBin !== undefined ? secretToolBin : detectLinuxSecretToolPath();
+    this.legacyFallbackServices = Array.isArray(legacyFallbackServices)
+      ? legacyFallbackServices
+      : serviceName === DEFAULT_SERVICE_NAME
+        ? LEGACY_FALLBACK_SERVICE_NAMES
+        : [];
+    this.profileDir = profileDir;
+    this.memoryMap = new Map();
+    this.knownValues = new Set();
+    this._warmed = false;
+  }
+
+  #filePath() {
+    if (!this.profileDir) throw new Error('profileDir required for file secret store.');
+    return path.join(this.profileDir, '.secrets.json');
+  }
+
+  #readFileMap() {
+    const p = this.#filePath();
+    if (!fs.existsSync(p)) return {};
+    try {
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+
+  #writeFileMap(obj) {
+    const p = this.#filePath();
+    fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(p, JSON.stringify(obj, null, 2), { mode: 0o600 });
+    try {
+      fs.chmodSync(p, 0o600);
+    } catch {
+      // ignore on non-POSIX
+    }
+    if (process.platform === 'win32') {
+      const winUser = String(process.env.USERNAME || '').trim();
+      if (winUser && !/[\r\n\0":]/.test(winUser)) {
+        try {
+          execFileSync(
+            'icacls.exe',
+            [p, '/inheritance:r', '/grant:r', `${winUser}:(R,W)`],
+            { stdio: ['ignore', 'ignore', 'ignore'], timeout: 2500, windowsHide: true },
+          );
+        } catch {
+          // Best-effort NTFS ACL hardening; profile folder already inherits per-user ACL
+        }
+      }
+    }
+  }
+
+  getStorageDescription() {
+    if (this.mode === 'keychain') return `macOS Keychain (service: ${this.serviceName})`;
+    if (this.mode === 'secret-tool') return `Linux OS Keyring via secret-tool (service: ${this.serviceName})`;
+    if (this.mode === 'memory') return 'in-memory (ephemeral test store)';
+    if (process.platform === 'win32') return 'Windows user-restricted file (NTFS ACL / 0600)';
+    return 'local restricted file (0600)';
+  }
+
+  setSecret(key, value) {
+    const cleanKey = String(key || '').trim();
+    const cleanVal = String(value || '').trim();
+    if (!cleanKey) throw new Error('Secret key name cannot be empty.');
+    if (!cleanVal) return this.deleteSecret(cleanKey);
+
+    this.knownValues.add(cleanVal);
+    this._configuredExtCache = null;
+    this._knownConfiguredKeys = this._knownConfiguredKeys || new Set();
+    this._knownConfiguredKeys.add(cleanKey);
+
+    if (this.mode === 'memory') {
+      this.memoryMap.set(cleanKey, cleanVal);
+      return { ok: true, storage: this.getStorageDescription() };
+    }
+
+    if (this.mode === 'keychain' && process.platform === 'darwin') {
+      try {
+        execFileSync(
+          '/usr/bin/security',
+          ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', cleanVal, '-T', '/usr/bin/security'],
+          { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 },
+        );
+        return { ok: true, storage: this.getStorageDescription() };
+      } catch (err) {
+        // If Keychain is locked or inaccessible in a headless environment, fail loudly unless profileDir fallback requested
+        throw new Error(`Unable to store secret in macOS Keychain: ${err?.message || 'security CLI failed'}`);
+      }
+    }
+
+    if (this.mode === 'secret-tool' && this.secretToolBin) {
+      try {
+        execFileSync(
+          this.secretToolBin,
+          ['store', `--label=VOOL Desktop (${cleanKey})`, 'service', this.serviceName, 'account', cleanKey],
+          { input: cleanVal, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 4000 },
+        );
+        return { ok: true, storage: this.getStorageDescription() };
+      } catch (err) {
+        if (!this.profileDir) {
+          throw new Error(`Unable to store secret in Linux OS Keyring: ${err?.message || 'secret-tool failed'}`);
+        }
+        // Seamless headless Linux fallback to 0600 vault file when D-Bus keyring is locked
+      }
+    }
+
+    const map = this.#readFileMap();
+    map[cleanKey] = cleanVal;
+    this.#writeFileMap(map);
+    return { ok: true, storage: this.getStorageDescription() };
+  }
+
+  getSecret(key) {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey) return null;
+
+    if (this.mode === 'memory') {
+      const val = this.memoryMap.get(cleanKey) || null;
+      if (val) this.knownValues.add(val);
+      return val;
+    }
+
+    if (this.mode === 'keychain' && process.platform === 'darwin') {
+      const readKeychainService = (svc) => {
+        try {
+          const val = execFileSync(
+            '/usr/bin/security',
+            ['find-generic-password', '-s', svc, '-a', cleanKey, '-w'],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+          ).trim();
+          return val || null;
+        } catch {
+          return null;
+        }
+      };
+      const primary = readKeychainService(this.serviceName);
+      if (primary) {
+        this.knownValues.add(primary);
+        return primary;
+      }
+      for (const legacySvc of this.legacyFallbackServices) {
+        if (!legacySvc || legacySvc === this.serviceName) continue;
+        const migrated = readKeychainService(legacySvc);
+        if (migrated) {
+          this.knownValues.add(migrated);
+          // Best-effort copy into the permanent vool-desktop Keychain service so future boots read directly
+          try {
+            execFileSync(
+              '/usr/bin/security',
+              ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', migrated, '-T', '/usr/bin/security'],
+              { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 },
+            );
+          } catch {
+            // Non-fatal: still return the migrated secret
+          }
+          return migrated;
+        }
+      }
+      return null;
+    }
+
+    if (this.mode === 'secret-tool' && this.secretToolBin) {
+      const readLinuxService = (svc) => {
+        try {
+          const val = execFileSync(
+            this.secretToolBin,
+            ['lookup', 'service', svc, 'account', cleanKey],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+          ).trim();
+          return val || null;
+        } catch {
+          return null;
+        }
+      };
+      const primary = readLinuxService(this.serviceName);
+      if (primary) {
+        this.knownValues.add(primary);
+        return primary;
+      }
+      if (!this.profileDir) return null;
+    }
+
+    const map = this.#readFileMap();
+    const val = typeof map[cleanKey] === 'string' && map[cleanKey].trim() ? map[cleanKey].trim() : null;
+    if (val) this.knownValues.add(val);
+    return val;
+  }
+
+  hasSecret(key) {
+    return Boolean(this.getSecret(key));
+  }
+
+  /**
+   * Lists configured Blind Skill Vault (`ext:<skillId>:<ENV_NAME>`) metadata entries
+   * without reading or exposing secret bytes and without triggering macOS Keychain prompts.
+   */
+  listConfiguredExtensionSecrets({ allowKeychainDump = true } = {}) {
+    const now = Date.now();
+    if (this._configuredExtCache && now - (this._configuredExtCacheAt || 0) < 30_000) {
+      return this._configuredExtCache;
+    }
+    const rawKeys = new Set(this._knownConfiguredKeys || []);
+    if (this.mode === 'memory') {
+      for (const k of this.memoryMap.keys()) rawKeys.add(k);
+    } else {
+      if (this.profileDir) {
+        try {
+          for (const k of Object.keys(this.#readFileMap())) rawKeys.add(k);
+        } catch {
+          // ignore unreadable vault map
+        }
+      }
+      if (this.mode === 'keychain' && process.platform === 'darwin' && allowKeychainDump) {
+        try {
+          const dump = execFileSync('/usr/bin/security', ['dump-keychain'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            timeout: 3500,
+            maxBuffer: 8 * 1024 * 1024,
+          });
+          const svcTag = `"svce"<blob>="${this.serviceName}"`;
+          for (const block of dump.split(/^class:/m)) {
+            if (!block.includes(svcTag)) continue;
+            const acctMatch = block.match(/"acct"<blob>="([^"\r\n]+)"/);
+            if (acctMatch && acctMatch[1]) rawKeys.add(acctMatch[1]);
+          }
+        } catch {
+          // ignore unavailable Keychain dump in headless environments
+        }
+      }
+    }
+    const bySkill = new Map();
+    for (const k of rawKeys) {
+      const parsed = parseExtensionSecretKey(k);
+      if (!parsed) continue;
+      if (!bySkill.has(parsed.extensionId)) bySkill.set(parsed.extensionId, new Set());
+      bySkill.get(parsed.extensionId).add(parsed.envName);
+    }
+    const out = Array.from(bySkill.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([extensionId, envs]) => ({
+        extensionId,
+        envNames: Array.from(envs).sort(),
+      }));
+    this._configuredExtCache = out;
+    this._configuredExtCacheAt = now;
+    return out;
+  }
+
+  /**
+   * Pre-warms `knownValues` from persisted storage on startup so secret-env blocking
+   * and output/argument redaction work immediately after a server restart even before
+   * any secret key is explicitly queried by a provider or search adapter.
+   */
+  warmKnownSecrets(keys = ALLOWED_SECRET_KEYS) {
+    this._warmed = true;
+    if (this.mode === 'file' && this.profileDir) {
+      const map = this.#readFileMap();
+      for (const val of Object.values(map)) {
+        if (typeof val === 'string' && val.trim()) {
+          this.knownValues.add(val.trim());
+        }
+      }
+    }
+    for (const key of keys) {
+      try {
+        this.getSecret(key);
+      } catch {
+        // Never block server startup if a credential store is unavailable
+      }
+    }
+  }
+
+  deleteSecret(key) {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey) return { ok: true, deleted: false };
+    this._configuredExtCache = null;
+    this._knownConfiguredKeys?.delete(cleanKey);
+
+    if (this.mode === 'memory') {
+      const existed = this.memoryMap.delete(cleanKey);
+      return { ok: true, deleted: existed };
+    }
+
+    if (this.mode === 'keychain' && process.platform === 'darwin') {
+      let deletedAny = false;
+      const servicesToClear = [this.serviceName, ...this.legacyFallbackServices];
+      for (const svc of new Set(servicesToClear.filter(Boolean))) {
+        try {
+          execFileSync(
+            '/usr/bin/security',
+            ['delete-generic-password', '-s', svc, '-a', cleanKey],
+            { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+          );
+          deletedAny = true;
+        } catch {
+          // ignore absent entry
+        }
+      }
+      return { ok: true, deleted: deletedAny };
+    }
+
+    let deletedRing = false;
+    if (this.mode === 'secret-tool' && this.secretToolBin) {
+      try {
+        execFileSync(
+          this.secretToolBin,
+          ['clear', 'service', this.serviceName, 'account', cleanKey],
+          { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+        );
+        deletedRing = true;
+      } catch {
+        // ignore absent keyring entry
+      }
+      if (!this.profileDir) return { ok: true, deleted: deletedRing };
+    }
+
+    const map = this.#readFileMap();
+    const existed = Object.prototype.hasOwnProperty.call(map, cleanKey);
+    if (existed) {
+      delete map[cleanKey];
+      this.#writeFileMap(map);
+    }
+    return { ok: true, deleted: Boolean(deletedRing || existed) };
+  }
+
+  redactText(text) {
+    if (!text) return text;
+    if (!this._warmed && this.mode !== 'memory') {
+      this.warmKnownSecrets();
+    }
+    let out = String(text);
+    for (const val of this.knownValues) {
+      if (val && val.length >= 6) {
+        out = out.split(val).join('[REDACTED_SECRET]');
+      }
+    }
+    // Generic defense-in-depth scrubbing for common API key / Bearer token patterns
+    out = out.replace(/Bearer\s+[A-Za-z0-9._\-]{12,}/gi, 'Bearer [REDACTED_SECRET]');
+    out = out.replace(/\bsk-or-v1-[A-Za-z0-9]{12,}\b/g, '[REDACTED_SECRET]');
+    out = out.replace(/\bsk-[A-Za-z0-9_\-]{16,}\b/g, '[REDACTED_SECRET]');
+    return out;
+  }
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>VOOL uses Apple Events only when you run an enabled Personal Assistant skill to read or update Calendar, Reminders, Contacts, or Mail.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>VOOL accesses Calendar only when you run your Personal Assistant skill.</string>
+  <key>NSRemindersFullAccessUsageDescription</key>
+  <string>VOOL accesses Reminders only when you run your Personal Assistant skill.</string>
+  <key>NSContactsUsageDescription</key>
+  <string>VOOL accesses Contacts only when you run your Personal Assistant skill.</string>
+</dict>
+</plist>
