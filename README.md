@@ -21,6 +21,7 @@
 
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/macOS_arm64_&_x64_·_Linux-Download_v1.0.0-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download VOOL Goblin v1.0.0 for macOS and Linux" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://img.shields.io/github/downloads/Parad0x-Labs/vool/total?style=for-the-badge&label=downloads&labelColor=1c1917&color=ea580c" alt="VOOL total downloads" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
