@@ -201,11 +201,10 @@ jobs:
           assert len(deps) <= 5, f"Cargo direct dependency bloat: {deps}"
           print("CARGO_DIRECT_DEPS_OK:", deps)
           '
+      - uses: taiki-e/install-action@cargo-audit
       - name: RustSec Advisory Audit (Cargo.lock)
-        uses: rustsec/audit-check@v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: desktop/src-tauri
+        working-directory: desktop/src-tauri
+        run: cargo audit
 
   quality-and-safety-report:
     name: 4 · VOOL Quality, Zero-Dep & Cryptographic Safety Report
