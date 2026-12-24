@@ -395,7 +395,7 @@ def main():
             brand = (page.locator(".brand-tag").text_content() or "").strip()
             status_rt = (page.locator("#status-runtime-text").text_content() or "").strip()
             assert brand == "v1.0", f"Expected v1.0, got {brand}"
-            assert "1.0.2" in status_rt, f"Expected 1.0.2 in {status_rt}"
+            assert "1.0.3" in status_rt, f"Expected 1.0.3 in {status_rt}"
             checks.append({"id": "identity_f019d3", "pass": True, "brand": brand, "status_runtime": status_rt})
 
             # 2. Selected-chat persistence across ACTUAL browser reloads (`page.reload()`)

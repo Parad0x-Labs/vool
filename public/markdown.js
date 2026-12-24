@@ -580,7 +580,7 @@ function copyTextFallback(doc, text) {
 
 export function renderMarkdownToFragment(
   markdown,
-  { doc = document, onCopyCode = null, chartRenderer = null, allowSafeBreak = true, autoLinkSolanaCluster = 'auto', resolveWorkspaceImage = null } = {},
+  { doc = document, onCopyCode = null, chartRenderer = null, cardsRenderer = null, allowSafeBreak = true, autoLinkSolanaCluster = 'auto', resolveWorkspaceImage = null } = {},
 ) {
   const rawStr = String(markdown || '');
   const solCluster =
@@ -629,6 +629,15 @@ export function renderMarkdownToFragment(
         const renderedChart = chartRenderer(codeText, doc);
         if (renderedChart) {
           frag.appendChild(renderedChart);
+          continue;
+        }
+      }
+
+      // Optional native interactive in-chat cutout action cards (`vool-cards` / `vool-card` / `goblin-cards`)
+      if (cardsRenderer && /^(?:vool-cards?|goblin-cards?)$/i.test(lang)) {
+        const renderedCards = cardsRenderer(codeText, doc);
+        if (renderedCards) {
+          frag.appendChild(renderedCards);
           continue;
         }
       }
@@ -779,7 +788,7 @@ export function renderMarkdownToFragment(
       const bq = doc.createElement('blockquote');
       bq.className = 'md-blockquote';
       bq.appendChild(
-        renderMarkdownToFragment(quoteLines.join('\n'), { doc, onCopyCode, chartRenderer, allowSafeBreak, autoLinkSolanaCluster: solCluster, resolveWorkspaceImage }),
+        renderMarkdownToFragment(quoteLines.join('\n'), { doc, onCopyCode, chartRenderer, cardsRenderer, allowSafeBreak, autoLinkSolanaCluster: solCluster, resolveWorkspaceImage }),
       );
       frag.appendChild(bq);
       continue;
@@ -854,7 +863,7 @@ export function renderMarkdownToFragment(
           }
           if (subLines.length > 0) {
             currentLi.appendChild(
-              renderMarkdownToFragment(subLines.join('\n'), { doc, onCopyCode, chartRenderer, allowSafeBreak, autoLinkSolanaCluster: solCluster, resolveWorkspaceImage }),
+              renderMarkdownToFragment(subLines.join('\n'), { doc, onCopyCode, chartRenderer, cardsRenderer, allowSafeBreak, autoLinkSolanaCluster: solCluster, resolveWorkspaceImage }),
             );
           }
           continue;

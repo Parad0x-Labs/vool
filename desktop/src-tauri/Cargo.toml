@@ -1,6 +1,6 @@
 [package]
 name = "vool-goblin-desktop"
-version = "1.0.2"
+version = "1.0.3"
 description = "VOOL — Lightweight Native Desktop Application (Tauri v2)"
 authors = ["VOOL"]
 license = "Apache-2.0"
