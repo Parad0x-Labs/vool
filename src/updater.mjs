@@ -204,180 +204,56 @@ async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = fals
     return { ok: false, offline: true, error_code: 'update_manifest_http_error', status: res.status, error: `Update manifest returned HTTP ${res.status}.` };
   }
 
-  let manifest;
-  try {
-    manifest = await res.json();
-  } catch {
-    return {
-      ok: false,
-      offline: false,
-      error_code: 'invalid_manifest_json',
-      error: 'Update manifest response was not valid JSON.',
-    };
-  }
-
+  let manifest; try { manifest = await res.json(); } catch { return { ok: false, offline: false, error_code: 'invalid_manifest_json', error: 'Update manifest response was not valid JSON.' }; }
   const sigCheck = verifyUpdateManifestSignature(manifest, publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM);
-  if (!sigCheck.ok) {
-    return {
-      ok: false,
-      offline: false,
-      error_code: 'signature_invalid',
-      error: sigCheck.error,
-    };
-  }
-
+  if (!sigCheck.ok) return { ok: false, offline: false, error_code: 'signature_invalid', error: sigCheck.error };
   const latestVersion = String(manifest.version || '').trim();
-  if (!parseSemverParts(latestVersion)) {
-    return {
-      ok: false,
-      offline: false,
-      error_code: 'invalid_manifest_version',
-      error: 'Signed update manifest contains an invalid semver version.',
-    };
-  }
-
+  if (!parseSemverParts(latestVersion)) return { ok: false, offline: false, error_code: 'invalid_manifest_version', error: 'Signed update manifest contains an invalid semver version.' };
   const platforms = manifest.platforms && typeof manifest.platforms === 'object' ? manifest.platforms : {};
   const effectivePlatformKey = platformKey || `${process.platform}-${process.arch}`;
-  const rawEntry =
-    platforms[effectivePlatformKey] ||
-    platforms[`${process.platform}-universal`] ||
-    null;
-
+  const rawEntry = platforms[effectivePlatformKey] || platforms[`${process.platform}-universal`] || null;
   let validatedAsset = null;
   if (rawEntry) {
     const assetCheck = validatePlatformAsset(rawEntry);
-    if (!assetCheck.ok) {
-      return {
-        ok: false,
-        offline: false,
-        error_code: assetCheck.error_code,
-        error: assetCheck.error,
-      };
-    }
+    if (!assetCheck.ok) return { ok: false, offline: false, error_code: assetCheck.error_code, error: assetCheck.error };
     validatedAsset = assetCheck.asset;
   }
-
   if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL && currentVersion && compareUpdateSemver(latestVersion, currentVersion) <= 0) {
     const fb = await fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
     if (fb.ok && compareUpdateSemver(fb.latestVersion, latestVersion) > 0) return fb;
   }
-
-  return {
-    ok: true,
-    manifest,
-    latestVersion,
-    platformKey: effectivePlatformKey,
-    platformAsset: validatedAsset,
-  };
+  return { ok: true, manifest, latestVersion, platformKey: effectivePlatformKey, platformAsset: validatedAsset };
 }
 
-export async function checkForSignedUpdate({
-  manifestUrl,
-  publicKeyPem = null,
-  currentVersion,
-  platformKey = null,
-  silent = false,
-  timeoutMs = 4500,
-  fetchImpl = globalThis.fetch,
-} = {}) {
-  const verified = await fetchAndVerifySignedManifest({
-    manifestUrl,
-    publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM,
-    platformKey,
-    currentVersion,
-    timeoutMs,
-    fetchImpl,
-  });
-
+export async function checkForSignedUpdate({ manifestUrl, publicKeyPem = null, currentVersion, platformKey = null, silent = false, timeoutMs = 4500, fetchImpl = globalThis.fetch } = {}) {
+  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion, timeoutMs, fetchImpl });
   if (!verified.ok) {
-    if (silent && verified.offline) {
-      return {
-        ok: true,
-        checked: false,
-        offline: true,
-        update_available: false,
-        current_version: currentVersion,
-      };
-    }
-    return {
-      ok: false,
-      checked: false,
-      offline: Boolean(verified.offline),
-      update_available: false,
-      current_version: currentVersion,
-      error_code: verified.error_code,
-      error: verified.error,
-    };
+    if (silent && verified.offline) return { ok: true, checked: false, offline: true, update_available: false, current_version: currentVersion };
+    return { ok: false, checked: false, offline: Boolean(verified.offline), update_available: false, current_version: currentVersion, error_code: verified.error_code, error: verified.error };
   }
-
   const isNewer = compareUpdateSemver(verified.latestVersion, currentVersion) > 0;
-  const updateAvailable = Boolean(isNewer && verified.platformAsset);
-
   return {
-    ok: true,
-    checked: true,
-    verified_manifest: true,
-    signature_algorithm: 'Ed25519',
-    current_version: currentVersion,
-    latest_version: verified.latestVersion,
-    short_version: formatShortUpdateVersion(verified.latestVersion),
-    update_available: updateAvailable,
+    ok: true, checked: true, verified_manifest: true, signature_algorithm: 'Ed25519', current_version: currentVersion,
+    latest_version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion),
+    update_available: Boolean(isNewer && verified.platformAsset),
     published_at: typeof verified.manifest.published_at === 'string' ? verified.manifest.published_at : null,
-    notes_summary:
-      typeof verified.manifest.notes_summary === 'string'
-        ? verified.manifest.notes_summary.slice(0, 2000)
-        : '',
-    platform_key: verified.platformKey,
-    platform_asset: verified.platformAsset,
-    preservation_notice: UPDATE_PRESERVATION_NOTICE,
+    notes_summary: typeof verified.manifest.notes_summary === 'string' ? verified.manifest.notes_summary.slice(0, 2000) : '',
+    platform_key: verified.platformKey, platform_asset: verified.platformAsset, preservation_notice: UPDATE_PRESERVATION_NOTICE,
   };
 }
 
-export async function downloadAndVerifySignedUpdate({
-  manifestUrl,
-  publicKeyPem = null,
-  currentVersion,
-  profileDir,
-  platformKey = null,
-  timeoutMs = 120_000,
-  fetchImpl = globalThis.fetch,
-} = {}) {
-  const verified = await fetchAndVerifySignedManifest({
-    manifestUrl,
-    publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM,
-    platformKey,
-    currentVersion,
-    timeoutMs: Math.min(10_000, timeoutMs),
-    fetchImpl,
-  });
-  if (!verified.ok) {
-    return {
-      ok: false,
-      verified: false,
-      error_code: verified.error_code,
-      error: verified.error,
-    };
-  }
-  if (!verified.platformAsset) {
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'platform_not_supported',
-      error: `No signed update package found for platform ${verified.platformKey}.`,
-    };
-  }
+export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem = null, currentVersion, profileDir, platformKey = null, timeoutMs = 120_000, fetchImpl = globalThis.fetch } = {}) {
+  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion, timeoutMs: Math.min(10_000, timeoutMs), fetchImpl });
+  if (!verified.ok) return { ok: false, verified: false, error_code: verified.error_code, error: verified.error };
+  if (!verified.platformAsset) return { ok: false, verified: false, error_code: 'platform_not_supported', error: `No signed update package found for platform ${verified.platformKey}.` };
 
   const asset = verified.platformAsset;
   const updatesDir = path.join(profileDir, 'updates');
   fs.mkdirSync(updatesDir, { recursive: true, mode: 0o700 });
   const finalPath = path.join(updatesDir, asset.filename);
   const receiptPath = path.join(updatesDir, `${asset.filename}.verified.json`);
-  const partPath = path.join(
-    updatesDir,
-    `.${asset.filename}.${crypto.randomBytes(6).toString('hex')}.part`,
-  );
+  const partPath = path.join(updatesDir, `.${asset.filename}.${crypto.randomBytes(6).toString('hex')}.part`);
 
-  // Reuse already-downloaded file ONLY if its exact on-disk size and SHA-256 match the signed manifest!
   if (fs.existsSync(finalPath)) {
     try {
       const st = fs.statSync(finalPath);
@@ -386,103 +262,30 @@ export async function downloadAndVerifySignedUpdate({
         const existingSha = crypto.createHash('sha256').update(cachedBuf).digest('hex');
         const existingSha3 = crypto.createHash('sha3-512').update(cachedBuf).digest('hex');
         if (existingSha === asset.sha256 && (!asset.sha3_512 || existingSha3 === asset.sha3_512)) {
-          fs.writeFileSync(
-            receiptPath,
-            `${JSON.stringify(
-              {
-                version: verified.latestVersion,
-                filename: asset.filename,
-                sha256: existingSha,
-                sha3_512: existingSha3,
-                size_bytes: st.size,
-                verified_at: new Date().toISOString(),
-              },
-              null,
-              2,
-            )}\n`,
-            { mode: 0o600 },
-          );
-          return {
-            ok: true,
-            verified: true,
-            cached: true,
-            current_version: currentVersion,
-            version: verified.latestVersion,
-            short_version: formatShortUpdateVersion(verified.latestVersion),
-            filename: asset.filename,
-            file_path: finalPath,
-            sha256: existingSha,
-            sha3_512: existingSha3,
-            size_bytes: st.size,
-            preservation_notice: UPDATE_PRESERVATION_NOTICE,
-          };
+          fs.writeFileSync(receiptPath, `${JSON.stringify({ version: verified.latestVersion, filename: asset.filename, sha256: existingSha, sha3_512: existingSha3, size_bytes: st.size, verified_at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
+          return { ok: true, verified: true, cached: true, current_version: currentVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: existingSha, sha3_512: existingSha3, size_bytes: st.size, preservation_notice: UPDATE_PRESERVATION_NOTICE };
         }
       }
-    } catch {
-      // Fall through to clean re-download
-    }
+    } catch {}
   }
 
   let res;
   try {
-    res = await fetchImpl(asset.url, {
-      method: 'GET',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    res = await fetchImpl(asset.url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'download_unreachable',
-      error: err?.message || 'Failed to download update package.',
-    };
+    return { ok: false, verified: false, error_code: 'download_unreachable', error: err?.message || 'Failed to download update package.' };
   }
-  if (
-    String(asset.url || '').trim().toLowerCase().startsWith('https://') &&
-    typeof res?.url === 'string' &&
-    res.url.length > 0 &&
-    !res.url.toLowerCase().startsWith('https://')
-  ) {
-    try {
-      await res.body?.cancel?.();
-    } catch {
-      // ignore
-    }
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'insecure_redirect_blocked',
-      error: 'Update binary HTTPS download was redirected to a non-HTTPS URL.',
-    };
+  if (String(asset.url || '').trim().toLowerCase().startsWith('https://') && typeof res?.url === 'string' && res.url.length > 0 && !res.url.toLowerCase().startsWith('https://')) {
+    try { await res.body?.cancel?.(); } catch {}
+    return { ok: false, verified: false, error_code: 'insecure_redirect_blocked', error: 'Update binary HTTPS download was redirected to a non-HTTPS URL.' };
   }
-  if (!res.ok || !res.body) {
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'download_http_error',
-      status: res.status,
-      error: `Update package download returned HTTP ${res.status}.`,
-    };
-  }
+  if (!res.ok || !res.body) return { ok: false, verified: false, error_code: 'download_http_error', status: res.status, error: `Update package download returned HTTP ${res.status}.` };
 
-  const hasher = crypto.createHash('sha256');
-  const hasher3 = crypto.createHash('sha3-512');
-  let receivedBytes = 0;
-  let fd = null;
+  const hasher = crypto.createHash('sha256'), hasher3 = crypto.createHash('sha3-512');
+  let receivedBytes = 0, fd = null;
   const cleanupPart = () => {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // ignore
-      }
-      fd = null;
-    }
-    try {
-      fs.rmSync(partPath, { force: true });
-    } catch {
-      // ignore
-    }
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} fd = null; }
+    try { fs.rmSync(partPath, { force: true }); } catch {}
   };
 
   try {
@@ -496,14 +299,7 @@ export async function downloadAndVerifySignedUpdate({
       if (receivedBytes > asset.size_bytes) {
         await reader.cancel().catch(() => {});
         cleanupPart();
-        return {
-          ok: false,
-          verified: false,
-          error_code: 'size_mismatch',
-          expected_size_bytes: asset.size_bytes,
-          actual_size_bytes: receivedBytes,
-          error: `Downloaded update exceeded signed size_bytes (${asset.size_bytes}).`,
-        };
+        return { ok: false, verified: false, error_code: 'size_mismatch', expected_size_bytes: asset.size_bytes, actual_size_bytes: receivedBytes, error: `Downloaded update exceeded signed size_bytes (${asset.size_bytes}).` };
       }
       hasher.update(value);
       hasher3.update(value);
@@ -514,28 +310,15 @@ export async function downloadAndVerifySignedUpdate({
     fd = null;
   } catch (err) {
     cleanupPart();
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'download_stream_failed',
-      error: err?.message || 'Interrupted while downloading update package.',
-    };
+    return { ok: false, verified: false, error_code: 'download_stream_failed', error: err?.message || 'Interrupted while downloading update package.' };
   }
 
   if (receivedBytes !== asset.size_bytes) {
     cleanupPart();
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'size_mismatch',
-      expected_size_bytes: asset.size_bytes,
-      actual_size_bytes: receivedBytes,
-      error: `Update package size mismatch (expected ${asset.size_bytes} bytes, got ${receivedBytes}).`,
-    };
+    return { ok: false, verified: false, error_code: 'size_mismatch', expected_size_bytes: asset.size_bytes, actual_size_bytes: receivedBytes, error: `Update package size mismatch (expected ${asset.size_bytes} bytes, got ${receivedBytes}).` };
   }
 
-  const actualSha256 = hasher.digest('hex').toLowerCase();
-  const actualSha3 = hasher3.digest('hex').toLowerCase();
+  const actualSha256 = hasher.digest('hex').toLowerCase(), actualSha3 = hasher3.digest('hex').toLowerCase();
   if (actualSha256 !== asset.sha256) {
     cleanupPart();
     return { ok: false, verified: false, error_code: 'sha256_mismatch', expected_sha256: asset.sha256, actual_sha256: actualSha256, error: 'Update package SHA-256 checksum mismatch — unverified file discarded.' };
@@ -545,53 +328,12 @@ export async function downloadAndVerifySignedUpdate({
     return { ok: false, verified: false, error_code: 'sha3_512_mismatch', expected_sha3_512: asset.sha3_512, actual_sha3_512: actualSha3, error: 'Update package SHA3-512 post-quantum checksum mismatch — unverified file discarded.' };
   }
 
-  // Re-verify Ed25519 manifest signature immediately prior to atomic promotion
-  const recheckSig = verifyUpdateManifestSignature(
-    verified.manifest,
-    publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM,
-  );
-  if (!recheckSig.ok) {
-    cleanupPart();
-    return {
-      ok: false,
-      verified: false,
-      error_code: 'signature_invalid',
-      error: recheckSig.error,
-    };
-  }
+  const recheckSig = verifyUpdateManifestSignature(verified.manifest, publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM);
+  if (!recheckSig.ok) { cleanupPart(); return { ok: false, verified: false, error_code: 'signature_invalid', error: recheckSig.error }; }
 
   fs.renameSync(partPath, finalPath);
-  fs.writeFileSync(
-    receiptPath,
-    `${JSON.stringify(
-      {
-        version: verified.latestVersion,
-        filename: asset.filename,
-        sha256: actualSha256,
-        sha3_512: actualSha3,
-        size_bytes: receivedBytes,
-        verified_at: new Date().toISOString(),
-      },
-      null,
-      2,
-    )}\n`,
-    { mode: 0o600 },
-  );
-
-  return {
-    ok: true,
-    verified: true,
-    cached: false,
-    current_version: currentVersion,
-    version: verified.latestVersion,
-    short_version: formatShortUpdateVersion(verified.latestVersion),
-    filename: asset.filename,
-    file_path: finalPath,
-    sha256: actualSha256,
-    sha3_512: actualSha3,
-    size_bytes: receivedBytes,
-    preservation_notice: UPDATE_PRESERVATION_NOTICE,
-  };
+  fs.writeFileSync(receiptPath, `${JSON.stringify({ version: verified.latestVersion, filename: asset.filename, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, verified_at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
+  return { ok: true, verified: true, cached: false, current_version: currentVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, preservation_notice: UPDATE_PRESERVATION_NOTICE };
 }
 
 export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = false, openInstaller = false } = {}) {
@@ -599,19 +341,12 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
   if (!cleanName || cleanName.includes('..') || !SAFE_UPDATE_FILENAME_RE.test(cleanName)) {
     return { ok: false, error_code: 'invalid_filename', error: 'Invalid update package filename.' };
   }
-  const updatesDir = path.resolve(profileDir, 'updates');
-  const targetPath = path.resolve(updatesDir, cleanName);
-  const receiptPath = path.resolve(updatesDir, `${cleanName}.verified.json`);
+  const updatesDir = path.resolve(profileDir, 'updates'), targetPath = path.resolve(updatesDir, cleanName), receiptPath = path.resolve(updatesDir, `${cleanName}.verified.json`);
   if (path.dirname(targetPath) !== updatesDir || !fs.existsSync(targetPath) || !fs.existsSync(receiptPath)) {
-    return {
-      ok: false,
-      error_code: 'verified_package_not_found',
-      error: 'Verified update package was not found in updates directory.',
-    };
+    return { ok: false, error_code: 'verified_package_not_found', error: 'Verified update package was not found in updates directory.' };
   }
   try {
-    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
-    const pkgBuf = fs.readFileSync(targetPath);
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')), pkgBuf = fs.readFileSync(targetPath);
     const actualSha = crypto.createHash('sha256').update(pkgBuf).digest('hex');
     if (!receipt?.sha256 || actualSha !== String(receipt.sha256).toLowerCase()) {
       return { ok: false, error_code: 'sha256_mismatch', error: 'Update package on disk no longer matches verified receipt SHA-256.' };
@@ -620,35 +355,14 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
       return { ok: false, error_code: 'sha3_512_mismatch', error: 'Update package on disk no longer matches verified receipt SHA3-512.' };
     }
   } catch {
-    return {
-      ok: false,
-      error_code: 'invalid_verification_receipt',
-      error: 'Could not read verification receipt for update package.',
-    };
+    return { ok: false, error_code: 'invalid_verification_receipt', error: 'Could not read verification receipt for update package.' };
   }
-
   if (!dryRun) {
     try {
-      if (process.platform === 'darwin') {
-        const openArgs = openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath];
-        const child = spawn('/usr/bin/open', openArgs, { detached: true, stdio: 'ignore' });
-        child.unref();
-      } else if (process.platform === 'win32') {
-        const child = spawn('explorer.exe', [`/select,${targetPath}`], { detached: true, stdio: 'ignore' });
-        child.unref();
-      } else {
-        const child = spawn('xdg-open', [updatesDir], { detached: true, stdio: 'ignore' });
-        child.unref();
-      }
-    } catch {
-      // non-fatal if headless
-    }
+      const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
+      const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
+      spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+    } catch {}
   }
-
-  return {
-    ok: true,
-    revealed: true,
-    file_path: targetPath,
-    updates_dir: updatesDir,
-  };
+  return { ok: true, revealed: true, file_path: targetPath, updates_dir: updatesDir };
 }

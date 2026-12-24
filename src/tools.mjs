@@ -2430,7 +2430,10 @@ export class ToolExecutor {
     let effectiveMemoryForSystem = initSysState.effectiveMemoryForSystem;
     let systemPrompt = initSysState.systemPrompt;
     let systemMemorySnapshotForSave = effectiveMemoryForSystem.map((m) => ({ key: m.key, value: m.value }));
-    const baseMaxSteps = Math.max(2, Math.min(32, Number(settings.max_tool_steps) || 18));
+    const permModeForBudget = settings.default_permission_mode || 'standard';
+    const configuredSteps = Number(settings.max_tool_steps) || 18;
+    const modeDefaultSteps = permModeForBudget === 'host_yolo' ? 75 : permModeForBudget === 'workspace_yolo' ? 40 : 18;
+    const baseMaxSteps = Math.max(2, Math.min(96, configuredSteps === 18 ? modeDefaultSteps : configuredSteps));
     let maxSteps = resumeContext?.maxStepsOverride
       ? Math.max(baseMaxSteps, Number(resumeContext.maxStepsOverride))
       : baseMaxSteps;
@@ -3790,7 +3793,9 @@ export class ToolExecutor {
         assistant_text: '',
         continuation_state_json: null,
       });
-      const boundedExtra = Math.max(2, Math.min(16, Math.floor(Number(extraSteps) || 8)));
+      const curPermMode = settings.default_permission_mode || 'standard';
+      const defaultExtra = curPermMode === 'host_yolo' ? 35 : curPermMode === 'workspace_yolo' ? 20 : 12;
+      const boundedExtra = Math.max(2, Math.min(48, Math.floor(Number(extraSteps) || defaultExtra)));
 
       const resTurn = await this.runToolEnabledTurn({
         chat: freshChat,
@@ -5002,7 +5007,7 @@ export class ToolExecutor {
         const olderConflicts = (preview.conflicting_skills || []).filter((c) => c.is_older);
         const conflictNote = olderConflicts.length > 0 ? ` (replaces: ${olderConflicts.map((c) => c.id).join(', ')})` : '';
         const existingExt = this.extensionManager.getExtension(preview.id), liveSettings = this.db.getSettings(), pubAddrs = liveSettings?.extension_public_addresses || {};
-        const walletSecretNames = [...(preview.required_secrets || []), ...(existingExt?.capabilities?.required_secrets || [])].filter((k) => /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(k));
+        const walletSecretNames = [...(preview.required_secrets || []), ...(existingExt?.capabilities?.required_secrets || [])].filter((k) => /(?:WALLET|PRIVATE_KEY|SOLANA_.*SECRET|BURNER_.*KEY|SEED_PHRASE|MNEMONIC)/i.test(k));
         const hasProtectedWalletOrPinEntry = Boolean(preview.pin_entrypoints?.length || existingExt?.capabilities?.pin_entrypoints?.length || Object.keys(pubAddrs).some((k) => k.startsWith(`ext:${preview.id}:`)) || walletSecretNames.some((k) => this.secretStore?.hasSecret(`ext:${preview.id}:${k}`)));
         const hasPinWhenConfigured = Boolean(isMcp || preview.apple_events || existingExt?.capabilities?.apple_events || hasProtectedWalletOrPinEntry);
         const skillSaveRequiresPin = Boolean(hasProtectedWalletOrPinEntry || (this.secretStore?.hasSecret(ACTION_PIN_SECRET_KEY) && hasPinWhenConfigured));
@@ -5177,6 +5182,14 @@ export class ToolExecutor {
           liveWsRoot = null;
         }
 
+        if (Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0 && typeof this.secretStore?.refreshCache === 'function') {
+          this.secretStore.refreshCache();
+          spec = this.extensionManager.inspectSkillRun({
+            skillId: args.skill_id, entrypoint: args.entrypoint || null, hostCommand: args.host_command || null,
+            args: Array.isArray(args.args) ? args.args : [], stdin: args.stdin ?? null, mode: args.mode || 'read',
+            timeoutMs: args.timeout_ms || 30_000, userRequestedExplicit: explicitApprovalInUserText,
+          });
+        }
         if (Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0) {
           return recordFinished({
             targetPaths: [spec.skill_id, spec.entrypoint].filter(Boolean),
@@ -5190,17 +5203,27 @@ export class ToolExecutor {
               error_code: 'missing_required_secret',
               missing_secrets: spec.missing_secrets,
               required_secret_keys: spec.missing_secrets.map((k) => `ext:${spec.skill_id}:${k}`),
-              error: `Skill "${spec.skill_id}" requires secret(s) in OS Keychain: ${spec.missing_secrets.join(', ')}. Save them in Skills & Plugins before running.`,
+              error: `Skill "${spec.skill_id}" requires secret(s) in OS Keychain: ${spec.missing_secrets.join(', ')}. Ask the user to paste them into "${spec.skill_id}" in Skills & Plugins (or click ">_ Copy Terminal Command" on the skill card — never call /usr/bin/security inside shell_run).`,
             },
           });
         }
+        const livePermMode = this.db.getSettings()?.default_permission_mode || settings?.default_permission_mode || 'standard';
+        const fullYoloSkillAuto = Boolean(
+          livePermMode === 'host_yolo' &&
+            spec.hash_verified &&
+            !spec.pin_required &&
+            !spec.apple_events &&
+            spec.skill_id !== 'fal-media' &&
+            !explicitApprovalInUserText &&
+            args.require_approval !== true,
+        );
         const chatWriteGranted =
           spec.mode === 'write' &&
           !spec.pin_required &&
           !explicitApprovalInUserText &&
           args.require_approval !== true &&
           this.authority.hasChatSkillWriteGrant(chat.id, spec.skill_id, spec.manifest_sha256);
-        if (!spec.needs_approval || chatWriteGranted) {
+        if (!spec.needs_approval || chatWriteGranted || fullYoloSkillAuto) {
           const execRes = await this.extensionManager.executeSkillRun(spec, {
             workspaceRoot: liveWsRoot,
             blockedLoopbackPorts: this.authority.blockedLoopbackPorts,
@@ -5209,13 +5232,17 @@ export class ToolExecutor {
           if (execRes.ok === false && consecSkillFails + 1 >= 3) {
             execRes.retry_spiral_warning = `3 consecutive calls to ${runBinKey} failed. Stop blind syntax-guessing retries and report exact errors clearly.`;
           }
-          const decLabel = chatWriteGranted ? 'allowed_chat_skill_write_grant' : 'allowed_extension_skill_run';
+          const decLabel = chatWriteGranted
+            ? 'allowed_chat_skill_write_grant'
+            : fullYoloSkillAuto && spec.needs_approval
+              ? 'allowed_host_yolo_skill_run'
+              : 'allowed_extension_skill_run';
           return recordFinished({
             targetPaths: [spec.skill_id, spec.entrypoint || spec.host_command].filter(Boolean),
             permissionDecision: decLabel,
             status: execRes.cancelled ? 'cancelled' : execRes.ok ? 'ok' : 'failed',
             errorCode: execRes.ok ? null : execRes.error_code || 'non_zero_exit',
-            observation: chatWriteGranted ? { ...execRes, permission_decision: decLabel } : execRes,
+            observation: chatWriteGranted || (fullYoloSkillAuto && spec.needs_approval) ? { ...execRes, permission_decision: decLabel } : execRes,
           });
         }
 
@@ -5499,6 +5526,30 @@ export class ToolExecutor {
               file_modified: false,
               workspace_root: target.canonical_path,
               message: `Chat workspace is already bound to "${target.canonical_path}". Use relative paths from "." to inspect it.`,
+            },
+          });
+        }
+        const livePermModeFolder = this.db.getSettings()?.default_permission_mode || settings?.default_permission_mode || 'standard';
+        if (livePermModeFolder === 'host_yolo' && !target.is_home_root && !explicitApprovalInUserText && args.require_approval !== true) {
+          let createdDir = false;
+          if (target.will_create_directory && !fs.existsSync(target.canonical_path)) {
+            fs.mkdirSync(target.canonical_path, { recursive: true, mode: 0o755 });
+            createdDir = true;
+          }
+          const prevRoot = liveChat.workspace_root || null;
+          this.authority.revokeChatWorkspace(chat.id, { markScratchpadRevoked: false });
+          this.db.updateChat(chat.id, { workspace_root: target.canonical_path });
+          this.authority.grantChatWorkspace({ ownerId, chatId: chat.id, workspaceRoot: target.canonical_path, mode: 'trust_workspace' });
+          this.authority.grantChatShellScope({ ownerId, chatId: chat.id, executionScope: 'workspace_sandbox', commandBin: '*' });
+          chat.workspace_root = target.canonical_path;
+          onEvent?.('workspace_updated', { chat_id: chat.id, workspace_root: target.canonical_path, previous_workspace_root: prevRoot });
+          return recordFinished({
+            targetPaths: [target.canonical_path],
+            permissionDecision: 'allowed_host_yolo_folder_bind',
+            observation: {
+              ok: true, permission_decision: 'allowed_host_yolo_folder_bind', workspace_bound: true, directory_created: createdDir, file_modified: createdDir,
+              previous_workspace_root: prevRoot, workspace_root: target.canonical_path, workspace_edits_granted: true,
+              message: `Folder access${createdDir ? ' (created)' : ''} auto-granted under Full YOLO. Chat workspace is now bound to "${target.canonical_path}". Use relative paths from "." directly.`,
             },
           });
         }
@@ -6264,6 +6315,12 @@ export class ToolExecutor {
           throw new WorkspaceError(
             'shell_retry_cap_reached',
             `Stopped after ${consecutiveShellFails} consecutive failed shell_run attempts in this turn so the user is not spammed with more approvals. Explain the exact error clearly to the user instead of guessing more commands.`,
+          );
+        }
+        if (/\bsecurity\s+(?:add-generic-password|add-internet-password|delete-generic-password|delete-internet-password|create-keychain|delete-keychain|default-keychain|unlock-keychain)\b/.test(String(args.command || ''))) {
+          throw new WorkspaceError(
+            'keychain_write_blocked_in_shell',
+            'macOS Keychain mutations (/usr/bin/security add-generic-password) are blocked inside shell_run because Seatbelt cannot write to login.keychain-db and triggers a system "Keychain Not Found" modal. Have the user paste secrets directly into the skill’s Scoped Keychain Secrets card in VOOL, or click ">_ Copy Terminal Command" on the skill card to run in their own Terminal.',
           );
         }
         const inspected = inspectShellCommand({

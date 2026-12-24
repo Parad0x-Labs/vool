@@ -139,7 +139,7 @@ async function startSimpleMockOllama() {
 }
 
 test('RELEASE-PREP-1: Candidate version (1.0.0), LICENSE continuity vs frozen RC2, and single-call wire integrity', async () => {
-  assert.equal(APP_VERSION, '1.0.1');
+  assert.equal(APP_VERSION, '1.0.2');
 
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'LICENSE'), 'utf8'), /Apache License[\s\S]*Version 2\.0/);
 

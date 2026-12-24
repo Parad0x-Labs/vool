@@ -607,12 +607,12 @@ export function renderMarkdownToFragment(
       continue;
     }
 
-    // Fenced code block (``` or ~~~)
-    const fenceMatch = line.match(/^(\s*)(`{3,}|~{3,})\s*([^\s`~]*)?\s*$/);
+    // Fenced code block (``` or ~~~) — CommonMark allows multi-word info strings (no backticks in ` fences)
+    const fenceMatch = line.match(/^(\s*)(`{3,})([^`]*)$/) || line.match(/^(\s*)(~{3,})(.*)$/);
     if (fenceMatch) {
       const fenceChar = fenceMatch[2][0];
       const fenceLen = fenceMatch[2].length;
-      const lang = (fenceMatch[3] || '').trim();
+      const lang = ((fenceMatch[3] || '').trim().split(/\s+/)[0] || '').trim();
       const codeLines = [];
       i += 1;
       const closeRe = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`);
@@ -886,6 +886,10 @@ export function renderMarkdownToFragment(
       !/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[i]) &&
       !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
     ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    if (paraLines.length === 0) {
       paraLines.push(lines[i]);
       i += 1;
     }

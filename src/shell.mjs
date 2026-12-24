@@ -542,6 +542,7 @@ function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = p
     is_readonly_local_git: isReadOnlyLocalGit,
     is_readonly_host_diagnostic: isReadOnlyHostDiag,
     has_destructive_pattern: hasDestructivePattern,
+    refs_outside_workspace: Boolean(refsOutside),
     timeout_ms: clampedTimeout,
     warnings,
     destructive_warning: warnings.length > 0,

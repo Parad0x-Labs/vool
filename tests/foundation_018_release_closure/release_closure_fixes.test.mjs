@@ -927,7 +927,7 @@ test('F018RC-3: Search-result compaction preserves complete standard snippets (f
 });
 
 test('F018RC-4: Candidate identity (1.0.0 / 41866) and zero-overhead non-search parity preserved', async () => {
-  assert.equal(APP_VERSION, '1.0.1');
+  assert.equal(APP_VERSION, '1.0.2');
 
   // Non-search wire compaction remains completely untouched
   const fsWire = compactObservationForWire('fs_read', {
