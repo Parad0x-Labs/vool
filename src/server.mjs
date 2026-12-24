@@ -1499,6 +1499,21 @@ export function createGoblinServer(overrides = {}) {
         }
         return null;
       };
+      if (method === 'POST' && pathname === '/api/secrets/refresh') {
+        await readJsonBody(req).catch(() => ({}));
+        secretStore.refreshCache?.();
+        for (const ext of extensionManager.listExtensions()) {
+          for (const envName of ext.capabilities?.required_secrets || []) {
+            secretStore.hasSecret(`ext:${ext.id}:${envName}`);
+          }
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          secrets_status: getSecretsStatus(),
+          extensions: extensionManager.listExtensions(),
+          active_summary: extensionManager.getActiveExtensionContext().overhead,
+        });
+      }
       if (method === 'POST' && pathname === '/api/secrets/verify') {
         const body = await readJsonBody(req).catch(() => ({}));
         const key = String(body.key || '').trim();
@@ -2067,10 +2082,12 @@ export function createGoblinServer(overrides = {}) {
       // ---- Lightweight Opt-in Extensions API (F016: Local Skills + Local Stdio MCP) ----
       if (pathname === '/api/extensions') {
         if (method === 'GET') {
+          if (url.searchParams.get('refresh') === '1') secretStore.refreshCache?.();
           return sendJson(res, 200, {
             ok: true,
             extensions: extensionManager.listExtensions(),
             active_summary: extensionManager.getActiveExtensionContext().overhead,
+            secrets_status: getSecretsStatus(),
           });
         }
         if (method === 'POST') {
@@ -2092,6 +2109,7 @@ export function createGoblinServer(overrides = {}) {
       const extDiscoverMatch = pathname.match(/^\/api\/extensions\/([^/]+)\/discover$/);
       if (extDiscoverMatch && method === 'POST') {
         const extId = decodeURIComponent(extDiscoverMatch[1]);
+        secretStore.refreshCache?.();
         await readJsonBody(req, 64 * 1024, { requireJsonContentType: true });
         const discoverAbort = new AbortController();
         const onDisconnect = () => {
@@ -2123,6 +2141,7 @@ export function createGoblinServer(overrides = {}) {
           ok: true,
           extension: discovered,
           active_summary: extensionManager.getActiveExtensionContext().overhead,
+          secrets_status: getSecretsStatus(),
         });
       }
 

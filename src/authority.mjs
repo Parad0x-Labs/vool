@@ -655,10 +655,17 @@ export class AuthorityManager {
         proposedPayload?.is_readonly_host_diagnostic === true &&
         (yoloGrantActive || globalMode === 'workspace_yolo' || globalMode === 'host_yolo'),
     );
+    const isConfinedSandboxWithoutSudo = Boolean(
+      isSandboxShell &&
+        proposedPayload?.sandbox_available &&
+        !proposedPayload?.cwd_outside_workspace &&
+        !proposedPayload?.refs_outside_workspace &&
+        !/\bsudo\b/.test(String(proposedPayload?.command || '')),
+    );
     const fullHostYoloAutoShell = Boolean(
       (isUnconfinedShell || isSandboxShell) &&
         !hardExplicitOverride &&
-        !proposedPayload?.has_destructive_pattern &&
+        (!proposedPayload?.has_destructive_pattern || isConfinedSandboxWithoutSudo) &&
         (globalMode === 'host_yolo' || activeGrant?.mode === 'host_yolo'),
     );
     const readonlyGitAutoShell = Boolean((isSandboxShell || isUnconfinedShell) && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
@@ -2467,10 +2474,17 @@ export class AuthorityManager {
         !payload.has_destructive_pattern &&
         payload.is_readonly_host_diagnostic === true,
     );
+    const liveConfinedSandboxNoSudo = Boolean(
+      payload.execution_scope === 'workspace_sandbox' &&
+        payload.sandbox_available &&
+        !payload.cwd_outside_workspace &&
+        !payload.refs_outside_workspace &&
+        !/\bsudo\b/.test(String(payload.command || '')),
+    );
     const liveFullHostYoloAuto = Boolean(
       !liveGrant &&
         (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
-        !payload.has_destructive_pattern,
+        (!payload.has_destructive_pattern || liveConfinedSandboxNoSudo),
     );
     const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_local_git === true);
     if (!liveGrant && !liveScratchpadAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {

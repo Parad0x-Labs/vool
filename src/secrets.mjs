@@ -257,6 +257,7 @@ export class SecretStore {
 
     this.knownValues.add(cleanVal);
     this.sessionCache.set(cleanKey, cleanVal);
+    this.missCacheAt?.delete(cleanKey);
     this._configuredExtCache = null;
     this._knownConfiguredKeys = this._knownConfiguredKeys || new Set();
     this._knownConfiguredKeys.add(cleanKey);
@@ -303,6 +304,13 @@ export class SecretStore {
     return { ok: true, storage: this.getStorageDescription() };
   }
 
+  refreshCache() {
+    this.sessionCache.clear();
+    this.missCacheAt?.clear();
+    this._configuredExtCache = null;
+    this._configuredExtCacheAt = 0;
+  }
+
   getSecret(key) {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return null;
@@ -312,14 +320,18 @@ export class SecretStore {
       if (val) this.knownValues.add(val);
       return val;
     }
-    if (this.sessionCache.has(cleanKey)) return this.sessionCache.get(cleanKey);
+    const cachedVal = this.sessionCache.get(cleanKey);
+    if (typeof cachedVal === 'string' && cachedVal.length > 0) return cachedVal;
+    this.missCacheAt = this.missCacheAt || new Map();
+    const missAt = this.missCacheAt.get(cleanKey) || 0;
+    if (missAt && Date.now() - missAt < 2000) return null;
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
-      const readKeychainService = (svc) => {
+      const readKeychainService = (svc, acct = cleanKey) => {
         try {
           const val = execFileSync(
             '/usr/bin/security',
-            ['find-generic-password', '-s', svc, '-a', cleanKey, '-w'],
+            ['find-generic-password', '-s', svc, '-a', acct, '-w'],
             { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
           ).trim();
           return val || null;
@@ -327,25 +339,40 @@ export class SecretStore {
           return null;
         }
       };
-      const primary = readKeychainService(this.serviceName);
+      const primary = readKeychainService(this.serviceName, cleanKey);
       if (primary) {
         this.knownValues.add(primary);
         this.sessionCache.set(cleanKey, primary);
+        this.missCacheAt.delete(cleanKey);
         return primary;
+      }
+      const parsedExt = parseExtensionSecretKey(cleanKey);
+      if (parsedExt) {
+        const bareEnvVal = readKeychainService(this.serviceName, parsedExt.envName);
+        if (bareEnvVal) {
+          this.knownValues.add(bareEnvVal);
+          this.sessionCache.set(cleanKey, bareEnvVal);
+          this.missCacheAt.delete(cleanKey);
+          try {
+            execFileSync('/usr/bin/security', ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', bareEnvVal, '-T', '/usr/bin/security'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
+          } catch {}
+          return bareEnvVal;
+        }
       }
       for (const legacySvc of this.legacyFallbackServices) {
         if (!legacySvc || legacySvc === this.serviceName) continue;
-        const migrated = readKeychainService(legacySvc);
+        const migrated = readKeychainService(legacySvc, cleanKey);
         if (migrated) {
           this.knownValues.add(migrated);
           this.sessionCache.set(cleanKey, migrated);
+          this.missCacheAt.delete(cleanKey);
           try {
             execFileSync('/usr/bin/security', ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', migrated, '-T', '/usr/bin/security'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
           } catch {}
           return migrated;
         }
       }
-      this.sessionCache.set(cleanKey, null);
+      this.missCacheAt.set(cleanKey, Date.now());
       return null;
     }
 
@@ -384,9 +411,9 @@ export class SecretStore {
    * Lists configured Blind Skill Vault (`ext:<skillId>:<ENV_NAME>`) metadata entries
    * without reading or exposing secret bytes and without triggering macOS Keychain prompts.
    */
-  listConfiguredExtensionSecrets({ allowKeychainDump = true } = {}) {
+  listConfiguredExtensionSecrets({ allowKeychainDump = true, forceRefresh = false } = {}) {
     const now = Date.now();
-    if (this._configuredExtCache && now - (this._configuredExtCacheAt || 0) < 30_000) {
+    if (!forceRefresh && this._configuredExtCache && now - (this._configuredExtCacheAt || 0) < 2500) {
       return this._configuredExtCache;
     }
     const rawKeys = new Set(this._knownConfiguredKeys || []);
@@ -465,6 +492,7 @@ export class SecretStore {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return { ok: true, deleted: false };
     this.sessionCache.delete(cleanKey);
+    this.missCacheAt?.delete(cleanKey);
     this._configuredExtCache = null;
     this._knownConfiguredKeys?.delete(cleanKey);
 

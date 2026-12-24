@@ -85,7 +85,7 @@ function sendOpenAiSse(res, { content = 'cloud ok', toolCalls = null, model = 'a
 test('F019-23.1: Tauri macOS Info.plist (NSAppleEventsUsageDescription + Calendar/Reminders/Contacts) and Entitlements.plist (automation.apple-events + Node V8 JIT) wired in tauri.conf.json', () => {
   const tauriDir = path.join(REPO_ROOT, 'desktop', 'src-tauri');
   const tauriConf = JSON.parse(fs.readFileSync(path.join(tauriDir, 'tauri.conf.json'), 'utf8'));
-  assert.equal(tauriConf.version, '1.0.1');
+  assert.equal(tauriConf.version, '1.0.2');
   assert.equal(tauriConf.bundle?.macOS?.signingIdentity, '-');
   assert.equal(tauriConf.bundle?.macOS?.infoPlist, 'Info.plist');
   assert.equal(tauriConf.bundle?.macOS?.entitlements, 'Entitlements.plist');

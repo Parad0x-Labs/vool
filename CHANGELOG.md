@@ -6,6 +6,15 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.0.2] — 2026-12-24 (`VOOL Goblin v1.0.2` Stability, Full YOLO & Multi-Model Meter Patch)
+
+- **WebKit Streaming Markdown Infinite-Loop Freeze Fix (`public/markdown.js`):** Fixed a block-starter vs. paragraph-stopper mismatch on multi-word code fence info strings (` ```bash # comment `) and inline triple-backtick spans that could lock the renderer timer in an infinite DOM allocation loop during streaming.
+- **True `PERM: FULL YOLO` & Scaled Step Budgets (`src/tools.mjs`, `src/authority.mjs`, `src/shell.mjs`):** Raised automatic step budgets to `75` steps (`+35` per Continue) in `PERM: FULL YOLO` and `40` steps (`+20` per Continue) in `PERM: YOLO`; auto-approved Seatbelt-confined workspace cleanup (`rm -rf <subpath>` without `sudo`), non-home `fs_request_folder_access` binds, and hash-verified non-PIN `ext_skill_run` (`mode="write"`) under `PERM: FULL YOLO` while keeping unconfined host destructive gates intact.
+- **Live Keychain Refresh, Seatbelt Popup Guard & Skill Secret UX (`src/secrets.mjs`, `src/server.mjs`, `src/tools.mjs`, `public/app.js`):** Stopped caching negative Keychain lookups past 2s, added `POST /api/secrets/refresh` + bare `-a <ENV>` account auto-adoption, blocked `/usr/bin/security` Keychain writes inside Seatbelt `shell_run` (eliminating macOS `"Keychain Not Found"` popups), and added `↻ Refresh Keychain`, `>_ Copy Terminal Command`, and high-contrast `✓ Saved` / `⚠ Missing` rows on skill cards.
+- **Per-Family Logo KV Cache Meter (`public/app.js`, `public/styles.css`):** Added inline LLM family SVG badges (`GPT`, `Claude`, `DeepSeek`, `Gemini`, `Qwen`, `Mistral`, `GLM`, `Hy`, `Grok`, `Local`) with per-family prompt tokens and KV cache hit `%` whenever a chat spans multiple model families.
+
+---
+
 ## [1.0.1] — 2026-12-24 (`VOOL Goblin v1.0.1` UX & Updater Patch)
 
 - **Skill Approval Action PIN Modal & `PERM: FULL YOLO` Continuity (`public/app.js`, `src/tools.mjs`):** Wired inline `promptActionPinModal` directly into `skill_save` approval cards so PIN-protected skills can create or verify a 4–6 digit Action PIN in 1 step inside chat; scoped mandatory PIN gates strictly to `pin_entrypoints` and burner wallet keys (allowing non-wallet Seatbelt skills under `PERM: FULL YOLO` to save/update without popup friction); and fixed live `configured` Keychain badge detection on skill update cards.

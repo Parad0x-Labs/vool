@@ -1500,6 +1500,40 @@ function isMixedModelChatTurns(turns = state.turns) {
   return false;
 }
 
+function classifyModelFamilyForMeter(s) {
+  if (!s.isCloud) return { key: 'local', label: 'Local', color: '#22c55e', path: 'M4 3h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 3v4h4V6H6z' };
+  const id = `${s.modelId || ''} ${s.shortModel || ''}`.toLowerCase();
+  if (/openai|gpt|o[134]-/.test(id)) return { key: 'openai', label: 'GPT', color: '#10a37f', path: 'M8 1.5a3.5 3.5 0 0 1 3.2 2.1A3.5 3.5 0 0 1 13.5 9a3.5 3.5 0 0 1-2.3 5.1A3.5 3.5 0 0 1 5 13.4 3.5 3.5 0 0 1 2.5 8a3.5 3.5 0 0 1 2.3-5.1A3.5 3.5 0 0 1 8 1.5zm0 3.7L5.4 6.7v2.9L8 11.1l2.6-1.5V6.7L8 5.2z' };
+  if (/anthropic|claude/.test(id)) return { key: 'anthropic', label: 'Claude', color: '#d97757', path: 'M8 1.5l1.3 4.3 4-2-2.7 3.6L14.8 9l-4.2 1.6 2.7 3.6-4-2L8 16.5l-1.3-4.3-4 2 2.7-3.6L1.2 9l4.2-1.6-2.7-3.6 4 2z' };
+  if (/deepseek/.test(id)) return { key: 'deepseek', label: 'DeepSeek', color: '#4d6bfe', path: 'M2 9.2c1.4-3.6 4.6-5.7 8.4-5.2 2 .3 3.6 1.5 4.1 3.2-1.5-.4-2.7.2-3.4 1.3.9.8 1.1 2.2.3 3.3-1.8 2.3-5.7 2.4-8.2.2L1.5 13l.5-3.8z' };
+  if (/google|gemini|gemma/.test(id)) return { key: 'google', label: 'Gemini', color: '#60a5fa', path: 'M8 1.2C8.6 5.2 10.8 7.4 14.8 8 10.8 8.6 8.6 10.8 8 14.8 7.4 10.8 5.2 8.6 1.2 8 5.2 7.4 7.4 5.2 8 1.2z' };
+  if (/qwen/.test(id)) return { key: 'qwen', label: 'Qwen', color: '#8b5cf6', path: 'M8 1.5L14.5 8 8 14.5 1.5 8 8 1.5zm0 3.3L4.8 8 8 11.2 11.2 8 8 4.8z' };
+  if (/mistral|codestral/.test(id)) return { key: 'mistral', label: 'Mistral', color: '#f97316', path: 'M2 3h3v3h2v3h2V6h2V3h3v10h-3V9H9v3H7V9H5v4H2V3z' };
+  if (/z-ai|glm/.test(id)) return { key: 'glm', label: 'GLM', color: '#38bdf8', path: 'M3 3h10v2.4L7.2 11H13v2.4H3V11l5.8-5.6H3V3z' };
+  if (/tencent|hunyuan|hy\d/.test(id)) return { key: 'tencent', label: 'Hy', color: '#06b6d4', path: 'M2.2 8a3.2 3.2 0 0 1 5.5-2.2l.3.3.3-.3A3.2 3.2 0 1 1 11 11.2a3.2 3.2 0 0 1-2.7-1.4L8 9.4l-.3.4A3.2 3.2 0 0 1 2.2 8z' };
+  if (/x-ai|grok/.test(id)) return { key: 'xai', label: 'Grok', color: '#e2e8f0', path: 'M3 3h3.2L8 6.2 9.8 3H13L9.6 8l3.6 5H10L8 9.8 6 13H2.8L6.4 8 3 3z' };
+  return { key: s.shortModel || 'cloud', label: (s.shortModel || 'Cloud').slice(0, 10), color: '#f59e0b', path: 'M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2z' };
+}
+
+function buildModelFamilyLogoEl(fam) {
+  if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '11');
+    svg.setAttribute('height', '11');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'meter-fam-logo');
+    svg.style.color = fam.color;
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('fill', 'currentColor');
+    p.setAttribute('d', fam.path);
+    svg.appendChild(p);
+    return svg;
+  }
+  return makeEl('span', { className: 'meter-fam-dot' }, '');
+}
+
 function renderCloudChatMeter() {
   if (!els.cloudChatMeter) return;
   const isCloudActive = activeProvider() === 'openrouter';
@@ -1558,18 +1592,28 @@ function renderCloudChatMeter() {
       isCloud: s.isCloud,
       count: 0,
       inTok: 0,
+      cachedTok: 0,
       outTok: 0,
       costUsd: 0,
       hasCost: false,
+      fam: classifyModelFamilyForMeter(s),
     };
     entry.count += 1;
     entry.inTok += s.inTok;
+    entry.cachedTok += s.cachedTok;
     entry.outTok += s.outTok;
     if (s.isCloud && s.costUsd !== null) {
       entry.costUsd += s.costUsd;
       entry.hasCost = true;
     }
     byModel.set(s.modelKey, entry);
+  }
+  const byFamily = new Map();
+  for (const m of byModel.values()) {
+    const f = byFamily.get(m.fam.key) || { ...m.fam, count: 0, inTok: 0, cachedTok: 0, outTok: 0, costUsd: 0, hasCost: false, isCloud: m.isCloud };
+    f.count += m.count; f.inTok += m.inTok; f.cachedTok += m.cachedTok; f.outTok += m.outTok;
+    if (m.hasCost) { f.costUsd += m.costUsd; f.hasCost = true; }
+    byFamily.set(m.fam.key, f);
   }
   const cachePct = totalIn > 0 ? Math.min(100, Math.round((totalCached / totalIn) * 100)) : 0;
   const countLabel =
@@ -1584,6 +1628,21 @@ function renderCloudChatMeter() {
   } else {
     const costStr = hasCloudCost ? `${anyEstimated ? '~' : ''}${formatUsdMeter(totalCloudCost)}` : '$0.00';
     els.cloudChatMeter.appendChild(makeEl('span', { className: 'cloud-chat-meter-cost' }, `· Chat total: ${costStr}`));
+  }
+  if (byFamily.size > 1) {
+    const fams = Array.from(byFamily.values()).sort((a, b) => b.inTok - a.inTok);
+    const shown = fams.slice(0, 3);
+    for (const f of shown) {
+      const fPct = f.inTok > 0 ? Math.min(100, Math.round((f.cachedTok / f.inTok) * 100)) : 0;
+      const chip = makeEl('span', { className: 'meter-family-chip' });
+      chip.title = `${f.label} (${f.count} turn${f.count === 1 ? '' : 's'}): ${f.inTok.toLocaleString()} in (${fPct}% cached) · ${f.outTok.toLocaleString()} out${f.isCloud && f.hasCost ? ` · $${f.costUsd.toFixed(4)}` : ' · $0.00'}`;
+      chip.appendChild(buildModelFamilyLogoEl(f));
+      chip.appendChild(makeEl('span', {}, `${f.label} ${formatTokCompact(f.inTok)} · ${fPct}%`));
+      els.cloudChatMeter.appendChild(chip);
+    }
+    if (fams.length > 3) {
+      els.cloudChatMeter.appendChild(makeEl('span', { className: 'meter-family-chip' }, `+${fams.length - 3}`));
+    }
   }
   const titleLines = [
     `Chat totals across ${usageTurns.length} turn(s):`,
@@ -1602,8 +1661,9 @@ function renderCloudChatMeter() {
   if (byModel.size > 1) {
     titleLines.push('Per-model breakdown:');
     for (const m of byModel.values()) {
+      const mPct = m.inTok > 0 ? Math.min(100, Math.round((m.cachedTok / m.inTok) * 100)) : 0;
       const mCost = m.isCloud ? (m.hasCost ? `$${m.costUsd.toFixed(6)}` : 'unreported') : 'Local ($0.00)';
-      titleLines.push(`- ${m.label} (${m.count}): ${m.inTok.toLocaleString()} in · ${m.outTok.toLocaleString()} out · ${mCost}`);
+      titleLines.push(`- ${m.label} (${m.count}): ${m.inTok.toLocaleString()} in (${mPct}% cached) · ${m.outTok.toLocaleString()} out · ${mCost}`);
     }
   }
   els.cloudChatMeter.title = titleLines.join('\n');
@@ -4896,9 +4956,11 @@ function buildTurnElement(turn) {
     contBtn.type = 'button';
     contBtn.className = 'btn-primary-sm';
     contBtn.dataset.continueTurnId = turn.id;
-    contBtn.textContent = isOutputCap ? 'Continue' : 'Continue (+8 steps)';
+    const curPerm = state.settings?.default_permission_mode || 'standard';
+    const stepGrant = curPerm === 'host_yolo' ? 35 : curPerm === 'workspace_yolo' ? 20 : 12;
+    contBtn.textContent = isOutputCap ? 'Continue' : `Continue (+${stepGrant} steps)`;
     contBtn.disabled = isChatRunning(state.activeChatId);
-    contBtn.addEventListener('click', () => continuePausedTurn(turn.id));
+    contBtn.addEventListener('click', () => continuePausedTurn(turn.id, isOutputCap ? undefined : stepGrant));
     contCard.appendChild(contBtn);
     asstEl.appendChild(contCard);
   }
@@ -9346,32 +9408,91 @@ async function triggerGenerateBurnerWallet(extId, envName = 'SOLANA_PRIVATE_KEY'
   }
 }
 
+function buildSkillKeychainTerminalCommand(extId, secretItems) {
+  const isMac = /mac|darwin|iphone|ipad/i.test(navigator?.platform || navigator?.userAgent || '');
+  const keys = secretItems.map((it) => it.env_name).filter(Boolean);
+  if (isMac) {
+    return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo && [ -n "$V" ] && /usr/bin/security add-generic-password -U -s vool-desktop -a "ext:${extId}:$k" -w "$V" && echo "  ✓ saved ext:${extId}:$k"; unset V; done`;
+  }
+  return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo && [ -n "$V" ] && printf "%s" "$V" | secret-tool store --label="VOOL (${extId}:$k)" service vool-desktop account "ext:${extId}:$k" && echo "  ✓ saved ext:${extId}:$k"; unset V; done`;
+}
+
 function buildExtensionSecretsEditor(extId, secretItems) {
   const box = makeEl('div', { className: 'ext-secrets-box' });
   box.dataset.extSecretsFor = extId;
-  box.appendChild(
-    makeEl('div', { className: 'ext-meta' }, `Scoped Keychain secrets for "${extId}" (injected only into this extension, never global shell):`),
-  );
+  const hdr = makeEl('div', { className: 'ext-secrets-hdr' });
+  hdr.appendChild(makeEl('div', { className: 'ext-meta' }, `Scoped Keychain secrets for "${extId}" (injected only into this skill, never global shell):`));
+  const toolsBar = makeEl('div', { className: 'ext-secrets-actions' });
+  const rowUpdaters = new Map();
+  const refreshBtn = makeEl('button', { type: 'button', className: 'btn-sm' }, '↻ Refresh Keychain');
+  refreshBtn.title = 'Re-scan OS Keychain now (picks up keys added via Terminal immediately)';
+  refreshBtn.addEventListener('click', async () => {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '↻ Checking…';
+    try {
+      const r = await api('/api/secrets/refresh', { method: 'POST', body: '{}' });
+      if (r.secrets_status) state.secretsStatus = r.secrets_status;
+      if (Array.isArray(r.extensions)) state.extensions = r.extensions;
+      let readyCount = 0;
+      for (const it of secretItems) {
+        const nowCfg = isSecretConfiguredInStatus(it.secret_key);
+        if (nowCfg) readyCount++;
+        rowUpdaters.get(it.secret_key)?.(nowCfg);
+      }
+      const msg = `✓ Keychain refreshed for "${extId}" — ${readyCount}/${secretItems.length} secret(s) saved & ready.`;
+      setExtensionsStatus?.(msg);
+      setBanner(msg, { autoClearMs: 4500 });
+      loadExtensionsPanel().catch(() => {});
+    } catch (err) {
+      setBanner(err?.message || 'Keychain refresh failed.', { isError: true });
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '↻ Refresh Keychain';
+    }
+  });
+  const copyCmdBtn = makeEl('button', { type: 'button', className: 'btn-sm mono' }, '>_ Copy Terminal Command');
+  copyCmdBtn.title = 'Copy 1-paste hidden-input OS Keychain command with exact skill account names';
+  copyCmdBtn.addEventListener('click', async () => {
+    await copyTextSafe(buildSkillKeychainTerminalCommand(extId, secretItems), copyCmdBtn);
+    setBanner(`Copied hidden-input Keychain command for "${extId}". Run it in Terminal, then click "↻ Refresh Keychain".`, { autoClearMs: 5500 });
+  });
+  toolsBar.append(refreshBtn, copyCmdBtn);
+  hdr.appendChild(toolsBar);
+  box.appendChild(hdr);
+
   for (const item of secretItems) {
-    const row = makeEl('div', { className: 'ext-secret-row' });
-    const statusBadge = makeEl(
-      'span',
-      { className: `scope-badge mono${item.configured ? ' status-committed' : ''}` },
-      item.configured ? `${item.env_name} · Saved` : `${item.env_name} · Missing`,
-    );
+    let isConfigured = Boolean(item.configured);
+    const row = makeEl('div', { className: `ext-secret-row${isConfigured ? ' is-configured' : ' is-missing'}` });
+    const statusBadge = makeEl('span', { className: 'scope-badge mono' }, '');
     const inp = document.createElement('input');
     inp.type = 'password';
     inp.className = 'text-input mono ext-secret-input';
     inp.autocomplete = 'off';
     inp.dataset.extSecretKey = item.secret_key;
-    inp.placeholder = item.configured ? `Update ${item.env_name} in OS Keychain…` : `Enter ${item.env_name} (OS Keychain)…`;
     const saveBtn = makeEl('button', { type: 'button', className: 'btn-primary-sm' }, 'Save');
+    const delBtn = makeEl('button', { type: 'button', className: 'btn-danger-sm' }, 'Clear');
     const isWalletSecret = Boolean(item.public_address || state.settings?.extension_public_addresses?.[`${item.secret_key}:pub`] || PROTECTED_WALLET_KEY_RE.test(item.secret_key));
+
+    const syncRowUi = (cfg) => {
+      isConfigured = Boolean(cfg);
+      item.configured = isConfigured;
+      row.classList.toggle('is-configured', isConfigured);
+      row.classList.toggle('is-missing', !isConfigured);
+      statusBadge.textContent = isConfigured ? `✓ ${item.env_name} · Saved` : `⚠ ${item.env_name} · Missing`;
+      statusBadge.classList.toggle('status-committed', isConfigured);
+      statusBadge.classList.toggle('ext-secret-missing-pill', !isConfigured);
+      inp.placeholder = isConfigured ? `•••••••••••• (${item.env_name} saved in Keychain — paste to replace)` : `Paste ${item.env_name} (OS Keychain)…`;
+      saveBtn.textContent = isConfigured ? 'Replace' : 'Save';
+      delBtn.classList.toggle('hidden', !isConfigured);
+    };
+    rowUpdaters.set(item.secret_key, syncRowUi);
+    syncRowUi(isConfigured);
+
     saveBtn.addEventListener('click', async () => {
       const val = inp.value.trim();
-      if (!val) return;
+      if (!val) { inp.focus(); return; }
       let pinRes = null;
-      if (item.configured && (state.actionPinConfigured || isWalletSecret)) {
+      if (isConfigured && (state.actionPinConfigured || isWalletSecret)) {
         const setPinMode = !state.actionPinConfigured;
         pinRes = await promptActionPinModal({
           titleText: `Overwrite ${item.env_name}?`,
@@ -9382,55 +9503,63 @@ function buildExtensionSecretsEditor(extId, secretItems) {
       }
       saveBtn.disabled = true;
       try {
-        await api('/api/secrets', {
+        const res = await api('/api/secrets', {
           method: 'POST',
           body: JSON.stringify({ key: item.secret_key, value: val, ...(pinRes ? { action_pin: pinRes.pin, ...(pinRes.setActionPin ? { set_action_pin: true } : {}) } : {}) }),
         });
         if (pinRes?.setActionPin) state.actionPinConfigured = true;
+        if (res?.secrets_status) state.secretsStatus = res.secrets_status;
         inp.value = '';
-        statusBadge.textContent = `${item.env_name} · Saved`;
-        statusBadge.classList.add('status-committed');
-        setExtensionsStatus?.(`Saved ${item.secret_key} to OS Keychain.`);
+        syncRowUi(true);
+        const msg = `✓ Saved ${item.env_name} to OS Keychain for "${extId}".`;
+        setExtensionsStatus?.(msg);
+        setBanner(msg, { autoClearMs: 4000 });
         loadExtensionsPanel().catch(() => {});
       } catch (err) {
-        setExtensionsStatus?.(err.message || `Failed saving ${item.secret_key}.`, true);
+        const errMsg = err?.message || `Failed saving ${item.secret_key}.`;
+        setExtensionsStatus?.(errMsg, true);
+        setBanner(errMsg, { isError: true });
       } finally {
         saveBtn.disabled = false;
+      }
+    });
+    delBtn.addEventListener('click', async () => {
+      let pinRes = null;
+      if (state.actionPinConfigured || isWalletSecret) {
+        const setPinMode = !state.actionPinConfigured;
+        pinRes = await promptActionPinModal({
+          titleText: `Clear ${item.env_name}?`,
+          descText: setPinMode ? `Create a 4–6 digit Action PIN to delete ${item.env_name} from OS Keychain.` : `Enter your 4–6 digit Action PIN to delete ${item.env_name} from OS Keychain.`,
+          setPinMode,
+        });
+        if (!pinRes) return;
+      }
+      try {
+        const res = await api(`/api/secrets/${encodeURIComponent(item.secret_key)}`, {
+          method: 'DELETE',
+          ...(pinRes ? { headers: { 'X-Goblin-Action-Pin': pinRes.pin }, body: JSON.stringify({ action_pin: pinRes.pin, ...(pinRes.setActionPin ? { set_action_pin: true } : {}) }) } : {}),
+        });
+        if (pinRes?.setActionPin) state.actionPinConfigured = true;
+        if (res?.secrets_status) state.secretsStatus = res.secrets_status;
+        syncRowUi(false);
+        const msg = `Cleared ${item.env_name} from OS Keychain.`;
+        setExtensionsStatus?.(msg);
+        setBanner(msg, { autoClearMs: 3500 });
+        loadExtensionsPanel().catch(() => {});
+      } catch (err) {
+        const errMsg = err?.message || `Failed clearing ${item.secret_key}.`;
+        setExtensionsStatus?.(errMsg, true);
+        setBanner(errMsg, { isError: true });
       }
     });
     row.append(statusBadge, inp, saveBtn);
     if (BURNER_SECRET_NAME_RE.test(item.env_name)) {
       const genBtn = makeEl('button', { type: 'button', className: 'btn-sm' }, 'Generate Solana Burner Key in Keychain');
       genBtn.dataset.generateWalletEnv = item.env_name;
-      genBtn.addEventListener('click', () => triggerGenerateBurnerWallet(extId, item.env_name, Boolean(item.configured)));
+      genBtn.addEventListener('click', () => triggerGenerateBurnerWallet(extId, item.env_name, Boolean(isConfigured)));
       row.appendChild(genBtn);
     }
-    if (item.configured) {
-      const delBtn = makeEl('button', { type: 'button', className: 'btn-danger-sm' }, 'Clear');
-      delBtn.addEventListener('click', async () => {
-        let pinRes = null;
-        if (state.actionPinConfigured || isWalletSecret) {
-          const setPinMode = !state.actionPinConfigured;
-          pinRes = await promptActionPinModal({
-            titleText: `Clear ${item.env_name}?`,
-            descText: setPinMode ? `Create a 4–6 digit Action PIN to delete ${item.env_name} from OS Keychain.` : `Enter your 4–6 digit Action PIN to delete ${item.env_name} from OS Keychain.`,
-            setPinMode,
-          });
-          if (!pinRes) return;
-        }
-        try {
-          await api(`/api/secrets/${encodeURIComponent(item.secret_key)}`, {
-            method: 'DELETE',
-            ...(pinRes ? { headers: { 'X-Goblin-Action-Pin': pinRes.pin }, body: JSON.stringify({ action_pin: pinRes.pin, ...(pinRes.setActionPin ? { set_action_pin: true } : {}) }) } : {}),
-          });
-          if (pinRes?.setActionPin) state.actionPinConfigured = true;
-          loadExtensionsPanel().catch(() => {});
-        } catch (err) {
-          setExtensionsStatus?.(err.message || `Failed clearing ${item.secret_key}.`, true);
-        }
-      });
-      row.appendChild(delBtn);
-    }
+    row.appendChild(delBtn);
     box.appendChild(row);
     const pubAddr = item.public_address || state.settings?.extension_public_addresses?.[`${item.secret_key}:pub`] || null;
     if (pubAddr) {
@@ -10894,7 +11023,7 @@ async function resolveApproval(
   }
 }
 
-async function continuePausedTurn(turnId) {
+async function continuePausedTurn(turnId, extraSteps) {
   const chatId = state.activeChatId;
   if (!chatId || isChatRunning(chatId)) return;
   clearTransientBanner('streaming_guard');
@@ -10903,6 +11032,8 @@ async function continuePausedTurn(turnId) {
   const isOutputCapContinuation = targetTurn.status === 'partial';
   const liveEl = els.messagesInner.querySelector(`[data-turn-id="${turnId}"]`);
   updateTurnStatusChipInDom(liveEl, 'streaming', isOutputCapContinuation ? 'Continuing output…' : 'Continuing…');
+  const curPerm = state.settings?.default_permission_mode || 'standard';
+  const stepsToGrant = Number(extraSteps) || (curPerm === 'host_yolo' ? 35 : curPerm === 'workspace_yolo' ? 20 : 12);
 
   try {
     const res = await fetch(
@@ -10910,7 +11041,7 @@ async function continuePausedTurn(turnId) {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ extra_steps: 8, mode: 'async' }),
+        body: JSON.stringify({ extra_steps: stepsToGrant, mode: 'async' }),
       },
     );
     const data = await res.json().catch(() => ({}));

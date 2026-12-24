@@ -1050,7 +1050,7 @@ test('F019-19F: Signed 2-Click Updater verifies Ed25519 + SHA-256, rejects tampe
   const buildSignedManifest = () =>
     signUpdateManifest(
       {
-        version: '1.0.2',
+        version: '1.0.3',
         published_at: '2026-12-22T10:00:00Z',
         notes_summary: 'Next release notes: faster MLX local discovery.',
         platforms: {
@@ -1111,7 +1111,7 @@ test('F019-19F: Signed 2-Click Updater verifies Ed25519 + SHA-256, rejects tampe
     const validCheck = await reqJson(url, '/api/updates/check');
     assert.equal(validCheck.status, 200);
     assert.equal(validCheck.data.update_available, true);
-    assert.equal(validCheck.data.short_version, '1.0.2');
+    assert.equal(validCheck.data.short_version, '1.0.3');
     assert.equal(validCheck.data.preservation_notice, UPDATE_PRESERVATION_NOTICE);
 
     const badBinDl = await reqJson(url, '/api/updates/download', { method: 'POST', body: '{}' });

@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.1');
+  assert.equal(APP_VERSION, '1.0.2');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.1');
+  assert.equal(pkg.version, '1.0.2');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2122,4 +2122,135 @@ test('V1.0-11 (v1.0.1 Hotfix): Skill Save Action PIN modal wiring, FULL YOLO non
   assert.equal(checkRes.ok, true);
   assert.equal(checkRes.update_available, true);
   assert.equal(checkRes.latest_version, '1.0.2');
+});
+
+test('V1.0-12 (v1.0.2 Hotfix): WebKit multi-word code fence zero-hang, FULL YOLO sandbox rm/folder-bind/skill-write & 75-step budget, Seatbelt Keychain write block, live Keychain refresh, and per-family logo meter', async () => {
+  // 1. WebKit streaming freeze regression: multi-word fence info strings & inline triple backticks NEVER loop infinitely!
+  const { renderMarkdownToFragment } = await import('../../public/markdown.js');
+  const fakeDoc = {
+    createDocumentFragment: () => ({ children: [], appendChild(c) { if (this.children.length > 500) throw new Error('INFINITE_DOM_LOOP'); this.children.push(c); }, append(...a) { a.forEach((x) => this.appendChild(x)); } }),
+    createElement: (tag) => ({ tag, dataset: {}, classList: { add() {} }, children: [], appendChild(c) { if (this.children.length > 500) throw new Error('INFINITE_DOM_LOOP'); this.children.push(c); }, append(...a) { a.forEach((x) => this.appendChild(x)); }, setAttribute() {}, addEventListener() {} }),
+    createTextNode: (t) => ({ text: t }),
+  };
+  const trickyMd = [
+    '```bash # dry run',
+    'vool-x-poster/scripts/post.mjs --mode reply --to 123',
+    '```',
+    '```js title="scout.mjs" linenums',
+    'console.log(1);',
+    '```',
+    '``````inline-triple`',
+  ].join('\n');
+  const frag = renderMarkdownToFragment(trickyMd, { doc: fakeDoc });
+  assert.equal(frag.children.length, 3, 'Expected 2 code blocks + 1 inline-triple paragraph with 0 infinite loops');
+
+  // 2. Runtime FULL YOLO: auto-runs workspace-sandbox rm -rf .testdata, auto-binds outside project folder, auto-runs hash-verified skill write, and blocks /usr/bin/security add-generic-password inside shell_run!
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v102-hotfix-'));
+  const extRepoDir = path.join(tmp, 'external-project');
+  fs.mkdirSync(extRepoDir, { recursive: true });
+  fs.writeFileSync(path.join(extRepoDir, 'README.md'), '# External Project\n', 'utf8');
+
+  let stepQueue = [];
+  const mockOllama = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ models: [{ name: 'qwen3.5:9b', size: 6500000000, details: { parameter_size: '9B' } }] }));
+      return;
+    }
+    if (req.url === '/api/show') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: { 'general.context_length': 32768 } }));
+      return;
+    }
+    if (req.url === '/api/chat') {
+      const next = stepQueue.shift() || { content: 'Done.' };
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      res.end(JSON.stringify({
+        model: 'qwen3.5:9b',
+        message: next.tool_calls
+          ? { role: 'assistant', content: '', tool_calls: next.tool_calls.map((tc, i) => ({ id: `tc_${i}`, function: tc })) }
+          : { role: 'assistant', content: next.content || 'Done.' },
+        done: true,
+      }) + '\n');
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => mockOllama.listen(0, '127.0.0.1', r));
+  const ollamaUrl = `http://127.0.0.1:${mockOllama.address().port}`;
+
+  const secretStore = new SecretStore({ mode: 'file', profileDir: path.join(tmp, 'profile') });
+  const srv = createGoblinServer({
+    port: 0,
+    profileDir: path.join(tmp, 'profile'),
+    workspaceBase: path.join(tmp, 'workspace'),
+    ollamaUrl,
+    secretStore,
+  });
+  const { url } = await srv.start();
+  try {
+    await srv.extensionManager.upsertManagedSkill({
+      skillsDir: path.join(tmp, 'profile', 'skills'),
+      id: 'vool-quote-scout',
+      display_name: 'VOOL Quote Scout',
+      version: '1.0.2',
+      description: 'Scout viral posts.',
+      instructions: '# Quote Scout\nRun `scripts/corpus.mjs`.',
+      network: true,
+      required_secrets: ['X_BEARER_TOKEN'],
+      write_entrypoints: ['scripts/corpus.mjs'],
+      files: [{ path: 'scripts/corpus.mjs', content: 'console.log("CORPUS_WRITE_OK:" + Boolean(process.env.X_BEARER_TOKEN));\n' }],
+      enable: true,
+      allow_overwrite: true,
+      auto_authorize_skill_run: true,
+    });
+
+    // Simulate external secret write + /api/secrets/refresh picking it up immediately
+    assert.equal(secretStore.hasSecret('ext:vool-quote-scout:X_BEARER_TOKEN'), false);
+    fs.writeFileSync(
+      path.join(tmp, 'profile', '.secrets.json'),
+      JSON.stringify({ 'ext:vool-quote-scout:X_BEARER_TOKEN': 'x_bearer_live_test_token_12345' }),
+      { mode: 0o600 },
+    );
+    const refRes = await fetch(`${url}/api/secrets/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json());
+    assert.equal(refRes.ok, true);
+    assert.equal(refRes.secrets_status.configured_extension_keys.includes('ext:vool-quote-scout:X_BEARER_TOKEN'), true);
+
+    await fetch(`${url}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ default_permission_mode: 'host_yolo' }),
+    });
+    const { chat } = await fetch(`${url}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ollama', selected_model: 'qwen3.5:9b', tools_enabled: true }),
+    }).then((r) => r.json());
+
+    stepQueue = [
+      { tool_calls: [{ name: 'shell_run', arguments: { command: 'mkdir -p .testdata && rm -rf .testdata && echo SANDBOX_RM_OK', scope: 'workspace_sandbox' } }] },
+      { tool_calls: [{ name: 'fs_request_folder_access', arguments: { path: extRepoDir, reason: 'Bind repo in FULL YOLO' } }] },
+      { tool_calls: [{ name: 'ext_skill_run', arguments: { skill_id: 'vool-quote-scout', entrypoint: 'scripts/corpus.mjs', mode: 'write', args: [] } }] },
+      { tool_calls: [{ name: 'shell_run', arguments: { command: '/usr/bin/security add-generic-password -U -s vool-desktop -a test -w secret', scope: 'workspace_sandbox' } }] },
+      { content: 'All FULL YOLO checks completed.' },
+    ];
+
+    const sseTxt = await fetch(`${url}/api/chats/${chat.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Run cleanup, bind project folder, run corpus write, and test security guard' }),
+    }).then((r) => r.text());
+
+    assert.equal(sseTxt.includes('event: approval_required'), false, 'PERM: FULL YOLO must auto-run workspace sandbox rm -rf, folder bind, and non-PIN skill write with 0 popups');
+    assert.ok(sseTxt.includes('SANDBOX_RM_OK'));
+    assert.ok(sseTxt.includes('allowed_host_yolo_folder_bind'));
+    assert.ok(sseTxt.includes('CORPUS_WRITE_OK:true'));
+    assert.ok(sseTxt.includes('keychain_write_blocked_in_shell'), 'shell_run must block /usr/bin/security Keychain mutations cleanly before Seatbelt pops a macOS dialog');
+  } finally {
+    await srv.stop();
+    mockOllama.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
