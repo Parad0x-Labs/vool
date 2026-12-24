@@ -655,17 +655,18 @@ export class AuthorityManager {
         proposedPayload?.is_readonly_host_diagnostic === true &&
         (yoloGrantActive || globalMode === 'workspace_yolo' || globalMode === 'host_yolo'),
     );
-    const isConfinedSandboxWithoutSudo = Boolean(
-      isSandboxShell &&
-        proposedPayload?.sandbox_available &&
+    const cmdStr = String(proposedPayload?.command || '');
+    const isWorkspaceScopedCleanupNoSudo = Boolean(
+      (isSandboxShell || proposedPayload?.requested_scope === 'workspace_sandbox') &&
         !proposedPayload?.cwd_outside_workspace &&
         !proposedPayload?.refs_outside_workspace &&
-        !/\bsudo\b/.test(String(proposedPayload?.command || '')),
+        !/\bsudo\b/.test(cmdStr) &&
+        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr),
     );
     const fullHostYoloAutoShell = Boolean(
       (isUnconfinedShell || isSandboxShell) &&
         !hardExplicitOverride &&
-        (!proposedPayload?.has_destructive_pattern || isConfinedSandboxWithoutSudo) &&
+        (!proposedPayload?.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo) &&
         (globalMode === 'host_yolo' || activeGrant?.mode === 'host_yolo'),
     );
     const readonlyGitAutoShell = Boolean((isSandboxShell || isUnconfinedShell) && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
@@ -2474,17 +2475,18 @@ export class AuthorityManager {
         !payload.has_destructive_pattern &&
         payload.is_readonly_host_diagnostic === true,
     );
-    const liveConfinedSandboxNoSudo = Boolean(
-      payload.execution_scope === 'workspace_sandbox' &&
-        payload.sandbox_available &&
+    const liveCmdStr = String(payload.command || '');
+    const liveWorkspaceScopedCleanupNoSudo = Boolean(
+      (payload.execution_scope === 'workspace_sandbox' || payload.requested_scope === 'workspace_sandbox') &&
         !payload.cwd_outside_workspace &&
         !payload.refs_outside_workspace &&
-        !/\bsudo\b/.test(String(payload.command || '')),
+        !/\bsudo\b/.test(liveCmdStr) &&
+        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(liveCmdStr),
     );
     const liveFullHostYoloAuto = Boolean(
       !liveGrant &&
         (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
-        (!payload.has_destructive_pattern || liveConfinedSandboxNoSudo),
+        (!payload.has_destructive_pattern || liveWorkspaceScopedCleanupNoSudo),
     );
     const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_local_git === true);
     if (!liveGrant && !liveScratchpadAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {
