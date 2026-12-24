@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.2');
+  assert.equal(APP_VERSION, '1.0.3');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.2');
+  assert.equal(pkg.version, '1.0.3');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2251,6 +2251,80 @@ test('V1.0-12 (v1.0.2 Hotfix): WebKit multi-word code fence zero-hang, FULL YOLO
   } finally {
     await srv.stop();
     mockOllama.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('V1.0-13 (v1.0.3 Feature): Tauri dragDropEnabled=false + Cmd+V paste, native in-chat ```vool-cards cutout deck, and null-origin sandboxed workspace HTML preview', async () => {
+  // 1. Tauri v2 window config must set dragDropEnabled: false so WKWebView receives OS dragover/drop file events
+  const tauriConf = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'));
+  assert.equal(tauriConf.app.windows[0].dragDropEnabled, false, 'tauri.conf.json must set dragDropEnabled: false for WKWebView file drops');
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes("document.addEventListener('paste'"), 'public/app.js must support Cmd+V / Ctrl+V clipboard image/file paste');
+  assert.ok(appJs.includes('function renderVoolCardsOrFallback('), 'public/app.js must wire native interactive vool-cards renderer');
+
+  // 2. Markdown ```vool-cards renderer delegates to cardsRenderer with pure DOM (0 innerHTML)
+  const { renderMarkdownToFragment } = await import('../../public/markdown.js');
+  let capturedCardsSpec = null;
+  const fakeDoc = {
+    createDocumentFragment: () => ({ children: [], appendChild(c) { this.children.push(c); } }),
+    createElement: (tag) => ({ tag, dataset: {}, classList: { add() {} }, children: [], appendChild(c) { this.children.push(c); }, setAttribute() {}, addEventListener() {} }),
+    createTextNode: (t) => ({ text: t }),
+  };
+  const mdWithCards = [
+    'Here are 2 viral candidates:',
+    '```vool-cards',
+    JSON.stringify([
+      { id: '1', title: '@MiaAI_lab', meta: '2.9h · ❤402', badges: ['ALLY', 'ready'], url: 'https://x.com/MiaAI_lab/status/1', quote: 'No $100 plan. FREE and open source.', draft: 'Zero cloud dependencies — same local-first vibe.', max_chars: 240, primary_label: 'Post' },
+    ]),
+    '```',
+  ].join('\n');
+  const frag = renderMarkdownToFragment(mdWithCards, {
+    doc: fakeDoc,
+    cardsRenderer: (code, d) => {
+      capturedCardsSpec = JSON.parse(code);
+      const deck = d.createElement('section');
+      deck.className = 'vool-cards-deck';
+      return deck;
+    },
+  });
+  assert.ok(Array.isArray(capturedCardsSpec) && capturedCardsSpec[0].title === '@MiaAI_lab');
+  assert.equal(frag.children[1].className, 'vool-cards-deck');
+
+  // 3. Sandboxed null-origin HTML deliverable preview endpoint enforces HTTP CSP sandbox (no allow-same-origin, connect-src 'none')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v103-html-'));
+  const srv = createGoblinServer({
+    port: 0,
+    profileDir: path.join(tmp, 'profile'),
+    workspaceBase: path.join(tmp, 'workspace'),
+    secretStore: new SecretStore({ mode: 'memory' }),
+  });
+  const { url } = await srv.start();
+  try {
+    const { chat } = await fetch(`${url}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ollama' }),
+    }).then((r) => r.json());
+    fs.mkdirSync(chat.workspace_root, { recursive: true });
+    fs.writeFileSync(path.join(chat.workspace_root, 'dashboard.html'), '<!doctype html><html><body><h1>Cutout Deck</h1></body></html>', 'utf8');
+
+    const metaPrev = await fetch(`${url}/api/chats/${chat.id}/workspace-deliverable-preview?path=dashboard.html`).then((r) => r.json());
+    assert.equal(metaPrev.ok, true);
+    assert.equal(metaPrev.kind, 'html');
+    assert.equal(metaPrev.can_render_iframe, true);
+
+    const htmlRes = await fetch(`${url}/api/chats/${chat.id}/workspace-html-preview?path=dashboard.html`);
+    assert.equal(htmlRes.status, 200);
+    const csp = htmlRes.headers.get('content-security-policy') || '';
+    assert.ok(csp.includes('sandbox allow-scripts allow-forms'), `Expected null-origin CSP sandbox, got: ${csp}`);
+    assert.equal(csp.includes('allow-same-origin'), false, 'HTML preview CSP must NEVER include allow-same-origin');
+    assert.ok(csp.includes("connect-src 'none'"), 'HTML preview CSP must block outbound network beacons');
+    assert.equal(htmlRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+    const bodyTxt = await htmlRes.text();
+    assert.ok(bodyTxt.includes('<h1>Cutout Deck</h1>'));
+  } finally {
+    await srv.stop();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

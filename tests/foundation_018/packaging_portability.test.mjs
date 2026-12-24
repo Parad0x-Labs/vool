@@ -151,7 +151,7 @@ async function startCustomMockOllama(handlerFn = null) {
 }
 
 test('F018-1: Candidate identity (1.0.0 / 41866 / vool-desktop / VOOL v0.45), zero dependencies, and strict CSP DOM safety', () => {
-  assert.equal(APP_VERSION, '1.0.2');
+  assert.equal(APP_VERSION, '1.0.3');
   const savedPort = process.env.GOBLIN_PORT;
   delete process.env.GOBLIN_PORT;
   try {
@@ -163,7 +163,7 @@ test('F018-1: Candidate identity (1.0.0 / 41866 / vool-desktop / VOOL v0.45), ze
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.2');
+  assert.equal(pkg.version, '1.0.3');
   assert.equal(pkg.engines?.node, '>=22.13.0');
   assert.equal(pkg.dependencies, undefined, 'Must add zero runtime npm dependencies');
   assert.equal(pkg.devDependencies, undefined, 'Must add zero dev npm dependencies');

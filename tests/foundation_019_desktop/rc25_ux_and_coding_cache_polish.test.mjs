@@ -517,7 +517,7 @@ test('F019-32.4 (UX-3, README Benchmark & <= +35 Net src/ LOC Zero-Bloat Gate): 
   }
 
   // 3. README 8-Family Benchmark & RC25 Zero-Bloat Gate vs foundation-019-desktop-rc24-frozen
-  assert.equal(APP_VERSION, '1.0.2');
+  assert.equal(APP_VERSION, '1.0.3');
   assert.equal(DEFAULT_PORT, 41866);
   const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
   for (const needle of ['8-Family Iterative Coding', '6,876,162', '83.4%', '$0.3487', 'tencent/hy4-flash']) {

@@ -3581,8 +3581,270 @@ function makeWorkspaceImageResolver(chatId, turnStamp = '') {
   };
 }
 
-const DELIVERABLE_FILE_RE = /\.(?:pdf|xlsx|csv|tsv|docx|doc|rtf|odt|pptx|zip|tar\.gz|tgz|tar|gz)$/i;
+const DELIVERABLE_FILE_RE = /\.(?:pdf|xlsx|csv|tsv|docx|doc|rtf|odt|pptx|zip|tar\.gz|tgz|tar|gz|html?)$/i;
 const deliverablePreviewCache = new Map();
+const sandboxedHtmlWindows = new WeakSet();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('message', (event) => {
+    if (!event?.source || !sandboxedHtmlWindows.has(event.source)) return;
+    if ('Origin' in globalThis) {
+      try { if (!globalThis.Origin.from(event).opaque) return; } catch {}
+    } else if (event.origin !== 'null') {
+      return;
+    }
+    const promptTxt = typeof event.data?.voolPrompt === 'string' ? event.data.voolPrompt.trim().slice(0, 4000) : '';
+    if (!promptTxt || !els.composerInput) return;
+    els.composerInput.value = promptTxt;
+    state.draftRevision += 1;
+    autoResizeComposer();
+    updateComposerState();
+    els.composerInput.focus();
+    setBanner('Prefilled chat composer from inline preview — press Enter to send.', { autoClearMs: 4000 });
+  });
+}
+
+let voolCardUidSeq = 0;
+
+function renderVoolCardsOrFallback(rawJson, doc = document) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawJson || '').trim());
+  } catch {
+    return null;
+  }
+  const cards = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.cards)
+      ? parsed.cards
+      : parsed && typeof parsed === 'object' && (parsed.title || parsed.handle || parsed.author || parsed.quote || parsed.draft || parsed.reply || parsed.text)
+        ? [parsed]
+        : null;
+  if (!cards || cards.length === 0) return null;
+
+  const deck = doc.createElement('section');
+  deck.className = 'vool-cards-deck';
+  if (typeof parsed?.title === 'string' && Array.isArray(parsed?.cards) && parsed.title.trim()) {
+    const deckHdr = doc.createElement('div');
+    deckHdr.className = 'vool-cards-deck-title mono';
+    deckHdr.textContent = parsed.title.trim();
+    deck.appendChild(deckHdr);
+  }
+
+  cards.slice(0, 24).forEach((rawCard, idx) => {
+    if (!rawCard || typeof rawCard !== 'object') return;
+    const cid = String(rawCard.id ?? idx + 1).trim() || String(idx + 1);
+    const uid = `vcard-${++voolCardUidSeq}-${cid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const title = String(rawCard.title || rawCard.target || rawCard.handle || rawCard.author || `Card #${cid}`).trim();
+    const meta = String(rawCard.meta || rawCard.metrics || rawCard.subtitle || '').trim();
+    const quote = String(rawCard.quote ?? rawCard.post ?? rawCard.source_text ?? rawCard.context ?? '').trim();
+    const rawDraft = rawCard.draft ?? rawCard.reply ?? rawCard.text;
+    const hasDraft = typeof rawDraft === 'string';
+    const initDraft = hasDraft ? rawDraft : '';
+    const maxChars = Math.max(0, Math.floor(Number(rawCard.max_chars ?? rawCard.char_limit ?? rawCard.limit) || 0));
+    const note = String(rawCard.note || rawCard.critique || '').trim();
+    const url = String(rawCard.url || rawCard.link || '').trim();
+    const badges = Array.isArray(rawCard.badges || rawCard.tags) ? (rawCard.badges || rawCard.tags).map((b) => String(b || '').trim()).filter(Boolean) : [];
+    const initSkipped = Boolean(rawCard.skip || badges.some((b) => /^skip$/i.test(b)));
+    const primaryLabel = String(rawCard.primary_label || rawCard.action_label || (hasDraft ? 'Post / Dry-Run' : 'Approve')).trim();
+
+    const cardEl = doc.createElement('article');
+    cardEl.className = `vool-action-card${initSkipped ? ' is-skipped' : ''}`;
+    cardEl.dataset.voolCardId = cid;
+
+    const head = doc.createElement('div');
+    head.className = 'vool-card-head';
+    const headLeft = doc.createElement('div');
+    headLeft.className = 'vool-card-head-left';
+    const idxPill = doc.createElement('span');
+    idxPill.className = 'vool-card-idx mono';
+    idxPill.textContent = `#${cid}`;
+    const titleEl = doc.createElement('span');
+    titleEl.className = 'vool-card-title';
+    titleEl.textContent = title;
+    headLeft.append(idxPill, titleEl);
+    if (meta) {
+      const metaEl = doc.createElement('span');
+      metaEl.className = 'vool-card-meta mono';
+      metaEl.textContent = meta;
+      headLeft.appendChild(metaEl);
+    }
+
+    const headRight = doc.createElement('div');
+    headRight.className = 'vool-card-badges';
+    for (const b of badges.slice(0, 5)) {
+      const bEl = doc.createElement('span');
+      const tone = /ally|partner/i.test(b) ? ' is-ally' : /ready|ok|pass/i.test(b) ? ' is-ready' : /over|warn|block|skip/i.test(b) ? ' is-warn' : '';
+      bEl.className = `vool-card-badge mono${tone}`;
+      bEl.textContent = b;
+      headRight.appendChild(bEl);
+    }
+    if (url && isSafeHttpUrl(url)) {
+      const openLink = doc.createElement('a');
+      openLink.className = 'btn btn-xs vool-card-link';
+      openLink.href = url;
+      openLink.target = '_blank';
+      openLink.rel = 'noopener noreferrer';
+      openLink.textContent = 'Open ↗';
+      headRight.appendChild(openLink);
+    }
+    head.append(headLeft, headRight);
+    cardEl.appendChild(head);
+
+    const bodyWrap = doc.createElement('div');
+    bodyWrap.className = 'vool-card-body';
+
+    if (quote) {
+      const quoteBox = doc.createElement('blockquote');
+      quoteBox.className = 'vool-card-quote';
+      quoteBox.textContent = quote;
+      bodyWrap.appendChild(quoteBox);
+    }
+
+    let draftInput = null;
+    const syncCounter = (val, counterEl, taEl) => {
+      const len = Array.from(String(val || '')).length;
+      if (maxChars > 0) {
+        const over = len - maxChars;
+        counterEl.textContent = over > 0 ? `⚠ ${len}/${maxChars} (${over} over)` : `✏️ ${len}/${maxChars}`;
+        counterEl.classList.toggle('is-over', over > 0);
+        if (over > 0) taEl.setAttribute('aria-invalid', 'true');
+        else taEl.removeAttribute('aria-invalid');
+      } else {
+        counterEl.textContent = `✏️ ${len} chars`;
+      }
+    };
+
+    if (hasDraft) {
+      const draftWrap = doc.createElement('div');
+      draftWrap.className = 'vool-card-draft-wrap';
+      const lblRow = doc.createElement('div');
+      lblRow.className = 'vool-card-draft-bar';
+      const lbl = doc.createElement('label');
+      lbl.className = 'vool-card-draft-label';
+      lbl.setAttribute('for', `${uid}-draft`);
+      lbl.textContent = String(rawCard.draft_label || 'Editable Reply / Draft');
+      const counterEl = doc.createElement('span');
+      counterEl.className = 'vool-card-counter mono';
+      lblRow.append(lbl, counterEl);
+
+      draftInput = doc.createElement('textarea');
+      draftInput.id = `${uid}-draft`;
+      draftInput.name = `${uid}-draft`;
+      draftInput.className = 'text-input vool-card-textarea';
+      draftInput.rows = Math.min(6, Math.max(2, Math.ceil((initDraft.length || 60) / 78)));
+      draftInput.value = initDraft;
+      syncCounter(initDraft, counterEl, draftInput);
+      draftInput.addEventListener('input', () => syncCounter(draftInput.value, counterEl, draftInput));
+      draftWrap.append(lblRow, draftInput);
+      bodyWrap.appendChild(draftWrap);
+    }
+
+    if (note) {
+      const noteEl = doc.createElement('div');
+      noteEl.className = 'vool-card-note';
+      noteEl.textContent = `Note: ${note}`;
+      bodyWrap.appendChild(noteEl);
+    }
+
+    const actionsRow = doc.createElement('div');
+    actionsRow.className = 'vool-card-actions';
+    const statusChip = doc.createElement('span');
+    statusChip.className = 'vool-card-sent-chip mono hidden';
+
+    const primaryBtn = doc.createElement('button');
+    primaryBtn.type = 'button';
+    primaryBtn.className = 'btn-primary-sm';
+    primaryBtn.textContent = primaryLabel;
+
+    const redoBtn = doc.createElement('button');
+    redoBtn.type = 'button';
+    redoBtn.className = 'btn-sm';
+    redoBtn.textContent = '↻ Redo + Comment';
+    redoBtn.setAttribute('aria-expanded', 'false');
+
+    const skipBtn = doc.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.className = 'btn-sm';
+    skipBtn.textContent = initSkipped ? '↺ Unskip' : 'Skip';
+
+    const redoBar = doc.createElement('div');
+    redoBar.className = 'vool-card-redo-bar hidden';
+    const redoLbl = doc.createElement('label');
+    redoLbl.className = 'sr-only';
+    redoLbl.setAttribute('for', `${uid}-redo`);
+    redoLbl.textContent = `Feedback to redo ${title}`;
+    const redoInp = doc.createElement('input');
+    redoInp.id = `${uid}-redo`;
+    redoInp.name = `${uid}-redo`;
+    redoInp.type = 'text';
+    redoInp.className = 'text-input vool-card-redo-input';
+    redoInp.placeholder = 'What feels wrong or what angle should VOOL take? (Enter to send)';
+    const sendRedoBtn = doc.createElement('button');
+    sendRedoBtn.type = 'button';
+    sendRedoBtn.className = 'btn-primary-sm';
+    sendRedoBtn.textContent = 'Send Redo';
+    redoBar.append(redoLbl, redoInp, sendRedoBtn);
+
+    const dispatchCardTurn = async (actionKind, extraNote = '') => {
+      const liveText = draftInput ? draftInput.value.trim() : '';
+      if (actionKind === 'approve' && maxChars > 0 && Array.from(liveText).length > maxChars) {
+        draftInput?.focus();
+        setBanner(`Card #${cid} is ${Array.from(liveText).length - maxChars} chars over the ${maxChars}-char limit — trim it inline or click "↻ Redo + Comment".`, { isError: true });
+        return;
+      }
+      const refUrl = url ? ` (${url})` : '';
+      const msg =
+        actionKind === 'redo'
+          ? `Card #${cid} (${title}${refUrl}) — REDO REQUESTED.\nWhy / new angle: ${extraNote || 'Rewrite sharper and tighter.'}${liveText ? `\nPrevious draft:\n${liveText}` : ''}`
+          : `Card #${cid} (${title}${refUrl}) — ${primaryLabel.toUpperCase()} APPROVED.${liveText ? `\nExact text:\n${liveText}` : ''}`;
+      primaryBtn.disabled = true;
+      sendRedoBtn.disabled = true;
+      try {
+        await sendMessage(msg, { attachmentIds: [] });
+        statusChip.textContent = actionKind === 'redo' ? '✓ Redo sent to chat' : `✓ ${primaryLabel} sent to chat`;
+        statusChip.classList.remove('hidden');
+        redoBar.classList.add('hidden');
+        redoBtn.setAttribute('aria-expanded', 'false');
+      } finally {
+        primaryBtn.disabled = false;
+        sendRedoBtn.disabled = false;
+      }
+    };
+
+    primaryBtn.addEventListener('click', () => dispatchCardTurn('approve'));
+    redoBtn.addEventListener('click', () => {
+      const nextOpen = redoBar.classList.contains('hidden');
+      redoBar.classList.toggle('hidden', !nextOpen);
+      redoBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      if (nextOpen) redoInp.focus();
+    });
+    const submitRedo = () => {
+      const why = redoInp.value.trim();
+      if (!why) { redoInp.focus(); return; }
+      dispatchCardTurn('redo', why);
+    };
+    sendRedoBtn.addEventListener('click', submitRedo);
+    redoInp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        ev.preventDefault();
+        submitRedo();
+      }
+    });
+    skipBtn.addEventListener('click', () => {
+      const nowSkipped = !cardEl.classList.contains('is-skipped');
+      cardEl.classList.toggle('is-skipped', nowSkipped);
+      skipBtn.textContent = nowSkipped ? '↺ Unskip' : 'Skip';
+    });
+
+    actionsRow.append(primaryBtn, redoBtn, skipBtn, statusChip);
+    bodyWrap.append(actionsRow, redoBar);
+    cardEl.appendChild(bodyWrap);
+    deck.appendChild(cardEl);
+  });
+
+  return deck.children.length > 0 ? deck : null;
+}
 
 function extractTurnDeliverablePaths(turnToolCalls, wsRoot = '') {
   if (!Array.isArray(turnToolCalls)) return [];
@@ -3605,7 +3867,7 @@ function extractTurnDeliverablePaths(turnToolCalls, wsRoot = '') {
       if (targets.length > 0) pushRel(targets.at(-1));
     } else if (tc.tool_name === 'shell_run') {
       const cmd = String(tc.args_redacted?.command || '');
-      for (const tok of cmd.matchAll(/(?:^|[\s"'=])([A-Za-z0-9._/-]+\.(?:pdf|xlsx|csv|tsv|docx|rtf|pptx|zip|tar\.gz|tgz|tar|gz))(?=$|[\s"';&|)])/gi)) {
+      for (const tok of cmd.matchAll(/(?:^|[\s"'=])([A-Za-z0-9._/-]+\.(?:pdf|xlsx|csv|tsv|docx|rtf|pptx|zip|tar\.gz|tgz|tar|gz|html?))(?=$|[\s"';&|)])/gi)) {
         pushRel(tok[1]);
       }
     }
@@ -3790,6 +4052,27 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
         }
         body.appendChild(listEl);
       }
+      return;
+    }
+
+    if (data.kind === 'html') {
+      subMetaEl.textContent = `${sizeTxt} · Sandboxed Live Preview`;
+      const htmlUrl = `/api/chats/${encodeURIComponent(chatId)}/workspace-html-preview?path=${encodeURIComponent(relPath)}&v=${encodeURIComponent(data.sha256 || turnStamp)}`;
+      const det = document.createElement('details');
+      det.className = 'deliverable-doc-details deliverable-html-details';
+      det.open = true;
+      det.appendChild(makeEl('summary', {}, '▶ Interactive In-Chat Preview (Sandboxed · 0 Network / 0 Keychain Access)'));
+      const frame = document.createElement('iframe');
+      frame.className = 'deliverable-html-iframe';
+      frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.title = `${relPath} — Sandboxed Preview`;
+      frame.src = htmlUrl;
+      frame.addEventListener('load', () => {
+        if (frame.contentWindow) sandboxedHtmlWindows.add(frame.contentWindow);
+      });
+      det.appendChild(frame);
+      body.appendChild(det);
       return;
     }
 
@@ -4739,6 +5022,7 @@ function buildTurnElement(turn) {
     mdBox.appendChild(
       renderMarkdownToFragment(turn.assistant_text, {
         chartRenderer: renderChartOrSafeFallback,
+        cardsRenderer: renderVoolCardsOrFallback,
         allowSafeBreak: state.design !== 'baseline',
         autoLinkSolanaCluster: detectTurnSolanaCluster(turn, turnToolCalls),
         resolveWorkspaceImage: wsImgResolver,
@@ -7784,7 +8068,9 @@ async function createNewChat() {
 }
 
 async function uploadFiles(fileList) {
-  if (!state.activeChatId || !fileList?.length) return;
+  if (!fileList?.length) return;
+  if (!state.activeChatId) await createNewChat();
+  if (!state.activeChatId) return;
   const targetChatId = state.activeChatId;
   for (const file of Array.from(fileList)) {
     try {
@@ -9989,6 +10275,7 @@ async function consumeSseStream(res, liveTurn, liveEl) {
     mdBoxEl.appendChild(
       renderMarkdownToFragment(liveTurn.assistant_text, {
         chartRenderer: renderChartOrSafeFallback,
+        cardsRenderer: renderVoolCardsOrFallback,
         allowSafeBreak: state.design !== 'baseline',
         resolveWorkspaceImage: makeWorkspaceImageResolver(state.activeChatId, liveTurn.id || ''),
       }),
@@ -10321,7 +10608,8 @@ function flushActiveLiveTurnDom(chatId) {
       mdBox.appendChild(
         renderMarkdownToFragment(lt.assistant_text, {
           onCopyCode: (code, btn) => copyTextSafe(code, btn),
-          onRenderChart: (rawSpec) => renderChartOrSafeFallback(rawSpec),
+          chartRenderer: renderChartOrSafeFallback,
+          cardsRenderer: renderVoolCardsOrFallback,
           allowSafeBreak: state.design !== 'baseline',
           resolveWorkspaceImage: makeWorkspaceImageResolver(state.activeChatId, lt.id || ''),
         }),
@@ -11372,10 +11660,16 @@ els.fileInput.addEventListener('change', async () => {
 function clearDragActive() {
   els.mainPane.classList.remove('drag-active');
 }
-els.mainPane.addEventListener('dragover', (e) => {
-  const types = Array.from(e.dataTransfer?.types || []);
-  if (!types.includes('Files')) return;
+function hasDraggedFiles(dt) {
+  if (!dt) return false;
+  const types = Array.from(dt.types || []);
+  if (types.includes('Files') || types.includes('public.file-url') || types.includes('text/uri-list')) return true;
+  return Array.from(dt.items || []).some((it) => it.kind === 'file');
+}
+window.addEventListener('dragover', (e) => {
+  if (!hasDraggedFiles(e.dataTransfer)) return;
   e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   els.mainPane.classList.add('drag-active');
 });
 els.mainPane.addEventListener('dragleave', (e) => {
@@ -11383,10 +11677,30 @@ els.mainPane.addEventListener('dragleave', (e) => {
     clearDragActive();
   }
 });
-els.mainPane.addEventListener('drop', async (e) => {
+window.addEventListener('drop', async (e) => {
+  if (!hasDraggedFiles(e.dataTransfer) && !e.dataTransfer?.files?.length) return;
   e.preventDefault();
   clearDragActive();
   if (e.dataTransfer?.files?.length) await uploadFiles(e.dataTransfer.files);
+});
+document.addEventListener('paste', async (e) => {
+  if (state.activeView !== 'chat') return;
+  const activeTag = document.activeElement?.tagName || '';
+  const activeInDialog = Boolean(document.activeElement?.closest?.('dialog[open]'));
+  if (activeInDialog) return;
+  if ((activeTag === 'INPUT' || activeTag === 'TEXTAREA') && document.activeElement !== els.composerInput) return;
+  const items = Array.from(e.clipboardData?.items || []).filter((it) => it.kind === 'file');
+  const rawFiles = items.map((it) => it.getAsFile()).filter(Boolean);
+  const fallbackFiles = rawFiles.length > 0 ? rawFiles : Array.from(e.clipboardData?.files || []);
+  if (fallbackFiles.length === 0) return;
+  e.preventDefault();
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15);
+  const normalized = fallbackFiles.map((f, idx) => {
+    if (f.name && !/^image\.(?:png|jpe?g|webp|gif)$/i.test(f.name)) return f;
+    const ext = (f.type || '').split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+    return new File([f], `screenshot-${stamp}${fallbackFiles.length > 1 ? `-${idx + 1}` : ''}.${ext}`, { type: f.type || 'image/png' });
+  });
+  await uploadFiles(normalized);
 });
 window.addEventListener('dragend', clearDragActive);
 window.addEventListener('blur', clearDragActive);

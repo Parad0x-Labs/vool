@@ -6,6 +6,14 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.0.3] — 2026-12-24 (`VOOL Goblin v1.0.3` Native In-Chat Action Cards, Live HTML Preview & Drag/Paste Patch)
+
+- **Native Interactive In-Chat Cutout Cards (`public/markdown.js`, `public/app.js`, `public/styles.css`):** Added ` ```vool-cards ` declarative pure-DOM interactive card decks directly inside chat messages — complete with source quote cutouts, status pills, live character-counted editable draft `<textarea>` fields, and 1-click `Post / Dry-Run`, inline `↻ Redo + Comment`, and `Skip` actions that dispatch straight back into the active chat without opening an external browser.
+- **Sandboxed Null-Origin `.html` Live Preview (`src/server.mjs`, `public/app.js`):** Added `GET /api/chats/:id/workspace-html-preview` with HTTP `Content-Security-Policy: sandbox allow-scripts allow-forms; connect-src 'none'` (`0` `allow-same-origin`, `0` network, `0` session/Keychain exposure) and opaque-origin `postMessage` composer prefill so workspace `.html` dashboards and mini-apps preview live inside chat.
+- **Desktop Drag-and-Drop & `Cmd+V` Clipboard Screenshot Paste (`desktop/src-tauri/tauri.conf.json`, `public/app.js`):** Disabled Tauri v2's native file-drop swallow (`dragDropEnabled: false`) so Finder files and macOS floating screenshot thumbnails drop directly into chat attachments, and added `Cmd+V` / `Ctrl+V` clipboard image/file paste on the chat composer.
+
+---
+
 ## [1.0.2] — 2026-12-24 (`VOOL Goblin v1.0.2` Stability, Full YOLO & Multi-Model Meter Patch)
 
 - **WebKit Streaming Markdown Infinite-Loop Freeze Fix (`public/markdown.js`):** Fixed a block-starter vs. paragraph-stopper mismatch on multi-word code fence info strings (` ```bash # comment `) and inline triple-backtick spans that could lock the renderer timer in an infinite DOM allocation loop during streaming.

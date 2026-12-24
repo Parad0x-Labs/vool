@@ -2750,6 +2750,27 @@ export function createGoblinServer(overrides = {}) {
         return;
       }
 
+      const wsHtmlPrevMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-html-preview$/);
+      if (wsHtmlPrevMatch && method === 'GET') {
+        const resolved = resolveConfinedChatDeliverable(wsHtmlPrevMatch[1], url.searchParams.get('path'));
+        if (!resolved.ok) return sendJson(res, resolved.status, { error: resolved.error });
+        const extH = path.extname(resolved.realFile).toLowerCase();
+        if (extH !== '.html' && extH !== '.htm') return sendJson(res, 415, { error: 'Target file is not an HTML document.' });
+        const buf = fs.readFileSync(resolved.realFile);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': buf.length,
+          'X-Frame-Options': 'SAMEORIGIN',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+          'Cache-Control': 'private, no-cache',
+          'Content-Security-Policy': "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'",
+        });
+        res.end(buf);
+        return;
+      }
+
       const wsDelivPrevMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-deliverable-preview$/);
       if (wsDelivPrevMatch && method === 'GET') {
         const resolved = resolveConfinedChatDeliverable(wsDelivPrevMatch[1], url.searchParams.get('path'));
@@ -2825,6 +2846,15 @@ export function createGoblinServer(overrides = {}) {
             entry_count: archRes.entry_count ?? 0,
             uncompressed_bytes: archRes.uncompressed_bytes ?? null,
             entries: Array.isArray(archRes.entries) ? archRes.entries.slice(0, 32) : [],
+          });
+        }
+        if (ext === '.html' || ext === '.htm') {
+          return sendJson(res, 200, {
+            ...base,
+            kind: 'html',
+            badge: 'HTML',
+            can_render_iframe: true,
+            text_preview: !buf.includes(0) ? buf.toString('utf8').slice(0, 1200) : '',
           });
         }
         return sendJson(res, 200, {
