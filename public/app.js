@@ -4061,7 +4061,7 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
     card.appendChild(
       buildExtensionSecretsEditor(
         payload.id,
-        payload.required_secrets.map((k) => ({ env_name: k, secret_key: `ext:${payload.id}:${k}`, configured: false })),
+        payload.required_secrets.map((k) => ({ env_name: k, secret_key: `ext:${payload.id}:${k}`, configured: isSecretConfiguredInStatus(`ext:${payload.id}:${k}`) })),
       ),
     );
   }
@@ -4085,7 +4085,22 @@ function buildSkillSaveApprovalCard(plan, opts = {}) {
       btn.textContent = 'Deny';
     }
     btn.disabled = isChatRunning(state.activeChatId) || st.inFlight;
-    btn.addEventListener('click', () => resolveApproval(plan.id, choice));
+    btn.addEventListener('click', async () => {
+      if (choice !== 'deny' && Boolean(payload.pin_required)) {
+        const setPinMode = !state.actionPinConfigured;
+        const pinRes = await promptActionPinModal({
+          titleText: `Action PIN required for ${displayName}`,
+          descText: setPinMode
+            ? 'Create a 4–6 digit Action PIN right here to approve & protect this high-risk skill.'
+            : `Enter your 4–6 digit Action PIN to approve ${isUpdate ? 'updating' : 'saving'} ${displayName}.`,
+          setPinMode,
+        });
+        if (!pinRes?.pin) return;
+        await resolveApproval(plan.id, choice, { actionPin: pinRes.pin, setActionPin: Boolean(pinRes.setActionPin) });
+        return;
+      }
+      await resolveApproval(plan.id, choice);
+    });
     actions.appendChild(btn);
   }
   card.appendChild(actions);
@@ -11779,19 +11794,34 @@ if (els.actionPinSaveBtn) {
     const newPin = String(els.actionPinNewInput?.value || '').trim();
     const curPin = String(els.actionPinCurrentInput?.value || '').trim();
     if (!/^[0-9]{4,6}$/.test(newPin)) {
-      if (els.actionPinMsg) els.actionPinMsg.textContent = 'Action PIN must be 4 to 6 numeric digits (0–9).';
+      els.actionPinNewInput?.setAttribute('aria-invalid', 'true');
+      els.actionPinNewInput?.focus();
+      const msg = '✗ Action PIN must be 4 to 6 numeric digits (0–9).';
+      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
+      setBanner(msg);
+      return;
+    }
+    if (state.actionPinConfigured && !/^[0-9]{4,6}$/.test(curPin)) {
+      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'true');
+      els.actionPinCurrentInput?.focus();
+      const msg = '✗ Enter your current 4–6 digit Action PIN in the first box to change it.';
+      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
+      setBanner(msg);
       return;
     }
     try {
-      const res = await api('/api/security/action-pin', {
-        method: 'POST',
-        body: JSON.stringify({ current_pin: curPin, new_pin: newPin }),
-      });
+      const res = await api('/api/security/action-pin', { method: 'POST', body: JSON.stringify({ current_pin: curPin, new_pin: newPin }) });
+      els.actionPinNewInput?.setAttribute('aria-invalid', 'false');
+      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'false');
       state.actionPinConfigured = Boolean(res.action_pin_configured);
       renderActionPinSettingsUi();
-      if (els.actionPinMsg) els.actionPinMsg.textContent = 'High-Risk Action PIN saved in OS Keychain.';
+      const okMsg = '✓ High-Risk Action PIN saved & active in OS Keychain.';
+      if (els.actionPinMsg) els.actionPinMsg.textContent = okMsg;
+      setBanner(okMsg);
     } catch (err) {
-      if (els.actionPinMsg) els.actionPinMsg.textContent = err.message || 'Failed updating Action PIN.';
+      const failMsg = `✗ ${err.message || 'Failed updating Action PIN.'}`;
+      if (els.actionPinMsg) els.actionPinMsg.textContent = failMsg;
+      setBanner(failMsg);
     }
   });
 }
@@ -11799,16 +11829,26 @@ if (els.actionPinSaveBtn) {
 if (els.actionPinClearBtn) {
   els.actionPinClearBtn.addEventListener('click', async () => {
     const curPin = String(els.actionPinCurrentInput?.value || '').trim();
+    if (state.actionPinConfigured && !/^[0-9]{4,6}$/.test(curPin)) {
+      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'true');
+      els.actionPinCurrentInput?.focus();
+      const msg = '✗ Enter your current 4–6 digit Action PIN to clear it.';
+      if (els.actionPinMsg) els.actionPinMsg.textContent = msg;
+      setBanner(msg);
+      return;
+    }
     try {
-      const res = await api('/api/security/action-pin', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'clear', current_pin: curPin }),
-      });
+      const res = await api('/api/security/action-pin', { method: 'POST', body: JSON.stringify({ action: 'clear', current_pin: curPin }) });
+      els.actionPinCurrentInput?.setAttribute('aria-invalid', 'false');
       state.actionPinConfigured = Boolean(res.action_pin_configured);
       renderActionPinSettingsUi();
-      if (els.actionPinMsg) els.actionPinMsg.textContent = 'High-Risk Action PIN cleared.';
+      const okMsg = '✓ High-Risk Action PIN cleared from OS Keychain.';
+      if (els.actionPinMsg) els.actionPinMsg.textContent = okMsg;
+      setBanner(okMsg);
     } catch (err) {
-      if (els.actionPinMsg) els.actionPinMsg.textContent = err.message || 'Enter current PIN to clear.';
+      const failMsg = `✗ ${err.message || 'Enter current PIN to clear.'}`;
+      if (els.actionPinMsg) els.actionPinMsg.textContent = failMsg;
+      setBanner(failMsg);
     }
   });
 }

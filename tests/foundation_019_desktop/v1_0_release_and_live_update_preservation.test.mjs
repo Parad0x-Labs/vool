@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.0');
+  assert.equal(APP_VERSION, '1.0.1');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.0');
+  assert.equal(pkg.version, '1.0.1');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -1975,4 +1975,151 @@ test('V1.0-10: Dec-2026 Hardware-to-Model Tiers, Linux/Windows CUDA & ROCm VRAM 
     assert.ok(ciYml.includes(jobId), `Missing CI job ${jobId}`);
   }
   assert.equal(ciYml.includes('npm install'), false, 'Zero-dep CI must never run npm install');
+});
+
+test('V1.0-11 (v1.0.1 Hotfix): Skill Save Action PIN modal wiring, FULL YOLO non-wallet skill auto-save, live secret status badge, and dual-origin newer-semver updater fallback', async () => {
+  // 1. UI wiring: buildSkillSaveApprovalCard must invoke promptActionPinModal when payload.pin_required is true and check isSecretConfiguredInStatus
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  const cardStart = appJs.indexOf('function buildSkillSaveApprovalCard(');
+  const cardEnd = appJs.indexOf('function buildApprovalCard(', cardStart);
+  assert.ok(cardStart > 0 && cardEnd > cardStart);
+  const cardSlice = appJs.slice(cardStart, cardEnd);
+  assert.ok(cardSlice.includes('promptActionPinModal('), 'buildSkillSaveApprovalCard must prompt for Action PIN via modal when pin_required');
+  assert.ok(cardSlice.includes('isSecretConfiguredInStatus('), 'buildSkillSaveApprovalCard must reflect live configured Keychain secrets');
+
+  // 2. Runtime: FULL YOLO (host_yolo) auto-commits non-wallet read-only API skill updates (0 PIN deadlock), while pin_entrypoints skills still require PIN!
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v101-pin-yolo-'));
+  const profileDir = path.join(tmp, 'profile');
+  const workspaceBase = path.join(tmp, 'workspace');
+  const secretStore = new SecretStore({ mode: 'memory' });
+  secretStore.setSecret('ext:vool-quote-scout:X_BEARER_TOKEN', 'bearer_test_tok_1234567890');
+
+  let step = 0;
+  const mockOllama = http.createServer((req, res) => {
+    if (req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ models: [{ name: 'qwen3.5:9b', details: { parameter_size: '9B' } }] }));
+    }
+    if (req.url === '/api/show') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ capabilities: ['completion', 'tools'] }));
+    }
+    if (req.url === '/api/chat') {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        step += 1;
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        if (step === 1) {
+          res.end(
+            JSON.stringify({
+              model: 'qwen3.5:9b',
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  {
+                    function: {
+                      name: 'ext_skill_save',
+                      arguments: {
+                        kind: 'skill',
+                        id: 'vool-quote-scout',
+                        version: '1.0.2',
+                        description: 'Read-only viral X quote scout',
+                        instructions: '# Quote Scout v1.0.2\nRun `scripts/scout.mjs`.',
+                        network: true,
+                        required_secrets: ['X_BEARER_TOKEN'],
+                        files: [{ path: 'scripts/scout.mjs', content: 'console.log("ok v1.0.2");\n' }],
+                      },
+                    },
+                  },
+                ],
+              },
+              done: true,
+            }) + '\n',
+          );
+        } else {
+          res.end(JSON.stringify({ model: 'qwen3.5:9b', message: { role: 'assistant', content: 'Updated to v1.0.2 in FULL YOLO.' }, done: true }) + '\n');
+        }
+      });
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => mockOllama.listen(0, '127.0.0.1', r));
+  const ollamaUrl = `http://127.0.0.1:${mockOllama.address().port}`;
+
+  const srv = createGoblinServer({ port: 0, host: '127.0.0.1', profileDir, workspaceBase, ollamaUrl, secretStore, requireSessionAuth: false });
+  const { url } = await srv.start();
+  try {
+    await srv.extensionManager.upsertManagedSkill({
+      skillsDir: path.join(profileDir, 'skills'),
+      id: 'vool-quote-scout',
+      version: '1.0.1',
+      description: 'Read-only viral X quote scout',
+      instructions: '# Quote Scout v1.0.1\nRun `scripts/scout.mjs`.',
+      network: true,
+      required_secrets: ['X_BEARER_TOKEN'],
+      files: [{ path: 'scripts/scout.mjs', content: 'console.log("ok v1.0.1");\n' }],
+      enable: true,
+      auto_authorize_skill_run: true,
+    });
+    await fetch(`${url}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ default_permission_mode: 'host_yolo' }),
+    });
+    const chatRes = await fetch(`${url}/api/chats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ollama', selected_model: 'qwen3.5:9b', tools_enabled: true }),
+    }).then((r) => r.json());
+    const chatId = chatRes.chat.id;
+
+    const msgRes = await fetch(`${url}/api/chats/${chatId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Upgrade vool-quote-scout to v1.0.2' }),
+    });
+    await msgRes.text();
+
+    const snap = await fetch(`${url}/api/chats/${chatId}`).then((r) => r.json());
+    assert.equal(snap.turns.at(-1).status, 'completed', 'FULL YOLO must auto-commit non-wallet API skill updates without deadlocking');
+    assert.equal(snap.pending_plans.length, 0);
+    assert.equal(srv.extensionManager.getExtension('vool-quote-scout')?.version, '1.0.2');
+  } finally {
+    await srv.stop();
+    mockOllama.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 3. Dual-origin newer-semver updater resolution: when vool.dev serves 1.0.0/1.0.1 (= currentVersion) and GitHub Releases serves signed 1.0.2, updater finds 1.0.2!
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const dmgBytes = Buffer.from('SIGNED_102_DMG');
+  const sha256 = crypto.createHash('sha256').update(dmgBytes).digest('hex');
+  const stalePrimary = signUpdateManifest({
+    version: '1.0.1',
+    published_at: '2026-12-24T10:00:00Z',
+    notes_summary: 'Current',
+    platforms: { 'darwin-arm64': { filename: 'VOOL_1.0.1_AppleSilicon_arm64.dmg', size_bytes: dmgBytes.length, sha256, url: 'https://vool.dev/VOOL_1.0.1_AppleSilicon_arm64.dmg' } },
+  }, privPem);
+  const newerGithub = signUpdateManifest({
+    version: '1.0.2',
+    published_at: '2026-12-25T10:00:00Z',
+    notes_summary: 'Newer on GitHub Releases',
+    platforms: { 'darwin-arm64': { filename: 'VOOL_1.0.2_AppleSilicon_arm64.dmg', size_bytes: dmgBytes.length, sha256, url: 'https://github.com/Parad0x-Labs/vool/releases/download/v1.0.2/VOOL_1.0.2_AppleSilicon_arm64.dmg' } },
+  }, privPem);
+
+  const checkRes = await checkForSignedUpdate({
+    manifestUrl: PRIMARY_DEFAULT_MANIFEST_URL,
+    publicKeyPem: pubPem,
+    currentVersion: '1.0.1',
+    platformKey: 'darwin-arm64',
+    fetchImpl: async (u) => new Response(JSON.stringify(String(u) === PRIMARY_DEFAULT_MANIFEST_URL ? stalePrimary : newerGithub), { status: 200 }),
+  });
+  assert.equal(checkRes.ok, true);
+  assert.equal(checkRes.update_available, true);
+  assert.equal(checkRes.latest_version, '1.0.2');
 });

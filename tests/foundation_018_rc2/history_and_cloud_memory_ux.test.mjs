@@ -503,5 +503,5 @@ test('F018RC2-2: Cloud memory sanitization confirms successful local memory_reme
 });
 
 test('F018RC2-3: Candidate identity (1.0.0) and ordinary-chat zero-overhead parity preserved', () => {
-  assert.equal(APP_VERSION, '1.0.0');
+  assert.equal(APP_VERSION, '1.0.1');
 });

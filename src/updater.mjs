@@ -179,87 +179,29 @@ function validatePlatformAsset(entry) {
     return { ok: false, error_code: 'invalid_size_bytes', error: 'Update asset size_bytes is invalid or exceeds 512 MiB cap.' };
   }
   const url = String(entry.url || '').trim();
-  if (!isAllowedUpdateAssetUrl(url)) {
-    return {
-      ok: false,
-      error_code: 'insecure_download_url',
-      error: 'Update asset URL must use HTTPS (or loopback HTTP in local tests).',
-    };
-  }
-  return {
-    ok: true,
-    asset: {
-      url,
-      sha256,
-      ...(rawSha3 ? { sha3_512: rawSha3 } : {}),
-      size_bytes: sizeBytes,
-      filename,
-    },
-  };
+  if (!isAllowedUpdateAssetUrl(url)) return { ok: false, error_code: 'insecure_download_url', error: 'Update asset URL must use HTTPS (or loopback HTTP in local tests).' };
+  return { ok: true, asset: { url, sha256, ...(rawSha3 ? { sha3_512: rawSha3 } : {}), size_bytes: sizeBytes, filename } };
 }
 
-async function fetchAndVerifySignedManifest({
-  manifestUrl,
-  _triedFallback = false,
-  publicKeyPem,
-  platformKey = null,
-  timeoutMs = 4500,
-  fetchImpl = globalThis.fetch,
-}) {
-  if (!isAllowedUpdateAssetUrl(manifestUrl)) {
-    return {
-      ok: false,
-      offline: false,
-      error_code: 'insecure_manifest_url',
-      error: 'Update manifest URL must use HTTPS (or loopback HTTP in local tests).',
-    };
-  }
-
+async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = false, publicKeyPem, platformKey = null, currentVersion = null, timeoutMs = 4500, fetchImpl = globalThis.fetch }) {
+  if (!isAllowedUpdateAssetUrl(manifestUrl)) return { ok: false, offline: false, error_code: 'insecure_manifest_url', error: 'Update manifest URL must use HTTPS (or loopback HTTP in local tests).' };
   let res;
   try {
-    // Zero telemetry: plain GET with zero machine/OS/user identifiers
-    res = await fetchImpl(manifestUrl, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    res = await fetchImpl(manifestUrl, { method: 'GET', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
-      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, timeoutMs, fetchImpl });
+      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
     }
-    return {
-      ok: false,
-      offline: true,
-      error_code: 'update_manifest_unreachable',
-      error: err?.message || 'Unable to reach update manifest URL.',
-    };
+    return { ok: false, offline: true, error_code: 'update_manifest_unreachable', error: err?.message || 'Unable to reach update manifest URL.' };
   }
-
-  if (
-    String(manifestUrl || '').trim().toLowerCase().startsWith('https://') &&
-    typeof res?.url === 'string' &&
-    res.url.length > 0 &&
-    !res.url.toLowerCase().startsWith('https://')
-  ) {
-    return {
-      ok: false,
-      offline: false,
-      error_code: 'insecure_redirect_blocked',
-      error: 'Update manifest HTTPS request was redirected to a non-HTTPS URL.',
-    };
+  if (String(manifestUrl || '').trim().toLowerCase().startsWith('https://') && typeof res?.url === 'string' && res.url.length > 0 && !res.url.toLowerCase().startsWith('https://')) {
+    return { ok: false, offline: false, error_code: 'insecure_redirect_blocked', error: 'Update manifest HTTPS request was redirected to a non-HTTPS URL.' };
   }
-
   if (!res.ok) {
     if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
-      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, timeoutMs, fetchImpl });
+      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
     }
-    return {
-      ok: false,
-      offline: true,
-      error_code: 'update_manifest_http_error',
-      status: res.status,
-      error: `Update manifest returned HTTP ${res.status}.`,
-    };
+    return { ok: false, offline: true, error_code: 'update_manifest_http_error', status: res.status, error: `Update manifest returned HTTP ${res.status}.` };
   }
 
   let manifest;
@@ -315,6 +257,11 @@ async function fetchAndVerifySignedManifest({
     validatedAsset = assetCheck.asset;
   }
 
+  if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL && currentVersion && compareUpdateSemver(latestVersion, currentVersion) <= 0) {
+    const fb = await fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
+    if (fb.ok && compareUpdateSemver(fb.latestVersion, latestVersion) > 0) return fb;
+  }
+
   return {
     ok: true,
     manifest,
@@ -337,6 +284,7 @@ export async function checkForSignedUpdate({
     manifestUrl,
     publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM,
     platformKey,
+    currentVersion,
     timeoutMs,
     fetchImpl,
   });
@@ -398,6 +346,7 @@ export async function downloadAndVerifySignedUpdate({
     manifestUrl,
     publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM,
     platformKey,
+    currentVersion,
     timeoutMs: Math.min(10_000, timeoutMs),
     fetchImpl,
   });

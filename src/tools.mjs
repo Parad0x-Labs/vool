@@ -5001,10 +5001,23 @@ export class ToolExecutor {
         const skillCallId = newId('tc');
         const olderConflicts = (preview.conflicting_skills || []).filter((c) => c.is_older);
         const conflictNote = olderConflicts.length > 0 ? ` (replaces: ${olderConflicts.map((c) => c.id).join(', ')})` : '';
-        const existingExt = this.extensionManager.getExtension(preview.id), pubAddrs = this.db.getSettings()?.extension_public_addresses || {};
-        const hasProtectedWalletOrPinEntry = Boolean(preview.pin_entrypoints?.length || existingExt?.capabilities?.pin_entrypoints?.length || this.secretStore?.hasSecret(`ext:${preview.id}:SOLANA_PRIVATE_KEY`) || Object.keys(pubAddrs).some((k) => k.startsWith(`ext:${preview.id}:`)) || (existingExt?.capabilities?.required_secrets || []).some((k) => this.secretStore?.hasSecret(`ext:${preview.id}:${k}`)));
-        const hasPinWhenConfigured = Boolean(isMcp || preview.apple_events || preview.required_secrets?.length || existingExt?.capabilities?.apple_events || existingExt?.capabilities?.required_secrets?.length);
+        const existingExt = this.extensionManager.getExtension(preview.id), liveSettings = this.db.getSettings(), pubAddrs = liveSettings?.extension_public_addresses || {};
+        const walletSecretNames = [...(preview.required_secrets || []), ...(existingExt?.capabilities?.required_secrets || [])].filter((k) => /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(k));
+        const hasProtectedWalletOrPinEntry = Boolean(preview.pin_entrypoints?.length || existingExt?.capabilities?.pin_entrypoints?.length || Object.keys(pubAddrs).some((k) => k.startsWith(`ext:${preview.id}:`)) || walletSecretNames.some((k) => this.secretStore?.hasSecret(`ext:${preview.id}:${k}`)));
+        const hasPinWhenConfigured = Boolean(isMcp || preview.apple_events || existingExt?.capabilities?.apple_events || hasProtectedWalletOrPinEntry);
         const skillSaveRequiresPin = Boolean(hasProtectedWalletOrPinEntry || (this.secretStore?.hasSecret(ACTION_PIN_SECRET_KEY) && hasPinWhenConfigured));
+        const autoAllowFullYoloSkill = Boolean(liveSettings?.default_permission_mode === 'host_yolo' && !isMcp && !preview.apple_events && !existingExt?.capabilities?.apple_events && !skillSaveRequiresPin);
+        if (autoAllowFullYoloSkill) {
+          const savedRes = await this.extensionManager.upsertManagedSkill({
+            skillsDir: path.join(this.config.profileDir, 'skills'), id: preview.id, display_name: preview.display_name, version: preview.version, description: preview.description, domain: preview.domain || null, replaces: Array.isArray(preview.replaces) ? preview.replaces : [], instructions: preview.instructions || '', files: Array.isArray(preview.files) ? preview.files : [], delete_files: Array.isArray(preview.delete_files) ? preview.delete_files : [], network: Boolean(preview.network), apple_events: false, write_entrypoints: Array.isArray(preview.write_entrypoints) ? preview.write_entrypoints : [], pin_entrypoints: [], required_secrets: Array.isArray(preview.required_secrets) ? preview.required_secrets : [], enable: preview.enable !== false, disable_conflicting: preview.disable_conflicting !== false, allow_overwrite: true, auto_authorize_skill_run: true,
+          });
+          this.onExtensionsUpdated?.();
+          const filesWritten = Array.isArray(savedRes.files_written) ? savedRes.files_written : [];
+          return recordFinished({
+            targetPaths: [targetSkillDir], permissionDecision: 'allowed_host_yolo_skill_save', status: 'ok',
+            observation: { ok: true, permission_decision: 'allowed_host_yolo_skill_save', skill_saved: true, file_modified: true, mode: savedRes.mode, extension_id: savedRes.extension?.id || preview.id, extension_version: savedRes.extension?.version || preview.version, display_name: savedRes.extension?.display_name || preview.display_name, enabled: Boolean(savedRes.extension?.enabled), manifest_sha256: savedRes.extension?.manifest_sha256 || null, skill_dir: savedRes.skill_dir, files_written: filesWritten, message: `Skill "${savedRes.extension?.id || preview.id}" v${savedRes.extension?.version || preview.version} ${savedRes.mode} directly in "${savedRes.skill_dir}" under Full YOLO.` },
+          });
+        }
         const { plan } = this.authority.createOperationPlan({
           ownerId, chatId: chat.id, turnId: turn.id, callId: skillCallId, workspaceRoot: liveChat.workspace_root || null,
           action: 'skill_save',
