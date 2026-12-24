@@ -20,10 +20,10 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/macOS_arm64_&_x64_·_Linux-Download_v1.0.0-ea580c?style=for-the-badge&labelColor=1c1917" alt="Download VOOL Goblin v1.0.0 for macOS and Linux" /></a>
+  <a href="#install"><img src="https://img.shields.io/github/v/release/Parad0x-Labs/vool?style=for-the-badge&label=Download_macOS_%26_Linux&color=ea580c&labelColor=1c1917" alt="Download latest VOOL Goblin release for macOS and Linux" /></a>
   <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://img.shields.io/github/downloads/Parad0x-Labs/vool/total?style=for-the-badge&label=downloads&labelColor=1c1917&color=ea580c" alt="VOOL total downloads" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
-  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
+  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS_%2B_Linux_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="macOS and Linux zero-install CI in under 90s" /></a>
   <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Seatbelt_%2B_Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Seatbelt + Gitleaks + strict CSP" /></a>
@@ -36,13 +36,13 @@
   <a href="#inside-the-v10-workbench"><strong>Screenshots</strong></a> ·
   <a href="#why-goblin-edition"><strong>9 Engineering Pillars</strong></a> ·
   <a href="#sealed-competitive-benchmarks"><strong>H2H Benchmarks</strong></a> ·
-  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v100"><strong>8-Family Cache Proof</strong></a> ·
+  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><strong>8-Family Cache Proof</strong></a> ·
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> ·
   <a href="FOR-AI-AGENTS.md"><strong>Facts with Proof</strong></a> ·
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
-> **What is VOOL Goblin v1.0?** **VOOL Desktop** (`1.0.0`) is a clean-sheet local-first AI agent and coding assistant engineered without Electron bloat (`0` `node_modules`, `<40K` core engine LOC across 30 focused ESM modules + a `<700` LOC native **Tauri v2** Rust shell). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` VRAM sizing), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero private-memory leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
+> **What is VOOL Goblin v1.0?** **VOOL Desktop** (`1.0.3`) is a clean-sheet local-first AI agent and coding assistant engineered without Electron bloat (`0` `node_modules`, `<40K` core engine LOC across 30 focused ESM modules + a `<700` LOC native **Tauri v2** Rust shell). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` VRAM sizing), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero private-memory leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
 
 ---
 
@@ -73,12 +73,13 @@
 
 Every native **Tauri v2** desktop bundle ships its own verified Node.js `v22.23.1` sidecar (`OpenSSL 3.5.7`, `X25519MLKEM768` PQ-TLS, `0` non-OS dylibs) and verifies future 2-click updates via **Ed25519 + `SHA-256` + Post-Quantum `SHA3-512`** while preserving 100% of your chats, `KYU` memories, Vault backups, skills, and Keychain secrets.
 
-| Platform | Release Asset (`v1.0.0`) | Size | Integrity & Notes |
+| Platform | Direct Release Asset (`v1.0.3` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
 | :--- | :--- | :---: | :--- |
-| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.0.0_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/latest) | `40.6 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
-| **macOS (Intel `x86_64`)** | [`VOOL_1.0.0_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/latest) | `42.6 MiB` | Native `x86_64` (`macOS 13+`) |
-| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.0-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/latest) | `668 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
-| **macOS Universal Portable** | [`vool-goblin-1.0.0-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/latest) | `665 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.0.3_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/VOOL_1.0.3_AppleSilicon_arm64.dmg) | `40.6 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
+| **macOS (Intel `x86_64`)** | [`VOOL_1.0.3_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/VOOL_1.0.3_Intel_x64.dmg) | `42.6 MiB` | Native `x86_64` (`macOS 13+`) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.3-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/vool-goblin-1.0.3-linux-universal.tar.gz) | `658 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.0.3-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/vool-goblin-1.0.3-macos-universal.tar.gz) | `655 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.3/goblin-desktop-latest.json) |
 | **Windows 10/11 (`x64`)** | Native Tauri NSIS Installer & Portable `.zip` | — | Pre-wired (`goblin.ps1` / `CUDA` `nvidia-smi`); installer following shortly |
 
 > **macOS Sequoia / Tahoe First-Launch Note:** If browser quarantine flags a direct `.dmg` download before Apple notarization finishes propagating, run once after dragging `VOOL.app` to `/Applications`:
@@ -134,8 +135,8 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
       O(1) local personal memory (<code>KYU</code>), <code>👍/👎</code> style learning, native Reminder Toasts, and host hardware/storage awareness carry across local chats while <code>cloud_memory_policy: "exclude_all"</code> scrubs <strong><code>100%</code> of local memories</strong> from cloud wire payloads.
     </td>
     <td width="33%" valign="top">
-      <strong>6 · Zero-Dep PDF / Excel / Word / PNG + <code>Hot-Edit</code></strong><br /><br />
-      Reads and compiles real <code>.pdf</code>, <code>.xlsx</code> (with live <code>=SUM</code> formulas), <code>.docx</code>, <code>.rtf</code>, <code>&lt;svg&gt;→.png</code>, <code>.zip</code>, and <code>.tar.gz</code> natively, with inline previews and 1-click <code>fs_edit</code> binary hot-recompilation.
+      <strong>6 · In-Chat Action Cards, Docs/PNG <code>Hot-Edit</code> &amp; Drag/Paste</strong><br /><br />
+      Renders interactive <code>vool-cards</code> cutout decks (live char-counted drafts + clickable <strong>Post / Redo / Skip</strong> buttons) and null-origin sandboxed <code>.html</code> previews right in chat, accepts Finder drag-and-drop &amp; <code>Cmd+V</code> screenshots, and compiles/hot-edits <code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.png</code>, and <code>.zip</code> natively.
     </td>
   </tr>
   <tr>
@@ -144,8 +145,8 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
       Probes Apple Unified Memory, Linux/Windows NVIDIA <code>CUDA</code> (<code>nvidia-smi</code>), and AMD <code>ROCm</code> (<code>/sys/class/drm</code>) discrete GPU VRAM in <code>&lt;80 ms</code> to pick zero-lag local models (<code>qwen3.5:4b/9b</code>, <code>gemma4:12b</code>, <code>qwen3.8:27b</code>, <code>qwen4:35b-a3b</code>).
     </td>
     <td width="33%" valign="top">
-      <strong>8 · Smart <code>PERM: YOLO</code> + Deletion Recovery Vault</strong><br /><br />
-      <code>PERM: YOLO</code> auto-runs workspace edits, tests, and verified read-only host diagnostics with <code>0</code> popup fatigue while destructive commands always fail closed. Deleted files archive into a lossless <strong>SHA-256 Recovery Vault</strong>.
+      <strong>8 · True <code>PERM: FULL YOLO</code> + Deletion Recovery Vault</strong><br /><br />
+      <code>FOLDER YOLO</code> (40-step) and <code>FULL YOLO</code> (75-step) auto-run workspace edits, sandbox builds, and verified read-only host diagnostics with <code>0</code> popup fatigue while destructive root/Keychain actions fail closed. Deleted files archive into a lossless <strong>SHA-256 Recovery Vault</strong>.
     </td>
     <td width="33%" valign="top">
       <strong>9 · Blind Keychain Wallets &amp; 8-Locale UI</strong><br /><br />
@@ -181,7 +182,7 @@ Evaluated on a sealed 16-scenario multi-turn holdout (`28` turns per lane, `conc
 
 ---
 
-### 8-Family Iterative Coding & Prompt-Caching Benchmark (`VOOL Desktop v1.0.0`)
+### 8-Family Iterative Coding & Prompt-Caching Benchmark (`VOOL Desktop v1.0`)
 
 8 complete zero-dependency web applications built, quirk-tested, and refactored message-by-message in **VOOL Desktop** over hybrid Post-Quantum TLS (`X25519MLKEM768`) across **8 distinct provider families** on OpenRouter (`56` sequential coding turns, `344` tool executions, `6,876,162` prompt tokens → **`5,732,539` served from KV cache (`83.4%` global hit rate, peaking at `90.1%–97.2%` on Turn 7)** for **`$0.3487` total cloud spend across all 8 full app builds combined**):
 
