@@ -503,7 +503,7 @@ async function main() {
       health?.lab_flags?.appearanceTool === true &&
       nodePsEnvZeroSessionToken &&
       nodePsClean &&
-      health?.provenance?.git_tag === 'v1.0.0';
+      health?.provenance?.git_tag === `v${health?.provenance?.version || '1.0.1'}`;
 
     const report = {
       ok:
@@ -538,7 +538,7 @@ async function main() {
         unauth_healthz_redacts_pid: healthUnauth?.instance?.pid === undefined,
         lab_flags_enabled_by_default: Boolean(health?.lab_flags?.continuity && health?.lab_flags?.appearanceTool),
         node_ps_env_zero_session_token: nodePsEnvZeroSessionToken,
-        git_tag_matches_rc26: health?.provenance?.git_tag === 'v1.0.0',
+        git_tag_matches_rc26: health?.provenance?.git_tag === `v${health?.provenance?.version || '1.0.1'}`,
         pass: authHardeningOk,
       },
       ram_process_tree_idle: ramIdle,

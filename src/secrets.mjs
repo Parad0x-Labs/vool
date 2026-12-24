@@ -196,6 +196,7 @@ export class SecretStore {
         : [];
     this.profileDir = profileDir;
     this.memoryMap = new Map();
+    this.sessionCache = new Map();
     this.knownValues = new Set();
     this._warmed = false;
   }
@@ -255,6 +256,7 @@ export class SecretStore {
     if (!cleanVal) return this.deleteSecret(cleanKey);
 
     this.knownValues.add(cleanVal);
+    this.sessionCache.set(cleanKey, cleanVal);
     this._configuredExtCache = null;
     this._knownConfiguredKeys = this._knownConfiguredKeys || new Set();
     this._knownConfiguredKeys.add(cleanKey);
@@ -266,6 +268,7 @@ export class SecretStore {
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
       try {
+        try { execFileSync('/usr/bin/security', ['delete-generic-password', '-s', this.serviceName, '-a', cleanKey], { stdio: 'ignore', timeout: 2500 }); } catch {}
         execFileSync(
           '/usr/bin/security',
           ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', cleanVal, '-T', '/usr/bin/security'],
@@ -273,7 +276,7 @@ export class SecretStore {
         );
         return { ok: true, storage: this.getStorageDescription() };
       } catch (err) {
-        // If Keychain is locked or inaccessible in a headless environment, fail loudly unless profileDir fallback requested
+        this.sessionCache.delete(cleanKey);
         throw new Error(`Unable to store secret in macOS Keychain: ${err?.message || 'security CLI failed'}`);
       }
     }
@@ -309,6 +312,7 @@ export class SecretStore {
       if (val) this.knownValues.add(val);
       return val;
     }
+    if (this.sessionCache.has(cleanKey)) return this.sessionCache.get(cleanKey);
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
       const readKeychainService = (svc) => {
@@ -326,6 +330,7 @@ export class SecretStore {
       const primary = readKeychainService(this.serviceName);
       if (primary) {
         this.knownValues.add(primary);
+        this.sessionCache.set(cleanKey, primary);
         return primary;
       }
       for (const legacySvc of this.legacyFallbackServices) {
@@ -333,19 +338,14 @@ export class SecretStore {
         const migrated = readKeychainService(legacySvc);
         if (migrated) {
           this.knownValues.add(migrated);
-          // Best-effort copy into the permanent vool-desktop Keychain service so future boots read directly
+          this.sessionCache.set(cleanKey, migrated);
           try {
-            execFileSync(
-              '/usr/bin/security',
-              ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', migrated, '-T', '/usr/bin/security'],
-              { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 },
-            );
-          } catch {
-            // Non-fatal: still return the migrated secret
-          }
+            execFileSync('/usr/bin/security', ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', migrated, '-T', '/usr/bin/security'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
+          } catch {}
           return migrated;
         }
       }
+      this.sessionCache.set(cleanKey, null);
       return null;
     }
 
@@ -464,6 +464,7 @@ export class SecretStore {
   deleteSecret(key) {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return { ok: true, deleted: false };
+    this.sessionCache.delete(cleanKey);
     this._configuredExtCache = null;
     this._knownConfiguredKeys?.delete(cleanKey);
 

@@ -157,7 +157,7 @@ test('F019-21.1: detectPostQuantumCapabilities (X25519MLKEM768 + SHA3-512), /api
             'ip=203.0.113.199',
             'ts=1797874200.123',
             'visit_scheme=https',
-            'uag=VOOL/1.0.0 (+https://vool.dev)',
+            'uag=VOOL/1.0.1 (+https://vool.dev)',
             'colo=FRA',
             'sliver=none',
             'http=http/2',
@@ -217,16 +217,16 @@ test('F019-21.1: detectPostQuantumCapabilities (X25519MLKEM768 + SHA3-512), /api
     await reqJson(url, '/api/models?provider=openrouter&refresh=1', { headers: authHdr });
     await reqJson(url, '/api/models?provider=local_openai&refresh=1', { headers: authHdr });
 
-    assert.equal(capturedHeaders.openrouter['user-agent'], 'VOOL/1.0.0 (+https://vool.dev)');
+    assert.equal(capturedHeaders.openrouter['user-agent'], 'VOOL/1.0.1 (+https://vool.dev)');
     assert.equal(capturedHeaders.openrouter['x-client-name'], 'VOOL');
     assert.equal(capturedHeaders.openrouter['http-referer'], 'https://vool.dev');
     assert.equal(capturedHeaders.openrouter['x-openrouter-title'], 'VOOL');
     assert.equal(capturedHeaders.openrouter['x-title'], 'VOOL');
     assert.equal(capturedHeaders.openrouter['x-openrouter-categories'], 'personal-agent,programming-app');
 
-    assert.equal(capturedHeaders.local_openai['user-agent'], 'VOOL/1.0.0');
+    assert.equal(capturedHeaders.local_openai['user-agent'], 'VOOL/1.0.1');
     assert.equal(capturedHeaders.local_openai['x-client-name'], 'VOOL');
-    assert.equal(capturedHeaders.ollama['user-agent'], 'VOOL/1.0.0');
+    assert.equal(capturedHeaders.ollama['user-agent'], 'VOOL/1.0.1');
 
     // Zero OS/CPU/hostname PII in any User-Agent
     for (const h of [capturedHeaders.openrouter, capturedHeaders.local_openai, capturedHeaders.ollama]) {

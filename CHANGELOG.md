@@ -6,6 +6,14 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.0.1] — 2026-12-24 (`VOOL Goblin v1.0.1` UX & Updater Patch)
+
+- **Skill Approval Action PIN Modal & `PERM: FULL YOLO` Continuity (`public/app.js`, `src/tools.mjs`):** Wired inline `promptActionPinModal` directly into `skill_save` approval cards so PIN-protected skills can create or verify a 4–6 digit Action PIN in 1 step inside chat; scoped mandatory PIN gates strictly to `pin_entrypoints` and burner wallet keys (allowing non-wallet Seatbelt skills under `PERM: FULL YOLO` to save/update without popup friction); and fixed live `configured` Keychain badge detection on skill update cards.
+- **OS Keychain Session Cache & Loud Settings PIN Feedback (`src/secrets.mjs`, `public/app.js`):** Added in-memory session secret caching + stale Keychain entry replacement on update to eliminate repeated macOS Keychain prompts, paired with visible banner + `aria-invalid` validation feedback on Action PIN save/clear.
+- **Dual-Origin Newer-Semver Updater Resolution (`src/updater.mjs`):** `checkForSignedUpdate` and `downloadAndVerifySignedUpdate` now cross-check the GitHub Releases signed manifest fallback whenever the primary static CDN manifest has not yet advanced past `currentVersion`.
+
+---
+
 ## [1.0.0] — 2026-12-23 (`VOOL Goblin v1.0` Public Release)
 
 ### Zero-Dependency Goblin Core & Native Tauri v2 Desktop (`<43 MiB`)
