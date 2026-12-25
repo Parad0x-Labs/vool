@@ -15,15 +15,29 @@ Thin **Tauri v2** desktop shell wrapping the unchanged, zero-dependency GOBLIN N
 ### macOS (Apple Silicon / Intel)
 
 ```bash
-npm run desktop:stage
-cd desktop && npx -y @tauri-apps/cli@2 build --bundles app,dmg
+npm run desktop:stage:arm64   # or npm run desktop:stage:x64
+cd desktop && npx -y @tauri-apps/cli@2 build --target aarch64-apple-darwin --bundles app,dmg
 ```
 
 Outputs:
-- `desktop/src-tauri/target/release/bundle/macos/VOOL Goblin.app`
-- `desktop/src-tauri/target/release/bundle/dmg/VOOL Goblin_0.28.0_aarch64.dmg`
+- `desktop/src-tauri/target/<triple>/release/bundle/macos/VOOL.app`
+- `VOOL_1.0.4_AppleSilicon_arm64.dmg` / `VOOL_1.0.4_Intel_x64.dmg`
 
-### Linux (Ubuntu / Debian `.deb` & `.AppImage`)
+### Windows 10/11 (`x86_64-pc-windows-msvc` — Shipped Live)
+
+Bundles official OpenJS Foundation Authenticode-signed Node.js `v22.24.0` (`OpenSSL 3.5.10`, `X25519MLKEM768` PQ-TLS, `node:sqlite`), `CREATE_NO_WINDOW` orphan-proof sidecar lifecycle, `explorer.exe /select,` file reveal, and NSIS installer packaging:
+
+```powershell
+node desktop\scripts\stage_desktop_runtime.mjs --target-triple x86_64-pc-windows-msvc
+cd desktop
+npx -y @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+Outputs:
+- `VOOL_1.0.4_x64-setup.exe` (native Tauri v2 NSIS installer)
+- `vool-goblin-1.0.4-windows-x64.zip` (portable desktop + CLI archive)
+
+### Linux (Ubuntu / Debian `.deb` & Universal Portable)
 
 System prerequisites (Ubuntu 24.04):
 ```bash
@@ -35,15 +49,4 @@ Build:
 ```bash
 npm run desktop:stage
 cd desktop && npx -y @tauri-apps/cli@2 build --bundles deb
-```
-
-### Windows (`x86_64-pc-windows-msvc` — Prepared for Next Cycle / `KAS-049`)
-
-Configuration is pre-wired in `desktop/src-tauri/tauri.conf.json` (`bundle.windows.nsis`, `icon.ico`), `desktop/src-tauri/src/lib.rs` (`CREATE_NO_WINDOW`, `vool-goblin-node.exe`, `explorer`), `src/server.mjs` (`http://ipc.localhost` CSP connect-src), and `desktop/scripts/stage_desktop_runtime.mjs` (`--target-triple x86_64-pc-windows-msvc`).
-
-On Windows (`KAS-049` with MSVC Build Tools, Rust stable, Node `>=22.13.0`, and WebView2 Runtime):
-```powershell
-node desktop\scripts\stage_desktop_runtime.mjs --target-triple x86_64-pc-windows-msvc
-cd desktop
-npx -y @tauri-apps/cli@2 build --bundles nsis,msi
 ```

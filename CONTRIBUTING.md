@@ -9,8 +9,8 @@ Welcome! VOOL Goblin Edition is intentionally small, zero-dependency, and fast t
 You only need **Node.js `>= 22.13.0`** (which includes built-in unflagged `node:sqlite`) and Git:
 
 ```bash
-git clone https://github.com/Parad0x-Labs/VOOL.git
-cd VOOL
+git clone https://github.com/Parad0x-Labs/vool.git
+cd vool
 
 # Verify offline runtime, Seatbelt, cache & privacy invariants (~20s, $0 spend)
 GOBLIN_SECRET_STORE=memory npm test
@@ -28,14 +28,14 @@ npm start
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full request lifecycle. At a glance:
 
 ```text
-VOOL/
-├── src/               # 29 zero-dep Node.js ESM runtime modules
+vool/
+├── src/               # 30 zero-dep Node.js ESM runtime modules
 ├── public/            # Vanilla DOM UI (strict CSP: 0 innerHTML)
-├── desktop/src-tauri/ # Thin Tauri v2 desktop shell (.dmg, .deb, NSIS)
-├── packaging/         # Portable CLI wrappers & per-user launchers
+├── desktop/src-tauri/ # Thin Tauri v2 desktop shell (.dmg, NSIS .exe, .deb)
+├── packaging/         # Portable CLI wrappers & per-user launchers (macOS, Windows, Linux)
 ├── tests/             # Deterministic node:test suites
 ├── docs/              # Architecture, benchmarks & visual assets
-└── goblin.sh          # POSIX controller (start, status, smoke, stop)
+└── goblin.sh          # POSIX controller (start, status, smoke, stop; goblin.cmd on Windows)
 ```
 
 ---
@@ -69,7 +69,7 @@ To keep VOOL fast, auditable, and supply-chain safe, CI enforces five simple rul
 No 2-hour CI queues here:
 
 - **Docs-only PRs** (`*.md`, `docs/**`) run **Docs & Workflow Hygiene + Gitleaks** and finish green in **`~15 seconds`**.
-- **Runtime / UI PRs** (`src/**`, `public/**`, `tests/**`) run **Zero-Dep & CSP Guards + Linux & macOS `npm test` + Smoke** in **`60–90 seconds`**.
+- **Runtime / UI PRs** (`src/**`, `public/**`, `tests/**`) run **Zero-Dep & CSP Guards + Linux, macOS & Windows `npm test` + Smoke** in **`60–90 seconds`**.
 - **Desktop Rust PRs** (`desktop/**`) additionally run cached **`cargo test --lib` + `cargo clippy`** in **`3–6 minutes`**.
 
 ---
