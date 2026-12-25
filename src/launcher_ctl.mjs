@@ -260,12 +260,16 @@ export function commandLineMatchesGoblinServer(cmdLine, repoRoot, { platform = p
   if (platform === 'win32') {
     const lower = cmdLine.toLowerCase();
     if (!/\bnode(?:\.exe)?\b/.test(lower)) return false;
-    const expectedEntry = canonicalizeComparablePath(
-      path.win32.join(String(repoRoot), 'src', 'server.mjs'),
-      { platform: 'win32' },
-    );
+    const expectedEntry = canonicalizeComparablePath(path.win32.join(String(repoRoot), 'src', 'server.mjs'), { platform: 'win32' });
+    const rawEntry = path.win32.join(path.win32.resolve(String(repoRoot)), 'src', 'server.mjs').replace(/[\\/]+$/, '').toLowerCase();
     const normalizedCmd = lower.replace(/\//g, '\\');
-    return normalizedCmd.includes(expectedEntry);
+    if (normalizedCmd.includes(expectedEntry) || normalizedCmd.includes(rawEntry)) return true;
+    if (process.platform === 'win32') {
+      for (const m of normalizedCmd.matchAll(/[a-z]:\\[^"|]+?\\src\\server\.mjs/g)) {
+        if (canonicalizeComparablePath(m[0], { platform: 'win32' }) === expectedEntry) return true;
+      }
+    }
+    return false;
   }
   if (!/(?:^|[\s/])node(?:\s|$)/.test(cmdLine)) return false;
   const canonEntry = path.posix.join(canonicalizeComparablePath(repoRoot, { platform }), 'src', 'server.mjs');
