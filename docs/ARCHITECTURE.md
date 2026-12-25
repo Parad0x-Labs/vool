@@ -4,7 +4,7 @@ VOOL Goblin Edition (`1.0.4`) is split into three clean, auditable layers (`< 40
 
 1. **Zero-Dependency Node.js 22 Runtime (`src/`)** — Pure Node.js `>=22.13.0` ESM server (`node:http`, `node:sqlite`, `node:crypto`, `node:zlib`), loopback-only on `127.0.0.1:41866` with `stdin` session-token handshake (`0` tokens in `ps eww`).
 2. **CSP-Clean Vanilla Workbench Frontend (`public/`)** — Zero-framework, zero-bundler DOM UI served under `script-src 'self'; style-src 'self'` (`0` `.innerHTML` sinks, `0` inline `style=""` attributes, 8-language `i18n.js`).
-3. **Thin Tauri v2 Native Desktop Shell (`desktop/src-tauri/`)** — Bundles a verified Node.js `v22.23.1` sidecar (`OpenSSL 3.5.7`, hybrid Post-Quantum `X25519MLKEM768` TLS) with orphan-proof parent-pipe lifecycle management and native OS dialogs.
+3. **Thin Tauri v2 Native Desktop Shell (`desktop/src-tauri/`)** — Bundles a verified Node.js 22 sidecar (`v22.23.1` / `OpenSSL 3.5.7` on macOS, OpenJS Authenticode-signed `v22.24.0` / `OpenSSL 3.5.10` on Windows — hybrid Post-Quantum `X25519MLKEM768` TLS) with orphan-proof parent-pipe lifecycle management (`CREATE_NO_WINDOW` on Windows) and native OS dialogs.
 
 ```mermaid
 flowchart TD
@@ -32,19 +32,19 @@ flowchart TD
 | `src/db.mjs` | Built-in `node:sqlite` (`DatabaseSync`) schema, chats, turns, tool receipts, settings (`standard` / `workspace_yolo` / `host_yolo`), Global Rules, and scoped grants. |
 | `src/chat_runtime.mjs` | Single-model agent loop, byte-identical static prefix builder (`F018-10`), `tools_enabled: false` `KYU` continuity, live turn queueing, and telemetry. |
 | `src/authority.mjs` | Cryptographic preimage-bound approval pause/resume cards, `PERM: YOLO` read-only host diagnostic auto-allowance, 15-minute scoped single-command grants, and replay prevention (`409`). |
-| `src/tools.mjs` | Core tool dispatch (`fs_*`, parallel `fs_edit` turn preimage chain, `shell_run`, `memory_*`, `web_*`, `system_info`, `ext_skill_*`), `>=200K` `wire_tool_history` persistence, and `exclude_all` cloud memory scrubbing. |
-| `src/doc_formats.mjs` | Zero-dependency compiler, reader, and `fs_edit` binary hot-recompiler for `.pdf`, `.xlsx` (live formulas), `.docx`, `.rtf`, `<svg>→.png`, `.zip`, and `.tar.gz`. |
+| `src/tools.mjs` | Core tool dispatch (`fs_*`, parallel `fs_edit` turn preimage chain, `shell_run` with internal-runtime/credential-CLI self-snooping guard, `memory_*`, `web_*`, `system_info`, `ext_skill_*`), paused-turn KV cache/cost aggregation, `>=200K` `wire_tool_history` persistence, and `exclude_all` cloud memory scrubbing. |
+| `src/doc_formats.mjs` | Zero-dependency compiler, reader, and `fs_edit` binary hot-recompiler for `.pdf`, `.xlsx` (live formulas), `.docx`, `.odt`, `.rtf`, `.doc`, `<svg>→.png` (macOS & Windows WinRT `@2x`), `.zip`, and `.tar.gz`. |
 | `src/hardware_advisor.mjs` | `<80 ms` zero-LLM hardware-to-model advisor (Apple Unified Memory, Linux/Windows NVIDIA `CUDA` `nvidia-smi` & AMD `ROCm` `/sys/class/drm` VRAM sizing) and opt-in OS Keychain key discovery. |
 | `src/plugin_confinement.mjs` | macOS Apple Seatbelt (`/usr/bin/sandbox-exec`) SBPL profile generator blocking `~/Desktop`, `~/.ssh`, Keychains, SQLite/secret backups, sibling skills, and VOOL's control port. |
 | `src/extensions.mjs` | Self-forged local `SKILL.md` / CLI skills (`profile/skills/`), SHA-256 manifest pinning, Blind Keychain secret injection, and opt-in stdio MCP bridge (`0` prompt tokens when disabled). |
 | `src/openrouter.mjs` | OpenRouter PQ-TLS (`X25519MLKEM768`) SSE client, 2-breakpoint Turn-1 floor clearance (`CACHE-01..03`), 21-family implicit prefix matrix, non-chat audio/embedding filter, and App Leaderboard attribution (`https://vool.dev`). |
 | `src/ollama.mjs` | Native Ollama NDJSON streaming adapter, bounded `1500 ms` local discovery, capability detection, `keep_alive` management, and prefill/decode timings. |
-| `src/secrets.mjs` | OS secret storage backend (macOS Keychain `vool-desktop`, Linux `secret-tool` / POSIX `0600` `.secrets.json`, Windows NTFS ACLs, `memory` test mode) + OS-filtered terminal key-store commands. |
-| `src/updater.mjs` | Dual-origin (`vool.dev` → GitHub Releases) 2-click updater verifying **Ed25519** signature + **SHA-256** + Post-Quantum **SHA3-512** while preserving 100% of user data. |
+| `src/secrets.mjs` | OS secret storage backend (macOS Keychain `vool-desktop`, Windows Credential Manager `vool-desktop` via DPAPI + NTFS ACL fallback, Linux `secret-tool` / POSIX `0600` `.secrets.json`, `memory` test mode) + OS-filtered terminal key-store commands. |
+| `src/updater.mjs` | Dual-origin (`vool.dev` → GitHub Releases) 2-click updater verifying **Ed25519** signature + **SHA-256** + Post-Quantum **SHA3-512** across `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, and `win32-x64` while preserving 100% of user data. |
 | `src/vault.mjs` & `src/workspace.mjs` | Recoverable Deletion Vault (`<profile>/vault/`) with SHA-256 pre-delete snapshots, canonical path containment, symlink escape guards, and outside-folder bind cards. |
 | `src/memory.mjs`, `src/lab/continuity_o1.mjs`, `src/lab/evidence_ledger.mjs` & `src/lab/flags.mjs` | O(1) Tier-1/Tier-2 personal memory (`KYU`), `👍/👎` style adaptation, calendar-validated follow-up reminders, evidence ledger, and `exclude_all` cloud privacy enforcement. |
-| `src/shell.mjs` | Subprocess execution, GUI `PATH` & bare POSIX resolution, read-only host diagnostic classifier, Seatbelt confinement, and `host_unconfined` disclosures. |
-| `src/web.mjs` & `src/attachments.mjs` | Brave/Tavily API auto-upgrade with native browser/fetch fallback, SSRF guards, and multi-page PDF/XLSX/DOCX/image attachment ingestion. |
+| `src/shell.mjs` | Subprocess execution, GUI `PATH` & Windows `PSModulePath` core-first resolution, read-only host diagnostic classifier, Seatbelt confinement, and `host_unconfined` disclosures. |
+| `src/web.mjs` & `src/attachments.mjs` | Brave/Tavily API auto-upgrade with native browser/fetch fallback, SSRF guards, and multi-page PDF (macOS PDFKit & Windows WinRT) / XLSX / DOCX / ODT / RTF / DOC / image attachment ingestion. |
 | `src/budget.mjs`, `src/cost.mjs`, `src/system_info.mjs`, `src/export.mjs`, `src/launcher_ctl.mjs`, `src/scheduler.mjs`, `src/text_slicing.mjs` | `Think: Auto/Fast/Off` token budgets, settled cache-read/write USD attribution, live CPU/RAM-module/unmounted-drive introspection, PII-scrubbed audit/bug export, and daemon lifecycle control. |
 
 ---
@@ -54,8 +54,8 @@ flowchart TD
 Edit and reload instantaneously — zero Webpack, Vite, or React build step:
 
 - `public/index.html` — Semantic workbench layout, Settings tabs, searchable FAQ & private PII-scrubbed Bug Reporter, Reminder Toast host, and Execution Inspector (`0` inline `style=""`).
-- `public/app.js` — SSE stream rendering, inline PNG/PDF/XLSX deliverable cards with 1-click `Hot-Edit`, folded OpenRouter picker, FIFO local model pull queue, and native modal `<dialog>` Action PIN confirmation (`0` `.innerHTML` sinks).
-- `public/i18n.js` — Compact 8-language UI & FAQ dictionary (`EN`, `ES`, `ZH`, `PT`, `DE`, `FR`, `JA`, `KO`) with 1-click flag switchers.
+- `public/app.js` — SSE stream rendering, grouped multi-step reasoning (`▸ Reasoning (N steps)`), interactive `vool-cards` cutout decks, inline PNG/PDF/XLSX deliverable cards with 1-click `Hot-Edit`, drag-and-drop & `Cmd+V`/`Ctrl+V` screenshot paste, folded OpenRouter picker, FIFO local model pull queue, and native modal `<dialog>` Action PIN confirmation (`0` `.innerHTML` sinks).
+- `public/i18n.js` — Compact 8-language UI & FAQ dictionary (`EN`, `ES`, `ZH`, `PT`, `DE`, `FR`, `JA`, `KO`) with 1-click flag switchers (`TwemojiCountryFlags.woff2` bundled for cross-OS flag rendering).
 - `public/styles.css`, `public/designs.css`, `public/markdown.js`, `public/charts.js`, `public/icons.js` — Warm Dark/Light themes, loopback-safe GFM renderer, telemetry charts, and crisp SVG icons.
 
 ---

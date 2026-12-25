@@ -20,12 +20,12 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/github/v/release/Parad0x-Labs/vool?style=for-the-badge&label=Download_macOS_%26_Linux&color=ea580c&labelColor=1c1917" alt="Download latest VOOL Goblin release for macOS and Linux" /></a>
+  <a href="#install"><img src="https://img.shields.io/github/v/release/Parad0x-Labs/vool?style=for-the-badge&label=Download_macOS,_Windows_%26_Linux&color=ea580c&labelColor=1c1917" alt="Download latest VOOL Goblin release for macOS, Windows, and Linux" /></a>
   <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://img.shields.io/github/downloads/Parad0x-Labs/vool/total?style=for-the-badge&label=downloads&labelColor=1c1917&color=ea580c" alt="VOOL total downloads" /></a>
   <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
   <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS_%2B_Linux_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="macOS and Linux zero-install CI in under 90s" /></a>
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS_%2B_Windows_%2B_Linux_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="macOS, Windows, and Linux zero-install CI in under 90s" /></a>
   <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Seatbelt_%2B_Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Seatbelt + Gitleaks + strict CSP" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-eee8d5?labelColor=1c1917" alt="Apache-2.0 License" /></a>
   <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
@@ -71,16 +71,16 @@
 
 ### 1. Native Desktop App (`<43 MiB`, Zero Terminal or Node Install Required)
 
-Every native **Tauri v2** desktop bundle ships its own verified Node.js `v22.23.1` sidecar (`OpenSSL 3.5.7`, `X25519MLKEM768` PQ-TLS, `0` non-OS dylibs) and verifies future 2-click updates via **Ed25519 + `SHA-256` + Post-Quantum `SHA3-512`** while preserving 100% of your chats, `KYU` memories, Vault backups, skills, and Keychain secrets.
+Every native **Tauri v2** desktop bundle ships its own verified Node.js 22 sidecar (`v22.23.1` / `OpenSSL 3.5.7` on macOS, OpenJS Foundation Authenticode-signed `v22.24.0` / `OpenSSL 3.5.10` on Windows — hybrid Post-Quantum `X25519MLKEM768` TLS, `0` non-OS dylibs) and verifies future 2-click updates via **Ed25519 + `SHA-256` + Post-Quantum `SHA3-512`** while preserving 100% of your chats, `KYU` memories, Vault backups, skills, and Keychain / Credential Manager secrets.
 
 | Platform | Direct Release Asset (`v1.0.4` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
 | :--- | :--- | :---: | :--- |
 | **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.0.4_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/VOOL_1.0.4_AppleSilicon_arm64.dmg) | `40.7 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
 | **macOS (Intel `x86_64`)** | [`VOOL_1.0.4_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/VOOL_1.0.4_Intel_x64.dmg) | `42.7 MiB` | Native `x86_64` (`macOS 13+`) |
-| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.0.4_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/VOOL_1.0.4_x64-setup.exe) | `~36 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager) |
-| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.0.4-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-windows-x64.zip) | `~39 MiB` | Self-contained portable archive (bundled Node `22.24.0` PQ-TLS) |
-| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.4-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-linux-universal.tar.gz) | `~740 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
-| **macOS Universal Portable** | [`vool-goblin-1.0.4-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-macos-universal.tar.gz) | `~735 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.0.4_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/VOOL_1.0.4_x64-setup.exe) | `23.5 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager) |
+| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.0.4-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-windows-x64.zip) | `35.6 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.4-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-linux-universal.tar.gz) | `749 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.0.4-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/vool-goblin-1.0.4-macos-universal.tar.gz) | `746 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
 | **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.4/goblin-desktop-latest.json) |
 
 > **macOS Sequoia / Tahoe First-Launch Note:** If browser quarantine flags a direct `.dmg` download before Apple notarization finishes propagating, run once after dragging `VOOL.app` to `/Applications`:
@@ -105,7 +105,7 @@ npm test
 npm start
 ```
 
-Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./goblin.sh start --open-browser`, `./goblin.sh smoke`, `./goblin.sh status`, `./goblin.sh stop`).
+Or manage the background daemon via `./goblin.sh` on macOS/Linux or `.\goblin.cmd` on Windows (`prereq`, `start --open-browser`, `smoke`, `status`, `stop`).
 
 ---
 
@@ -129,7 +129,7 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
   <tr>
     <td width="33%" valign="top">
       <strong>4 · Self-Forged Seatbelt Skills (<code>0</code> Registry Poisoning)</strong><br /><br />
-      Never pulls unvetted code from hijacked 3,000-skill community registries. VOOL forges zero-dep local Skills &amp; stdio MCP tools on the fly, SHA-256 hash-pinned inside <strong>macOS Apple Seatbelt</strong> with <code>0</code> disabled token overhead.
+      Never pulls unvetted code from hijacked 3,000-skill community registries. VOOL forges zero-dep local Skills &amp; stdio MCP tools on the fly, SHA-256 hash-pinned inside <strong>macOS Apple Seatbelt</strong> with deterministic internal-runtime/credential-CLI shell guards and <code>0</code> disabled token overhead.
     </td>
     <td width="33%" valign="top">
       <strong>5 · Chief-of-Staff <code>KYU</code> Memory &amp; Privacy Wall</strong><br /><br />
@@ -137,7 +137,7 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
     </td>
     <td width="33%" valign="top">
       <strong>6 · In-Chat Action Cards, Docs/PNG <code>Hot-Edit</code> &amp; Drag/Paste</strong><br /><br />
-      Renders interactive <code>vool-cards</code> cutout decks (live char-counted drafts + clickable <strong>Post / Redo / Skip</strong> buttons) and null-origin sandboxed <code>.html</code> previews right in chat, accepts Finder drag-and-drop &amp; <code>Cmd+V</code> screenshots, and compiles/hot-edits <code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.png</code>, and <code>.zip</code> natively.
+      Renders interactive <code>vool-cards</code> cutout decks (live char-counted drafts + clickable <strong>Post / Redo / Skip</strong> buttons), grouped multi-step reasoning, and null-origin sandboxed <code>.html</code> previews right in chat; accepts drag-and-drop &amp; <code>Cmd+V</code>/<code>Ctrl+V</code> screenshots; compiles/hot-edits <code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.png</code>, and <code>.zip</code> natively.
     </td>
   </tr>
   <tr>
@@ -151,7 +151,7 @@ Or manage the background daemon via `./goblin.sh` (`./goblin.sh prereq`, `./gobl
     </td>
     <td width="33%" valign="top">
       <strong>9 · Blind Keychain Wallets &amp; 8-Locale UI</strong><br /><br />
-      OS Keychain Blind Skill Vault + fail-closed 4–6 digit <strong>Action PIN</strong> protect API keys (OpenRouter, Brave, Tavily, Fal.ai, Helius) and Solana burner wallets (keys never enter LLM context). Ships 1-click flag switching across <strong>8 languages</strong> (<code>EN/ES/ZH/PT/DE/FR/JA/KO</code>).
+      OS Keychain &amp; Windows Credential Manager Blind Skill Vault + fail-closed 4–6 digit <strong>Action PIN</strong> protect API keys (OpenRouter, Brave, Tavily, Fal.ai, Helius) and Solana burner wallets (keys never enter LLM context). Ships 1-click flag switching across <strong>8 languages</strong> (<code>EN/ES/ZH/PT/DE/FR/JA/KO</code>).
     </td>
   </tr>
 </table>

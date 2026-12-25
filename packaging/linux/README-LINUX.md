@@ -1,6 +1,6 @@
-# VOOL 1.0 GOBLIN (`0.27.0-goblin.027`) — Native Linux Guide
+# VOOL 1.0 GOBLIN (`1.0.4`) — Native Linux Guide
 
-This archive is the **native Linux release package** (`vool-goblin-0.27.0-goblin.027-linux-universal.tar.gz`) derived from frozen `FOUNDATION-018-RC2`. It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**.
+This archive is the **native Linux release package** (`vool-goblin-1.0.4-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
 
 ## 1. Prerequisites
 
@@ -12,15 +12,15 @@ This archive is the **native Linux release package** (`vool-goblin-0.27.0-goblin
 ## 2. Unpack, Verify & Run
 
 ```bash
-tar -xzf vool-goblin-0.27.0-goblin.027-linux-universal.tar.gz
-cd vool-goblin-0.27.0-goblin.027-linux
+tar -xzf vool-goblin-1.0.4-linux-universal.tar.gz
+cd vool-goblin-1.0.4-linux
 
 # Verify packaged file integrity & runtime prerequisites
 sha256sum -c MANIFEST.sha256
 ./goblin.sh verify
 ./goblin.sh prereq
 
-# Start background server on loopback 127.0.0.1:41843
+# Start background server on loopback 127.0.0.1:41866
 ./vool-goblin start
 ./vool-goblin status
 
@@ -60,6 +60,6 @@ Zero silent migration occurs between modes; inspect resolved paths at any time w
 ## 5. Linux Platform Security & Honest Limitations
 
 - **Shell Execution (`host_unconfined` — platform limitation, not equivalent to macOS Seatbelt):** Linux does not ship macOS `sandbox-exec`. When `workspace_sandbox` isolation is unavailable, GOBLIN refuses generic `allow_once` approval (`409 unconfined_approval_required`) and requires a distinct affirmative per-action approval (`allow_unconfined_once` / `Run unconfined`) with explicit `UNCONFINED HOST SCOPE` disclosure. Standing workspace file grants never authorize unconfined shell execution. Set `GOBLIN_UNCONFINED_SHELL_POLICY=block` to hard-block shell commands whenever workspace write isolation is unavailable.
-- **API Key Storage:** On Linux, configured API keys are stored locally in `<profile_dir>/.secrets.json` with POSIX `0600` permissions inside a `0700` profile directory (never transmitted except to the explicitly selected provider).
+- **API Key Storage:** On Linux, configured API keys are stored via `secret-tool` (`libsecret`) when a desktop keyring is unlocked, or locally in `<profile_dir>/.secrets.json` with POSIX `0600` permissions inside a `0700` profile directory (never transmitted except to the explicitly selected provider).
 - **Trusted-Local Stdio MCP:** User-registered local stdio MCP servers run as unconfined user subprocesses with stripped environments (no implicit host API keys) and require explicit discovery, enablement, per-tool authorization, and per-call approval.
-- **Attachments Note:** Plain text, code, CSV, JSON, Markdown, and HTML files work natively with zero extra dependencies; macOS-only `textutil`/`PDFKit` extractors are not present on Linux and report unavailability honestly.
+- **Zero-Dep Documents & Attachments:** Plain text, code, CSV, JSON, Markdown, HTML, `.pdf`, `.xlsx`, `.docx`, `.odt`, `.rtf`, `.doc`, `.zip`, and `.tar.gz` work natively via pure Node.js stdlib extractors with zero external packages.
