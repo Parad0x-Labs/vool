@@ -1,4 +1,4 @@
-# VOOL 1.0 GOBLIN (`1.0.5`) — Native Linux Guide
+# VOOL Goblin (`1.0.5`) — Native Linux Guide
 
 This archive is the **native Linux release package** (`vool-goblin-1.0.5-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
 

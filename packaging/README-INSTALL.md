@@ -1,4 +1,4 @@
-# VOOL 1.0 GOBLIN (`1.0.5`) — Installation & Operations Guide
+# VOOL Goblin (`1.0.5`) — Installation & Operations Guide
 
 VOOL GOBLIN ships both **native self-contained desktop packages** (`.dmg` on macOS for Apple Silicon `aarch64` and Apple Intel `x86_64`, NSIS `.exe` installer & portable `.zip` on Windows 10/11 `x64`, and `.deb` / universal portable `.tar.gz` on Linux — bundling Tauri v2 + Node.js 22 PQ-TLS runtime with zero host prerequisites) and **reproducible zero-dependency portable runtime archives** built strictly on Node.js standard library modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`).
 
