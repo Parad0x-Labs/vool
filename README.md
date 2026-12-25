@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <strong>Local-First AI Personal Assistant &amp; Coding Workstation — Pure Node.js 22 Stdlib + Native Tauri v2 (`&lt;43 MiB`).</strong><br />
+  <strong>Local-First AI Personal Assistant &amp; Coding Workstation — Pure Node.js 22 Stdlib + Native Tauri v2 (<code>&lt;43 MiB</code>).</strong><br />
   Free &amp; Apache-2.0 licensed · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Hybrid Post-Quantum TLS (<code>X25519MLKEM768</code>) · Self-Forged Seatbelt Skills &amp; MCP · <code>83.4%–97.2%</code> KV Prompt Caching · Local Ollama / Apple MLX / CUDA / ROCm (<code>$0.00</code>) or 300+ OpenRouter Cloud Models.
 </p>
 
