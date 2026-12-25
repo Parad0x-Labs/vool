@@ -856,8 +856,12 @@ test('L10: cancel during running shell_run interrupts cleanly with honest partia
     const last = body.messages[body.messages.length - 1];
     const lastUser = [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
     if (lastUser === 'Run slow shell command' && last.role === 'user') {
+      const slowCmd =
+        process.platform === 'win32'
+          ? 'Write-Output STARTED_CMD; Start-Sleep -Seconds 6; Write-Output NEVER_REACHED'
+          : 'echo STARTED_CMD && sleep 6 && echo NEVER_REACHED';
       return {
-        tool_calls: [{ id: 'tc_sh', function: { name: 'shell_run', arguments: { command: 'echo STARTED_CMD && sleep 6 && echo NEVER_REACHED' } } }],
+        tool_calls: [{ id: 'tc_sh', function: { name: 'shell_run', arguments: { command: slowCmd } } }],
       };
     }
     if (lastUser === 'COMMIT_THEN_SLOW_CONT' && last.role === 'user') {

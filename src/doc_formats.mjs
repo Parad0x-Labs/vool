@@ -1415,17 +1415,44 @@ export function extractPdfTextCrossPlatformFallback(buf) {
 }
 const PDF_PREVIEW_CACHE = new Map();
 export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '', scale = 1.6 } = {}) {
-  if (process.platform !== 'darwin') return { ok: false, error: 'Native Quartz PDF page preview is only available on macOS.' };
-  const reqPage = Math.max(1, Math.floor(Number(pageNumber) || 1));
-  const cacheKey = sha256 ? `${sha256}:${reqPage}` : '';
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return { ok: false, error: 'Native PDF page preview is only available on macOS and Windows.' };
+  const reqPage = Math.max(1, Math.floor(Number(pageNumber) || 1)), cacheKey = sha256 ? `${sha256}:${reqPage}` : '';
   if (cacheKey && PDF_PREVIEW_CACHE.has(cacheKey)) return PDF_PREVIEW_CACHE.get(cacheKey);
   const storeCache = (res) => {
-    if (cacheKey) {
-      PDF_PREVIEW_CACHE.set(cacheKey, res);
-      while (PDF_PREVIEW_CACHE.size > 24) PDF_PREVIEW_CACHE.delete(PDF_PREVIEW_CACHE.keys().next().value);
-    }
+    if (cacheKey) { PDF_PREVIEW_CACHE.set(cacheKey, res); while (PDF_PREVIEW_CACHE.size > 24) PDF_PREVIEW_CACHE.delete(PDF_PREVIEW_CACHE.keys().next().value); }
     return res;
   };
+  if (process.platform === 'win32') {
+    const ps = [
+      'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
+      '$m = [System.WindowsRuntimeSystemExtensions].GetMethods()',
+      '$g = ($m | Where-Object { $_.Name -eq \'AsTask\' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq \'IAsyncOperation`1\' })[0]',
+      '$a = ($m | Where-Object { $_.Name -eq \'AsTask\' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq \'IAsyncAction\' })[0]',
+      'function Aw($o,[Type]$t){ $g.MakeGenericMethod($t).Invoke($null,@($o)).GetAwaiter().GetResult() }',
+      '$sf = Aw ([Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]::GetFileFromPathAsync($env:VOOL_PDF_PATH)) ([Windows.Storage.StorageFile])',
+      '$pdf = Aw ([Windows.Data.Pdf.PdfDocument,Windows.Data.Pdf,ContentType=WindowsRuntime]::LoadFromFileAsync($sf)) ([Windows.Data.Pdf.PdfDocument])',
+      '$cnt = [int]$pdf.PageCount; if ($cnt -lt 1) { Write-Output \'{"ok":false}\'; exit 0 }',
+      '$idx = [Math]::Max(0, [Math]::Min($cnt - 1, [int]$env:VOOL_PDF_PAGE - 1)); $sc = [double]$env:VOOL_PDF_SCALE',
+      '$pg = $pdf.GetPage([uint32]$idx); $st = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream',
+      '$op = New-Object Windows.Data.Pdf.PdfPageRenderOptions',
+      '$w = [Math]::Max(64, [int]($pg.Size.Width * $sc)); $h = [Math]::Max(64, [int]($pg.Size.Height * $sc))',
+      '$op.DestinationWidth = [uint32]$w; $op.DestinationHeight = [uint32]$h',
+      '$a.Invoke($null, @($pg.RenderToStreamAsync($st, $op))).GetAwaiter().GetResult() | Out-Null',
+      '$b = New-Object byte[] $st.Size; $ns = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st); $ns.Position = 0; [void]$ns.Read($b, 0, $b.Length)',
+      '@{ ok = $true; page = ($idx + 1); page_count = $cnt; width = $w; height = $h; png_base64 = [Convert]::ToBase64String($b) } | ConvertTo-Json -Compress',
+    ].join('\n');
+    try {
+      const enc = Buffer.from(ps, 'utf16le').toString('base64');
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 12_000, maxBuffer: 24 * 1024 * 1024, windowsHide: true,
+        env: { ...process.env, VOOL_PDF_PATH: path.resolve(filePath), VOOL_PDF_PAGE: String(reqPage), VOOL_PDF_SCALE: String(scale) },
+      });
+      const line = out.trim().split(/\r?\n/).find((l) => l.trim().startsWith('{')) || '{}';
+      const p = JSON.parse(line);
+      if (!p.ok || !p.png_base64) return { ok: false, error: p.error || 'PDF preview render failed.' };
+      return storeCache({ ok: true, page: p.page, page_count: p.page_count, width: p.width, height: p.height, buffer: Buffer.from(p.png_base64, 'base64') });
+    } catch (err) { return { ok: false, error: err?.message || 'PDF preview failed.' }; }
+  }
   const pyCode = [
     'import sys, base64, json, Quartz, Foundation, AppKit',
     'doc = Quartz.PDFDocument.alloc().initWithURL_(Foundation.NSURL.fileURLWithPath_(sys.argv[1]))',
@@ -1778,14 +1805,42 @@ export function inspectImageBuffer(buf, ext = '') {
   return { ok: false };
 }
 export function compileSvgToPngBuffer(rawContent) {
-  const str = String(rawContent || '').trim();
-  const svgStart = str.indexOf('<svg');
-  const svgEnd = str.lastIndexOf('</svg>');
+  const str = String(rawContent || '').trim(), svgStart = str.indexOf('<svg'), svgEnd = str.lastIndexOf('</svg>');
   if (svgStart === -1 || svgEnd === -1) return null;
-  if (process.platform !== 'darwin') {
-    throw new Error('SVG-to-PNG native rasterization requires macOS AppKit; write .svg directly on this host.');
+  if (process.platform !== 'darwin' && process.platform !== 'win32') {
+    throw new Error('SVG-to-PNG native rasterization requires macOS or Windows; write .svg directly on this host.');
   }
   const svgXml = str.slice(svgStart, svgEnd + 6);
+  const tagEnd = svgXml.indexOf('>');
+  const tag = svgXml.slice(0, Math.max(tagEnd, 256));
+  const vb = tag.match(/viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
+  const mw = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)/i), mh = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)/i);
+  const origW = Number(mw?.[1] || vb?.[1]) || 420, origH = Number(mh?.[1] || vb?.[2]) || 300;
+  const w = Math.max(64, Math.min(2400, Math.floor(origW * 2))), h = Math.max(64, Math.min(2400, Math.floor(origH * 2)));
+  if (process.platform === 'win32') {
+    let openTag = svgXml.slice(0, tagEnd + 1).replace(/\s(?:width|height)\s*=\s*["'][^"']*["']/gi, '');
+    if (!/\bviewBox\s*=/i.test(openTag)) openTag = openTag.slice(0, -1) + ` viewBox="0 0 ${origW} ${origH}">`;
+    openTag = openTag.slice(0, -1) + ` width="${w}" height="${h}">`;
+    const renderHtml = `<!doctype html><html><head><meta http-equiv="X-UA-Compatible" content="IE=11"><style>html,body{margin:0;padding:0;overflow:hidden;background:#fff}svg{display:block}</style></head><body>${openTag}${svgXml.slice(tagEnd + 1)}</body></html>`;
+    const ps = [
+      'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
+      '$html = [Console]::In.ReadToEnd(); $w = [int]$env:VOOL_SVG_W; $h = [int]$env:VOOL_SVG_H',
+      '$wb = New-Object System.Windows.Forms.WebBrowser; $wb.ScrollBarsEnabled = $false; $wb.ScriptErrorsSuppressed = $true; $wb.Width = $w; $wb.Height = $h',
+      '$wb.DocumentText = $html; $t0 = [Environment]::TickCount',
+      'while ($wb.ReadyState -ne [System.Windows.Forms.WebBrowserReadyState]::Complete -and ([Environment]::TickCount - $t0) -lt 5000) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }',
+      '[System.Windows.Forms.Application]::DoEvents(); $bmp = New-Object System.Drawing.Bitmap($w, $h)',
+      '$wb.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w, $h))); $ms = New-Object System.IO.MemoryStream',
+      '$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $wb.Dispose()',
+      '[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))',
+    ].join('\n');
+    const enc = Buffer.from(ps, 'utf16le').toString('base64');
+    const b64 = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', enc], {
+      input: Buffer.from(renderHtml, 'utf8'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+      env: { ...process.env, VOOL_SVG_W: String(w), VOOL_SVG_H: String(h) },
+    }).trim();
+    const cleanB64 = b64.split(/\r?\n/).pop().trim();
+    return injectPngZtxtChunk(Buffer.from(cleanB64, 'base64'), 'vool-svg', svgXml);
+  }
   const py = [
     'import sys, base64, AppKit, Foundation',
     'raw = sys.stdin.buffer.read(); img = AppKit.NSImage.alloc().initWithData_(Foundation.NSData.dataWithBytes_length_(raw, len(raw)))',

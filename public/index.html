@@ -478,19 +478,19 @@
                     <div class="memory-entry-hdr">
                       <div>
                         <h2>Notifications, Chimes &amp; Direct-to-Phone Push</h2>
-                        <p class="field-help">Proactive due-reminder alerts with cute macOS system chimes, Dock badge sync, and zero-server phone push via ntfy.sh or Telegram.</p>
+                        <p class="field-help">Proactive due-reminder alerts with gentle system chimes, app badge sync, and zero-server phone push via ntfy.sh or Telegram.</p>
                       </div>
                       <button id="test-phone-push-btn" type="button" class="btn-sm">Send Test to Phone</button>
                     </div>
                     <label class="checkbox-row">
                       <input id="setting-sound-alerts" type="checkbox" checked />
-                      <span>Sound alerts — gentle macOS chime on due reminders and pending approvals</span>
+                      <span>Sound alerts — gentle chime on due reminders and pending approvals</span>
                     </label>
                     <div class="settings-grid">
                       <label class="field">
                         <span class="field-label">Phone push channel</span>
                         <select id="setting-phone-push-mode" class="text-input">
-                          <option value="off">Off (Mac only)</option>
+                          <option value="off">Off (Desktop only)</option>
                           <option value="ntfy">ntfy.sh (topic push)</option>
                           <option value="telegram">Telegram Bot</option>
                         </select>
@@ -764,11 +764,11 @@
                         <option value="strict">Strict — Ask before every file change, delete, folder switch &amp; command</option>
                         <option value="standard">Balanced (Default) — Ask before edits, with 1-click chat trust options</option>
                         <option value="workspace_auto">Auto for bound folders — Auto-allow new files &amp; edits in chosen folders</option>
-                        <option value="workspace_yolo">YOLO (Folder + Read-Only Diagnostics) — Auto-allow folder edits/deletes, sandboxed commands &amp; read-only Mac hardware/load checks</option>
+                        <option value="workspace_yolo">YOLO (Folder + Read-Only Diagnostics) — Auto-allow folder edits/deletes, sandboxed commands &amp; read-only host hardware/load checks</option>
                         <option value="host_yolo">Full Host YOLO — Also auto-allow non-destructive host shell commands (paid credits, rm -rf/sudo &amp; Action PIN still ask)</option>
                       </select>
                     </div>
-                    <p class="field-help">Tip: When VOOL asks to run a Mac app command (like Reminders or Calendar), you can click <strong>Allow in this chat (15m)</strong> once instead of approving every step.</p>
+                    <p class="field-help">Tip: When VOOL asks to run a local app or CLI command, you can click <strong>Allow in this chat (15m)</strong> once instead of approving every step.</p>
                   </div>
 
                   <div class="settings-card" id="action-pin-card">
@@ -1048,7 +1048,7 @@
             <div class="help-faq-body">
               <div class="help-faq-tldr" data-i18n="help.faq1.tldr">100% OS Keychain storage · Zero cross-provider key spraying.</div>
               <ul class="help-faq-list">
-                <li>Saved only in <strong>macOS Keychain</strong> (<code>vool-desktop</code>) or <strong>Linux Keyring</strong> (<code>secret-tool</code>) — never in <code>goblin.sqlite</code> or LLM prompts.</li>
+                <li>Saved only in <strong>Windows Credential Manager</strong> (DPAPI), <strong>macOS Keychain</strong> (<code>vool-desktop</code>), or <strong>Linux Keyring</strong> (<code>secret-tool</code>) — never in <code>goblin.sqlite</code> or LLM prompts.</li>
                 <li>You select the exact provider first (OpenRouter, Brave, Tavily, Fal.ai, Telegram) so VOOL checks only that door.</li>
               </ul>
             </div>
@@ -1076,7 +1076,7 @@
           <details class="help-faq-item" data-faq-category="perms">
             <summary><span class="help-faq-badge" data-i18n="help.cat_perms">Permissions &amp; YOLO</span><span class="help-faq-q" data-i18n="help.faq4.q">How do Permissions (STANDARD vs. YOLO vs. FULL YOLO), OS Seatbelt, and paid skills work?</span></summary>
             <div class="help-faq-body">
-              <div class="help-faq-tldr" data-i18n="help.faq4.tldr">YOLO auto-runs folder work &amp; read-only Mac diagnostics; paid credits &amp; Action PIN stay guarded.</div>
+              <div class="help-faq-tldr" data-i18n="help.faq4.tldr">YOLO auto-runs folder work &amp; read-only host diagnostics; paid credits &amp; Action PIN stay guarded.</div>
               <ul class="help-faq-list">
                 <li><code>PERM: YOLO</code> auto-allows edits, Vault deletes, sandboxed commands, and read-only host hardware/load checks (<code>ps</code>, <code>top -l 1</code>, <code>df</code>, <code>diskutil list</code>, <code>system_profiler</code>).</li>
                 <li><code>PERM: FULL YOLO</code> also auto-runs non-destructive host commands, while <code>rm -rf</code>/<code>sudo</code>, paid skills (<code>fal-media</code>), and Action PIN wallets always ask first.</li>
@@ -1098,7 +1098,7 @@
             <div class="help-faq-body">
               <div class="help-faq-tldr" data-i18n="help.faq6.tldr">Yes — 100% preserved across updates, signed with Ed25519 + SHA-256 + SHA3-512.</div>
               <ul class="help-faq-list">
-                <li>Your profile lives in OS AppData + Keychain outside <code>VOOL.app</code>, so dragging a new <code>VOOL.app</code> over the old one never touches your work.</li>
+                <li>Your profile lives in OS AppData + OS credential vault outside the VOOL app binary, so installing a new update never touches your work.</li>
               </ul>
             </div>
           </details>

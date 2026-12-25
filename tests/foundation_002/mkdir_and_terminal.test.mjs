@@ -68,8 +68,12 @@ test('governed shell_run enforces fresh approval, Seatbelt write isolation, loca
     );
 
     // 2. Local Git init + commit inside workspace succeeds ONLY after exact approval
+    const gitCmd =
+      process.platform === 'win32'
+        ? 'git init -q; git config user.name Test; git config user.email test@local; Set-Content -Path readme.md -Value "hello"; git add readme.md; git commit -q -m "init"; git status --short; git log -1 --oneline'
+        : 'git init -q && git config user.name Test && git config user.email test@local && echo "hello" > readme.md && git add readme.md && git commit -q -m "init" && git status --short && git log -1 --oneline';
     const gitInspected = inspectShellCommand({
-      command: 'git init -q && git config user.name Test && git config user.email test@local && echo "hello" > readme.md && git add readme.md && git commit -q -m "init" && git status --short && git log -1 --oneline',
+      command: gitCmd,
       workspaceRoot: ws,
     });
     assert.equal(gitInspected.is_local_git, true);

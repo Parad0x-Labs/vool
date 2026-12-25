@@ -6,6 +6,15 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.0.4] — 2026-12-25 (`VOOL Goblin v1.0.4` Unified Native Windows 10/11 `x64` Release & Cross-Platform Chaos Hardening)
+
+- **Native Windows 10/11 (`x64`) Tauri v2 Release (`desktop/`, `src/shell.mjs`, `src/secrets.mjs`, `src/doc_formats.mjs`, `src/attachments.mjs`, `public/`):** Ships official Windows 10/11 `x64` NSIS installer (`VOOL_1.0.4_x64-setup.exe`) and portable `.zip` bundling OpenJS Foundation Authenticode-signed Node.js `v22.24.0` (`OpenSSL 3.5.10`, hybrid Post-Quantum `X25519MLKEM768` TLS, `node:sqlite`), `CREATE_NO_WINDOW` orphan-proof sidecar lifecycle, Windows Credential Manager (`vool-desktop`) + NTFS ACL vault, CUDA/NVML environment preservation (`nvidia-smi.exe`), WinRT PDF page previews + `@2x` `<svg>→.png` Hot-Edit, pure-JS `.odt`/`.rtf`/`.doc` extractors, `explorer.exe /select,` file reveal, and bundled `TwemojiCountryFlags.woff2`.
+- **`shell_run` Self-Snooping & Credential CLI Guard (`src/tools.mjs`, `src/plugin_confinement.mjs`):** Deterministically blocks `shell_run` access to VOOL's internal runtime directory, `profile/goblin.sqlite`, loopback control port (`127.0.0.1:41866`), and OS credential CLIs (`security`, `secret-tool`, `cmdkey`, `.secrets.json`) — eliminating 18-step self-inspection spirals and approval popup spam while keeping per-chat scratch workspaces (`vool-goblin/workspace/...`) unrestricted.
+- **Grouped Multi-Step Reasoning & Accurate Paused-Turn KV Cache Telemetry (`public/app.js`, `src/tools.mjs`):** Collapses consecutive multi-step reasoning bars into a single `▸ Reasoning (N steps)` disclosure in `Detailed` view (including live SSE streaming and `Everyday` post-message drawers, while `Forensic` retains per-call bars), preserves real `prompt_eval_cached_count` & `provider_cost_usd` when pausing at `step_budget_reached`, and interpolates the exact `+12` / `+20` / `+35` step grant in the pause banner.
+- **Cross-Platform Hot-Swap, Wallet & Paste Polish (`src/server.mjs`, `src/ollama.mjs`, `src/tools.mjs`, `public/app.js`):** Allows generating blind Solana burner keys directly from pending `Create skill` cards in chat, auto-scrolls/focuses inline Action PIN inputs on approval errors, scrubs `sensitive` memories on `Local → Cloud` `ordinary_only` switches, normalizes `Cloud → Local Ollama` tool-call argument replay, and fixes `Cmd+V` / `Ctrl+V` screenshot paste timestamps (`screenshot-YYYYMMDD-HHMMSS.png`).
+
+---
+
 ## [1.0.3] — 2026-12-24 (`VOOL Goblin v1.0.3` Native In-Chat Action Cards, Live HTML Preview & Drag/Paste Patch)
 
 - **Native Interactive In-Chat Cutout Cards (`public/markdown.js`, `public/app.js`, `public/styles.css`):** Added ` ```vool-cards ` declarative pure-DOM interactive card decks directly inside chat messages — complete with source quote cutouts, status pills, live character-counted editable draft `<textarea>` fields, and 1-click `Post / Dry-Run`, inline `↻ Redo + Comment`, and `Skip` actions that dispatch straight back into the active chat without opening an external browser.

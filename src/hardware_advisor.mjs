@@ -97,17 +97,15 @@ export function probeDiscreteGpuVram({
     }
   }
   if (probeSystemGpu && (platform === 'linux' || platform === 'win32')) {
-    try {
-      const bin = platform === 'win32' ? 'nvidia-smi.exe' : 'nvidia-smi';
-      const out = execFileSync(bin, ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 450,
-      });
-      const parsed = parseNvidiaCsv(out);
-      if (parsed) return parsed;
-    } catch {
-      // nvidia-smi not installed or no NVIDIA GPU
+    const bins = platform === 'win32'
+      ? ['nvidia-smi.exe', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe']
+      : ['nvidia-smi'];
+    for (const bin of bins) {
+      try {
+        const out = execFileSync(bin, ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 450, windowsHide: true });
+        const parsed = parseNvidiaCsv(out);
+        if (parsed) return parsed;
+      } catch {}
     }
   }
   return { vramBytes: 0, gpuModel: null, backend: 'cpu_or_igpu' };
@@ -613,7 +611,7 @@ export async function scanLocalSetup({
   } else if (installedApps.length > 0) {
     statusKind = 'app_installed_not_running';
     const appDesc = installedApps.map((a) => `${a.name} (\`${a.path}\`)`).join(' and ');
-    summaryMessage = `Found ${appDesc} installed on this Mac (daemon not running yet) — click **Start Local Engine & Connect** on the card below!`;
+    summaryMessage = `Found ${appDesc} installed on ${process.platform === 'darwin' ? 'this Mac' : 'this machine'} (daemon not running yet) — click **Start Local Engine & Connect** on the card below!`;
   } else if (downloadsResult.installers.length > 0 || downloadsResult.ggufFiles.length > 0) {
     statusKind = 'installer_or_gguf_found_in_downloads';
     const parts = [];

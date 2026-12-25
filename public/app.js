@@ -22,6 +22,11 @@ const STORAGE_SCROLL_KEY = 'vool_goblin_scroll_v1';
 const STORAGE_DESIGN_KEY = 'vool_goblin_readability_design_v1';
 const STORAGE_HIDE_CLOUD_BANNER_KEY = 'vool_goblin_hide_cloud_banner_v1';
 const VALID_DESIGNS = new Set(['baseline', 'everyday', 'technical', 'adaptive']);
+const IS_WINDOWS_UI = /\bWin(?:32|64|dows)\b/i.test(
+  String(globalThis.navigator?.userAgent || globalThis.navigator?.platform || ''),
+);
+const HOST_DEVICE_NOUN = IS_WINDOWS_UI ? 'this PC' : 'this Mac';
+const REVEAL_FILE_LABEL = IS_WINDOWS_UI ? 'Reveal in Explorer' : 'Reveal in Finder';
 
 function isCloudBannerDismissed() {
   try {
@@ -339,6 +344,7 @@ const els = {
   bugReportPreview: $id('bug-report-preview'), bugReportRefreshBtn: $id('bug-report-refresh-btn'), bugReportStatus: $id('bug-report-status'),
   bugReportCopyBtn: $id('bug-report-copy-btn'), bugReportPrivateGhLink: $id('bug-report-private-gh-link'), bugReportSubmitBtn: $id('bug-report-submit-btn'),
 };
+if (IS_WINDOWS_UI) els.shortcutImportMacosBtn?.classList.add('hidden');
 
 const HELP_TOPICS = {
   provider_pq: {
@@ -350,7 +356,7 @@ const HELP_TOPICS = {
   default_provider: {
   label: 'Which default AI provider to choose', title: 'Choosing Your Default Provider', lines: [ 'Local Ollama ($0): Recommended 1-click GPU local engine (qwen3.5:9b runs with zero swap lag).', 'Local Server (:1234 / :8080): Optional advanced endpoint — selectable once llama-server, mlx_lm.server, or LM Studio Server is running.', 'OpenRouter Cloud: 300+ frontier models with ~85% KV prompt-cache savings.', ], },
   api_keys_vault: {
-  label: 'Where API keys are stored and why VOOL requires selecting a provider', title: 'OS Keychain & Single-Provider Verification', lines: [ 'Stored in your OS credential vault (macOS Keychain service "vool-desktop" or Linux Keyring via secret-tool) — never in goblin.sqlite, chat transcripts, or LLM prompts.', 'Zero key-spraying: you select whose key it is first so VOOL never sends your secret to multiple providers to guess what it unlocks.', 'Skill secrets (ext:*) run blindly inside OS Seatbelt and require your Action PIN to overwrite or delete.', ], },
+  label: 'Where API keys are stored and why VOOL requires selecting a provider', title: 'OS Keychain & Single-Provider Verification', lines: [ 'Stored in your OS credential vault (Windows Credential Manager, macOS Keychain, or Linux Keyring) — never in goblin.sqlite, chat transcripts, or LLM prompts.', 'Zero key-spraying: you select whose key it is first so VOOL never sends your secret to multiple providers to guess what it unlocks.', 'Skill secrets (ext:*) run isolated per skill and require your Action PIN to overwrite or delete.', ], },
   permissions_seatbelt: {
   label: 'How Permissions, OS Seatbelt, and paid-skill safeguards work', title: 'OS Seatbelt & Paid-Action Safeguards', lines: [ 'Each chat starts in an isolated scratch folder; outside folders require your explicit Approval Card click.', 'On macOS, skills and sandboxed commands run inside kernel Seatbelt (blocking SSH, AWS, Keychain, and VOOL DB reads).', 'Paid external skills (like Fal.ai media) and Action-PIN wallet tools always pause for approval — even in PERM: YOLO.', ], },
   local_server_advanced: {
@@ -1988,7 +1994,7 @@ function renderToolsHeader() {
     els.workspacePill.classList.remove('hidden');
     const root = state.activeChat?.workspace_root;
     if (root) {
-      const base = root.split('/').filter(Boolean).pop() || root;
+      const base = root.split(/[\\/]/).filter(Boolean).pop() || root;
       const grantBadge = state.workspaceGrant
         ? state.workspaceGrant.mode === 'workspace_yolo'
           ? ' · YOLO'
@@ -2003,13 +2009,13 @@ function renderToolsHeader() {
       applyGitBadgeElement(els.workspaceGitPill, null);
     }
     els.composerHint.textContent = isCloud
-      ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave this Mac · No hidden inference`
+      ? `OpenRouter cloud (${webEnabled ? 'tools + web' : 'local tools only'}) · Prompts & attachments leave ${HOST_DEVICE_NOUN} · No hidden inference`
       : `Local Ollama · Tools on${webEnabled ? ' · Web on' : ' · Web off'} · Governed workspace & terminal · No hidden inference`;
   } else {
     els.workspacePill.classList.add('hidden');
     applyGitBadgeElement(els.workspaceGitPill, null);
     els.composerHint.textContent = isCloud
-      ? 'OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave this Mac · No hidden inference'
+      ? `OpenRouter cloud · Ordinary chat (0 tool schemas) · Prompts leave ${HOST_DEVICE_NOUN} · No hidden inference`
       : 'Ordinary chat (0 tool schemas) · Single-model local Ollama · No hidden inference';
   }
   renderStatusBar();
@@ -3490,7 +3496,7 @@ function prefillComposerHotEdit(relPath, verb = 'Update') {
   els.composerInput.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function openMediaLightbox({ title, srcUrl, downloadUrl = '', filename = '', onHotEdit = null, onReveal = null, revealLabel = 'Reveal in Finder' }) {
+function openMediaLightbox({ title, srcUrl, downloadUrl = '', filename = '', onHotEdit = null, onReveal = null, revealLabel = REVEAL_FILE_LABEL }) {
   const dlg = document.getElementById('media-lightbox-dialog');
   const titleEl = document.getElementById('media-lightbox-title');
   const imgEl = document.getElementById('media-lightbox-img');
@@ -3565,7 +3571,7 @@ function makeWorkspaceImageResolver(chatId, turnStamp = '') {
         filename,
         onHotEdit,
         onReveal,
-        revealLabel: 'Reveal in Finder',
+        revealLabel: REVEAL_FILE_LABEL,
       });
     return {
       relPath: clean,
@@ -3573,7 +3579,7 @@ function makeWorkspaceImageResolver(chatId, turnStamp = '') {
       displayPath: clean,
       srcUrl,
       downloadUrl,
-      revealLabel: 'Reveal in Finder',
+      revealLabel: REVEAL_FILE_LABEL,
       onReveal,
       onHotEdit,
       onZoom,
@@ -3904,7 +3910,7 @@ function buildDeliverableCardElement(chatId, relPath, turnStamp = '') {
   actions.appendChild(dlLink);
 
   if (desktopReveal) {
-    const revBtn = makeEl('button', { type: 'button', className: 'btn btn-xs' }, 'Reveal in Finder');
+    const revBtn = makeEl('button', { type: 'button', className: 'btn btn-xs' }, REVEAL_FILE_LABEL);
     revBtn.addEventListener('click', () => revealPathInFileManager(fullTarget));
     actions.appendChild(revBtn);
   }
@@ -4955,33 +4961,41 @@ function buildTurnElement(turn) {
   const renderThinkingAboveAnswer = !isEverydayDesign || isCookingWithoutAnswer;
 
   if (showThinking && renderThinkingAboveAnswer) {
-    for (const seg of rawSegments.filter((s) => !s.after_plan_id && s.text)) {
-      if (isEverydayDesign && isCookingWithoutAnswer) {
-        const cookWrap = makeEl('div', { className: 'everyday-cooking-box' });
-        const cookHead = makeEl('div', { className: 'everyday-cooking-head' });
-        cookHead.append(
-          makeEl('span', { className: 'everyday-cooking-pulse', 'aria-hidden': 'true' }),
-          makeEl('span', {}, `Cooking answer · ${seg.label || 'Initial reasoning'} (${seg.text.length} chars)`),
-        );
-        cookWrap.append(cookHead, makeEl('div', { className: 'thinking-content' }, seg.text));
-        asstEl.appendChild(cookWrap);
-      } else {
-        asstEl.appendChild(buildThinkingBox(seg.label || 'Thinking', seg.text, seg.segment_index));
-      }
+    const unanchored = rawSegments.filter((s) => !s.after_plan_id && s.text);
+    if (isEverydayDesign && isCookingWithoutAnswer && unanchored.length > 0) {
+      const joined = unanchored.map((s) => s.text).join('\n\n');
+      const cookWrap = makeEl('div', { className: 'everyday-cooking-box' });
+      const cookHead = makeEl('div', { className: 'everyday-cooking-head' });
+      cookHead.append(makeEl('span', { className: 'everyday-cooking-pulse', 'aria-hidden': 'true' }), makeEl('span', {}, `Cooking answer · Reasoning (${joined.length} chars)`));
+      cookWrap.append(cookHead, makeEl('div', { className: 'thinking-content' }, joined));
+      asstEl.appendChild(cookWrap);
+    } else if (state.disclosure !== 'forensic' && unanchored.length > 1) {
+      const joined = unanchored.map((s, i) => `── Step ${i + 1} ──\n${s.text}`).join('\n\n');
+      asstEl.appendChild(buildThinkingBox(`Reasoning (${unanchored.length} steps)`, joined, unanchored[0].segment_index));
+    } else {
+      for (const seg of unanchored) asstEl.appendChild(buildThinkingBox(seg.label || 'Thinking', seg.text, seg.segment_index));
     }
   }
   for (const plan of visiblePlans) {
     asstEl.appendChild(buildApprovalCard(plan));
     if (showThinking && renderThinkingAboveAnswer) {
-      for (const seg of rawSegments.filter((s) => s.after_plan_id === plan.id && s.text)) {
-        asstEl.appendChild(buildThinkingBox(seg.label || 'Resumed reasoning', seg.text, seg.segment_index));
+      const planSegs = rawSegments.filter((s) => s.after_plan_id === plan.id && s.text);
+      if (state.disclosure !== 'forensic' && planSegs.length > 1) {
+        const joined = planSegs.map((s, i) => `── Step ${i + 1} ──\n${s.text}`).join('\n\n');
+        asstEl.appendChild(buildThinkingBox(`Resumed reasoning (${planSegs.length} steps)`, joined, planSegs[0].segment_index));
+      } else {
+        for (const seg of planSegs) asstEl.appendChild(buildThinkingBox(seg.label || 'Resumed reasoning', seg.text, seg.segment_index));
       }
     }
   }
   if (showThinking && renderThinkingAboveAnswer) {
     const shownPlanIds = new Set(visiblePlans.map((p) => p.id));
-    for (const seg of rawSegments.filter((s) => s.after_plan_id && !shownPlanIds.has(s.after_plan_id) && s.text)) {
-      asstEl.appendChild(buildThinkingBox(seg.label || 'Reasoning', seg.text, seg.segment_index));
+    const trailing = rawSegments.filter((s) => s.after_plan_id && !shownPlanIds.has(s.after_plan_id) && s.text);
+    if (state.disclosure !== 'forensic' && trailing.length > 1) {
+      const joined = trailing.map((s, i) => `── Step ${i + 1} ──\n${s.text}`).join('\n\n');
+      asstEl.appendChild(buildThinkingBox(`Resumed reasoning (${trailing.length} steps)`, joined, trailing[0].segment_index));
+    } else {
+      for (const seg of trailing) asstEl.appendChild(buildThinkingBox(seg.label || 'Reasoning', seg.text, seg.segment_index));
     }
   }
 
@@ -5619,8 +5633,12 @@ function appendEverydayPostMessageControls({
 
   // While streaming answer text AFTER cooking finished, keep collapsed reasoning tucked right below the live answer
   if (turn.status === 'streaming' && hasThinking) {
-    for (const seg of rawSegments.filter((s) => s.text)) {
-      asstEl.appendChild(buildThinkingBox(`${seg.label || 'Initial reasoning'} (cooked)`, seg.text, seg.segment_index));
+    const segs = rawSegments.filter((s) => s.text);
+    if (state.disclosure !== 'forensic' && segs.length > 1) {
+      const joined = segs.map((s, i) => `── Step ${i + 1} ──\n${s.text}`).join('\n\n');
+      asstEl.appendChild(buildThinkingBox(`Reasoning (${segs.length} steps) (cooked)`, joined, segs[0].segment_index));
+    } else {
+      for (const seg of segs) asstEl.appendChild(buildThinkingBox(`${seg.label || 'Initial reasoning'} (cooked)`, seg.text, seg.segment_index));
     }
     return;
   }
@@ -5954,11 +5972,12 @@ function appendEverydayPostMessageControls({
   if (showThinkingDrawer || showReceiptDrawer) {
     const drawers = makeEl('div', { className: 'everyday-post-drawers' });
     if (showThinkingDrawer) {
-      for (const seg of rawSegments.filter((s) => s.text)) {
-        const box = buildThinkingBox(seg.label || 'Initial reasoning', seg.text, seg.segment_index);
-        if (state.everydayOpenDrawers.has(thinkingKey) || state.disclosure === 'forensic') {
-          box.open = true;
-        }
+      const segs = rawSegments.filter((s) => s.text);
+      const boxes = state.disclosure !== 'forensic' && segs.length > 1
+        ? [buildThinkingBox(`Reasoning (${segs.length} steps)`, segs.map((s, i) => `── Step ${i + 1} ──\n${s.text}`).join('\n\n'), segs[0].segment_index)]
+        : segs.map((seg) => buildThinkingBox(seg.label || 'Initial reasoning', seg.text, seg.segment_index));
+      for (const box of boxes) {
+        if (state.everydayOpenDrawers.has(thinkingKey) || state.disclosure === 'forensic') box.open = true;
         drawers.appendChild(box);
       }
     }
@@ -6584,7 +6603,7 @@ function renderKeyDiscoveryModalContent() {
       makeEl(
         'div',
         { className: 'setup-pull-box', attrs: { role: 'status', 'aria-live': 'polite' } },
-        'Scanning macOS Keychain / Linux Keyring labels, environment & shell profiles…',
+        'Scanning OS credential vault labels, environment & shell profiles…',
       ),
     );
     return;
@@ -6605,7 +6624,7 @@ function renderKeyDiscoveryModalContent() {
       makeEl(
         'p',
         { className: 'setup-benefit-note' },
-        'Checked macOS Keychain / Linux Keyring labels, environment variables, and shell profiles (~/.zshrc, ~/.bashrc, ~/.env). Paste an OpenRouter key below or grab one in 10 seconds:',
+        'Checked OS credential vault labels (Windows Credential Manager / macOS Keychain / Linux Keyring), environment variables, and shell/.env profiles. Paste an OpenRouter key below or grab one in 10 seconds:',
       ),
     );
     const pasteRow = makeEl('div', { className: 'setup-cloud-inline-row' });
@@ -9686,17 +9705,25 @@ async function triggerGenerateBurnerWallet(extId, envName = 'SOLANA_PRIVATE_KEY'
     if (res?.public_address) {
       const nextPubs = { ...(state.settings?.extension_public_addresses || {}), [`ext:${extId}:${envName}:pub`]: res.public_address };
       state.settings = { ...(state.settings || {}), extension_public_addresses: nextPubs };
-      setExtensionsStatus?.(`Generated blind Solana burner key in Keychain — Public address: ${res.public_address}`);
+      const msg = `Generated blind Solana burner key in OS Keychain — Public address: ${res.public_address}`;
+      setExtensionsStatus?.(msg);
+      setBanner(msg, { autoClearMs: 5000 });
     }
     await loadExtensionsPanel();
+    if (state.activeChatId) await syncActiveChat({ preserveScroll: true });
   } catch (err) {
-    setExtensionsStatus?.(err?.message || 'Failed generating burner wallet.', true);
+    const errMsg = err?.message || 'Failed generating burner wallet.';
+    setExtensionsStatus?.(errMsg, true);
+    setBanner(errMsg, { isError: true });
   }
 }
 
 function buildSkillKeychainTerminalCommand(extId, secretItems) {
-  const isMac = /mac|darwin|iphone|ipad/i.test(navigator?.platform || navigator?.userAgent || '');
   const keys = secretItems.map((it) => it.env_name).filter(Boolean);
+  if (IS_WINDOWS_UI) {
+    return keys.map((k) => `$v = Read-Host -AsSecureString "${k}"; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($v)); cmdkey /generic:"vool-desktop/ext:${extId}:${k}" /user:"ext:${extId}:${k}" /pass:$p`).join('; ');
+  }
+  const isMac = /mac|darwin|iphone|ipad/i.test(navigator?.platform || navigator?.userAgent || '');
   if (isMac) {
     return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo && [ -n "$V" ] && /usr/bin/security add-generic-password -U -s vool-desktop -a "ext:${extId}:$k" -w "$V" && echo "  ✓ saved ext:${extId}:$k"; unset V; done`;
   }
@@ -10210,8 +10237,10 @@ function toggleInspector() {
 // ---- SSE Streaming Engine (LAB-003 Live Thinking, Phase Chip & Appearance Support) ----
 async function consumeSseStream(res, liveTurn, liveEl) {
   let thinkingBodyEl = null;
+  let thinkingLabelEl = null;
   let thinkingCharsEl = null;
   let thinkingCharsTimer = null;
+  let liveStreamSteps = 0;
   let segCounter = liveEl ? liveEl.querySelectorAll('.thinking-box, .everyday-cooking-box').length : 0;
   let activeThinkingBuf = '';
   let mdBoxEl = liveEl?.querySelector('.assistant-markdown');
@@ -10290,6 +10319,13 @@ async function consumeSseStream(res, liveTurn, liveEl) {
       flushThinkingChars();
     }
     segCounter += 1;
+    liveStreamSteps += 1;
+    if (state.disclosure !== 'forensic' && thinkingBodyEl && liveStreamSteps > 1) {
+      if (thinkingLabelEl) thinkingLabelEl.textContent = `${liveStreamSteps === segCounter ? 'Reasoning' : 'Resumed reasoning'} (${liveStreamSteps} steps)`;
+      const sep = activeThinkingBuf ? `\n\n── Step ${liveStreamSteps} ──\n` : '';
+      if (sep) { activeThinkingBuf += sep; thinkingBodyEl.appendChild(document.createTextNode(sep)); flushThinkingChars(); }
+      return;
+    }
     const currentSeg = segCounter;
     const asst = liveEl.querySelector('.msg-assistant');
     const det = document.createElement('details');
@@ -10317,6 +10353,7 @@ async function consumeSseStream(res, liveTurn, liveEl) {
       asst.insertBefore(det, mdBoxEl);
     }
     activeThinkingBuf = '';
+    thinkingLabelEl = labelSpan;
     thinkingCharsEl = charsSpan;
     thinkingBodyEl = body;
   };
@@ -11308,6 +11345,9 @@ async function resolveApproval(
     delete state.planUiState[planId];
     setBanner(`Approval resolution failed: ${err.message}`);
     await syncActiveChat({ preserveScroll: true });
+    const cardEl = els.messagesInner?.querySelector(`[data-plan-id="${planId}"]`);
+    cardEl?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    cardEl?.querySelector?.('.action-pin-inline-input')?.focus?.();
   }
 }
 
@@ -11694,7 +11734,7 @@ document.addEventListener('paste', async (e) => {
   const fallbackFiles = rawFiles.length > 0 ? rawFiles : Array.from(e.clipboardData?.files || []);
   if (fallbackFiles.length === 0) return;
   e.preventDefault();
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15);
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const normalized = fallbackFiles.map((f, idx) => {
     if (f.name && !/^image\.(?:png|jpe?g|webp|gif)$/i.test(f.name)) return f;
     const ext = (f.type || '').split('/')[1]?.replace('jpeg', 'jpg') || 'png';
@@ -12226,7 +12266,7 @@ if (els.shortcutImportMacosBtn) {
       const merged = { ...incoming, ...(state.settings?.text_shortcuts || {}) };
       const res = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ text_shortcuts: merged }) });
       state.settings = res.settings;
-      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = `Imported ${count} macOS Text Replacement(s).`;
+      if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = `Imported ${count} ${IS_WINDOWS_UI ? 'system' : 'macOS'} Text Replacement(s).`;
       renderShortcutsSettingsUi();
     } catch (err) {
       if (els.shortcutStatusMsg) els.shortcutStatusMsg.textContent = err.message || 'Import failed.';

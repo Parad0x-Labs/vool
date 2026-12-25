@@ -23,7 +23,9 @@ export const SAFE_SHELL_ENV_ALLOWLIST = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'COLORTERM',
   'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_TIME', 'TZ',
   'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
-  'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+  'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SYSTEMDRIVE', 'OS', 'PUBLIC',
+  'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'PROGRAMDATA', 'ALLUSERSPROFILE', 'DRIVERDATA',
+  'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'HOMEDRIVE', 'HOMEPATH',
   'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PATHEXT', 'NODE_NO_WARNINGS',
   'VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE',
 ]);
@@ -53,7 +55,10 @@ export function resolvePlatformShell({
     return {
       shell: psBin,
       kind: 'powershell',
-      buildArgs: (command) => ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
+      buildArgs: (command) => {
+        const norm = /^\s*"[A-Za-z]:\\[^"]+\.(?:exe|cmd|bat|ps1)"(?=\s|$)/i.test(String(command || '')) ? `& ${String(command).trimStart()}` : command;
+        return ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', norm];
+      },
     };
   }
   if (pathExists(DEFAULT_SHELL)) {
@@ -102,7 +107,6 @@ const DESTRUCTIVE_WARNING_PATTERNS = [
   { re: /\bdel\s+\/[a-zA-Z]*[fsq]/i, label: 'Forced or recursive file deletion (del)' },
   { re: /\bRemove-Item\b[^\r\n]*-Recurse/i, label: 'Recursive PowerShell item removal (Remove-Item -Recurse)' },
   { re: /\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force)\b/i, label: 'System volume, registry, or forced process operation' },
-  { re: /(?:^|[\s"'])(?:[A-Za-z]:\\(?:Windows|Program Files|Users)\\|%USERPROFILE%|%APPDATA%|%LOCALAPPDATA%)/i, label: 'References Windows system or profile path outside workspace root' },
 ];
 
 export function hasSandboxExec({ platform = process.platform, pathExists = fs.existsSync } = {}) {
@@ -177,17 +181,14 @@ const READONLY_HOST_DIAG_BINS = new Set([
   'pwd', 'uname', 'sw_vers', 'uptime', 'hostname', 'arch', 'whoami', 'id', 'date', 'cal',
   'df', 'vm_stat', 'memory_pressure', 'lscpu', 'free', 'lsblk', 'lspci', 'lsusb',
   'ps', 'top', 'sysctl', 'system_profiler', 'diskutil', 'ioreg',
+  'systeminfo', 'nvidia-smi', 'nvidia-smi.exe', 'tasklist', 'tasklist.exe', 'ver',
+  'get-ciminstance', 'get-psdrive', 'get-process', 'get-volume', 'get-computerinfo', 'get-pnpdevice', 'get-date',
 ]);
 const READONLY_DIAG_PIPE_FILTERS = new Set([
   'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'sort', 'uniq', 'cut', 'tr', 'echo',
+  'select-object', 'select', 'format-table', 'ft', 'format-list', 'fl', 'measure-object', 'out-string',
 ]);
 
-/**
- * Pure, fail-closed classifier for strictly read-only host diagnostic commands
- * (e.g. `ps`, `top -l 1`, `sysctl -n`, `df -h`, `system_profiler SPMemoryDataType`, `diskutil list`).
- * Requires >= 1 primary diagnostic binary, zero substitutions/subshells/redirections (except `2>/dev/null`),
- * zero secret-path references, and zero mutating flags.
- */
 export function isReadOnlyHostDiagnosticCommand(rawCommand = '') {
   const cleaned = String(rawCommand || '')
     .trim()
@@ -246,6 +247,9 @@ export function isReadOnlyHostDiagnosticCommand(rawCommand = '') {
       if (bin === 'sysctl' && rest.some((a) => a === '-w' || a.startsWith('-w') || a.includes('='))) return false;
       if (bin === 'top' && !rest.some((a) => /^-(?:l|b|n)/.test(a))) return false;
       if (bin === 'diskutil' && !['list', 'info'].includes(String(rest[0] || '').toLowerCase())) return false;
+      if ((bin === 'nvidia-smi' || bin === 'nvidia-smi.exe') && rest.some((a) => /^-(?:l|lms|f|pm|pl|ac|rgc|lgc|c|e|r)\b|^--(?:loop|loop-ms|filename)\b/i.test(a))) return false;
+      if ((bin === 'systeminfo' || bin === 'tasklist' || bin === 'tasklist.exe') && rest.some((a) => /^\/(?:s|u|p)\b/i.test(a))) return false;
+      if (bin.startsWith('get-') && rest.some((a) => /^-(?:computername|cimsession|session|credential)\b/i.test(a))) return false;
       if (bin === 'system_profiler') {
         for (const a of rest) {
           if (a === '-json' || a === '-detailLevel' || /^(?:mini|basic|full)$/i.test(a)) continue;
@@ -311,16 +315,15 @@ export function inspectShellCommand({
   const sandboxAvailable = Boolean(sandboxDetector({ platform }));
   const normalizedRequestedScope = requestedScope === 'host_unconfined' ? 'host_unconfined' : 'workspace_sandbox';
 
-  // Validate cwd:
-  // - For `workspace_sandbox`: ALWAYS strictly confined inside the chat workspace root (zero weakening).
-  // - For `host_unconfined`: relative paths inside workspace resolve confined; explicit outside/tilde paths
-  //   are validated via `resolveApprovedHostDirectory` (blocks missing/non-dir/sensitive roots) and staged
-  //   for explicit `allow_unconfined_once` approval with prominent scope disclosure.
 function isCanonicalPathWithin(rootCanonical, candidateCanonical) {
   if (!rootCanonical || !candidateCanonical) return false;
-  if (candidateCanonical === rootCanonical) return true;
-  const prefix = rootCanonical.endsWith(path.sep) ? rootCanonical : `${rootCanonical}${path.sep}`;
-  return candidateCanonical.startsWith(prefix);
+  const win = /^[A-Za-z]:[\\/]/.test(rootCanonical) || process.platform === 'win32';
+  const r = win ? rootCanonical.toLowerCase() : rootCanonical;
+  const c = win ? candidateCanonical.toLowerCase() : candidateCanonical;
+  if (c === r) return true;
+  const sep = win && r.includes('\\') ? '\\' : path.sep;
+  const prefix = r.endsWith(sep) ? r : `${r}${sep}`;
+  return c.startsWith(prefix);
 }
 
 function tryResolveCanonicalWithinWorkspace(rawTarget, canonicalWsRoot, env = process.env) {
@@ -331,53 +334,33 @@ function tryResolveCanonicalWithinWorkspace(rawTarget, canonicalWsRoot, env = pr
     if (!home) return null;
     expanded = expanded === '~' ? home : path.join(home, expanded.slice(2));
   }
-  if (!path.isAbsolute(expanded)) return null;
+  if (!path.isAbsolute(expanded) && !/^[A-Za-z]:[\\/]/.test(expanded)) return null;
   const normalized = path.resolve(expanded);
   let canonical = normalized;
-  try {
-    canonical = fs.realpathSync.native(normalized);
-  } catch {
-    try {
-      const parentReal = fs.realpathSync.native(path.dirname(normalized));
-      canonical = path.join(parentReal, path.basename(normalized));
-    } catch {
-      canonical = normalized;
-    }
+  try { canonical = fs.realpathSync.native(normalized); }
+  catch {
+    try { canonical = path.join(fs.realpathSync.native(path.dirname(normalized)), path.basename(normalized)); }
+    catch { canonical = normalized; }
   }
   if (!isCanonicalPathWithin(canonicalWsRoot, canonical)) return null;
   let isDir = false;
-  try {
-    isDir = fs.statSync(canonical).isDirectory();
-  } catch {
-    isDir = false;
-  }
+  try { isDir = fs.statSync(canonical).isDirectory(); } catch {}
   const rel = path.relative(canonicalWsRoot, canonical);
-  return {
-    relative_path: rel ? rel.split(path.sep).join('/') : '.',
-    canonical_path: canonical,
-    workspace_root: canonicalWsRoot,
-    is_dir: isDir,
-  };
+  return { relative_path: rel ? rel.split(path.sep).join('/') : '.', canonical_path: canonical, workspace_root: canonicalWsRoot, is_dir: isDir };
 }
 
 function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = process.env) {
-  // Always flag sensitive OS / SSH locations regardless of workspace
-  if (/(?:^|[\s"'=(])(?:\/etc(?:\/|\b)|\/System(?:\/|\b)|~\/\.ssh(?:\/|\b))/.test(command)) {
+  if (/(?:^|[\s"'=(])(?:\/etc(?:\/|\b)|\/System(?:\/|\b)|~\/\.ssh(?:\/|\b)|\.\.[\\/]|\\\\[^\s"'`;|&)]+|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%|\$env:(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)\b)/i.test(command)) {
     return true;
   }
-  const re = /(?:^|[\s"'=(])((?:~\/[^\s"'`;|&)]+|\/Users\/[^\s"'`;|&)]+))/g;
+  const re = /(?:^|[\s"'=(])((?:~\/[^\s"'`;|&)]+|\/Users\/[^\s"'`;|&)]+|[A-Za-z]:(?:[\\/][^\s"'`;|&)]*)?))/g;
   let m;
   while ((m = re.exec(command)) !== null) {
     let token = m[1];
-    // Strip trailing shell globs (e.g. ~/Downloads/*.* -> ~/Downloads) before canonical check
+    if (/^[A-Za-z]:[\\/]?$/.test(token)) return true;
     const globIdx = token.search(/[*?[\]]/);
-    if (globIdx !== -1) {
-      token = token.slice(0, globIdx).replace(/\/+$/, '') || '/';
-    }
-    const inside = tryResolveCanonicalWithinWorkspace(token, canonicalWsRoot, env);
-    if (!inside) {
-      return true;
-    }
+    if (globIdx !== -1) token = token.slice(0, globIdx).replace(/[\\/]+$/, '') || '/';
+    if (!tryResolveCanonicalWithinWorkspace(token, canonicalWsRoot, env)) return true;
   }
   return false;
 }
@@ -500,6 +483,9 @@ function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = p
   const refsOutside = commandReferencesPathOutsideWorkspace(trimmed, canonicalWsRoot, env);
   if (refsOutside) {
     warnings.push('References path outside workspace root');
+    if (/(?:^|[\s"'])(?:[A-Za-z]:\\(?:Windows|Users)\\|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(trimmed)) {
+      warnings.push('References Windows system or profile path outside workspace root');
+    }
   }
   if (scope === 'host_unconfined') {
     warnings.push('BROADER HOST SCOPE: runs directly with your user account permissions (no write sandbox).');
@@ -562,6 +548,30 @@ export function buildSanitizedEnv(workspaceRoot, extraEnv = null) {
   env.COPYFILE_DISABLE = '1'; // Prevent macOS BSD tar AppleDouble xattr EPERM inside Seatbelt
   env.PAGER = 'cat';
   env.GIT_PAGER = 'cat';
+  if (process.platform === 'win32') {
+    const extraDirs = [];
+    const pyRoot = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python');
+    if (pyRoot && fs.existsSync(pyRoot)) {
+      for (const d of fs.readdirSync(pyRoot).sort().reverse()) {
+        const full = path.join(pyRoot, d);
+        if (/^Python3\d+$/i.test(d) && fs.existsSync(path.join(full, 'python.exe'))) extraDirs.push(full, path.join(full, 'Scripts'));
+        else if (/^Launcher$/i.test(d) && fs.existsSync(path.join(full, 'py.exe'))) extraDirs.push(full);
+      }
+    }
+    for (const vendor of ['Eclipse Adoptium', 'Java', 'Microsoft']) {
+      const vRoot = path.join(process.env.ProgramFiles || 'C:\\Program Files', vendor);
+      if (fs.existsSync(vRoot)) {
+        for (const d of fs.readdirSync(vRoot).sort().reverse()) {
+          const binDir = path.join(vRoot, d, 'bin');
+          if (/^jdk/i.test(d) && fs.existsSync(path.join(binDir, 'javac.exe'))) extraDirs.push(binDir);
+        }
+      }
+    }
+    if (extraDirs.length > 0) {
+      const pKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+      env[pKey] = [...extraDirs, env[pKey] || ''].filter(Boolean).join(path.delimiter);
+    }
+  }
   if (extraEnv && typeof extraEnv === 'object') {
     for (const [k, v] of Object.entries(extraEnv)) {
       if (v !== undefined && v !== null) env[k] = String(v);
@@ -634,8 +644,9 @@ export function executeApprovedShellCommand({
       env: buildSanitizedEnv(workspaceRoot),
       detached: !isWin,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    try { child.stdin?.end(); } catch {}
 
     const stdoutChunks = [];
     const stderrChunks = [];

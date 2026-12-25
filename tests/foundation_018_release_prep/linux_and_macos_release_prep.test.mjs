@@ -53,9 +53,20 @@ function listFilesSorted(dir, prefix = '') {
 }
 
 function runCmd(bin, args, { cwd, env, timeout = 20_000 } = {}) {
-  const res = spawnSync(bin, args, {
+  let effectiveBin = bin;
+  let effectiveArgs = args;
+  const effectiveEnv = { ...process.env, GOBLIN_NO_OPEN: '1', GOBLIN_SECRET_STORE: 'memory', ...(env || {}) };
+  if (process.platform === 'win32') {
+    const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    if (fs.existsSync(gitBash)) {
+      effectiveBin = gitBash;
+      effectiveArgs = [bin, ...args];
+      effectiveEnv.MSYS = 'winsymlinks:nativestrict';
+    }
+  }
+  const res = spawnSync(effectiveBin, effectiveArgs, {
     cwd,
-    env: { ...process.env, GOBLIN_NO_OPEN: '1', GOBLIN_SECRET_STORE: 'memory', ...(env || {}) },
+    env: effectiveEnv,
     encoding: 'utf8',
     timeout,
   });
@@ -139,7 +150,7 @@ async function startSimpleMockOllama() {
 }
 
 test('RELEASE-PREP-1: Candidate version (1.0.0), LICENSE continuity vs frozen RC2, and single-call wire integrity', async () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
 
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'LICENSE'), 'utf8'), /Apache License[\s\S]*Version 2\.0/);
 
@@ -235,9 +246,14 @@ test('RELEASE-PREP-2: Reproducible macOS & native Linux release packages, purity
     for (const execRel of ['goblin.sh', 'vool-goblin', 'install-user.sh', 'scripts/windows_kas049_verify.mjs']) {
       const p = path.join(linuxRoot, ...execRel.split('/'));
       assert.equal(fs.existsSync(p), true, `Missing ${execRel}`);
-      const mode = fs.statSync(p).mode & 0o777;
-      assert.equal((mode & 0o111) !== 0, true, `${execRel} must be executable (mode ${mode.toString(8)})`);
-      assert.equal(fs.readFileSync(p, 'utf8').includes('\r\n'), false, `${execRel} must use LF line endings`);
+      const txt = fs.readFileSync(p, 'utf8');
+      if (process.platform === 'win32') {
+        assert.equal(txt.startsWith('#!/'), true, `${execRel} must declare executable shebang`);
+      } else {
+        const mode = fs.statSync(p).mode & 0o777;
+        assert.equal((mode & 0o111) !== 0, true, `${execRel} must be executable (mode ${mode.toString(8)})`);
+      }
+      assert.equal(txt.includes('\r\n'), false, `${execRel} must use LF line endings`);
     }
     for (const metaRel of ['README-LINUX.md', 'linux/vool-goblin.desktop.in', 'linux/vool-goblin.service.example']) {
       const p = path.join(linuxRoot, ...metaRel.split('/'));

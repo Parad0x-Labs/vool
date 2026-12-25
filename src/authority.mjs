@@ -661,7 +661,9 @@ export class AuthorityManager {
         !proposedPayload?.cwd_outside_workspace &&
         !proposedPayload?.refs_outside_workspace &&
         !/\bsudo\b/.test(cmdStr) &&
-        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr),
+        !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chmod\s+-R|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(cmdStr) &&
+        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr) &&
+        !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(cmdStr),
     );
     const fullHostYoloAutoShell = Boolean(
       (isUnconfinedShell || isSandboxShell) &&
@@ -2481,7 +2483,9 @@ export class AuthorityManager {
         !payload.cwd_outside_workspace &&
         !payload.refs_outside_workspace &&
         !/\bsudo\b/.test(liveCmdStr) &&
-        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(liveCmdStr),
+        !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chmod\s+-R|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(liveCmdStr) &&
+        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(liveCmdStr) &&
+        !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(liveCmdStr),
     );
     const liveFullHostYoloAuto = Boolean(
       !liveGrant &&

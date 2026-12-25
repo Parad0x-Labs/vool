@@ -230,10 +230,10 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
     for (const needle of ['tencent_ephemeral_breakpoints', 'z-ai', 'moonshotai', 'minimax', 'typesafe', 'mistralai', '99.97%']) {
       assert.ok(rulesDoc.includes(needle), `OPENROUTER-ENGINEERING-RULES.md must document ${needle}`);
     }
-    assert.equal(APP_VERSION, '1.0.3');
+    assert.equal(APP_VERSION, '1.0.4');
     assert.equal(DEFAULT_PORT, 41866);
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '1.0.3');
+    assert.equal(pkg.version, '1.0.4');
     assert.equal(pkg.dependencies, undefined);
     assert.equal(pkg.devDependencies, undefined);
 

@@ -1499,7 +1499,7 @@ export function buildCompactToolSchemas({
       type: 'function',
       function: {
         name: 'shell_run',
-        description: 'Run shell/Git cmd (approval).',
+        description: process.platform === 'win32' ? 'Run PowerShell/Git cmd (no &&).' : 'Run shell/Git cmd (approval).',
         parameters: {
           type: 'object',
           required: ['command'],
@@ -1955,25 +1955,29 @@ export class ToolExecutor {
    * prompt KV prefix cache (unlike sliding windows that mutate turn N-4 and cause
    * full-tail re-prefill misses on every turn).
    */
-  #enrichPriorTurnsWithToolHistory(priorTurns, modelSupportsNativeTools, { sanitizeCloudMemory = false, allowExpandedWireHistory = false } = {}) {
-    const list = priorTurns || [], ownerId = this.config?.ownerId || 'owner_local', valRes = [], keyRes = [];
-    if (sanitizeCloudMemory) {
+  #enrichPriorTurnsWithToolHistory(priorTurns, modelSupportsNativeTools, { sanitizeCloudMemory = false, sanitizeCloudSensitiveOnly = false, allowExpandedWireHistory = false } = {}) {
+    const list = priorTurns || [], ownerId = this.config?.ownerId || 'owner_local', valRes = [], keyRes = [], doScrub = Boolean(sanitizeCloudMemory || sanitizeCloudSensitiveOnly);
+    if (doScrub) {
       const STOP = new Set('the,and,or,for,with,from,into,onto,that,this,have,has,had,were,was,are,been,plus,also,very,only,just,when,where,what,your,user,note,notes,prefer,prefers,preferred,always,never,avoid,keep,use,using,code,file,chat,local,cloud,memory,redacted'.split(','));
       const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), seenV = new Map(), seenK = new Map();
       const addR = (map, len, pat, fl) => { const id = `${fl}:${pat}`; if (!map.has(id)) map.set(id, { len, re: new RegExp(pat, fl) }); };
       const typed = new Set();
       for (const t of list) for (const w of (stripInjectedContinuityHeaders(t?.user_text || '').toLowerCase().match(/[a-z0-9]{4,}/g) || [])) typed.add(w);
-      const rawMems = [...(this.memory?.listActive?.(ownerId) || []), ...(this.continuity?.listActiveRich?.(ownerId) || [])];
+      const rawMems = sanitizeCloudMemory
+        ? [...(this.memory?.listActive?.(ownerId) || []), ...(this.continuity?.listActiveRich?.(ownerId) || [])]
+        : (this.continuity?.listActiveRich?.(ownerId) || []).filter((e) => e?.sensitivity === 'sensitive');
       const harvest = (o) => {
         if (!o || typeof o !== 'object') return;
         for (const arr of [o.entries, o.results, o.stored]) if (Array.isArray(arr)) for (const e of arr) if (e && typeof e === 'object') rawMems.push(e);
         if (o.key || o.value) rawMems.push({ key: o.key, value: o.value });
         for (const sv of [o.topic, o.subject, o.followup?.subject]) if (typeof sv === 'string' && sv.trim()) rawMems.push({ key: '', value: sv });
       };
-      for (const t of list) {
-        if (!t || isCloudProvider(t.provider || 'ollama')) continue;
-        for (const c of (t.id && this.db?.listToolCallsForTurn ? this.db.listToolCallsForTurn(t.id) : []) || []) if (MEMORY_TOOL_NAMES.has(c.tool_name)) { harvest(c.observation); harvest(c.args_redacted); }
-        for (const m of t.disposition?.wire_tool_history || []) if (m?.role === 'tool' && MEMORY_TOOL_NAMES.has(m.name) && typeof m.content === 'string') { try { harvest(JSON.parse(m.content)); } catch {} }
+      if (sanitizeCloudMemory) {
+        for (const t of list) {
+          if (!t || isCloudProvider(t.provider || 'ollama')) continue;
+          for (const c of (t.id && this.db?.listToolCallsForTurn ? this.db.listToolCallsForTurn(t.id) : []) || []) if (MEMORY_TOOL_NAMES.has(c.tool_name)) { harvest(c.observation); harvest(c.args_redacted); }
+          for (const m of t.disposition?.wire_tool_history || []) if (m?.role === 'tool' && MEMORY_TOOL_NAMES.has(m.name) && typeof m.content === 'string') { try { harvest(JSON.parse(m.content)); } catch {} }
+        }
       }
       for (const m of rawMems) {
         const v = String(m?.value || '').trim(), k = String(m?.key || '').trim();
@@ -2003,11 +2007,13 @@ export class ToolExecutor {
       return txt.replace(/\uE000(?:[\s,()+/-]*\uE000)+/g, '\uE000').split('\uE000').join('[REDACTED_LOCAL_MEMORY]');
     };
     const scrubLocalTurnText = (turnObj, hadMemTool) => {
-      if (!sanitizeCloudMemory || !turnObj?.assistant_text || isCloudProvider(turnObj.provider || 'ollama')) return turnObj;
-      const txt = scrubText(turnObj.assistant_text, Boolean(hadMemTool || turnObj.disposition?.continuity));
-      return txt === turnObj.assistant_text ? turnObj : { ...turnObj, assistant_text: txt };
+      if (!doScrub || !turnObj || isCloudProvider(turnObj.provider || 'ollama')) return turnObj;
+      const txt = turnObj.assistant_text ? scrubText(turnObj.assistant_text, Boolean(hadMemTool || turnObj.disposition?.continuity)) : turnObj.assistant_text;
+      const hadWut = Boolean(turnObj.disposition?.wire_user_text && turnObj.disposition.wire_user_text !== turnObj.user_text);
+      if (txt === turnObj.assistant_text && !hadWut) return turnObj;
+      return { ...turnObj, assistant_text: txt, ...(hadWut ? { disposition: { ...turnObj.disposition, wire_user_text: turnObj.user_text } } : {}) };
     };
-    if (!modelSupportsNativeTools) return sanitizeCloudMemory ? list.map((t) => scrubLocalTurnText(t, true)) : list;
+    if (!modelSupportsNativeTools) return doScrub ? list.map((t) => scrubLocalTurnText(t, true)) : list;
     const LOSSLESS_ARG_KEYS = new Set([
       'path',
       'source',
@@ -2029,10 +2035,10 @@ export class ToolExecutor {
       // so Turn N -> Turn N+1 keeps 100% byte-identical KV prefix!
       const wh = rawTurn.disposition?.wire_tool_history;
       if (Array.isArray(wh) && wh.length > 0 && (allowExpandedWireHistory || (wh.every((m) => m?.role !== 'tool' || String(m.content || '').length <= 1800) && JSON.stringify(wh).length <= 4800))) {
-        const hadWireMem = sanitizeCloudMemory && wh.some((m) => MEMORY_TOOL_NAMES.has(m?.name) || (Array.isArray(m?.tool_calls) && m.tool_calls.some((tc) => MEMORY_TOOL_NAMES.has(tc?.function?.name || tc?.name))));
+        const hadWireMem = doScrub && wh.some((m) => MEMORY_TOOL_NAMES.has(m?.name) || (Array.isArray(m?.tool_calls) && m.tool_calls.some((tc) => MEMORY_TOOL_NAMES.has(tc?.function?.name || tc?.name))));
         const t = scrubLocalTurnText(rawTurn, hadWireMem), incK = Boolean(hadWireMem || rawTurn.disposition?.continuity);
         const base = sanitizeCloudMemory ? sanitizeMemoryMessagesForCloud(wh) : wh;
-        const replay = sanitizeCloudMemory && !isCloudProvider(rawTurn.provider || 'ollama') ? base.map((m) => (typeof m?.content === 'string' && m.content && !(m.role === 'tool' && MEMORY_TOOL_NAMES.has(m.name)) ? { ...m, content: scrubText(m.content, incK) } : m)) : base;
+        const replay = doScrub && !isCloudProvider(rawTurn.provider || 'ollama') ? base.map((m) => (typeof m?.content === 'string' && m.content && !(sanitizeCloudMemory && m.role === 'tool' && MEMORY_TOOL_NAMES.has(m.name)) ? { ...m, content: scrubText(m.content, incK) } : m)) : base;
         return { ...t, tool_history_messages: replay };
       }
       const calls = this.db.listToolCallsForTurn(rawTurn.id);
@@ -2092,7 +2098,7 @@ export class ToolExecutor {
                   entries: [],
                   note: c.tool_name === 'memory_recall' ? CLOUD_HISTORICAL_RECALL_REDACTED_NOTE : 'Local personal memory observation withheld from cloud provider by active policy.',
                 })
-            : sanitizeCloudMemory && !isCloudProvider(rawTurn.provider || 'ollama')
+            : doScrub && !isCloudProvider(rawTurn.provider || 'ollama')
               ? scrubText(this.#compactObservationForHistory(c.tool_name, c.observation), Boolean((Array.isArray(calls) && calls.some((x) => MEMORY_TOOL_NAMES.has(x.tool_name))) || rawTurn.disposition?.continuity))
               : this.#compactObservationForHistory(c.tool_name, c.observation),
       }));
@@ -2552,6 +2558,7 @@ export class ToolExecutor {
       }
       const livePriorTurns = this.#enrichPriorTurnsWithToolHistory(priorTurns, modelSupportsNativeTools, {
         sanitizeCloudMemory: sanitizeCloud,
+        sanitizeCloudSensitiveOnly: isCloudTurn && Boolean(liveSys.cloudMemoryAllowed),
         allowExpandedWireHistory: isCloudTurn && ctxInfo.effective_context >= 65536,
       });
       const b = fitConversationToBudget({
@@ -3537,12 +3544,14 @@ export class ToolExecutor {
         webBudgetState,
         forceTextOnlyNext: false,
       };
-      const curToolCalls = this.db.listToolCallsForTurn(turn.id);
-      const curPlans = this.authority.listPlansForTurn(turn.id);
+      const curToolCalls = this.db.listToolCallsForTurn(turn.id), curPlans = this.authority.listPlansForTurn(turn.id);
+      const pCalls = this.db.listProviderCallsForTurn(turn.id), agg = aggregateTurnUsageAndRetries(pCalls);
+      const curPerm = this.db.getSettings()?.default_permission_mode || 'standard';
+      const stepGrant = curPerm === 'host_yolo' ? 35 : curPerm === 'workspace_yolo' ? 20 : 12;
       const paused = this.db.updateTurn(turn.id, {
         status: 'needs_continuation',
         error_code: 'step_budget_reached',
-        error_message: `Paused after ${step} steps (${forwardProgressCount} completed tool action(s)). Click Continue to grant +8 more steps or Stop to finish here.`,
+        error_message: `Paused after ${step} steps (${forwardProgressCount} completed tool action(s)). Click Continue to grant +${stepGrant} more steps or Stop to finish here.`,
         assistant_text:
           turn.assistant_text ||
           `Completed ${forwardProgressCount} tool action(s) across ${step} steps and paused at the step budget. Review Activity below and click **Continue** if you want the model to keep going.`,
@@ -3553,18 +3562,21 @@ export class ToolExecutor {
         continuation_state_json: contState,
         metrics_json: {
           provider: pinnedProvider,
-          provider_calls: this.db.listProviderCallsForTurn(turn.id).length,
+          provider_calls: pCalls.length,
           tool_calls: curToolCalls.length,
           wall_ms: pausedTimingState.prior_active_work_ms,
           active_work_ms: pausedTimingState.prior_active_work_ms,
           approval_wait_ms: pausedTimingState.approval_wait_ms,
           queue_wait_ms: pausedTimingState.queue_wait_ms || 0,
-          end_to_end_wall_ms:
-            pausedTimingState.prior_active_work_ms +
-            pausedTimingState.approval_wait_ms +
-            (pausedTimingState.queue_wait_ms || 0),
-          prompt_eval_count: totalPromptTokens || null,
-          eval_count: totalEvalTokens || null,
+          end_to_end_wall_ms: pausedTimingState.prior_active_work_ms + pausedTimingState.approval_wait_ms + (pausedTimingState.queue_wait_ms || 0),
+          prompt_eval_count: agg.prompt_eval_count ?? (totalPromptTokens || null),
+          prompt_eval_coverage: agg.prompt_eval_coverage,
+          prompt_eval_cached_count: agg.prompt_eval_cached_count,
+          prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
+          cache_usage_coverage: agg.cache_usage_coverage,
+          provider_cost_usd: agg.provider_cost_usd,
+          provider_cost_coverage: agg.provider_cost_coverage,
+          eval_count: agg.eval_count ?? (totalEvalTokens || null),
         },
         disposition_json: {
           record_integrity: 'intact',
@@ -6317,11 +6329,13 @@ export class ToolExecutor {
             `Stopped after ${consecutiveShellFails} consecutive failed shell_run attempts in this turn so the user is not spammed with more approvals. Explain the exact error clearly to the user instead of guessing more commands.`,
           );
         }
-        if (/\bsecurity\s+(?:add-generic-password|add-internet-password|delete-generic-password|delete-internet-password|create-keychain|delete-keychain|default-keychain|unlock-keychain)\b/.test(String(args.command || ''))) {
-          throw new WorkspaceError(
-            'keychain_write_blocked_in_shell',
-            'macOS Keychain mutations (/usr/bin/security add-generic-password) are blocked inside shell_run because Seatbelt cannot write to login.keychain-db and triggers a system "Keychain Not Found" modal. Have the user paste secrets directly into the skill’s Scoped Keychain Secrets card in VOOL, or click ">_ Copy Terminal Command" on the skill card to run in their own Terminal.',
-          );
+        const rawShellCmd = String(args.command || '');
+        if (/\bsecurity\s+(?:add-generic-password|add-internet-password|delete-generic-password|delete-internet-password|find-generic-password|find-internet-password|dump-keychain|create-keychain|delete-keychain|default-keychain|unlock-keychain)\b/.test(rawShellCmd) || /\b(?:cmdkey(?:\.exe)?\s+\/(?:add|generic|delete|list)|secret-tool\s+(?:store|lookup|clear|search)|Cred(?:Write|Delete|Read|Enumerate)W?)\b|\.secrets\.json\b/i.test(rawShellCmd)) {
+          throw new WorkspaceError('keychain_write_blocked_in_shell', 'OS Keychain / Credential Manager / Keyring / .secrets.json access is blocked inside shell_run. Manage API keys and skill secrets directly in VOOL Settings → API Keys & Blind Skill Vault.');
+        }
+        const vPort = Number(this.config?.port) || 41866;
+        if (new RegExp(`(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):${vPort}\\b`, 'i').test(rawShellCmd) || /(?:VOOL\.app[\\/]Contents[\\/]Resources[\\/]runtime|vool(?:-goblin)?[\\/]resources[\\/]runtime|vool-goblin[\\/]profile(?:[\\/]|$)|goblin\.sqlite)\b/i.test(rawShellCmd)) {
+          throw new WorkspaceError('vool_internal_blocked_in_shell', 'VOOL internal runtime, profile DB, and loopback control port are off-limits to shell_run. Use native ext_skill_* and workspace tools directly.');
         }
         const inspected = inspectShellCommand({
           command: args.command,

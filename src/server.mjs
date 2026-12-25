@@ -73,6 +73,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
 };
 
 const BASE_SECURITY_HEADERS = {
@@ -88,7 +89,7 @@ function readWorkspaceGitStatus(wsRoot) {
   try {
     const canonicalWs = resolveWorkspaceRoot(wsRoot, { createIfMissing: false });
     if (!fs.existsSync(path.join(canonicalWs, '.git'))) return null;
-    const out = execFileSync('git', ['status', '--porcelain', '-b'], { cwd: canonicalWs, encoding: 'utf8', timeout: 400, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+    const out = execFileSync('git', ['status', '--porcelain', '-b'], { cwd: canonicalWs, encoding: 'utf8', timeout: 400, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     const lines = out.split(/\r?\n/).filter(Boolean);
     const head = (lines[0] || '').replace(/^##\s*/, '');
     const noCommits = /^(?:No commits yet|Initial commit) on (.+)$/.exec(head);
@@ -2034,7 +2035,8 @@ export function createGoblinServer(overrides = {}) {
         let extId;
         try { extId = normalizeExtensionId(decodeURIComponent(extGenerateWalletMatch[1])); }
         catch (err) { return sendJson(res, 400, { ok: false, error_code: 'invalid_extension_id', error: err.message }); }
-        if (!db.getExtension(extId)) return sendJson(res, 404, { ok: false, error_code: 'extension_not_found', error: `Extension "${extId}" not found.` });
+        const hasPendingSave = !db.getExtension(extId) && db.db.prepare("SELECT proposed_payload_json FROM operation_plans WHERE action = 'skill_save' AND status = 'pending'").all().some((r) => { try { return JSON.parse(r.proposed_payload_json)?.id === extId; } catch { return false; } });
+        if (!db.getExtension(extId) && !hasPendingSave) return sendJson(res, 404, { ok: false, error_code: 'extension_not_found', error: `Extension "${extId}" not found.` });
         const envName = String(body.env_name || 'SOLANA_PRIVATE_KEY').trim().toUpperCase(), secretKey = `ext:${extId}:${envName}`;
         if (!parseExtensionSecretKey(secretKey)) return sendJson(res, 400, { ok: false, error_code: 'invalid_env_name', error: `Invalid secret env_name "${envName}".` });
         if (secretStore.hasSecret(secretKey) && body.overwrite !== true) {

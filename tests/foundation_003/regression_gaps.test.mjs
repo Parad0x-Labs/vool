@@ -7,7 +7,7 @@ import path from 'node:path';
 import { GoblinDB } from '../../src/db.mjs';
 import { RecoveryVault } from '../../src/vault.mjs';
 import { MemoryStore } from '../../src/memory.mjs';
-import { inspectShellCommand, executeApprovedShellCommand } from '../../src/shell.mjs';
+import { executeApprovedShellCommand, hasSandboxExec, inspectShellCommand } from '../../src/shell.mjs';
 import { resolveConfinedPath, WorkspaceError } from '../../src/workspace.mjs';
 
 function sha(buf) {
@@ -160,10 +160,13 @@ test('Package E: terminal subdirectory file-size listing works under Seatbelt, r
 
     // Governed terminal lists individual subdirectory file sizes faithfully
     const plan = inspectShellCommand({
-      command: 'pwd && ls -la SubDir',
+      command:
+        process.platform === 'win32'
+          ? 'Get-Location; Get-ChildItem SubDir | ForEach-Object { "$($_.Name) $($_.Length)" }'
+          : 'pwd && ls -la SubDir',
       cwd: '.',
       workspaceRoot: wsAReal,
-      requestedScope: 'workspace_sandbox',
+      requestedScope: hasSandboxExec() ? 'workspace_sandbox' : 'host_unconfined',
     });
     const out = await executeApprovedShellCommand({
       command: plan.command,

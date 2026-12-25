@@ -1021,7 +1021,7 @@ test('F019-31.7 (P1-7 & P2-1): Vault preimage_mismatch approval resumes cleanly 
 });
 
 test('F019-31.8 (P1-8): Public release hygiene (README.md, untracked evidence/, 0 author paths, strict CSP) and <= +130 net src/ LOC zero-bloat gate', () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
   assert.equal(DEFAULT_PORT, 41866);
 
   const readmePath = path.join(REPO_ROOT, 'README.md');
@@ -1031,7 +1031,7 @@ test('F019-31.8 (P1-8): Public release hygiene (README.md, untracked evidence/, 
   assert.match(readme, /X25519MLKEM768/);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.0.3');
+  assert.equal(pkg.version, '1.0.4');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.description.includes('RC19'), false, 'package.json description must not reference stale RC19');

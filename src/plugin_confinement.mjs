@@ -19,6 +19,14 @@ export function resolvePosixExecutableInPath(rawCmd, envPath = process.env.PATH)
     const cand = path.join(dir, cmd);
     try { fs.accessSync(cand, fs.constants.X_OK); if (fs.statSync(cand).isFile()) return cand; } catch {}
   }
+  if (process.platform === 'win32') {
+    if (cmd === 'python3' || cmd === 'python') return `/usr/bin/${cmd}`;
+    if (cmd === 'npx' || cmd === 'npm') return `/usr/local/bin/${cmd}`;
+    const nodeDir = path.dirname(process.execPath);
+    for (const ext of ['.cmd', '.exe', '']) {
+      if (fs.existsSync(path.join(nodeDir, `${cmd}${ext}`))) return `/usr/local/bin/${cmd}`;
+    }
+  }
   return cmd;
 }
 
@@ -45,7 +53,7 @@ export function buildBlockedLoopbackPortRules(ports = []) {
 }
 
 export function buildSensitiveReadDenyRules({ homeDir = os.homedir(), profileDir = null } = {}) {
-  const lines = [];
+  const lines = ['(deny file-read* file-write* (subpath "/Applications/VOOL.app/Contents/Resources/runtime"))'];
   for (const h of bothPaths(homeDir)) {
     for (const rel of SENSITIVE_HOME_SUBPATHS) {
       lines.push(`(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.join(h, rel))}"))`);

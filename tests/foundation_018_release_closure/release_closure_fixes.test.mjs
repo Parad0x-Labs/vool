@@ -42,9 +42,21 @@ function getFreePort() {
 }
 
 function runCmd(bin, args, { cwd, env, timeout = 20_000 } = {}) {
-  const res = spawnSync(bin, args, {
+  let effectiveBin = bin;
+  let effectiveArgs = args;
+  const effectiveEnv = { ...process.env, GOBLIN_NO_OPEN: '1', GOBLIN_SECRET_STORE: 'memory', ...(env || {}) };
+  if (process.platform === 'win32') {
+    if (env?.HOME && !env?.LOCALAPPDATA) {
+      effectiveEnv.LOCALAPPDATA = path.join(env.HOME, 'AppData', 'Local');
+    }
+    if (path.basename(String(bin)) === 'goblin.sh') {
+      effectiveBin = process.execPath;
+      effectiveArgs = [path.join(cwd, 'src', 'launcher_ctl.mjs'), ...args];
+    }
+  }
+  const res = spawnSync(effectiveBin, effectiveArgs, {
     cwd,
-    env: { ...process.env, GOBLIN_NO_OPEN: '1', GOBLIN_SECRET_STORE: 'memory', ...(env || {}) },
+    env: effectiveEnv,
     encoding: 'utf8',
     timeout,
   });
@@ -169,7 +181,11 @@ test('F018RC-1: Storage-mode precedence — explicit --portable/-Portable overri
   const fakeHome = path.join(workTmp, 'fake-home');
   fs.mkdirSync(fakeHome, { recursive: true });
   const appDataProfile = resolveRuntimeConfig({
-    env: { HOME: fakeHome, XDG_DATA_HOME: '' },
+    env: {
+      HOME: fakeHome,
+      ...(process.platform === 'win32' ? { LOCALAPPDATA: path.join(fakeHome, 'AppData', 'Local') } : {}),
+      XDG_DATA_HOME: '',
+    },
     useOsAppData: true,
   }).profileDir;
   const port = await getFreePort();
@@ -563,7 +579,7 @@ test('F018RC-2: Strict launcher process ownership verification (no fallthrough o
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackDir]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackDir]);
     macRoot = path.join(unpackDir, manifest.packages.macos.root_folder);
 
     const startA = runCmd('./goblin.sh', ['start'], {
@@ -927,7 +943,7 @@ test('F018RC-3: Search-result compaction preserves complete standard snippets (f
 });
 
 test('F018RC-4: Candidate identity (1.0.0 / 41866) and zero-overhead non-search parity preserved', async () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
 
   // Non-search wire compaction remains completely untouched
   const fsWire = compactObservationForWire('fs_read', {

@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.3');
+  assert.equal(pkg.version, '1.0.4');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2327,4 +2327,23 @@ test('V1.0-13 (v1.0.3 Feature): Tauri dragDropEnabled=false + Cmd+V paste, nativ
     await srv.stop();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('V1.0-14 (v1.0.4 Unified Windows + Cross-Platform Chaos Release): shell_run runtime/DB/loopback & credential CLI block, Seatbelt runtime read-deny, and grouped SSE reasoning', async () => {
+  const { buildSensitiveReadDenyRules } = await import('../../src/plugin_confinement.mjs');
+  const sbRules = buildSensitiveReadDenyRules({ homeDir: '/Users/demo', profileDir: '/Users/demo/Library/Application Support/VOOL-Goblin/profile' });
+  assert.ok(
+    sbRules.some((r) => r.includes('/Applications/VOOL.app/Contents/Resources/runtime')),
+    'macOS Seatbelt must kernel-deny reading /Applications/VOOL.app/Contents/Resources/runtime',
+  );
+
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes('liveStreamSteps > 1'), 'consumeSseStream must group consecutive live reasoning steps in non-forensic views');
+  assert.ok(appJs.includes('Reasoning (${unanchored.length} steps)'), 'buildTurnElement must group consecutive reasoning bars');
+
+  const toolsJs = fs.readFileSync(path.join(REPO_ROOT, 'src', 'tools.mjs'), 'utf8');
+  assert.ok(toolsJs.includes('vool_internal_blocked_in_shell'), 'shell_run must block VOOL runtime/profile/loopback self-snooping');
+  assert.ok(toolsJs.includes('secret-tool\\s+(?:store|lookup|clear|search)'), 'shell_run must block OS credential vault CLIs across macOS/Linux/Windows');
+  assert.ok(toolsJs.includes('Click Continue to grant +${stepGrant} more steps'), 'Paused turn must report dynamic +12/+20/+35 step grant');
+  assert.ok(toolsJs.includes('prompt_eval_cached_count: agg.prompt_eval_cached_count'), 'Paused turn must preserve real KV cache counts');
 });

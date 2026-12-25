@@ -30,6 +30,21 @@ const BASE_RC2_TAG = 'foundation-018-rc2-frozen';
 
 function resolvePython3Binary() {
   if (process.env.PYTHON) return process.env.PYTHON;
+  if (process.platform === 'win32') {
+    for (const cand of ['python', 'py']) {
+      try {
+        const exe = execFileSync(cand, ['-c', 'import sys; print(sys.executable)'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: 3000,
+          windowsHide: true,
+        }).trim();
+        if (exe && fs.existsSync(exe) && fs.statSync(exe).size > 0) return exe;
+      } catch {
+        // try next
+      }
+    }
+  }
   return fs.existsSync('/usr/bin/python3') ? '/usr/bin/python3' : 'python3';
 }
 

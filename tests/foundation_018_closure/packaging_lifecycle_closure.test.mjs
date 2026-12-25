@@ -41,9 +41,34 @@ function getFreePort() {
 }
 
 function runCmd(bin, args, { cwd, env, timeout = 20_000 } = {}) {
-  const res = spawnSync(bin, args, {
+  let effectiveBin = bin;
+  let effectiveArgs = args;
+  const effectiveEnv = {
+    ...process.env,
+    GOBLIN_NO_OPEN: '1',
+    GOBLIN_SECRET_STORE: 'memory',
+    GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK: '1',
+    ...(env || {}),
+  };
+  if (process.platform === 'win32') {
+    if (env?.HOME && !env?.LOCALAPPDATA) {
+      effectiveEnv.LOCALAPPDATA = path.join(env.HOME, 'AppData', 'Local');
+    }
+    const base = path.basename(String(bin));
+    if (base === 'goblin.sh') {
+      effectiveBin = process.execPath;
+      effectiveArgs = [path.join(cwd, 'src', 'launcher_ctl.mjs'), ...args];
+    } else if (base === 'Start VOOL Goblin.command') {
+      effectiveBin = process.execPath;
+      effectiveArgs = [path.join(cwd, 'src', 'launcher_ctl.mjs'), 'start', '--use-os-appdata', '--open-browser', ...args];
+    } else if (base === 'Stop VOOL Goblin.command') {
+      effectiveBin = process.execPath;
+      effectiveArgs = [path.join(cwd, 'src', 'launcher_ctl.mjs'), 'stop', '--use-os-appdata', ...args];
+    }
+  }
+  const res = spawnSync(effectiveBin, effectiveArgs, {
     cwd,
-    env: { ...process.env, GOBLIN_NO_OPEN: '1', GOBLIN_SECRET_STORE: 'memory', ...(env || {}) },
+    env: effectiveEnv,
     encoding: 'utf8',
     timeout,
   });
@@ -95,8 +120,8 @@ test('F018C-1: Unpacked macOS launcher rejects occupied ports (unrelated HTTP 20
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackA]);
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackB]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackA]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackB]);
     macRootA = path.join(unpackA, manifest.packages.macos.root_folder);
     macRootB = path.join(unpackB, manifest.packages.macos.root_folder);
 
@@ -185,7 +210,7 @@ test('F018C-2: Stale & recycled unowned PID protection, failed launch state clea
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackDir]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', unpackDir]);
     macRoot = path.join(unpackDir, manifest.packages.macos.root_folder);
     const profDir = path.join(macRoot, 'profile');
     fs.mkdirSync(profDir, { recursive: true });
@@ -333,11 +358,15 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
 
   try {
     const manifest = buildReleasePackages({ outDir: pkgTmp });
-    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename), '-C', installParent]);
+    execFileSync('tar', ['-xzf', path.join(pkgTmp, manifest.packages.macos.filename)], { cwd: installParent });
     macRoot = path.join(installParent, manifest.packages.macos.root_folder);
 
     const expectedAppDataCfg = resolveRuntimeConfig({
-      env: { HOME: fakeHome, XDG_DATA_HOME: '' },
+      env: {
+        HOME: fakeHome,
+        ...(process.platform === 'win32' ? { LOCALAPPDATA: path.join(fakeHome, 'AppData', 'Local') } : {}),
+        XDG_DATA_HOME: '',
+      },
       useOsAppData: true,
     });
     const expectedAppDataProfile = expectedAppDataCfg.profileDir;
@@ -348,10 +377,11 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
       cwd: macRoot,
       env: { HOME: fakeHome, XDG_DATA_HOME: '', GOBLIN_PORT: String(port), GOBLIN_USE_OS_APPDATA: '' },
     });
+    const expectedLogName = process.platform === 'win32' ? 'goblin.out.log' : 'goblin.log';
     assert.equal(startPortable.status, 0, startPortable.combined);
     assert.equal(fs.existsSync(path.join(macRoot, 'profile', 'goblin.sqlite')), true);
     assert.equal(fs.existsSync(path.join(macRoot, 'profile', 'goblin.pid')), true);
-    assert.equal(fs.existsSync(path.join(macRoot, 'profile', 'goblin.log')), true);
+    assert.equal(fs.existsSync(path.join(macRoot, 'profile', expectedLogName)), true);
     assert.equal(fs.existsSync(expectedAppDataProfile), false, 'Portable mode must NOT touch OS AppData directory');
 
     const portableHealth = await reqJson(`http://127.0.0.1:${port}`, '/healthz');
@@ -378,7 +408,7 @@ test('F018C-3: Shared storage-mode contract (portable vs OS AppData vs explicit 
     assert.equal(fs.existsSync(path.join(expectedAppDataProfile, 'goblin.sqlite')), true);
     assert.equal(fs.existsSync(path.join(expectedAppDataProfile, 'goblin.pid')), true);
     assert.equal(fs.existsSync(path.join(expectedAppDataProfile, 'goblin.instance.json')), true);
-    assert.equal(fs.existsSync(path.join(expectedAppDataProfile, 'goblin.log')), true);
+    assert.equal(fs.existsSync(path.join(expectedAppDataProfile, expectedLogName)), true);
     assert.equal(fs.existsSync(path.join(macRoot, 'profile', 'goblin.pid')), false, 'AppData mode must not write PID to portable profile');
 
     const appDataHealth = await reqJson(`http://127.0.0.1:${port}`, '/healthz');
@@ -483,30 +513,72 @@ test('F018C-4: Node.js >= 22.13.0 floor and live built-in node:sqlite capability
   try {
     const emptyBin = path.join(shimTmp, 'empty-bin');
     fs.mkdirSync(emptyBin, { recursive: true });
-    // Symlink basic POSIX utilities (`dirname`, `pwd` are bash builtins; link `bash` env)
-    const missingNodeRun = spawnSync('/bin/bash', [path.join(REPO_ROOT, 'goblin.sh'), 'start'], {
-      cwd: REPO_ROOT,
-      env: { PATH: emptyBin, HOME: shimTmp },
-      encoding: 'utf8',
-    });
-    assert.notEqual(missingNodeRun.status, 0);
-    assert.match(missingNodeRun.stderr, /Node\.js >= 22\.13\.0.*not found on PATH/);
+    if (process.platform === 'win32') {
+      const psBin = path.win32.join(
+        process.env.SystemRoot || 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0',
+        'powershell.exe',
+      );
+      const psScript = path.join(REPO_ROOT, 'packaging', 'windows', 'goblin.ps1');
+      const missingNodeRun = spawnSync(
+        psBin,
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript, 'start'],
+        {
+          cwd: REPO_ROOT,
+          env: { ...process.env, PATH: emptyBin, Path: emptyBin },
+          encoding: 'utf8',
+        },
+      );
+      assert.notEqual(missingNodeRun.status, 0);
+      assert.match(missingNodeRun.stderr, /Node\.js >= 22\.13\.0.*not found on PATH/);
 
-    const oldNodeDir = path.join(shimTmp, 'old-node-bin');
-    fs.mkdirSync(oldNodeDir, { recursive: true });
-    const fakeNode = path.join(oldNodeDir, 'node');
-    fs.writeFileSync(
-      fakeNode,
-      '#!/bin/sh\nif [ "$1" = "-v" ]; then echo "v22.4.0"; exit 0; fi\nexit 1\n',
-      { mode: 0o755 },
-    );
-    const oldNodeRun = spawnSync('/bin/bash', [path.join(REPO_ROOT, 'goblin.sh'), 'start'], {
-      cwd: REPO_ROOT,
-      env: { PATH: `${oldNodeDir}:/usr/bin:/bin`, HOME: shimTmp },
-      encoding: 'utf8',
-    });
-    assert.notEqual(oldNodeRun.status, 0);
-    assert.match(oldNodeRun.stderr, /Node\.js >= 22\.13\.0.*detected v22\.4\.0/);
+      const oldNodeDir = path.join(shimTmp, 'old-node-bin');
+      fs.mkdirSync(oldNodeDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(oldNodeDir, 'node.cmd'),
+        '@echo off\r\nif "%1"=="-p" (\r\n  echo 22.4.0\r\n  exit /b 0\r\n)\r\nexit /b 1\r\n',
+        'utf8',
+      );
+      const sys32 = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const oldNodeRun = spawnSync(
+        psBin,
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript, 'start'],
+        {
+          cwd: REPO_ROOT,
+          env: { ...process.env, PATH: `${oldNodeDir};${sys32}`, Path: `${oldNodeDir};${sys32}` },
+          encoding: 'utf8',
+        },
+      );
+      assert.notEqual(oldNodeRun.status, 0);
+      assert.match(oldNodeRun.stderr, /Node\.js >= 22\.13\.0.*detected v22\.4\.0/);
+    } else {
+      // Symlink basic POSIX utilities (`dirname`, `pwd` are bash builtins; link `bash` env)
+      const missingNodeRun = spawnSync('/bin/bash', [path.join(REPO_ROOT, 'goblin.sh'), 'start'], {
+        cwd: REPO_ROOT,
+        env: { PATH: emptyBin, HOME: shimTmp },
+        encoding: 'utf8',
+      });
+      assert.notEqual(missingNodeRun.status, 0);
+      assert.match(missingNodeRun.stderr, /Node\.js >= 22\.13\.0.*not found on PATH/);
+
+      const oldNodeDir = path.join(shimTmp, 'old-node-bin');
+      fs.mkdirSync(oldNodeDir, { recursive: true });
+      const fakeNode = path.join(oldNodeDir, 'node');
+      fs.writeFileSync(
+        fakeNode,
+        '#!/bin/sh\nif [ "$1" = "-v" ]; then echo "v22.4.0"; exit 0; fi\nexit 1\n',
+        { mode: 0o755 },
+      );
+      const oldNodeRun = spawnSync('/bin/bash', [path.join(REPO_ROOT, 'goblin.sh'), 'start'], {
+        cwd: REPO_ROOT,
+        env: { PATH: `${oldNodeDir}:/usr/bin:/bin`, HOME: shimTmp },
+        encoding: 'utf8',
+      });
+      assert.notEqual(oldNodeRun.status, 0);
+      assert.match(oldNodeRun.stderr, /Node\.js >= 22\.13\.0.*detected v22\.4\.0/);
+    }
   } finally {
     fs.rmSync(shimTmp, { recursive: true, force: true });
   }
