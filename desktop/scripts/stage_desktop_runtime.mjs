@@ -114,6 +114,11 @@ function runGitSafe(args) {
 
 export function generateDesktopIcons(iconsDir = ICONS_DIR) {
   fs.mkdirSync(iconsDir, { recursive: true });
+  const requiredIcons = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.png', 'icon.ico'];
+  const hasCommittedIcons = requiredIcons.every((f) => fs.existsSync(path.join(iconsDir, f)));
+  if (process.platform === 'win32' && hasCommittedIcons) {
+    return;
+  }
   const sourceArtwork = path.join(DESKTOP_DIR, 'assets', 'vool-brand-source.png');
   const pyScript = `
 import math, os, struct, sys, zlib
@@ -307,10 +312,111 @@ export function verifyMacOsNodeArch(nodeBin, targetTriple) {
 }
 
 const OFFICIAL_NODE_CANDIDATE_VERSIONS = [
+  'v22.24.0',
+  'v22.23.5',
   'v22.23.1',
   process.version,
   'v22.22.0',
 ];
+
+function isBundledNodeFloorSatisfied(ver) {
+  const m = String(ver || '').match(/^v(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const maj = Number(m[1]);
+  const min = Number(m[2]);
+  return maj > 22 || (maj === 22 && min >= 22);
+}
+
+export function ensureOfficialWindowsNodeBinary({ targetTriple }) {
+  const nodeArch = targetTriple.startsWith('x86_64-')
+    ? 'x64'
+    : targetTriple.startsWith('aarch64-')
+      ? 'arm64'
+      : null;
+  if (!nodeArch) {
+    throw new Error(`Unsupported Windows targetTriple for official Node resolution: ${targetTriple}`);
+  }
+  const cacheRoot =
+    process.env.GOBLIN_NODE_CACHE_DIR || path.join(os.homedir(), '.cache', 'vool-node');
+  fs.mkdirSync(cacheRoot, { recursive: true });
+
+  // 1. Reuse already-verified cached official Windows node.exe (>= 22.22.0)
+  try {
+    const entries = fs
+      .readdirSync(cacheRoot, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && e.name.startsWith('node-v22.') && e.name.endsWith(`-win-${nodeArch}`))
+      .map((e) => e.name)
+      .sort()
+      .reverse();
+    for (const dirName of entries) {
+      const verTag = dirName.replace(/^node-/, '').replace(/-win-[^-]+$/, '');
+      if (!isBundledNodeFloorSatisfied(verTag)) continue;
+      const cachedExe = path.join(cacheRoot, dirName, 'node.exe');
+      if (fs.existsSync(cachedExe) && fs.statSync(cachedExe).size > 20 * 1024 * 1024) {
+        return fs.realpathSync.native(cachedExe);
+      }
+    }
+  } catch {
+    // Proceed to official download
+  }
+
+  // 2. Download official nodejs.org win-<arch>/node.exe and verify SHA-256 against SHASUMS256.txt using zero-dep built-in fetch
+  const triedVersions = [...new Set(OFFICIAL_NODE_CANDIDATE_VERSIONS)].filter(isBundledNodeFloorSatisfied);
+  let lastErr = null;
+  for (const ver of triedVersions) {
+    const shasumsUrl = `https://nodejs.org/dist/${ver}/SHASUMS256.txt`;
+    const exeEntry = `win-${nodeArch}/node.exe`;
+    const exeUrl = `https://nodejs.org/dist/${ver}/${exeEntry}`;
+    const targetDir = path.join(cacheRoot, `node-${ver}-win-${nodeArch}`);
+    const targetExe = path.join(targetDir, 'node.exe');
+    const partExe = path.join(cacheRoot, `.node-${ver}-win-${nodeArch}.${process.pid}.part`);
+    try {
+      const dlScript = `
+        const fs = require('node:fs');
+        const crypto = require('node:crypto');
+        (async () => {
+          const sRes = await fetch(${JSON.stringify(shasumsUrl)}, { signal: AbortSignal.timeout(25000) });
+          if (!sRes.ok) throw new Error('SHASUMS256 HTTP ' + sRes.status);
+          const sTxt = await sRes.text();
+          const line = sTxt.split(/\\r?\\n/).map(l => l.trim()).find(l => l.endsWith('  ' + ${JSON.stringify(exeEntry)}) || l.endsWith(' *' + ${JSON.stringify(exeEntry)}));
+          if (!line) throw new Error(${JSON.stringify(exeEntry)} + ' missing from SHASUMS256.txt');
+          const expected = line.split(/\\s+/)[0].toLowerCase();
+          const bRes = await fetch(${JSON.stringify(exeUrl)}, { signal: AbortSignal.timeout(180000) });
+          if (!bRes.ok || !bRes.body) throw new Error('node.exe HTTP ' + bRes.status);
+          const fd = fs.openSync(${JSON.stringify(partExe)}, 'w');
+          const hasher = crypto.createHash('sha256');
+          try {
+            for await (const chunk of bRes.body) {
+              hasher.update(chunk);
+              fs.writeSync(fd, chunk);
+            }
+            fs.fsyncSync(fd);
+          } finally {
+            fs.closeSync(fd);
+          }
+          const actual = hasher.digest('hex').toLowerCase();
+          if (actual !== expected) {
+            fs.rmSync(${JSON.stringify(partExe)}, { force: true });
+            throw new Error('SHA-256 mismatch: expected ' + expected + ', got ' + actual);
+          }
+          fs.mkdirSync(${JSON.stringify(targetDir)}, { recursive: true });
+          fs.renameSync(${JSON.stringify(partExe)}, ${JSON.stringify(targetExe)});
+        })().catch(e => { console.error(e.message || e); process.exit(1); });
+      `;
+      execFileSync(process.execPath, ['-e', dlScript], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 210_000,
+      });
+      return fs.realpathSync.native(targetExe);
+    } catch (err) {
+      fs.rmSync(partExe, { force: true });
+      lastErr = err;
+    }
+  }
+  throw new Error(
+    `Unable to resolve or download official self-contained Windows Node.js binary for ${targetTriple}: ${lastErr?.message || 'no matching release'}`,
+  );
+}
 
 export function ensureOfficialMacOsNodeBinary({ targetTriple }) {
   const nodeArch = targetTriple.startsWith('x86_64-')
@@ -424,6 +530,13 @@ export function resolveSelfContainedNodeBinary(targetTriple = detectTargetTriple
     process.platform === 'darwin' ? path.join(os.homedir(), '.hermes', 'node', 'bin', 'node') : null,
     process.execPath,
   ].filter(Boolean);
+
+  if (process.platform === 'win32' && targetTriple.includes('windows')) {
+    if (isBundledNodeFloorSatisfied(process.version) && fs.existsSync(process.execPath)) {
+      return fs.realpathSync.native(process.execPath);
+    }
+    return ensureOfficialWindowsNodeBinary({ targetTriple });
+  }
 
   for (const candidate of candidates) {
     if (!fs.existsSync(candidate)) continue;

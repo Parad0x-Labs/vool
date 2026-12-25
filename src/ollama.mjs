@@ -345,13 +345,24 @@ export class OllamaClient {
     onDelta = null,
   }) {
     const normalizedMessages = (messages || []).map((m) => {
-      if (m && Array.isArray(m.images) && m.images.length > 0) {
-        return {
-          ...m,
-          images: m.images.map((img) => (typeof img === 'string' ? img : img.base64)).filter(Boolean),
+      if (!m || typeof m !== 'object') return m;
+      let next = m.content === null || m.content === undefined ? { ...m, content: '' } : m;
+      if (Array.isArray(next.images) && next.images.length > 0) {
+        next = { ...next, images: next.images.map((img) => (typeof img === 'string' ? img : img.base64)).filter(Boolean) };
+      }
+      if (Array.isArray(next.tool_calls) && next.tool_calls.length > 0) {
+        next = {
+          ...next,
+          tool_calls: next.tool_calls.map((tc) => {
+            const rawArgs = tc?.function?.arguments;
+            if (typeof rawArgs !== 'string') return tc;
+            let parsedArgs = {};
+            try { const p = JSON.parse(rawArgs); if (p && typeof p === 'object' && !Array.isArray(p)) parsedArgs = p; } catch {}
+            return { ...tc, function: { ...tc.function, arguments: parsedArgs } };
+          }),
         };
       }
-      return m;
+      return next;
     });
     const body = {
       model,

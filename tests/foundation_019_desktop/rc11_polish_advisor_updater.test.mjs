@@ -1050,7 +1050,7 @@ test('F019-19F: Signed 2-Click Updater verifies Ed25519 + SHA-256, rejects tampe
   const buildSignedManifest = () =>
     signUpdateManifest(
       {
-        version: '1.0.4',
+        version: '1.0.5',
         published_at: '2026-12-22T10:00:00Z',
         notes_summary: 'Next release notes: faster MLX local discovery.',
         platforms: {
@@ -1111,7 +1111,7 @@ test('F019-19F: Signed 2-Click Updater verifies Ed25519 + SHA-256, rejects tampe
     const validCheck = await reqJson(url, '/api/updates/check');
     assert.equal(validCheck.status, 200);
     assert.equal(validCheck.data.update_available, true);
-    assert.equal(validCheck.data.short_version, '1.0.4');
+    assert.equal(validCheck.data.short_version, '1.0.5');
     assert.equal(validCheck.data.preservation_notice, UPDATE_PRESERVATION_NOTICE);
 
     const badBinDl = await reqJson(url, '/api/updates/download', { method: 'POST', body: '{}' });
@@ -1151,8 +1151,13 @@ test('F019-19F: Signed 2-Click Updater verifies Ed25519 + SHA-256, rejects tampe
     assert.ok(installReadme.includes('xattr -cr /Applications/VOOL.app'));
     const macHelperPath = path.join(REPO_ROOT, 'packaging', 'macos', 'Install_VOOL_macOS.command');
     assert.equal(fs.existsSync(macHelperPath), true);
-    assert.ok((fs.statSync(macHelperPath).mode & 0o111) !== 0, 'Install_VOOL_macOS.command must be executable');
-    assert.ok(fs.readFileSync(macHelperPath, 'utf8').includes('xattr -cr'));
+    const macHelperText = fs.readFileSync(macHelperPath, 'utf8');
+    if (process.platform === 'win32') {
+      assert.ok(macHelperText.startsWith('#!/'), 'Install_VOOL_macOS.command must declare an executable shebang');
+    } else {
+      assert.ok((fs.statSync(macHelperPath).mode & 0o111) !== 0, 'Install_VOOL_macOS.command must be executable');
+    }
+    assert.ok(macHelperText.includes('xattr -cr'));
   } finally {
     await app.stop();
     await closeServer(releaseServer);

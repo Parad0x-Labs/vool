@@ -168,19 +168,46 @@ export function buildOsSecretStoreCatalog({
   };
 }
 
+const WIN_DPAPI_DOMAIN_TAG = ['VOOL', 'Goblin', 'v1', 'DPAPI', 'Entropy'].join('-');
+const WINCRED_CSHARP_HELPER = [
+  'Add-Type -AssemblyName System.Security; Add-Type @"',
+  'using System; using System.Collections.Generic; using System.Runtime.InteropServices;',
+  'public static class VoolWinCred {',
+  '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct CREDENTIAL { public uint Flags; public uint Type; public string TargetName; public string Comment; public long LastWritten; public uint CredentialBlobSize; public IntPtr CredentialBlob; public uint Persist; public uint AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName; }',
+  '  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CredWriteW(ref CREDENTIAL cred, uint flags);',
+  '  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CredDeleteW(string target, uint type, uint flags);',
+  '  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CredEnumerateW(string filter, uint flags, out uint count, out IntPtr pcreds);',
+  '  [DllImport("advapi32.dll")] public static extern void CredFree(IntPtr buf);',
+  '  public static void Save(string t, string u, byte[] b) { IntPtr p = Marshal.AllocHGlobal(b.Length); try { Marshal.Copy(b, 0, p, b.Length); var c = new CREDENTIAL { Type = 1, TargetName = t, CredentialBlobSize = (uint)b.Length, CredentialBlob = p, Persist = 2, UserName = u }; if (!CredWriteW(ref c, 0)) throw new InvalidOperationException("CredWriteW " + Marshal.GetLastWin32Error()); } finally { Marshal.FreeHGlobal(p); } }',
+  '  public static bool Remove(string t) { return CredDeleteW(target: t, type: 1, flags: 0); }',
+  '  public static Dictionary<string, byte[]> ListPrefix(string f) { var r = new Dictionary<string, byte[]>(); uint n; IntPtr pc; if (!CredEnumerateW(f, 0, out n, out pc)) return r; try { for (int i = 0; i < (int)n; i++) { var c = (CREDENTIAL)Marshal.PtrToStructure(Marshal.ReadIntPtr(pc, i * IntPtr.Size), typeof(CREDENTIAL)); if (c.Type == 1 && !string.IsNullOrEmpty(c.TargetName)) { byte[] b = new byte[c.CredentialBlobSize]; if (b.Length > 0 && c.CredentialBlob != IntPtr.Zero) Marshal.Copy(c.CredentialBlob, b, 0, b.Length); r[c.TargetName] = b; } } } finally { CredFree(pc); } return r; }',
+  '}',
+  '"@',
+].join('\n');
+
+function runWindowsPowerShellScript(script, extraEnv = {}, timeout = 8000) {
+  const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  const full = path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const encoded = Buffer.from(String(script), 'utf16le').toString('base64');
+  return execFileSync(fs.existsSync(full) ? full : 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, windowsHide: true, env: { ...process.env, ...extraEnv },
+  });
+}
+
 /**
- * Secret store using macOS Keychain (`/usr/bin/security`) by default, with a
- * clean in-memory or restricted-file backend for isolated unit tests so tests
- * never touch the user's real macOS login Keychain.
+ * Secret store using macOS Keychain (`/usr/bin/security`), Windows Credential Manager + DPAPI,
+ * or Linux `secret-tool` by default, with an in-memory or restricted-file backend for isolated unit tests.
  */
 export class SecretStore {
   constructor({
     mode = process.env.GOBLIN_SECRET_STORE ||
       (process.platform === 'darwin'
         ? 'keychain'
-        : process.platform === 'linux' && process.env.DBUS_SESSION_BUS_ADDRESS && detectLinuxSecretToolPath()
-          ? 'secret-tool'
-          : 'file'),
+        : process.platform === 'win32'
+          ? 'wincred'
+          : process.platform === 'linux' && process.env.DBUS_SESSION_BUS_ADDRESS && detectLinuxSecretToolPath()
+            ? 'secret-tool'
+            : 'file'),
     serviceName = DEFAULT_SERVICE_NAME,
     legacyFallbackServices = undefined,
     profileDir = null,
@@ -197,8 +224,30 @@ export class SecretStore {
     this.profileDir = profileDir;
     this.memoryMap = new Map();
     this.sessionCache = new Map();
+    this.missCacheAt = new Map();
     this.knownValues = new Set();
     this._warmed = false;
+    this._winCredLoaded = false;
+  }
+
+  #preloadWinCred() {
+    if (this._winCredLoaded || this.mode !== 'wincred' || process.platform !== 'win32') return;
+    this._winCredLoaded = true;
+    this._knownConfiguredKeys = this._knownConfiguredKeys || new Set();
+    try {
+      const script = `${WINCRED_CSHARP_HELPER}\n$ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT);$pfx=$env:VOOL_SVC_NAME+"/";$out=@{};foreach($kv in [VoolWinCred]::ListPrefix($pfx+"*").GetEnumerator()){$b=$kv.Value;if(-not $b -or $b.Length -eq 0){continue};$v=$null;try{$p=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser);$v=[Text.Encoding]::UTF8.GetString($p);[Array]::Clear($p,0,$p.Length)}catch{try{$v=[Text.Encoding]::UTF8.GetString($b)}catch{}};if($v){$out[$kv.Key.Substring($pfx.Length)]=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))}};[Console]::Out.Write(($out|ConvertTo-Json -Compress))`;
+      const stdout = runWindowsPowerShellScript(script, { VOOL_SVC_NAME: this.serviceName, VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG }).trim();
+      if (stdout) {
+        for (const [k, b64] of Object.entries(JSON.parse(stdout))) {
+          if (typeof b64 !== 'string' || !b64) continue;
+          const val = Buffer.from(b64, 'base64').toString('utf8').trim();
+          if (!val || (k === ACTION_PIN_SECRET_KEY && !val.startsWith('pbkdf2_sha256$'))) continue;
+          this.sessionCache.set(k, val);
+          this.knownValues.add(val);
+          this._knownConfiguredKeys.add(k);
+        }
+      }
+    } catch {}
   }
 
   #filePath() {
@@ -228,21 +277,14 @@ export class SecretStore {
     if (process.platform === 'win32') {
       const winUser = String(process.env.USERNAME || '').trim();
       if (winUser && !/[\r\n\0":]/.test(winUser)) {
-        try {
-          execFileSync(
-            'icacls.exe',
-            [p, '/inheritance:r', '/grant:r', `${winUser}:(R,W)`],
-            { stdio: ['ignore', 'ignore', 'ignore'], timeout: 2500, windowsHide: true },
-          );
-        } catch {
-          // Best-effort NTFS ACL hardening; profile folder already inherits per-user ACL
-        }
+        try { execFileSync('icacls.exe', [p, '/inheritance:r', '/grant:r', `${winUser}:(R,W)`], { stdio: 'ignore', timeout: 2500, windowsHide: true }); } catch {}
       }
     }
   }
 
   getStorageDescription() {
     if (this.mode === 'keychain') return `macOS Keychain (service: ${this.serviceName})`;
+    if (this.mode === 'wincred') return `Windows Credential Manager + DPAPI (service: ${this.serviceName})`;
     if (this.mode === 'secret-tool') return `Linux OS Keyring via secret-tool (service: ${this.serviceName})`;
     if (this.mode === 'memory') return 'in-memory (ephemeral test store)';
     if (process.platform === 'win32') return 'Windows user-restricted file (NTFS ACL / 0600)';
@@ -282,6 +324,19 @@ export class SecretStore {
       }
     }
 
+    if (this.mode === 'wincred' && process.platform === 'win32') {
+      try {
+        const script = `${WINCRED_CSHARP_HELPER}\n$ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT);$raw=[Text.Encoding]::UTF8.GetBytes($env:VOOL_SECRET_VAL);$enc=[Security.Cryptography.ProtectedData]::Protect($raw,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser);[Array]::Clear($raw,0,$raw.Length);[VoolWinCred]::Save($env:VOOL_TARGET,($env:USERNAME+""),$enc)`;
+        runWindowsPowerShellScript(script, { VOOL_TARGET: `${this.serviceName}/${cleanKey}`, VOOL_SECRET_VAL: cleanVal, VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG });
+        return { ok: true, storage: this.getStorageDescription() };
+      } catch (err) {
+        if (!this.profileDir) {
+          this.sessionCache.delete(cleanKey);
+          throw new Error(`Unable to store secret in Windows Credential Manager: ${err?.message || 'CredWriteW failed'}`);
+        }
+      }
+    }
+
     if (this.mode === 'secret-tool' && this.secretToolBin) {
       try {
         execFileSync(
@@ -309,6 +364,7 @@ export class SecretStore {
     this.missCacheAt?.clear();
     this._configuredExtCache = null;
     this._configuredExtCacheAt = 0;
+    this._winCredLoaded = false;
   }
 
   getSecret(key) {
@@ -320,11 +376,30 @@ export class SecretStore {
       if (val) this.knownValues.add(val);
       return val;
     }
+    if (this.mode === 'wincred' && process.platform === 'win32' && !this._winCredLoaded) {
+      this.#preloadWinCred();
+    }
     const cachedVal = this.sessionCache.get(cleanKey);
     if (typeof cachedVal === 'string' && cachedVal.length > 0) return cachedVal;
     this.missCacheAt = this.missCacheAt || new Map();
     const missAt = this.missCacheAt.get(cleanKey) || 0;
     if (missAt && Date.now() - missAt < 2000) return null;
+
+    if (this.mode === 'wincred' && process.platform === 'win32') {
+      const parsedExt = parseExtensionSecretKey(cleanKey);
+      if (parsedExt) {
+        const bareVal = this.sessionCache.get(parsedExt.envName);
+        if (bareVal) {
+          this.sessionCache.set(cleanKey, bareVal);
+          this._knownConfiguredKeys?.add(cleanKey);
+          return bareVal;
+        }
+      }
+      if (!this.profileDir) {
+        this.missCacheAt.set(cleanKey, Date.now());
+        return null;
+      }
+    }
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
       const readKeychainService = (svc, acct = cleanKey) => {
@@ -415,6 +490,9 @@ export class SecretStore {
     const now = Date.now();
     if (!forceRefresh && this._configuredExtCache && now - (this._configuredExtCacheAt || 0) < 2500) {
       return this._configuredExtCache;
+    }
+    if (this.mode === 'wincred' && process.platform === 'win32' && !this._winCredLoaded) {
+      this.#preloadWinCred();
     }
     const rawKeys = new Set(this._knownConfiguredKeys || []);
     if (this.mode === 'memory') {
@@ -519,7 +597,17 @@ export class SecretStore {
       return { ok: true, deleted: deletedAny };
     }
 
+    let deletedWinCred = false;
+    if (this.mode === 'wincred' && process.platform === 'win32') {
+      try {
+        runWindowsPowerShellScript(`${WINCRED_CSHARP_HELPER}\n[void][VoolWinCred]::Remove($env:VOOL_TARGET)`, { VOOL_TARGET: `${this.serviceName}/${cleanKey}` }, 5000);
+        deletedWinCred = true;
+      } catch {}
+      if (!this.profileDir) return { ok: true, deleted: deletedWinCred };
+    }
+
     let deletedRing = false;
+
     if (this.mode === 'secret-tool' && this.secretToolBin) {
       try {
         execFileSync(
@@ -540,7 +628,7 @@ export class SecretStore {
       delete map[cleanKey];
       this.#writeFileMap(map);
     }
-    return { ok: true, deleted: Boolean(deletedRing || existed) };
+    return { ok: true, deleted: Boolean(deletedWinCred || deletedRing || existed) };
   }
 
   redactText(text) {

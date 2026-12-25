@@ -481,7 +481,14 @@ test('F019-2: shell_run(host_unconfined) allows explicit outside cwd via distinc
         toolCalls: [
           {
             name: 'shell_run',
-            arguments: { command: 'pwd && ls marker-f019.txt', cwd: outsideDir, scope: 'host_unconfined' },
+            arguments: {
+              command:
+                process.platform === 'win32'
+                  ? 'Get-Location; Get-ChildItem marker-f019.txt'
+                  : 'pwd && ls marker-f019.txt',
+              cwd: outsideDir,
+              scope: 'host_unconfined',
+            },
           },
         ],
       };
@@ -549,7 +556,7 @@ test('F019-2: shell_run(host_unconfined) allows explicit outside cwd via distinc
 });
 
 test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, desktop_shell healthz field, and strict CSP hygiene', async () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-f019-onboarding-'));
   const defaultFolder = path.join(tmp, 'my-default-projects');
   fs.mkdirSync(defaultFolder, { recursive: true });
@@ -568,7 +575,7 @@ test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, de
   try {
     const h = await reqJson(url, '/healthz');
     assert.equal(h.status, 200);
-    assert.equal(h.data.provenance.version, '1.0.3');
+    assert.equal(h.data.provenance.version, '1.0.4');
     assert.equal(h.data.host_summary.desktop_shell, 'tauri-v2');
     assert.equal(h.data.paths, undefined, 'Unauthenticated /healthz in tauri-v2 desktop mode must redact paths');
 
@@ -2218,7 +2225,7 @@ test('F019-15: RC9 P1.1–P1.5 (permanent ext_skill_save + KV stability, hash-pi
       if (turnToolMsgs.length === 1) {
         return {
           toolCalls: [
-            { name: 'shell_run', arguments: { command: 'python3 linter.py' } },
+            { name: 'shell_run', arguments: { command: process.platform === 'win32' ? 'py -3 linter.py' : 'python3 linter.py' } },
           ],
         };
       }
@@ -2355,7 +2362,7 @@ test('F019-15: RC9 P1.1–P1.5 (permanent ext_skill_save + KV stability, hash-pi
       if (turnToolMsgs.length === 2) {
         return {
           toolCalls: [
-            { name: 'shell_run', arguments: { command: 'python3 bot.py' } },
+            { name: 'shell_run', arguments: { command: process.platform === 'win32' ? 'py -3 bot.py' : 'python3 bot.py' } },
           ],
         };
       }

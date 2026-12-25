@@ -1,20 +1,7 @@
 #!/usr/bin/env node
 /**
- * VOOL 1.0 GOBLIN (Foundation 018 Closure) — Shared Cross-Platform Lifecycle Controller
- *
- * Single source of truth for macOS (`goblin.sh`, `*.command`), Linux (`goblin.sh`, `vool-goblin`), and Windows (`goblin.ps1`, `*.cmd`):
- *   1. Verifies Node.js >= 22.13.0 and live built-in `node:sqlite` capability before startup.
- *   2. Uses the single shared path resolution contract (`resolveRuntimeConfig` in `src/config.mjs`)
- *      across portable mode, OS AppData mode (`GOBLIN_USE_OS_APPDATA=1` / `--use-os-appdata`),
- *      and explicit `GOBLIN_PROFILE_DIR` / `GOBLIN_WORKSPACE_BASE` overrides (zero silent migration).
- *   3. Cryptographically binds each background launch to a `launch_instance_id`, PID, repoRoot,
- *      profileDir, and loopback port; detects occupied ports, early child exits, stale state,
- *      and startup timeouts; cleans up failed-start state files.
- *   4. Verifies process ownership (`/healthz` identity + OS command-line check) before sending
- *      any termination signal so unrelated processes are NEVER killed even under PID recycling.
- *
- * Note: Intentionally avoids top-level `import` of `src/db.mjs` or `src/server.mjs` so this module
- * loads cleanly and emits a clear diagnostic even on Node builds lacking `node:sqlite`.
+ * VOOL 1.0 GOBLIN — Shared Cross-Platform Lifecycle Controller (macOS, Linux, Windows)
+ * Avoids top-level import of db/server so prereq diagnostics work on any Node build.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,33 +10,16 @@ import net from 'node:net';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  APP_CODENAME,
-  APP_NAME,
-  APP_VERSION,
-  REPO_ROOT,
-  resolveLauncherStatePaths,
-  resolveRuntimeConfig,
-  verifyRuntimePrerequisites,
-} from './config.mjs';
+import { APP_CODENAME, APP_NAME, APP_VERSION, REPO_ROOT, resolveLauncherStatePaths, resolveRuntimeConfig, verifyRuntimePrerequisites } from './config.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const LABEL = 'VOOL (Foundation 019 · Desktop RC4)';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Canonicalizes a filesystem path for cross-process identity comparisons, resolving symlinks
- * (including macOS `/tmp` -> `/private/tmp` and `/var` -> `/private/var` even before leaf mkdir)
- * and normalizing Windows drive/path casing.
- */
 export function canonicalizeComparablePath(rawPath, { platform = process.platform } = {}) {
   if (!rawPath || typeof rawPath !== 'string') return '';
-  if (platform === 'win32' && process.platform !== 'win32') {
-    return path.win32.resolve(rawPath).replace(/[\\/]+$/, '').toLowerCase();
-  }
+  if (platform === 'win32' && process.platform !== 'win32') return path.win32.resolve(rawPath).replace(/[\\/]+$/, '').toLowerCase();
+  if (platform !== 'win32' && process.platform === 'win32') return path.posix.resolve(rawPath).replace(/\/+$/, '') || '/';
   const abs = path.resolve(rawPath);
   const tail = [];
   let cur = abs;
@@ -63,9 +33,7 @@ export function canonicalizeComparablePath(rawPath, { platform = process.platfor
   try {
     const baseReal = cur && fs.existsSync(cur) ? fs.realpathSync.native(cur) : cur;
     resolved = tail.length > 0 ? path.join(baseReal, ...tail) : baseReal;
-  } catch {
-    resolved = abs;
-  }
+  } catch { resolved = abs; }
   const trimmed = resolved.length > 1 ? resolved.replace(/[\\/]+$/, '') : resolved;
   return platform === 'win32' ? trimmed.toLowerCase() : trimmed;
 }
@@ -73,82 +41,34 @@ export function canonicalizeComparablePath(rawPath, { platform = process.platfor
 export function isPidAlive(pid) {
   const num = Number(pid);
   if (!Number.isInteger(num) || num <= 0) return false;
-  try {
-    process.kill(num, 0);
-    return true;
-  } catch (err) {
-    if (err && err.code === 'EPERM') {
-      // Process exists under another OS user — alive, and definitely not owned by us.
-      return true;
-    }
-    return false;
-  }
+  try { process.kill(num, 0); return true; }
+  catch (err) { return Boolean(err && err.code === 'EPERM'); }
 }
 
-/**
- * Queries `GET http://<host>:<port>/healthz` with `agent: false` and strict timeout.
- */
 export function inspectHealthzEndpoint({ host = '127.0.0.1', port, timeoutMs = 1500 } = {}) {
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (resObj) => {
-      if (settled) return;
-      settled = true;
-      resolve(resObj);
-    };
-
+    const finish = (resObj) => { if (!settled) { settled = true; resolve(resObj); } };
     const req = http.request(
-      {
-        host,
-        port: Number(port),
-        path: '/healthz',
-        method: 'GET',
-        agent: false,
-        timeout: timeoutMs,
-        headers: { Accept: 'application/json', Connection: 'close' },
-      },
+      { host, port: Number(port), path: '/healthz', method: 'GET', agent: false, timeout: timeoutMs, headers: { Accept: 'application/json', Connection: 'close' } },
       (res) => {
         const chunks = [];
         let bytes = 0;
-        res.on('data', (chunk) => {
-          if (bytes < 128 * 1024) {
-            chunks.push(chunk);
-            bytes += chunk.length;
-          }
-        });
+        res.on('data', (chunk) => { if (bytes < 128 * 1024) { chunks.push(chunk); bytes += chunk.length; } });
         res.on('end', () => {
           const rawBody = Buffer.concat(chunks).toString('utf8');
           let json = null;
-          try {
-            json = rawBody ? JSON.parse(rawBody) : null;
-          } catch {
-            json = null;
-          }
-          finish({
-            reachable: true,
-            statusCode: res.statusCode || 0,
-            json,
-            rawExcerpt: rawBody.slice(0, 200),
-          });
+          try { json = rawBody ? JSON.parse(rawBody) : null; } catch { json = null; }
+          finish({ reachable: true, statusCode: res.statusCode || 0, json, rawExcerpt: rawBody.slice(0, 200) });
         });
       },
     );
-
-    req.on('timeout', () => {
-      req.destroy();
-      finish({ reachable: false, errorCode: 'ETIMEDOUT', statusCode: 0, json: null });
-    });
-    req.on('error', (err) => {
-      finish({ reachable: false, errorCode: err?.code || 'ECONNERR', statusCode: 0, json: null });
-    });
+    req.on('timeout', () => { req.destroy(); finish({ reachable: false, errorCode: 'ETIMEDOUT', statusCode: 0, json: null }); });
+    req.on('error', (err) => finish({ reachable: false, errorCode: err?.code || 'ECONNERR', statusCode: 0, json: null }));
     req.end();
   });
 }
 
-/**
- * Evaluates whether a `/healthz` response belongs to VOOL GOBLIN and matches the expected
- * `(repoRoot, profileDir, pid, launchInstanceId)` tuple.
- */
 export function evaluateHealthzMatch(
   healthResp,
   { expectedRepoRoot, expectedProfileDir, expectedPid = null, expectedInstanceId = null } = {},
@@ -158,6 +78,27 @@ export function evaluateHealthzMatch(
     return { kind: 'unreachable', matched: false, reason: healthResp?.errorCode || 'unreachable' };
   }
   const data = healthResp.json;
+  if (
+    healthResp.statusCode === 200 &&
+    data &&
+    typeof data === 'object' &&
+    data.ok === true &&
+    data.auth_required === true &&
+    typeof data.instance?.launch_instance_id === 'string' &&
+    data.instance.launch_instance_id.startsWith('inst_')
+  ) {
+    const actualInstanceId = data.instance.launch_instance_id;
+    if (expectedInstanceId && actualInstanceId === expectedInstanceId) {
+      return { kind: 'goblin_matched', matched: true, actualPid: Number(expectedPid || 0), actualInstanceId, data };
+    }
+    return {
+      kind: 'goblin_other_instance',
+      matched: false,
+      actualPid: 0,
+      actualInstanceId,
+      reason: `Port is serving an auth-protected GOBLIN instance (${actualInstanceId}).`,
+    };
+  }
   if (
     healthResp.statusCode !== 200 ||
     !data ||
@@ -327,8 +268,8 @@ export function commandLineMatchesGoblinServer(cmdLine, repoRoot, { platform = p
     return normalizedCmd.includes(expectedEntry);
   }
   if (!/(?:^|[\s/])node(?:\s|$)/.test(cmdLine)) return false;
-  const canonEntry = path.join(canonicalizeComparablePath(repoRoot, { platform }), 'src', 'server.mjs');
-  const rawEntry = path.join(path.resolve(repoRoot), 'src', 'server.mjs');
+  const canonEntry = path.posix.join(canonicalizeComparablePath(repoRoot, { platform }), 'src', 'server.mjs');
+  const rawEntry = path.posix.join(path.posix.resolve(repoRoot), 'src', 'server.mjs');
   return cmdLine.includes(canonEntry) || cmdLine.includes(rawEntry);
 }
 
@@ -362,7 +303,7 @@ export function parseGoblinProcessIdentityFromCmdLine(cmdLine) {
  * Builds argv for spawning `src/server.mjs` with benign profile/instance identity markers.
  */
 export function buildServerChildArgs({ repoRoot, profileDir, launchInstanceId, platform = process.platform } = {}) {
-  const pathMod = platform === 'win32' ? path.win32 : path;
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const serverEntry = pathMod.join(String(repoRoot), 'src', 'server.mjs');
   const args = [serverEntry];
   if (launchInstanceId) {

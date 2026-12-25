@@ -18,7 +18,9 @@ param(
   [int]$Port = 0,
   [switch]$Portable,
   [switch]$UseOsAppData,
-  [switch]$OpenBrowser
+  [switch]$OpenBrowser,
+  [Parameter(ValueFromRemainingArguments = $true)]
+  [string[]]$ExtraArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +79,9 @@ if ($UseOsAppData) {
 }
 if ($OpenBrowser) {
   $ctlArgs += '--open-browser'
+}
+if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
+  $ctlArgs += $ExtraArgs
 }
 
 & $nodeExe @ctlArgs

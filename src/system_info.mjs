@@ -1340,5 +1340,6 @@ export async function collectSystemInfo({
     };
   }
 
+  if (out.time) out.time.uptime_seconds = Math.floor(os.uptime());
   return out;
 }

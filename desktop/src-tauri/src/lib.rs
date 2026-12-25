@@ -11,6 +11,64 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 const DEFAULT_DESKTOP_PORT: u16 = 41866;
 
+#[cfg(target_os = "windows")]
+mod win_os {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    #[repr(C)] #[derive(Default)]
+    struct IoCounters { r_op: u64, w_op: u64, o_op: u64, r_b: u64, w_b: u64, o_b: u64 }
+    #[repr(C)] #[derive(Default)]
+    struct JobBasicLimitInfo { proc_t: i64, job_t: i64, limit_flags: u32, min_ws: usize, max_ws: usize, act_lim: u32, aff: usize, prio: u32, sched: u32 }
+    #[repr(C)] #[derive(Default)]
+    struct JobExtendedLimitInfo { basic: JobBasicLimitInfo, io: IoCounters, proc_mem: usize, job_mem: usize, peak_proc: usize, peak_job: usize }
+
+    #[link(name = "advapi32")]
+    extern "system" { fn SystemFunction036(buf: *mut c_void, len: u32) -> u8; }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attrs: *const c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(job: *mut c_void, cls: i32, info: *const c_void, len: u32) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, proc_h: *mut c_void) -> i32;
+        fn CloseHandle(h: *mut c_void) -> i32;
+    }
+
+    pub fn fill_os_random(buf: &mut [u8]) -> bool {
+        unsafe { SystemFunction036(buf.as_mut_ptr() as *mut c_void, buf.len() as u32) != 0 }
+    }
+
+    pub struct KillOnCloseJob(*mut c_void);
+    unsafe impl Send for KillOnCloseJob {}
+    unsafe impl Sync for KillOnCloseJob {}
+
+    impl KillOnCloseJob {
+        pub fn create_and_assign(child: &Child) -> Option<Self> {
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() { return None; }
+                let mut info = JobExtendedLimitInfo::default();
+                info.basic.limit_flags = 0x0000_2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                let ok = SetInformationJobObject(job, 9, &info as *const _ as *const c_void, std::mem::size_of::<JobExtendedLimitInfo>() as u32);
+                if ok == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as *mut c_void) == 0 {
+                    let _ = CloseHandle(job);
+                    return None;
+                }
+                Some(Self(job))
+            }
+        }
+    }
+
+    impl Drop for KillOnCloseJob {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { let _ = CloseHandle(self.0); }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+}
+
 fn generate_csprng_hex_32() -> String {
     let mut bytes = [0u8; 32];
     #[cfg(unix)]
@@ -19,7 +77,14 @@ fn generate_csprng_hex_32() -> String {
             let _ = f.read_exact(&mut bytes);
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
+    {
+        assert!(
+            win_os::fill_os_random(&mut bytes),
+            "Windows OS CSPRNG (RtlGenRandom) failed"
+        );
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         use std::collections::hash_map::RandomState;
         use std::hash::{BuildHasher, Hasher};
@@ -54,6 +119,8 @@ struct DesktopRuntimeInfo {
 
 struct RuntimeState {
     child: Arc<Mutex<Option<Child>>>,
+    #[cfg(target_os = "windows")]
+    job: Arc<Mutex<Option<win_os::KillOnCloseJob>>>,
     info: Arc<Mutex<DesktopRuntimeInfo>>,
     stderr_tail: Arc<Mutex<String>>,
 }
@@ -67,26 +134,32 @@ impl RuntimeState {
         if let Some(mut child) = guard.take() {
             // Close stdin pipe first so the bundled Node runtime sees instant EOF and begins graceful shutdown
             drop(child.stdin.take());
-            let pid = child.id();
             #[cfg(unix)]
             {
+                let pid = child.id();
                 let _ = Command::new("/bin/kill")
                     .arg("-TERM")
                     .arg(pid.to_string())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .status();
-                let deadline = Instant::now() + Duration::from_millis(1500);
-                while Instant::now() < deadline {
-                    match child.try_wait() {
-                        Ok(Some(_)) => return,
-                        Ok(None) => thread::sleep(Duration::from_millis(30)),
-                        Err(_) => break,
-                    }
+            }
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) => thread::sleep(Duration::from_millis(30)),
+                    Err(_) => break,
                 }
             }
             let _ = child.kill();
             let _ = child.wait();
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(mut jg) = self.job.lock() {
+                drop(jg.take());
+            }
         }
     }
 }
@@ -119,6 +192,19 @@ fn pick_available_loopback_port() -> Result<u16, String> {
     Ok(port)
 }
 
+fn normalize_windows_verbatim_path(p: PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let s = p.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            if !stripped.starts_with("UNC\\") && !stripped.starts_with("unc\\") {
+                return PathBuf::from(stripped);
+            }
+        }
+    }
+    p
+}
+
 fn resolve_bundled_node_bin() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Unable to locate current executable: {}", e))?;
     let exe_dir = exe
@@ -145,19 +231,22 @@ fn resolve_bundled_node_bin() -> Result<PathBuf, String> {
 
     for candidate in &candidates {
         if candidate.is_file() {
-            return Ok(candidate.clone());
+            return Ok(normalize_windows_verbatim_path(candidate.clone()));
         }
     }
 
-    // Dev fallback (`cargo run` / `tauri dev`) — only probed when no packaged sidecar sits next to exe_dir
-    let manifest_bins = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
-    if let Ok(entries) = std::fs::read_dir(&manifest_bins) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_file() {
-                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with("vool-goblin-node") {
-                        return Ok(p);
+    // Dev fallback (`cargo run` / `tauri dev`) — omitted from release binaries to prevent build-host path leakage
+    #[cfg(debug_assertions)]
+    {
+        let manifest_bins = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        if let Ok(entries) = std::fs::read_dir(&manifest_bins) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                        if name.starts_with("vool-goblin-node") {
+                            return Ok(p);
+                        }
                     }
                 }
             }
@@ -195,11 +284,14 @@ fn resolve_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
             }
         }
     }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("runtime"));
+    #[cfg(debug_assertions)]
+    {
+        candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("runtime"));
+    }
 
     for dir in &candidates {
         if dir.join("src").join("server.mjs").is_file() {
-            return Ok(dir.clone());
+            return Ok(normalize_windows_verbatim_path(dir.clone()));
         }
     }
     let searched: Vec<String> = candidates.iter().map(|p| p.display().to_string()).collect();
@@ -235,50 +327,26 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
     let started = Instant::now();
     let node_bin = match resolve_bundled_node_bin() {
         Ok(p) => p,
-        Err(e) => {
-            eprintln!("[VOOL Goblin] {}", e);
-            if let Ok(mut info) = state.info.lock() {
-                info.error = Some(e);
-            }
-            return;
-        }
+        Err(e) => { eprintln!("[VOOL Goblin] {}", e); if let Ok(mut info) = state.info.lock() { info.error = Some(e); } return; }
     };
     let runtime_dir = match resolve_runtime_dir(app) {
         Ok(p) => p,
-        Err(e) => {
-            eprintln!("[VOOL Goblin] {}", e);
-            if let Ok(mut info) = state.info.lock() {
-                info.error = Some(e);
-            }
-            return;
-        }
+        Err(e) => { eprintln!("[VOOL Goblin] {}", e); if let Ok(mut info) = state.info.lock() { info.error = Some(e); } return; }
     };
     let port = match pick_available_loopback_port() {
         Ok(p) => p,
-        Err(e) => {
-            eprintln!("[VOOL Goblin] {}", e);
-            if let Ok(mut info) = state.info.lock() {
-                info.error = Some(e);
-            }
-            return;
-        }
+        Err(e) => { eprintln!("[VOOL Goblin] {}", e); if let Ok(mut info) = state.info.lock() { info.error = Some(e); } return; }
     };
 
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let instance_id = format!("inst_tauri_{}_{}", std::process::id(), now_ms);
-    let session_token = std::env::var("GOBLIN_SESSION_TOKEN")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| s.len() >= 32)
-        .unwrap_or_else(generate_csprng_hex_32);
+    let session_token = std::env::var("GOBLIN_SESSION_TOKEN").ok().map(|s| s.trim().to_string()).filter(|s| s.len() >= 32).unwrap_or_else(generate_csprng_hex_32);
     let boot_nonce = generate_csprng_hex_32();
     let server_entry = runtime_dir.join("src").join("server.mjs");
 
     let mut cmd = Command::new(&node_bin);
-    cmd.arg(&server_entry)
+    cmd.arg("--no-warnings")
+        .arg(&server_entry)
         .current_dir(&runtime_dir)
         .env("GOBLIN_HOST", "127.0.0.1")
         .env("GOBLIN_PORT", port.to_string())
@@ -293,90 +361,54 @@ fn spawn_and_monitor_runtime(app: &AppHandle, state: &RuntimeState) {
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
 
-    // Respect explicit user overrides (`GOBLIN_PROFILE_DIR` / `GOBLIN_DATA_MODE=portable` / `GOBLIN_USE_OS_APPDATA`)
-    let has_profile_override = std::env::var("GOBLIN_PROFILE_DIR")
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
-    let has_data_mode = std::env::var("GOBLIN_DATA_MODE")
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
-    let has_os_appdata_env = std::env::var("GOBLIN_USE_OS_APPDATA")
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
-    if !has_profile_override && !has_data_mode && !has_os_appdata_env {
+    let non_empty_env = |k: &str| std::env::var(k).map(|v| !v.trim().is_empty()).unwrap_or(false);
+    if !non_empty_env("GOBLIN_PROFILE_DIR") && !non_empty_env("GOBLIN_DATA_MODE") && !non_empty_env("GOBLIN_USE_OS_APPDATA") {
         cmd.env("GOBLIN_USE_OS_APPDATA", "1");
     }
-
-    for k in [
-        "GOBLIN_LAB_CONTINUITY",
-        "GOBLIN_LAB_SELF_AWARENESS",
-        "GOBLIN_LAB_EVIDENCE_LEDGER",
-        "GOBLIN_LAB_APPEARANCE_TOOL",
-    ] {
-        let val = std::env::var(k)
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "1".to_string());
+    for k in ["GOBLIN_LAB_CONTINUITY", "GOBLIN_LAB_SELF_AWARENESS", "GOBLIN_LAB_EVIDENCE_LEDGER", "GOBLIN_LAB_APPEARANCE_TOOL"] {
+        let val = std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| "1".to_string());
         cmd.env(k, val);
     }
-
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            if let Ok(mut info) = state.info.lock() {
-                info.error = Some(format!(
-                    "Failed to launch bundled Node.js runtime ({}): {}",
-                    node_bin.display(),
-                    e
-                ));
-            }
+            if let Ok(mut info) = state.info.lock() { info.error = Some(format!("Failed to launch bundled Node.js runtime ({}): {}", node_bin.display(), e)); }
             return;
         }
     };
-
     let child_pid = child.id();
     if let Some(ref mut stdin_pipe) = child.stdin {
-        let _ = writeln!(
-            stdin_pipe,
-            "{{\"session_token\":\"{}\",\"boot_nonce\":\"{}\"}}",
-            session_token, boot_nonce
-        );
+        let _ = writeln!(stdin_pipe, "{{\"session_token\":\"{}\",\"boot_nonce\":\"{}\"}}", session_token, boot_nonce);
         let _ = stdin_pipe.flush();
     }
-
-    // Drain stderr continuously so the child never blocks on a full OS pipe buffer
     if let Some(stderr_pipe) = child.stderr.take() {
         let stderr_tail = Arc::clone(&state.stderr_tail);
         thread::spawn(move || {
             let mut reader = stderr_pipe;
             let mut buf = [0u8; 1024];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let chunk = String::from_utf8_lossy(&buf[..n]);
-                        if let Ok(mut tail) = stderr_tail.lock() {
-                            tail.push_str(&chunk);
-                            if tail.len() > 4096 {
-                                let keep_from = tail.len().saturating_sub(4096);
-                                let trimmed = tail[keep_from..].to_string();
-                                *tail = trimmed;
-                            }
-                        }
-                    }
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 { break; }
+                let chunk = String::from_utf8_lossy(&buf[..n]);
+                if let Ok(mut tail) = stderr_tail.lock() {
+                    tail.push_str(&chunk);
+                    if tail.len() > 4096 { let keep = tail.len().saturating_sub(4096); *tail = tail[keep..].to_string(); }
                 }
             }
         });
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(mut jg) = state.job.lock() {
+            *jg = win_os::KillOnCloseJob::create_and_assign(&child);
+        }
+    }
     if let Ok(mut guard) = state.child.lock() {
         *guard = Some(child);
     }
@@ -459,48 +491,19 @@ fn get_desktop_runtime_info(state: tauri::State<'_, RuntimeState>) -> DesktopRun
 }
 
 #[tauri::command]
-async fn pick_folder(
-    app: AppHandle,
-    #[allow(unused_variables)] window: tauri::Window,
-    title: Option<String>,
-    default_path: Option<String>,
-) -> Result<Option<String>, String> {
-    let dialog_title = title
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Select Folder for VOOL".to_string());
-    let start_dir = default_path
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir());
-
-    let mut builder = app
-        .dialog()
-        .file()
-        .set_title(dialog_title)
-        .set_can_create_directories(true);
+async fn pick_folder(app: AppHandle, #[allow(unused_variables)] window: tauri::Window, title: Option<String>, default_path: Option<String>) -> Result<Option<String>, String> {
+    let dialog_title = title.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Select Folder for VOOL".to_string());
+    let start_dir = default_path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).filter(|p| p.is_dir());
+    let mut builder = app.dialog().file().set_title(dialog_title).set_can_create_directories(true);
     #[cfg(any(windows, target_os = "macos"))]
-    {
-        builder = builder.set_parent(&window);
-    }
-    if let Some(dir) = start_dir {
-        builder = builder.set_directory(dir);
-    }
-
+    { builder = builder.set_parent(&window); }
+    if let Some(dir) = start_dir { builder = builder.set_directory(dir); }
     let (tx, rx) = std::sync::mpsc::channel();
-    builder.pick_folder(move |path| {
-        let _ = tx.send(path);
-    });
-    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .map_err(|e| format!("Native folder picker failed: {}", e))?;
-
+    builder.pick_folder(move |path| { let _ = tx.send(path); });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.map_err(|e| format!("Native folder picker failed: {}", e))?;
     match picked {
         Some(FilePath::Path(path)) => Ok(Some(path.to_string_lossy().into_owned())),
-        Some(FilePath::Url(url)) => Ok(url
-            .to_file_path()
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned())),
+        Some(FilePath::Url(url)) => Ok(url.to_file_path().ok().map(|p| p.to_string_lossy().into_owned())),
         None => Ok(None),
     }
 }
@@ -536,14 +539,16 @@ fn reveal_in_file_manager(target_path: String) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = Command::new("explorer");
-        if is_dir {
-            cmd.arg(p);
-        } else {
-            cmd.arg(format!("/select,{}", p.display()));
-        }
-        cmd.spawn()
-            .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+        use std::os::windows::process::CommandExt;
+        let canonical = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let raw_disp = canonical.display().to_string();
+        let clean = raw_disp.strip_prefix(r"\\?\").unwrap_or(&raw_disp);
+        if clean.contains('"') || clean.starts_with(r"\\") { return Err("Invalid Windows Explorer path".to_string()); }
+        let mut cmd = Command::new(r"C:\Windows\explorer.exe");
+        if is_dir { cmd.raw_arg(format!("\"{}\"", clean)); }
+        else if clean.contains(' ') || clean.contains(',') { cmd.raw_arg(format!("/select,\"{}\"", clean)); }
+        else { cmd.arg(format!("/select,{}", p.display())); }
+        cmd.spawn().map_err(|e| format!("Failed to open Explorer: {}", e))?;
     }
     Ok(())
 }
@@ -582,6 +587,8 @@ fn build_context() -> tauri::Context<tauri::Wry> {
 pub fn run() {
     let runtime_state = RuntimeState {
         child: Arc::new(Mutex::new(None)),
+        #[cfg(target_os = "windows")]
+        job: Arc::new(Mutex::new(None)),
         info: Arc::new(Mutex::new(DesktopRuntimeInfo {
             ready: false,
             url: None,

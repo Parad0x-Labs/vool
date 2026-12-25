@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..');
 export const APP_NAME = 'VOOL Goblin v1.0';
 export const APP_CODENAME = 'GOBLIN';
-export const APP_VERSION = '1.0.3';
+export const APP_VERSION = '1.0.4';
 export const DEFAULT_PORT = 41866;
 export const OWNER_ID = 'owner_local';
 
@@ -187,7 +187,7 @@ export function resolveRuntimeConfig(overrides = {}) {
   const effectivePlatform = overrides.platform || process.platform;
   const effectiveEnv = overrides.env || process.env;
   const effectiveRepoRoot = overrides.repoRoot || REPO_ROOT;
-  const pathMod = effectivePlatform === 'win32' ? path.win32 : path;
+  const pathMod = effectivePlatform === 'win32' ? path.win32 : path.posix;
 
   const defaultPaths = resolveDefaultUserDataPaths({
     platform: effectivePlatform,
@@ -259,7 +259,7 @@ export function resolveRuntimeConfig(overrides = {}) {
 }
 
 export function resolveLauncherStatePaths(config, { platform = process.platform } = {}) {
-  const pathMod = platform === 'win32' ? path.win32 : path;
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const profileDir = config.profileDir;
   return {
     pidFile: pathMod.join(profileDir, 'goblin.pid'),

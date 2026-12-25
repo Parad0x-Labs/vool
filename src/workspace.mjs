@@ -41,7 +41,7 @@ export function resolveWorkspaceRoot(workspaceRoot, { createIfMissing = false } 
 }
 
 export function isContainedForPlatform(canonicalRoot, candidate, platform = process.platform) {
-  const pathMod = platform === 'win32' ? path.win32 : path;
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const rootCmp = platform === 'win32' ? pathMod.resolve(canonicalRoot).toLowerCase() : canonicalRoot;
   const candCmp = platform === 'win32' ? pathMod.resolve(candidate).toLowerCase() : candidate;
   const rel = pathMod.relative(rootCmp, candCmp);
@@ -110,8 +110,15 @@ export function resolveApprovedHostDirectory(
   if (/%2f|%5c/i.test(trimmed)) {
     throw new WorkspaceError('invalid_path', 'Encoded path separators are not allowed.');
   }
+  if (platform === 'win32' && /^\/(?:etc|System|Volumes|proc|sys|dev|var\/db)(?:\/|$)/.test(trimmed)) {
+    throw new WorkspaceError(
+      'blocked_sensitive_path',
+      `Access to protected system path "${trimmed}" is blocked by GOBLIN safety policy.`,
+    );
+  }
 
-  const homeDir = (platform === 'win32' ? env?.USERPROFILE : env?.HOME) || os.homedir();
+  const homeDir =
+    (platform === 'win32' ? env?.USERPROFILE || env?.HOME : env?.HOME || env?.USERPROFILE) || os.homedir();
   let expanded = trimmed;
   if (expanded === '~') {
     expanded = homeDir;
@@ -190,6 +197,13 @@ export function resolveApprovedHostDirectory(
     );
     if (platform === 'darwin') {
       blockedDirs.push(path.join(canonicalHome, 'Library', 'Keychains'));
+    } else if (platform === 'win32') {
+      blockedDirs.push(
+        path.join(canonicalHome, 'AppData', 'Roaming', 'Microsoft', 'Credentials'),
+        path.join(canonicalHome, 'AppData', 'Roaming', 'Microsoft', 'Protect'),
+        path.join(canonicalHome, 'AppData', 'Local', 'Microsoft', 'Credentials'),
+        path.join(canonicalHome, 'AppData', 'Local', 'Microsoft', 'Vault'),
+      );
     }
   }
   if (profileDir) {

@@ -133,14 +133,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15, windows-latest]
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.23.1'
+          node-version: '22.24.0'
       - name: Run Deterministic 1/4 Test Shard (Zero External Packages)
+        shell: bash
         env:
           GOBLIN_SECRET_STORE: memory
           GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK: '1'
@@ -148,6 +149,9 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard }}
           EXPECTED_TOTAL: ${{ needs.zero-bloat-and-security-static.outputs.test_files_count }}
         run: |
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            export PATH="/c/Windows/System32:$PATH"
+          fi
           node <<'EOF'
           import fs from 'node:fs';
           import path from 'node:path';
@@ -223,7 +227,7 @@ jobs:
           | **Compact Modular Footprint** | ✅ PASS | \`29\` core ESM modules · \`< 60K\` shipped LOC cap |
           | **Strict CSP & DOM XSS Gate** | ✅ PASS | \`0\` \`.innerHTML\` / \`eval\` / inline \`style=""\` |
           | **Secret, PII & Internal-Doc Scan** | ✅ PASS | \`0\` keys · \`0\` machine paths · \`0\` internal RC logs |
-          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon (4-shard zero-install matrix) |
+          | **Cross-OS Runtime, Seatbelt & Privacy Gate** | ✅ PASS | Ubuntu Linux + macOS Apple Silicon + Windows x64 (4-shard zero-install matrix) |
           | **Rust Tauri v2 ACL & RustSec Audit** | ✅ PASS | Loopback-only IPC ACL · \`<= 5\` direct crates · \`0\` RustSec CVEs |
           | **License & Brand Protection** | ✅ PASS | \`Apache-2.0\` + \`TRADEMARKS.md\` + \`SECURITY.md\` |
           EOF
@@ -290,3 +294,79 @@ jobs:
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: 'release-out/*.tar.gz'
+
+  windows-nsis-release-bundle:
+    name: 4d · Windows x64 Tauri NSIS Installer & Portable Bundle
+    needs: [quality-and-safety-report, playwright-ui-e2e]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.24.0'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Stage Windows Runtime & Official Node 22.24.0 PQ-TLS Sidecar
+        run: node desktop/scripts/stage_desktop_runtime.mjs --target-triple x86_64-pc-windows-msvc
+      - name: Run Windows KAS-049 Packaged Smoke & Rust Tauri ACL Tests
+        shell: pwsh
+        run: |
+          node scripts/foundation_018/windows_kas049_verify.mjs
+          cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib
+      - name: Build Zero-PII Windows x64 NSIS Installer & Portable Archive
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=/vool --remap-path-prefix=$PWD=/vool-src"
+          npx -y @tauri-apps/cli@2 build --config desktop/src-tauri/tauri.conf.json --target x86_64-pc-windows-msvc --bundles nsis
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path release-win -Force | Out-Null
+          $setup = Get-ChildItem desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $setup.FullName "release-win/VOOL_${ver}_x64-setup.exe" -Force
+          $exe = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/vool-goblin-desktop.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $u8 = [System.Text.Encoding]::UTF8.GetString($bytes)
+          $u16 = [System.Text.Encoding]::Unicode.GetString($bytes)
+          foreach ($n in @($env:USERNAME, 'C:\Users\')) {
+            if ($u8.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                $u16.IndexOf($n, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+              throw "Zero-PII gate failed on Windows binary for: $n"
+            }
+          }
+          $stage = "portable-win/VOOL-${ver}-Windows-x64"
+          New-Item -ItemType Directory -Path "$stage/resources" -Force | Out-Null
+          Copy-Item $exe "$stage/VOOL.exe" -Force
+          Copy-Item desktop/src-tauri/binaries/vool-goblin-node-x86_64-pc-windows-msvc.exe "$stage/vool-goblin-node.exe" -Force
+          Copy-Item desktop/src-tauri/resources/runtime "$stage/resources/runtime" -Recurse -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath "release-win/vool-goblin-${ver}-windows-x64.zip" -CompressionLevel Optimal -Force
+          node -e '
+          const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+          const files = fs.readdirSync("release-win").filter(f => /\.(?:exe|zip)$/i.test(f)).sort();
+          const s256 = [], s512 = [];
+          for (const f of files) {
+            const b = fs.readFileSync(path.join("release-win", f));
+            s256.push(`${crypto.createHash("sha256").update(b).digest("hex")}  ${f}`);
+            s512.push(`${crypto.createHash("sha3-512").update(b).digest("hex")}  ${f}`);
+          }
+          fs.writeFileSync("release-win/SHA256SUMS-WINDOWS.txt", s256.join("\n") + "\n");
+          fs.writeFileSync("release-win/SHA3-512SUMS-WINDOWS.txt", s512.join("\n") + "\n");
+          '
+      - name: Attest Windows Build Provenance
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: 'release-win/*.exe'
+      - name: Upload Zero-PII Windows x64 Release Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: vool-windows-x64-release
+          path: release-win/*
+          if-no-files-found: error
+          retention-days: 14

@@ -151,7 +151,7 @@ async function startCustomMockOllama(handlerFn = null) {
 }
 
 test('F018-1: Candidate identity (1.0.0 / 41866 / vool-desktop / VOOL v0.45), zero dependencies, and strict CSP DOM safety', () => {
-  assert.equal(APP_VERSION, '1.0.3');
+  assert.equal(APP_VERSION, '1.0.4');
   const savedPort = process.env.GOBLIN_PORT;
   delete process.env.GOBLIN_PORT;
   try {
@@ -163,7 +163,7 @@ test('F018-1: Candidate identity (1.0.0 / 41866 / vool-desktop / VOOL v0.45), ze
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.3');
+  assert.equal(pkg.version, '1.0.4');
   assert.equal(pkg.engines?.node, '>=22.13.0');
   assert.equal(pkg.dependencies, undefined, 'Must add zero runtime npm dependencies');
   assert.equal(pkg.devDependencies, undefined, 'Must add zero dev npm dependencies');
@@ -218,13 +218,14 @@ test('F018-2: Cross-platform user-data path resolution (portable vs OS AppData) 
   assert.equal(macAppData.profileDir, '/Users/alice/Library/Application Support/VOOL-Goblin/profile');
 
   // Verify symlink (/tmp -> /private/tmp) and Windows lowercase drive-letter CLI entry detection
-  const tmpDir = fs.mkdtempSync(path.join('/tmp', 'goblin-cli-sym-'));
+  const tmpBase = process.platform !== 'win32' && fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
+  const tmpDir = fs.mkdtempSync(path.join(tmpBase, 'goblin-cli-sym-'));
   try {
     const dummyScript = path.join(tmpDir, 'entry.mjs');
     fs.writeFileSync(dummyScript, 'export const ok = 1;\n', 'utf8');
     const realHref = pathToFileURL(fs.realpathSync.native(dummyScript)).href;
     // Pass un-realpathed `/tmp/...` as argv1 while metaUrl uses `/private/tmp/...`
-    assert.equal(isDirectCliEntry(realHref, dummyScript, 'darwin'), true);
+    assert.equal(isDirectCliEntry(realHref, dummyScript, process.platform === 'win32' ? 'win32' : 'darwin'), true);
     // Windows drive-letter casing difference (`file:///C:/Apps/src/server.mjs` vs `c:\Apps\src\server.mjs`)
     assert.equal(
       isDirectCliEntry('file:///C:/Apps/VOOL/src/server.mjs', 'c:\\Apps\\VOOL\\src\\server.mjs', 'win32'),
@@ -595,8 +596,13 @@ test('F018-11 & F018-12: Reproducible macOS & Windows distribution packages + un
     assert.ok(m1.packages.windows.size_bytes < 1_500_000, 'Windows package must remain lightweight (<1.5 MB)');
 
     // 2. Unpack both archives outside any git repository
-    execFileSync('/usr/bin/tar', ['-xzf', path.join(tmp1, m1.packages.macos.filename), '-C', unpackDir]);
-    execFileSync('/usr/bin/unzip', ['-q', path.join(tmp1, m1.packages.windows.filename), '-d', unpackDir]);
+    const tarBin = fs.existsSync('/usr/bin/tar') ? '/usr/bin/tar' : 'tar';
+    execFileSync(tarBin, ['-xzf', path.join(tmp1, m1.packages.macos.filename), '-C', unpackDir]);
+    if (process.platform === 'win32') {
+      execFileSync(tarBin, ['-xf', path.join(tmp1, m1.packages.windows.filename), '-C', unpackDir]);
+    } else {
+      execFileSync('/usr/bin/unzip', ['-q', path.join(tmp1, m1.packages.windows.filename), '-d', unpackDir]);
+    }
 
     const macRoot = path.join(unpackDir, m1.packages.macos.root_folder);
     const winRoot = path.join(unpackDir, m1.packages.windows.root_folder);
