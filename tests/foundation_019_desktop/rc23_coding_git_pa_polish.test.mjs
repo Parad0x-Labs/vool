@@ -325,7 +325,12 @@ test('F019-30.3 (R6-03): Scratchpad / auto-granted shell_run streams incremental
         tool_calls: [
           {
             name: 'shell_run',
-            arguments: { command: 'printf "LIVE_CHUNK_1\\n"; sleep 0.12; printf "LIVE_CHUNK_2\\n"' },
+            arguments: {
+              command:
+                process.platform === 'win32'
+                  ? 'Write-Output LIVE_CHUNK_1; Start-Sleep -Milliseconds 120; Write-Output LIVE_CHUNK_2'
+                  : 'printf "LIVE_CHUNK_1\\n"; sleep 0.12; printf "LIVE_CHUNK_2\\n"',
+            },
           },
         ],
       },

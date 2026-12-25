@@ -603,7 +603,7 @@ rl.on('line', (line) => {
       })
     ).data.chat;
     const pA = postSse(stack.baseUrl, `/api/chats/${chatA.id}/messages`, { text: 'run wrap' });
-    await waitFor(() => fs.existsSync(pidsFile), { label: 'wrapper pids' });
+    await waitFor(() => fs.existsSync(pidsFile) && fs.statSync(pidsFile).size > 2, { label: 'wrapper pids' });
     const { wrapperPid, workerPid } = JSON.parse(fs.readFileSync(pidsFile, 'utf8'));
     orphanPid = workerPid;
 
@@ -633,7 +633,7 @@ rl.on('line', (line) => {
       })
     ).data.chat;
     const pB = postSse(stack.baseUrl, `/api/chats/${chatB.id}/messages`, { text: 'run trap' });
-    await waitFor(() => fs.existsSync(trapPidFile), { label: 'trap pid' });
+    await waitFor(() => fs.existsSync(trapPidFile) && fs.statSync(trapPidFile).size > 2, { label: 'trap pid' });
     trapPid = JSON.parse(fs.readFileSync(trapPidFile, 'utf8')).pid;
 
     await reqJson(stack.baseUrl, `/api/chats/${chatB.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: 'cancelled_by_user' }) });
@@ -661,7 +661,7 @@ rl.on('line', (line) => {
       body: '{}',
       signal: ac.signal,
     }).catch(() => {});
-    await waitFor(() => fs.existsSync(hangDiscPid), { label: 'hang discover started' });
+    await waitFor(() => fs.existsSync(hangDiscPid) && fs.statSync(hangDiscPid).size > 2, { label: 'hang discover started' });
     const discChildPid = JSON.parse(fs.readFileSync(hangDiscPid, 'utf8')).pid;
     ac.abort();
     await discPromise;

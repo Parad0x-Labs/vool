@@ -26,7 +26,10 @@ export const SAFE_SHELL_ENV_ALLOWLIST = new Set([
   'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SYSTEMDRIVE', 'OS', 'PUBLIC',
   'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'PROGRAMDATA', 'ALLUSERSPROFILE', 'DRIVERDATA',
   'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'HOMEDRIVE', 'HOMEPATH',
-  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PATHEXT', 'NODE_NO_WARNINGS',
+  'USERNAME', 'USERDOMAIN', 'USERDOMAIN_ROAMINGPROFILE', 'COMPUTERNAME', 'LOGONSERVER', 'SESSIONNAME',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION',
+  'PATHEXT', 'PSMODULEPATH', 'POWERSHELL_TELEMETRY_OPTOUT', 'POWERSHELL_UPDATECHECK',
+  'DOTNET_CLI_TELEMETRY_OPTOUT', 'DOTNET_NOLOGO', 'DOTNET_SKIP_FIRST_TIME_EXPERIENCE', 'NODE_NO_WARNINGS',
   'VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE',
 ]);
 
@@ -549,6 +552,13 @@ export function buildSanitizedEnv(workspaceRoot, extraEnv = null) {
   env.PAGER = 'cat';
   env.GIT_PAGER = 'cat';
   if (process.platform === 'win32') {
+    env.POWERSHELL_TELEMETRY_OPTOUT = '1';
+    env.POWERSHELL_UPDATECHECK = 'Off';
+    const sysMods = path.win32.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+    const psmKey = Object.keys(env).find((k) => k.toUpperCase() === 'PSMODULEPATH') || 'PSModulePath';
+    const psmParts = [sysMods, ...String(env[psmKey] || '').split(';').filter(Boolean)];
+    const seenPsm = new Set();
+    env[psmKey] = psmParts.filter((p) => { const k = p.toLowerCase(); if (seenPsm.has(k)) return false; seenPsm.add(k); return true; }).join(';');
     const extraDirs = [];
     const pyRoot = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python');
     if (pyRoot && fs.existsSync(pyRoot)) {
