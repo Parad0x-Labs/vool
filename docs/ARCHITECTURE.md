@@ -1,4 +1,4 @@
-# VOOL (`v1.0 · Goblin Edition`) — Architecture & Module Map
+# VOOL Goblin (`v1.0.5`) — Architecture & Module Map
 
 VOOL Goblin Edition (`1.0.5`) is split into three clean, auditable layers (`< 40K` core engine LOC in `src/`, `< 700` LOC Rust Tauri shell, and 8 vanilla DOM/CSS files in `public/` — `0` npm dependencies):
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VOOL 1.0 GOBLIN (1.0.5) — macOS Non-Notarized Installer & Architecture Guard
+# VOOL Goblin (1.0.5) — macOS Non-Notarized Installer & Architecture Guard
 # Copies VOOL.app (if located next to this helper or on a mounted DMG) into /Applications/VOOL.app,
 # verifies CPU architecture match on Apple Silicon so Intel x64 builds are never installed on M-series Macs,
 # clears the macOS Gatekeeper quarantine extended attribute (`xattr -cr`), and opens VOOL.app.
