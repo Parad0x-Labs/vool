@@ -204,9 +204,22 @@ async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = fals
     return { ok: false, offline: true, error_code: 'update_manifest_http_error', status: res.status, error: `Update manifest returned HTTP ${res.status}.` };
   }
 
-  let manifest; try { manifest = await res.json(); } catch { return { ok: false, offline: false, error_code: 'invalid_manifest_json', error: 'Update manifest response was not valid JSON.' }; }
+  let manifest;
+  try {
+    manifest = await res.json();
+  } catch {
+    if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
+      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
+    }
+    return { ok: false, offline: false, error_code: 'invalid_manifest_json', error: 'Update manifest response was not valid JSON.' };
+  }
   const sigCheck = verifyUpdateManifestSignature(manifest, publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM);
-  if (!sigCheck.ok) return { ok: false, offline: false, error_code: 'signature_invalid', error: sigCheck.error };
+  if (!sigCheck.ok) {
+    if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
+      return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
+    }
+    return { ok: false, offline: false, error_code: 'signature_invalid', error: sigCheck.error };
+  }
   const latestVersion = String(manifest.version || '').trim();
   if (!parseSemverParts(latestVersion)) return { ok: false, offline: false, error_code: 'invalid_manifest_version', error: 'Signed update manifest contains an invalid semver version.' };
   const platforms = manifest.platforms && typeof manifest.platforms === 'object' ? manifest.platforms : {};
@@ -333,6 +346,13 @@ export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem 
 
   fs.renameSync(partPath, finalPath);
   fs.writeFileSync(receiptPath, `${JSON.stringify({ version: verified.latestVersion, filename: asset.filename, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, verified_at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
+  try {
+    for (const oldName of fs.readdirSync(updatesDir)) {
+      if (oldName !== asset.filename && oldName !== `${asset.filename}.verified.json` && /^(?:VOOL_|vool-goblin-)/i.test(oldName)) {
+        fs.rmSync(path.join(updatesDir, oldName), { force: true });
+      }
+    }
+  } catch {}
   return { ok: true, verified: true, cached: false, current_version: currentVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, preservation_notice: UPDATE_PRESERVATION_NOTICE };
 }
 

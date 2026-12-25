@@ -139,7 +139,7 @@ export function buildOsSecretStoreCommand({
       secret_key: cleanKey,
       os_label: 'Linux 0600 Secret Vault',
       storage_backend: 'linux_0600_file',
-      command: `printf "${humanLabel} (hidden): " && read -rs VOOL_K && echo && VOOL_K="$VOOL_K" node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.HOME,".local/share/VOOL-Goblin/profile/.secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true,mode:0o700});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2),{mode:0o600});' && unset VOOL_K && echo "Saved to 0600 Linux Secret Vault (${cleanKey})"`,
+      command: `printf "${humanLabel} (hidden): " && stty -echo 2>/dev/null; IFS= read -r VOOL_K; stty echo 2>/dev/null; echo && VOOL_K="$VOOL_K" node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.HOME,".local/share/VOOL-Goblin/profile/.secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true,mode:0o700});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2),{mode:0o600});' && unset VOOL_K && echo "Saved to 0600 Linux Secret Vault (${cleanKey})"`,
       verify_hint: 'Prompts with hidden input and writes a 0600 owner-only vault file (install libsecret-tools / secret-tool for native GNOME/KDE Keyring integration).',
     };
   }

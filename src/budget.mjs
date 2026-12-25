@@ -107,13 +107,8 @@ export function resolveEffectiveContext({
     // Cloud models expose full context cleanly without local unified-RAM KV pressure;
     // local models use a practical RAM-safe default while still honoring large contexts.
     if (modelInfo?.provider === 'openrouter' || provider === 'openrouter') {
-      const effective = Math.min(nativeCtx, 131072);
-      return {
-        effective_context: effective,
-        native_context_length: nativeCtx,
-        capacity_verified: true,
-        source: effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified',
-      };
+      const effective = Math.min(nativeCtx, 262144);
+      return { effective_context: effective, native_context_length: nativeCtx, capacity_verified: true, source: effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified' };
     }
     const paramsB = parseParameterBillions(modelInfo?.details?.parameter_size);
     const practicalCap = paramsB !== null && paramsB > 12 ? 12288 : 24576;
@@ -590,12 +585,14 @@ export function aggregateTurnUsageAndRetries(providerCalls = []) {
   const sumInt = (arr) => arr.reduce((a, b) => a + b, 0);
   const sumUsd = (arr) => Math.round(arr.reduce((a, b) => a + b, 0) * 1e8) / 1e8;
 
-  const promptComplete = totalCalls > 0 && promptVals.length === totalCalls;
-  const evalComplete = totalCalls > 0 && evalVals.length === totalCalls;
-  const cacheComplete = totalCalls > 0 && cachedVals.length === totalCalls;
-  const uncachedComplete = totalCalls > 0 && uncachedVals.length === totalCalls;
-  const writeComplete = totalCalls > 0 && writeVals.length === totalCalls;
-  const costComplete = totalCalls > 0 && costVals.length === totalCalls;
+  const billedCalls = calls.filter((c) => !(c && c.status && c.status !== 'ok' && finiteNumOrNull(c.prompt_eval_count) === null && finiteNumOrNull(c.eval_count) === null && finiteNumOrNull(c.provider_cost_usd) === null));
+  const expectedReported = billedCalls.length > 0 ? billedCalls.length : totalCalls;
+  const promptComplete = expectedReported > 0 && promptVals.length >= expectedReported;
+  const evalComplete = expectedReported > 0 && evalVals.length >= expectedReported;
+  const cacheComplete = expectedReported > 0 && cachedVals.length >= expectedReported;
+  const uncachedComplete = expectedReported > 0 && uncachedVals.length >= expectedReported;
+  const writeComplete = expectedReported > 0 && writeVals.length >= expectedReported;
+  const costComplete = expectedReported > 0 && costVals.length >= expectedReported;
 
   const cacheStatus =
     totalCalls === 0 || cachedVals.length === 0

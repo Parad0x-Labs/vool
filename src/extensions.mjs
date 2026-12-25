@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { estimateTextTokens, estimateToolSchemaTokens } from './budget.mjs';
 import { APP_VERSION } from './config.mjs';
 import { nowIso } from './db.mjs';
@@ -1901,6 +1901,12 @@ export class ExtensionManager {
     );
     if (cleanAppleEvents && (cleanNetwork || cleanRequiredSecrets.length > 0)) throw new ExtensionError('apple_events_isolation_violation', 'Skills with apple_events: true cannot enable network: true or required_secrets.', 400);
     const validatedFiles = validateSkillBundledFiles(files);
+    for (const bf of validatedFiles) {
+      if (/\.(?:mjs|js|cjs)$/i.test(bf.path)) {
+        const syn = spawnSync(process.execPath, [`--input-type=${/\.cjs$/i.test(bf.path) ? 'commonjs' : 'module'}`, '--check'], { input: bf.content, encoding: 'utf8', timeout: 2500 });
+        if (syn.status !== 0) throw new ExtensionError('skill_script_syntax_error', `Syntax error in bundled script "${bf.path}": ${String(syn.stderr || '').split(/\r?\n/).slice(0, 3).join(' ').trim()}`, 400);
+      }
+    }
     const strippedBody = cleanInstructions.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim();
     if (!strippedBody) throw new ExtensionError('invalid_skill_instructions', 'Skill instructions body cannot be empty.', 400);
     const missingScripts = findMissingBundledScripts(strippedBody, validatedFiles.map((f) => f.path), { skillId: normId, existingDir, deletedPaths: cleanDeleteFiles });
@@ -2684,7 +2690,7 @@ console.log(JSON.stringify({
     const cleanStdin = typeof stdin === 'string' ? stdin.slice(0, 64 * 1024) : null;
     const appleEvents = Boolean(ext.capabilities?.apple_events), rawT = Number(timeoutMs);
     if (appleEvents && (ext.capabilities?.network || (ext.capabilities?.required_secrets || []).length > 0)) throw new ExtensionError('apple_events_isolation_violation', 'Skills with apple_events: true cannot enable network: true or required_secrets.', 400);
-    const boundedTimeout = Math.max(1000, Math.min(appleEvents && (!rawT || rawT <= 30_000) ? 180_000 : rawT || 30_000, appleEvents ? 300_000 : 120_000));
+    const boundedTimeout = Math.max(1000, Math.min(appleEvents && (!rawT || rawT <= 30_000) ? 180_000 : rawT || 30_000, 300_000));
     const requestedMode = String(mode || 'read').trim().toLowerCase() === 'write' ? 'write' : 'read';
     if (typeof entrypoint !== 'string' || !entrypoint.trim()) throw new ExtensionError('invalid_arguments', 'ext_skill_run requires "entrypoint" (relative bundled script path).', 400);
     const rawEntry = entrypoint.trim().replace(/\\/g, '/').replace(/^\.\//, '');

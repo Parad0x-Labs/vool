@@ -388,7 +388,7 @@ export class OpenRouterClient {
       const isEmbedding = isLocalOpenAi
         ? /(?:^|\/|[-_:])(?:embed|embedding|bge-|nomic-embed|mxbai-embed|snowflake-arctic-embed)/i.test(id)
         : false;
-      const localCtxRaw = m.context_length ?? m.max_context_length ?? m.n_ctx ?? null;
+      const localCtxRaw = m.context_length ?? m.max_context_length ?? m.n_ctx ?? m.meta?.n_ctx_train ?? null;
       const effectiveCtx =
         typeof localCtxRaw === 'number' && localCtxRaw > 0 ? localCtxRaw : ctx;
 
@@ -443,8 +443,9 @@ export class OpenRouterClient {
     const useExplicitBreakpoints = Boolean(strategy?.explicit_breakpoints), normCacheMode = String(cacheMode || 'auto').toLowerCase();
     const list = Array.isArray(messages) ? messages : [];
     let hasSafeBreakpoint1 = false, hasVolatileSystemTail = false, hasPersonalMemoryInTail = false;
-    const hasPrivateMemoryInPayload = list.some((m) => typeof m?.content === 'string' && /\[(?:Relevant (?:local profile notes|personal memory)|Opted-in due follow-up)/i.test(m.content));
-    const hasAttachmentInPayload = list.some((m) => (Array.isArray(m?.images) && m.images.length > 0) || m?.name === 'attachment_read' || (typeof m?.content === 'string' && /\[(?:Chat|Turn) attachments?\b/i.test(m.content)) || (Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url')));
+    const bp2Prefix = list.length <= 2 ? list : list.slice(0, -1);
+    const hasPrivateMemoryInPayload = bp2Prefix.some((m) => typeof m?.content === 'string' && /\[(?:Relevant (?:local profile notes|personal memory)|Opted-in due follow-up)/i.test(m.content));
+    const hasAttachmentInPayload = bp2Prefix.some((m) => (Array.isArray(m?.images) && m.images.length > 0) || m?.name === 'attachment_read' || (typeof m?.content === 'string' && /\[(?:Chat|Turn) attachment(?::|\s+id=)/i.test(m.content)) || (Array.isArray(m?.content) && m.content.some((p) => p?.type === 'image_url')));
 
     const out = [];
     for (let i = 0; i < list.length; i += 1) {

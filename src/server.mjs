@@ -2632,7 +2632,7 @@ export function createGoblinServer(overrides = {}) {
         const chat = db.getChat(chatId);
         if (!chat || !chat.workspace_root) return sendJson(res, 404, { error: 'Chat workspace not found.' });
         const rawRel = String(url.searchParams.get('path') || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
-        if (!rawRel || rawRel.includes('\0') || rawRel.startsWith('/') || rawRel.includes('..')) {
+        if (!rawRel || rawRel.includes('\0') || rawRel.startsWith('/') || rawRel.split('/').includes('..')) {
           return sendJson(res, 400, { error: 'Invalid relative workspace image path.' });
         }
         let wsCanonical;

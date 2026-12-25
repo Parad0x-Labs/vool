@@ -21,7 +21,7 @@ cd desktop && npx -y @tauri-apps/cli@2 build --target aarch64-apple-darwin --bun
 
 Outputs:
 - `desktop/src-tauri/target/<triple>/release/bundle/macos/VOOL.app`
-- `VOOL_1.0.4_AppleSilicon_arm64.dmg` / `VOOL_1.0.4_Intel_x64.dmg`
+- `VOOL_1.0.5_AppleSilicon_arm64.dmg` / `VOOL_1.0.5_Intel_x64.dmg`
 
 ### Windows 10/11 (`x86_64-pc-windows-msvc` — Shipped Live)
 
@@ -34,8 +34,8 @@ npx -y @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 Outputs:
-- `VOOL_1.0.4_x64-setup.exe` (native Tauri v2 NSIS installer)
-- `vool-goblin-1.0.4-windows-x64.zip` (portable desktop + CLI archive)
+- `VOOL_1.0.5_x64-setup.exe` (native Tauri v2 NSIS installer)
+- `vool-goblin-1.0.5-windows-x64.zip` (portable desktop + CLI archive)
 
 ### Linux (Ubuntu / Debian `.deb` & Universal Portable)
 

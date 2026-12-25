@@ -1312,6 +1312,9 @@ export function compilePdfBuffer(rawContent) {
     );
     objects.set(streamId, { stream: compStream });
   }
+  const srcId = nextId++;
+  objects.set(1, `<< /Type /Catalog /Pages 2 0 R /VoolSource ${srcId} 0 R >>`);
+  objects.set(srcId, { voolSrc: true, stream: zlib.deflateSync(Buffer.from(String(rawContent ?? ''), 'utf8'), { level: 6 }) });
   objects.set(2, `<< /Type /Pages /Kids [${pageRefs.join(' ')}] /Count ${pageRefs.length} >>`);
   const maxObjId = nextId - 1;
   const chunks = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'binary')];
@@ -1321,7 +1324,7 @@ export function compilePdfBuffer(rawContent) {
     offsets[oid] = byteOffset;
     const entry = objects.get(oid);
     if (entry && typeof entry === 'object' && Buffer.isBuffer(entry.stream)) {
-      const hdr = Buffer.from(`${oid} 0 obj\n<< /Length ${entry.stream.length} /Filter /FlateDecode >>\nstream\n`, 'ascii');
+      const hdr = Buffer.from(`${oid} 0 obj\n<< ${entry.voolSrc ? '/Type /VoolSource ' : ''}/Length ${entry.stream.length} /Filter /FlateDecode >>\nstream\n`, 'ascii');
       const ftr = Buffer.from('\nendstream\nendobj\n', 'ascii');
       chunks.push(hdr, entry.stream, ftr);
       byteOffset += hdr.length + entry.stream.length + ftr.length;
@@ -1343,10 +1346,24 @@ export function compilePdfBuffer(rawContent) {
 /**
  * Pure-Node cross-platform PDF text fallback for non-macOS hosts (decompresses /FlateDecode content streams).
  */
+export function extractEmbeddedVoolPdfSource(buf) {
+  if (!Buffer.isBuffer(buf) || buf.subarray(0, 5).toString('ascii') !== '%PDF-') return null;
+  const latin = buf.toString('latin1');
+  const m = latin.match(/<< \/Type \/VoolSource \/Length (\d+) \/Filter \/FlateDecode >>\nstream\n/);
+  if (!m) return null;
+  try {
+    const start = m.index + m[0].length, len = Number(m[1]);
+    const text = zlib.inflateSync(buf.subarray(start, start + len), { maxOutputLength: 8 * 1024 * 1024 }).toString('utf8');
+    const pages = text.split('\f'), countMatches = [...latin.matchAll(/\/Type\s*\/Page\b(?!s)/g)];
+    return { ok: true, page_count: countMatches.length || pages.length || 1, text, pages };
+  } catch { return null; }
+}
 export function extractPdfTextCrossPlatformFallback(buf) {
   if (!Buffer.isBuffer(buf) || buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
     return { ok: false, error: 'Not a valid %PDF- file.' };
   }
+  const embedded = extractEmbeddedVoolPdfSource(buf);
+  if (embedded) return embedded;
   const latin = buf.toString('latin1');
   const countMatches = [...latin.matchAll(/\/Type\s*\/Page\b(?!s)/g)];
   const pageCount = countMatches.length || 1;
@@ -1606,62 +1623,26 @@ export function extractArchiveStructured(buf, filename = '') {
       return formatParsedArchive('tar.gz', t.entries, buf.length, t.total_uncompressed_bytes);
     }
     if (inflated.includes(0)) {
-      return {
-        ok: true,
-        format: 'gz',
-        entry_count: 1,
-        compressed_bytes: buf.length,
-        uncompressed_bytes: inflated.length,
-        entries: [{ path: path.basename(filename, '.gz') || 'payload.bin', size_bytes: inflated.length }],
-        text: `GZIP compressed binary payload (${inflated.length} bytes uncompressed).`,
-      };
+      return { ok: true, format: 'gz', entry_count: 1, compressed_bytes: buf.length, uncompressed_bytes: inflated.length, entries: [{ path: path.basename(filename, '.gz') || 'payload.bin', size_bytes: inflated.length }], text: `GZIP compressed binary payload (${inflated.length} bytes uncompressed).` };
     }
-    const innerName = path.basename(filename, '.gz') || 'decompressed.txt';
-    const txt = inflated.toString('utf8');
-    return {
-      ok: true,
-      format: 'gz',
-      entry_count: 1,
-      compressed_bytes: buf.length,
-      uncompressed_bytes: inflated.length,
-      entries: [{ path: innerName, size_bytes: inflated.length }],
-      text: `### GZIP File: ${innerName} (${inflated.length} bytes)\n${txt.slice(0, 32_000)}`,
-    };
+    const innerName = path.basename(filename, '.gz') || 'decompressed.txt', txt = inflated.toString('utf8');
+    return { ok: true, format: 'gz', entry_count: 1, compressed_bytes: buf.length, uncompressed_bytes: inflated.length, entries: [{ path: innerName, size_bytes: inflated.length }], text: `### GZIP File: ${innerName} (${inflated.length} bytes)\n${txt.slice(0, 32_000)}` };
   }
   return { ok: false, error: 'Unknown archive format.' };
 }
 function formatParsedArchive(format, entries, compressedBytes, uncompressedBytes) {
-  const summaryRows = [['File', 'Size (Bytes)']];
-  const previews = [];
+  const summaryRows = [['File', 'Size (Bytes)']], previews = [];
   let previewBudget = 24_000;
   for (const e of entries) {
     summaryRows.push([e.path, String(e.size_bytes)]);
-    if (
-      e.data &&
-      previewBudget > 200 &&
-      (PREVIEWABLE_ARCHIVE_TEXT_RE.test(e.path) || path.basename(e.path).toLowerCase() === 'readme') &&
-      !e.data.includes(0)
-    ) {
+    if (e.data && previewBudget > 200 && (PREVIEWABLE_ARCHIVE_TEXT_RE.test(e.path) || path.basename(e.path).toLowerCase() === 'readme') && !e.data.includes(0)) {
       const snippet = e.data.toString('utf8').slice(0, Math.min(4000, previewBudget));
       previewBudget -= snippet.length;
       previews.push(`#### ${e.path}\n\`\`\`\n${snippet}\n\`\`\``);
     }
   }
   const header = `### Archive (${format.toUpperCase()} · ${entries.length} file${entries.length === 1 ? '' : 's'} · ${compressedBytes} B compressed → ${uncompressedBytes} B uncompressed)\n${formatRowsAsMarkdownTable(summaryRows)}`;
-  const fullText = previews.length > 0 ? `${header}\n\n${previews.join('\n\n')}` : header;
-  return {
-    ok: true,
-    format,
-    entry_count: entries.length,
-    compressed_bytes: compressedBytes,
-    uncompressed_bytes: uncompressedBytes,
-    entries: entries.map((e) => ({
-      path: e.path,
-      size_bytes: e.size_bytes,
-      compressed_bytes: e.compressed_bytes,
-    })),
-    text: fullText,
-  };
+  return { ok: true, format, entry_count: entries.length, compressed_bytes: compressedBytes, uncompressed_bytes: uncompressedBytes, entries: entries.map((e) => ({ path: e.path, size_bytes: e.size_bytes, compressed_bytes: e.compressed_bytes })), text: previews.length > 0 ? `${header}\n\n${previews.join('\n\n')}` : header };
 }
 /**
  * Compiles a confined workspace archive (.zip, .tar.gz, .tgz, .tar, or .gz) from a JSON list/object

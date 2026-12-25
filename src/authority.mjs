@@ -220,7 +220,7 @@ export function userRequestedExplicitApproval(userText) {
     /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation))\s+if\s+(?:it\s+is\s+|deemed\s+)?(?:required|needed|necessary)\b/gi,
     ' ',
   );
-  return /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:first\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:ask|confirm|check)\s+(?:with\s+me\s+|me\s+)?(?:first\s+)?before\s+(?:creating|editing|replacing|overwriting|modifying|deleting|copying|writing|running|changing|updating)|(?:wait|pause)\s+(?:for|until)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|wait\s+until\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:get|obtain)\s+my\s+(?:explicit\s+)?(?:approval|confirmation)|only\s+(?:after|once|if)\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:do\s+not|don'?t|never)\s+(?:create|edit|replace|overwrite|modify|delete|copy|write|run|change|update)(?:(?!\.\s)[^!?\n]){0,90}(?:(?:without|until|before)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:without|before)\s+asking(?:\s+me)?|(?:until|before)\s+i\s+(?:explicitly\s+)?(?:approve|confirm))|(?:do\s+not|don'?t)\s+(?:touch|modify|edit|write|delete|change|overwrite|run)\b(?:(?!\.\s)[^!?\n]){0,60}\byet\b|(?:wait|hold(?:\s+off)?|pause)\s+(?:for|until)\s+(?:my\s+)?(?:go-ahead|green\s+light|say-so|ok(?:ay)?|sign-?off)|check\s+with\s+me\s+first|(?:propose|show|draft|share)\s+(?:a\s+|the\s+)?(?:plan|patch|diff|changes?)\s+(?:first|before\b)|permission\s+(?:interface|card|dialog|prompt)|require(?:s|ing)?\s+(?:my\s+)?(?:explicit\s+)?(?:confirmation|approval)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation)|confirm\s+via\s+(?:the\s+)?permission)\b/i.test(
+  return /\b(?:ask(?:ing)?\s+(?:me\s+)?(?:first\s+)?(?:for\s+)?(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:ask|confirm|check)\s+(?:with\s+me\s+|me\s+)?(?:first\s+)?before\s+(?:creating|editing|replacing|overwriting|modifying|deleting|copying|writing|running|changing|updating)|(?:wait|pause)\s+(?:for|until)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|wait\s+until\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:get|obtain)\s+my\s+(?:explicit\s+)?(?:approval|confirmation)|only\s+(?:after|once|if)\s+i\s+(?:explicitly\s+)?(?:approve|confirm)|(?:do\s+not|don'?t|never)\s+(?:create|edit|replace|overwrite|modify|delete|copy|write|run|change|update)(?:(?!\.\s)[^!?\n]){0,90}(?:(?:without|until|before)\s+(?:my\s+)?(?:explicit\s+)?(?:approval|confirmation)|(?:without|before)\s+asking(?:\s+me)?|(?:until|before)\s+i\s+(?:explicitly\s+)?(?:approve|confirm))|(?:do\s+not|don'?t)\s+(?:touch|modify|edit|write|delete|change|overwrite|run)\b(?:(?!\.\s)[^!?\n]){0,60}\byet\b|(?:wait|hold(?:\s+off)?|pause)\s+(?:for|until)\s+(?:my\s+)?(?:go-ahead|green\s+light|say-so|ok(?:ay)?|sign-?off)|check\s+with\s+me\s+first|(?:propose|show|draft|share)\s+(?:a\s+|the\s+)?(?:plan|patch|diff|changes?)\s+(?:first(?!\s*,?\s*(?:and\s+)?then\b)|before\b)|permission\s+(?:interface|card|dialog|prompt)|require(?:s|ing)?\s+(?:my\s+)?(?:explicit\s+)?(?:confirmation|approval)|prompt\s+me\s+(?:for\s+)?(?:approval|confirmation)|confirm\s+via\s+(?:the\s+)?permission)\b/i.test(
     strippedConditional,
   );
 }
@@ -241,6 +241,17 @@ export function userRetractedDeletionInTurn(userText) {
     ) ||
     (/\b(?:keep|leave)\s+(?:the\s+)?(?:file|it|\S+)\s+(?:unchanged|intact|untouched)\b/i.test(userText) &&
       /\b(?:cancel|retract|instead|do\s+not\s+delete|don'?t\s+delete)\b/i.test(userText))
+  );
+}
+
+function isWorkspaceScopedCleanupNoSudo(p) {
+  const cmdStr = String(p?.command || '');
+  return Boolean(
+    (p?.execution_scope === 'workspace_sandbox' || p?.requested_scope === 'workspace_sandbox') &&
+      !p?.cwd_outside_workspace && !p?.refs_outside_workspace && !/\bsudo\b/.test(cmdStr) &&
+      !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(cmdStr) &&
+      !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr) &&
+      !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(cmdStr),
   );
 }
 
@@ -647,40 +658,17 @@ export class AuthorityManager {
         yoloGrantActive,
     );
     const yoloReadonlyHostDiagAutoShell = Boolean(
-      (isUnconfinedShell || isSandboxShell) &&
-        !hardExplicitOverride &&
-        !proposedPayload?.cwd_outside_workspace &&
-        !proposedPayload?.allow_network &&
-        !proposedPayload?.has_destructive_pattern &&
-        proposedPayload?.is_readonly_host_diagnostic === true &&
+      (isUnconfinedShell || isSandboxShell) && !hardExplicitOverride && !proposedPayload?.cwd_outside_workspace &&
+        !proposedPayload?.allow_network && !proposedPayload?.has_destructive_pattern && proposedPayload?.is_readonly_host_diagnostic === true &&
         (yoloGrantActive || globalMode === 'workspace_yolo' || globalMode === 'host_yolo'),
     );
-    const cmdStr = String(proposedPayload?.command || '');
-    const isWorkspaceScopedCleanupNoSudo = Boolean(
-      (isSandboxShell || proposedPayload?.requested_scope === 'workspace_sandbox') &&
-        !proposedPayload?.cwd_outside_workspace &&
-        !proposedPayload?.refs_outside_workspace &&
-        !/\bsudo\b/.test(cmdStr) &&
-        !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chmod\s+-R|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(cmdStr) &&
-        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(cmdStr) &&
-        !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(cmdStr),
-    );
     const fullHostYoloAutoShell = Boolean(
-      (isUnconfinedShell || isSandboxShell) &&
-        !hardExplicitOverride &&
-        (!proposedPayload?.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo) &&
+      (isUnconfinedShell || isSandboxShell) && !hardExplicitOverride &&
+        (!proposedPayload?.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo(proposedPayload)) &&
         (globalMode === 'host_yolo' || activeGrant?.mode === 'host_yolo'),
     );
     const readonlyGitAutoShell = Boolean((isSandboxShell || isUnconfinedShell) && globalMode !== 'strict' && !hardExplicitOverride && proposedPayload?.is_readonly_local_git === true);
-    const autoAllowedByShellGrant = Boolean(
-      (activeShellGrant ||
-        scratchpadAutoShell ||
-        yoloSandboxAutoShell ||
-        yoloReadonlyHostDiagAutoShell ||
-        fullHostYoloAutoShell ||
-        readonlyGitAutoShell) &&
-        !hardExplicitOverride,
-    );
+    const autoAllowedByShellGrant = Boolean((activeShellGrant || scratchpadAutoShell || yoloSandboxAutoShell || yoloReadonlyHostDiagAutoShell || fullHostYoloAutoShell || readonlyGitAutoShell) && !hardExplicitOverride);
 
     const planDigest = computePlanDigest({
       owner_id: ownerId,
@@ -2470,27 +2458,12 @@ export class AuthorityManager {
         Boolean(payload.scoped_grant_sandbox_eligible),
     );
     const liveYoloReadonlyDiagAuto = Boolean(
-      !liveGrant &&
-        (liveYoloGrantActive || liveGlobalMode === 'workspace_yolo' || liveGlobalMode === 'host_yolo') &&
-        !payload.allow_network &&
-        !payload.cwd_outside_workspace &&
-        !payload.has_destructive_pattern &&
-        payload.is_readonly_host_diagnostic === true,
-    );
-    const liveCmdStr = String(payload.command || '');
-    const liveWorkspaceScopedCleanupNoSudo = Boolean(
-      (payload.execution_scope === 'workspace_sandbox' || payload.requested_scope === 'workspace_sandbox') &&
-        !payload.cwd_outside_workspace &&
-        !payload.refs_outside_workspace &&
-        !/\bsudo\b/.test(liveCmdStr) &&
-        !/\b(?:Format-Volume|Clear-Disk|reg\s+delete|taskkill\s+\/f|Stop-Process\s+-Force|chmod\s+-R|chown|mkfs|dd\s+if=|launchctl|killall|pkill)\b/i.test(liveCmdStr) &&
-        !/\brm\s+-[a-zA-Z]*[rRf][a-zA-Z]*\s+(?:\/(?:\s|$|\*)|~|\$HOME|\$\{HOME\})/.test(liveCmdStr) &&
-        !/\b(?:rmdir|rd|del|erase|rm|Remove-Item)\b[^\r\n]*(?:[A-Za-z]:[\\/]?|\.\.[\\/]|~|\$HOME|\$env:|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%)/i.test(liveCmdStr),
+      !liveGrant && (liveYoloGrantActive || liveGlobalMode === 'workspace_yolo' || liveGlobalMode === 'host_yolo') &&
+        !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_host_diagnostic === true,
     );
     const liveFullHostYoloAuto = Boolean(
-      !liveGrant &&
-        (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
-        (!payload.has_destructive_pattern || liveWorkspaceScopedCleanupNoSudo),
+      !liveGrant && (liveGlobalMode === 'host_yolo' || liveEffectiveGrant?.mode === 'host_yolo') &&
+        (!payload.has_destructive_pattern || isWorkspaceScopedCleanupNoSudo(payload)),
     );
     const liveReadonlyGitAuto = Boolean(!liveGrant && liveGlobalMode !== 'strict' && !payload.allow_network && !payload.cwd_outside_workspace && !payload.has_destructive_pattern && payload.is_readonly_local_git === true);
     if (!liveGrant && !liveScratchpadAuto && !liveYoloSandboxAuto && !liveYoloReadonlyDiagAuto && !liveFullHostYoloAuto && !liveReadonlyGitAuto) {
