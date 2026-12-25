@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { newId } from './db.mjs';
 import {
-  detectArchiveFormat, extractArchiveStructured, extractDocxText,
+  detectArchiveFormat, extractArchiveStructured, extractDocxText, extractEmbeddedVoolPdfSource,
   extractPdfTextCrossPlatformFallback, extractPptxText, extractXlsxText, readZipEntries,
 } from './doc_formats.mjs';
 import { safeSliceChars, searchTextLines, sliceTextLines, splitTextLines } from './text_slicing.mjs';
@@ -82,6 +82,7 @@ function hasValidImageMagic(buf, ext) {
  * via /usr/bin/python3 (zero OCR, zero external packages).
  */
 export function extractPdfViaQuartz(filePath) {
+  try { const emb = extractEmbeddedVoolPdfSource(fs.readFileSync(filePath)); if (emb) return emb; } catch {}
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'Local PDF extraction requires macOS Quartz.PDFKit on this host.' };
   }
@@ -125,6 +126,12 @@ print(json.dumps({"ok": True, "page_count": pages, "text": "\\n\\n".join(parts),
  * Extracts UTF-8 text from a specific 1-based page of a PDF locally using Quartz.PDFKit.
  */
 export function extractPdfPageViaQuartz(filePath, pageNumber) {
+  try {
+    const emb = extractEmbeddedVoolPdfSource(fs.readFileSync(filePath));
+    if (emb && emb.pages.length === emb.page_count) {
+      return pageNumber < 1 || pageNumber > emb.page_count ? { ok: false, error_code: 'page_out_of_range', page_count: emb.page_count, error: `Requested page ${pageNumber} is outside 1..${emb.page_count}.` } : { ok: true, page: pageNumber, page_count: emb.page_count, text: emb.pages[pageNumber - 1] || '' };
+    }
+  } catch {}
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'Local PDF extraction requires macOS Quartz.PDFKit on this host.' };
   }

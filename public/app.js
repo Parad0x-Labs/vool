@@ -997,28 +997,21 @@ function setDisclosure(level) {
 
 function detectBannerTone(message = '') {
   const m = String(message || '').trim();
-  if (/^(?:✗|cannot reach\b|failed\b|could not\b|no server\b|error\b|openrouter setup failed|download failed|local scan failed|diagnostic export failed)/i.test(m)) {
+  if (/^(?:✗|cannot reach\b|failed\b|could not\b|no server\b|error\b|openrouter setup failed|download failed|local scan failed|diagnostic export failed)/i.test(m) || /\b(?:failed:|invalid\b[^.!?\n]*\bpin\b|action pin is required|permission denied)\b/i.test(m)) {
     return { tone: 'error', badge: 'Offline / Error' };
   }
-  if (/^(?:⚠|paste\b|openrouter api key not|ollama is reachable, but|local openai server at .* no chat model|heads up)/i.test(m)) {
-    return { tone: 'warn', badge: 'Action Needed' };
-  }
-  if (/^(?:✓|connected to\b|saved\b|installed\b|downloaded\b|copied\b|cleared\b)/i.test(m)) {
-    return { tone: 'ok', badge: 'Ready' };
-  }
+  if (/^(?:⚠|paste\b|openrouter api key not|ollama is reachable, but|local openai server at .* no chat model|heads up)/i.test(m)) return { tone: 'warn', badge: 'Action Needed' };
+  if (/^(?:✓|connected to\b|saved\b|installed\b|downloaded\b|copied\b|cleared\b)/i.test(m)) return { tone: 'ok', badge: 'Ready' };
   return { tone: 'info', badge: 'Notice' };
 }
 
-function setBanner(message, { actionLabel = null, onAction = null, scope = 'general', tone = 'auto' } = {}) {
+function setBanner(message, { actionLabel = null, onAction = null, scope = 'general', tone = 'auto', isError = false } = {}) {
   els.statusBanner.textContent = '';
   els.statusBanner.classList.remove('is-tone-error', 'is-tone-warn', 'is-tone-ok', 'is-tone-info');
-  if (!message) {
-    state.bannerScope = null;
-    els.statusBanner.classList.add('hidden');
-    return;
-  }
+  if (!message) { state.bannerScope = null; els.statusBanner.classList.add('hidden'); return; }
   state.bannerScope = scope;
-  const detected = tone === 'auto' ? detectBannerTone(message) : { tone, badge: tone === 'error' ? 'Error' : tone === 'ok' ? 'Ready' : 'Notice' };
+  const effTone = isError && tone === 'auto' ? 'error' : tone;
+  const detected = effTone === 'auto' ? detectBannerTone(message) : { tone: effTone, badge: effTone === 'error' ? 'Offline / Error' : effTone === 'warn' ? 'Action Needed' : effTone === 'ok' ? 'Ready' : 'Notice' };
   els.statusBanner.classList.add(`is-tone-${detected.tone}`);
 
   const mainWrap = makeEl('div', { className: 'status-banner-main' });
@@ -3637,21 +3630,24 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     deck.appendChild(deckHdr);
   }
 
+  const deckKey = (() => { let h = 2166136261; const s = String(rawJson || ''); for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return `vc_${(h >>> 0).toString(36)}`; })();
+  state.voolCardEdits = state.voolCardEdits || {};
   cards.slice(0, 24).forEach((rawCard, idx) => {
     if (!rawCard || typeof rawCard !== 'object') return;
     const cid = String(rawCard.id ?? idx + 1).trim() || String(idx + 1);
+    const savedCard = state.voolCardEdits[`${deckKey}:${cid}`] || {};
     const uid = `vcard-${++voolCardUidSeq}-${cid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const title = String(rawCard.title || rawCard.target || rawCard.handle || rawCard.author || `Card #${cid}`).trim();
     const meta = String(rawCard.meta || rawCard.metrics || rawCard.subtitle || '').trim();
     const quote = String(rawCard.quote ?? rawCard.post ?? rawCard.source_text ?? rawCard.context ?? '').trim();
     const rawDraft = rawCard.draft ?? rawCard.reply ?? rawCard.text;
     const hasDraft = typeof rawDraft === 'string';
-    const initDraft = hasDraft ? rawDraft : '';
+    const initDraft = typeof savedCard.draft === 'string' ? savedCard.draft : (hasDraft ? rawDraft : '');
     const maxChars = Math.max(0, Math.floor(Number(rawCard.max_chars ?? rawCard.char_limit ?? rawCard.limit) || 0));
     const note = String(rawCard.note || rawCard.critique || '').trim();
     const url = String(rawCard.url || rawCard.link || '').trim();
     const badges = Array.isArray(rawCard.badges || rawCard.tags) ? (rawCard.badges || rawCard.tags).map((b) => String(b || '').trim()).filter(Boolean) : [];
-    const initSkipped = Boolean(rawCard.skip || badges.some((b) => /^skip$/i.test(b)));
+    const initSkipped = typeof savedCard.skipped === 'boolean' ? savedCard.skipped : Boolean(rawCard.skip || badges.some((b) => /^skip$/i.test(b)));
     const primaryLabel = String(rawCard.primary_label || rawCard.action_label || (hasDraft ? 'Post / Dry-Run' : 'Approve')).trim();
 
     const cardEl = doc.createElement('article');
@@ -3741,7 +3737,10 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
       draftInput.rows = Math.min(6, Math.max(2, Math.ceil((initDraft.length || 60) / 78)));
       draftInput.value = initDraft;
       syncCounter(initDraft, counterEl, draftInput);
-      draftInput.addEventListener('input', () => syncCounter(draftInput.value, counterEl, draftInput));
+      draftInput.addEventListener('input', () => {
+        state.voolCardEdits[`${deckKey}:${cid}`] = { ...(state.voolCardEdits[`${deckKey}:${cid}`] || {}), draft: draftInput.value };
+        syncCounter(draftInput.value, counterEl, draftInput);
+      });
       draftWrap.append(lblRow, draftInput);
       bodyWrap.appendChild(draftWrap);
     }
@@ -3839,6 +3838,7 @@ function renderVoolCardsOrFallback(rawJson, doc = document) {
     });
     skipBtn.addEventListener('click', () => {
       const nowSkipped = !cardEl.classList.contains('is-skipped');
+      state.voolCardEdits[`${deckKey}:${cid}`] = { ...(state.voolCardEdits[`${deckKey}:${cid}`] || {}), skipped: nowSkipped };
       cardEl.classList.toggle('is-skipped', nowSkipped);
       skipBtn.textContent = nowSkipped ? '↺ Unskip' : 'Skip';
     });
@@ -5285,7 +5285,8 @@ function buildTurnElement(turn) {
       retryBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        sendMessage(turn.user_text);
+        const turnAttIds = (state.attachmentsByTurn?.[turn.id] || turn.attachments || []).map((a) => a?.id).filter(Boolean);
+        sendMessage(turn.user_text, { attachmentIds: turnAttIds });
       });
       sum.appendChild(retryBtn);
     }
@@ -9725,9 +9726,9 @@ function buildSkillKeychainTerminalCommand(extId, secretItems) {
   }
   const isMac = /mac|darwin|iphone|ipad/i.test(navigator?.platform || navigator?.userAgent || '');
   if (isMac) {
-    return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo && [ -n "$V" ] && /usr/bin/security add-generic-password -U -s vool-desktop -a "ext:${extId}:$k" -w "$V" && echo "  ✓ saved ext:${extId}:$k"; unset V; done`;
+    return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo; if [ -n "$V" ]; then /usr/bin/security add-generic-password -U -s vool-desktop -a "ext:${extId}:$k" -w "$V" && echo "  ✓ saved ext:${extId}:$k"; fi; unset V; done`;
   }
-  return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && read -rs V && echo && [ -n "$V" ] && printf "%s" "$V" | secret-tool store --label="VOOL (${extId}:$k)" service vool-desktop account "ext:${extId}:$k" && echo "  ✓ saved ext:${extId}:$k"; unset V; done`;
+  return `for k in ${keys.join(' ')}; do printf "%s (hidden): " "$k" && stty -echo 2>/dev/null; IFS= read -r V; stty echo 2>/dev/null; echo; if [ -n "$V" ]; then printf "%s" "$V" | secret-tool store --label="VOOL (${extId}:$k)" service vool-desktop account "ext:${extId}:$k" && echo "  ✓ saved ext:${extId}:$k"; fi; unset V; done`;
 }
 
 function buildExtensionSecretsEditor(extId, secretItems) {
@@ -11733,7 +11734,14 @@ document.addEventListener('paste', async (e) => {
   const rawFiles = items.map((it) => it.getAsFile()).filter(Boolean);
   const fallbackFiles = rawFiles.length > 0 ? rawFiles : Array.from(e.clipboardData?.files || []);
   if (fallbackFiles.length === 0) return;
+  const clipTxt = String(e.clipboardData?.getData?.('text/plain') || '');
   e.preventDefault();
+  if (clipTxt.trim() && !fallbackFiles.some((f) => f?.name === clipTxt.trim()) && els.composerInput) {
+    const inp = els.composerInput, s = inp.selectionStart ?? inp.value.length, end = inp.selectionEnd ?? inp.value.length;
+    inp.value = `${inp.value.slice(0, s)}${clipTxt}${inp.value.slice(end)}`;
+    inp.selectionStart = inp.selectionEnd = s + clipTxt.length;
+    autoResizeComposer();
+  }
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const normalized = fallbackFiles.map((f, idx) => {
     if (f.name && !/^image\.(?:png|jpe?g|webp|gif)$/i.test(f.name)) return f;

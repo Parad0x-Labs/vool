@@ -454,21 +454,21 @@ test('F019-25.2: Cloud exclude_all memory_remember redaction emits schema-valid 
   }
 });
 
-test('F019-25.3: 10 parallel tool calls execute 8 + defer 2 without aborting turn, forced-final synthesis preserves identical tools prefix (0 cache break), and 200K+ OpenRouter models resolve to 131072', async () => {
-  // 1. OpenRouter 200K+ practical context cap -> 131072
+test('F019-25.3: 10 parallel tool calls execute 8 + defer 2 without aborting turn, forced-final synthesis preserves identical tools prefix (0 cache break), and 200K–1M OpenRouter models resolve up to 262144', async () => {
+  // 1. OpenRouter 200K verified -> full 200000; 1M practical context cap -> 262144
   const ctx200k = resolveEffectiveContext({
     modelInfo: { provider: 'openrouter', context_length: 200000, context_length_verified: true },
     provider: 'openrouter',
   });
-  assert.equal(ctx200k.effective_context, 131072);
+  assert.equal(ctx200k.effective_context, 200000);
   assert.equal(ctx200k.native_context_length, 200000);
-  assert.equal(ctx200k.source, 'cloud_practical_cap');
+  assert.equal(ctx200k.source, 'model_verified');
 
   const ctx1m = resolveEffectiveContext({
     modelInfo: { provider: 'openrouter', context_length: 1000000, context_length_verified: true },
     provider: 'openrouter',
   });
-  assert.equal(ctx1m.effective_context, 131072);
+  assert.equal(ctx1m.effective_context, 262144);
   assert.equal(ctx1m.source, 'cloud_practical_cap');
 
   const ctx64k = resolveEffectiveContext({
@@ -584,7 +584,7 @@ test('F019-25.3: 10 parallel tool calls execute 8 + defer 2 without aborting tur
     // A) 10 parallel tool calls -> 8 executed, 2 deferred, turn NOT aborted, Step 2 completes remaining 2!
     const tBatch = await sendMessageAndFetchTurn(url, chat.id, 'Generate all 10 deliverables.');
     assert.equal(tBatch.turn.status, 'completed');
-    assert.equal(tBatch.turn.budget?.effective_context, 131072, '200K OpenRouter model must get 131072 effective_context');
+    assert.equal(tBatch.turn.budget?.effective_context, 200000, '200K OpenRouter model must get full 200000 effective_context');
     assert.equal(batchReqs.length, 3, 'Turn must NOT abort after batch cap; must continue to Step 2 and Step 3');
 
     // Verify Step 2 wire request received the 8 executed tool results + 2 batch_limit_exceeded deferred results
@@ -636,11 +636,11 @@ test('F019-25.3: 10 parallel tool calls execute 8 + defer 2 without aborting tur
 });
 
 test('F019-25.4: RC18 historical zero-bloat gate + active release identity (1.0.0, port 41866, 0 npm dependencies)', () => {
-  assert.equal(APP_VERSION, '1.0.4');
+  assert.equal(APP_VERSION, '1.0.5');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.0.4');
+  assert.equal(pkg.version, '1.0.5');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 

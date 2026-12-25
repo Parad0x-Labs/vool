@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.4');
+  assert.equal(APP_VERSION, '1.0.5');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.4');
+  assert.equal(pkg.version, '1.0.5');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -355,7 +355,7 @@ test('V1.0-4: OS-filtered macOS Keychain & Linux secret-tool Keyring commands (0
     hasSecretTool: false,
   });
   assert.equal(linuxVaultCmd.storage_backend, 'linux_0600_file');
-  assert.match(linuxVaultCmd.command, /read -rs VOOL_K/);
+  assert.match(linuxVaultCmd.command, /stty -echo.*IFS= read -r VOOL_K/);
   assert.equal(linuxVaultCmd.command.includes('/usr/bin/security'), false);
 
   const linuxCatalog = buildOsSecretStoreCatalog({ platform: 'linux', hasSecretTool: true });

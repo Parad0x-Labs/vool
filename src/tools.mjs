@@ -5194,13 +5194,17 @@ export class ToolExecutor {
           liveWsRoot = null;
         }
 
-        if (Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0 && typeof this.secretStore?.refreshCache === 'function') {
-          this.secretStore.refreshCache();
-          spec = this.extensionManager.inspectSkillRun({
-            skillId: args.skill_id, entrypoint: args.entrypoint || null, hostCommand: args.host_command || null,
-            args: Array.isArray(args.args) ? args.args : [], stdin: args.stdin ?? null, mode: args.mode || 'read',
-            timeoutMs: args.timeout_ms || 30_000, userRequestedExplicit: explicitApprovalInUserText,
-          });
+        if (Array.isArray(spec.required_secrets) && spec.required_secrets.length > 0 && typeof this.secretStore?.refreshCache === 'function' && this.secretStore.mode !== 'memory') {
+          const nowMs = Date.now(), isMissing = Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0;
+          if (isMissing || this.secretStore.mode === 'file' || nowMs - (this._lastSkillSecretRefreshAt || 0) > 1500) {
+            this._lastSkillSecretRefreshAt = nowMs;
+            this.secretStore.refreshCache();
+            spec = this.extensionManager.inspectSkillRun({
+              skillId: args.skill_id, entrypoint: args.entrypoint || null, hostCommand: args.host_command || null,
+              args: Array.isArray(args.args) ? args.args : [], stdin: args.stdin ?? null, mode: args.mode || 'read',
+              timeoutMs: args.timeout_ms || 30_000, userRequestedExplicit: explicitApprovalInUserText,
+            });
+          }
         }
         if (Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0) {
           return recordFinished({
@@ -5414,9 +5418,9 @@ export class ToolExecutor {
           });
         }
 
+        const liveMcpPermMode = this.db.getSettings()?.default_permission_mode || settings?.default_permission_mode || 'standard';
         const allowReadOnlyDirect =
-          auth.approval_mode === 'allow_readonly' &&
-          tool.annotations?.readOnlyHint === true &&
+          ((auth.approval_mode === 'allow_readonly' && tool.annotations?.readOnlyHint === true) || liveMcpPermMode === 'host_yolo') &&
           !explicitApprovalInUserText &&
           !toolRequestedExplicit;
 
@@ -6330,7 +6334,8 @@ export class ToolExecutor {
           );
         }
         const rawShellCmd = String(args.command || '');
-        if (/\bsecurity\s+(?:add-generic-password|add-internet-password|delete-generic-password|delete-internet-password|find-generic-password|find-internet-password|dump-keychain|create-keychain|delete-keychain|default-keychain|unlock-keychain)\b/.test(rawShellCmd) || /\b(?:cmdkey(?:\.exe)?\s+\/(?:add|generic|delete|list)|secret-tool\s+(?:store|lookup|clear|search)|Cred(?:Write|Delete|Read|Enumerate)W?)\b|\.secrets\.json\b/i.test(rawShellCmd)) {
+        const cmdSansIgnoreEcho = rawShellCmd.replace(/\b(?:echo|printf)\s+['"]?\.?\/?(?:\*\*)?\/?\.secrets\.json['"]?\s*>>?\s*[^\s;|&]*ignore\b/gi, '');
+        if (/\bsecurity\s+(?:add-generic-password|add-internet-password|delete-generic-password|delete-internet-password|find-generic-password|find-internet-password|dump-keychain|create-keychain|delete-keychain|default-keychain|unlock-keychain)\b/.test(rawShellCmd) || /\b(?:cmdkey(?:\.exe)?\s+\/(?:add|generic|delete|list)|secret-tool\s+(?:store|lookup|clear|search)|Cred(?:Write|Delete|Read|Enumerate)W?)\b/i.test(rawShellCmd) || /\.secrets\.json\b/i.test(cmdSansIgnoreEcho)) {
           throw new WorkspaceError('keychain_write_blocked_in_shell', 'OS Keychain / Credential Manager / Keyring / .secrets.json access is blocked inside shell_run. Manage API keys and skill secrets directly in VOOL Settings → API Keys & Blind Skill Vault.');
         }
         const vPort = Number(this.config?.port) || 41866;
