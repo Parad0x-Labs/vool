@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.6');
+  assert.equal(APP_VERSION, '1.0.7');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.6');
+  assert.equal(pkg.version, '1.0.7');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2454,4 +2454,161 @@ test('V1.0-15 (v1.0.6 Native Exa AI Search, WKWebView Drag-Drop & 1-Click macOS 
   assert.ok(appJs.includes("window.addEventListener('dragenter', handleFileDragEnterOver)"), 'WKWebView requires dragenter preventDefault');
   assert.ok(appJs.includes("com.apple.pasteboard.promised-file"), 'macOS floating screenshot promised-file drag must be accepted');
   assert.ok(appJs.includes("document.querySelectorAll('.brand-tag')"), '.brand-tag pill must auto-hydrate from state.provenance.version');
+});
+
+test('V1.0-16 (v1.0.7 Zero-Friction Local LLM Bootstrap & Dynamic Cross-Drive Scanner): dynamic Registry/A..Z discovery, IPv6 loopback fallback, silent engine+model SSE bootstrap, and always-visible pull buttons', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const {
+    discoverWindowsOllamaCandidates,
+    pickBestWindowsStorageDrive,
+    scanLocalSetup,
+  } = await import('../../src/hardware_advisor.mjs');
+  const { OllamaClient } = await import('../../src/ollama.mjs');
+
+  // 1. Dynamic Windows Registry & A..Z drive discovery (zero hardcoded drive letters: X:\Deep\Custom, Z:\ai, etc.)
+  const winDisc = discoverWindowsOllamaCandidates({
+    env: { LOCALAPPDATA: 'C:\\Users\\user\\AppData\\Local', PATH: 'C:\\Windows\\System32;D:\\PortableTools\\OllamaBin' },
+    uninstallOutputs: [
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{44E83376-CE68-45EB-8FC1-393500EB558C}_is1\r\n' +
+        '    InstallLocation    REG_SZ    X:\\Deep\\Nested\\CustomOllama\\\r\n',
+    ],
+    envOutputs: [
+      'HKEY_CURRENT_USER\\Environment\r\n' +
+        '    Path    REG_EXPAND_SZ    %USERPROFILE%\\bin;Y:\\EnvPath\\Ollama\r\n' +
+        '    OLLAMA_MODELS    REG_SZ    Z:\\OllamaWeights\r\n',
+    ],
+    mountedDrives: ['C:', 'Z:'],
+    whereOutput: '',
+  });
+  assert.ok(winDisc.candidates.includes('X:\\Deep\\Nested\\CustomOllama\\ollama.exe'));
+  assert.ok(winDisc.candidates.includes('Y:\\EnvPath\\Ollama\\ollama.exe'));
+  assert.ok(winDisc.candidates.includes('D:\\PortableTools\\OllamaBin\\ollama.exe'));
+  assert.ok(winDisc.candidates.includes('Z:\\Ollama\\ollama.exe'));
+  assert.equal(winDisc.ollamaModels, 'Z:\\OllamaWeights');
+
+  // 2. Dynamic roomy-drive picker when C: is < 16 GiB free (picks Z: 450 GiB over X: 80 GiB dynamically)
+  const driveChoice = pickBestWindowsStorageDrive({
+    systemDrive: 'C:',
+    listDrives: ['C:', 'X:', 'Z:'],
+    readFreeBytes: (root) => (root.startsWith('C:') ? 9 * 1024 ** 3 : root.startsWith('X:') ? 80 * 1024 ** 3 : 450 * 1024 ** 3),
+  });
+  assert.equal(driveChoice.useAltDrive, true);
+  assert.equal(driveChoice.drive, 'Z:');
+  assert.equal(driveChoice.installDir, 'Z:\\Ollama');
+  assert.equal(driveChoice.modelsDir, 'Z:\\Ollama\\models');
+
+  // 3. Windows no_engine_detected summary_message has 0 raw Markdown links and 0 "Apple MLX" text + IPv6 [::1] fallback works
+  const v6Server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.40.26' }));
+    if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [] }));
+    res.end('{}');
+  });
+  let v6Supported = true;
+  await new Promise((resolve) => {
+    v6Server.once('error', () => { v6Supported = false; resolve(); });
+    v6Server.listen(0, '::1', resolve);
+  });
+  try {
+    if (v6Supported) {
+      const v6Port = v6Server.address().port;
+      const client = new OllamaClient(`http://127.0.0.1:${v6Port}`);
+      const scanV6 = await scanLocalSetup({
+        ollama: client,
+        config: { ollamaUrl: `http://127.0.0.1:${v6Port}` },
+        hardwareOverride: { platform: 'win32', arch: 'x64', totalRamBytes: 8 * 1024 ** 3, gpuVramBytes: 8 * 1024 ** 3, gpuModel: 'NVIDIA GeForce GTX 1080' },
+        fsRootsOverride: { applicationsDirs: [] },
+      });
+      assert.equal(scanV6.can_pull_ollama, true, 'Must auto-discover Ollama bound to IPv6 [::1]');
+      assert.equal(client.baseUrl, `http://[::1]:${v6Port}`);
+    }
+    const deadScan = await scanLocalSetup({
+      ollama: new OllamaClient('http://127.0.0.1:1'),
+      config: { ollamaUrl: 'http://127.0.0.1:1' },
+      hardwareOverride: { platform: 'win32', arch: 'x64', totalRamBytes: 8 * 1024 ** 3, gpuVramBytes: 8 * 1024 ** 3, gpuModel: 'NVIDIA GeForce GTX 1080' },
+      fsRootsOverride: { applicationsDirs: [] },
+    });
+    assert.equal(deadScan.summary_message.includes('Apple MLX'), false);
+    assert.equal(deadScan.summary_message.includes('](https://'), false);
+  } finally {
+    if (v6Supported) await new Promise((r) => v6Server.close(r));
+  }
+
+  // 4. End-to-end silent in-chat engine bootstrap + model pull SSE when :11434 starts offline
+  if (process.platform !== 'win32') {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v107-boot-'));
+    const reserveSrv = http.createServer();
+    await new Promise((r) => reserveSrv.listen(0, '127.0.0.1', r));
+    const targetPort = reserveSrv.address().port;
+    await new Promise((r) => reserveSrv.close(r));
+
+    const pkgSrcDir = path.join(tmp, 'pkg-src');
+    fs.mkdirSync(pkgSrcDir, { recursive: true });
+    const pidFile = path.join(tmp, 'mock-ollama.pid');
+    const fakeOllamaScript = [
+      `#!${process.execPath}`,
+      "const fs = require('node:fs'), http = require('node:http');",
+      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+      "let pulled = false;",
+      "const srv = http.createServer((req, res) => {",
+      "  if (req.url === '/api/version') { res.writeHead(200, {'Content-Type':'application/json'}); return res.end(JSON.stringify({version:'0.40.26-mock'})); }",
+      "  if (req.url === '/api/tags') { res.writeHead(200, {'Content-Type':'application/json'}); return res.end(JSON.stringify({models: pulled ? [{name:'qwen3.5:9b', size: 6100000000}] : []})); }",
+      "  if (req.url === '/api/pull') { pulled = true; res.writeHead(200, {'Content-Type':'application/x-ndjson'}); res.write(JSON.stringify({status:'downloading', completed:50, total:100})+'\\n'); return res.end(JSON.stringify({status:'success', completed:100, total:100})+'\\n'); }",
+      "  res.writeHead(200); res.end('{}');",
+      "});",
+      `srv.listen(${targetPort}, '127.0.0.1');`,
+      "setTimeout(() => process.exit(0), 15000).unref();",
+    ].join('\n');
+    fs.writeFileSync(path.join(pkgSrcDir, 'ollama'), fakeOllamaScript, { mode: 0o755 });
+    const tgzPath = path.join(tmp, 'ollama-mock.tgz');
+    execFileSync('tar', ['-czf', tgzPath, '-C', pkgSrcDir, 'ollama']);
+    const tgzBytes = fs.readFileSync(tgzPath);
+
+    const cdnSrv = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': String(tgzBytes.length) });
+      res.end(tgzBytes);
+    });
+    await new Promise((r) => cdnSrv.listen(0, '127.0.0.1', r));
+    const cdnUrl = `http://127.0.0.1:${cdnSrv.address().port}/ollama.tgz`;
+
+    const app = createGoblinServer({
+      port: 0,
+      profileDir: path.join(tmp, 'profile'),
+      workspaceBase: path.join(tmp, 'ws'),
+      ollamaUrl: `http://127.0.0.1:${targetPort}`,
+      secretStore: new SecretStore({ mode: 'memory' }),
+      requireSessionAuth: false,
+      ollamaBootstrapOptions: {
+        platform: 'darwin',
+        fsRootsOverride: { applicationsDirs: [] },
+        downloadUrlsOverride: { darwin: cdnUrl },
+        skipSignatureVerify: true,
+      },
+    });
+    const { url } = await app.start();
+    try {
+      const chat = (await fetch(`${url}/api/chats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.json())).chat;
+      const pullTxt = await fetch(`${url}/api/ollama/pull`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'qwen3.5:9b', chat_id: chat.id, auto_select: true }),
+      }).then((r) => r.text());
+      assert.match(pullTxt, /Step 1\/2 · Downloading local Metal GPU engine/);
+      assert.match(pullTxt, /"ok":true,"model":"qwen3\.5:9b"/);
+      const updatedChat = (await fetch(`${url}/api/chats/${chat.id}`).then((r) => r.json())).chat;
+      assert.equal(updatedChat.selected_model, 'qwen3.5:9b');
+    } finally {
+      await app.stop();
+      await new Promise((r) => cdnSrv.close(r));
+      if (fs.existsSync(pidFile)) {
+        try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGTERM'); } catch {}
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // 5. Frontend setup card always renders hardware-matched pull buttons (no `if (ollamaDaemonUp)` gate) & syncs topbar on empty daemon
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  assert.equal(appJs.includes("if (ollamaDaemonUp) {\n        const recActs"), false, 'Model pull buttons must render even before Ollama is installed');
+  assert.ok(appJs.includes("else if (scan?.can_pull_ollama)"), 'runInteractiveLocalScan must refresh ollama status even with 0 models');
 });

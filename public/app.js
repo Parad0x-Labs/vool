@@ -6356,6 +6356,11 @@ async function runInteractiveLocalScan({ includeDownloads = false, silentFocus =
           `No server responded at ${state.localOpenAiUrl || '127.0.0.1:1234/v1'} — start your server or click "Switch to Local Ollama (${scan.ready_model} ready)" below.`,
         );
       }
+    } else if (scan?.can_pull_ollama) {
+      await refreshModels(true, 'ollama').catch(() => {});
+      if (!silentFocus) {
+        setBanner('✓ Local GPU engine is online — click a 1-click model download button below!');
+      }
     }
     return scan;
   } catch (err) {
@@ -7378,8 +7383,7 @@ function buildHardwareSetupCard() {
       { className: 'setup-card-lead' },
       ollamaDaemonUp
         ? `Local Ollama is ready — download or start a model matched to your ${advice?.hardware?.total_ram_gb || ''} GB RAM below ($0, 100% private on your device), or connect a Cloud / Search / Media API key.`
-        : advice?.engine_notes ||
-            '0 models are active on this provider right now. Download Local Ollama below in 1 click, or connect OpenRouter Cloud.',
+        : 'Click Download & Start on any hardware-matched model below for 1-click silent in-chat GPU engine + model setup ($0, 100% private on your device) — or connect OpenRouter Cloud instantaneously.',
     ),
   );
 
@@ -7461,20 +7465,18 @@ function buildHardwareSetupCard() {
         makeEl('span', { className: 'setup-rec-tag' }, `${choice.tag} (~${choice.approx_size_gb} GB)`),
         makeEl('span', { className: 'setup-rec-note' }, choice.note),
       );
-      if (ollamaDaemonUp) {
-        const recActs = makeEl('div', { className: 'setup-rec-actions' });
-        recActs.appendChild(renderPullOrQueueButton(choice.tag, choice.approx_size_gb, Boolean(choice.primary)));
-        if (choice.alternate_tag) {
-          recActs.appendChild(
-            renderPullOrQueueButton(
-              choice.alternate_tag,
-              choice.alternate_size_gb || choice.approx_size_gb,
-              false,
-            ),
-          );
-        }
-        box.appendChild(recActs);
+      const recActs = makeEl('div', { className: 'setup-rec-actions' });
+      recActs.appendChild(renderPullOrQueueButton(choice.tag, choice.approx_size_gb, Boolean(choice.primary)));
+      if (choice.alternate_tag) {
+        recActs.appendChild(
+          renderPullOrQueueButton(
+            choice.alternate_tag,
+            choice.alternate_size_gb || choice.approx_size_gb,
+            false,
+          ),
+        );
       }
+      box.appendChild(recActs);
       grid.appendChild(box);
     }
     card.appendChild(grid);
@@ -7507,17 +7509,14 @@ function buildHardwareSetupCard() {
 
   if (!ollamaDaemonUp) {
     const directOllamaHref = advice?.links?.ollama_direct || advice?.links?.ollama || 'https://ollama.com/download';
-    const isMacDirectZip = directOllamaHref.endsWith('.zip');
     actionsRow.appendChild(
       makeEl(
         'a',
         {
-          className: installedApps.length === 0 ? 'setup-link-chip is-primary-chip' : 'setup-link-chip',
+          className: 'setup-link-chip',
           attrs: { href: directOllamaHref, target: '_blank', rel: 'noopener noreferrer' },
         },
-        isMacDirectZip
-          ? '⬇ Direct Download Ollama (.zip · 1-Click Pulls) ↗'
-          : '⬇ Download Ollama (1-Click Pulls) ↗',
+        'Manual Ollama Installer ↗',
       ),
     );
   }
@@ -13639,7 +13638,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
 
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.6';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.7';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -13649,7 +13648,7 @@ function drawTxReceiptCard(canvas, tx) {
 }
 
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.6';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.7';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }
