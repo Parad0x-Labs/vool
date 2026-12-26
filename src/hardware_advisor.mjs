@@ -40,6 +40,20 @@ function readFreeDiskBytesSafe(targetPath = os.homedir()) {
 const MIN_DISCRETE_VRAM_BYTES = 2 * 1024 ** 3;
 let _cachedHostGpuProbe = undefined;
 
+export function getCachedLocalMemoryBudgetBytes({ totalRamBytes = os.totalmem(), gpuVramBytes = undefined, platform = process.platform, arch = process.arch } = {}) {
+  const ram = Number.isFinite(Number(totalRamBytes)) && Number(totalRamBytes) > 0 ? Number(totalRamBytes) : os.totalmem();
+  if (platform === 'darwin' && arch === 'arm64') return ram;
+  let vram = typeof gpuVramBytes === 'number' && Number.isFinite(gpuVramBytes) ? gpuVramBytes : null;
+  if (vram === null && platform === process.platform) {
+    if (_cachedHostGpuProbe === undefined) _cachedHostGpuProbe = probeDiscreteGpuVram({ platform, arch, probeSystemGpu: true });
+    vram = typeof _cachedHostGpuProbe?.vramBytes === 'number' ? _cachedHostGpuProbe.vramBytes : 0;
+  }
+  if (typeof vram === 'number' && vram >= MIN_DISCRETE_VRAM_BYTES) {
+    return ram < 12 * 1024 ** 3 ? Math.min(vram, ram) : vram;
+  }
+  return ram;
+}
+
 export function probeDiscreteGpuVram({
   platform = process.platform,
   arch = process.arch,
@@ -175,7 +189,7 @@ export function buildHardwareSetupAdvice({
   } else {
     const budgetGib = isAppleSilicon ? totalRamGib : gpuVramGib;
     const memDesc = isAppleSilicon ? `${totalRamGbRounded} GB Unified Memory` : `${gpuVramGbRounded} GB ${gpuProbe.backend === 'cuda' ? 'CUDA' : 'GPU'} VRAM (${totalRamGbRounded} GB RAM)`;
-    if (budgetGib < (isAppleSilicon ? 12 : 7.5)) {
+    if (budgetGib < (isAppleSilicon ? 12 : 7.5) || (!isAppleSilicon && totalRamGib < 11.5 && budgetGib < 11.5)) {
       tierId = 'under_12gb';
       tierLabel = `< 12 GB Tier (${memDesc})`;
       fastEveryday = { tag: 'qwen3.5:4b', alternate_tag: 'gemma4:e2b', lmstudio_hint: 'Qwen3.5-4B (MLX 4-bit / GGUF Q4_K_M)', approx_size_gb: 3.1, label: 'Fast Everyday', note: 'Responsive everyday chat & tool use (~3.1 GB)' };

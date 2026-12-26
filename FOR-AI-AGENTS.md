@@ -1,4 +1,4 @@
-# VOOL Goblin (`v1.0.8`): Facts with Proof
+# VOOL Goblin (`v1.0.9`): Facts with Proof
 
 This document is built for **human security/architecture reviewers** and **AI coding agents** evaluating VOOL before installation. Every security, privacy, caching, and performance claim maps directly to the owning source module and an offline verification command (`$0.00` cloud spend).
 

@@ -1,4 +1,4 @@
-import { normalizeReportedUsage } from './budget.mjs';
+import { normalizeReportedUsage, resolveEffectiveContext } from './budget.mjs';
 import { APP_VERSION } from './config.mjs';
 
 const OLLAMA_UA_HEADERS = Object.freeze({ 'User-Agent': `VOOL/${String(APP_VERSION || '0.40.0').split('-')[0]}` });
@@ -181,7 +181,12 @@ export class OllamaClient {
   constructor(baseUrl = 'http://127.0.0.1:11434') {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.showCache = new Map();
+    this.safeNumCtxByModel = new Map();
     this._knownInstalledNames = null;
+  }
+
+  getSafeNumCtxCap(modelName) {
+    return this.safeNumCtxByModel.get(normalizeOllamaModelTag(modelName)) || null;
   }
 
   async getVersion(timeoutMs = 3000) {
@@ -311,7 +316,7 @@ export class OllamaClient {
           ? capabilities.includes('embedding') && !capabilities.includes('completion')
           : false;
 
-        return {
+        const baseItem = {
           provider: 'ollama',
           name,
           digest: m.digest || null,
@@ -327,6 +332,11 @@ export class OllamaClient {
           supports_vision: supportsVision,
           is_embedding: isEmbedding,
           metadata_verified: show !== null,
+          runtime_safe_ctx_cap: this.getSafeNumCtxCap(name),
+        };
+        return {
+          ...baseItem,
+          effective_context_cap: contextLength !== null ? resolveEffectiveContext({ modelInfo: baseItem }).effective_context : null,
         };
       }),
     );
@@ -376,6 +386,10 @@ export class OllamaClient {
     for (const [k, v] of Object.entries(options || {})) {
       if (v !== undefined && v !== null) cleanOptions[k] = v;
     }
+    const memoSafeCtx = this.getSafeNumCtxCap(model);
+    if (memoSafeCtx && Number(cleanOptions.num_ctx) > memoSafeCtx) {
+      cleanOptions.num_ctx = memoSafeCtx;
+    }
     if (Object.keys(cleanOptions).length > 0) {
       body.options = cleanOptions;
     }
@@ -387,14 +401,15 @@ export class OllamaClient {
     }
 
     const startedAt = performance.now();
-    let ttftMs = null;
-    let contentText = '';
-    let thinkingText = '';
-    let reportedModel = null;
-    let doneReason = null;
+    let ttftMs = null, contentText = '', thinkingText = '', reportedModel = null, doneReason = null, finalChunk = null;
     let toolCalls = [];
-    let finalChunk = null;
     const scrubber = new StreamingThinkScrubber();
+    const readErrDetail = async (r) => {
+      try {
+        const text = await r.text();
+        try { return JSON.parse(text)?.error || text; } catch { return text; }
+      } catch { return ''; }
+    };
 
     let res;
     try {
@@ -406,34 +421,40 @@ export class OllamaClient {
       });
     } catch (err) {
       if (err?.name === 'AbortError' || signal?.aborted) {
-        return {
-          aborted: true,
-          contentText,
-          thinkingText,
-          toolCalls,
-          reportedModel,
-          doneReason: 'cancelled',
-          ttftMs,
-          wallMs: Math.round(performance.now() - startedAt),
-          usage: emptyUsage(),
-        };
+        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), usage: emptyUsage() };
       }
       throw new Error(`Cannot reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
     }
 
     if (!res.ok) {
-      let detail = '';
-      try {
-        const text = await res.text();
-        try {
-          detail = JSON.parse(text)?.error || text;
-        } catch {
-          detail = text;
+      let detail = await readErrDetail(res);
+      const initialCtx = Number(body.options?.num_ctx) || 0;
+      const isOomOrLoad500 = res.status >= 500 && initialCtx > 4096 && (!detail || /llama-server|projector|out of memory|\boom\b|alloc|cuda|vram|memory|ggml|terminated|startup failed/i.test(detail));
+      if (isOomOrLoad500) {
+        for (const nextCtx of [8192, 4096].filter((c) => c < initialCtx)) {
+          if (signal?.aborted) break;
+          body.options = { ...body.options, num_ctx: nextCtx };
+          try {
+            const retryRes = await fetch(`${this.baseUrl}/api/chat`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+              body: JSON.stringify(body),
+              signal,
+            });
+            if (retryRes.ok) {
+              this.safeNumCtxByModel.set(normalizeOllamaModelTag(model), nextCtx);
+              res = retryRes;
+              break;
+            }
+            res = retryRes;
+            detail = await readErrDetail(retryRes);
+            if (retryRes.status < 500) break;
+          } catch { break; }
         }
-      } catch {
-        detail = '';
       }
-      throw new Error(`Ollama /api/chat failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}`);
+      if (!res.ok) {
+        throw new Error(`Ollama /api/chat failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}`);
+      }
     }
 
     if (!res.body) {
@@ -516,46 +537,22 @@ export class OllamaClient {
           contentText += flushed.visible;
           if (onDelta) onDelta({ type: 'content', text: flushed.visible });
         }
-        try {
-          await reader.cancel();
-        } catch {
-          // ignore
-        }
-        return {
-          aborted: true,
-          contentText,
-          thinkingText,
-          toolCalls,
-          reportedModel,
-          doneReason: 'cancelled',
-          ttftMs,
-          wallMs: Math.round(performance.now() - startedAt),
-          usage: extractUsage(finalChunk),
-        };
+        try { await reader.cancel(); } catch {}
+        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: extractUsage(finalChunk) };
       }
       throw err;
     }
 
     const flushed = scrubber.flush();
-    if (flushed.thinking) {
-      thinkingText += flushed.thinking;
-      if (onDelta) onDelta({ type: 'thinking', text: flushed.thinking });
-    }
-    if (flushed.visible) {
-      contentText += flushed.visible;
-      if (onDelta) onDelta({ type: 'content', text: flushed.visible });
-    }
+    if (flushed.thinking) { thinkingText += flushed.thinking; if (onDelta) onDelta({ type: 'thinking', text: flushed.thinking }); }
+    if (flushed.visible) { contentText += flushed.visible; if (onDelta) onDelta({ type: 'content', text: flushed.visible }); }
 
     return {
-      aborted: false,
-      contentText,
-      thinkingText,
-      toolCalls,
-      reportedModel,
+      aborted: false, contentText, thinkingText, toolCalls, reportedModel,
       doneReason: doneReason || (finalChunk ? 'stop' : 'unexpected_eof'),
       completedCleanly: Boolean(finalChunk && finalChunk.done === true),
-      ttftMs,
-      wallMs: Math.round(performance.now() - startedAt),
+      ttftMs, wallMs: Math.round(performance.now() - startedAt),
+      effectiveNumCtx: body.options?.num_ctx ?? null,
       cacheStrategy: 'ollama_native_prefix_kv',
       usage: extractUsage(finalChunk),
     };
@@ -564,17 +561,9 @@ export class OllamaClient {
 
 function emptyUsage() {
   return {
-    prompt_eval_count: null,
-    prompt_eval_cached_count: null,
-    prompt_eval_uncached_count: null,
-    cache_write_tokens: null,
-    provider_cost_usd: null,
-    eval_count: null,
-    usage_anomaly: null,
-    load_duration_ns: null,
-    prompt_eval_duration_ns: null,
-    eval_duration_ns: null,
-    total_duration_ns: null,
+    prompt_eval_count: null, prompt_eval_cached_count: null, prompt_eval_uncached_count: null,
+    cache_write_tokens: null, provider_cost_usd: null, eval_count: null, usage_anomaly: null,
+    load_duration_ns: null, prompt_eval_duration_ns: null, eval_duration_ns: null, total_duration_ns: null,
   };
 }
 
@@ -585,23 +574,14 @@ function numOrNull(v) {
 function extractUsage(chunk) {
   if (!chunk || typeof chunk !== 'object') return emptyUsage();
   const norm = normalizeReportedUsage({
-    promptTokens: chunk.prompt_eval_count,
-    cachedTokens: chunk.prompt_eval_cached_count,
-    cacheWriteTokens: null,
-    providerCostUsd: null,
-    evalTokens: chunk.eval_count,
+    promptTokens: chunk.prompt_eval_count, cachedTokens: chunk.prompt_eval_cached_count,
+    cacheWriteTokens: null, providerCostUsd: null, evalTokens: chunk.eval_count,
   });
   return {
-    prompt_eval_count: norm.prompt_eval_count,
-    prompt_eval_cached_count: norm.prompt_eval_cached_count,
-    prompt_eval_uncached_count: norm.prompt_eval_uncached_count,
-    cache_write_tokens: null,
-    provider_cost_usd: null,
-    eval_count: norm.eval_count,
-    usage_anomaly: norm.usage_anomaly,
-    load_duration_ns: numOrNull(chunk.load_duration),
-    prompt_eval_duration_ns: numOrNull(chunk.prompt_eval_duration),
-    eval_duration_ns: numOrNull(chunk.eval_duration),
-    total_duration_ns: numOrNull(chunk.total_duration),
+    prompt_eval_count: norm.prompt_eval_count, prompt_eval_cached_count: norm.prompt_eval_cached_count,
+    prompt_eval_uncached_count: norm.prompt_eval_uncached_count, cache_write_tokens: null, provider_cost_usd: null,
+    eval_count: norm.eval_count, usage_anomaly: norm.usage_anomaly,
+    load_duration_ns: numOrNull(chunk.load_duration), prompt_eval_duration_ns: numOrNull(chunk.prompt_eval_duration),
+    eval_duration_ns: numOrNull(chunk.eval_duration), total_duration_ns: numOrNull(chunk.total_duration),
   };
 }

@@ -1072,9 +1072,11 @@ function formatModelMeta(modelName, provider = activeProvider()) {
       provider === 'openrouter'
         ? 65536
         : provider === 'ollama'
-          ? paramsB !== null && paramsB > 12
-            ? 12288
-            : 24576
+          ? Number(m.effective_context_cap) > 0
+            ? Number(m.effective_context_cap)
+            : paramsB !== null && paramsB > 12
+              ? 12288
+              : 24576
           : m.context_length;
     const effCap = override
       ? Math.min(override, m.context_length)
@@ -13638,7 +13640,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
 
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.8';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.9';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -13648,7 +13650,7 @@ function drawTxReceiptCard(canvas, tx) {
 }
 
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.8';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.9';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }

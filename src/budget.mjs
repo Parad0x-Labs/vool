@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getCachedLocalMemoryBudgetBytes } from './hardware_advisor.mjs';
 
 /**
  * Conservative, schema-inclusive context budgeter with model-aware output budgets
@@ -81,12 +82,15 @@ export function resolveEffectiveContext({
   userCtxOverride = null,
   unknownFallbackCap = 8192,
   provider = null,
+  localMemoryBytes = undefined,
+  runtimeSafeCtxCap = null,
 } = {}) {
   const nativeCtx =
     modelInfo && typeof modelInfo.context_length === 'number' && modelInfo.context_length > 0
       ? Math.floor(modelInfo.context_length)
       : null;
   const verified = Boolean(modelInfo?.context_length_verified && nativeCtx !== null);
+  const safeRuntimeCap = Number(runtimeSafeCtxCap ?? modelInfo?.runtime_safe_ctx_cap ?? 0);
 
   const overrideVal =
     typeof userCtxOverride === 'number' && Number.isFinite(userCtxOverride) && userCtxOverride >= 512
@@ -94,30 +98,45 @@ export function resolveEffectiveContext({
       : null;
 
   if (overrideVal !== null) {
-    const effective = nativeCtx !== null ? Math.min(overrideVal, nativeCtx) : overrideVal;
+    let effective = nativeCtx !== null ? Math.min(overrideVal, nativeCtx) : overrideVal;
+    if (safeRuntimeCap >= 2048 && effective > safeRuntimeCap) effective = Math.floor(safeRuntimeCap);
     return {
       effective_context: effective,
       native_context_length: nativeCtx,
       capacity_verified: verified,
-      source: verified && overrideVal > nativeCtx ? 'model_clamped_override' : 'user_override',
+      source: safeRuntimeCap >= 2048 && overrideVal > safeRuntimeCap ? 'vram_safe_cap' : verified && overrideVal > nativeCtx ? 'model_clamped_override' : 'user_override',
     };
   }
 
   if (verified && nativeCtx !== null) {
-    // Cloud models expose full context cleanly without local unified-RAM KV pressure;
-    // local models use a practical RAM-safe default while still honoring large contexts.
     if (modelInfo?.provider === 'openrouter' || provider === 'openrouter') {
       const effective = Math.min(nativeCtx, 262144);
       return { effective_context: effective, native_context_length: nativeCtx, capacity_verified: true, source: effective < nativeCtx ? 'cloud_practical_cap' : 'model_verified' };
     }
     const paramsB = parseParameterBillions(modelInfo?.details?.parameter_size);
-    const practicalCap = paramsB !== null && paramsB > 12 ? 12288 : 24576;
+    let practicalCap = paramsB !== null && paramsB > 12 ? 12288 : 24576;
+    let vramClamped = false;
+    const modelBytes = Number(modelInfo?.size_bytes ?? modelInfo?.size ?? 0);
+    const memBudget = typeof localMemoryBytes === 'number' && localMemoryBytes > 0
+      ? localMemoryBytes
+      : modelBytes > 0 && !process.env.NODE_TEST_CONTEXT
+        ? getCachedLocalMemoryBudgetBytes()
+        : 0;
+    if (modelBytes > 0 && memBudget > 0) {
+      const ratio = modelBytes / memBudget;
+      const hwCap = ratio >= 0.7 ? 8192 : ratio >= 0.58 ? 16384 : practicalCap;
+      if (hwCap < practicalCap) { practicalCap = hwCap; vramClamped = true; }
+    }
+    if (safeRuntimeCap >= 2048 && safeRuntimeCap < practicalCap) {
+      practicalCap = Math.floor(safeRuntimeCap);
+      vramClamped = true;
+    }
     const effective = Math.min(nativeCtx, practicalCap);
     return {
       effective_context: effective,
       native_context_length: nativeCtx,
       capacity_verified: true,
-      source: effective < nativeCtx ? 'model_practical_cap' : 'model_verified',
+      source: vramClamped && effective < nativeCtx ? 'vram_safe_cap' : effective < nativeCtx ? 'model_practical_cap' : 'model_verified',
     };
   }
 

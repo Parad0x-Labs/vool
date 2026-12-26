@@ -1,6 +1,6 @@
-# VOOL Goblin (`1.0.8`) — Native Linux Guide
+# VOOL Goblin (`1.0.9`) — Native Linux Guide
 
-This archive is the **native Linux release package** (`vool-goblin-1.0.8-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
+This archive is the **native Linux release package** (`vool-goblin-1.0.9-linux-universal.tar.gz`). It is architecture-independent JavaScript (ESM) + POSIX shell and runs natively on Linux `x86_64` and `aarch64` with **zero npm dependencies**, automatic NVIDIA `CUDA` (`nvidia-smi`) and AMD `ROCm` (`/sys/class/drm`) VRAM sizing, and hybrid Post-Quantum TLS (`X25519MLKEM768`).
 
 ## 1. Prerequisites
 
@@ -12,8 +12,8 @@ This archive is the **native Linux release package** (`vool-goblin-1.0.8-linux-u
 ## 2. Unpack, Verify & Run
 
 ```bash
-tar -xzf vool-goblin-1.0.8-linux-universal.tar.gz
-cd vool-goblin-1.0.8-linux
+tar -xzf vool-goblin-1.0.9-linux-universal.tar.gz
+cd vool-goblin-1.0.9-linux
 
 # Verify packaged file integrity & runtime prerequisites
 sha256sum -c MANIFEST.sha256

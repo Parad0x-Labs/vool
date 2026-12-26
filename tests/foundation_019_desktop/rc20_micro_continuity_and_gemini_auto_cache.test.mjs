@@ -527,10 +527,10 @@ test('F019-27.2: google/gemini-* in default auto mode with macOS locale/skill ta
     assert.equal(liveMarkers[1].msgIndex, 2);
 
     // 6. RC20 Historical Zero-Bloat & Active Release Gate
-    assert.equal(APP_VERSION, '1.0.8');
+    assert.equal(APP_VERSION, '1.0.9');
     assert.equal(DEFAULT_PORT, 41866);
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '1.0.8');
+    assert.equal(pkg.version, '1.0.9');
     assert.equal(pkg.dependencies, undefined);
     assert.equal(pkg.devDependencies, undefined);
 
