@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.8');
+  assert.equal(APP_VERSION, '1.0.9');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.8');
+  assert.equal(pkg.version, '1.0.9');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2662,4 +2662,98 @@ test('V1.0-17 (v1.0.8 Windows Zero-Console-Flash, <dir>\\app\\ollama.exe Discove
   // 3. Verify CREATE_NO_WINDOW contract (`detached: platform !== 'win32'` + `windowsHide: true`) so Windows never flashes black consoles
   const hwSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'hardware_advisor.mjs'), 'utf8');
   assert.ok(hwSrc.includes("detached: platform !== 'win32', stdio: 'ignore', windowsHide: true"), 'startInstalledLocalEngine must avoid DETACHED_PROCESS on win32 so CREATE_NO_WINDOW applies');
+});
+
+test('V1.0-18 (v1.0.9 VRAM/RAM-Aware Local num_ctx Sizing & Pre-Stream HTTP 500 OOM Auto-Downshift): clamps 9B models to 8K on 8 GB GPUs and transparently steps down num_ctx on Ollama startup OOM', async () => {
+  const { resolveEffectiveContext } = await import('../../src/budget.mjs');
+  const { getCachedLocalMemoryBudgetBytes, buildHardwareSetupAdvice } = await import('../../src/hardware_advisor.mjs');
+  const { OllamaClient } = await import('../../src/ollama.mjs');
+
+  // 0. 8 GB System RAM + 8 GB discrete GPU (e.g. i7-4790K + 8 GB DDR3 + GTX 1080 8 GB) recommends qwen3.5:4b primary (zero pagefile thrash under --no-mmap)
+  const win8Ram8Vram = buildHardwareSetupAdvice({
+    totalRamBytes: 8_536_457_216,
+    platform: 'win32',
+    arch: 'x64',
+    cpuModel: 'Intel(R) Core(TM) i7-4790K CPU @ 4.00GHz',
+    nvidiaSmiOutput: 'NVIDIA GeForce GTX 1080, 8192\n',
+  });
+  assert.equal(win8Ram8Vram.tier_id, 'under_12gb');
+  assert.equal(win8Ram8Vram.best_pull_tag, 'qwen3.5:4b');
+  assert.equal(win8Ram8Vram.pull_choices[1].tag, 'qwen3.5:9b');
+
+  // 1. Hardware VRAM/RAM budget math: 8 GB RAM + 8 GB GTX 1080 -> min(vram, ram); 32 GB RAM + 8 GB RTX 4060 -> 8 GB VRAM
+  const gtx1080Budget = getCachedLocalMemoryBudgetBytes({ totalRamBytes: 8_536_457_216, gpuVramBytes: 8 * 1024 ** 3, platform: 'win32', arch: 'x64' });
+  assert.equal(gtx1080Budget, 8_536_457_216);
+  const rtx4060Budget = getCachedLocalMemoryBudgetBytes({ totalRamBytes: 32 * 1024 ** 3, gpuVramBytes: 8 * 1024 ** 3, platform: 'linux', arch: 'x64' });
+  assert.equal(rtx4060Budget, 8 * 1024 ** 3);
+
+  const qwen9bReal = { provider: 'ollama', name: 'qwen3.5:9b', size_bytes: 6_550_825_550, context_length: 262144, context_length_verified: true, details: { parameter_size: '9.0B' } };
+  const qwen4bReal = { provider: 'ollama', name: 'qwen3.5:4b', size_bytes: 3_330_000_000, context_length: 262144, context_length_verified: true, details: { parameter_size: '4.2B' } };
+  const gemma12bReal = { provider: 'ollama', name: 'gemma4:12b', size_bytes: 8_050_000_000, context_length: 131072, context_length_verified: true, details: { parameter_size: '12.0B' } };
+
+  // qwen3.5:9b (~6.1 GiB) on 8 GB GTX 1080 -> 8192 (vram_safe_cap), while qwen3.5:4b (~3.1 GiB) keeps 24576
+  const ctx9bOn8g = resolveEffectiveContext({ modelInfo: qwen9bReal, localMemoryBytes: gtx1080Budget });
+  assert.equal(ctx9bOn8g.effective_context, 8192);
+  assert.equal(ctx9bOn8g.source, 'vram_safe_cap');
+  assert.equal(resolveEffectiveContext({ modelInfo: qwen4bReal, localMemoryBytes: gtx1080Budget }).effective_context, 24576);
+  // gemma4:12b (~7.5 GiB) on 12 GB GPU -> 16384; qwen3.5:9b on 16 GB Apple Silicon -> 24576
+  assert.equal(resolveEffectiveContext({ modelInfo: gemma12bReal, localMemoryBytes: 12 * 1024 ** 3 }).effective_context, 16384);
+  assert.equal(resolveEffectiveContext({ modelInfo: qwen9bReal, localMemoryBytes: 16 * 1024 ** 3 }).effective_context, 24576);
+
+  // 2. Pre-stream HTTP 500 `llama-server startup failed before projector CPU offload` auto-steps down 24576 -> 16384 -> 8192 & memoizes 8192
+  const seenNumCtx = [];
+  const mockSrv = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    if (req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ models: [{ name: 'qwen3.5:9b', size: 6_550_825_550, details: { parameter_size: '9.0B', context_length: 262144 } }] }));
+    }
+    if (req.url === '/api/show') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ capabilities: ['completion', 'vision', 'tools'], details: { parameter_size: '9.0B' }, model_info: { 'qwen35.context_length': 262144 } }));
+    }
+    if (req.url === '/api/chat') {
+      const parsed = JSON.parse(raw);
+      const ctx = parsed?.options?.num_ctx;
+      seenNumCtx.push(ctx);
+      if (ctx > 8192) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: 'llama-server startup failed before projector CPU offload' }));
+      }
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      return res.end(`${JSON.stringify({ model: 'qwen3.5:9b', message: { role: 'assistant', content: 'Running 100% in 8 GB GPU VRAM at 8K!' }, done: true, done_reason: 'stop', prompt_eval_count: 42, eval_count: 10 })}\n`);
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => mockSrv.listen(0, '127.0.0.1', r));
+  try {
+    const client = new OllamaClient(`http://127.0.0.1:${mockSrv.address().port}`);
+    const turn1 = await client.streamChat({
+      model: 'qwen3.5:9b',
+      messages: [{ role: 'user', content: 'hi' }],
+      options: { num_ctx: 24576 },
+    });
+    assert.equal(turn1.contentText, 'Running 100% in 8 GB GPU VRAM at 8K!');
+    assert.equal(turn1.effectiveNumCtx, 8192);
+    assert.deepEqual(seenNumCtx, [24576, 8192]);
+    assert.equal(client.getSafeNumCtxCap('qwen3.5:9b'), 8192);
+
+    const models = await client.listModels({ refresh: true });
+    assert.equal(models[0].runtime_safe_ctx_cap, 8192);
+    assert.equal(models[0].effective_context_cap, 8192);
+
+    // Turn 2 uses memoized 8192 immediately (zero failed HTTP 500 retries!)
+    seenNumCtx.length = 0;
+    const turn2 = await client.streamChat({
+      model: 'qwen3.5:9b',
+      messages: [{ role: 'user', content: 'turn 2' }],
+      options: { num_ctx: 24576 },
+    });
+    assert.equal(turn2.effectiveNumCtx, 8192);
+    assert.deepEqual(seenNumCtx, [8192]);
+  } finally {
+    await new Promise((r) => mockSrv.close(r));
+  }
 });

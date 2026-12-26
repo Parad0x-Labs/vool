@@ -467,7 +467,8 @@ export class ChatRuntime {
       const fresh = await this.getModels({ provider: p, refresh: true });
       found = fresh.models.find((m) => m.name === modelName) || null;
     }
-    return found || null;
+    const safeCap = p === 'ollama' ? this.ollama?.getSafeNumCtxCap?.(modelName) : null;
+    return found ? (safeCap ? { ...found, runtime_safe_ctx_cap: safeCap } : found) : null;
   }
   isRunning(chatId) {
     return this.activeRuns.has(chatId);
