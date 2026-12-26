@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.7');
+  assert.equal(APP_VERSION, '1.0.8');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.7');
+  assert.equal(pkg.version, '1.0.8');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2611,4 +2611,55 @@ test('V1.0-16 (v1.0.7 Zero-Friction Local LLM Bootstrap & Dynamic Cross-Drive Sc
   const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
   assert.equal(appJs.includes("if (ollamaDaemonUp) {\n        const recActs"), false, 'Model pull buttons must render even before Ollama is installed');
   assert.ok(appJs.includes("else if (scan?.can_pull_ollama)"), 'runInteractiveLocalScan must refresh ollama status even with 0 models');
+});
+
+test('V1.0-17 (v1.0.8 Windows Zero-Console-Flash, <dir>\\app\\ollama.exe Discovery & Headless Zip SHA-256 Bootstrap): finds app\\ollama.exe without subprocesses, rejects tampered zip SHA-256, and enforces CREATE_NO_WINDOW', async () => {
+  const { discoverWindowsOllamaCandidates, ensureLocalOllamaRunning } = await import('../../src/hardware_advisor.mjs');
+  const { OllamaClient } = await import('../../src/ollama.mjs');
+
+  // 1. Detects Ollama v0.40+ `<InstallDir>\\app\\ollama.exe` layout across custom drives (E:, X:, Z:) on zero-subprocess fast path
+  const fastWin = discoverWindowsOllamaCandidates({
+    env: { LOCALAPPDATA: 'C:\\Users\\user\\AppData\\Local', PATH: 'C:\\Windows\\System32' },
+    mountedDrives: ['C:', 'E:', 'X:'],
+    existsSync: (p) => p.toLowerCase() === 'e:\\ollama\\app\\ollama.exe',
+  });
+  assert.ok(fastWin.candidates.some((c) => c.toLowerCase() === 'e:\\ollama\\app\\ollama.exe'), 'Must include <drive>:\\ollama\\app\\ollama.exe');
+  assert.ok(fastWin.candidates.some((c) => c.toLowerCase() === 'x:\\ollama\\app\\ollama.exe'), 'Must include dynamic mounted drive <drive>:\\ollama\\app\\ollama.exe');
+
+  // 2. Rejects tampered Windows engine zip when streaming SHA-256 mismatches official sha256sum.txt
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v108-winzip-'));
+  const zipBytes = Buffer.from('FAKE-TAMPERED-ZIP-PAYLOAD');
+  const expectedGoodSha = '29af00634c3e9122d0c48bc4973b96b5a1fd62ce359b0a25043c36c522bfc891';
+  const mockCdn = http.createServer((req, res) => {
+    if (req.url === '/sha256sum.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(`${expectedGoodSha}  ./ollama-windows-amd64.zip\n`);
+    }
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': String(zipBytes.length) });
+    res.end(zipBytes);
+  });
+  await new Promise((r) => mockCdn.listen(0, '127.0.0.1', r));
+  const baseCdn = `http://127.0.0.1:${mockCdn.address().port}`;
+  try {
+    await assert.rejects(
+      () =>
+        ensureLocalOllamaRunning({
+          ollama: new OllamaClient('http://127.0.0.1:1'),
+          config: { ollamaUrl: 'http://127.0.0.1:1', profileDir: tmp },
+          platform: 'win32',
+          arch: 'x64',
+          fsRootsOverride: { applicationsDirs: [] },
+          downloadUrlsOverride: { win32: `${baseCdn}/ollama-windows-amd64.zip`, win32Sha256Url: `${baseCdn}/sha256sum.txt` },
+          skipSignatureVerify: false,
+        }),
+      /SHA-256 mismatch/,
+    );
+  } finally {
+    await new Promise((r) => mockCdn.close(r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 3. Verify CREATE_NO_WINDOW contract (`detached: platform !== 'win32'` + `windowsHide: true`) so Windows never flashes black consoles
+  const hwSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'hardware_advisor.mjs'), 'utf8');
+  assert.ok(hwSrc.includes("detached: platform !== 'win32', stdio: 'ignore', windowsHide: true"), 'startInstalledLocalEngine must avoid DETACHED_PROCESS on win32 so CREATE_NO_WINDOW applies');
 });

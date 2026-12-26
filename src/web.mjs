@@ -164,6 +164,7 @@ export async function fetchUrlViaHeadlessBrowser(
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
+      windowsHide: true,
       env: {
         PATH: process.env.PATH || '/usr/bin:/bin',
         HOME: tmpProfile,

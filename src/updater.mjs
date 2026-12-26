@@ -384,7 +384,7 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
       } else {
         const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
         const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
-        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+        spawn(cmd, args, { detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore' }).unref();
       }
     } catch {}
   }

@@ -458,7 +458,7 @@ export function createGoblinServer(overrides = {}) {
       }
     }
   };
-  const spawnDetachedQuiet = (bin, bArgs) => { const c = spawn(bin, bArgs, { shell: false, detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); };
+  const spawnDetachedQuiet = (bin, bArgs) => { const c = spawn(bin, bArgs, { shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); };
   const playNativeMacChime = (kind = 'reminder') => {
     if (process.platform !== 'darwin' || isTestEphemeral || process.env.GOBLIN_DISABLE_SOUND === '1' || db.getSettings().sound_alerts_enabled === false) return;
     spawnDetachedQuiet('/usr/bin/afplay', ['-v', '0.55', `/System/Library/Sounds/${kind === 'approval' ? 'Tink.aiff' : 'Glass.aiff'}`]);
@@ -1528,7 +1528,7 @@ export function createGoblinServer(overrides = {}) {
         const dryRun = Boolean(body?.dry_run === true || overrides.openUrlDryRun);
         if (!dryRun) {
           const [bin, bArgs] = process.platform === 'darwin' ? ['/usr/bin/open', [parsed.href]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', parsed.href]] : ['xdg-open', [parsed.href]];
-          const child = spawn(bin, bArgs, { shell: false, detached: true, stdio: 'ignore' });
+          const child = spawn(bin, bArgs, { shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore' });
           child.on('error', () => {}); child.unref();
         }
         return sendJson(res, 200, { ok: true, url: parsed.href, dry_run: dryRun });

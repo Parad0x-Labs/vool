@@ -1,6 +1,6 @@
-# VOOL Goblin (`v1.0.7`) — Architecture & Module Map
+# VOOL Goblin (`v1.0.8`) — Architecture & Module Map
 
-VOOL Goblin Edition (`1.0.7`) is split into three clean, auditable layers (`< 40K` core engine LOC in `src/`, `< 700` LOC Rust Tauri shell, and 8 vanilla DOM/CSS files in `public/` — `0` npm dependencies):
+VOOL Goblin Edition (`1.0.8`) is split into three clean, auditable layers (`< 40K` core engine LOC in `src/`, `< 700` LOC Rust Tauri shell, and 8 vanilla DOM/CSS files in `public/` — `0` npm dependencies):
 
 1. **Zero-Dependency Node.js 22 Runtime (`src/`)** — Pure Node.js `>=22.13.0` ESM server (`node:http`, `node:sqlite`, `node:crypto`, `node:zlib`), loopback-only on `127.0.0.1:41866` with `stdin` session-token handshake (`0` tokens in `ps eww`).
 2. **CSP-Clean Vanilla Workbench Frontend (`public/`)** — Zero-framework, zero-bundler DOM UI served under `script-src 'self'; style-src 'self'` (`0` `.innerHTML` sinks, `0` inline `style=""` attributes, 8-language `i18n.js`).
@@ -28,7 +28,7 @@ flowchart TD
 | Module | Responsibility |
 | :--- | :--- |
 | `src/server.mjs` | Loopback `node:http` server, `stdin` session-token auth, strict CSP headers, null-origin sandboxed `.html` preview, REST & SSE streaming, single-provider secret verifier, Action PIN gates, `/healthz`. |
-| `src/config.mjs` | Release provenance (`1.0.7`), default port `41866`, and storage-mode resolution (`portable` vs `OS AppData`). |
+| `src/config.mjs` | Release provenance (`1.0.8`), default port `41866`, and storage-mode resolution (`portable` vs `OS AppData`). |
 | `src/db.mjs` | Built-in `node:sqlite` (`DatabaseSync`) schema, chats, turns, tool receipts, settings (`standard` / `workspace_yolo` / `host_yolo`), Global Rules, and scoped grants. |
 | `src/chat_runtime.mjs` | Single-model agent loop, byte-identical static prefix builder (`F018-10`), `tools_enabled: false` `KYU` continuity, live turn queueing, and telemetry. |
 | `src/authority.mjs` | Cryptographic preimage-bound approval pause/resume cards, `PERM: YOLO` read-only host diagnostic auto-allowance, 15-minute scoped single-command grants, and replay prevention (`409`). |
