@@ -708,9 +708,9 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
           const sumsRes = await fetchImpl(sumsUrl, { headers: { 'User-Agent': `VOOL/${APP_VERSION}` }, redirect: 'follow', signal: AbortSignal.timeout(12_000) });
           if (sumsRes.ok) {
             const sumsTxt = await sumsRes.text();
-            const m = sumsTxt.match(new RegExp(`^([a-f0-9]{64})\\s+(?:\\./)?${zipName.replace(/\./g, '\\.')}\\s*$`, 'mi'));
-            if (m) {
-              if (dlRes.sha256.toLowerCase() !== m[1].toLowerCase()) {
+            const hit = sumsTxt.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((p) => p.length >= 2 && /^[a-f0-9]{64}$/i.test(p[0]) && p[1].replace(/^(?:\.\/|\*)/, '').toLowerCase() === zipName.toLowerCase());
+            if (hit) {
+              if (dlRes.sha256.toLowerCase() !== hit[0].toLowerCase()) {
                 try { fs.rmSync(partZip, { force: true }); } catch {}
                 throw new Error('SHA-256 mismatch on downloaded Windows GPU engine archive.');
               }

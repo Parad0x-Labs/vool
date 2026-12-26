@@ -282,6 +282,7 @@ function runGit(args, cwd = REPO_ROOT) {
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 3000,
       windowsHide: true,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
     });
   } catch {
     return null;
