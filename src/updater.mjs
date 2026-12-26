@@ -406,19 +406,30 @@ export function installVerifiedMacOsUpdate({ profileDir, filename, targetAppPath
     return { ok: false, error_code: 'target_not_writable', error: `No write permission to ${path.dirname(destApp)} — use Open Verified Installer (.dmg) instead.` };
   }
   if (!dryRun) {
-    const script = [
-      'MNT="/tmp/vool-upd-$$"; STG="${2}.new.$$"; trap "/usr/bin/hdiutil detach \\"$MNT\\" -force >/dev/null 2>&1 || true; rm -rf \\"$STG\\"" EXIT',
-      '/usr/bin/hdiutil attach "$1" -nobrowse -readonly -mountpoint "$MNT" >/dev/null 2>&1 || exit 1',
-      '[ -f "$MNT/VOOL.app/Contents/Info.plist" ] || exit 1',
-      '/usr/bin/ditto "$MNT/VOOL.app" "$STG" && /usr/bin/hdiutil detach "$MNT" -force >/dev/null 2>&1 || true',
-      '/usr/bin/xattr -dr com.apple.quarantine "$STG" >/dev/null 2>&1 || true',
-      '[ -f "$STG/Contents/Info.plist" ] || exit 1',
-      'if [ "$3" -gt 1 ] && /bin/ps -p "$3" -o comm= 2>/dev/null | /usr/bin/grep -qi vool; then /bin/kill -TERM "$3" 2>/dev/null || true; fi',
-      '/bin/kill -TERM "$4" 2>/dev/null || true',
-      'for _i in 1 2 3 4 5 6; do /bin/kill -0 "$3" 2>/dev/null || break; /bin/sleep 0.4; done',
-      '/bin/rm -rf "$2" && /bin/mv "$STG" "$2" && trap - EXIT && /usr/bin/open "$2"',
-    ].join('; ');
-    spawn('/bin/sh', ['-c', script, 'vool-upd', verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid)], {
+    const helperJs = [
+      'const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), { execFileSync } = require("node:child_process");',
+      'const [, dmg, dest, ppidStr, pidStr] = process.argv;',
+      'const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "vool-upd-mnt-")), stg = `${dest}.new.${process.pid}`;',
+      'const detach = () => { try { execFileSync("/usr/bin/hdiutil", ["detach", mnt, "-force"], { stdio: "ignore" }); } catch {} try { fs.rmdirSync(mnt); } catch {} };',
+      'try {',
+      '  execFileSync("/usr/bin/hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-mountpoint", mnt], { stdio: "ignore" });',
+      '  const srcApp = path.join(mnt, "VOOL.app");',
+      '  if (!fs.existsSync(path.join(srcApp, "Contents", "Info.plist"))) throw new Error("missing bundle");',
+      '  execFileSync("/usr/bin/ditto", [srcApp, stg], { stdio: "ignore" });',
+      '  detach();',
+      '  try { execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stg], { stdio: "ignore" }); } catch {}',
+      '  if (!fs.existsSync(path.join(stg, "Contents", "Info.plist"))) throw new Error("stage incomplete");',
+      '  const ppid = Number(ppidStr) || 0, npid = Number(pidStr) || 0;',
+      '  if (ppid > 1) { try { const c = execFileSync("/bin/ps", ["-p", String(ppid), "-o", "comm="], { encoding: "utf8" }); if (/vool/i.test(c)) process.kill(ppid, "SIGTERM"); } catch {} }',
+      '  if (npid > 1) { try { process.kill(npid, "SIGTERM"); } catch {} }',
+      '  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));',
+      '  for (let i = 0; i < 8 && ppid > 1; i++) { try { process.kill(ppid, 0); Atomics.wait(sleepBuf, 0, 0, 350); } catch { break; } }',
+      '  fs.rmSync(dest, { recursive: true, force: true });',
+      '  fs.renameSync(stg, dest);',
+      '  execFileSync("/usr/bin/open", [dest], { stdio: "ignore" });',
+      '} catch { detach(); try { fs.rmSync(stg, { recursive: true, force: true }); } catch {} process.exit(1); }',
+    ].join('\n');
+    spawn(process.execPath, ['-e', helperJs, verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid)], {
       detached: true, stdio: 'ignore',
     }).unref();
   }
