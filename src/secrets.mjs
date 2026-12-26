@@ -14,6 +14,7 @@ export const LEGACY_FALLBACK_SERVICE_NAMES = Object.freeze([
 ]);
 export const ALLOWED_SECRET_KEYS = Object.freeze([
   'openrouter_api_key',
+  'exa_api_key',
   'brave_search_api_key',
   'tavily_api_key',
   'phone_ntfy_topic',
@@ -90,6 +91,7 @@ export function detectLinuxSecretToolPath(candidates = ['/usr/bin/secret-tool', 
 
 const SECRET_KEY_LABELS = Object.freeze({
   openrouter_api_key: 'OpenRouter API Key',
+  exa_api_key: 'Exa AI Search API Key',
   brave_search_api_key: 'Brave Search API Key',
   tavily_api_key: 'Tavily Search API Key',
 });
@@ -163,6 +165,7 @@ export function buildOsSecretStoreCatalog({
     platform,
     service_name: serviceName,
     openrouter_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openrouter_api_key', serviceName, hasSecretTool }),
+    exa_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'exa_api_key', serviceName, hasSecretTool }),
     brave_search_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'brave_search_api_key', serviceName, hasSecretTool }),
     tavily_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'tavily_api_key', serviceName, hasSecretTool }),
   };

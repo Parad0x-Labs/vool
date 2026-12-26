@@ -379,10 +379,48 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
   }
   if (!dryRun) {
     try {
-      const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
-      const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
-      spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+      if (process.platform === 'win32' && openInstaller && cleanName.toLowerCase().endsWith('.exe')) {
+        spawn(targetPath, [], { detached: true, stdio: 'ignore' }).unref();
+      } else {
+        const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
+        const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
+        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+      }
     } catch {}
   }
   return { ok: true, revealed: true, file_path: targetPath, updates_dir: updatesDir };
+}
+
+export function installVerifiedMacOsUpdate({ profileDir, filename, targetAppPath = null, dryRun = false } = {}) {
+  const verifyRes = revealVerifiedUpdatePackage({ profileDir, filename, dryRun: true });
+  if (!verifyRes.ok) return verifyRes;
+  if (process.platform !== 'darwin' || !String(filename || '').toLowerCase().endsWith('.dmg')) {
+    return { ok: false, error_code: 'unsupported_platform', error: 'In-place .dmg install is only supported on macOS.' };
+  }
+  const execIdx = String(process.execPath || '').indexOf('.app/Contents/MacOS/');
+  const destApp = path.resolve(targetAppPath || (execIdx > 0 ? process.execPath.slice(0, execIdx + 4) : '/Applications/VOOL.app'));
+  if (!destApp.endsWith('.app')) return { ok: false, error_code: 'invalid_target_app', error: 'Target install path must end in .app.' };
+  try {
+    fs.accessSync(path.dirname(destApp), fs.constants.W_OK);
+  } catch {
+    return { ok: false, error_code: 'target_not_writable', error: `No write permission to ${path.dirname(destApp)} — use Open Verified Installer (.dmg) instead.` };
+  }
+  if (!dryRun) {
+    const script = [
+      'MNT="/tmp/vool-upd-$$"; STG="${2}.new.$$"; trap "/usr/bin/hdiutil detach \\"$MNT\\" -force >/dev/null 2>&1 || true; rm -rf \\"$STG\\"" EXIT',
+      '/usr/bin/hdiutil attach "$1" -nobrowse -readonly -mountpoint "$MNT" >/dev/null 2>&1 || exit 1',
+      '[ -f "$MNT/VOOL.app/Contents/Info.plist" ] || exit 1',
+      '/usr/bin/ditto "$MNT/VOOL.app" "$STG" && /usr/bin/hdiutil detach "$MNT" -force >/dev/null 2>&1 || true',
+      '/usr/bin/xattr -dr com.apple.quarantine "$STG" >/dev/null 2>&1 || true',
+      '[ -f "$STG/Contents/Info.plist" ] || exit 1',
+      'if [ "$3" -gt 1 ] && /bin/ps -p "$3" -o comm= 2>/dev/null | /usr/bin/grep -qi vool; then /bin/kill -TERM "$3" 2>/dev/null || true; fi',
+      '/bin/kill -TERM "$4" 2>/dev/null || true',
+      'for _i in 1 2 3 4 5 6; do /bin/kill -0 "$3" 2>/dev/null || break; /bin/sleep 0.4; done',
+      '/bin/rm -rf "$2" && /bin/mv "$STG" "$2" && trap - EXIT && /usr/bin/open "$2"',
+    ].join('; ');
+    spawn('/bin/sh', ['-c', script, 'vool-upd', verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid)], {
+      detached: true, stdio: 'ignore',
+    }).unref();
+  }
+  return { ok: true, installing: true, file_path: verifyRes.file_path, target_app: destApp };
 }

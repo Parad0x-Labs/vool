@@ -67,7 +67,6 @@ function extractLeadingShellBinary(command) {
   }
   return '';
 }
-
 function stripInjectedContinuityHeaders(text) {
   if (typeof text !== 'string' || !text) return text;
   let out = text;
@@ -88,7 +87,6 @@ function stripInjectedContinuityHeaders(text) {
   }
   return out.trim();
 }
-
 const CLOUD_MEMORY_SAVED_LOCALLY_NOTE =
   'Saved locally on this device. Stored preference keys/values are withheld from cloud wire payloads by cloud_memory_policy=exclude_all. Do not retry memory_remember and do not claim saving failed; confirm it was saved locally and note that future cloud chats will not recall local memory unless scoped cloud consent (ordinary_only) is enabled in Personal Memory settings.';
 const CLOUD_HISTORICAL_RECALL_REDACTED_NOTE =
@@ -307,7 +305,6 @@ export function buildImmutableWireToolHistory(activeMessages, secretStore = null
   if (pairs.length === 0 || totalChars > maxTotalChars) return null;
   return pairs;
 }
-
 /**
  * Deterministic runtime execution summary derived strictly from SQLite tool_calls
  * and operation_plans — never from generated assistant Markdown or JSON prose.
@@ -534,7 +531,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
       });
     }
   }
-
   const succeededCount = calls.filter(
     (c) =>
       c.status === 'ok' &&
@@ -579,7 +575,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
   } else {
     outcome = 'read_only_verified';
   }
-
   const fmtAuthTag = (perm) => {
     if (perm === 'approved_allow_once') return ' via Allow Once';
     if (perm === 'approved_allow_keep_both') return ' via Save & Keep Both';
@@ -596,7 +591,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
     const meta = sz || hash ? ` (${sz}${hash})` : '';
     return `${m.tool_name}${fmtTargets(m.target_paths)}${meta}${fmtAuthTag(m.permission_decision)}`;
   };
-
   const planList = Array.isArray(plans) ? plans : [];
   const allGovernedCommitted = [
     ...fileMutations,
@@ -625,7 +619,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
     cancelled_count: cancelledCount,
     authority_mismatch_detected: authorityMismatchDetected,
   };
-
   const folderAccessChanges = configChanges.filter((c) => c.tool_name === 'fs_request_folder_access');
   const skillChanges = configChanges.filter((c) => c.tool_name === 'ext_skill_save');
   const appearanceChanges = configChanges.filter(
@@ -658,7 +651,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
       );
     }
   };
-
   let summaryLine;
   if (outcome === 'no_tools_used') {
     summaryLine = 'No tools executed in this turn.';
@@ -744,7 +736,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
     const absentNote = absentCount > 0 ? ` (${absentCount} verified absent)` : '';
     summaryLine = `Read-only — ${readsAndQueries.length} read/query call${readsAndQueries.length === 1 ? '' : 's'} verified${absentNote}; 0 files modified.`;
   }
-
   return {
     transport_status: status,
     outcome,
@@ -771,7 +762,6 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
       'Derived strictly from runtime tool records (execution outcome and permission basis); distinguishes raw execution from explicit user approval and does not verify unexecuted claims in model prose.',
   };
 }
-
 /**
  * Compact deterministic lifecycle receipt persisted immutably onto cancelled, failed, or
  * plan-interrupted turns so the subsequent replacement/queued turn knows the exact prior
@@ -843,7 +833,6 @@ export function buildCompactLifecycleHistoryNote({
       );
     }
   }
-
   if (parts.length === 0) {
     const mutDone = callList.filter(
       (c) => c.status === 'ok' && (FILE_MUTATION_TOOLS.has(c.tool_name) || c.tool_name === 'shell_run'),
@@ -858,10 +847,8 @@ export function buildCompactLifecycleHistoryNote({
       parts.push('No file or command mutations committed.');
     }
   }
-
   return `[Runtime lifecycle record for prior turn: status=${status}${errorCode ? ` (${errorCode})` : ''}. ${parts.join(' ')}]`;
 }
-
 /**
  * Strips redundant path/boilerplate noise from model wire observations while
  * keeping 100% lossless observations stored in SQLite tool_calls and operation_plans.
@@ -886,7 +873,6 @@ export function normalizeWebSearchTokens(query) {
       .filter((t) => t.length >= 2 && !WEB_SEARCH_STOPWORDS.has(t)),
   )];
 }
-
 export function isNearDuplicateWebQuery(newTokens, priorTokenSets) {
   if (!Array.isArray(newTokens) || newTokens.length < 2) return false;
   const setA = new Set(newTokens);
@@ -904,7 +890,6 @@ export function isNearDuplicateWebQuery(newTokens, priorTokenSets) {
   }
   return false;
 }
-
 function compactTextPreservingWords(raw, maxChars) {
   if (typeof raw !== 'string') return { text: '', truncated: false };
   const cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -916,7 +901,6 @@ function compactTextPreservingWords(raw, maxChars) {
   const cut = lastSpace >= Math.floor(maxChars * 0.7) ? hardSlice.slice(0, lastSpace) : hardSlice;
   return { text: `${cut.trimEnd()}…`, truncated: true };
 }
-
 export function compactObservationForWire(toolName, obs) {
   if (!obs || typeof obs !== 'object') return obs;
   const copy = { ...obs };
@@ -1060,7 +1044,6 @@ export function compactObservationForWire(toolName, obs) {
   }
   return copy;
 }
-
 /**
  * Typed, lossless-ID history compaction for prior completed turns.
  * NEVER truncates opaque identifiers (deletion_id, effect_id, plan_id) or full
@@ -1292,10 +1275,8 @@ export function compactObservationForHistory(toolName, obs) {
       }
     }
   }
-
   return JSON.stringify(slim);
 }
-
 export function buildCompactToolSchemas({
   webEnabled = true,
   continuityEnabled = false,
@@ -1689,7 +1670,6 @@ export function buildCompactToolSchemas({
       },
     });
   }
-
   if (appearanceToolEnabled) {
     base.push({
       type: 'function',
@@ -1710,10 +1690,8 @@ export function buildCompactToolSchemas({
       },
     });
   }
-
   return base;
 }
-
 export const ALLOWED_TOOL_NAMES = new Set(
   buildCompactToolSchemas({
     webEnabled: true,
@@ -1773,7 +1751,6 @@ export function extractToolProposals({ response, modelSupportsNativeTools }) {
     }
     return { origin: 'native', proposals, rejectedReason: null };
   }
-
   // Negotiated strict text-only envelope: ENTIRE trimmed response must be exact envelope JSON.
   const trimmed = String(response.contentText || '').trim();
   if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
@@ -1815,7 +1792,6 @@ export function extractToolProposals({ response, modelSupportsNativeTools }) {
   }
   return { origin: 'strict_text_envelope', proposals, rejectedReason: null };
 }
-
 function containsKnownHostSecret(val, secretStore, depth = 0) {
   if (!secretStore || val == null || depth > 8) return false;
   if (typeof val === 'string') {
@@ -1832,7 +1808,6 @@ function containsKnownHostSecret(val, secretStore, depth = 0) {
   }
   return false;
 }
-
 function redactValueForLedger(val, secretStore, keyHint = null, depth = 0) {
   if (val == null || depth > 8) return val;
   if (typeof val === 'string') {
@@ -1855,7 +1830,6 @@ function redactValueForLedger(val, secretStore, keyHint = null, depth = 0) {
   }
   return val;
 }
-
 function redactArgsForLedger(args, secretStore = null) {
   const out = {};
   for (const [k, v] of Object.entries(args || {})) {
@@ -1864,14 +1838,12 @@ function redactArgsForLedger(args, secretStore = null) {
   }
   return out;
 }
-
 function digestArgs(toolName, args) {
   return crypto
     .createHash('sha256')
     .update(JSON.stringify({ toolName, args: args || {} }))
     .digest('hex');
 }
-
 function compareFiles(workspaceRoot, pathA, pathB) {
   // Authorize BOTH paths before reading either
   const a = safeReadBytes(workspaceRoot, pathA);
@@ -1894,7 +1866,6 @@ function compareFiles(workspaceRoot, pathA, pathB) {
       if (diffs.length >= 60) break;
     }
   }
-
   return {
     ok: true,
     file_a: { relative_path: a.relative_path, size_bytes: a.size_bytes, sha256: a.sha256 },
@@ -1905,7 +1876,6 @@ function compareFiles(workspaceRoot, pathA, pathB) {
     differences_truncated: diffs.length >= 60,
   };
 }
-
 export class ToolExecutor {
   constructor({
     db,
@@ -1943,11 +1913,9 @@ export class ToolExecutor {
       appearanceToolEnabled: Boolean(this.labFlags.appearanceTool),
     });
   }
-
   #compactObservationForHistory(toolName, obs) {
     return compactObservationForHistory(toolName, obs);
   }
-
   /**
    * Replay ultra-compact native (assistant tool_calls -> tool result) receipts
    * immutably for completed turns. Keeping every completed turn's compacted
@@ -2108,7 +2076,6 @@ export class ToolExecutor {
       };
     });
   }
-
   clearChatWebRegistry(chatId) { if (chatId) this.chatWebRegistries.delete(chatId); }
 
   #getChatWebRegistry(chatId, seedEntries = null) {
@@ -2133,7 +2100,6 @@ export class ToolExecutor {
     }
     return reg;
   }
-
   #assignWebResultId(reg, item) {
     if (!reg || !item || !item.url) return;
     const rid = `r${typeof reg.nextId === 'number' ? reg.nextId++ : (reg.nextId = reg.size + 2, reg.nextId - 1)}`;
@@ -2141,7 +2107,6 @@ export class ToolExecutor {
     reg.set(rid, { url: item.url, title: item.title || '', do_not_fetch: item.fetchable_directly === false });
     while (reg.size > 64) reg.delete(reg.keys().next().value);
   }
-
   #buildToolSystemPrompt({
     chat,
     settings,
@@ -2188,7 +2153,6 @@ export class ToolExecutor {
       );
       appStaticLines.push(`Available tools: ${JSON.stringify(activeSchemas.map((t) => t.function))}`);
     }
-
     const wsState = chat.workspace_root
       ? 'Workspace: bound.'
       : 'Workspace: unselected (ask user to pick a workspace before file/shell ops).';
@@ -2227,7 +2191,6 @@ export class ToolExecutor {
     if (globalRulesText) {
       volatileLines.push(globalRulesText);
     }
-
     const appStaticText = appStaticLines.join('\n\n');
     const volatileTail = volatileLines.join('\n\n');
     // RC10 Part 3.1: ext_skill_read & ext_skill_run schemas are 100% static (zero user skill IDs in enum),
@@ -2246,7 +2209,6 @@ export class ToolExecutor {
       explicitCacheEligible,
     };
   }
-
   #ensureWorkspaceReadyForChat(chat) {
     const liveChat = (chat?.id && this.db?.getChat(chat.id)) || chat;
     if (!liveChat?.workspace_root) {
@@ -2272,7 +2234,6 @@ export class ToolExecutor {
     }
     return resolveWorkspaceRoot(wsAbs, { createIfMissing: false });
   }
-
   async runToolEnabledTurn({
     chat,
     turn,
@@ -2348,7 +2309,6 @@ export class ToolExecutor {
       const effective = memoryOff || expired ? 'exclude_all' : cfg;
       return { effective, memoryOff, expired, expiresAt: exp };
     };
-
     let turn1PinnedMemSnap = Array.isArray(resumeContext?.turn1PinnedMemSnap) ? resumeContext.turn1PinnedMemSnap : null;
     const computeSystemStateForSettings = (curSettings) => {
       const curContPol = this.continuity ? this.continuity.getPolicies(curSettings) : null;
@@ -2370,7 +2330,6 @@ export class ToolExecutor {
       } else {
         curMem = this.memory.listActive(this.config.ownerId);
       }
-
       // Preserve static system prompt across turns only when all Tier-1 memory changes since Turn 1
       // are purely additive in-chat saves AND cloud memory is still permitted!
       let effMem = curMem;
@@ -2429,7 +2388,6 @@ export class ToolExecutor {
         continuityActive: curContActive,
       };
     };
-
     const initSysState = computeSystemStateForSettings(settings);
     if (!priorTurns?.length && !turn1PinnedMemSnap) turn1PinnedMemSnap = initSysState.effectiveMemoryForSystem.map((m) => ({ key: m.key, value: m.value, source_chat_id: m.source_chat_id }));
     let tier1Meta = initSysState.tier1Meta;
@@ -2539,7 +2497,6 @@ export class ToolExecutor {
         followup_surfaced_subject: dueFollowup?.subject || null,
       };
     }
-
     // Build wire-safe prompt state revalidating LIVE cloud consent & LIVE extension revocations
     // before EVERY transmission, step continuation, and HTTP 429 retransmission!
     const buildTransmissionBundle = (allowToolsForCall, currentActiveMsgs = activeMessages) => {
@@ -2599,7 +2556,6 @@ export class ToolExecutor {
         prefixMetrics,
       };
     };
-
     let step = resumeContext?.step ?? 0;
     let providerCallIndex = this.db.listProviderCallsForTurn(turn.id).length;
     let toolCallIndex = this.db.listToolCallsForTurn(turn.id).length;
@@ -2681,7 +2637,6 @@ export class ToolExecutor {
         });
       }
     };
-
     // If resuming from an approval decision or user continuation, finish any pending queued calls first
     if (resumeContext?.remainingCalls && resumeContext.remainingCalls.length > 0) {
       const batchOutcome = await this.#executeProposalBatch({
@@ -2754,7 +2709,6 @@ export class ToolExecutor {
         }
       }
     }
-
     while (step < maxSteps) {
       if (runState.cancelled) {
         return this.#finalizeTurn({
@@ -2778,7 +2732,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       step += 1;
       let isForcedFinal = forceTextOnlyNext;
       // Preserve tools in the prompt prefix on forced-final synthesis (post-denial / recovery)
@@ -2793,7 +2746,6 @@ export class ToolExecutor {
         lastBundle = buildTransmissionBundle(allowToolsForCall, activeMessages);
         return lastBundle.budget;
       };
-
       let budget = computeBudget();
 
       // Proactive multi-step headroom guard: calibrate chars/4 estimate against the provider's
@@ -2832,7 +2784,6 @@ export class ToolExecutor {
         dropToolsOnForcedFinal = false;
         if (!pendingRetryReason) pendingRetryReason = 'context_headroom_final_synthesis';
       }
-
       // Overflow recovery for multi-step active tool loops (toolCallIndex >= 2):
       // compact ONLY earlier verbose tool observations (never the latest one) and force final
       // synthesis so completed multi-step work is not discarded with empty context_exhausted.
@@ -2871,7 +2822,6 @@ export class ToolExecutor {
           }
         }
       }
-
       lastBudgetSummary = {
         fit: budget.fit,
         reason: budget.reason,
@@ -2892,7 +2842,6 @@ export class ToolExecutor {
         kept_turns: budget.kept_turns,
         truncated: budget.truncated,
       };
-
       if (!budget.fit) {
         return this.#finalizeTurn({
           turn,
@@ -2915,7 +2864,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       providerCallIndex += 1;
       const callRole = providerCallIndex === 1 ? 'primary' : isForcedFinal ? 'final_synthesis' : 'continuation';
       const retryReason = pendingRetryReason || (forceTextOnlyNext ? 'duplicate_failure_circuit_breaker' : null);
@@ -3087,7 +3035,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       if (streamRes.reportedModel) {
         lastReportedModel = streamRes.reportedModel;
       }
@@ -3118,7 +3065,6 @@ export class ToolExecutor {
       if (streamRes.usage.total_duration_ns !== null) {
         totalOllamaMs += Math.round(streamRes.usage.total_duration_ns / 1e6);
       }
-
       const continuationReason = retryReason || null;
       const transportRetryCount = Number(streamRes.retryCount || 0);
       const transportRetryReason = streamRes.lastRetryReason || null;
@@ -3159,7 +3105,6 @@ export class ToolExecutor {
         status: streamRes.aborted ? 'cancelled' : streamRes.completedCleanly ? 'completed' : 'failed',
         error_message: streamRes.aborted ? 'Cancelled by user' : null,
       });
-
       if (streamRes.aborted || runState.cancelled) {
         this.authority.cancelPendingPlansForTurn(turn.id);
         return this.#finalizeTurn({
@@ -3185,7 +3130,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       if (!streamRes.completedCleanly) {
         return this.#finalizeTurn({
           turn,
@@ -3208,7 +3152,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       const rawExtracted = isForcedFinal
         ? { origin: 'none', proposals: [], rejectedReason: null }
         : extractToolProposals({ response: streamRes, modelSupportsNativeTools });
@@ -3236,7 +3179,6 @@ export class ToolExecutor {
           extracted = { ...rawExtracted, proposals: allowedProps };
         }
       }
-
       if (extracted.proposals.length === 0) {
         if (!modelSupportsNativeTools && !emittedNonNativeText && streamRes.contentText) {
           onEvent('content_delta', { turn_id: turn.id, text: streamRes.contentText });
@@ -3351,7 +3293,6 @@ export class ToolExecutor {
             onEvent,
           });
         }
-
         // Canonical single finalization — distinguish finish_reason === 'length' truncation from full completion!
         const hitLengthCap = streamRes.doneReason === 'length';
         return this.#finalizeTurn({
@@ -3385,7 +3326,6 @@ export class ToolExecutor {
           onEvent,
         });
       }
-
       // Preserve brief live narration the model emitted alongside tool calls so the UI shows
       // an ongoing progress trail instead of wiping status messages when Call #2+ begins.
       const interimNote =
@@ -3408,7 +3348,6 @@ export class ToolExecutor {
           text: clippedNote,
         });
       }
-
       // Record assistant message with tool_calls in activeMessages (preserving exact role alternation!).
       // Preserve in-turn thinking on Ollama tool-call turns so Qwen3.5 keeps active KV prefix warm
       // across tool steps (buildImmutableWireToolHistory strips thinking on completed cross-turn storage).
@@ -3436,7 +3375,6 @@ export class ToolExecutor {
           },
         })),
       });
-
       const batchOutcome = await this.#executeProposalBatch({
         chat,
         turn,
@@ -3507,7 +3445,6 @@ export class ToolExecutor {
         }
       }
     }
-
     // Reached step budget: if forward progress occurred and we're NOT stuck in a duplicate-failure loop,
     // pause cleanly as 'needs_continuation' so the user can inspect Activity and explicitly continue!
     if (forwardProgressCount > 0 && !forceTextOnlyNext) {
@@ -3596,7 +3533,6 @@ export class ToolExecutor {
       onEvent('turn_needs_continuation', { turn: paused, step, max_steps: maxSteps });
       return paused;
     }
-
     return this.#finalizeTurn({
       turn,
       pinnedProvider,
@@ -3618,7 +3554,6 @@ export class ToolExecutor {
       onEvent,
     });
   }
-
   async continuePausedTurn({ chatId, turnId, extraSteps = 8, chatRuntime, onEvent = () => {} }) {
     const chat = this.db.getChat(chatId);
     if (!chat) {
@@ -3642,7 +3577,6 @@ export class ToolExecutor {
       e.statusCode = 409;
       throw e;
     }
-
     const cont = turn.continuation_state;
     const pinnedProvider = turn.provider || chat.provider || 'ollama';
     const pinnedModel = turn.requested_model;
@@ -3657,7 +3591,6 @@ export class ToolExecutor {
       phase: 'queued',
       lifecycleGeneration: turn.lifecycle_generation,
     });
-
     const decisionMono = performance.now();
     const decisionEpoch = Date.now();
     const prevT = cont.timingState || {};
@@ -3742,7 +3675,6 @@ export class ToolExecutor {
           throw waitErr;
         }
       }
-
       const freshChat = this.db.getChat(chatId);
       if (!freshChat) {
         finalSlotStatus = 'cancelled';
@@ -3773,7 +3705,6 @@ export class ToolExecutor {
             ? turn.disposition.progress_notes.slice()
             : [],
       };
-
       const nextActiveMessages = (cont.activeMessages || []).slice();
       const baseUserMsg = cont.baseInitialUserMessage
         ? { ...cont.baseInitialUserMessage }
@@ -3797,7 +3728,6 @@ export class ToolExecutor {
           nextActiveMessages[0] = { ...baseUserMsg };
         }
       }
-
       this.db.updateTurn(turn.id, {
         status: 'streaming',
         error_code: null,
@@ -3838,7 +3768,6 @@ export class ToolExecutor {
       slotLease?.release(finalSlotStatus);
     }
   }
-
   async #executeProposalBatch({
     chat,
     turn,
@@ -3910,7 +3839,6 @@ export class ToolExecutor {
       ) {
         return { toolCallIndex, succeededCount, pausedTurn: null, cancelledMidBatch: true, forceTextOnly };
       }
-
       const prop = proposals[i];
       const argsDigest = digestArgs(prop.name, prop.arguments);
 
@@ -3928,7 +3856,6 @@ export class ToolExecutor {
         });
         continue;
       }
-
       toolCallIndex += 1;
       const started = performance.now();
       const argsRedacted = redactArgsForLedger(prop.arguments, this.secretStore);
@@ -3939,7 +3866,6 @@ export class ToolExecutor {
         tool_name: prop.name,
         args: argsRedacted,
       });
-
       // Unknown tool or malformed JSON arguments -> deterministic structured tool error
       if (prop.parseError || !(ALLOWED_TOOL_NAMES.has(prop.name) || activeToolNameSet.has(prop.name))) {
         const errCode = prop.parseError ? 'invalid_arguments' : 'unknown_tool';
@@ -3979,7 +3905,6 @@ export class ToolExecutor {
         if (repeats >= 2) forceTextOnly = true;
         continue;
       }
-
       // Duplicate identical failing call circuit breaker
       if ((failedSignatureCounts.get(argsDigest) || 0) >= 2) {
         const obs = {
@@ -4013,7 +3938,6 @@ export class ToolExecutor {
         forceTextOnly = true;
         continue;
       }
-
       // Within-turn duplicate web call dedup + bounded per-turn web call budget:
       // prevents runaway 10-12 step web_search spin loops while keeping KV prefix warm for synthesis.
       let webSig = null;
@@ -4074,7 +3998,6 @@ export class ToolExecutor {
         }
         continue;
       }
-
       if (prop.name === 'web_search' && searchTokens && isNearDuplicateWebQuery(searchTokens, webBudgetState.searchTokenSets)) {
         webBudgetState.dedups = (webBudgetState.dedups || 0) + 1;
         const hitDedupCap = webBudgetState.dedups >= MAX_WEB_DEDUPS_PER_TURN;
@@ -4115,7 +4038,6 @@ export class ToolExecutor {
         }
         continue;
       }
-
       if (prop.name === 'web_search' || prop.name === 'web_fetch') {
         const totalWeb = (webBudgetState.searches || 0) + (webBudgetState.fetches || 0);
         // Reserve the final slot (#6) exclusively for web_fetch so search calls never starve an authoritative fetch
@@ -4179,7 +4101,6 @@ export class ToolExecutor {
           webBudgetState.fetches = (webBudgetState.fetches || 0) + 1;
         }
       }
-
       const outcome = await this.dispatchSingleTool({
         chat,
         turn,
@@ -4198,7 +4119,6 @@ export class ToolExecutor {
         prefetchedPromise: prefetchedWeb.get(i) || null,
         onEvent,
       });
-
       // Do not burn per-turn web fetch budget on zero-network pre-blocked aggregator redirect stubs,
       // and refund up to MAX_WEB_FAILURE_REFUNDS_PER_TURN fast failures (HTTP 404/410, JS shell, anti-bot challenge)!
       if (prop.name === 'web_fetch') {
@@ -4228,7 +4148,6 @@ export class ToolExecutor {
           }
         }
       }
-
       if (outcome.needsApproval) {
         // Guard against cancel racing with plan creation: NEVER park a cancelled turn into waiting_approval!
         if (
@@ -4311,7 +4230,6 @@ export class ToolExecutor {
         });
         return { toolCallIndex, succeededCount, pausedTurn, forceTextOnly };
       }
-
       onEvent('tool_call_result', { turn_id: turn.id, tool_call: outcome.toolCallRecord });
       if (prop.name === 'appearance_set' && outcome.observation?.ok && outcome.observation?.applied_appearance) {
         onEvent('appearance_updated', {
@@ -4352,7 +4270,6 @@ export class ToolExecutor {
         name: prop.name,
         content: JSON.stringify(compactObservationForWire(prop.name, outcome.observation)),
       });
-
       if (outcome.observation.ok) {
         succeededCount += 1;
         if (webSig) seenWebSignatures.add(webSig);
@@ -4362,10 +4279,8 @@ export class ToolExecutor {
         if (repeats >= 2) forceTextOnly = true;
       }
     }
-
     return { toolCallIndex, succeededCount, pausedTurn: null, forceTextOnly, dropToolsOnForcedFinal, retryReason };
   }
-
   /**
    * Executes one validated tool proposal through the single deterministic authority boundary.
    * For read-only / system / memory tools: executes immediately after confinement/provenance checks.
@@ -4426,7 +4341,6 @@ export class ToolExecutor {
       });
       return { needsApproval: false, toolCallRecord: rec, observation };
     };
-
     try {
       // ---- 1. Deterministic System Facts (+ Storage Inventory & Live Self-Awareness scope="self") ----
       if (toolName === 'system_info') {
@@ -4477,7 +4391,6 @@ export class ToolExecutor {
         });
         return recordFinished({ permissionDecision: 'allowed_readonly', observation: obs });
       }
-
       // ---- 1B. Generic Public Web Access (when enabled) ----
       if (toolName === 'web_search') {
         if (!webAllowed || !chat.web_enabled || effectiveSettings.web_access_enabled === false) {
@@ -4553,7 +4466,6 @@ export class ToolExecutor {
           observation: obs,
         });
       }
-
       if (toolName === 'web_fetch') {
         if (!webAllowed || !chat.web_enabled || effectiveSettings.web_access_enabled === false) {
           return recordFinished({
@@ -4614,7 +4526,6 @@ export class ToolExecutor {
           observation: obs,
         });
       }
-
       if (toolName === 'attachment_read') {
         const obs = readChatAttachment({
           db: this.db,
@@ -4636,7 +4547,6 @@ export class ToolExecutor {
           observation: obs,
         });
       }
-
       // ---- 2. Personal Memory (+ O(1) Continuity Policies & Consolidated Continuity Tool) ----
       if (toolName === 'memory_remember') {
         const res = this.continuity
@@ -4750,7 +4660,6 @@ export class ToolExecutor {
           errorCode: res.ok ? null : res.error_code || res.errors?.[0]?.code || 'memory_validation_failed',
         });
       }
-
       if (toolName === 'memory_recall') {
         if (this.continuity) {
           const obs = this.continuity.recallMemories({
@@ -4811,7 +4720,6 @@ export class ToolExecutor {
         const res = this.memory.recall({ ownerId, query: args.query || '' });
         return recordFinished({ permissionDecision: 'allowed_readonly', observation: res });
       }
-
       if (toolName === 'memory_forget') {
         const res = this.continuity
           ? this.continuity.forgetMemoryAndDependents({ ownerId, key: args.key })
@@ -4823,7 +4731,6 @@ export class ToolExecutor {
           errorCode: res.ok ? null : 'memory_forget_failed',
         });
       }
-
       if (toolName === 'continuity_manage') {
         if (!this.continuity) {
           return recordFinished({
@@ -4900,7 +4807,6 @@ export class ToolExecutor {
           errorCode: obs.ok ? null : obs.error_code || 'continuity_error',
         });
       }
-
       if (toolName === 'appearance_set') {
         if (!this.labFlags?.appearanceTool) {
           return recordFinished({
@@ -4988,7 +4894,6 @@ export class ToolExecutor {
           },
         });
       }
-
       // ---- 2B. Opt-in Local Skills & Local Stdio MCP Extensions ----
       if (toolName === 'ext_skill_save') {
         if (!this.extensionManager || !this.config?.profileDir) {
@@ -5089,7 +4994,6 @@ export class ToolExecutor {
         });
         return { needsApproval: true, plan, toolCallRecord: rec };
       }
-
       if (toolName === 'ext_skill_read') {
         if (!this.extensionManager) {
           return recordFinished({
@@ -5110,7 +5014,6 @@ export class ToolExecutor {
           observation: res,
         });
       }
-
       if (toolName === 'ext_skill_run') {
         if (!this.extensionManager) {
           return recordFinished({
@@ -5146,7 +5049,6 @@ export class ToolExecutor {
             },
           });
         }
-
         // Prevent blind retry spirals on repeated failing skill scripts / host commands (keyed on skill_id + entrypoint + args[0])
         const runBinKey = `${spec.skill_id}:${spec.entrypoint || spec.host_command || ''}:${spec.args?.[0] || ''}`;
         const priorSkillCalls = this.db.listToolCallsForTurn(turn.id) || [];
@@ -5184,7 +5086,6 @@ export class ToolExecutor {
             },
           });
         }
-
         let liveWsRoot = null;
         try {
           if (chat.workspace_root) {
@@ -5193,7 +5094,6 @@ export class ToolExecutor {
         } catch {
           liveWsRoot = null;
         }
-
         if (Array.isArray(spec.required_secrets) && spec.required_secrets.length > 0 && typeof this.secretStore?.refreshCache === 'function' && this.secretStore.mode !== 'memory') {
           const nowMs = Date.now(), isMissing = Array.isArray(spec.missing_secrets) && spec.missing_secrets.length > 0;
           if (isMissing || this.secretStore.mode === 'file' || nowMs - (this._lastSkillSecretRefreshAt || 0) > 1500) {
@@ -5261,7 +5161,6 @@ export class ToolExecutor {
             observation: chatWriteGranted || (fullYoloSkillAuto && spec.needs_approval) ? { ...execRes, permission_decision: decLabel } : execRes,
           });
         }
-
         // Write or unauthorized skill execution -> stage a single native approval card!
         const runCallId = newId('tc');
         const targetLabel = spec.entrypoint ? `${spec.skill_id}/${spec.entrypoint}` : `${spec.skill_id}/${spec.host_command}`;
@@ -5333,7 +5232,6 @@ export class ToolExecutor {
         });
         return { needsApproval: true, plan, toolCallRecord: rec };
       }
-
       if (typeof toolName === 'string' && toolName.startsWith('mcp__')) {
         if (!this.extensionManager) {
           return recordFinished({
@@ -5386,7 +5284,6 @@ export class ToolExecutor {
             },
           });
         }
-
         // P1-6: Extract VOOL-internal `require_approval` override and strip it before MCP schema validation/forwarding
         // unless the MCP server explicitly declared a `require_approval` parameter in its own schema.
         const toolRequestedExplicit = parseExplicitApprovalFlag(args.require_approval);
@@ -5417,7 +5314,6 @@ export class ToolExecutor {
             },
           });
         }
-
         const liveMcpPermMode = this.db.getSettings()?.default_permission_mode || settings?.default_permission_mode || 'standard';
         const allowReadOnlyDirect =
           ((auth.approval_mode === 'allow_readonly' && tool.annotations?.readOnlyHint === true) || liveMcpPermMode === 'host_yolo') &&
@@ -5444,7 +5340,6 @@ export class ToolExecutor {
             },
           });
         }
-
         // Default governed path: build immutable OperationPlan & pause for native Approve/Deny card!
         // Zero MCP subprocess is spawned until user clicks Allow Once.
         const mcpCallId = newId('tc');
@@ -5515,7 +5410,6 @@ export class ToolExecutor {
         });
         return { needsApproval: true, plan, toolCallRecord: rec };
       }
-
       // ---- 2c. Governed Assistant-Initiated Folder-Access Request (works even if chat is unbound) ----
       if (toolName === 'fs_request_folder_access') {
         const target = resolveApprovedHostDirectory(args.path, {
@@ -5634,7 +5528,6 @@ export class ToolExecutor {
         });
         return { needsApproval: true, plan, toolCallRecord: rec };
       }
-
       // ---- 3. Filesystem & Terminal tools require a visible bound chat workspace_root ----
       const wsRoot = this.#ensureWorkspaceReadyForChat(chat);
 
@@ -5673,7 +5566,6 @@ export class ToolExecutor {
           },
         });
       }
-
       if (toolName === 'fs_stat') {
         const res = safeStatPath(wsRoot, args.path);
         return recordFinished({
@@ -5695,7 +5587,6 @@ export class ToolExecutor {
           },
         });
       }
-
       if (toolName === 'fs_read') {
         const res = safeReadBytes(wsRoot, args.path);
         const ext = path.extname(res.relative_path).toLowerCase();
@@ -5730,7 +5621,6 @@ export class ToolExecutor {
             },
           });
         };
-
         if (ext === '.pdf') {
           let pdf = extractPdfViaQuartz(res.canonical_path);
           if (!pdf.ok) pdf = extractPdfTextCrossPlatformFallback(res.buffer);
@@ -5813,7 +5703,6 @@ export class ToolExecutor {
             });
           }
         }
-
         const fullText = res.buffer.toString('utf8');
         const sliced = sliceTextLines(fullText, {
           startLine: args.start_line,
@@ -5821,7 +5710,6 @@ export class ToolExecutor {
           tailLines: args.tail_lines,
           maxChars: 48_000,
         });
-
         return recordFinished({
           targetPaths: [res.relative_path],
           permissionDecision: 'allowed_workspace_read',
@@ -5847,7 +5735,6 @@ export class ToolExecutor {
           },
         });
       }
-
       if (toolName === 'fs_compare') {
         const res = compareFiles(wsRoot, args.path_a, args.path_b);
         return recordFinished({
@@ -5856,7 +5743,6 @@ export class ToolExecutor {
           observation: res,
         });
       }
-
       // ---- 4. Governed Filesystem Mutations (OperationPlan + Exact Binding) ----
       const callId = newId('tcall');
       const activeGrantForTurn = this.authority.getEffectiveWorkspaceGrant({
@@ -6103,7 +5989,6 @@ export class ToolExecutor {
             );
           }
         }
-
         const editExt = path.extname(current.relative_path).toLowerCase();
         const pngMeta = editExt === '.png' ? inspectImageBuffer(current.buffer, '.png') : null;
         if (/^\.(?:png|jpe?g|gif|webp)$/.test(editExt) && !pngMeta?.svg_source) {
@@ -6176,7 +6061,6 @@ export class ToolExecutor {
           nextText = nextText + args.append_text;
           editCount += 1;
         }
-
         const compiledEdit = isBinaryCompiledDoc
           ? maybeCompileStructuredDocumentForWrite({
               wsRoot,
@@ -6418,7 +6302,6 @@ export class ToolExecutor {
       } else {
         throw new WorkspaceError('unknown_tool', `Unsupported tool: ${toolName}`);
       }
-
       const targetPaths = planSpec.operands.map((o) => o.relative_path);
       const { plan, autoAllowedByGrant, autoAllowedByShellGrant } = this.authority.createOperationPlan({
         ownerId,
@@ -6430,7 +6313,6 @@ export class ToolExecutor {
         userRequestedExplicit: explicitApprovalInUserText,
         ...planSpec,
       });
-
       if (autoAllowedByShellGrant && toolName === 'shell_run') {
         const execRes = await this.authority.executeAutoGrantedShellPlanAsync({
           plan,
@@ -6472,7 +6354,6 @@ export class ToolExecutor {
         });
         return { needsApproval: false, toolCallRecord: rec, observation: compactObservationForWire(toolName, obsOut) };
       }
-
       if (autoAllowedByGrant) {
         const execRes = this.authority.executeApprovedPlan({ plan, decision: 'workspace_grant', signal });
         const rec = this.db.recordToolCall({
@@ -6495,7 +6376,6 @@ export class ToolExecutor {
         });
         return { needsApproval: false, toolCallRecord: rec, observation: execRes.result };
       }
-
       // Pause cleanly for exact user approval
       const pendingRec = this.db.recordToolCall({
         id: callId,
@@ -6541,7 +6421,6 @@ export class ToolExecutor {
       });
     }
   }
-
   /**
    * Resumes a paused waiting_approval turn after the user submits an explicit decision
    * (`allow_once` | `allow_workspace` | `deny`) for an exact `plan_id`.
@@ -6572,12 +6451,10 @@ export class ToolExecutor {
       e.statusCode = 409;
       throw e;
     }
-
     const existingPlan = this.authority.getPlan(planId);
     if (!existingPlan || existingPlan.chat_id !== chatId) {
       throw new WorkspaceError('plan_not_found', 'Pending approval plan not found for this chat.');
     }
-
     const emit = chatRuntime.createTurnEventDispatcher ? chatRuntime.createTurnEventDispatcher(chatId, onEvent) : onEvent;
 
     // Capture exact monotonic resume timestamp BEFORE executing the approved plan
@@ -6593,7 +6470,6 @@ export class ToolExecutor {
       phase: 'executing_effect',
       lifecycleGeneration: existingPlan.lifecycle_generation,
     });
-
     const execStartedMono = performance.now();
     let resolution;
     let planPreconditionFailed = false;
@@ -6723,7 +6599,6 @@ export class ToolExecutor {
       e.statusCode = 404;
       throw e;
     }
-
     // Idempotent replay of already committed plan
     if (resolution.idempotent_replay) {
       chatRuntime.releaseActiveRun(chatId, runState);
@@ -6731,7 +6606,6 @@ export class ToolExecutor {
       emit('turn_done', { turn });
       return { turn, plan, idempotent_replay: true };
     }
-
     const wireToolName =
       plan.action === 'ext_mcp_call'
         ? plan.proposed_payload?.canonical_tool_name || 'ext_mcp_call'
@@ -6800,7 +6674,6 @@ export class ToolExecutor {
                 : null,
       duration_ms: resolution.result?.duration_ms ?? execDurationMs,
     });
-
     if (plan.action === 'workspace_bind' && resolution.result?.workspace_bound) {
       const refreshedChat = this.db.getChat(chatId);
       if (refreshedChat) {
@@ -6845,7 +6718,6 @@ export class ToolExecutor {
           ? turn.disposition.progress_notes.slice()
           : [],
     };
-
     // If the user cancelled while the approved effect was already executing/committing:
     // stop cleanly right here WITHOUT launching a post-cancel LLM continuation, preserving
     // the truthful committed/interrupted receipt and NEVER rolling back or pretending nothing ran!
@@ -6881,12 +6753,10 @@ export class ToolExecutor {
         chatRuntime.releaseActiveRun(chatId, runState);
       }
     }
-
     if (!resumeState) {
       chatRuntime.releaseActiveRun(chatId, runState);
       return { turn: this.db.getTurn(turn.id), plan, idempotent_replay: false };
     }
-
     const activeMessages = (resumeState.activeMessages || []).slice();
     activeMessages.push({
       role: 'tool',
@@ -6894,7 +6764,6 @@ export class ToolExecutor {
       name: resumeState.tool_name,
       content: JSON.stringify(obsForModel),
     });
-
     // On denial, cancellation, or precondition failure (e.g. preimage_drift), abandon queued dependent calls!
     const abortedBatch = decision === 'deny' || wasInterrupted || planPreconditionFailed;
     const remainingCalls = abortedBatch ? [] : resumeState.remainingCalls || [];
@@ -6913,7 +6782,6 @@ export class ToolExecutor {
         });
       }
     }
-
     const pinnedProvider = turn.provider || chat.provider || 'ollama';
     const pinnedModel = turn.requested_model;
     const providerClient = chatRuntime.getProviderClient(pinnedProvider);
@@ -6998,7 +6866,6 @@ export class ToolExecutor {
           throw waitErr;
         }
       }
-
       // Re-read LIVE settings & chat AFTER acquiring slot so revoked grants/cloud consent take effect immediately!
       const freshChat = this.db.getChat(chatId);
       if (!freshChat) {
@@ -7028,7 +6895,6 @@ export class ToolExecutor {
           activeMessages[0] = { ...baseUserMsg };
         }
       }
-
       const modelInfo = await chatRuntime.findModelInfo(pinnedModel, pinnedProvider);
       const priorTurns = this.db.listTurns(chatId).filter((t) => t.seq < turn.seq);
       const postSlotMono = performance.now();
@@ -7037,7 +6903,6 @@ export class ToolExecutor {
         queue_wait_ms: baseTimingState.queue_wait_ms + (slotLease ? slotLease.queueWaitMs : 0),
         segment_started_mono_ms: postSlotMono,
       };
-
       runState.phase = 'streaming';
       this.db.updateTurn(turn.id, { status: 'streaming' });
 
@@ -7085,7 +6950,6 @@ export class ToolExecutor {
       slotLease?.release(finalSlotStatus);
     }
   }
-
   #finalizeTurn({
     turn,
     pinnedProvider = 'ollama',
@@ -7151,7 +7015,6 @@ export class ToolExecutor {
       toolCalls,
       plans: turnPlans,
     });
-
     const agg = aggregateTurnUsageAndRetries(providerCalls);
     const lastEstReusablePrefix =
       providerCalls.length > 0
@@ -7242,7 +7105,6 @@ export class ToolExecutor {
         };
       }),
     };
-
     const evidenceLedger = this.labFlags?.evidenceLedger
       ? buildEvidenceClaimLedger({
           assistantText,
@@ -7259,7 +7121,6 @@ export class ToolExecutor {
       toolCalls,
       assistantText,
     });
-
     const disposition = {
       record_integrity: 'intact',
       model_identity: reportedModel ? 'provider_reported' : 'unavailable',
@@ -7282,7 +7143,6 @@ export class ToolExecutor {
       ...(continuityTelemetry ? { continuity: continuityTelemetry } : {}),
       ...(evidenceLedger ? { evidence_ledger: evidenceLedger } : {}),
     };
-
     const saved = this.db.updateTurn(turn.id, {
       assistant_text: assistantText,
       thinking_text: thinkingText,

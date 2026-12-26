@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.5');
+  assert.equal(APP_VERSION, '1.0.6');
   assert.equal(APP_NAME, 'VOOL Goblin v1.0');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.5');
+  assert.equal(pkg.version, '1.0.6');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2346,4 +2346,112 @@ test('V1.0-14 (v1.0.4 Unified Windows + Cross-Platform Chaos Release): shell_run
   assert.ok(toolsJs.includes('secret-tool\\s+(?:store|lookup|clear|search)'), 'shell_run must block OS credential vault CLIs across macOS/Linux/Windows');
   assert.ok(toolsJs.includes('Click Continue to grant +${stepGrant} more steps'), 'Paused turn must report dynamic +12/+20/+35 step grant');
   assert.ok(toolsJs.includes('prompt_eval_cached_count: agg.prompt_eval_cached_count'), 'Paused turn must preserve real KV cache counts');
+});
+
+test('V1.0-15 (v1.0.6 Native Exa AI Search, WKWebView Drag-Drop & 1-Click macOS Updater): Exa neural highlights, 3-way failover, Keychain discovery, and verified .dmg apply', async () => {
+  const { webSearch } = await import('../../src/web.mjs');
+  const { classifyKeychainMetadataEntry, discoverExistingApiKeys } = await import('../../src/hardware_advisor.mjs');
+  const { installVerifiedMacOsUpdate } = await import('../../src/updater.mjs');
+
+  // 1. Keychain & env auto-discovery for EXA_API_KEY without false-positive word matches
+  assert.deepEqual(classifyKeychainMetadataEntry('exa.ai', 'default'), {
+    secret_key: 'exa_api_key',
+    provider_label: 'Exa AI Search',
+    category: 'core',
+  });
+  assert.equal(classifyKeychainMetadataEntry('hexadecimal-tool', 'example'), null);
+  const foundEnv = discoverExistingApiKeys({
+    env: { EXA_API_KEY: '9f8e7d6c-5b4a-3210-fedc-ba9876543210' },
+    scanKeychain: false,
+    homeDir: os.tmpdir(),
+  });
+  assert.equal(foundEnv.some((x) => x.secret_key === 'exa_api_key' && x.provider_label === 'Exa AI Search'), true);
+
+  // 2. Exa search neural highlights + automatic failover to Tavily when Exa returns 429
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v106-exa-'));
+  try {
+    const store = new SecretStore({ mode: 'memory', profileDir: tmp });
+    store.setSecret('exa_api_key', 'exa-live-key-1234567890abcdef');
+    store.setSecret('tavily_api_key', 'tvly-backup-key-1234567890abcdef');
+
+    let capturedExaReq = null;
+    const exaRes = await webSearch({
+      query: 'Tauri v2 WKWebView dragenter',
+      maxResults: 3,
+      adapter: 'exa',
+      secretStore: store,
+      fetchImpl: async (url, init) => {
+        capturedExaReq = { url, headers: init.headers, body: JSON.parse(init.body) };
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Tauri v2 Drag and Drop Docs',
+                url: 'https://v2.tauri.app/reference/javascript/api/namespacewebview/',
+                publishedDate: '2026-12-01T00:00:00.000Z',
+                highlights: ['WKWebView requires dragenter preventDefault()', 'Use dataTransfer.items fallback for promised files.'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    assert.equal(exaRes.ok, true);
+    assert.equal(exaRes.adapter, 'exa');
+    assert.equal(capturedExaReq.url, 'https://api.exa.ai/search');
+    assert.equal(capturedExaReq.headers['x-api-key'], 'exa-live-key-1234567890abcdef');
+    assert.deepEqual(capturedExaReq.body.contents, { highlights: true });
+    assert.equal(exaRes.results.length, 1);
+    assert.equal(exaRes.results[0].source, 'exa');
+    assert.match(exaRes.results[0].snippet, /WKWebView requires dragenter preventDefault.*dataTransfer\.items/);
+
+    const failoverRes = await webSearch({
+      query: 'failover test',
+      maxResults: 2,
+      adapter: 'exa',
+      secretStore: store,
+      fetchImpl: async (url) => {
+        if (String(url).includes('api.exa.ai')) return new Response('rate limit', { status: 429 });
+        return new Response(JSON.stringify({ results: [{ title: 'Tavily Backup', url: 'https://exa.ai', content: 'backup ok' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+    assert.equal(failoverRes.ok, true);
+    assert.equal(failoverRes.adapter, 'tavily');
+    assert.equal(failoverRes.fallback_from, 'exa');
+
+    // 3. Verified macOS .dmg apply dry-run + tamper rejection
+    const updDir = path.join(tmp, 'updates');
+    const fakeAppTarget = path.join(tmp, 'Apps', 'VOOL.app');
+    fs.mkdirSync(updDir, { recursive: true });
+    fs.mkdirSync(path.dirname(fakeAppTarget), { recursive: true });
+    const dmgBytes = Buffer.from('VOOL-1.0.6-VERIFIED-DMG-PAYLOAD');
+    const sha256 = crypto.createHash('sha256').update(dmgBytes).digest('hex');
+    const sha3 = crypto.createHash('sha3-512').update(dmgBytes).digest('hex');
+    const dmgName = 'VOOL_1.0.6_AppleSilicon_arm64.dmg';
+    fs.writeFileSync(path.join(updDir, dmgName), dmgBytes);
+    fs.writeFileSync(path.join(updDir, `${dmgName}.verified.json`), JSON.stringify({ version: '1.0.6', filename: dmgName, sha256, sha3_512: sha3, size_bytes: dmgBytes.length }));
+
+    if (process.platform === 'darwin') {
+      const okApply = installVerifiedMacOsUpdate({ profileDir: tmp, filename: dmgName, targetAppPath: fakeAppTarget, dryRun: true });
+      assert.equal(okApply.ok, true);
+      assert.equal(okApply.installing, true);
+      assert.equal(okApply.target_app, fakeAppTarget);
+    }
+    fs.writeFileSync(path.join(updDir, dmgName), Buffer.from('TAMPERED'));
+    const badApply = installVerifiedMacOsUpdate({ profileDir: tmp, filename: dmgName, targetAppPath: fakeAppTarget, dryRun: true });
+    assert.equal(badApply.ok, false);
+    assert.equal(badApply.error_code, 'sha256_mismatch');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 4. Verify WKWebView dragenter + dynamic .brand-tag hydration in public/app.js
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  assert.ok(appJs.includes("window.addEventListener('dragenter', handleFileDragEnterOver)"), 'WKWebView requires dragenter preventDefault');
+  assert.ok(appJs.includes("com.apple.pasteboard.promised-file"), 'macOS floating screenshot promised-file drag must be accepted');
+  assert.ok(appJs.includes("document.querySelectorAll('.brand-tag')"), '.brand-tag pill must auto-hydrate from state.provenance.version');
 });

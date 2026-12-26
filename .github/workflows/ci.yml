@@ -345,6 +345,32 @@ jobs:
           Copy-Item $exe "$stage/VOOL.exe" -Force
           Copy-Item desktop/src-tauri/binaries/vool-goblin-node-x86_64-pc-windows-msvc.exe "$stage/vool-goblin-node.exe" -Force
           Copy-Item desktop/src-tauri/resources/runtime "$stage/resources/runtime" -Recurse -Force
+          & "$stage/vool-goblin-node.exe" -e '
+          const { spawn } = require("node:child_process"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+          (async () => {
+            const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vool-win-pkg-smoke-"));
+            const tok = "win_pkg_smoke_token_0123456789abcdef";
+            const port = 45917;
+            const child = spawn(process.execPath, [path.resolve(process.argv[1], "resources/runtime/src/server.mjs")], {
+              env: { ...process.env, GOBLIN_PORT: String(port), GOBLIN_PROFILE_DIR: path.join(tmp, "p"), GOBLIN_WORKSPACE_BASE: path.join(tmp, "w"), GOBLIN_SECRET_STORE: "memory", GOBLIN_SESSION_TOKEN_STDIN: "1" },
+              stdio: ["pipe", "pipe", "pipe"],
+            });
+            child.stdin.write(tok + "\n");
+            let ready = false;
+            for (let i = 0; i < 60; i++) {
+              try {
+                const r = await fetch(`http://127.0.0.1:${port}/healthz`);
+                if (r.ok) { ready = true; break; }
+              } catch {}
+              await new Promise((r) => setTimeout(r, 150));
+            }
+            if (!ready) { child.kill(); throw new Error("Packaged Windows sidecar failed /healthz boot check"); }
+            const st = await (await fetch(`http://127.0.0.1:${port}/api/settings`, { headers: { "X-Goblin-Token": tok } })).json();
+            child.stdin.end(); child.kill();
+            if (!st?.secrets_status || !("exa_api_key" in st.secrets_status)) throw new Error("Packaged Windows /api/settings missing exa_api_key");
+            console.log("WINDOWS_PACKAGED_SIDECAR_BOOT_SMOKE_OK", st.post_quantum?.openssl_version || "ok");
+          })().catch((e) => { console.error(e); process.exit(1); });
+          ' "$stage"
           Compress-Archive -Path "$stage/*" -DestinationPath "release-win/vool-goblin-${ver}-windows-x64.zip" -CompressionLevel Optimal -Force
           node -e '
           const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");

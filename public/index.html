@@ -34,7 +34,7 @@
         <div class="fb-pane-head">
           <div class="fb-pane-brand">
             <span>VOOL</span>
-            <span class="brand-tag">v1.0</span>
+            <span class="brand-tag">v1.0.6</span>
           </div>
           <div class="fb-head-actions">
             <button id="explorer-close-mobile-btn" type="button" class="icon-btn fb-mobile-only" title="Close explorer" aria-label="Close explorer"></button>
@@ -457,6 +457,7 @@
                     <div class="secret-row secret-row-multi">
                       <select id="secret-provider-select" class="text-input secret-provider-select" aria-label="Select API key provider">
                         <option value="openrouter_api_key">OpenRouter Cloud (300+ Models · PQ-TLS)</option>
+                        <option value="exa_api_key">Exa AI Search (Neural Highlights · Low-Token Web)</option>
                         <option value="brave_search_api_key">Brave Search API (Fast Zero-CAPTCHA Web)</option>
                         <option value="tavily_api_key">Tavily Search API (AI Research Web)</option>
                         <option value="ext:fal-media:FAL_KEY">Fal.ai Media API (Image / Video / Audio Skill)</option>
@@ -600,6 +601,7 @@
                       <span class="field-label">Web search engine</span>
                       <select id="setting-search-adapter" class="text-input">
                         <option value="public_default">Built-in free public search (no API key needed)</option>
+                        <option value="exa">Exa AI Search (Neural Highlights · requires key)</option>
                         <option value="brave">Brave Search API (requires key)</option>
                         <option value="tavily">Tavily Search API (requires key)</option>
                         <option value="searxng">Self-hosted SearXNG endpoint</option>
@@ -626,7 +628,7 @@
                         <input id="setting-search-endpoint" type="url" class="text-input" placeholder="http://127.0.0.1:8080/search?format=json" />
                       </label>
                       <div class="secret-row">
-                        <input id="search-key-input" type="password" class="text-input" placeholder="Optional Brave or Tavily API key (saved to Keychain)" autocomplete="off" />
+                        <input id="search-key-input" type="password" class="text-input" placeholder="Optional Exa, Brave, or Tavily API key (saved to Keychain)" autocomplete="off" />
                         <button id="save-search-key-btn" type="button" class="btn-sm">Save search key</button>
                       </div>
                     </div>
@@ -866,7 +868,7 @@
               <button id="status-perm-btn" type="button" class="fb-status-perm-btn" title="Global default permission mode — click to change in Settings">PERM: STANDARD</button>
               <button id="status-ext-btn" type="button" class="fb-status-ext-btn hidden" title="Active local extensions — click to inspect overhead and permissions"></button>
             </div>
-            <span id="status-runtime-text" class="fb-status-runtime-text">RUNTIME: OLLAMA · VOOL v1.0 · KV_IMMUTABLE=1</span>
+            <span id="status-runtime-text" class="fb-status-runtime-text">RUNTIME: OLLAMA · VOOL v1.0.6 · KV_IMMUTABLE=1</span>
           </div>
           <button
             id="status-unfold-btn"
