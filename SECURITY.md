@@ -42,3 +42,15 @@ VOOL Goblin Edition is designed around **small auditable code (`0` runtime npm d
 | :--- | :---: | :--- |
 | **`v1.x` (Goblin Edition) / `main`** | Yes | Active security fixes & advisories |
 | `v0.8.x` (`vool-legacy`, Python beta) | Legacy archive | Superseded by VOOL `v1.x` Goblin Edition |
+
+---
+
+## Code Signing Policy (Windows Authenticode)
+
+Free code signing on Windows provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Build & Origin Integrity:** All official Windows binaries (`VOOL_<version>_x64-setup.exe` and `VOOL.exe` inside `vool-goblin-<version>-windows-x64.zip`) are compiled deterministically from public `Apache-2.0` source in [`Parad0x-Labs/vool`](https://github.com/Parad0x-Labs/vool) exclusively on GitHub-hosted `windows-latest` runners (`.github/workflows/ci.yml`, job `4d`) with GitHub build-provenance attestation (`actions/attest-build-provenance`).
+- **Roles & Multi-Factor Authentication:**
+  - **Committers & Reviewers:** [Parad0x Labs core maintainers](https://github.com/orgs/Parad0x-Labs/people) (2FA enforced across GitHub and SignPath; protected `main` branch requires passing 21-check CI + CodeQL + Gitleaks PR review before merge).
+  - **Approvers (Release Signing):** Designated Parad0x Labs release maintainers explicitly approve release tag signing requests in SignPath.
+- **Privacy & Zero-Telemetry Guarantee:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Cold boot emits `0` unsolicited WAN packets (`Local Ollama` / `Local Server` modes run 100% offline; cloud provider requests and optional signed update checks run only when enabled/invoked by the user).
