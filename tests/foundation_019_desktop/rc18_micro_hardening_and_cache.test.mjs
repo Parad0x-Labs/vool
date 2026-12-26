@@ -636,11 +636,11 @@ test('F019-25.3: 10 parallel tool calls execute 8 + defer 2 without aborting tur
 });
 
 test('F019-25.4: RC18 historical zero-bloat gate + active release identity (1.0.0, port 41866, 0 npm dependencies)', () => {
-  assert.equal(APP_VERSION, '1.0.7');
+  assert.equal(APP_VERSION, '1.0.8');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.0.7');
+  assert.equal(pkg.version, '1.0.8');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 

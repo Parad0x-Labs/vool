@@ -1835,7 +1835,7 @@ export class ExtensionManager {
     const validatedFiles = validateSkillBundledFiles(files);
     for (const bf of validatedFiles) {
       if (/\.(?:mjs|js|cjs)$/i.test(bf.path)) {
-        const syn = spawnSync(process.execPath, [`--input-type=${/\.cjs$/i.test(bf.path) ? 'commonjs' : 'module'}`, '--check'], { input: bf.content, encoding: 'utf8', timeout: 2500 });
+        const syn = spawnSync(process.execPath, [`--input-type=${/\.cjs$/i.test(bf.path) ? 'commonjs' : 'module'}`, '--check'], { input: bf.content, encoding: 'utf8', timeout: 2500, windowsHide: true });
         if (syn.status !== 0) throw new ExtensionError('skill_script_syntax_error', `Syntax error in bundled script "${bf.path}": ${String(syn.stderr || '').split(/\r?\n/).slice(0, 3).join(' ').trim()}`, 400);
       }
     }
@@ -2743,6 +2743,7 @@ console.log(JSON.stringify({
         cwd,
         env: childEnv,
         shell: false,
+        windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       this.activeChildren.add(child);

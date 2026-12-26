@@ -43,11 +43,7 @@ function bytesToGib(b) {
 
 function safeExec(bin, args, timeout = 2000) {
   try {
-    return execFileSync(bin, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout,
-    });
+    return execFileSync(bin, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout, windowsHide: true });
   } catch {
     return null;
   }

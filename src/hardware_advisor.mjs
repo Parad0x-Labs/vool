@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isLoopbackOpenAiUrl } from './config.mjs';
+import { APP_VERSION, isLoopbackOpenAiUrl } from './config.mjs';
 import {
   DEFAULT_SERVICE_NAME,
   LEGACY_FALLBACK_SERVICE_NAMES,
@@ -344,10 +345,38 @@ function expandWinEnvVars(rawPath, env = process.env) {
   });
 }
 
+let _winRegCache = { at: 0, uOuts: [], eOuts: [], whereOut: '' };
+
 function readWinRegKeySafe(regKey, extraArgs = []) {
   try {
-    return execFileSync('reg.exe', ['query', regKey, ...extraArgs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 900, windowsHide: true });
+    return execFileSync('reg.exe', ['query', regKey, ...extraArgs], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2500, windowsHide: true });
   } catch { return ''; }
+}
+
+function getCachedWindowsRegistrySnapshot() {
+  const now = Date.now();
+  if (_winRegCache.at > 0 && now - _winRegCache.at < 30_000) return _winRegCache;
+  const uninstallGuid = '{44E83376-CE68-45EB-8FC1-393500EB558C}_is1';
+  const roots = [
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\Software\\WOW6432Node\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  ];
+  let uOuts = roots.map((r) => readWinRegKeySafe(`${r}\\${uninstallGuid}`)).filter(Boolean);
+  if (uOuts.length === 0) {
+    const foundKeys = [];
+    for (const r of roots) {
+      for (const ln of readWinRegKeySafe(r, ['/s', '/f', 'Ollama', '/k']).split(/\r?\n/)) {
+        if (/^HKEY_/i.test(ln.trim()) && foundKeys.length < 4) foundKeys.push(ln.trim());
+      }
+    }
+    uOuts = foundKeys.map((k) => readWinRegKeySafe(k)).filter(Boolean);
+  }
+  const eOuts = [readWinRegKeySafe('HKCU\\Environment'), readWinRegKeySafe('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')].filter(Boolean);
+  let whereOut = '';
+  try { whereOut = execFileSync('where.exe', ['ollama'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000, windowsHide: true }); } catch {}
+  _winRegCache = { at: now, uOuts, eOuts, whereOut };
+  return _winRegCache;
 }
 
 export function parseWindowsOllamaRegistryValues({ uninstallOutputs = [], envOutputs = [] } = {}) {
@@ -382,56 +411,50 @@ export function parseWindowsOllamaRegistryValues({ uninstallOutputs = [], envOut
   return { dirs, ollamaHost, ollamaModels };
 }
 
-export function discoverWindowsOllamaCandidates({ env = process.env, uninstallOutputs = null, envOutputs = null, mountedDrives = null, whereOutput = null } = {}) {
+export function discoverWindowsOllamaCandidates({ env = process.env, uninstallOutputs = null, envOutputs = null, mountedDrives = null, whereOutput = null, existsSync = null } = {}) {
   const candidates = [];
   const addBin = (p) => {
     const clean = expandWinEnvVars(p, env).trim().replace(/^"+|"+$/g, '');
     if (clean && !candidates.some((c) => c.toLowerCase() === clean.toLowerCase())) candidates.push(clean);
   };
-  if (env.LOCALAPPDATA) addBin(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe'));
-  if (env.ProgramFiles) addBin(path.win32.join(env.ProgramFiles, 'Ollama', 'ollama.exe'));
-  if (env['ProgramFiles(x86)']) addBin(path.win32.join(env['ProgramFiles(x86)'], 'Ollama', 'ollama.exe'));
-
-  const uninstallGuid = '{44E83376-CE68-45EB-8FC1-393500EB558C}_is1';
-  const uninstallRoots = [
-    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
-    'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
-    'HKLM\\Software\\WOW6432Node\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
-  ];
-  const uOuts = Array.isArray(uninstallOutputs) ? uninstallOutputs : process.platform === 'win32'
-    ? (() => {
-        const direct = uninstallRoots.map((r) => readWinRegKeySafe(`${r}\\${uninstallGuid}`)).filter(Boolean);
-        if (direct.length > 0) return direct;
-        const foundKeys = [];
-        for (const r of uninstallRoots) {
-          for (const ln of readWinRegKeySafe(r, ['/s', '/f', 'Ollama', '/k']).split(/\r?\n/)) {
-            if (/^HKEY_/i.test(ln.trim()) && foundKeys.length < 4) foundKeys.push(ln.trim());
-          }
-        }
-        return foundKeys.map((k) => readWinRegKeySafe(k)).filter(Boolean);
-      })()
-    : [];
-  const eOuts = Array.isArray(envOutputs) ? envOutputs : process.platform === 'win32'
-    ? [readWinRegKeySafe('HKCU\\Environment'), readWinRegKeySafe('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment')].filter(Boolean)
-    : [];
-
-  const regParsed = parseWindowsOllamaRegistryValues({ uninstallOutputs: uOuts, envOutputs: eOuts });
-  for (const dir of regParsed.dirs) addBin(path.win32.join(dir, 'ollama.exe'));
+  const addDirBins = (dir) => {
+    if (!dir) return;
+    addBin(path.win32.join(dir, 'ollama.exe'));
+    addBin(path.win32.join(dir, 'app', 'ollama.exe'));
+  };
+  if (env.LOCALAPPDATA) addDirBins(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Ollama'));
+  if (env.ProgramFiles) addDirBins(path.win32.join(env.ProgramFiles, 'Ollama'));
+  if (env['ProgramFiles(x86)']) addDirBins(path.win32.join(env['ProgramFiles(x86)'], 'Ollama'));
   for (const seg of String(env.PATH || env.Path || '').split(';')) {
     const trimmed = seg.trim().replace(/^"+|"+$/g, '');
-    if (trimmed && /ollama/i.test(trimmed)) addBin(path.win32.join(trimmed, 'ollama.exe'));
+    if (trimmed && /ollama/i.test(trimmed)) addDirBins(trimmed);
   }
-  const rawWhere = typeof whereOutput === 'string' ? whereOutput : process.platform === 'win32'
-    ? (() => { try { return execFileSync('where.exe', ['ollama'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 700, windowsHide: true }); } catch { return ''; } })()
-    : '';
-  for (const ln of rawWhere.split(/\r?\n/)) if (/ollama\.exe$/i.test(ln.trim())) addBin(ln.trim());
-
   const drives = Array.isArray(mountedDrives) ? mountedDrives : process.platform === 'win32'
     ? Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`).filter((d) => { try { return fs.existsSync(`${d}\\`); } catch { return false; } })
     : [];
   for (const d of drives) {
     const root = `${String(d).replace(/[\\/:]+$/, '')}:\\`;
-    for (const sub of ['Ollama', 'ollama', 'Programs\\Ollama', 'Program Files\\Ollama']) addBin(path.win32.join(root, sub, 'ollama.exe'));
+    for (const sub of ['Ollama', 'ollama', 'VOOL-Engines\\ollama', 'Programs\\Ollama', 'Program Files\\Ollama']) addDirBins(path.win32.join(root, sub));
+  }
+  const hasExplicitOverrides = Array.isArray(uninstallOutputs) || Array.isArray(envOutputs) || typeof whereOutput === 'string';
+  const checkFn = existsSync || (process.platform === 'win32' ? fs.existsSync : null);
+  if (!hasExplicitOverrides && checkFn && candidates.some((c) => { try { return checkFn(c); } catch { return false; } })) {
+    return { candidates, ollamaHost: env.OLLAMA_HOST || '', ollamaModels: env.OLLAMA_MODELS || '' };
+  }
+  const snap = !hasExplicitOverrides && process.platform === 'win32' ? getCachedWindowsRegistrySnapshot() : { uOuts: [], eOuts: [], whereOut: '' };
+  const regParsed = parseWindowsOllamaRegistryValues({
+    uninstallOutputs: Array.isArray(uninstallOutputs) ? uninstallOutputs : snap.uOuts,
+    envOutputs: Array.isArray(envOutputs) ? envOutputs : snap.eOuts,
+  });
+  const regFront = [];
+  for (const dir of regParsed.dirs) {
+    regFront.push(path.win32.join(dir, 'ollama.exe'), path.win32.join(dir, 'app', 'ollama.exe'));
+  }
+  const rawWhere = typeof whereOutput === 'string' ? whereOutput : snap.whereOut;
+  for (const ln of rawWhere.split(/\r?\n/)) if (/ollama\.exe$/i.test(ln.trim())) regFront.push(ln.trim());
+  for (let i = regFront.length - 1; i >= 0; i--) {
+    const clean = expandWinEnvVars(regFront[i], env).trim().replace(/^"+|"+$/g, '');
+    if (clean && !candidates.some((c) => c.toLowerCase() === clean.toLowerCase())) candidates.unshift(clean);
   }
   return { candidates, ollamaHost: regParsed.ollamaHost, ollamaModels: regParsed.ollamaModels };
 }
@@ -451,29 +474,35 @@ function normalizeLoopbackOllamaCandidateUrl(rawHost) {
 async function probeOllamaStatus(ollama, ollamaUrl, timeoutMs = 1400) {
   const basePrimary = String(ollamaUrl || ollama?.baseUrl || 'http://127.0.0.1:11434').replace(/\/+$/, '');
   const urlsToTry = [basePrimary];
+  let port = '11434';
   try {
-    const u = new URL(basePrimary), port = u.port || '11434';
+    const u = new URL(basePrimary);
+    port = u.port || '11434';
     if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') urlsToTry.push(`http://[::1]:${port}`);
-    if (port === '11434') {
-      const envHost = process.env.OLLAMA_HOST || (process.platform === 'win32' ? parseWindowsOllamaRegistryValues({ envOutputs: [readWinRegKeySafe('HKCU\\Environment')] }).ollamaHost : '');
-      const normEnvUrl = normalizeLoopbackOllamaCandidateUrl(envHost);
-      if (normEnvUrl && !urlsToTry.includes(normEnvUrl)) urlsToTry.push(normEnvUrl);
+    if (port === '11434' && process.env.OLLAMA_HOST) {
+      const normEnv = normalizeLoopbackOllamaCandidateUrl(process.env.OLLAMA_HOST);
+      if (normEnv && !urlsToTry.includes(normEnv)) urlsToTry.push(normEnv);
     }
   } catch {}
   let lastErr = null;
   const prevBase = ollama.baseUrl;
+  const tryUrl = async (candidateUrl, ms) => {
+    ollama.baseUrl = candidateUrl;
+    const version = await ollama.getVersion(ms);
+    const list = await ollama.listModels({ refresh: true, timeoutMs: ms });
+    const chatModels = (Array.isArray(list) ? list : []).filter((m) => !m.is_embedding).map((m) => String(m.name || '').trim()).filter(Boolean);
+    return { reachable: true, url: candidateUrl, version: version || null, models: chatModels, error: null };
+  };
   for (let i = 0; i < urlsToTry.length; i++) {
-    const candidateUrl = urlsToTry[i];
-    try {
-      ollama.baseUrl = candidateUrl;
-      const perAttemptMs = i === 0 ? timeoutMs : Math.min(timeoutMs, 750);
-      const version = await ollama.getVersion(perAttemptMs);
-      const list = await ollama.listModels({ refresh: true, timeoutMs: perAttemptMs });
-      const chatModels = (Array.isArray(list) ? list : []).filter((m) => !m.is_embedding).map((m) => String(m.name || '').trim()).filter(Boolean);
-      return { reachable: true, url: candidateUrl, version: version || null, models: chatModels, error: null };
-    } catch (err) {
-      lastErr = err;
-      ollama.baseUrl = prevBase;
+    try { return await tryUrl(urlsToTry[i], i === 0 ? timeoutMs : Math.min(timeoutMs, 750)); }
+    catch (err) { lastErr = err; ollama.baseUrl = prevBase; }
+  }
+  if (port === '11434' && process.platform === 'win32' && !process.env.OLLAMA_HOST) {
+    const regHost = parseWindowsOllamaRegistryValues({ envOutputs: getCachedWindowsRegistrySnapshot().eOuts }).ollamaHost;
+    const normReg = normalizeLoopbackOllamaCandidateUrl(regHost);
+    if (normReg && !urlsToTry.includes(normReg)) {
+      try { return await tryUrl(normReg, Math.min(timeoutMs, 750)); }
+      catch (err) { lastErr = err; ollama.baseUrl = prevBase; }
     }
   }
   return { reachable: false, url: basePrimary, version: null, models: [], error: lastErr?.message || 'unreachable' };
@@ -482,9 +511,21 @@ async function probeOllamaStatus(ollama, ollamaUrl, timeoutMs = 1400) {
 export function detectInstalledLocalApps({ platform = process.platform, fsRootsOverride = null, profileDir = null, winDiscoveryOverride = null } = {}) {
   const found = [], home = os.homedir();
   if (!fsRootsOverride?.applicationsDirs && profileDir) {
-    const managed = platform === 'win32' ? [path.join(profileDir, 'engines', 'ollama', 'ollama.exe')] : [path.join(profileDir, 'engines', 'ollama', 'ollama'), path.join(profileDir, 'engines', 'ollama', 'bin', 'ollama')];
+    let locMeta = null;
+    try {
+      const locFile = path.join(profileDir, 'engines', 'ollama-location.json');
+      if (fs.existsSync(locFile)) locMeta = JSON.parse(fs.readFileSync(locFile, 'utf8'));
+    } catch {}
+    const managed = platform === 'win32'
+      ? [...(locMeta?.engine_dir ? [path.join(locMeta.engine_dir, 'ollama.exe')] : []), path.join(profileDir, 'engines', 'ollama', 'ollama.exe')]
+      : [path.join(profileDir, 'engines', 'ollama', 'ollama'), path.join(profileDir, 'engines', 'ollama', 'bin', 'ollama')];
     for (const mBin of managed) {
-      try { if (fs.existsSync(mBin)) { found.push({ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: mBin, cli_bin: mBin, managed: true }); break; } } catch {}
+      try {
+        if (fs.existsSync(mBin)) {
+          found.push({ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: mBin, cli_bin: mBin, managed: true, ...(locMeta?.models_dir ? { ollama_models_dir: locMeta.models_dir } : {}) });
+          break;
+        }
+      } catch {}
     }
   }
   const appDirs = Array.isArray(fsRootsOverride?.applicationsDirs) ? fsRootsOverride.applicationsDirs : platform === 'darwin' ? ['/Applications', path.join(home, 'Applications')] : [];
@@ -501,9 +542,9 @@ export function detectInstalledLocalApps({ platform = process.platform, fsRootsO
     } catch {}
   }
   if (!fsRootsOverride?.applicationsDirs && !found.some((a) => a.engine === 'ollama')) {
-    const winDisc = platform === 'win32' ? discoverWindowsOllamaCandidates(winDiscoveryOverride || {}) : null;
-    const binCandidates = platform === 'win32' ? winDisc.candidates : ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', '/usr/bin/ollama', path.join(home, '.local', 'bin', 'ollama')];
     const checkExists = winDiscoveryOverride?.existsSync || fs.existsSync;
+    const winDisc = platform === 'win32' ? discoverWindowsOllamaCandidates({ ...(winDiscoveryOverride || {}), existsSync: checkExists }) : null;
+    const binCandidates = platform === 'win32' ? winDisc.candidates : ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', '/usr/bin/ollama', path.join(home, '.local', 'bin', 'ollama')];
     for (const bin of binCandidates) {
       try {
         if (bin && checkExists(bin)) {
@@ -542,7 +583,8 @@ export function startInstalledLocalEngine({ engine = '', installedApps = [], pla
   if (!bin) return { started: false, error: `Cannot auto-start ${app.name} on ${platform}.` };
   if (!dryRun) {
     const childEnv = { ...process.env, ...(app.ollama_models_dir && !process.env.OLLAMA_MODELS ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
-    const child = spawn(bin, args, { shell: false, detached: true, stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });
+    // On Windows, detached:false + windowsHide:true makes libuv pass CREATE_NO_WINDOW (0x08000000) instead of DETACHED_PROCESS so child GPU probes never flash console windows!
+    const child = spawn(bin, args, { shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });
     child.on('error', () => {});
     child.unref();
   }
@@ -556,11 +598,11 @@ async function streamDownloadToFile({ url, destPath, label, fetchImpl = globalTh
   if (parsed.protocol !== 'https:' && !(allowInsecureTestUrl && isLoopbackOpenAiUrl(`${parsed.origin}/v1`))) {
     throw new Error(`Refusing non-HTTPS engine download URL: ${parsed.protocol}`);
   }
-  const res = await fetchImpl(url, { headers: { 'User-Agent': 'VOOL/1.0.7 (+https://vool.dev)' }, redirect: 'follow', signal });
+  const res = await fetchImpl(url, { headers: { 'User-Agent': `VOOL/${APP_VERSION} (+https://vool.dev)` }, redirect: 'follow', signal });
   if (!res.ok || !res.body) throw new Error(`Engine download returned HTTP ${res.status}`);
   const total = Number(res.headers?.get?.('content-length')) || null;
   fs.mkdirSync(path.dirname(destPath), { recursive: true, mode: 0o700 });
-  const out = fs.createWriteStream(destPath, { mode: 0o700 }), reader = res.body.getReader();
+  const out = fs.createWriteStream(destPath, { mode: 0o700 }), reader = res.body.getReader(), hasher = crypto.createHash('sha256');
   let completed = 0, lastEmitMs = 0;
   try {
     while (true) {
@@ -569,6 +611,7 @@ async function streamDownloadToFile({ url, destPath, label, fetchImpl = globalTh
       if (signal?.aborted) throw new Error('Download cancelled.');
       const buf = Buffer.from(value);
       completed += buf.length;
+      hasher.update(buf);
       if (!out.write(buf)) await new Promise((r) => out.once('drain', r));
       const now = Date.now();
       if (onProgress && (now - lastEmitMs >= 120 || (total && completed >= total))) {
@@ -577,6 +620,7 @@ async function streamDownloadToFile({ url, destPath, label, fetchImpl = globalTh
       }
     }
     await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    return { sha256: hasher.digest('hex'), sizeBytes: completed };
   } catch (err) {
     try { out.destroy(); } catch {}
     try { fs.rmSync(destPath, { force: true }); } catch {}
@@ -647,49 +691,63 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       }
       startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'darwin' });
     } else if (platform === 'win32') {
-      const exeUrl = downloadUrlsOverride?.win32 || 'https://ollama.com/download/OllamaSetup.exe';
-      const setupExe = path.join(enginesRoot, `OllamaSetup-${process.pid}.exe`);
+      const winSlug = arch === 'arm64' ? 'arm64' : 'amd64';
+      const zipName = `ollama-windows-${winSlug}.zip`;
+      const zipUrl = downloadUrlsOverride?.win32 || `https://ollama.com/download/${zipName}`;
       const drivePlan = pickBestWindowsStorageDrive();
-      await streamDownloadToFile({ url: exeUrl, destPath: setupExe, label: 'Step 1/2 · Downloading local GPU engine', fetchImpl, allowInsecureTestUrl: allowLoopback, signal, onProgress });
-      try {
-        if (!skipSignatureVerify) {
-          onProgress?.({ status: 'Step 1/2 · Verifying Ollama Inc. Authenticode signature…', completed: null, total: null, percent: 97 });
-          const psVerify = "$s = Get-AuthenticodeSignature -LiteralPath $env:VOOL_SETUP_EXE; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '(^|,\\s*)O=(\"?Ollama Inc\\.\"?)(,|$)') { exit 1 }";
-          const enc = Buffer.from(psVerify, 'utf16le').toString('base64');
-          try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { stdio: 'ignore', timeout: 25_000, windowsHide: true, env: { ...process.env, VOOL_SETUP_EXE: setupExe } }); }
-          catch { throw new Error('Windows Authenticode signature verification failed on OllamaSetup.exe.'); }
-        }
-        const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-        const ollamaMetaDir = path.join(localAppData, 'Ollama');
-        fs.mkdirSync(ollamaMetaDir, { recursive: true });
-        const upgradedMarker = path.join(ollamaMetaDir, 'upgraded');
-        if (!fs.existsSync(upgradedMarker)) fs.writeFileSync(upgradedMarker, '');
-        const setupArgs = ['/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', ...(drivePlan.useAltDrive && drivePlan.installDir ? [`/DIR=${drivePlan.installDir}`] : [])];
-        const startedInstallMs = Date.now();
-        onProgress?.({ status: 'Step 1/2 · Installing local GPU engine silently…', completed: null, total: null, percent: 98 });
-        await new Promise((resolve, reject) => {
-          const child = spawn(setupExe, setupArgs, { shell: false, stdio: 'ignore', windowsHide: true });
-          const hb = setInterval(() => {
-            onProgress?.({ status: `Step 1/2 · Installing local GPU engine silently (${Math.max(1, Math.round((Date.now() - startedInstallMs) / 1000))}s)…`, completed: null, total: null, percent: 98 });
-          }, 1500);
-          hb.unref?.();
-          const onAbort = () => { try { child.kill(); } catch {} };
-          signal?.addEventListener?.('abort', onAbort, { once: true });
-          child.on('error', (err) => { clearInterval(hb); signal?.removeEventListener?.('abort', onAbort); reject(err); });
-          child.on('close', (code) => {
-            clearInterval(hb); signal?.removeEventListener?.('abort', onAbort);
-            if (signal?.aborted) return reject(new Error('Installation cancelled.'));
-            if (code !== 0) return reject(new Error(`Silent Ollama installer exited with code ${code}.`));
-            resolve();
-          });
-        });
-      } finally { try { fs.rmSync(setupExe, { force: true }); } catch {} }
-      const autoUp = await pollUntilReachable(2600);
-      if (autoUp) return { ok: true, url: autoUp.url, action: 'bootstrapped' };
-      const freshApps = detectInstalledLocalApps({ platform: 'win32', profileDir });
-      if (freshApps.some((a) => a.engine === 'ollama')) {
-        startInstalledLocalEngine({ engine: 'ollama', installedApps: freshApps, platform: 'win32', extraEnv: drivePlan.useAltDrive && drivePlan.modelsDir && !process.env.OLLAMA_MODELS ? { OLLAMA_MODELS: drivePlan.modelsDir } : null });
+      const targetDir = drivePlan.useAltDrive ? path.win32.join(`${drivePlan.drive}\\`, 'VOOL-Engines', 'ollama') : engineDir;
+      const modelsDir = drivePlan.useAltDrive ? path.win32.join(`${drivePlan.drive}\\`, 'VOOL-Engines', 'models') : null;
+      fs.mkdirSync(targetDir, { recursive: true });
+      const partZip = path.join(targetDir, `.ollama-win-${process.pid}.zip.part`);
+      const dlRes = await streamDownloadToFile({ url: zipUrl, destPath: partZip, label: 'Step 1/2 · Downloading local GPU engine', fetchImpl, allowInsecureTestUrl: allowLoopback, signal, onProgress });
+      let shaVerified = false;
+      if (!skipSignatureVerify) {
+        onProgress?.({ status: 'Step 1/2 · Verifying engine cryptographic checksum…', completed: null, total: null, percent: 97 });
+        try {
+          const sumsUrl = downloadUrlsOverride?.win32Sha256Url || 'https://github.com/ollama/ollama/releases/latest/download/sha256sum.txt';
+          const sumsRes = await fetchImpl(sumsUrl, { headers: { 'User-Agent': `VOOL/${APP_VERSION}` }, redirect: 'follow', signal: AbortSignal.timeout(12_000) });
+          if (sumsRes.ok) {
+            const sumsTxt = await sumsRes.text();
+            const m = sumsTxt.match(new RegExp(`^([a-f0-9]{64})\\s+(?:\\./)?${zipName.replace(/\./g, '\\.')}\\s*$`, 'mi'));
+            if (m) {
+              if (dlRes.sha256.toLowerCase() !== m[1].toLowerCase()) {
+                try { fs.rmSync(partZip, { force: true }); } catch {}
+                throw new Error('SHA-256 mismatch on downloaded Windows GPU engine archive.');
+              }
+              shaVerified = true;
+            }
+          }
+        } catch (e) { if (/SHA-256 mismatch/.test(e?.message || '')) throw e; }
       }
+      onProgress?.({ status: 'Step 1/2 · Unpacking local GPU engine silently…', completed: null, total: null, percent: 98 });
+      const sysTar = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      try {
+        try {
+          execFileSync(fs.existsSync(sysTar) ? sysTar : 'tar', ['-xf', partZip, '-C', targetDir], { stdio: 'ignore', timeout: 240_000, windowsHide: true });
+        } catch {
+          const psUnzip = 'Expand-Archive -LiteralPath $env:VOOL_ZIP -DestinationPath $env:VOOL_DEST -Force';
+          execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psUnzip, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 300_000, windowsHide: true, env: { ...process.env, VOOL_ZIP: partZip, VOOL_DEST: targetDir } });
+        }
+      } finally { try { fs.rmSync(partZip, { force: true }); } catch {} }
+      const binPath = fs.existsSync(path.join(targetDir, 'ollama.exe')) ? path.join(targetDir, 'ollama.exe') : path.join(targetDir, 'app', 'ollama.exe');
+      if (!fs.existsSync(binPath)) throw new Error('Extracted Windows GPU engine archive did not contain ollama.exe.');
+      if (!skipSignatureVerify && !shaVerified) {
+        const psVerify = "$s = Get-AuthenticodeSignature -LiteralPath $env:VOOL_BIN_EXE; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '(^|,\\s*)O=(\"?Ollama Inc\\.\"?)(,|$)') { exit 1 }";
+        try {
+          execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psVerify, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 90_000, windowsHide: true, env: { ...process.env, VOOL_BIN_EXE: binPath } });
+        } catch {
+          try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch {}
+          throw new Error('Windows Authenticode signature verification failed on extracted ollama.exe.');
+        }
+      }
+      if (targetDir !== engineDir || modelsDir) {
+        fs.writeFileSync(path.join(enginesRoot, 'ollama-location.json'), JSON.stringify({ engine_dir: path.dirname(binPath), models_dir: modelsDir }));
+      }
+      startInstalledLocalEngine({
+        engine: 'ollama',
+        installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath, ...(modelsDir ? { ollama_models_dir: modelsDir } : {}) }],
+        platform: 'win32',
+      });
     } else if (platform === 'linux') {
       const archSlug = arch === 'arm64' ? 'arm64' : 'amd64';
       const zstUrl = downloadUrlsOverride?.linux || `https://ollama.com/download/ollama-linux-${archSlug}.tar.zst`;
@@ -722,54 +780,30 @@ function scanInstallerAndGgufFiles({ fsRootsOverride = null } = {}) {
   const home = os.homedir();
   const dirs = Array.isArray(fsRootsOverride?.downloadsDirs)
     ? fsRootsOverride.downloadsDirs
-    : [
-        { label: '~/Downloads', dir: path.join(home, 'Downloads') },
-        { label: '~/Desktop', dir: path.join(home, 'Desktop') },
-      ];
-
-  const installers = [];
-  const ggufFiles = [];
+    : [{ label: '~/Downloads', dir: path.join(home, 'Downloads') }, { label: '~/Desktop', dir: path.join(home, 'Desktop') }];
+  const installers = [], ggufFiles = [];
   const installerRe = /^(?:ollama|lm[-_\s.]?studio)[^/\\]*\.(?:dmg|pkg|zip|appimage|deb|rpm|exe|msi)$/i;
-
   for (const item of dirs) {
     const dirPath = typeof item === 'string' ? item : item.dir;
-    const labelPrefix =
-      typeof item === 'string'
-        ? path.basename(item)
-        : item.label || path.basename(item.dir);
+    const labelPrefix = typeof item === 'string' ? path.basename(item) : item.label || path.basename(item.dir);
     try {
       if (!dirPath || !fs.existsSync(dirPath)) continue;
-      const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-      for (const ent of entries) {
+      for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
         const name = ent.name;
         if (!name || name.startsWith('.')) continue;
-        if (installerRe.test(name) && installers.length < 8) {
-          installers.push({
-            filename: name,
-            display_path: `${labelPrefix}/${name}`,
-          });
-        } else if (ent.isFile() && /\.gguf$/i.test(name) && ggufFiles.length < 8) {
-          ggufFiles.push({
-            filename: name,
-            display_path: `${labelPrefix}/${name}`,
-          });
-        }
+        if (installerRe.test(name) && installers.length < 8) installers.push({ filename: name, display_path: `${labelPrefix}/${name}` });
+        else if (ent.isFile() && /\.gguf$/i.test(name) && ggufFiles.length < 8) ggufFiles.push({ filename: name, display_path: `${labelPrefix}/${name}` });
       }
-    } catch {
-      // ignore unreadable dirs
-    }
+    } catch {}
   }
-
   return { installers, ggufFiles };
 }
 
 function pickPreferredReadyModel(models = [], advice = null) {
   if (!Array.isArray(models) || models.length === 0) return null;
   if (advice?.recommendations) {
-    const fast = advice.recommendations.fast_everyday?.tag;
-    const deep = advice.recommendations.deep_coding?.tag;
-    const deepAlt = advice.recommendations.deep_coding?.alternate_tag;
-    for (const pref of [fast, deep, deepAlt].filter(Boolean)) {
+    const { fast_everyday: f, deep_coding: d } = advice.recommendations;
+    for (const pref of [f?.tag, d?.tag, d?.alternate_tag].filter(Boolean)) {
       const exact = models.find((m) => m.toLowerCase() === pref.toLowerCase());
       if (exact) return exact;
     }
@@ -781,23 +815,11 @@ function pickPreferredReadyModel(models = [], advice = null) {
  * Deterministic multi-engine local scanner (`0` LLM calls).
  * Only touches `~/Downloads` / `~/Desktop` when `includeDownloads === true`.
  */
-export async function scanLocalSetup({
-  ollama,
-  config = {},
-  settings = {},
-  includeDownloads = false,
-  hardwareOverride = null,
-  fsRootsOverride = null,
-  timeoutMs = 1400,
-} = {}) {
-  const startedAtMs = Date.now();
-  const hardTimeoutMs = Math.max(400, Math.min(2500, Number(timeoutMs) || 1400));
+export async function scanLocalSetup({ ollama, config = {}, settings = {}, includeDownloads = false, hardwareOverride = null, fsRootsOverride = null, timeoutMs = 1400 } = {}) {
+  const startedAtMs = Date.now(), hardTimeoutMs = Math.max(400, Math.min(2500, Number(timeoutMs) || 1400));
   const advice = buildHardwareSetupAdvice(hardwareOverride || {});
   const ollamaUrl = config.ollamaUrl || 'http://127.0.0.1:11434';
-  const lmStudioUrl = String(
-    (config.localOpenAiBaseUrlOverride ? config.localOpenAiBaseUrl : settings?.local_openai_base_url || config.localOpenAiBaseUrl) ||
-      'http://127.0.0.1:1234/v1',
-  ).replace(/\/+$/, '');
+  const lmStudioUrl = String((config.localOpenAiBaseUrlOverride ? config.localOpenAiBaseUrl : settings?.local_openai_base_url || config.localOpenAiBaseUrl) || 'http://127.0.0.1:1234/v1').replace(/\/+$/, '');
   const llamaCppUrl = String(config.llamaCppBaseUrl || 'http://127.0.0.1:8080/v1').replace(/\/+$/, '');
 
   const [ollamaProbe, lmStudioProbe, llamaCppProbe] = await Promise.all([
@@ -807,48 +829,23 @@ export async function scanLocalSetup({
       ? probeOpenAiLoopbackModels(llamaCppUrl, hardTimeoutMs)
       : Promise.resolve({ reachable: false, url: llamaCppUrl, models: [], error: 'same_as_primary' }),
   ]);
+  const installedApps = detectInstalledLocalApps({ platform: advice.hardware.platform, fsRootsOverride, profileDir: config.profileDir || null });
+  const downloadsResult = includeDownloads ? scanInstallerAndGgufFiles({ fsRootsOverride }) : { installers: [], ggufFiles: [] };
 
-  const installedApps = detectInstalledLocalApps({
-    platform: advice.hardware.platform,
-    fsRootsOverride,
-    profileDir: config.profileDir || null,
-  });
-
-  const downloadsResult = includeDownloads
-    ? scanInstallerAndGgufFiles({ fsRootsOverride })
-    : { installers: [], ggufFiles: [] };
-
-  let readyProvider = null;
-  let readyModel = null;
-  let readyBaseUrl = null;
-  let readyEngineLabel = null;
-
+  let readyProvider = null, readyModel = null, readyBaseUrl = null, readyEngineLabel = null;
   if (ollamaProbe.reachable && ollamaProbe.models.length > 0) {
-    readyProvider = 'ollama';
-    readyModel = pickPreferredReadyModel(ollamaProbe.models, advice);
-    readyBaseUrl = ollamaProbe.url;
-    readyEngineLabel = 'Local Ollama';
+    readyProvider = 'ollama'; readyModel = pickPreferredReadyModel(ollamaProbe.models, advice); readyBaseUrl = ollamaProbe.url; readyEngineLabel = 'Local Ollama';
   } else if (lmStudioProbe.reachable && lmStudioProbe.models.length > 0) {
-    readyProvider = 'local_openai';
-    readyModel = pickPreferredReadyModel(lmStudioProbe.models, advice);
-    readyBaseUrl = lmStudioProbe.url;
+    readyProvider = 'local_openai'; readyModel = pickPreferredReadyModel(lmStudioProbe.models, advice); readyBaseUrl = lmStudioProbe.url;
     readyEngineLabel = lmStudioProbe.url.includes(':1234') ? 'LM Studio Local Server' : 'Local OpenAI Server';
   } else if (llamaCppProbe.reachable && llamaCppProbe.models.length > 0) {
-    readyProvider = 'local_openai';
-    readyModel = pickPreferredReadyModel(llamaCppProbe.models, advice);
-    readyBaseUrl = llamaCppProbe.url;
-    readyEngineLabel = 'llama.cpp Local Server';
+    readyProvider = 'local_openai'; readyModel = pickPreferredReadyModel(llamaCppProbe.models, advice); readyBaseUrl = llamaCppProbe.url; readyEngineLabel = 'llama.cpp Local Server';
   }
 
   const fastTag = advice.recommendations.fast_everyday.tag;
-  const fastSize = advice.recommendations.fast_everyday.approx_size_gb;
-  const deepTag = advice.recommendations.deep_coding.tag;
   const bestChoice = advice.pull_choices?.[0] || advice.recommendations.fast_everyday;
-  const bestTag = bestChoice.tag;
-  const bestSize = bestChoice.approx_size_gb;
-
-  let statusKind = 'no_engine_detected';
-  let summaryMessage = '';
+  const bestTag = bestChoice.tag, bestSize = bestChoice.approx_size_gb;
+  let statusKind = 'no_engine_detected', summaryMessage = '';
 
   if (readyProvider && readyModel) {
     statusKind = 'connected_ready';
@@ -856,10 +853,7 @@ export async function scanLocalSetup({
   } else if (ollamaProbe.reachable && ollamaProbe.models.length === 0) {
     statusKind = 'ollama_running_empty';
     const heavyChoice = advice.pull_choices?.[1];
-    const heavyBit =
-      heavyChoice && heavyChoice.tag !== bestTag
-        ? ` (optional heavier model \`${heavyChoice.tag}\` ~${heavyChoice.approx_size_gb} GB is also available on demand)`
-        : '';
+    const heavyBit = heavyChoice && heavyChoice.tag !== bestTag ? ` (optional heavier model \`${heavyChoice.tag}\` ~${heavyChoice.approx_size_gb} GB is also available on demand)` : '';
     summaryMessage = `Local Ollama daemon (\`${ollamaProbe.url}\`) is active with 0 models downloaded yet. Click **Download & Start ${bestTag}** (~${bestSize} GB — balanced, fast & zero-lag for your ${advice.hardware.total_ram_gb} GB RAM)${heavyBit} on the card below to download and connect automatically.`;
   } else if (lmStudioProbe.reachable || llamaCppProbe.reachable) {
     const activeUrl = lmStudioProbe.reachable ? lmStudioProbe.url : llamaCppProbe.url;
@@ -872,16 +866,8 @@ export async function scanLocalSetup({
   } else if (downloadsResult.installers.length > 0 || downloadsResult.ggufFiles.length > 0) {
     statusKind = 'installer_or_gguf_found_in_downloads';
     const parts = [];
-    if (downloadsResult.installers.length > 0) {
-      parts.push(
-        `installer ${downloadsResult.installers.map((i) => `\`${i.display_path}\``).join(', ')}`,
-      );
-    }
-    if (downloadsResult.ggufFiles.length > 0) {
-      parts.push(
-        `GGUF model ${downloadsResult.ggufFiles.map((g) => `\`${g.display_path}\``).join(', ')}`,
-      );
-    }
+    if (downloadsResult.installers.length > 0) parts.push(`installer ${downloadsResult.installers.map((i) => `\`${i.display_path}\``).join(', ')}`);
+    if (downloadsResult.ggufFiles.length > 0) parts.push(`GGUF model ${downloadsResult.ggufFiles.map((g) => `\`${g.display_path}\``).join(', ')}`);
     summaryMessage = `Found ${parts.join(' and ')} — open the installer to finish setup, then click **I installed it — Scan & Connect** below!`;
   } else {
     statusKind = 'no_engine_detected';
@@ -890,44 +876,20 @@ export async function scanLocalSetup({
 
   const elapsedMs = Math.max(1, Date.now() - startedAtMs);
   const probeBits = [
-    ollamaProbe.reachable
-      ? `Ollama :11434 ready (${ollamaProbe.models.length} model${ollamaProbe.models.length === 1 ? '' : 's'}${ollamaProbe.models[0] ? `: ${ollamaProbe.models.slice(0, 2).join(', ')}` : ''})`
-      : 'Ollama :11434 offline',
-    lmStudioProbe.reachable
-      ? `:1234 ready (${lmStudioProbe.models.length} model${lmStudioProbe.models.length === 1 ? '' : 's'})`
-      : ':1234 offline',
-    llamaCppProbe.error !== 'same_as_primary'
-      ? llamaCppProbe.reachable
-        ? `:8080 ready (${llamaCppProbe.models.length} model${llamaCppProbe.models.length === 1 ? '' : 's'})`
-        : ':8080 offline'
-      : null,
+    ollamaProbe.reachable ? `Ollama :11434 ready (${ollamaProbe.models.length} model${ollamaProbe.models.length === 1 ? '' : 's'}${ollamaProbe.models[0] ? `: ${ollamaProbe.models.slice(0, 2).join(', ')}` : ''})` : 'Ollama :11434 offline',
+    lmStudioProbe.reachable ? `:1234 ready (${lmStudioProbe.models.length} model${lmStudioProbe.models.length === 1 ? '' : 's'})` : ':1234 offline',
+    llamaCppProbe.error !== 'same_as_primary' ? (llamaCppProbe.reachable ? `:8080 ready (${llamaCppProbe.models.length} model${llamaCppProbe.models.length === 1 ? '' : 's'})` : ':8080 offline') : null,
   ].filter(Boolean);
 
   return {
-    ok: true,
-    zero_llm: true,
-    elapsed_ms: elapsedMs,
-    checked_at: new Date().toISOString(),
-    probe_summary: probeBits.join(' · '),
-    status_kind: statusKind,
-    ready: Boolean(readyProvider && readyModel),
-    ready_provider: readyProvider,
-    ready_model: readyModel,
-    ready_base_url: readyBaseUrl,
-    ready_engine_label: readyEngineLabel,
-    can_pull_ollama: Boolean(ollamaProbe.reachable),
-    recommended_pull_tag: fastTag,
-    engines: {
-      ollama: ollamaProbe,
-      lmstudio: lmStudioProbe,
-      llama_cpp: llamaCppProbe,
-    },
-    installed_apps: installedApps,
-    downloads_scanned: Boolean(includeDownloads),
-    found_installers: downloadsResult.installers,
-    found_gguf: downloadsResult.ggufFiles,
-    advice,
-    summary_message: summaryMessage,
+    ok: true, zero_llm: true, elapsed_ms: elapsedMs, checked_at: new Date().toISOString(),
+    probe_summary: probeBits.join(' · '), status_kind: statusKind, ready: Boolean(readyProvider && readyModel),
+    ready_provider: readyProvider, ready_model: readyModel, ready_base_url: readyBaseUrl, ready_engine_label: readyEngineLabel,
+    can_pull_ollama: Boolean(ollamaProbe.reachable), recommended_pull_tag: fastTag,
+    engines: { ollama: ollamaProbe, lmstudio: lmStudioProbe, llama_cpp: llamaCppProbe },
+    installed_apps: installedApps, downloads_scanned: Boolean(includeDownloads),
+    found_installers: downloadsResult.installers, found_gguf: downloadsResult.ggufFiles,
+    advice, summary_message: summaryMessage,
   };
 }
 
