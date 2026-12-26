@@ -87,6 +87,8 @@ Every native **Tauri v2** desktop bundle ships its own verified Node.js 22 sidec
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/VOOL.app && open -a /Applications/VOOL.app
 > ```
+>
+> **Windows Code Signing Policy:** Free code signing on Windows provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) — see [`SECURITY.md` → Code Signing Policy](SECURITY.md#code-signing-policy-windows-authenticode).
 
 ### 2. Run from Source in 15 Seconds (Zero `npm install`)
 

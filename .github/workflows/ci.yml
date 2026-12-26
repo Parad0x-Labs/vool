@@ -390,9 +390,29 @@ jobs:
         with:
           subject-path: 'release-win/*.exe'
       - name: Upload Zero-PII Windows x64 Release Bundle
+        id: upload_win_unsigned
         uses: actions/upload-artifact@v4
         with:
           name: vool-windows-x64-release
           path: release-win/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Submit Windows Binaries to SignPath Foundation (HSM Authenticode)
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: 'vool'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: ${{ steps.upload_win_unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release-win-signed
+      - name: Upload SignPath-Signed Windows x64 Release Bundle
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vool-windows-x64-signed
+          path: release-win-signed/*
           if-no-files-found: error
           retention-days: 14
