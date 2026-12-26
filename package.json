@@ -1,10 +1,10 @@
 {
   "name": "vool",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": false,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "VOOL Goblin v1.0.6 — Zero-dependency native local + cloud AI personal and coding workstation for macOS, Windows & Linux with Post-Quantum TLS, OS Seatbelt sandboxing, recovery vault, and byte-exact KV prompt caching.",
+  "description": "VOOL Goblin v1.0.7 — Zero-dependency native local + cloud AI personal and coding workstation for macOS, Windows & Linux with Post-Quantum TLS, OS Seatbelt sandboxing, recovery vault, and byte-exact KV prompt caching.",
   "engines": {
     "node": ">=22.13.0"
   },

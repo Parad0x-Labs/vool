@@ -1,18 +1,18 @@
-# VOOL Goblin (`1.0.6`) — Installation & Operations Guide
+# VOOL Goblin (`1.0.7`) — Installation & Operations Guide
 
 VOOL GOBLIN ships both **native self-contained desktop packages** (`.dmg` on macOS for Apple Silicon `aarch64` and Apple Intel `x86_64`, NSIS `.exe` installer & portable `.zip` on Windows 10/11 `x64`, and `.deb` / universal portable `.tar.gz` on Linux — bundling Tauri v2 + Node.js 22 PQ-TLS runtime with zero host prerequisites) and **reproducible zero-dependency portable runtime archives** built strictly on Node.js standard library modules (`node:http`, `node:sqlite`, `node:crypto`, `node:fs`, `node:child_process`).
 
 - **Zero runtime npm dependencies:** `node_modules` is neither required nor created.
 - **Loopback-only listener:** binds exclusively to `127.0.0.1:41866` with per-boot `HttpOnly; SameSite=Strict` session auth and `stdin` session-token IPC (override port with `GOBLIN_PORT` or `--port` / `-Port`).
 - **Multi-engine local + optional cloud AI:** auto-detects **Local Ollama (`:11434`)**, **LM Studio (`:1234/v1`, Apple MLX & GGUF)**, **`llama.cpp` `llama-server` (`:8080/v1`)**, and optional **OpenRouter** cloud models over hybrid Post-Quantum TLS (`X25519MLKEM768`), with a built-in GPU-VRAM-aware Hardware Setup Advisor (Apple Metal, NVIDIA `CUDA`, AMD `ROCm`) and 8-language UI pack (`en`, `es`, `zh`, `pt`, `de`, `fr`, `ja`, `ko`).
-- **2-click Ed25519 + SHA-256 + SHA3-512 signed updates (`1.0.0+` → `1.0.6`):** verifies release signatures and dual checksums locally across `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, and `win32-x64` while preserving 100% of chats, memories, skills, Deletion Vault backups, and OS Keychain / Credential Manager secrets in `~/Library/Application Support/VOOL-Goblin` (or `$XDG_DATA_HOME/vool-goblin` / `%LOCALAPPDATA%\VOOL-Goblin`).
+- **2-click Ed25519 + SHA-256 + SHA3-512 signed updates (`1.0.0+` → `1.0.7`):** verifies release signatures and dual checksums locally across `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, and `win32-x64` while preserving 100% of chats, memories, skills, Deletion Vault backups, and OS Keychain / Credential Manager secrets in `~/Library/Application Support/VOOL-Goblin` (or `$XDG_DATA_HOME/vool-goblin` / `%LOCALAPPDATA%\VOOL-Goblin`).
 
 ---
 
-## 1. Native Desktop App Installation (`1.0.6` `.dmg`, Windows `.exe`, & Linux)
+## 1. Native Desktop App Installation (`1.0.7` `.dmg`, Windows `.exe`, & Linux)
 
-### macOS Native Desktop (`VOOL_1.0.6_AppleSilicon_arm64.dmg` for Apple Silicon · `VOOL_1.0.6_Intel_x64.dmg` for Intel Mac)
-1. Open **`VOOL_1.0.6_AppleSilicon_arm64.dmg`** (M1/M2/M3/M4 Apple Silicon Macs — native `arm64`, zero Rosetta needed) or **`VOOL_1.0.6_Intel_x64.dmg`** (Intel Macs) and drag **`VOOL.app`** into **`/Applications`**.
+### macOS Native Desktop (`VOOL_1.0.7_AppleSilicon_arm64.dmg` for Apple Silicon · `VOOL_1.0.7_Intel_x64.dmg` for Intel Mac)
+1. Open **`VOOL_1.0.7_AppleSilicon_arm64.dmg`** (M1/M2/M3/M4 Apple Silicon Macs — native `arm64`, zero Rosetta needed) or **`VOOL_1.0.7_Intel_x64.dmg`** (Intel Macs) and drag **`VOOL.app`** into **`/Applications`**.
 2. **macOS Gatekeeper note (non-notarized GitHub builds):** If macOS displays *"VOOL.app Not Opened"* or *"cannot verify developer"*, clear the download quarantine attribute with one command in Terminal:
    ```bash
    xattr -cr /Applications/VOOL.app
@@ -20,13 +20,13 @@ VOOL GOBLIN ships both **native self-contained desktop packages** (`.dmg` on mac
    *(Alternatively, run the bundled `packaging/macos/Install_VOOL_macOS.command` helper, which copies `VOOL.app` if adjacent, verifies CPU architecture, runs `xattr -cr /Applications/VOOL.app`, and opens VOOL.)*
 3. Launch **`/Applications/VOOL.app`**. If no local models are installed yet, VOOL's **First-Boot Hardware Setup Advisor** automatically scans your RAM/VRAM and offers 1-click model setup via Ollama, LM Studio, or OpenRouter.
 
-### Windows 10/11 Native Desktop (`VOOL_1.0.6_x64-setup.exe`)
-1. Run **`VOOL_1.0.6_x64-setup.exe`** (`23.5 MiB` per-user NSIS installer — zero admin or Node install required; bundles Authenticode-signed Node `v22.24.0` with `X25519MLKEM768` PQ-TLS).
+### Windows 10/11 Native Desktop (`VOOL_1.0.7_x64-setup.exe`)
+1. Run **`VOOL_1.0.7_x64-setup.exe`** (`23.5 MiB` per-user NSIS installer — zero admin or Node install required; bundles Authenticode-signed Node `v22.24.0` with `X25519MLKEM768` PQ-TLS).
 2. Launch **VOOL** from the Start Menu or Desktop shortcut. VOOL automatically detects NVIDIA `CUDA` GPUs (`nvidia-smi.exe`), local Ollama / LM Studio servers, and stores API keys in **Windows Credential Manager (`vool-desktop`)**.
 
-### Linux Native Desktop (`vool-goblin-desktop_1.0.6_arm64.deb` / `amd64.deb`)
+### Linux Native Desktop (`vool-goblin-desktop_1.0.7_arm64.deb` / `amd64.deb`)
 ```bash
-sudo apt install ./vool-goblin-desktop_1.0.6_$(dpkg --print-architecture).deb
+sudo apt install ./vool-goblin-desktop_1.0.7_$(dpkg --print-architecture).deb
 vool-goblin-desktop
 ```
 
@@ -43,11 +43,11 @@ vool-goblin-desktop
 
 ---
 
-## 3. macOS Portable Archive (`vool-goblin-1.0.6-macos-universal.tar.gz`)
+## 3. macOS Portable Archive (`vool-goblin-1.0.7-macos-universal.tar.gz`)
 
 ```bash
-tar -xzf vool-goblin-1.0.6-macos-universal.tar.gz
-cd vool-goblin-1.0.6-macos
+tar -xzf vool-goblin-1.0.7-macos-universal.tar.gz
+cd vool-goblin-1.0.7-macos
 shasum -a 256 -c MANIFEST.sha256
 ./goblin.sh prereq
 ./goblin.sh start --open-browser
@@ -59,11 +59,11 @@ You may also double-click `Start VOOL Goblin.command` and `Stop VOOL Goblin.comm
 
 ---
 
-## 4. Native Linux Portable Archive (`vool-goblin-1.0.6-linux-universal.tar.gz`)
+## 4. Native Linux Portable Archive (`vool-goblin-1.0.7-linux-universal.tar.gz`)
 
 ```bash
-tar -xzf vool-goblin-1.0.6-linux-universal.tar.gz
-cd vool-goblin-1.0.6-linux
+tar -xzf vool-goblin-1.0.7-linux-universal.tar.gz
+cd vool-goblin-1.0.7-linux
 sha256sum -c MANIFEST.sha256
 ./goblin.sh verify
 ./goblin.sh prereq
@@ -76,11 +76,11 @@ sha256sum -c MANIFEST.sha256
 
 ---
 
-## 5. Windows Portable Archive (`vool-goblin-1.0.6-windows-x64.zip`)
+## 5. Windows Portable Archive (`vool-goblin-1.0.7-windows-x64.zip`)
 
 ```powershell
-Expand-Archive -Path .\vool-goblin-1.0.6-windows-x64.zip -DestinationPath .\
-cd .\vool-goblin-1.0.6-windows
+Expand-Archive -Path .\vool-goblin-1.0.7-windows-x64.zip -DestinationPath .\
+cd .\vool-goblin-1.0.7-windows
 .\goblin.cmd verify
 .\goblin.cmd prereq
 .\goblin.cmd start

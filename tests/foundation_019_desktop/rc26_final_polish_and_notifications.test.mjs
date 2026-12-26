@@ -593,12 +593,12 @@ test('F019-33.4 (EDIT-01): Two parallel fs_edit calls in one assistant step succ
 });
 
 test('F019-33.5 (Zero-Bloat & Hygiene Gate): <= +35 net src/ LOC vs RC25, 0 new files/deps/crates/Tauri commands, < 60,000 shipped LOC, and 0 machine paths', () => {
-  assert.equal(APP_VERSION, '1.0.6');
+  assert.equal(APP_VERSION, '1.0.7');
   assert.equal(DEFAULT_PORT, 41866);
   const tauriConf = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'),
   );
-  assert.equal(tauriConf.version, '1.0.6');
+  assert.equal(tauriConf.version, '1.0.7');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies, undefined);

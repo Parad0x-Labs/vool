@@ -51,6 +51,7 @@ import { ExtensionError, ExtensionManager, normalizeExtensionId } from './extens
 import {
   buildHardwareSetupAdvice,
   discoverExistingApiKeys,
+  ensureLocalOllamaRunning,
   isValidOllamaPullTag,
   maskDiscoveredSecret,
   scanLocalSetup,
@@ -817,7 +818,7 @@ export function createGoblinServer(overrides = {}) {
 
       if (method === 'POST' && pathname === '/api/setup/scan-local') {
         const body = await readJsonBody(req).catch(() => ({}));
-        const scan = await scanLocalSetup({
+        let scan = await scanLocalSetup({
           ollama,
           config,
           settings: db.getSettings(),
@@ -825,6 +826,37 @@ export function createGoblinServer(overrides = {}) {
           hardwareOverride: overrides.hardwareAdviceOverride || null,
           fsRootsOverride: overrides.setupFsRootsOverride || null,
         });
+        const allowExplicitAutoStart =
+          body?.auto_connect !== false &&
+          (Boolean(body?.include_downloads) || Boolean(body?.auto_start_installed)) &&
+          !scan.can_pull_ollama &&
+          !scan.ready &&
+          scan.installed_apps?.some((a) => a.engine === 'ollama') &&
+          (!isTestEphemeral || Boolean(overrides.allowScanAutoStart));
+        if (allowExplicitAutoStart) {
+          const started = startInstalledLocalEngine({
+            engine: 'ollama',
+            installedApps: scan.installed_apps,
+            platform: scan.advice?.hardware?.platform || process.platform,
+          });
+          if (started.started) {
+            for (let attempt = 0; attempt < 12; attempt += 1) {
+              await new Promise((r) => setTimeout(r, 280));
+              scan = await scanLocalSetup({
+                ollama,
+                config,
+                settings: db.getSettings(),
+                includeDownloads: Boolean(body?.include_downloads),
+                hardwareOverride: overrides.hardwareAdviceOverride || null,
+                fsRootsOverride: overrides.setupFsRootsOverride || null,
+              });
+              if (scan.can_pull_ollama || scan.ready) break;
+            }
+          }
+        }
+        if (scan.engines?.ollama?.reachable && scan.engines.ollama.url && config.ollamaUrl !== scan.engines.ollama.url) {
+          config.ollamaUrl = scan.engines.ollama.url;
+        }
         let updatedChat = null;
         if (scan.ready && body?.auto_connect !== false) {
           if (scan.ready_provider === 'local_openai' && scan.ready_base_url) {
@@ -1225,6 +1257,32 @@ export function createGoblinServer(overrides = {}) {
         };
 
         try {
+          let daemonUp = false;
+          try {
+            await ollama.getVersion(900);
+            daemonUp = true;
+          } catch {
+            daemonUp = false;
+          }
+          if (!daemonUp && (!isTestEphemeral || Boolean(overrides.ollamaBootstrapOptions))) {
+            const bootOpts = overrides.ollamaBootstrapOptions || {};
+            const bootRes = await ensureLocalOllamaRunning({
+              ollama,
+              config,
+              signal: pullAbort.signal,
+              onProgress: (p) => emitPull('progress', { model: rawModel, ...p }),
+              ...bootOpts,
+            });
+            if (bootRes?.url) config.ollamaUrl = bootRes.url;
+          }
+          emitPull('progress', {
+            model: rawModel,
+            status: 'Step 2/2 · Pulling model weights…',
+            digest: null,
+            completed: null,
+            total: null,
+            percent: null,
+          });
           const upstream = await fetch(`${config.ollamaUrl}/api/pull`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

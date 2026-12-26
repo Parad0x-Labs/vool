@@ -112,10 +112,10 @@ test('F019-29.1: Output-token diet & plan-safe direct-tool prompt rules, userReq
   assert.equal(userRequestedExplicitApproval('Update readme.md cleanly.'), false);
 
   // Release identity & zero-bloat checks
-  assert.equal(APP_VERSION, '1.0.6');
+  assert.equal(APP_VERSION, '1.0.7');
   assert.equal(DEFAULT_PORT, 41866);
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.0.6');
+  assert.equal(pkg.version, '1.0.7');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
 
