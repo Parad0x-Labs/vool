@@ -6,6 +6,14 @@ All notable changes to **VOOL (`v1.x · Goblin Edition`)** are documented here.
 
 ---
 
+## [1.0.6] — 2026-12-26 (`VOOL Goblin v1.0.6` Native Exa AI Search, `WKWebView` Drag-Drop & 1-Click macOS Auto-Relaunch Updater)
+
+- **First-Class Native Exa AI Search & OS Keychain Auto-Discovery (`src/web.mjs`, `src/secrets.mjs`, `src/hardware_advisor.mjs`, `src/server.mjs`, `src/extensions.mjs`, `public/`):** Added zero-dependency native **Exa AI Search (`exa` / `EXA_API_KEY`)** using `POST https://api.exa.ai/search` (`type: "auto"`, `contents: { highlights: true }`) for low-token neural + keyword hybrid web highlights across both `$0` local models and cloud sessions — complete with OS Keychain / `.env` auto-discovery, live key verification (`Test key`), Settings → *Tools & Web* selector, and automatic multi-provider failover (`Exa ↔ Tavily ↔ Brave ↔ Public Default`).
+- **macOS `WKWebView` Floating-Screenshot & Finder Drag-and-Drop Fix (`public/app.js`):** Added WebKit-required `window.dragenter` `preventDefault()` cancellation, macOS promised-file / `public.png` / `public.tiff` pasteboard recognition, and `dataTransfer.items` (`getAsFile()`) fallback with timestamped `screenshot-YYYYMMDD-HHMMSS.png` naming so floating `Cmd+Shift+4` screenshot previews and Finder images drop straight into chat attachments inside native `VOOL.app`.
+- **1-Click macOS `"Install & Relaunch VOOL"` Updater & Windows Direct `.exe` Launch (`src/updater.mjs`, `src/server.mjs`, `public/app.js`, `.github/workflows/ci.yml`):** Added `POST /api/updates/apply` on macOS to mount verified (`Ed25519 + SHA-256 + SHA3-512`) `.dmg` updates read-only, stage the new bundle, clear `com.apple.quarantine`, atomically swap `/Applications/VOOL.app`, and relaunch automatically; enabled direct verified `.exe` installer launch from the Windows update dialog; dynamically hydrated `.brand-tag` and Blind Keychain receipt footers from live `APP_VERSION`; and added a packaged `vool-goblin-node.exe` live HTTP/stdin-IPC cold-boot gate in Windows CI.
+
+---
+
 ## [1.0.5] — 2026-12-26 (`VOOL Goblin v1.0.5` Quiet Quality, KV-Cache & Multi-Turn UX Hardening)
 
 - **Post-Screenshot KV Cache Breakpoint #2 & `200K–256K` Cloud Headroom (`src/openrouter.mjs`, `src/budget.mjs`):** Scoped `auto` prompt-caching attachment detection strictly to inline attachment blocks inside the Breakpoint #2 prefix so uploading an early screenshot no longer disables Breakpoint #2 on subsequent turns; raised verified OpenRouter effective context headroom to `200K–256K` (`262,144` cap on `1M` models); preserved already-spent `provider_cost_usd` & cached token counts when a later tool-loop call hits HTTP `402`/`429`; and added `meta.n_ctx_train` context detection for local `llama-server` (`local_openai`).

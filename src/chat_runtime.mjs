@@ -30,7 +30,6 @@ export function isProvisionalGreetingTitle(title) {
     cleaned,
   );
 }
-
 export function deriveDeterministicTitle(userText, maxChars = 48) {
   const cleaned = String(userText || '')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -43,7 +42,6 @@ export function deriveDeterministicTitle(userText, maxChars = 48) {
   const lastSpace = sliced.lastIndexOf(' ');
   return (lastSpace >= Math.floor(maxChars * 0.5) ? sliced.slice(0, lastSpace) : sliced).trim() + '…';
 }
-
 const NON_AUTHORITY_SNAPSHOT_KEYS = [
   'temperature',
   'max_output_tokens',
@@ -103,7 +101,6 @@ export class ChatRuntime {
       dispatchQueuedItem: (item, lease) => this.#dispatchPersistedQueueItem(item, lease),
     });
   }
-
   // ---- Multi-Chat Event Fan-Out & Live Snapshot Buffer ----
   subscribeEvents(listener) {
     this.eventSubscribers.add(listener);
@@ -111,7 +108,6 @@ export class ChatRuntime {
       this.eventSubscribers.delete(listener);
     };
   }
-
   emitGlobalEvent(eventName, payload = {}) {
     const safePayload = payload && typeof payload === 'object' ? { ...payload } : {};
     if (!safePayload.ts) safePayload.ts = nowIso();
@@ -123,7 +119,6 @@ export class ChatRuntime {
       }
     }
   }
-
   #updateLiveTurnBuffer(chatId, eventName, payload) {
     if (!chatId) return;
     if (eventName === 'turn_queued') {
@@ -158,7 +153,6 @@ export class ChatRuntime {
       this.liveTurnsByChat.set(chatId, next);
       return;
     }
-
     if (eventName === 'turn_started') {
       const prev = this.liveTurnsByChat.get(chatId);
       const dbTurn = payload.turn_id ? this.db.getTurn(payload.turn_id) : null;
@@ -183,7 +177,6 @@ export class ChatRuntime {
       });
       return;
     }
-
     let cur = this.liveTurnsByChat.get(chatId);
     if (!cur && payload.turn_id) {
       const dbTurn = this.db.getTurn(payload.turn_id);
@@ -287,7 +280,6 @@ export class ChatRuntime {
       this.liveTurnsByChat.delete(chatId);
     }
   }
-
   createTurnEventDispatcher(chatId, localOnEvent = () => {}) {
     return (eventName, payload = {}) => {
       const gen =
@@ -316,7 +308,6 @@ export class ChatRuntime {
       this.emitGlobalEvent(eventName, enriched);
     };
   }
-
   getLiveTurnForChat(chatId) {
     const cur = this.liveTurnsByChat.get(chatId);
     if (!cur) return null;
@@ -326,7 +317,6 @@ export class ChatRuntime {
       live_shell_outputs: { ...(cur.live_shell_outputs || {}) },
     };
   }
-
   // ---- Non-Authority Generation Settings Snapshot (Authority & Consent ALWAYS Stay Live!) ----
   buildSubmissionSettingsSnapshot(liveSettings) {
     const snap = {};
@@ -335,7 +325,6 @@ export class ChatRuntime {
     }
     return snap;
   }
-
   mergeSubmissionWithLiveSettings(liveSettings, snapshot) {
     const merged = { ...liveSettings };
     if (snapshot && typeof snapshot === 'object') {
@@ -345,7 +334,6 @@ export class ChatRuntime {
     }
     return merged;
   }
-
   getProviderClient(provider = 'ollama') {
     const p = String(provider || 'ollama').toLowerCase();
     if (p === 'openrouter') {
@@ -366,7 +354,6 @@ export class ChatRuntime {
     }
     return this.ollama;
   }
-
   async getModels({ provider = 'ollama', refresh = false, allowStale = false } = {}) {
     const p = String(provider || 'ollama').toLowerCase();
     if (p === 'openrouter') {
@@ -385,7 +372,6 @@ export class ChatRuntime {
         };
       }
     }
-
     if (p === 'local_openai') {
       if (!this.localOpenAi) {
         return { ok: false, configured: false, models: [], error: 'Local OpenAI client unavailable.' };
@@ -419,7 +405,6 @@ export class ChatRuntime {
         };
       }
     }
-
     const stale = Date.now() - this.modelsCacheAt > 15_000;
     if (!refresh && this.modelsCache && !stale) {
       return { ok: true, configured: true, models: this.modelsCache, error: null };
@@ -438,7 +423,6 @@ export class ChatRuntime {
       };
     }
   }
-
   getCachedModelInfoSync(modelName, provider = 'ollama') {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
@@ -453,7 +437,6 @@ export class ChatRuntime {
     }
     return null;
   }
-
   async findModelInfo(modelName, provider = 'ollama', { allowStale = false } = {}) {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
@@ -486,11 +469,9 @@ export class ChatRuntime {
     }
     return found || null;
   }
-
   isRunning(chatId) {
     return this.activeRuns.has(chatId);
   }
-
   registerActiveRun(chatId, { turnId, controller, phase = 'streaming', lifecycleGeneration = null }) {
     let resolveSettled;
     const settledPromise = new Promise((resolve) => {
@@ -512,7 +493,6 @@ export class ChatRuntime {
     this.activeRuns.set(chatId, runState);
     return runState;
   }
-
   releaseActiveRun(chatId, runState = null) {
     const cur = this.activeRuns.get(chatId);
     if (cur && (!runState || cur === runState)) {
@@ -522,7 +502,6 @@ export class ChatRuntime {
       runState._resolveSettled?.();
     }
   }
-
   /**
    * Authoritative single-owner check for a chat across ALL lifecycle phases:
    * queued (waiting for resource slot), streaming, tool calls, executing an approved effect,
@@ -554,7 +533,6 @@ export class ChatRuntime {
         resource_key: waitInfo?.resource_key ?? this.scheduler.getActiveLeaseForChat(chatId)?.resourceKey ?? null,
       };
     }
-
     if (executingPlans.length > 0) {
       const ownerTurnId = executingPlans[executingPlans.length - 1].turn_id;
       const turn = this.db.getTurn(ownerTurnId);
@@ -571,7 +549,6 @@ export class ChatRuntime {
         resource_key: null,
       };
     }
-
     const turns = this.db.listTurns(chatId);
     const waitingApproval = [...turns].reverse().find((t) => t.status === 'waiting_approval');
     if (waitingApproval || pendingPlans.length > 0) {
@@ -589,7 +566,6 @@ export class ChatRuntime {
         resource_key: null,
       };
     }
-
     const pausedCont = [...turns].reverse().find((t) => t.status === 'needs_continuation');
     if (pausedCont) {
       return {
@@ -605,7 +581,6 @@ export class ChatRuntime {
         resource_key: null,
       };
     }
-
     return {
       active: false,
       phase: 'idle',
@@ -619,7 +594,6 @@ export class ChatRuntime {
       resource_key: null,
     };
   }
-
   getChatRuntimeState(chatId, chatObj = null) {
     const chat = chatObj || this.db.getChat(chatId);
     if (!chat) return null;
@@ -639,7 +613,6 @@ export class ChatRuntime {
     if (phase === 'idle' && autoQueued.length > 0 && !chat.queue_paused) {
       phase = 'queued';
     }
-
     return {
       chat_id: chatId,
       phase,
@@ -658,7 +631,6 @@ export class ChatRuntime {
       lifecycle_generation: chat.lifecycle_generation,
     };
   }
-
   getAllChatsRuntimeState() {
     const chats = this.db.listChats(this.config.ownerId);
     const out = {};
@@ -667,7 +639,6 @@ export class ChatRuntime {
     }
     return out;
   }
-
   getSchedulerSnapshot() {
     return {
       ...this.scheduler.getSnapshot(),
@@ -675,7 +646,6 @@ export class ChatRuntime {
       restart_recovery: this.db.restartRecoverySummary || null,
     };
   }
-
   /**
    * Called once on server start to safely recover clean never-started `auto_dispatch=1`
    * queued items in chats that were NOT interrupted during process restart.
@@ -683,7 +653,6 @@ export class ChatRuntime {
   recoverQueuedOnStartup() {
     this.scheduler.pump();
   }
-
   /**
    * Unified async submission API used by the multi-chat UI and deterministic multi-chat tests.
    * Persists immutable submission metadata + monotonic `global_seq` in SQLite, deduplicates
@@ -705,14 +674,12 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     const chat = this.db.getChat(chatId);
     if (!chat) {
       const err = new Error('Chat not found.');
       err.statusCode = 404;
       throw err;
     }
-
     // Idempotency guard for rapid double-click / multi-tab retry of same client_request_id
     if (clientRequestId) {
       const existing = this.db.findQueuedByClientRequestId(chatId, clientRequestId);
@@ -731,7 +698,6 @@ export class ChatRuntime {
         };
       }
     }
-
     const liveSettings = this.db.getSettings();
     const pinnedProvider = String(chat.provider || liveSettings.default_provider || 'ollama').toLowerCase();
     const pinnedModel =
@@ -757,7 +723,6 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     // Validate attachment ownership cleanly (ignore any cross-chat attachment IDs)
     const validAttIds = [];
     const validAttNames = [];
@@ -773,7 +738,6 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     const ownerBefore = this.getActiveLifecycleOwner(chatId);
     const settingsSnapshot = this.buildSubmissionSettingsSnapshot(liveSettings);
 
@@ -781,7 +745,6 @@ export class ChatRuntime {
     if (chat.queue_paused) {
       this.db.setChatQueuePaused(chatId, false);
     }
-
     const item = this.db.enqueueQueueItem({
       chatId,
       text: trimmed,
@@ -797,7 +760,6 @@ export class ChatRuntime {
       clientRequestId,
       insertAtFront,
     });
-
     // Pump global deterministic scheduler synchronously BEFORE broadcasting queue_updated
     // so idle chats transition directly to streaming with ZERO transient "Queued" flash!
     this.scheduler.pump();
@@ -833,7 +795,6 @@ export class ChatRuntime {
       scheduler: this.scheduler.getSnapshot(),
     };
   }
-
   resumeQueue(chatId) {
     const chat = this.db.getChat(chatId);
     if (!chat) {
@@ -859,7 +820,6 @@ export class ChatRuntime {
       scheduler: this.scheduler.getSnapshot(),
     };
   }
-
   /**
    * Explicit Stop & Send Now for ONE chat: cancels ONLY `chatId`'s active/pending turn,
    * awaits clean quiescence, places the replacement at the front of `chatId`'s FIFO queue
@@ -892,26 +852,22 @@ export class ChatRuntime {
         this.db.deleteQueueItem({ chatId, itemId: fromQueueItemId, reason: 'promoted_stop_and_send' });
       }
     }
-
     if (!text && attIds.length === 0) {
       const err = new Error('Replacement message text or attachment is required.');
       err.statusCode = 400;
       throw err;
     }
-
     // Cancel ONLY this chat (never global scheduler) and keep queue unpaused after replacement
     const cancelResult = await this.cancelChatAsync(chatId, {
       reason: 'cancelled_for_replacement',
       pauseQueue: false,
     });
-
     // Ensure chat still exists after awaiting cancel quiescence
     if (!this.db.getChat(chatId)) {
       const err = new Error('Chat was deleted during cancellation.');
       err.statusCode = 404;
       throw err;
     }
-
     const submitResult = this.submitMessageAsync({
       chatId,
       userText: text,
@@ -920,13 +876,11 @@ export class ChatRuntime {
       clientRequestId,
       insertAtFront: true,
     });
-
     return {
       ...submitResult,
       cancel_result: cancelResult,
     };
   }
-
   async shutdown({ waitMs = 1500 } = {}) {
     this.shuttingDown = true;
     this.scheduler.cancelAll('server_shutdown');
@@ -951,7 +905,6 @@ export class ChatRuntime {
       if (timer) clearTimeout(timer);
     }
   }
-
   #dispatchPersistedQueueItem(item, lease) {
     if (this.shuttingDown) return false;
     const chat = this.db.getChat(item.chat_id);
@@ -986,7 +939,6 @@ export class ChatRuntime {
     });
     return true;
   }
-
   #finalizeWaitingTurnsCancelled(chatId, reason = 'cancelled_by_user', targetTurnId = null) {
     const turns = this.db.listTurns(chatId);
     const waiting = turns.filter(
@@ -1107,11 +1059,9 @@ export class ChatRuntime {
     }
     return finalized;
   }
-
   finalizeWaitingTurnsCancelled(chatId, reason = 'cancelled_by_user', turnId = null) {
     return this.#finalizeWaitingTurnsCancelled(chatId, reason, turnId);
   }
-
   cancelChat(chatId, { reason = 'cancelled_by_user', turnId = null, pauseQueue = false } = {}) {
     // Named-turn safety: if caller supplied a specific turnId, verify it still owns this chat
     // so a stale Stop click from another tab can NEVER kill a newer turn!
@@ -1132,11 +1082,9 @@ export class ChatRuntime {
         };
       }
     }
-
     if (pauseQueue && this.db.listQueueItems(chatId).length > 0) {
       this.db.setChatQueuePaused(chatId, true);
     }
-
     const revoked = this.toolExecutor?.authority
       ? this.toolExecutor.authority.revokePendingPlansForChat({ chatId, reason, bumpGeneration: true })
       : {
@@ -1146,7 +1094,6 @@ export class ChatRuntime {
           in_flight_plan_ids: [],
           lifecycle_generation: this.db.bumpChatLifecycleGeneration(chatId),
         };
-
     // Cancel any in-memory scheduler slot waiters belonging ONLY to this chat
     const cancelledWaiters = this.scheduler.cancelWaitersForChat(chatId, reason);
 
@@ -1176,7 +1123,6 @@ export class ChatRuntime {
         settled: false,
       };
     }
-
     const finalized = this.#finalizeWaitingTurnsCancelled(chatId, reason, turnId);
     const didCancel = finalized.length > 0 || revoked.revoked_plan_ids.length > 0 || cancelledWaiters > 0;
     const lastTurn = finalized.length > 0 ? finalized[finalized.length - 1] : null;
@@ -1202,7 +1148,6 @@ export class ChatRuntime {
       turn: lastTurn,
     };
   }
-
   /**
    * Explicit async cancellation that atomically revokes uncommitted plans, aborts any
    * in-flight generation or shell command, awaits clean owner quiescence, and returns
@@ -1224,7 +1169,6 @@ export class ChatRuntime {
       ]);
       if (timer) clearTimeout(timer);
     }
-
     // Reconcile any lingering waiting turns after active run finishes unwinding
     const extraFinalized = this.#finalizeWaitingTurnsCancelled(chatId, reason, turnId);
     const targetTurnId = immediate.turn_id || (extraFinalized.length > 0 ? extraFinalized[extraFinalized.length - 1].id : null);
@@ -1261,7 +1205,6 @@ export class ChatRuntime {
       plans: turnPlans,
     };
   }
-
   async continueTurn({ chatId, turnId, extraSteps = 8, onEvent = () => {} }) {
     const turn = this.db.getTurn(turnId);
     if (turn && turn.status === 'partial' && turn.error_code === 'output_token_limit') {
@@ -1280,7 +1223,6 @@ export class ChatRuntime {
       onEvent,
     });
   }
-
   /**
    * Continues a text-truncated (`status='partial'`, `error_code='output_token_limit'`) turn
    * with tools disabled (`tools: null`) so NO prior mutations can ever be replayed, appending
@@ -1311,7 +1253,6 @@ export class ChatRuntime {
       phase: 'queued',
       lifecycleGeneration: turn.lifecycle_generation,
     });
-
     let slotLease = null;
     let finalSlotStatus = 'completed';
     try {
@@ -1369,7 +1310,6 @@ export class ChatRuntime {
         }
         throw waitErr;
       }
-
       if (!this.db.getChat(chatId)) {
         finalSlotStatus = 'cancelled';
         return null;
@@ -1419,7 +1359,6 @@ export class ChatRuntime {
         nativeContextLength: ctxInfo.native_context_length,
         sanitizeCloud: isCloudProvider(pinnedProvider) && !(this.continuity ? (this.continuity.getPolicies(settings).memory_policy !== 'off' && this.continuity.getPolicies(settings).cloud_memory_policy === 'ordinary_only') : (settings.memory_policy !== 'off' && settings.cloud_memory_policy === 'ordinary_only')),
       });
-
       const startedAt = performance.now();
       this.db.updateTurn(turn.id, { status: 'streaming', error_code: null, error_message: null });
       emit('turn_started', {
@@ -1431,7 +1370,6 @@ export class ChatRuntime {
         continuation_append: true,
         resource_key: resourceKey,
       });
-
       // Ordinary/continuation paths carry ONLY user-supplied system_prompt (never public app-owned
       // static tool instructions), so staticSystemPrefix MUST stay empty and systemPrefixSplit MUST be null.
       const contPrefixMetrics = computeStablePrefixMetrics({
@@ -1486,7 +1424,6 @@ export class ChatRuntime {
           else if (delta.type === 'content') emit('content_delta', { turn_id: turn.id, text: delta.text });
         },
       });
-
       const combinedText = priorPartial + (streamRes.contentText || '');
       const combinedThinking = [turn.thinking_text, streamRes.thinkingText].filter(Boolean).join('\n\n');
       const stillTruncated = streamRes.completedCleanly && streamRes.doneReason === 'length';
@@ -1554,7 +1491,6 @@ export class ChatRuntime {
         status: nextStatus,
         error_message: nextErrMsg,
       });
-
       const allCalls = this.db.listProviderCallsForTurn(turn.id);
       const agg = aggregateTurnUsageAndRetries(allCalls);
       const prevMetrics = turn.metrics || {};
@@ -1657,7 +1593,6 @@ export class ChatRuntime {
       slotLease?.release(finalSlotStatus);
     }
   }
-
   async runTurn({
     chatId,
     userText,
@@ -1674,7 +1609,6 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     const chatAtSubmit = this.db.getChat(chatId);
     if (!chatAtSubmit) {
       preacquiredLease?.release('skipped');
@@ -1682,7 +1616,6 @@ export class ChatRuntime {
       err.statusCode = 404;
       throw err;
     }
-
     const activeOwner = this.getActiveLifecycleOwner(chatId);
     if (activeOwner.active) {
       preacquiredLease?.release('rejected');
@@ -1698,7 +1631,6 @@ export class ChatRuntime {
       err.activeOwner = activeOwner;
       throw err;
     }
-
     const initialSettings = this.db.getSettings();
     const pinnedProvider = String(
       pinnedSubmission?.provider || chatAtSubmit.provider || initialSettings.default_provider || 'ollama',
@@ -1722,7 +1654,6 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     // Strict provider isolation: never fall back silently to cloud or local!
     const providerClient = this.getProviderClient(pinnedProvider);
     if (pinnedProvider === 'openrouter' && !providerClient.isConfigured()) {
@@ -1763,7 +1694,6 @@ export class ChatRuntime {
       err.statusCode = 400;
       throw err;
     }
-
     const emit = this.createTurnEventDispatcher(chatId, onEvent);
 
     // Claim chat lifecycle ownership SYNCHRONOUSLY BEFORE any await (eliminates TOCTOU race!)

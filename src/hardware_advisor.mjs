@@ -701,6 +701,8 @@ function isLikelyPlaceholderKey(val) {
 const SERVICE_BENEFIT_NOTES = Object.freeze({
   openrouter_api_key:
     'Unlocks 300+ frontier Cloud models over Post-Quantum TLS with ~85% KV prompt-cache savings.',
+  exa_api_key:
+    'Upgrades Local & Cloud Web Search with Exa neural + keyword hybrid search & clean token-saving highlights.',
   brave_search_api_key:
     'Upgrades Local & Cloud Web Search (web_search) to fast, zero-CAPTCHA Brave Search API — huge boost for $0 local models.',
   tavily_api_key:
@@ -733,6 +735,7 @@ const SERVICE_BENEFIT_NOTES = Object.freeze({
 
 const ENV_DISCOVERY_SPECS = Object.freeze([
   ['OPENROUTER_API_KEY', 'openrouter_api_key', 'OpenRouter Cloud', 'core'],
+  ['EXA_API_KEY', 'exa_api_key', 'Exa AI Search', 'core'],
   ['BRAVE_API_KEY', 'brave_search_api_key', 'Brave Web Search', 'core'],
   ['BRAVE_SEARCH_API_KEY', 'brave_search_api_key', 'Brave Web Search', 'core'],
   ['TAVILY_API_KEY', 'tavily_api_key', 'Tavily AI Search', 'core'],
@@ -787,6 +790,9 @@ export function classifyKeychainMetadataEntry(service = '', account = '') {
 
   if (/openrouter/i.test(combined)) {
     return { secret_key: 'openrouter_api_key', provider_label: 'OpenRouter Cloud', category: 'core' };
+  }
+  if (/(?:^|[-_\s.])exa(?:[-_\s.]|$)|exa\.ai/i.test(combined)) {
+    return { secret_key: 'exa_api_key', provider_label: 'Exa AI Search', category: 'core' };
   }
   if (/brave/i.test(combined)) {
     return { secret_key: 'brave_search_api_key', provider_label: 'Brave Web Search', category: 'core' };
@@ -845,7 +851,7 @@ export function discoverExistingApiKeys({
     if (!clean || isLikelyPlaceholderKey(clean)) return;
     if (secretKey === 'openrouter_api_key' && !/^sk-or-(?:v1-)?[A-Za-z0-9_-]{16,}$/.test(clean)) return;
     if (secretKey === 'tavily_api_key' && !/^tvly-[A-Za-z0-9_-]{12,}$/.test(clean)) return;
-    if (secretKey === 'brave_search_api_key' && !/^[A-Za-z0-9_-]{16,128}$/.test(clean)) return;
+    if ((secretKey === 'brave_search_api_key' || secretKey === 'exa_api_key') && !/^[A-Za-z0-9_-]{16,128}$/.test(clean)) return;
     const dedupeKey = `${secretKey}::${clean}`;
     if (seenValues.has(dedupeKey)) return;
     seenValues.add(dedupeKey);
@@ -989,10 +995,11 @@ export function discoverExistingApiKeys({
     } else if (platform === 'linux') {
       const stBin = secretToolBin !== undefined ? secretToolBin : detectLinuxSecretToolPath();
       if (stBin) {
-        const voolServices = [DEFAULT_SERVICE_NAME, ...LEGACY_FALLBACK_SERVICE_NAMES, 'openrouter', 'brave', 'tavily'];
+        const voolServices = [DEFAULT_SERVICE_NAME, ...LEGACY_FALLBACK_SERVICE_NAMES, 'openrouter', 'exa', 'brave', 'tavily'];
         const keyDefs = [
           ['openrouter_api_key', 'OpenRouter Cloud'],
           ['api-key', 'OpenRouter Cloud'],
+          ['exa_api_key', 'Exa AI Search'],
           ['brave_search_api_key', 'Brave Web Search'],
           ['tavily_api_key', 'Tavily AI Search'],
         ];

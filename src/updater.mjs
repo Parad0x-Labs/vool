@@ -379,10 +379,59 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
   }
   if (!dryRun) {
     try {
-      const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
-      const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
-      spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+      if (process.platform === 'win32' && openInstaller && cleanName.toLowerCase().endsWith('.exe')) {
+        spawn(targetPath, [], { detached: true, stdio: 'ignore' }).unref();
+      } else {
+        const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
+        const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
+        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+      }
     } catch {}
   }
   return { ok: true, revealed: true, file_path: targetPath, updates_dir: updatesDir };
+}
+
+export function installVerifiedMacOsUpdate({ profileDir, filename, targetAppPath = null, dryRun = false } = {}) {
+  const verifyRes = revealVerifiedUpdatePackage({ profileDir, filename, dryRun: true });
+  if (!verifyRes.ok) return verifyRes;
+  if (process.platform !== 'darwin' || !String(filename || '').toLowerCase().endsWith('.dmg')) {
+    return { ok: false, error_code: 'unsupported_platform', error: 'In-place .dmg install is only supported on macOS.' };
+  }
+  const execIdx = String(process.execPath || '').indexOf('.app/Contents/MacOS/');
+  const destApp = path.resolve(targetAppPath || (execIdx > 0 ? process.execPath.slice(0, execIdx + 4) : '/Applications/VOOL.app'));
+  if (!destApp.endsWith('.app')) return { ok: false, error_code: 'invalid_target_app', error: 'Target install path must end in .app.' };
+  try {
+    fs.accessSync(path.dirname(destApp), fs.constants.W_OK);
+  } catch {
+    return { ok: false, error_code: 'target_not_writable', error: `No write permission to ${path.dirname(destApp)} — use Open Verified Installer (.dmg) instead.` };
+  }
+  if (!dryRun) {
+    const helperJs = [
+      'const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), { execFileSync } = require("node:child_process");',
+      'const [, dmg, dest, ppidStr, pidStr] = process.argv;',
+      'const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "vool-upd-mnt-")), stg = `${dest}.new.${process.pid}`;',
+      'const detach = () => { try { execFileSync("/usr/bin/hdiutil", ["detach", mnt, "-force"], { stdio: "ignore" }); } catch {} try { fs.rmdirSync(mnt); } catch {} };',
+      'try {',
+      '  execFileSync("/usr/bin/hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-mountpoint", mnt], { stdio: "ignore" });',
+      '  const srcApp = path.join(mnt, "VOOL.app");',
+      '  if (!fs.existsSync(path.join(srcApp, "Contents", "Info.plist"))) throw new Error("missing bundle");',
+      '  execFileSync("/usr/bin/ditto", [srcApp, stg], { stdio: "ignore" });',
+      '  detach();',
+      '  try { execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stg], { stdio: "ignore" }); } catch {}',
+      '  if (!fs.existsSync(path.join(stg, "Contents", "Info.plist"))) throw new Error("stage incomplete");',
+      '  const ppid = Number(ppidStr) || 0, npid = Number(pidStr) || 0;',
+      '  if (ppid > 1) { try { const c = execFileSync("/bin/ps", ["-p", String(ppid), "-o", "comm="], { encoding: "utf8" }); if (/vool/i.test(c)) process.kill(ppid, "SIGTERM"); } catch {} }',
+      '  if (npid > 1) { try { process.kill(npid, "SIGTERM"); } catch {} }',
+      '  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));',
+      '  for (let i = 0; i < 8 && ppid > 1; i++) { try { process.kill(ppid, 0); Atomics.wait(sleepBuf, 0, 0, 350); } catch { break; } }',
+      '  fs.rmSync(dest, { recursive: true, force: true });',
+      '  fs.renameSync(stg, dest);',
+      '  execFileSync("/usr/bin/open", [dest], { stdio: "ignore" });',
+      '} catch { detach(); try { fs.rmSync(stg, { recursive: true, force: true }); } catch {} process.exit(1); }',
+    ].join('\n');
+    spawn(process.execPath, ['-e', helperJs, verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid)], {
+      detached: true, stdio: 'ignore',
+    }).unref();
+  }
+  return { ok: true, installing: true, file_path: verifyRes.file_path, target_app: destApp };
 }

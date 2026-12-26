@@ -56,7 +56,6 @@ function parseCommaList(val) {
     .map((v) => v.trim().toLowerCase())
     .filter(Boolean);
 }
-
 export function normalizeRequiredSecrets(raw) {
   const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,\s]+/) : [];
   const out = [], seen = new Set();
@@ -69,7 +68,6 @@ export function normalizeRequiredSecrets(raw) {
   }
   return out;
 }
-
 export function normalizeWriteEntrypoints(raw) {
   const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,\s]+/) : [];
   const out = [], seen = new Set();
@@ -80,7 +78,6 @@ export function normalizeWriteEntrypoints(raw) {
   }
   return out;
 }
-
 export function detectSkillConflicts(candidate, existingSkills = [], { isNewCandidate = false } = {}) {
   if (!candidate) return [];
   const candId = String(candidate.id || '').trim().toLowerCase();
@@ -96,7 +93,6 @@ export function detectSkillConflicts(candidate, existingSkills = [], { isNewCand
   }
   return overlaps.sort((a, b) => (a.is_older !== b.is_older ? (a.is_older ? -1 : 1) : a.id.localeCompare(b.id)));
 }
-
 export function normalizeDeleteFiles(raw) {
   const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,\s]+/) : [];
   const out = [], seen = new Set();
@@ -114,7 +110,6 @@ export function normalizeDeleteFiles(raw) {
   }
   return out;
 }
-
 function extractInlineSkillMdFromFiles(rawFiles) {
   const list = rawFiles && typeof rawFiles === 'object' && !Array.isArray(rawFiles)
     ? Object.entries(rawFiles).map(([p, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? { path: p, ...v } : { path: p, content: v }))
@@ -126,7 +121,6 @@ function extractInlineSkillMdFromFiles(rawFiles) {
   }
   return '';
 }
-
 export function validateSkillBundledFiles(rawFiles) {
   if (rawFiles == null) return [];
   const normalizedInput = rawFiles && typeof rawFiles === 'object' && !Array.isArray(rawFiles)
@@ -183,7 +177,6 @@ export function validateSkillBundledFiles(rawFiles) {
   }
   return out;
 }
-
 function listSkillBundledFiles(canonicalDir, entryRel = 'SKILL.md') {
   const out = [];
   const skip = new Set([entryRel.toLowerCase(), 'goblin-extension.json', '.ds_store']);
@@ -231,13 +224,11 @@ function listSkillBundledFiles(canonicalDir, entryRel = 'SKILL.md') {
   walk(canonicalDir, '', 0);
   return out;
 }
-
 function bumpPatchSemver(prevVersion) {
   const m = String(prevVersion || '').trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (!m) return '1.0.1';
   return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
 }
-
 export function findMissingBundledScripts(instructions, providedPaths = [], { skillId = '', existingDir = null, deletedPaths = [] } = {}) {
   const src = String(instructions || '');
   if (!src) return [];
@@ -286,7 +277,6 @@ export function findMissingBundledScripts(instructions, providedPaths = [], { sk
   }
   return missing;
 }
-
 export function buildSkillSaveToolSchema() {
   return {
     type: 'function',
@@ -325,6 +315,7 @@ const DEFAULT_INVOKE_TIMEOUT_MS = 15_000;
 
 const BLOCKED_ENV_KEYS = new Set([
   'OPENROUTER_API_KEY',
+  'EXA_API_KEY',
   'BRAVE_SEARCH_API_KEY',
   'TAVILY_API_KEY',
   'ANTHROPIC_API_KEY',
@@ -352,28 +343,24 @@ export class ExtensionError extends Error {
     this.details = details;
   }
 }
-
 function canonicalJson(val) {
   if (val === null || typeof val !== 'object') return JSON.stringify(val);
   if (Array.isArray(val)) return `[${val.map(canonicalJson).join(',')}]`;
   const keys = Object.keys(val).sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(val[k])}`).join(',')}}`;
 }
-
 function sha256Hex(input) {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
 function sha3_512Hex(input) {
   return crypto.createHash('sha3-512').update(input).digest('hex');
 }
-
 function stripControlChars(str, { keepNewlines = false } = {}) {
   const s = String(str ?? '');
   return keepNewlines
     ? s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
     : s.replace(/[\x00-\x1F\x7F]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
-
 export function normalizeExtensionId(raw) {
   const s = String(raw || '').trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s)) {
@@ -385,7 +372,6 @@ export function normalizeExtensionId(raw) {
   }
   return s;
 }
-
 function slugPart(str, maxLen = 24) {
   return String(str || '')
     .toLowerCase()
@@ -393,14 +379,12 @@ function slugPart(str, maxLen = 24) {
     .replace(/^_+|_+$/g, '')
     .slice(0, maxLen);
 }
-
 export function buildCanonicalMcpToolName(extId, serverToolName) {
   const extSlug = slugPart(extId, 20);
   const toolSlug = slugPart(serverToolName, 36);
   if (!extSlug || !toolSlug) return null;
   return `mcp__${extSlug}__${toolSlug}`;
 }
-
 /**
  * Parses lightweight YAML-style frontmatter (`--- ... ---`) from SKILL.md strictly as
  * flat key: value strings — zero code execution, zero external parser dependency.
@@ -422,7 +406,6 @@ function parseSkillFrontmatter(mdText) {
   }
   return { meta, body: m[2] };
 }
-
 function validateSafeLocalEnv(rawEnv, secretStore = null) {
   if (rawEnv == null) return {};
   if (typeof rawEnv !== 'object' || Array.isArray(rawEnv)) {
@@ -456,7 +439,6 @@ function validateSafeLocalEnv(rawEnv, secretStore = null) {
   }
   return out;
 }
-
 const WINDOWS_SAFE_BASE_ENV_KEYS = [
   'PATH',
   'SYSTEMROOT',
@@ -501,7 +483,6 @@ export function buildStrippedChildEnv(
   }
   return { ...base, ...userEnv };
 }
-
 let _cachedWinPythonBin;
 export function resolveWindowsPythonBinary() {
   if (_cachedWinPythonBin !== undefined) return _cachedWinPythonBin;
@@ -513,7 +494,6 @@ export function resolveWindowsPythonBinary() {
   }
   return (_cachedWinPythonBin = 'python');
 }
-
 export function resolveWindowsExecutableInPath(rawCmd, env = process.env) {
   const cmd = String(rawCmd || '').trim();
   if (!cmd || cmd.includes('/') || cmd.includes('\\') || /\.[a-z0-9]+$/i.test(cmd)) return cmd;
@@ -529,7 +509,6 @@ export function resolveWindowsExecutableInPath(rawCmd, env = process.env) {
   }
   return cmd;
 }
-
 export function isPathInsideDir(parentDir, childPath, { platform = process.platform } = {}) {
   if (!parentDir || !childPath) return false;
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
@@ -542,7 +521,6 @@ export function isPathInsideDir(parentDir, childPath, { platform = process.platf
   if (pathMod.isAbsolute(rel)) return false;
   return true;
 }
-
 /**
  * Resolves MCP stdio spawn binary/args safely across POSIX and Windows.
  * On Node.js >=20.12 / 22 on Windows (CVE-2024-27980), direct `spawn('npx.cmd', args, { shell: false })`
@@ -597,7 +575,6 @@ export function resolveMcpSpawnSpec(
     windowsVerbatimArguments: false,
   };
 }
-
 function validateSourceConfig(kind, rawConfig, secretStore = null) {
   if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
     throw new ExtensionError('invalid_source_config', 'source_config object is required.', 400);
@@ -667,7 +644,6 @@ function validateSourceConfig(kind, rawConfig, secretStore = null) {
   }
   throw new ExtensionError('invalid_extension_kind', `Unsupported extension kind "${kind}". Expected "skill" or "mcp_stdio".`, 400);
 }
-
 function validateDiscoveredMcpToolSchema(rawTool) {
   if (!rawTool || typeof rawTool !== 'object' || Array.isArray(rawTool)) {
     return { ok: false, error: 'Tool entry is not an object.' };
@@ -743,7 +719,6 @@ function validateDiscoveredMcpToolSchema(rawTool) {
     },
   };
 }
-
 function validateArgsAgainstSchema(args, schema) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     return { ok: false, error: 'Tool arguments must be a JSON object.' };
@@ -787,7 +762,6 @@ function validateArgsAgainstSchema(args, schema) {
   }
   return { ok: true };
 }
-
 /**
  * Lightweight zero-dependency MCP JSON-RPC 2.0 stdio session helper.
  * Supports both newline-delimited JSON (MCP spec default) and Content-Length framing.
@@ -811,7 +785,6 @@ async function runStdioMcpSession({
   if (sourceConfig.cwd && (!fs.existsSync(sourceConfig.cwd) || !fs.statSync(sourceConfig.cwd).isDirectory())) {
     throw new ExtensionError('extension_unreachable', `Configured MCP working directory does not exist: ${sourceConfig.cwd}`, 502);
   }
-
   const injectedSecrets = {}, missingSecrets = [];
   for (const envName of (extId && secretStore ? sourceConfig.required_secrets || [] : [])) {
     const val = secretStore.getSecret(`ext:${extId}:${envName}`);
@@ -851,7 +824,6 @@ async function runStdioMcpSession({
   } catch (err) {
     throw new ExtensionError('extension_unreachable', `Failed to spawn MCP server: ${err?.message || String(err)}`, 502);
   }
-
   activeChildren?.add(child);
   const pending = new Map();
   let nextRpcId = 1;
@@ -871,7 +843,6 @@ async function runStdioMcpSession({
   const closePromise = new Promise((r) => {
     resolveClose = r;
   });
-
   const signalProcessTree = (sig) => {
     if (!child || closed) return;
     if (isPosix && child.pid) {
@@ -899,7 +870,6 @@ async function runStdioMcpSession({
       // ignore
     }
   };
-
   const beginTermination = () => {
     if (!child || closed) return;
     if (!termSent) {
@@ -917,7 +887,6 @@ async function runStdioMcpSession({
       hardTimer.unref?.();
     }
   };
-
   const awaitTermination = async () => {
     beginTermination();
     if (!closed) {
@@ -949,7 +918,6 @@ async function runStdioMcpSession({
       hardTimer = null;
     }
   };
-
   const rejectAllPending = (err) => {
     for (const [, p] of pending) {
       clearTimeout(p.timer);
@@ -957,7 +925,6 @@ async function runStdioMcpSession({
     }
     pending.clear();
   };
-
   const onAbort = () => {
     cancelled = true;
     beginTermination();
@@ -1022,7 +989,6 @@ async function runStdioMcpSession({
       }
     }
   };
-
   const drainStdout = () => {
     while (stdoutRaw.length > 0) {
       if (stdoutRaw.length > MAX_RPC_LINE_BYTES) {
@@ -1075,18 +1041,15 @@ async function runStdioMcpSession({
       handleJsonLine(lineStr);
     }
   };
-
   child.stdout.on('data', (chunk) => {
     stdoutRaw = Buffer.concat([stdoutRaw, chunk]);
     drainStdout();
   });
-
   child.stderr.on('data', (chunk) => {
     if (stderrBuf.length < 4096) {
       stderrBuf += chunk.toString('utf8').slice(0, 4096 - stderrBuf.length);
     }
   });
-
   child.on('error', (err) => {
     spawnErr = err;
     closed = true;
@@ -1095,7 +1058,6 @@ async function runStdioMcpSession({
       new ExtensionError('extension_unreachable', `MCP server failed to start: ${err?.message || String(err)}`, 502),
     );
   });
-
   child.on('close', (code, sig) => {
     closed = true;
     exitInfo = { code, signal: sig };
@@ -1123,7 +1085,6 @@ async function runStdioMcpSession({
       );
     }
   });
-
   const rpcRequest = (method, params = {}) =>
     new Promise((resolve, reject) => {
       if (closed) {
@@ -1146,7 +1107,6 @@ async function runStdioMcpSession({
         reject(new ExtensionError('extension_disconnected', `Failed writing to MCP server: ${err?.message || String(err)}`, 502));
       }
     });
-
   const rpcNotify = (method, params = {}) => {
     if (closed) return;
     try {
@@ -1155,7 +1115,6 @@ async function runStdioMcpSession({
       // ignore
     }
   };
-
   let sessionError = null;
   let sessionResult = null;
   try {
@@ -1195,7 +1154,6 @@ async function runStdioMcpSession({
   }
   return sessionResult;
 }
-
 export class ExtensionManager {
   constructor({ db, secretStore = null, profileDir = null, discoverTimeoutMs = DEFAULT_DISCOVER_TIMEOUT_MS, invokeTimeoutMs = DEFAULT_INVOKE_TIMEOUT_MS, exposeVaultSecretHints = false }) {
     this.db = db; this.secretStore = secretStore; this.profileDir = profileDir ? path.resolve(profileDir) : null;
@@ -1257,7 +1215,6 @@ export class ExtensionManager {
     }
     return refreshed;
   }
-
   shutdown() {
     for (const child of [...this.activeChildren]) {
       if (process.platform !== 'win32' && child.pid) {
@@ -1286,7 +1243,6 @@ export class ExtensionManager {
     }
     this.activeChildren.clear();
   }
-
   #annotateExtensionView(ext, allExtensions = null) {
     const caps = ext.capabilities || {};
     const auths = ext.authorizations || {};
@@ -1355,18 +1311,15 @@ export class ExtensionManager {
       has_stale_permissions: false,
     };
   }
-
   listExtensions() {
     const all = this.db.listExtensions();
     return all.map((e) => this.#annotateExtensionView(e, all));
   }
-
   getExtension(id) {
     const ext = this.db.getExtension(id);
     if (!ext) return null;
     return this.#annotateExtensionView(ext, this.db.listExtensions());
   }
-
   /**
    * Registers an explicit user-configured local extension source.
    * ALWAYS starts DISABLED (`enabled: false`), spawns ZERO processes, makes ZERO network calls.
@@ -1407,7 +1360,6 @@ export class ExtensionManager {
     });
     return this.#annotateExtensionView(saved);
   }
-
   removeExtension(id) {
     const existing = this.db.getExtension(id);
     if (!existing) {
@@ -1416,7 +1368,6 @@ export class ExtensionManager {
     this.db.deleteExtension(id);
     return { deleted: true, id };
   }
-
   /**
    * Explicitly discovers capabilities/manifest from a registered local source.
    * NEVER auto-enables the extension and NEVER auto-authorizes any tool.
@@ -1427,7 +1378,6 @@ export class ExtensionManager {
     if (!ext) {
       throw new ExtensionError('extension_not_found', `Extension "${id}" not found.`, 404);
     }
-
     if (ext.kind === 'skill') {
       return this.#discoverLocalSkill(ext);
     }
@@ -1436,7 +1386,6 @@ export class ExtensionManager {
     }
     throw new ExtensionError('invalid_extension_kind', `Unsupported extension kind "${ext.kind}".`, 400);
   }
-
   #discoverLocalSkill(ext) {
     try {
       const rawDir = this.resolveSkillPath(ext.source_config?.path);
@@ -1451,7 +1400,6 @@ export class ExtensionManager {
       if (!fs.statSync(canonicalDir).isDirectory()) {
         throw new ExtensionError('extension_malformed_schema', 'Skill source path must be a directory.', 400);
       }
-
       let manifestObj = null;
       const manifestPath = path.join(canonicalDir, 'goblin-extension.json');
       if (fs.existsSync(manifestPath)) {
@@ -1468,7 +1416,6 @@ export class ExtensionManager {
           throw new ExtensionError('extension_malformed_schema', 'goblin-extension.json must be a JSON object.', 400);
         }
       }
-
       const entryRel = typeof manifestObj?.entry === 'string' && manifestObj.entry.trim() ? manifestObj.entry.trim() : 'SKILL.md';
       const entryCandidate = path.resolve(canonicalDir, entryRel);
       if (!fs.existsSync(entryCandidate)) {
@@ -1489,7 +1436,6 @@ export class ExtensionManager {
           400,
         );
       }
-
       const rawBytes = fs.readFileSync(realEntry);
       const contentSha256 = sha256Hex(rawBytes);
       const rawText = rawBytes.toString('utf8');
@@ -1505,7 +1451,6 @@ export class ExtensionManager {
           400,
         );
       }
-
       const bundledFiles = listSkillBundledFiles(canonicalDir, path.relative(canonicalDir, realEntry));
       const filesSha256 = {};
       const filesSha3_512 = {};
@@ -1592,7 +1537,6 @@ export class ExtensionManager {
       throw err;
     }
   }
-
   async #discoverStdioMcp(ext, { signal = null } = {}) {
     let sessionData;
     try {
@@ -1621,7 +1565,6 @@ export class ExtensionManager {
       });
       throw err;
     }
-
     const { initResult, listRes } = sessionData;
     if (!listRes || typeof listRes !== 'object' || !Array.isArray(listRes.tools)) {
       const msg = 'MCP tools/list response is malformed (missing tools array).';
@@ -1633,7 +1576,6 @@ export class ExtensionManager {
       });
       throw new ExtensionError('extension_malformed_schema', msg, 502);
     }
-
     // Collect canonical tool names owned by OTHER cleanly discovered extensions to prevent cross-extension collisions
     const otherCanonicalNames = new Set();
     for (const other of this.db.listExtensions()) {
@@ -1642,7 +1584,6 @@ export class ExtensionManager {
         if (ot?.canonical_name) otherCanonicalNames.add(ot.canonical_name);
       }
     }
-
     const seenServerNames = new Set();
     const seenCanonicalNames = new Set();
     const validTools = [];
@@ -1689,7 +1630,6 @@ export class ExtensionManager {
         ...t,
       });
     }
-
     // Deterministic lexicographical ordering
     validTools.sort((a, b) => a.canonical_name.localeCompare(b.canonical_name));
 
@@ -1723,7 +1663,6 @@ export class ExtensionManager {
       if (!currentByCanonical.has(cName)) continue;
       nextAuths[cName] = auth;
     }
-
     const updated = this.db.updateExtension(ext.id, {
       display_name: displayName,
       version,
@@ -1742,7 +1681,6 @@ export class ExtensionManager {
     });
     return this.#annotateExtensionView(updated);
   }
-
   /**
    * Explicitly updates opt-in enablement and per-tool authorizations for a discovered extension.
    * Enabling an undiscovered extension is refused. Authorizing a tool binds exact current
@@ -1753,7 +1691,6 @@ export class ExtensionManager {
     if (!ext) {
       throw new ExtensionError('extension_not_found', `Extension "${id}" not found.`, 404);
     }
-
     const patch = {};
     if (enabled !== undefined) {
       const nextEnabled = Boolean(enabled);
@@ -1766,7 +1703,6 @@ export class ExtensionManager {
       }
       patch.enabled = nextEnabled;
     }
-
     if (tool_authorizations !== undefined) {
       if (ext.kind !== 'mcp_stdio') {
         throw new ExtensionError('invalid_operation', 'tool_authorizations applies only to mcp_stdio extensions.', 400);
@@ -1806,11 +1742,9 @@ export class ExtensionManager {
       }
       patch.authorizations_json = nextAuths;
     }
-
     const updated = this.db.updateExtension(id, patch);
     return this.#annotateExtensionView(updated, this.db.listExtensions());
   }
-
   /**
    * Validates a proposed skill create/update WITHOUT touching disk or SQLite, returning
    * conflict previews against currently enabled skills so approval cards & UI can show them upfront.
@@ -1829,7 +1763,6 @@ export class ExtensionManager {
       skill_sha256: sha256Hex(canonicalJson({ id: normId, kind: 'mcp_stdio', source_config: cfg })), files_summary: [], conflicting_skills: [], enable: enable !== false,
     };
   }
-
   async upsertManagedMcp(opts) {
     const preview = this.previewMcpSave(opts);
     if (preview.mode === 'create') {
@@ -1844,7 +1777,6 @@ export class ExtensionManager {
     }
     return { ok: true, mode: preview.mode, extension: saved, skill_dir: preview.cwd || preview.command, files_written: [], conflicting_skills: [], disabled_conflicting_skills: [] };
   }
-
   previewSkillSave({
     id, display_name = null, version = null, description = '', instructions = '', domain = '', replaces = [],
     files = [], delete_files = [], network = undefined, apple_events = undefined, write_entrypoints = [], pin_entrypoints = [], required_secrets = [],
@@ -1936,7 +1868,6 @@ export class ExtensionManager {
         400,
       );
     }
-
     const candidateObj = {
       id: normId,
       kind: 'skill',
@@ -1949,7 +1880,6 @@ export class ExtensionManager {
     const conflictingSkills = detectSkillConflicts(candidateObj, this.db.listExtensions(), {
       isNewCandidate: true,
     });
-
     return {
       kind: 'skill',
       mode: existing ? 'update' : 'create',
@@ -1980,7 +1910,6 @@ export class ExtensionManager {
       conflicting_skills: conflictingSkills,
     };
   }
-
   /**
    * Atomically creates or updates a managed local skill in `skillsDir/<id>/` via staging dir swap
    * so deleted scripts are 100% purged while `VOOL_SKILL_DATA_DIR` (`profile/skill-data/<id>/`) persists.
@@ -2004,14 +1933,12 @@ export class ExtensionManager {
         409,
       );
     }
-
     fs.mkdirSync(skillsDir, { recursive: true, mode: 0o700 });
     const canonicalSkillsRoot = fs.realpathSync.native(skillsDir);
     const targetDir = path.join(canonicalSkillsRoot, preview.id);
     if (!isPathInsideDir(canonicalSkillsRoot, targetDir)) {
       throw new ExtensionError('extension_path_escape', 'Skill directory resolved outside managed skills root.', 400);
     }
-
     const nonce = crypto.randomBytes(6).toString('hex');
     const stagingDir = path.join(canonicalSkillsRoot, `.staging-${preview.id}-${nonce}`);
     const backupDir = path.join(canonicalSkillsRoot, `.backup-${preview.id}-${nonce}`);
@@ -2057,7 +1984,6 @@ export class ExtensionManager {
       if (movedTarget && !fs.existsSync(targetDir) && fs.existsSync(backupDir)) try { fs.renameSync(backupDir, targetDir); } catch {}
       throw err;
     }
-
     const canonicalTargetDir = fs.realpathSync.native(targetDir);
     const storedSkillPath = this.toPortableSkillPath(canonicalTargetDir);
     if (preview.mode === 'create') {
@@ -2073,7 +1999,6 @@ export class ExtensionManager {
         source_config_json: { path: storedSkillPath },
       });
     }
-
     let saved = await this.discoverExtension(preview.id);
     if (preview.enable) {
       saved = this.updateExtensionState(preview.id, { enabled: true });
@@ -2090,7 +2015,6 @@ export class ExtensionManager {
         write_requires_approval: true,
       });
     }
-
     const disabledConflicting = [];
     if (preview.enable && preview.disable_conflicting && preview.conflicting_skills.length > 0) {
       for (const c of preview.conflicting_skills) {
@@ -2109,7 +2033,6 @@ export class ExtensionManager {
       }
       saved = this.getExtension(preview.id);
     }
-
     const skillDataDir = this.ensureSkillDataDir(preview.id);
     return {
       ok: true,
@@ -2122,7 +2045,6 @@ export class ExtensionManager {
       disabled_conflicting_skills: disabledConflicting,
     };
   }
-
   /**
    * Auto-provisions the zero-dependency `fal-media` skill whenever `ext:fal-media:FAL_KEY`
    * is saved in VOOL's Blind Skill Keychain (never overwrites user-customized `fal-media`).
@@ -2178,7 +2100,6 @@ for (let i = 0; i < argv.length; i++) {
   if (a === '--api-base' && argv[i + 1]) { apiBase = argv[++i].trim().replace(/\\/+$/, ''); continue; }
   promptParts.push(a);
 }
-
 const prompt = promptParts.join(' ').trim();
 if (!prompt) {
   console.error(JSON.stringify({ ok: false, error: 'Missing image prompt. Pass prompt text as argument.' }));
@@ -2189,7 +2110,6 @@ if (!falKey) {
   console.error(JSON.stringify({ ok: false, error: 'FAL_KEY is not available in skill environment.' }));
   process.exit(1);
 }
-
 const wsRoot = fs.realpathSync.native(path.resolve(process.env.VOOL_WORKSPACE_DIR || process.cwd()));
 const chosenModel = model || (inputImageRel ? 'fal-ai/flux/dev/image-to-image' : 'fal-ai/flux/schnell');
 if (!/^[a-z0-9][a-z0-9._/-]{2,80}$/i.test(chosenModel)) {
@@ -2212,7 +2132,6 @@ if (inputImageRel) {
 } else {
   payload.image_size = ALLOWED_SIZES.has(size) ? size : 'landscape_16_9';
 }
-
 const genRes = await fetch(apiBase + '/' + chosenModel, {
   method: 'POST',
   headers: {
@@ -2235,7 +2154,6 @@ if (!imgUrl) {
   console.error(JSON.stringify({ ok: false, error: 'Fal.ai response did not contain an image URL.' }));
   process.exit(1);
 }
-
 let imgBytes;
 if (imgUrl.startsWith('data:image/')) {
   const b64Idx = imgUrl.indexOf(';base64,');
@@ -2249,7 +2167,6 @@ if (imgUrl.startsWith('data:image/')) {
 if (!imgBytes || imgBytes.length < 32) {
   throw new Error('Generated image payload was empty.');
 }
-
 const detectExt = (buf) => {
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return '.png';
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
@@ -2313,7 +2230,6 @@ console.log(JSON.stringify({
       auto_authorize_skill_run: true,
     });
   }
-
   /**
    * Explicitly authorizes or revokes hash-pinned `ext_skill_run` execution for a discovered local skill.
    * Binds exact current `manifest_sha256` and `files_sha256` so any on-disk file tampering invalidates execution.
@@ -2352,7 +2268,6 @@ console.log(JSON.stringify({
     const updated = this.db.updateExtension(id, { authorizations_json: nextAuths });
     return this.#annotateExtensionView(updated, this.db.listExtensions());
   }
-
   /**
    * Disables overlapping older active skills for an enabled skill (never deletes them).
    */
@@ -2382,7 +2297,6 @@ console.log(JSON.stringify({
       disabled_skills: disabled,
     };
   }
-
   /**
    * Computes active extension schemas and volatile (UNCACHED!) prompt lines for a tool-enabled turn.
    * Strict zero-overhead invariant: when 0 extensions are enabled/authorized, returns empty arrays
@@ -2414,7 +2328,6 @@ console.log(JSON.stringify({
         }
       }
     }
-
     enabledSkills.sort((a, b) => a.id.localeCompare(b.id));
     authorizedMcpTools.sort((a, b) => a.tool.canonical_name.localeCompare(b.tool.canonical_name));
 
@@ -2451,14 +2364,12 @@ console.log(JSON.stringify({
         },
       };
     }
-
     const schemas = [];
     const toolLookup = new Map();
     const volatilePromptLines = [];
     if (vaultHintLine) {
       volatilePromptLines.push(vaultHintLine);
     }
-
     if (enabledSkills.length > 0) {
       // RC10 Part 3.1: Keep ext_skill_read & ext_skill_run schemas 100% static (ZERO user skill IDs in enum!)
       // so Anthropic explicit prompt caching stays enabled on appStaticText when local skills are active.

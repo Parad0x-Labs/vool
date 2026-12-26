@@ -29,7 +29,6 @@ export function findLocalChromiumBinary({ env = process.env, pathExists = fs.exi
   }
   return null;
 }
-
 /**
  * Ephemeral, read-only, cookie-free headless Chromium DOM fetcher for JS-rendered public pages.
  * Runs ONLY after `validatePublicUrl` SSRF checks succeed, forces ALL browser requests
@@ -121,7 +120,6 @@ async function startSsrfValidatingProxy({ allowedTestOrigins = new Set() } = {})
     close: () => new Promise((r) => { for (const s of sockets) try { s.destroy(); } catch {} proxy.closeAllConnections?.(); proxy.close(() => r()); }),
   };
 }
-
 export async function fetchUrlViaHeadlessBrowser(
   validatedUrl,
   {
@@ -188,7 +186,6 @@ export async function fetchUrlViaHeadlessBrowser(
         // ignore cleanup error
       }
     };
-
     const killChild = () => {
       try {
         child.kill('SIGTERM');
@@ -204,7 +201,6 @@ export async function fetchUrlViaHeadlessBrowser(
       }, 1000);
       hard.unref?.();
     };
-
     const finish = (resObj) => {
       if (settled) return;
       settled = true;
@@ -213,7 +209,6 @@ export async function fetchUrlViaHeadlessBrowser(
       cleanup();
       resolve(resObj);
     };
-
     const onAbort = () => {
       cancelled = true;
       killChild();
@@ -226,7 +221,6 @@ export async function fetchUrlViaHeadlessBrowser(
         signal.addEventListener('abort', onAbort, { once: true });
       }
     }
-
     const timer = setTimeout(() => {
       timedOut = true;
       killChild();
@@ -279,7 +273,6 @@ export async function fetchUrlViaHeadlessBrowser(
     });
   });
 }
-
 const USER_AGENT = 'VOOL-GOBLIN/0.14 (local-first assistant)';
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
@@ -294,7 +287,6 @@ const webPageCache = new Map();
 export function clearWebFetchCache() {
   webPageCache.clear();
 }
-
 function getCachedParsedPage(cacheKey) {
   const entry = webPageCache.get(cacheKey);
   if (!entry) return null;
@@ -306,7 +298,6 @@ function getCachedParsedPage(cacheKey) {
   webPageCache.set(cacheKey, entry);
   return entry;
 }
-
 function setCachedParsedPage(cacheKey, entry) {
   if (webPageCache.has(cacheKey)) webPageCache.delete(cacheKey);
   webPageCache.set(cacheKey, { ...entry, cachedAt: Date.now() });
@@ -315,7 +306,6 @@ function setCachedParsedPage(cacheKey, entry) {
     webPageCache.delete(oldest);
   }
 }
-
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'when', 'where',
   'how', 'most', 'recent', 'latest', 'current', 'about', 'into', 'over', 'after',
@@ -348,7 +338,6 @@ function isPrivateIpv4(ip) {
   if (a >= 224) return true; // multicast & reserved
   return false;
 }
-
 export function isPrivateOrReservedIp(ip) {
   const raw = String(ip || '').trim().toLowerCase();
   if (!raw) return true;
@@ -373,7 +362,6 @@ export function isPrivateOrReservedIp(ip) {
   if ((firstVal & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   return false;
 }
-
 export class WebAccessError extends Error {
   constructor(code, message, details = null) {
     super(message);
@@ -382,7 +370,6 @@ export class WebAccessError extends Error {
     this.details = details;
   }
 }
-
 export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false } = {}) {
   let parsed;
   try {
@@ -396,12 +383,10 @@ export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false }
   if (parsed.username || parsed.password) {
     throw new WebAccessError('credentials_in_url_blocked', 'URLs containing embedded credentials are not allowed.');
   }
-
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) {
     throw new WebAccessError('invalid_url', 'URL hostname is empty.');
   }
-
   if (!allowLoopbackForTest) {
     if (BLOCKED_HOSTNAMES.has(host) || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) {
       throw new WebAccessError('ssrf_blocked', `Access to private/local hostname "${host}" is blocked.`);
@@ -432,7 +417,6 @@ export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false }
   }
   return parsed;
 }
-
 function decodeHtmlEntities(str) {
   return String(str || '')
     .replace(/&nbsp;/gi, ' ')
@@ -450,7 +434,6 @@ function decodeHtmlEntities(str) {
       return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : '';
     });
 }
-
 function normalizeIsoTimestamp(raw) {
   if (!raw) return null;
   const s = String(raw).trim();
@@ -459,11 +442,9 @@ function normalizeIsoTimestamp(raw) {
   if (!Number.isFinite(ms)) return null;
   return new Date(ms).toISOString();
 }
-
 function stripCdata(raw) {
   return String(raw || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
 }
-
 function unwrapRedirectLink(rawUrl) {
   const clean = decodeHtmlEntities(stripCdata(rawUrl)).trim();
   if (!clean) return '';
@@ -489,7 +470,6 @@ function unwrapRedirectLink(rawUrl) {
   }
   return '';
 }
-
 export function isOpaqueRedirectStubUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl || ''));
@@ -501,7 +481,6 @@ export function isOpaqueRedirectStubUrl(rawUrl) {
     return false;
   }
 }
-
 export function classifyExtractedContent({ url = '', contentType = '', rawBody = '', extracted = '' }) {
   const ct = String(contentType || '').toLowerCase();
   const text = String(extracted || '').trim();
@@ -516,7 +495,6 @@ export function classifyExtractedContent({ url = '', contentType = '', rawBody =
         'Target URL is an aggregator JavaScript redirect/consent stub rather than a directly readable page. Use the canonical publisher URL instead.',
     };
   }
-
   // Detect minified JS / Closure splash stub mistakenly extracted as text
   if (
     /^"use strict";|Copyright The Closure Library Authors|DotsSplashUi|window\.location\s*=|AF_initDataCallback/i.test(
@@ -531,7 +509,6 @@ export function classifyExtractedContent({ url = '', contentType = '', rawBody =
         'Page returned HTTP 200 with a JavaScript redirect/application stub instead of readable content.',
     };
   }
-
   if (ct === 'text/html' || ct === 'application/xhtml+xml') {
     const alphaChars = (text.match(/[A-Za-z0-9\u00C0-\u024F]/g) || []).length;
     if (
@@ -564,7 +541,6 @@ export function classifyExtractedContent({ url = '', contentType = '', rawBody =
       };
     }
   }
-
   if (!text) {
     return {
       usable: false,
@@ -573,10 +549,8 @@ export function classifyExtractedContent({ url = '', contentType = '', rawBody =
       message: 'Response body contained no readable text.',
     };
   }
-
   return { usable: true, quality: 'readable', error_code: null, message: null };
 }
-
 export function parseRssAtomItems(xmlText, { sourceName = 'rss', maxItems = 10 } = {}) {
   const xml = String(xmlText || '');
   const items = [];
@@ -588,7 +562,6 @@ export function parseRssAtomItems(xmlText, { sourceName = 'rss', maxItems = 10 }
     }
     return '';
   };
-
   const rssBlocks = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
   const atomBlocks = rssBlocks.length === 0 ? [...xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)] : [];
   const blocks = rssBlocks.length > 0 ? rssBlocks : atomBlocks;
@@ -642,7 +615,6 @@ export function parseRssAtomItems(xmlText, { sourceName = 'rss', maxItems = 10 }
   }
   return items;
 }
-
 function extractHtmlTimestamps(html) {
   const src = String(html || '').slice(0, 60_000);
   const pickMeta = (patterns) => {
@@ -668,7 +640,6 @@ function extractHtmlTimestamps(html) {
   ]);
   return { publishedAt, modifiedAt };
 }
-
 export function extractReadableHtml(html, baseUrl = null) {
   const src = String(html || '');
   const titleMatch = src.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -695,7 +666,6 @@ export function extractReadableHtml(html, baseUrl = null) {
         // ignore
       }
     }
-
     const linkSource = (src.match(/<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i)?.[2]) || src;
     const linkRe = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
     const rawLinks = [];
@@ -725,7 +695,6 @@ export function extractReadableHtml(html, baseUrl = null) {
     const prioritized = [...rawLinks.filter(isHighSignalLink), ...rawLinks.filter((l) => !isHighSignalLink(l))];
     links.push(...prioritized.slice(0, 30));
   }
-
   const cleanBlock = (fragment) =>
     decodeHtmlEntities(
       fragment
@@ -755,12 +724,10 @@ export function extractReadableHtml(html, baseUrl = null) {
       .replace(/\s+/g, ' ')
       .trim();
   }
-
   const sections = extractStructuredHtmlSections(bodyHtml, cleanBlock, text);
 
   return { title, text, links, feeds, publishedAt, modifiedAt, sections };
 }
-
 function isTocLikeText(heading, anchors, bodyText) {
   const hLow = String(heading || '').toLowerCase();
   const aLow = (anchors || []).join(' ').toLowerCase();
@@ -787,7 +754,6 @@ function isTocLikeText(heading, anchors, bodyText) {
   }
   return false;
 }
-
 function isTocLikeParagraph(p) {
   const clean = String(p || '').trim();
   if (!clean) return true;
@@ -807,7 +773,6 @@ function isTocLikeParagraph(p) {
   }
   return false;
 }
-
 function findHtmlTocRanges(strippedHtml) {
   const ranges = [];
   const openRe = /<(div|section|nav|ul|ol|aside)\b([^>]*\b(?:id|class)=["'][^"']*(?:^|[\s_-])(?:toc|table-of-contents|table_of_contents|contents)(?:$|[\s_-])[^"']*["'][^>]*)>/gi;
@@ -832,7 +797,6 @@ function findHtmlTocRanges(strippedHtml) {
   }
   return ranges;
 }
-
 function assignMonotonicSectionOffsets(fullText, sections) {
   const doc = String(fullText || '');
   if (!doc || !Array.isArray(sections) || sections.length === 0) return sections;
@@ -865,7 +829,6 @@ function assignMonotonicSectionOffsets(fullText, sections) {
         tries += 1;
       }
     }
-
     // 2. Fallback: find next occurrence at or after `cursor`, preferring line-start headings
     if (matchedPos === -1) {
       let searchIdx = cursor;
@@ -885,7 +848,6 @@ function assignMonotonicSectionOffsets(fullText, sections) {
       }
       if (matchedPos === -1) matchedPos = firstPos;
     }
-
     if (matchedPos !== -1) {
       s.start_char = matchedPos;
       cursor = matchedPos + heading.length;
@@ -893,7 +855,6 @@ function assignMonotonicSectionOffsets(fullText, sections) {
       s.start_char = null;
     }
   }
-
   for (let i = 0; i < sections.length; i++) {
     const cur = sections[i];
     if (cur.start_char == null) {
@@ -912,7 +873,6 @@ function assignMonotonicSectionOffsets(fullText, sections) {
   }
   return sections;
 }
-
 function extractStructuredHtmlSections(htmlFragment, cleanBlock, fullText = null) {
   const stripped = String(htmlFragment || '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
@@ -952,7 +912,6 @@ function extractStructuredHtmlSections(htmlFragment, cleanBlock, fullText = null
         pushAnchor(nearest[1]);
       }
     }
-
     const insideTocContainer = tocRanges.some(([s, e]) => m.index >= s && m.index < e);
 
     rawHeadings.push({
@@ -965,7 +924,6 @@ function extractStructuredHtmlSections(htmlFragment, cleanBlock, fullText = null
       insideTocContainer,
     });
   }
-
   const sections = [];
   for (let i = 0; i < rawHeadings.length; i++) {
     const cur = rawHeadings[i];
@@ -996,7 +954,6 @@ function extractStructuredHtmlSections(htmlFragment, cleanBlock, fullText = null
   }
   return fullText ? assignMonotonicSectionOffsets(fullText, sections) : sections;
 }
-
 function extractStructuredPlainSections(text) {
   const src = String(text || '');
   const lines = src.split('\n');
@@ -1028,7 +985,6 @@ function extractStructuredPlainSections(text) {
     offset += rawLine.length + 1;
     if (rawHeads.length >= 400) break;
   }
-
   const sections = [];
   for (let i = 0; i < rawHeads.length; i++) {
     const cur = rawHeads[i];
@@ -1056,7 +1012,6 @@ function extractStructuredPlainSections(text) {
   }
   return sections;
 }
-
 function buildSectionOutline(sections, focusTokens = [], maxItems = 15) {
   const nonToc = (sections || []).filter((s) => !s.is_toc_like && s.body_chars >= 40);
   if (nonToc.length === 0) return [];
@@ -1082,7 +1037,6 @@ function buildSectionOutline(sections, focusTokens = [], maxItems = 15) {
     anchor: s.id || s.anchors?.[0] || null,
   }));
 }
-
 function extractSearchTokens(str) {
   const raw = String(str || '').toLowerCase();
   const dotted = raw.match(/\b\d+(?:\.\d+)+\b/g) || [];
@@ -1094,13 +1048,11 @@ function extractSearchTokens(str) {
   });
   return [...new Set([...dotted, ...words])];
 }
-
 function makeBoundedSourceExcerpt(text, maxLen = 420) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
 }
-
 function findEnclosingSectionForChar(docText, sections, charOffset) {
   if (!Array.isArray(sections) || sections.length === 0 || charOffset < 0) return null;
   let best = null;
@@ -1119,7 +1071,6 @@ function findEnclosingSectionForChar(docText, sections, charOffset) {
   }
   return best;
 }
-
 export function selectDocumentExcerpt(
   doc,
   { anchor = '', section = '', find = '', focusQuery = '', offsetChars = null, maxChars = DEFAULT_MAX_CHARS } = {},
@@ -1149,7 +1100,6 @@ export function selectDocumentExcerpt(
       section_outline: totalChars > maxChars ? buildSectionOutline(sections, extractSearchTokens(focusQuery)) : [],
     };
   }
-
   // 2. Explicit #anchor (URL fragment) or explicit `section` target BEFORE truncation
   const explicitAnchorOnly = Boolean(anchor && !section);
   const sectionTarget = String(section || anchor || '').replace(/^#/, '').trim();
@@ -1181,7 +1131,6 @@ export function selectDocumentExcerpt(
         );
         if (!allNumsPresent) continue;
       }
-
       let score = 0;
       if (isExactAnchor) {
         score += 140;
@@ -1194,13 +1143,11 @@ export function selectDocumentExcerpt(
           matchedPureNum = true;
         }
       }
-
       // For explicit #anchor URL fragments, ONLY match an exact anchor ID or exact section-N.M heading —
       // never fuzzy token overlap!
       if (explicitAnchorOnly && !isExactAnchor && !matchedPureNum) {
         continue;
       }
-
       if (!explicitAnchorOnly) {
         if (hLow === normTarget || hLow.includes(normTarget)) {
           score += 75;
@@ -1215,7 +1162,6 @@ export function selectDocumentExcerpt(
           }
         }
       }
-
       if (score <= 0) continue;
       if (s.is_toc_like) {
         tocSkipped = true;
@@ -1227,14 +1173,12 @@ export function selectDocumentExcerpt(
       } else if (s.body_chars < 20) {
         score -= 40;
       }
-
       if (score > bestScore) {
         bestScore = score;
         bestSec = s;
         bestExactAnchor = isExactAnchor ? s.anchors[exactAnchorIdx] : s.id || s.anchors?.[0] || null;
       }
     }
-
     if (bestSec && bestScore >= 50) {
       const outText = bestSec.text.length > maxChars ? `${bestSec.text.slice(0, maxChars)}\n…[section truncated at ${maxChars} chars]` : bestSec.text;
       const startPos =
@@ -1256,7 +1200,6 @@ export function selectDocumentExcerpt(
         section_outline: [],
       };
     }
-
     // For explicit `section` (not `#anchor`), allow literal non-TOC body phrase match ONLY (no fuzzy token guessing!)
     if (!explicitAnchorOnly && requestedNumbers.length === 0) {
       const fallbackFind = findBestWindowInText(fullText, sectionTarget, sections, maxChars, { allowFuzzyTokens: false });
@@ -1277,7 +1220,6 @@ export function selectDocumentExcerpt(
         };
       }
     }
-
     // Honest disclosure when requested section/anchor does not exist in retrieved document
     const outline = buildSectionOutline(sections, targetTokens, 15);
     return {
@@ -1297,7 +1239,6 @@ export function selectDocumentExcerpt(
       note: `Requested ${explicitAnchorOnly ? 'anchor' : 'section'} "${sectionTarget}" was not found in the retrieved document body (${totalChars} extracted chars). Do not treat this anchor/section as verified or guess its contents; inspect section_outline or try another source.`,
     };
   }
-
   // 3. Explicit `find` substring/phrase search across FULL extracted document BEFORE truncation
   const findTarget = String(find || '').trim();
   if (findTarget) {
@@ -1334,7 +1275,6 @@ export function selectDocumentExcerpt(
       note: `Requested find term "${findTarget}" was not found anywhere in the retrieved document (${totalChars} extracted chars).`,
     };
   }
-
   // 4. Smart focusQuery section matching BEFORE general paragraph fallback
   const focusTokens = extractSearchTokens(focusQuery);
   if (focusTokens.length > 0 && sections.length > 0 && totalChars > maxChars) {
@@ -1374,7 +1314,6 @@ export function selectDocumentExcerpt(
         bestSec = s;
       }
     }
-
     const strongFocusSection =
       bestSec &&
       (bestHits >= 2 || (hasSpecificCodeOrSec.length > 0 && bestScore >= 28));
@@ -1400,7 +1339,6 @@ export function selectDocumentExcerpt(
       };
     }
   }
-
   // 5. Improved TOC-aware paragraph excerpt fallback
   const excerptRes = selectRelevantExcerpt(fullText, focusQuery, maxChars);
   const startPos = excerptRes.first_match_offset ?? 0;
@@ -1418,7 +1356,6 @@ export function selectDocumentExcerpt(
     section_outline: totalChars > maxChars ? buildSectionOutline(sections, focusTokens, 12) : [],
   };
 }
-
 function findBestWindowInText(fullText, needle, sections, maxChars, { allowFuzzyTokens = true } = {}) {
   const src = String(fullText || '');
   const lowSrc = src.toLowerCase();
@@ -1477,7 +1414,6 @@ function findBestWindowInText(fullText, needle, sections, maxChars, { allowFuzzy
     }
     return { matched: false, matches_count: 0 };
   }
-
   let best = null;
   let tocSkipped = false;
   for (const pos of positions) {
@@ -1509,7 +1445,6 @@ function findBestWindowInText(fullText, needle, sections, maxChars, { allowFuzzy
       };
     }
   }
-
   return {
     matched: true,
     matches_count: positions.length,
@@ -1520,7 +1455,6 @@ function findBestWindowInText(fullText, needle, sections, maxChars, { allowFuzzy
     matched_anchor: best.matched_anchor,
   };
 }
-
 function detectAntiBotChallenge(status, bodyText) {
   const sample = String(bodyText || '').slice(0, 8000);
   if (status === 403 || status === 429 || status === 202 || status === 503) {
@@ -1534,7 +1468,6 @@ function detectAntiBotChallenge(status, bodyText) {
   }
   return false;
 }
-
 async function readBoundedText(response, maxBytes) {
   if (!response.body) {
     return { text: '', bytesRead: 0, bytesTruncated: false };
@@ -1571,7 +1504,6 @@ async function readBoundedText(response, maxBytes) {
     bytesTruncated,
   };
 }
-
 export function classifyContentFreshness({ publishedAt = null, modifiedAt = null, retrievedAt = null, title = '', url = '' } = {}) {
   const retMs = Date.parse(retrievedAt || new Date().toISOString());
   const refIso = modifiedAt || publishedAt || null;
@@ -1587,7 +1519,6 @@ export function classifyContentFreshness({ publishedAt = null, modifiedAt = null
     else if (ageHours <= 168) status = 'dated';
     else status = 'stale_dated';
   }
-
   let note = 'retrieved_at is HTTP fetch time, NOT quote/publication freshness. Cite published_at/modified_at or disclose undated; retrieval confirms source text only, not independent factual correctness.';
   if (looksPredictionOrEvergreen) {
     note = 'Page appears to be a prediction/forecast article rather than a live market quote. Do not report retrieved_at as live price time or confuse historical/forecast text with current quotes.';
@@ -1596,7 +1527,6 @@ export function classifyContentFreshness({ publishedAt = null, modifiedAt = null
   } else if (status === 'undated') {
     note = 'No publication/modified timestamp found on page; retrieved_at is fetch time only, not quote freshness. Do not present undated figures as current live quotes.';
   }
-
   return {
     freshness_status: status,
     source_timestamp: refIso,
@@ -1605,7 +1535,6 @@ export function classifyContentFreshness({ publishedAt = null, modifiedAt = null
     freshness_note: note,
   };
 }
-
 export function selectRelevantExcerpt(text, focusQuery = '', maxChars = 2400) {
   const clean = String(text || '').trim();
   if (!clean || clean.length <= maxChars) return { text: clean, excerpted: false, toc_skipped: false, first_match_offset: 0 };
@@ -1654,7 +1583,6 @@ export function selectRelevantExcerpt(text, focusQuery = '', maxChars = 2400) {
   const joined = picked.map((x) => x.p).join('\n\n').slice(0, maxChars);
   return { text: joined, excerpted: true, toc_skipped: tocSkipped, first_match_offset: firstOffset };
 }
-
 /**
  * Bounded, SSRF-safe public URL reader with deep section/anchor/find extraction
  * before truncation and safe per-process extracted-page caching. Never bypasses CAPTCHAs or access walls.
@@ -1694,7 +1622,6 @@ export async function fetchPublicUrl(
       untrusted_web_content: true,
     };
   }
-
   let currentUrl = null;
   const redirects = [];
 
@@ -1775,7 +1702,6 @@ export async function fetchPublicUrl(
         };
       }
     }
-
     let res = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       res = await fetch(currentUrl.href, {
@@ -1787,7 +1713,6 @@ export async function fetchPublicUrl(
           Accept: 'text/html, text/plain, text/markdown, application/json, application/xml;q=0.8, */*;q=0.1',
         },
       });
-
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location');
         await res.body?.cancel?.().catch(() => {});
@@ -1804,7 +1729,6 @@ export async function fetchPublicUrl(
       }
       break;
     }
-
     const contentType = (res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim().toLowerCase();
     const { text: rawBody, bytesRead, bytesTruncated } = await readBoundedText(res, byteCap);
 
@@ -1820,7 +1744,6 @@ export async function fetchPublicUrl(
         untrusted_web_content: true,
       };
     }
-
     if (!res.ok) {
       return {
         ok: false,
@@ -1833,7 +1756,6 @@ export async function fetchPublicUrl(
         untrusted_web_content: true,
       };
     }
-
     const allowedTextType =
       contentType.startsWith('text/') ||
       contentType === 'application/json' ||
@@ -1854,7 +1776,6 @@ export async function fetchPublicUrl(
         retrieved_at: new Date().toISOString(),
       };
     }
-
     let title = '';
     let extracted = rawBody;
     let sections = [];
@@ -1903,7 +1824,6 @@ export async function fetchPublicUrl(
     } else {
       sections = extractStructuredPlainSections(extracted);
     }
-
     let qualityCheck = classifyExtractedContent({
       url: currentUrl.href,
       contentType,
@@ -1996,7 +1916,6 @@ export async function fetchPublicUrl(
         untrusted_web_content: true,
       };
     }
-
     const retrievedAt = new Date().toISOString();
     const finalCanonicalNoHash = `${currentUrl.origin}${currentUrl.pathname}${currentUrl.search}`;
     const freshness = classifyContentFreshness({
@@ -2006,7 +1925,6 @@ export async function fetchPublicUrl(
       title: title || currentUrl.hostname,
       url: finalCanonicalNoHash,
     });
-
     const parsedDoc = { text: extracted, sections };
     if (useCache && res.status === 200) {
       const cacheEntry = {
@@ -2032,7 +1950,6 @@ export async function fetchPublicUrl(
         setCachedParsedPage(finalCanonicalNoHash, cacheEntry);
       }
     }
-
     const sel = selectDocumentExcerpt(parsedDoc, {
       anchor: requestedHash,
       section,
@@ -2126,7 +2043,6 @@ export async function fetchPublicUrl(
     if (signal) signal.removeEventListener('abort', onParentAbort);
   }
 }
-
 async function fetchJsonSafe(url, { headers = {}, method = 'GET', body = undefined, timeoutMs = 8000, signal = null, fetchImpl = globalThis.fetch } = {}) {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -2152,7 +2068,6 @@ async function fetchJsonSafe(url, { headers = {}, method = 'GET', body = undefin
     if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
-
 async function fetchTextSafe(url, { headers = {}, timeoutMs = 8000, signal = null, maxBytes = 256 * 1024 } = {}) {
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -2182,7 +2097,6 @@ async function fetchTextSafe(url, { headers = {}, timeoutMs = 8000, signal = nul
     if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
-
 function extractQueryTokens(query) {
   const withoutOps = String(query || '').replace(/\bsite:[^\s]+/gi, ' ');
   return withoutOps
@@ -2190,7 +2104,6 @@ function extractQueryTokens(query) {
     .split(/[^a-z0-9]+/)
     .filter((tok) => tok.length >= 3 && !STOP_WORDS.has(tok));
 }
-
 function countTokenMatches(item, tokens) {
   if (!tokens.length) return 1;
   const hay = `${item.title || ''} ${item.snippet || ''} ${item.publisher || ''} ${item.url || ''}`.toLowerCase();
@@ -2200,7 +2113,6 @@ function countTokenMatches(item, tokens) {
   }
   return hits;
 }
-
 function countWholeTokenMatches(item, tokens) {
   if (!tokens.length) return 1;
   const hayWords = new Set(
@@ -2215,7 +2127,6 @@ function countWholeTokenMatches(item, tokens) {
   }
   return hits;
 }
-
 function extractMentionedDomains(query) {
   const domains = new Set();
   const re = /\b(?:site:)?((?:[a-z0-9-]+\.)+(?:org|gov|edu|eu|uk|io|dev|net|com|ch|de|fr))\b/gi;
@@ -2226,7 +2137,6 @@ function extractMentionedDomains(query) {
   }
   return [...domains];
 }
-
 export function parseDuckDuckGoHtmlResults(html, maxItems = 8) {
   const src = String(html || '');
   if (!src || /(?:anomaly-modal|challenge-form|g-recaptcha|hcaptcha|cf-turnstile)/i.test(src)) return [];
@@ -2252,7 +2162,6 @@ export function parseDuckDuckGoHtmlResults(html, maxItems = 8) {
   }
   return out;
 }
-
 async function fetchDuckDuckGoHtmlSafe(encodedFull, { timeoutMs = 3500, signal = null, fetchImpl = globalThis.fetch } = {}) {
   const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   try {
@@ -2269,7 +2178,6 @@ async function fetchDuckDuckGoHtmlSafe(encodedFull, { timeoutMs = 3500, signal =
     return [];
   }
 }
-
 async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetchImpl = globalThis.fetch }) {
   const siteMatch = String(query).match(/\bsite:([^\s]+)/i);
   const siteHostFilter = siteMatch ? siteMatch[1].toLowerCase().replace(/^www\./, '') : null;
@@ -2309,7 +2217,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
     }
     return [...pinnedTop, ...recent, ...older];
   };
-
   const buckets = {
     ddg_web: ddgHtmlRes.status === 'fulfilled' && Array.isArray(ddgHtmlRes.value)
       ? ddgHtmlRes.value.filter((it) => countTokenMatches(it, queryTokens) >= Math.min(2, Math.max(1, queryTokens.length)))
@@ -2321,14 +2228,12 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
     wiki: [],
     hn: [],
   };
-
   const minNewsMatches = queryTokens.length >= 2 ? 2 : 1;
   if (bingNewsRes.status === 'fulfilled' && bingNewsRes.value) {
     const parsed = parseRssAtomItems(bingNewsRes.value, { sourceName: 'bing_news_rss', maxItems: 10 });
     const filtered = parsed.filter((it) => countWholeTokenMatches(it, queryTokens) >= minNewsMatches);
     buckets.bing_news = rankPreserveTopAndRecent(filtered.length > 0 ? filtered : queryTokens.length >= 2 ? [] : parsed.slice(0, 3));
   }
-
   if (gnewsRes.status === 'fulfilled' && gnewsRes.value) {
     const parsed = parseRssAtomItems(gnewsRes.value, { sourceName: 'google_news_rss', maxItems: 10 });
     const filtered = parsed.filter((it) => countWholeTokenMatches(it, queryTokens) >= minNewsMatches);
@@ -2336,7 +2241,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
       it.fetchable_directly === false ? { ...it, do_not_fetch: true } : it,
     );
   }
-
   if (mdnRes.status === 'fulfilled' && Array.isArray(mdnRes.value?.documents)) {
     for (const doc of mdnRes.value.documents) {
       if (!doc?.mdn_url || !doc?.title) continue;
@@ -2360,7 +2264,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
       }
     }
   }
-
   if (ddgRes.status === 'fulfilled' && ddgRes.value) {
     const d = ddgRes.value;
     if (d.AbstractText && d.AbstractURL) {
@@ -2389,7 +2292,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
       if (buckets.ddg.length >= 2) break;
     }
   }
-
   if (wikiRes.status === 'fulfilled' && wikiRes.value?.query?.search) {
     for (const hit of wikiRes.value.query.search) {
       const slug = encodeURIComponent(String(hit.title || '').replace(/ /g, '_'));
@@ -2410,7 +2312,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
       }
     }
   }
-
   if (hnRes.status === 'fulfilled' && Array.isArray(hnRes.value?.hits)) {
     for (const hit of hnRes.value.hits) {
       const url = hit.url || (hit.objectID ? `https://news.ycombinator.com/item?id=${hit.objectID}` : null);
@@ -2429,7 +2330,6 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
       }
     }
   }
-
   // If user/model specified site:domain or named an explicit public domain (e.g. python.org, nasa.gov),
   // promote matching-host items to the top of every bucket!
   const preferredHosts = siteHostFilter ? [siteHostFilter] : mentionedDomains;
@@ -2519,14 +2419,14 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
     sources_queried: ['duckduckgo_web', 'bing_news_rss', 'google_news_rss', 'mdn_docs', 'duckduckgo_instant_answer', 'wikipedia_search', 'hn_algolia'],
     adapter_errors: adapterErrors,
     limitation_note:
-      'Default no-key search queries documented public RSS/JSON APIs (Bing News RSS, Google News RSS, MDN Web Docs, DuckDuckGo Instant Answer, Wikipedia, HN Algolia) without bypassing anti-bot gates. Results with fetchable_directly=false (such as Google News redirect links) carry publisher_url metadata instead of directly readable article HTML; configure Brave Search, Tavily, or SearXNG in Settings for full general web indexing.',
+      'Default no-key search queries documented public RSS/JSON APIs (Bing News RSS, Google News RSS, MDN Web Docs, DuckDuckGo Instant Answer, Wikipedia, HN Algolia) without bypassing anti-bot gates. Results with fetchable_directly=false (such as Google News redirect links) carry publisher_url metadata instead of directly readable article HTML; configure Exa, Brave Search, Tavily, or SearXNG in Settings for full general web indexing.',
     retrieved_at: new Date().toISOString(),
     untrusted_web_content: true,
   };
 }
 
 /**
- * Replaceable web search entrypoint supporting `public_default`, `brave`, `tavily`, `searxng`, `custom_json`.
+ * Replaceable web search entrypoint supporting `public_default`, `exa`, `brave`, `tavily`, `searxng`, `custom_json`.
  */
 export async function webSearch({
   query,
@@ -2550,46 +2450,48 @@ export async function webSearch({
       return await searchPublicDefault(cleanQuery, limit, { timeoutMs, signal, fetchImpl });
     }
 
-    if (selected === 'brave' || selected === 'tavily') {
+    if (selected === 'exa' || selected === 'brave' || selected === 'tavily') {
       const redactMsg = (m) => (secretStore ? secretStore.redactText(String(m || 'Search failed')) : String(m || 'Search failed'));
+      const keyMap = { exa: 'exa_api_key', brave: 'brave_search_api_key', tavily: 'tavily_api_key' };
       const runApiProvider = async (prov) => {
-        if (prov === 'brave') {
-          const apiKey = secretStore?.getSecret('brave_search_api_key');
-          if (!apiKey) {
-            throw Object.assign(new Error('Brave Search API key is not configured.'), { code: 'missing_search_api_key' });
-          }
-          const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(cleanQuery)}&count=${limit}`;
-          const data = await fetchJsonSafe(url, {
-            headers: { 'X-Subscription-Token': apiKey },
+        if (prov === 'exa') {
+          const apiKey = secretStore?.getSecret('exa_api_key');
+          if (!apiKey) throw Object.assign(new Error('Exa AI Search API key is not configured.'), { code: 'missing_search_api_key' });
+          const data = await fetchJsonSafe('https://api.exa.ai/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+            body: JSON.stringify({ query: cleanQuery, type: 'auto', numResults: limit, contents: { highlights: true } }),
             timeoutMs,
             signal,
             fetchImpl,
           });
-          const results = (data?.web?.results || []).slice(0, limit).map((r) => ({
+          const results = (data?.results || []).slice(0, limit).map((r) => ({
             title: r.title || r.url,
             url: r.url,
-            snippet: String(r.description || '').slice(0, 360),
-            source: 'brave_search',
+            snippet: (Array.isArray(r.highlights) && r.highlights.length ? r.highlights.join(' … ') : String(r.summary || r.text || '')).replace(/\s+/g, ' ').trim().slice(0, 420),
+            ...(r.publishedDate ? { published_at: r.publishedDate } : {}),
+            source: 'exa',
+          }));
+          return { ok: true, adapter: 'exa', query: cleanQuery, results, retrieved_at: new Date().toISOString(), untrusted_web_content: true };
+        }
+        if (prov === 'brave') {
+          const apiKey = secretStore?.getSecret('brave_search_api_key');
+          if (!apiKey) throw Object.assign(new Error('Brave Search API key is not configured.'), { code: 'missing_search_api_key' });
+          const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(cleanQuery)}&count=${limit}`;
+          const data = await fetchJsonSafe(url, { headers: { 'X-Subscription-Token': apiKey }, timeoutMs, signal, fetchImpl });
+          const results = (data?.web?.results || []).slice(0, limit).map((r) => ({
+            title: r.title || r.url, url: r.url, snippet: String(r.description || '').slice(0, 360), source: 'brave_search',
           }));
           return { ok: true, adapter: 'brave', query: cleanQuery, results, retrieved_at: new Date().toISOString(), untrusted_web_content: true };
         }
         const apiKey = secretStore?.getSecret('tavily_api_key');
-        if (!apiKey) {
-          throw Object.assign(new Error('Tavily API key is not configured.'), { code: 'missing_search_api_key' });
-        }
+        if (!apiKey) throw Object.assign(new Error('Tavily API key is not configured.'), { code: 'missing_search_api_key' });
         const data = await fetchJsonSafe('https://api.tavily.com/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ api_key: apiKey, query: cleanQuery, max_results: limit }),
-          timeoutMs,
-          signal,
-          fetchImpl,
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: apiKey, query: cleanQuery, max_results: limit }), timeoutMs, signal, fetchImpl,
         });
         const results = (data?.results || []).slice(0, limit).map((r) => ({
-          title: r.title || r.url,
-          url: r.url,
-          snippet: String(r.content || '').slice(0, 360),
-          source: 'tavily',
+          title: r.title || r.url, url: r.url, snippet: String(r.content || '').slice(0, 360), source: 'tavily',
         }));
         return { ok: true, adapter: 'tavily', query: cleanQuery, results, retrieved_at: new Date().toISOString(), untrusted_web_content: true };
       };
@@ -2599,22 +2501,18 @@ export async function webSearch({
       } catch (primaryErr) {
         if (signal?.aborted) throw primaryErr;
         const primaryReason = primaryErr?.code || redactMsg(primaryErr?.message || 'quota_or_api_error');
-        const alt = selected === 'brave' ? 'tavily' : 'brave';
-        const altSecretKey = alt === 'brave' ? 'brave_search_api_key' : 'tavily_api_key';
-        if (secretStore?.hasSecret?.(altSecretKey)) {
-          try {
-            const altRes = await runApiProvider(alt);
-            return { ...altRes, fallback_from: selected, fallback_reason: primaryReason };
-          } catch (altErr) {
-            if (signal?.aborted) throw altErr;
+        for (const alt of ['exa', 'tavily', 'brave'].filter((p) => p !== selected)) {
+          if (secretStore?.hasSecret?.(keyMap[alt])) {
+            try {
+              const altRes = await runApiProvider(alt);
+              return { ...altRes, fallback_from: selected, fallback_reason: primaryReason };
+            } catch (altErr) {
+              if (signal?.aborted) throw altErr;
+            }
           }
         }
         const nativeFallback = await searchPublicDefault(cleanQuery, limit, { timeoutMs, signal, fetchImpl });
-        return {
-          ...nativeFallback,
-          fallback_from: selected,
-          fallback_reason: primaryReason,
-        };
+        return { ...nativeFallback, fallback_from: selected, fallback_reason: primaryReason };
       }
     }
 

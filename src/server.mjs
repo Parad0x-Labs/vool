@@ -59,6 +59,7 @@ import {
 import {
   checkForSignedUpdate,
   downloadAndVerifySignedUpdate,
+  installVerifiedMacOsUpdate,
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
 
@@ -377,6 +378,7 @@ export function createGoblinServer(overrides = {}) {
     return {
       storage: secretStore.getStorageDescription(),
       openrouter_api_key: secretStore.hasSecret('openrouter_api_key'),
+      exa_api_key: secretStore.hasSecret('exa_api_key'),
       brave_search_api_key: secretStore.hasSecret('brave_search_api_key'),
       tavily_api_key: secretStore.hasSecret('tavily_api_key'),
       fal_media_key: extKeys.includes('ext:fal-media:FAL_KEY'),
@@ -396,8 +398,8 @@ export function createGoblinServer(overrides = {}) {
   const syncIntegrationsAfterSecretSave = async (key, { rawValue = null, isBootSync = false } = {}) => {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return;
-    if (cleanKey === 'brave_search_api_key' || cleanKey === 'tavily_api_key') {
-      const targetAdapter = cleanKey === 'brave_search_api_key' ? 'brave' : 'tavily';
+    if (cleanKey === 'exa_api_key' || cleanKey === 'brave_search_api_key' || cleanKey === 'tavily_api_key') {
+      const targetAdapter = cleanKey === 'exa_api_key' ? 'exa' : cleanKey === 'brave_search_api_key' ? 'brave' : 'tavily';
       if (isBootSync) {
         const hasExplicitRow = Boolean(db.db.prepare("SELECT 1 FROM settings WHERE key = 'web_search_adapter'").get());
         if (!hasExplicitRow) {
@@ -969,6 +971,13 @@ export function createGoblinServer(overrides = {}) {
             const spendable = walletRem !== null && hasKeyCap ? Math.min(walletRem, Math.max(0, keyCapRem)) : walletRem !== null ? walletRem : hasKeyCap ? Math.max(0, keyCapRem) : null;
             return { valid: true, status_label: `✓ Working OpenRouter key${spendable !== null ? ` · $${spendable.toFixed(2)} remaining` : ''}` };
           }
+          if (secretKey === 'exa_api_key') {
+            const r = await testFetch('https://api.exa.ai/search', {
+              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': cleanVal },
+              body: JSON.stringify({ query: 'vool', type: 'auto', numResults: 1, contents: { highlights: true } }), signal: AbortSignal.timeout(5000),
+            });
+            return { valid: r.ok, status_label: r.ok ? '✓ Working Exa AI Search key' : `✗ Exa key rejected (HTTP ${r.status})` };
+          }
           if (secretKey === 'brave_search_api_key') {
             const r = await testFetch('https://api.search.brave.com/res/v1/web/search?q=vool&count=1', {
               method: 'GET', headers: { Accept: 'application/json', 'X-Subscription-Token': cleanVal }, signal: AbortSignal.timeout(5000),
@@ -1381,6 +1390,17 @@ export function createGoblinServer(overrides = {}) {
         return sendJson(res, revRes.ok ? 200 : 400, revRes);
       }
 
+      if (method === 'POST' && pathname === '/api/updates/apply') {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const appRes = installVerifiedMacOsUpdate({
+          profileDir: config.profileDir,
+          filename: body?.filename,
+          targetAppPath: overrides.updateTargetAppPath || null,
+          dryRun: Boolean(body?.dry_run || overrides.updateRevealDryRun),
+        });
+        return sendJson(res, appRes.ok ? 200 : 400, appRes);
+      }
+
       // ---- Settings & Secure Secrets (Keychain) ----
       if (method === 'GET' && pathname === '/api/settings') {
         return sendJson(res, 200, {
@@ -1565,12 +1585,9 @@ export function createGoblinServer(overrides = {}) {
           openRouter.modelsCache = null;
           openRouter.modelsCacheAt = 0;
         }
-        if (key === 'brave_search_api_key' && db.getSettings().web_search_adapter === 'brave') {
-          const fallbackAdapter = secretStore.hasSecret('tavily_api_key') ? 'tavily' : 'public_default';
-          const updatedSettings = db.updateSettings({ web_search_adapter: fallbackAdapter });
-          runtime.emitGlobalEvent('settings_updated', { settings: updatedSettings });
-        } else if (key === 'tavily_api_key' && db.getSettings().web_search_adapter === 'tavily') {
-          const fallbackAdapter = secretStore.hasSecret('brave_search_api_key') ? 'brave' : 'public_default';
+        const searchKeyAdapterMap = { exa_api_key: 'exa', brave_search_api_key: 'brave', tavily_api_key: 'tavily' };
+        if (searchKeyAdapterMap[key] && db.getSettings().web_search_adapter === searchKeyAdapterMap[key]) {
+          const fallbackAdapter = secretStore.hasSecret('exa_api_key') ? 'exa' : secretStore.hasSecret('tavily_api_key') ? 'tavily' : secretStore.hasSecret('brave_search_api_key') ? 'brave' : 'public_default';
           const updatedSettings = db.updateSettings({ web_search_adapter: fallbackAdapter });
           runtime.emitGlobalEvent('settings_updated', { settings: updatedSettings });
         }
@@ -4114,7 +4131,9 @@ export function createGoblinServer(overrides = {}) {
           if (!isTestEphemeral || overrides.autoProvisionSavedKeys) {
             Promise.resolve()
               .then(async () => {
-                if (secretStore.hasSecret('brave_search_api_key')) {
+                if (secretStore.hasSecret('exa_api_key')) {
+                  await syncIntegrationsAfterSecretSave('exa_api_key', { isBootSync: true });
+                } else if (secretStore.hasSecret('brave_search_api_key')) {
                   await syncIntegrationsAfterSecretSave('brave_search_api_key', { isBootSync: true });
                 } else if (secretStore.hasSecret('tavily_api_key')) {
                   await syncIntegrationsAfterSecretSave('tavily_api_key', { isBootSync: true });

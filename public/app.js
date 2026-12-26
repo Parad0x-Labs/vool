@@ -8975,19 +8975,14 @@ function updateProviderStatusPill() {
   }
 }
 
-const SECRET_PROVIDER_CATALOG = [ {
-  key: 'openrouter_api_key', label: 'OpenRouter Cloud', shortLabel: 'OpenRouter Cloud (300+ Models)', statusField: 'openrouter_api_key', placeholder: 'sk-or-v1-… (saved safely in OS Keychain)', },
-  {
-  key: 'brave_search_api_key', label: 'Brave Search', shortLabel: 'Brave Search API (Web)', statusField: 'brave_search_api_key', placeholder: 'BSA… Brave Search API key (OS Keychain)', },
-  {
-  key: 'tavily_api_key', label: 'Tavily Search', shortLabel: 'Tavily Search API (Web)', statusField: 'tavily_api_key', placeholder: 'tvly-… Tavily Search API key (OS Keychain)', },
-  {
-  key: 'ext:fal-media:FAL_KEY', label: 'Fal.ai Media', shortLabel: 'Fal.ai Media API (Images/Video)', statusField: 'fal_media_key', placeholder: 'key_id:key_secret (Blind Skill Vault)', },
-  {
-  key: 'phone_telegram_bot_token', label: 'Telegram Bot', shortLabel: 'Telegram Bot Token (Phone Push)', statusField: 'phone_telegram_bot_token', placeholder: '123456789:ABC-… (OS Keychain)', },
-  {
-  key: 'custom_ext', label: 'Custom Skill Key', shortLabel: 'Custom Skill Secret (ext:skill:VAR)', statusField: null, placeholder: 'Secret value (stored in Blind Skill Vault · 0 external calls)', },
-
+const SECRET_PROVIDER_CATALOG = [
+  { key: 'openrouter_api_key', label: 'OpenRouter Cloud', shortLabel: 'OpenRouter Cloud (300+ Models)', statusField: 'openrouter_api_key', placeholder: 'sk-or-v1-… (saved safely in OS Keychain)' },
+  { key: 'exa_api_key', label: 'Exa AI Search', shortLabel: 'Exa AI Search (Neural Highlights)', statusField: 'exa_api_key', placeholder: 'Exa API key (saved safely in OS Keychain)' },
+  { key: 'brave_search_api_key', label: 'Brave Search', shortLabel: 'Brave Search API (Web)', statusField: 'brave_search_api_key', placeholder: 'BSA… Brave Search API key (OS Keychain)' },
+  { key: 'tavily_api_key', label: 'Tavily Search', shortLabel: 'Tavily Search API (Web)', statusField: 'tavily_api_key', placeholder: 'tvly-… Tavily Search API key (OS Keychain)' },
+  { key: 'ext:fal-media:FAL_KEY', label: 'Fal.ai Media', shortLabel: 'Fal.ai Media API (Images/Video)', statusField: 'fal_media_key', placeholder: 'key_id:key_secret (Blind Skill Vault)' },
+  { key: 'phone_telegram_bot_token', label: 'Telegram Bot', shortLabel: 'Telegram Bot Token (Phone Push)', statusField: 'phone_telegram_bot_token', placeholder: '123456789:ABC-… (OS Keychain)' },
+  { key: 'custom_ext', label: 'Custom Skill Key', shortLabel: 'Custom Skill Secret (ext:skill:VAR)', statusField: null, placeholder: 'Secret value (stored in Blind Skill Vault · 0 external calls)' },
 ];
 
 function resolveDirectLocalServerDownloadUrl(advice = state.hardwareAdvice) {
@@ -9244,7 +9239,7 @@ function updateSecretsStatusUi() {
   const st = state.secretsStatus;
   if (!st) return;
   const hasOr = Boolean(st.openrouter_api_key);
-  const savedCount = ['openrouter_api_key', 'brave_search_api_key', 'tavily_api_key', 'ext:fal-media:FAL_KEY', 'phone_telegram_bot_token'].filter(
+  const savedCount = ['openrouter_api_key', 'exa_api_key', 'brave_search_api_key', 'tavily_api_key', 'ext:fal-media:FAL_KEY', 'phone_telegram_bot_token'].filter(
     (k) => isSecretConfiguredInStatus(k),
   ).length;
   els.openRouterKeyStatus.textContent = `Stored in ${st.storage} (${savedCount} provider key${savedCount === 1 ? '' : 's'} saved) — VOOL checks only the exact provider you pick above.`;
@@ -9321,6 +9316,9 @@ async function populateSettingsView() {
   state.secretsStatus = data.secrets_status;
   state.paths = data.paths;
   state.provenance = data.provenance;
+  if (state.provenance?.version) {
+    document.querySelectorAll('.brand-tag').forEach((el) => { el.textContent = `v${state.provenance.version}`; });
+  }
   state.cloudPricingReference = data.cloud_pricing_reference || null;
   if (data.lab_flags) state.labFlags = data.lab_flags;
 
@@ -11704,25 +11702,35 @@ function clearDragActive() {
 function hasDraggedFiles(dt) {
   if (!dt) return false;
   const types = Array.from(dt.types || []);
-  if (types.includes('Files') || types.includes('public.file-url') || types.includes('text/uri-list')) return true;
+  if (types.some((tp) => tp === 'Files' || tp === 'public.file-url' || tp === 'text/uri-list' || tp === 'public.png' || tp === 'public.jpeg' || tp === 'public.tiff' || tp.startsWith('com.apple.pasteboard.promised-file'))) return true;
   return Array.from(dt.items || []).some((it) => it.kind === 'file');
 }
-window.addEventListener('dragover', (e) => {
+function handleFileDragEnterOver(e) {
   if (!hasDraggedFiles(e.dataTransfer)) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   els.mainPane.classList.add('drag-active');
-});
+}
+window.addEventListener('dragenter', handleFileDragEnterOver);
+window.addEventListener('dragover', handleFileDragEnterOver);
 els.mainPane.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget || !els.mainPane.contains(e.relatedTarget)) {
-    clearDragActive();
-  }
+  if (!e.relatedTarget || !els.mainPane.contains(e.relatedTarget)) clearDragActive();
 });
 window.addEventListener('drop', async (e) => {
-  if (!hasDraggedFiles(e.dataTransfer) && !e.dataTransfer?.files?.length) return;
+  const direct = Array.from(e.dataTransfer?.files || []);
+  const fromItems = direct.length ? [] : Array.from(e.dataTransfer?.items || []).filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+  const rawDropped = direct.length ? direct : fromItems;
+  if (!hasDraggedFiles(e.dataTransfer) && !rawDropped.length) return;
   e.preventDefault();
   clearDragActive();
-  if (e.dataTransfer?.files?.length) await uploadFiles(e.dataTransfer.files);
+  if (!rawDropped.length) return;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const normalized = rawDropped.map((f, idx) => {
+    if (f.name && !/^image\.(?:png|jpe?g|webp|gif)$/i.test(f.name)) return f;
+    const ext = (f.type || '').split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+    return new File([f], `screenshot-${stamp}${rawDropped.length > 1 ? `-${idx + 1}` : ''}.${ext}`, { type: f.type || 'image/png' });
+  });
+  await uploadFiles(normalized);
 });
 document.addEventListener('paste', async (e) => {
   if (state.activeView !== 'chat') return;
@@ -12042,7 +12050,8 @@ els.bugReportSubmitBtn?.addEventListener('click', async () => {
 els.saveSearchKeyBtn.addEventListener('click', async () => {
   const val = els.searchKeyInput.value.trim();
   if (!val) return;
-  const keyName = els.settingSearchAdapter.value === 'tavily' ? 'tavily_api_key' : 'brave_search_api_key';
+  const selAdp = els.settingSearchAdapter.value;
+  const keyName = selAdp === 'exa' ? 'exa_api_key' : selAdp === 'tavily' ? 'tavily_api_key' : 'brave_search_api_key';
   const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: keyName, value: val }) });
   state.secretsStatus = res.secrets_status;
   els.searchKeyInput.value = '';
@@ -12997,23 +13006,36 @@ function renderUpdateDialogContent() {
         `Verified SHA-256: ${String(state.updateDownloaded.sha256 || '').slice(0, 16)}… (${state.updateDownloaded.filename})`,
       ),
     );
-    if (String(state.updateDownloaded.filename || '').toLowerCase().endsWith('.dmg')) {
-      const mountBtn = makeEl(
-        'button',
-        { className: 'btn-primary-sm', attrs: { type: 'button' } },
-        'Open Verified Installer (.dmg)',
-      );
+    const dlName = String(state.updateDownloaded.filename || '').toLowerCase();
+    if (dlName.endsWith('.dmg')) {
+      const applyBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Install & Relaunch VOOL');
+      applyBtn.addEventListener('click', async () => {
+        applyBtn.disabled = true;
+        applyBtn.textContent = 'Installing & Relaunching…';
+        try {
+          await api('/api/updates/apply', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename }) });
+        } catch {
+          applyBtn.disabled = false;
+          applyBtn.textContent = 'Install & Relaunch VOOL';
+          api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate());
+        }
+      });
+      actions.appendChild(applyBtn);
+      const mountBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, 'Open Verified Installer (.dmg)');
       mountBtn.addEventListener('click', () =>
-        api('/api/updates/reveal', {
-          method: 'POST',
-          body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }),
-        }).catch(() => revealDownloadedUpdate()),
+        api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()),
       );
       actions.appendChild(mountBtn);
+    } else if (dlName.endsWith('.exe')) {
+      const exeBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Run Verified Installer (.exe)');
+      exeBtn.addEventListener('click', () =>
+        api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()),
+      );
+      actions.appendChild(exeBtn);
     }
     const revBtn = makeEl(
       'button',
-      { className: String(state.updateDownloaded.filename || '').toLowerCase().endsWith('.dmg') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } },
+      { className: dlName.endsWith('.dmg') || dlName.endsWith('.exe') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } },
       t('update.open_reveal'),
     );
     revBtn.addEventListener('click', () => revealDownloadedUpdate());
@@ -13617,7 +13639,8 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
 
-  const rightFoot = 'VOOL v1.0 · BLIND KEYCHAIN';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.6';
+  const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
   ctx.fillText(rightFoot, W - 30 - rfW, 269);
@@ -13626,8 +13649,9 @@ function drawTxReceiptCard(canvas, tx) {
 }
 
 function buildTxShareSnippet(tx) {
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.0.6';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
-  return `⛓ ${headline} via VOOL Goblin (v1.0 · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
+  return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }
 
 function openTxReceiptDialog(tx) {
