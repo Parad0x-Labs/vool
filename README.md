@@ -44,6 +44,16 @@
 </p>
 
 <p align="center">
+  <sub><strong>Guides on <a href="https://vool.dev">vool.dev</a>:</strong>
+  <a href="https://vool.dev/local-ai">Local AI (<code>$0</code> Offline)</a> ·
+  <a href="https://vool.dev/openrouter-desktop">OpenRouter Desktop</a> ·
+  <a href="https://vool.dev/free-ai-apis">Free AI APIs</a> ·
+  <a href="https://vool.dev/compare">Compare Agents</a> ·
+  <a href="https://vool.dev/cloud-pass">Cloud Pass</a> ·
+  <a href="https://vool.dev/news">VOOL News</a></sub>
+</p>
+
+<p align="center">
   <sub>⭐ <strong>100% Independent &amp; Open Source (<code>Apache-2.0</code>, <code>0</code> telemetry, <code>0</code> VC lock-in):</strong> If VOOL saves you RAM, cloud tokens, or subscription fees, please <a href="https://github.com/Parad0x-Labs/vool"><strong>click ★ Star at the top-right of this repo</strong></a> so more builders can discover it.</sub>
 </p>
 
