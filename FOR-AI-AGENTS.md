@@ -33,3 +33,16 @@ This document is built for **human security/architecture reviewers** and **AI co
 3. **Live Local `llama-server` (`llama.cpp` `b9690`) Multi-Slot KV Prefix Benchmark (`5` coding turns, `10` `/v1` tool calls, `$0.00` spend):**
    - **`10 / 10` calls preserved byte-identical `1,426 B` `system[0]`, `100%` flat strings (`0` array-wrapped `role: "tool"`), and `0` `cache_control` markers** (`custom_endpoint_unverified`), locking onto `llama-server`'s LCP slot matcher (`f_keep = 0.993`) with **`75.6%` warm KV reuse, peaking at `94.3%–97.4%` mid-loop (`3,697 ms → 230 ms` TTFT, `16.1×` faster)**.
    - Full trace & reproduction commands: [docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md](docs/benchmarks/LLAMA-SERVER-KV-SLOT-BENCHMARK.md).
+
+---
+
+## 3. Live Guides & Reference Pages (`vool.dev`)
+
+| Topic | Canonical URL |
+| :--- | :--- |
+| **Local AI (`$0.00` Ollama / MLX / `llama.cpp` / VRAM Sizing)** | [https://vool.dev/local-ai](https://vool.dev/local-ai) |
+| **OpenRouter Desktop (`0%`-Markup BYOK & 21-Family KV Caching)** | [https://vool.dev/openrouter-desktop](https://vool.dev/openrouter-desktop) |
+| **Free AI APIs & `$0` Cloud Model Tiers** | [https://vool.dev/free-ai-apis](https://vool.dev/free-ai-apis) |
+| **Head-to-Head Agent Comparison (`VOOL v1.0.9` vs Alternatives)** | [https://vool.dev/compare](https://vool.dev/compare) |
+| **VOOL Cloud Pass (Optional Zero-Key Managed Onboarding)** | [https://vool.dev/cloud-pass](https://vool.dev/cloud-pass) |
+| **VOOL News (Engineering Dispatches & Pricing Teardowns)** | [https://vool.dev/news](https://vool.dev/news) |
