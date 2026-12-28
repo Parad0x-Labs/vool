@@ -264,7 +264,7 @@ export class OllamaClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
       body: JSON.stringify({ name }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -272,12 +272,11 @@ export class OllamaClient {
     return data;
   }
 
-  async listModels({ refresh = false, timeoutMs = 5000 } = {}) {
-    const boundMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 5000));
-    const res = await fetch(`${this.baseUrl}/api/tags`, {
-      headers: OLLAMA_UA_HEADERS,
-      signal: AbortSignal.timeout(boundMs),
-    });
+  async listModels({ refresh = false, timeoutMs = 12000 } = {}) {
+    const boundMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 12000));
+    const fetchTags = () => fetch(`${this.baseUrl}/api/tags`, { headers: OLLAMA_UA_HEADERS, signal: AbortSignal.timeout(boundMs) });
+    let res;
+    try { res = await fetchTags(); } catch (err) { if (boundMs < 5000 || (err?.name !== 'TimeoutError' && err?.name !== 'AbortError')) throw err; res = await fetchTags(); }
     if (!res.ok) {
       throw new Error(`Ollama /api/tags returned HTTP ${res.status}`);
     }
