@@ -98,7 +98,7 @@ Every native **Tauri v2** desktop bundle ships its own verified Node.js 22 sidec
 | **macOS Universal Portable** | [`vool-goblin-1.0.9-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-macos-universal.tar.gz) | `757 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
 | **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/goblin-desktop-latest.json) |
 
-> **macOS Sequoia / Tahoe First-Launch Note:** If browser quarantine flags a direct `.dmg` download before Apple notarization finishes propagating, run once after dragging `VOOL.app` to `/Applications`:
+> **macOS Gatekeeper Note (Unsigned Open-Source Build):** macOS `.dmg` releases are currently unsigned/non-notarized Apache-2.0 community builds. Verify the `SHA256SUMS.txt` checksum above (or run directly from source below), then clear Apple's download quarantine once after dragging `VOOL.app` to `/Applications`:
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/VOOL.app && open -a /Applications/VOOL.app
 > ```
