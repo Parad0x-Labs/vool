@@ -391,7 +391,7 @@ jobs:
           subject-path: 'release-win/*.exe'
       - name: Upload Zero-PII Windows x64 Release Bundle
         id: upload_win_unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vool-windows-x64-release
           path: release-win/*
@@ -410,7 +410,7 @@ jobs:
           output-artifact-directory: release-win-signed
       - name: Upload SignPath-Signed Windows x64 Release Bundle
         if: vars.SIGNPATH_ENABLED == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vool-windows-x64-signed
           path: release-win-signed/*
