@@ -291,7 +291,7 @@ jobs:
           '
       - name: Attest Build Provenance
         if: github.event.repository.private == false
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'release-out/*.tar.gz'
 
@@ -386,7 +386,7 @@ jobs:
           '
       - name: Attest Windows Build Provenance
         if: github.event.repository.private == false
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'release-win/*.exe'
       - name: Upload Zero-PII Windows x64 Release Bundle
