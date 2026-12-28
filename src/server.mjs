@@ -261,6 +261,8 @@ function sanitizeFolderName(name) {
   return clean;
 }
 
+let _ephemeralRepoProvenance = null;
+
 export function createGoblinServer(overrides = {}) {
   const config = resolveRuntimeConfig(overrides);
   ensureProfileDir(config);
@@ -366,7 +368,10 @@ export function createGoblinServer(overrides = {}) {
   });
   runtimeRef = runtime;
   const sseClients = new Set();
-  const provenance = computeBuildProvenance(config.repoRoot);
+  const provenance =
+    isTestEphemeral && config.repoRoot === REPO_ROOT
+      ? (_ephemeralRepoProvenance ||= computeBuildProvenance(config.repoRoot))
+      : computeBuildProvenance(config.repoRoot);
   const startedAt = new Date().toISOString();
   const launchInstanceId = String(
     overrides.launchInstanceId || process.env.GOBLIN_LAUNCH_INSTANCE_ID || crypto.randomUUID(),
