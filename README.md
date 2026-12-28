@@ -20,16 +20,16 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="docs/assets/badge-release.svg" alt="Download latest VOOL Goblin release for macOS, Windows, and Linux" /></a>
-  <a href="https://github.com/Parad0x-Labs/vool/stargazers"><img src="docs/assets/badge-stars.svg" alt="Star Parad0x-Labs/vool on GitHub" /></a>
-  <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="docs/assets/badge-downloads.svg" alt="VOOL total downloads" /></a>
-  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/0_npm_deps-~115_MiB_RAM-eee8d5?style=for-the-badge&labelColor=1c1917" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
-  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><img src="https://img.shields.io/badge/KV_Cache-83.4%25--97.2%25_Hit-eee8d5?style=for-the-badge&labelColor=1c1917" alt="83.4% to 97.2% KV prompt cache hit rate" /></a><br />
-  <a href="SECURITY.md"><img src="https://img.shields.io/badge/PQ--TLS-X25519MLKEM768_%2B_SHA3--512-22c55e?labelColor=1c1917" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS_%2B_Windows_%2B_Linux_·_%3C90s_zero--install-22c55e?labelColor=1c1917" alt="macOS, Windows, and Linux zero-install CI in under 90s" /></a>
-  <a href=".github/workflows/security.yml"><img src="https://img.shields.io/badge/security-Seatbelt_%2B_Gitleaks_%2B_CSP-22c55e?labelColor=1c1917" alt="Seatbelt + Gitleaks + strict CSP" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-eee8d5?labelColor=1c1917" alt="Apache-2.0 License" /></a>
-  <a href="https://discord.gg/V9NkjP3Fzz"><img src="https://img.shields.io/badge/community-Discord-eee8d5?labelColor=1c1917" alt="Discord community" /></a>
+  <a href="#install"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-release.svg" height="28" alt="Download latest VOOL Goblin release for macOS, Windows, and Linux" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/stargazers"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-stars.svg" height="28" alt="Star Parad0x-Labs/vool on GitHub" /></a>
+  <a href="https://github.com/Parad0x-Labs/vool/releases/latest"><img src="https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/badge-downloads.svg" height="28" alt="VOOL total downloads" /></a><br />
+  <a href="docs/ARCHITECTURE.md"><img src="docs/assets/badge-zero-deps.svg" height="22" alt="Zero runtime npm dependencies and ~115 MiB RAM" /></a>
+  <a href="#8-family-iterative-coding--prompt-caching-benchmark-vool-desktop-v10"><img src="docs/assets/badge-kv-cache.svg" height="22" alt="83.4% to 97.2% KV prompt cache hit rate" /></a>
+  <a href="SECURITY.md"><img src="docs/assets/badge-pqtls.svg" height="22" alt="Hybrid Post-Quantum TLS X25519MLKEM768 and SHA3-512" /></a><br />
+  <a href=".github/workflows/ci.yml"><img src="docs/assets/badge-ci.svg" height="22" alt="macOS, Windows, and Linux zero-install CI in under 90s" /></a>
+  <a href=".github/workflows/security.yml"><img src="docs/assets/badge-security.svg" height="22" alt="Seatbelt + Gitleaks + strict CSP" /></a>
+  <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="22" alt="Apache-2.0 License" /></a>
+  <a href="https://discord.gg/V9NkjP3Fzz"><img src="docs/assets/badge-discord.svg" height="22" alt="Discord community" /></a>
 </p>
 
 <p align="center">
@@ -94,8 +94,8 @@ Every native **Tauri v2** desktop bundle ships its own verified Node.js 22 sidec
 | **macOS (Intel `x86_64`)** | [`VOOL_1.0.9_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/VOOL_1.0.9_Intel_x64.dmg) | `42.7 MiB` | Native `x86_64` (`macOS 13+`) |
 | **Windows 10/11 (`x64` Installer)** | [`VOOL_1.0.9_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/VOOL_1.0.9_x64-setup.exe) | `23.5 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager) |
 | **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.0.9-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-windows-x64.zip) | `35.6 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
-| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.9-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-linux-universal.tar.gz) | `751 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
-| **macOS Universal Portable** | [`vool-goblin-1.0.9-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-macos-universal.tar.gz) | `748 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.0.9-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-linux-universal.tar.gz) | `760 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.0.9-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/vool-goblin-1.0.9-macos-universal.tar.gz) | `757 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
 | **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.0.9/goblin-desktop-latest.json) |
 
 > **macOS Sequoia / Tahoe First-Launch Note:** If browser quarantine flags a direct `.dmg` download before Apple notarization finishes propagating, run once after dragging `VOOL.app` to `/Applications`:
