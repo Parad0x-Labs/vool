@@ -32,6 +32,55 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | tar -xz -C /tmp gitleaks
           /tmp/gitleaks git --no-banner --redact --verbose .
+      - name: Enforce Zero-PII, Live-Key & Proprietary Routing Guard
+        env:
+          LEAK_RULES_B64: ${{ secrets.VOOL_FORBIDDEN_LEAK_PATTERNS_B64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib, re, subprocess, sys
+
+          # Structural baseline rules (never contain sensitive literals; run even on fork PRs without secrets)
+          rules = [
+              {"id": "STRUCT_HOST_PATH", "flags": "i", "re": r"/Users/(?!<|\.\.\.|username\b|user\b|alice\b|bob\b|demo\b|mock\b|test\b|tester\b|shared\b|jonaskaz\b|example\b|runner\b)[A-Za-z0-9._-]{3,}/|C:\\+Users\\+(?!Public\b|Default\b|<|\.\.\.|user\b|username\b|alice\b|bob\b|demo\b|mock\b|test\b|tester\b|kas049\b|runneradmin\b)[A-Za-z0-9._-]{3,}"},
+              {"id": "STRUCT_LIVE_KEYS", "flags": "", "re": r"\bsk-or-v1-[a-fA-F0-9]{32,}\b|\bvool_cp_(?!test\b|demo\b|sim\b|mock\b|example\b)[A-Za-z0-9_-]{24,}\b|\bVOOL-GIFT-(?!XXXX)[A-HJ-NP-Z0-9]{4}(?:-[A-HJ-NP-Z0-9]{4}){5}\b|-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"},
+          ]
+
+          b64 = os.environ.get("LEAK_RULES_B64", "").strip()
+          if b64:
+              payload = json.loads(base64.b64decode(b64).decode("utf-8"))
+              rules.extend(payload.get("rules", []))
+
+          compiled = []
+          for r in rules:
+              fl = re.IGNORECASE if "i" in r.get("flags", "") else 0
+              prx = re.compile(r["path_re"]) if r.get("path_re") else None
+              compiled.append((r["id"], prx, re.compile(r["re"], fl)))
+
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          violations = []
+          for rel in files:
+              p = pathlib.Path(rel)
+              if not p.is_file():
+                  continue
+              data = p.read_bytes()
+              if b"\x00" in data[:8192]:
+                  continue
+              text = data.decode("utf-8", errors="replace")
+              for rid, prx, rx in compiled:
+                  if prx and not prx.search(rel):
+                      continue
+                  m = rx.search(text)
+                  if m:
+                      ln = text[:m.start()].count("\n") + 1
+                      violations.append((rid, rel, ln))
+
+          if violations:
+              print("❌ BLOCKED by Zero-PII / Secret / Proprietary-Routing Guard (matched literals redacted):", file=sys.stderr)
+              for rid, rel, ln in violations[:30]:
+                  print(f"  - [{rid}] {rel}:{ln}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Zero-PII & proprietary-routing scan passed across {len(files)} tracked files ({len(compiled)} active rules).")
+          PY
       - name: Enforce bounded CI timeouts & least-privilege workflow permissions
         run: |
           python3 - <<'PY'
