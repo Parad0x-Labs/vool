@@ -57,10 +57,16 @@ shasum -a 256 -c MANIFEST.sha256
 ```
 You may also double-click `Start VOOL Goblin.command` and `Stop VOOL Goblin.command` in Finder (and `Install_VOOL_macOS.command` for unquarantining `/Applications/VOOL.app`).
 
-**Optional `vool` Terminal & Headless SSH CLI (`PATH` Symlink Helper):**
+**`vool` Terminal & Headless SSH CLI (`PATH` Symlink & `VOOL Spark` Commands):**
 ```bash
 mkdir -p ~/.local/bin && ln -sfn "$(pwd)/bin/vool" ~/.local/bin/vool
-# Verify: vool --help · vool status · vool spark buy · vool gift VOOL-GIFT-... · git diff | vool -q "review"
+vool status                        # Verify Desktop attach, OS Keychain, Post-Quantum TLS & 3-Gear hardware
+vool spark buy starter             # Buy $5 Starter, `pro` ($15), `burst` ($10 never-expiring), or `<5..250>` custom USDC top-up
+vool spark buy pro --no-open       # Headless SSH: print 15m #pair= checkout URL + Verify Tag (0 browser spawn)
+vool spark status                  # Check active routing mode & remaining VOOL Spark Units / fuel %
+vool spark otp --email you@x.com   # Sign in across devices via 6-digit Email OTP (plus `rotate-key` / `signout`)
+vool gift VOOL-GIFT-...            # Preview & redeem never-expiring Gift Card into OS Keychain (or `/gift` inside `vool>`)
+git diff | vool -q "review" --mode hybrid --yolo
 ```
 
 ---

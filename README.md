@@ -34,6 +34,7 @@
 
 <p align="center">
   <a href="#install"><strong>Install</strong></a> ·
+  <a href="#3-vool-cli-vool--terminal-ssh-vool-spark-plans-top-ups--gift-cards"><strong>VOOL CLI &amp; Spark Guide</strong></a> ·
   <a href="#inside-the-v110-workbench"><strong>Screenshots</strong></a> ·
   <a href="#why-goblin-edition"><strong>9 Engineering Pillars</strong></a> ·
   <a href="#sealed-competitive-benchmarks"><strong>H2H Benchmarks</strong></a> ·
@@ -128,17 +129,60 @@ npm test
 npm start
 ```
 
-Or use the built-in **`vool` Terminal & Headless SSH CLI** (linked automatically into `PATH` by the macOS, Windows NSIS, and Linux installers, or directly via `./bin/vool.mjs`):
+Or manage the background daemon via `./goblin.sh` on macOS/Linux or `.\goblin.cmd` on Windows (`prereq`, `start --open-browser`, `smoke`, `status`, `stop`).
+
+### 3. `VOOL CLI` (`vool`) — Terminal, SSH, `VOOL Spark` Plans, Top-Ups & Gift Cards
+
+`vool` is linked automatically into `PATH` by the macOS, Windows NSIS, and Linux installers (or run directly via `./bin/vool.mjs`). It attaches automatically to a running VOOL Desktop session (`0o600` `goblin.instance.json` + `X-Goblin-Session` auth) or boots its own loopback daemon on headless servers.
+
+#### A. Buy a `VOOL Spark` Plan or Custom USDC Top-Up (`$5–$250`, `+10%` USDC Bonus)
+
+On a local terminal, `vool spark buy` opens `vool.dev/spark` in your default browser and polls for up to **15 minutes**, unlocking your OS Keychain automatically the instant checkout confirms. On **headless SSH** (or with `--no-open`), it prints the `#pair=` URL and **`Verify Tag`** so you can pay from any phone or laptop browser:
 
 ```bash
-vool                              # Interactive REPL (runs 4-choice wizard on first boot; /yolo /standard /strict /gift)
-vool status                       # Check Desktop link, OS Keychain, PQ-TLS, 3-Gear hardware & active providers
-git diff | vool -q "review diff"  # One-shot piped turn (--json / --jsonl receipts, per-chat --yolo / --strict)
-vool spark buy pro                # 15m browser checkout/pairing (or starter | burst | <5..250> USDC; --no-open on SSH)
-vool gift VOOL-GIFT-...           # Preview & redeem a VOOL Spark Gift Card directly into OS Keychain
+vool spark buy starter            # $5 Starter  (500 Units · 550 w/ +10% USDC · 30d + 1-mo rollover)
+vool spark buy pro                # $15 Pro     (1,875 Units · 2,063 w/ +10% USDC · 30d + 1-mo rollover; default)
+vool spark buy burst              # $10 Burst   (+1,200 Units · +1,320 w/ +10% USDC · never expires, spends last)
+vool spark buy 25                 # Custom $5–$250 USDC top-up (e.g. $25 -> 3,438 Units w/ +10% USDC)
+vool spark buy pro --no-open      # Headless SSH / remote server: prints #pair= URL + Verify Tag (0 browser spawn)
+vool spark pair burst --no-wait   # Emit pairing URL + Verify Tag immediately (add --json for scripts)
 ```
 
-Or manage the background daemon via `./goblin.sh` on macOS/Linux or `.\goblin.cmd` on Windows (`prereq`, `start --open-browser`, `smoke`, `status`, `stop`).
+#### B. Redeem `VOOL-GIFT-*` Cards, Check Fuel Balance, Email OTP Sync & Key Rotation
+
+```bash
+vool gift VOOL-GIFT-XXXX-...      # Preview pack & redeem never-expiring Gift Card into OS Keychain
+vool gift                         # Interactive hidden-echo paste (zero gift code in shell history!)
+vool gift <code-or-url> --accept-terms --json   # Non-interactive / CI gift redemption
+vool spark status                 # Show active routing mode (VOOL Mind / Hybrid) & remaining Units / % fuel
+vool spark otp --email you@x.com  # Passwordless 6-digit Email OTP sign-in to sync an existing pass across devices
+vool spark rotate-key             # Rotate device token in OS Keychain & revoke previous credentials
+vool spark signout                # Sign out & remove VOOL Spark device token from this machine
+```
+
+#### C. Coding, One-Shot Pipes, Routing Modes & Hardware Commands
+
+```bash
+vool                              # Interactive vool> REPL (launches 4-choice wizard on first boot)
+vool setup                        # Re-run 4-choice setup ([1] VOOL Mind [2] VOOL Hybrid [3] $0 Local [4] BYOK)
+vool status                       # Check Desktop link, OS Keychain, Post-Quantum TLS & 3-Gear tier
+vool gear --pull                  # Detect CPU/RAM/VRAM 3-Gear tier & pull recommended $0 Local Champion
+git diff | vool -q "audit diff" --mode hybrid --yolo   # Piped one-shot turn (--mode mind|hybrid|local|byok)
+vool -q "fix failing test" --cwd ./api --strict --jsonl # Per-chat permission override + JSONL receipts
+vool --resume                     # Resume your latest chat thread (or --resume <chat_id>)
+```
+
+#### D. Mid-Session `vool>` REPL Slash Commands (No Need to Exit Chat)
+
+Inside `vool>`, manage `VOOL Spark`, redeem Gift Cards, or switch models and permissions on the fly without touching VOOL Desktop's global permission default:
+
+| Slash Command | Action Inside Interactive `vool>` Session |
+| :--- | :--- |
+| `/spark status` · `/spark buy [starter\|pro\|burst\|<5..250>]` | Check `VOOL Spark` balance or start a plan purchase / custom USDC top-up (`--no-open` on SSH) |
+| `/spark otp` · `/gift [VOOL-GIFT-...]` | Sign in via 6-digit Email OTP or redeem a never-expiring `VOOL-GIFT-*` card mid-chat |
+| `/mode <mind\|hybrid\|local\|byok>` · `/model [tag]` | Switch active chat between `VOOL Mind`, `VOOL Hybrid`, `$0 Local`, or `BYOK OpenRouter` |
+| `/yolo` · `/standard` · `/strict` *(or `/perm <mode>`)* | Set per-chat `permission_mode_override` (global Desktop `default_permission_mode` stays untouched) |
+| `/gear [--pull]` · `/status` · `/new` · `/resume [id]` · `/help` · `/exit` | Inspect/pull 3-Gear local model, run `VOOL Status`, switch chat sessions, or exit cleanly |
 
 ---
 
