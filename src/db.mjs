@@ -1086,7 +1086,7 @@ export class GoblinDB {
           : 0;
     const nextPermOverride =
       patch.permission_mode_override !== undefined
-        ? patch.permission_mode_override === 'strict' || patch.permission_mode_override === 'standard'
+        ? ['strict', 'standard', 'workspace_yolo', 'host_yolo'].includes(patch.permission_mode_override)
           ? patch.permission_mode_override
           : null
         : existing.permission_mode_override || null;
@@ -1959,7 +1959,7 @@ export class GoblinDB {
       archived: Boolean(row.archived_at),
       scratchpad_auto_revoked: Boolean(row.scratchpad_auto_revoked),
       permission_mode_override:
-        row.permission_mode_override === 'strict' || row.permission_mode_override === 'standard'
+        ['strict', 'standard', 'workspace_yolo', 'host_yolo'].includes(row.permission_mode_override)
           ? row.permission_mode_override
           : null,
       lifecycle_generation: Number(row.lifecycle_generation || 1),

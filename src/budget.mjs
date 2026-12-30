@@ -158,6 +158,7 @@ export function resolveEffectiveContext({
       effPlatform,
       effSysRam,
       safeRuntimeCap,
+      toolsEnabled: Boolean(toolsEnabled),
     });
     return {
       effective_context: effective,

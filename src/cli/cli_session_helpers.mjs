@@ -7,20 +7,61 @@ import { sanitizeTerminalText } from './cli_ansi_ui.mjs';
 
 export const MAX_PIPED_STDIN_BYTES = 4 * 1024 * 1024;
 
-export async function readPipedStdinAll(stdin, { maxBytes = MAX_PIPED_STDIN_BYTES } = {}) {
-  if (!stdin || stdin.isTTY) return '';
+export async function readPipedStdinAll(stdin, { maxBytes = MAX_PIPED_STDIN_BYTES, firstByteTimeoutMs = 0 } = {}) {
+  if (!stdin || stdin.isTTY || stdin.readableEnded) return '';
+  const makeTooLargeErr = () => {
+    try { stdin.pause?.(); stdin.destroy?.(); } catch {}
+    const mb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+    const err = new Error(`Piped stdin exceeds the ${mb} MiB CLI safety cap. Save large output to a workspace file and inspect it with fs_read instead.`);
+    err.code = 'piped_stdin_too_large';
+    return err;
+  };
+  if (firstByteTimeoutMs > 0 && !(Number(stdin.readableLength) > 0)) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let totalBytes = 0, gotFirst = false, settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        stdin.off?.('data', onData);
+        stdin.off?.('end', onEnd);
+        stdin.off?.('close', onEnd);
+        stdin.off?.('error', onErr);
+      };
+      const timer = setTimeout(() => {
+        if (settled || gotFirst) return;
+        settled = true;
+        cleanup();
+        try { stdin.pause?.(); stdin.unref?.(); } catch {}
+        resolve('');
+      }, firstByteTimeoutMs);
+      const onData = (chunk) => {
+        if (settled) return;
+        if (!gotFirst) { gotFirst = true; clearTimeout(timer); }
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) { settled = true; cleanup(); reject(makeTooLargeErr()); return; }
+        chunks.push(buf);
+      };
+      const onEnd = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(Buffer.concat(chunks, totalBytes).toString('utf8'));
+      };
+      const onErr = (err) => { if (settled) return; settled = true; cleanup(); reject(err); };
+      stdin.on('data', onData);
+      stdin.once('end', onEnd);
+      stdin.once('close', onEnd);
+      stdin.once('error', onErr);
+      stdin.resume?.();
+    });
+  }
   const chunks = [];
   let totalBytes = 0;
   for await (const chunk of stdin) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
     totalBytes += buf.length;
-    if (totalBytes > maxBytes) {
-      try { stdin.pause?.(); stdin.destroy?.(); } catch {}
-      const mb = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
-      const err = new Error(`Piped stdin exceeds the ${mb} MiB CLI safety cap. Save large output to a workspace file and inspect it with fs_read instead.`);
-      err.code = 'piped_stdin_too_large';
-      throw err;
-    }
+    if (totalBytes > maxBytes) throw makeTooLargeErr();
     chunks.push(buf);
   }
   return Buffer.concat(chunks, totalBytes).toString('utf8');
@@ -118,19 +159,31 @@ export async function bindGovernedCliWorkspace({ bridge, chatId, args, cwd, env,
 
 export function formatPermDisplay(rawPerm) {
   const p = String(rawPerm || 'standard').toLowerCase();
-  return p === 'workspace_yolo' || p === 'host_yolo' || p === 'yolo' ? 'yolo' : p === 'strict' ? 'strict' : 'standard';
+  if (p === 'host_yolo' || p === 'full_yolo' || p === 'full-yolo') return 'full-yolo';
+  return p === 'workspace_yolo' || p === 'yolo' ? 'yolo' : p === 'strict' ? 'strict' : 'standard';
 }
 
 export async function applyChatPermissionMode({ bridge, chatId, permMode, explicit = false, chatSnapshot = null, workspaceGrant = null, ui = null }) {
   if (!explicit) {
-    if (workspaceGrant?.mode === 'workspace_yolo') return 'yolo';
     if (chatSnapshot?.permission_mode_override) return formatPermDisplay(chatSnapshot.permission_mode_override);
+    if (workspaceGrant?.mode === 'workspace_yolo') return 'yolo';
     const cur = (await bridge.request('GET', '/api/settings').catch(() => null))?.json?.settings?.default_permission_mode;
     return formatPermDisplay(cur);
   }
+  if (permMode === 'host_yolo' || permMode === 'full_yolo' || permMode === 'full-yolo') {
+    const pRes = await bridge.request('PATCH', `/api/chats/${encodeURIComponent(chatId)}`, { permission_mode_override: 'host_yolo' });
+    if (!pRes.ok || pRes.json?.chat?.permission_mode_override !== 'host_yolo') {
+      throw new Error('Running VOOL Desktop instance in memory is an older build that did not enforce --full-yolo. Quit & reopen VOOL Desktop (or pass --port 0) and retry.');
+    }
+    await bridge.request('POST', `/api/chats/${encodeURIComponent(chatId)}/workspace-grant`, { mode: 'workspace_yolo', allow_vault_delete: true }).catch(() => null);
+    if (bridge.mode === 'attached' && ui) {
+      ui.stderr.write(`${ui.errStyle.yellow('[PERM]')} Attached to live VOOL daemon: applied per-chat FULL YOLO override (preserving Desktop global default_permission_mode).\n`);
+    }
+    return 'full-yolo';
+  }
   if (permMode === 'workspace_yolo' || permMode === 'yolo') {
-    await bridge.request('PATCH', `/api/chats/${encodeURIComponent(chatId)}`, { permission_mode_override: null }).catch(() => null);
-    await bridge.request('POST', `/api/chats/${encodeURIComponent(chatId)}/workspace-grant`, { mode: 'workspace_yolo' });
+    await bridge.request('PATCH', `/api/chats/${encodeURIComponent(chatId)}`, { permission_mode_override: 'workspace_yolo' }).catch(() => null);
+    await bridge.request('POST', `/api/chats/${encodeURIComponent(chatId)}/workspace-grant`, { mode: 'workspace_yolo', allow_vault_delete: true });
     return 'yolo';
   }
   await bridge.request('DELETE', `/api/chats/${encodeURIComponent(chatId)}/workspace-grant`).catch(() => null);

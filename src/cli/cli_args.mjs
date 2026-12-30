@@ -29,7 +29,7 @@ const MODE_ALIASES = Object.freeze({
 
 const KNOWN_CLI_FLAGS = new Set([
   '--', '-h', '--help', '-v', '--version', '--json', '--jsonl', '--no-color', '--scratch',
-  '--yes-workspace', '--yolo', '--strict', '--standard', '--pull', '--accept-terms',
+  '--yes-workspace', '--yolo', '--full-yolo', '--strict', '--standard', '--pull', '--accept-terms',
   '--portable', '--use-os-appdata', '--no-open', '--no-wait', '-q', '--query', '--prompt', '--cwd', '--mode',
   '--model', '-m', '--resume', '--email', '--tier', '--port', '--profile-dir',
 ]);
@@ -59,9 +59,10 @@ export function parseVoolCliArgs(rawArgv = []) {
     jsonl: false,
     cwd: null,
     scratch: false,
-    permissionMode: 'standard', // 'strict' | 'standard' | 'workspace_yolo'
+    permissionMode: 'standard', // 'strict' | 'standard' | 'workspace_yolo' | 'host_yolo'
     explicitPermissionFlag: false,
     yesWorkspace: false,
+    fullYolo: false,
     strict: false,
     mode: null, // 'mind' | 'hybrid' | 'local' | 'byok'
     model: null,
@@ -85,6 +86,7 @@ export function parseVoolCliArgs(rawArgv = []) {
   let sawPortable = false;
   let sawAppData = false;
   let sawStandard = false;
+  let sawWorkspaceYolo = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -106,8 +108,14 @@ export function parseVoolCliArgs(rawArgv = []) {
     } else if (arg === '--scratch') {
       out.scratch = true;
     } else if (arg === '--yes-workspace' || arg === '--yolo') {
+      sawWorkspaceYolo = true;
       out.yesWorkspace = true;
       out.permissionMode = 'workspace_yolo';
+      out.explicitPermissionFlag = true;
+    } else if (arg === '--full-yolo') {
+      out.fullYolo = true;
+      out.yesWorkspace = true;
+      out.permissionMode = 'host_yolo';
       out.explicitPermissionFlag = true;
     } else if (arg === '--strict') {
       out.strict = true;
@@ -224,8 +232,8 @@ export function parseVoolCliArgs(rawArgv = []) {
   if (sawPortable && sawAppData) {
     out.errors.push('Conflicting flags: choose either --portable or --use-os-appdata, not both.');
   }
-  if ([out.yesWorkspace, out.strict, sawStandard].filter(Boolean).length > 1) {
-    out.errors.push('Conflicting permission flags: choose at most one of --strict, --standard, or --yes-workspace.');
+  if ([out.fullYolo, sawWorkspaceYolo, out.strict, sawStandard].filter(Boolean).length > 1) {
+    out.errors.push('Conflicting permission flags: choose at most one of --strict, --standard, --yes-workspace, or --full-yolo.');
   }
   if (out.scratch && out.cwd) {
     out.errors.push('Conflicting workspace flags: choose either --scratch or --cwd <path>, not both.');
@@ -303,7 +311,8 @@ export function formatVoolCliHelp() {
     '  -m, --model <tag>        Pin explicit model tag (e.g. qwen3.5:9b)',
     '  --cwd <dir>              Bind explicit project folder as governed workspace root',
     '  --scratch                Use isolated managed scratchpad instead of current directory',
-    '  --yolo, --yes-workspace  Auto-approve governed workspace edits/sandbox commands for this chat',
+    '  --yolo, --yes-workspace  Auto-approve governed workspace edits/vault deletes/sandbox commands for this chat',
+    '  --full-yolo              Auto-approve workspace mutations and host shell commands for this chat only',
     '  --standard               Use standard per-action approval prompts for governed mutations',
     '  --strict                 Require explicit human approval on every tool mutation or shell command',
     '  --no-open                Print VOOL Spark pairing/checkout URL without launching a local browser',
@@ -314,6 +323,6 @@ export function formatVoolCliHelp() {
     '',
     'INTERACTIVE REPL SHORTCUTS',
     '  /mode <mind|hybrid|local|byok>  /model [tag]  /gear  /spark [buy|pair|otp]  /gift [VOOL-GIFT-...]',
-    '  /perm <strict|standard|yolo>    /resume  /new  /help  /exit  (1st Ctrl+C cancels turn; 2nd exits)',
+    '  /perm <strict|standard|yolo|full-yolo>  /resume  /new  /help  /exit  (1st Ctrl+C cancels turn; 2nd exits)',
   ].join('\n');
 }

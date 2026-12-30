@@ -241,14 +241,14 @@ export async function resolvePendingApprovalPlan({
 
   if (!stdinIsTty) {
     const hint = yesWorkspace
-      ? 'action exceeds workspace auto-approval boundary in non-interactive mode (!stdin.isTTY)'
-      : 'non-interactive stdin (!stdin.isTTY) without interactive TTY confirmation (pass --yes-workspace for governed workspace edits)';
+      ? 'action exceeds workspace auto-approval boundary in non-interactive mode (!stdin.isTTY; pass --full-yolo only if unconfined host execution is intended)'
+      : 'non-interactive stdin (!stdin.isTTY) without interactive TTY confirmation (pass --yolo for governed workspace edits or --full-yolo for host shell)';
     ui.stderr.write(`${ui.errStyle.red('[GOVERNANCE DENIED]')} Auto-denied ${toolName} (${target}): ${hint}.\n`);
     if (ui.jsonMode) {
       ui.emitJsonl({ type: 'approval_auto_denied', plan_id: planId, action: toolName, target, reason: 'non_interactive_stdin_fail_closed' });
     }
     try {
-      await bridge.streamSse(`/api/plans/${encodeURIComponent(planId)}/decide`, { decision: 'deny', mode: 'sse' }, onSseEvent, { signal: abortSignal });
+      await bridge.streamSse(`/api/plans/${encodeURIComponent(planId)}/decide`, { decision: 'deny', deny_source: 'non_interactive_policy', mode: 'sse' }, onSseEvent, { signal: abortSignal });
     } catch (err) {
       if (err?.status === 409) { await waitConcurrentResolution(); return { decision: 'concurrent_resolved', autoDenied: false }; }
       throw err;

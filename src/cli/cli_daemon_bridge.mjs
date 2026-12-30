@@ -369,6 +369,7 @@ export async function connectOrSpawnGoblinDaemon({
     port: 0,
     requireSessionAuth: true,
     openUrlDryRun: true,
+    allowScanAutoStart: !process.env.NODE_TEST_CONTEXT,
     ...(serverOverrides || {}),
   });
 

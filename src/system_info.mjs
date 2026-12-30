@@ -677,18 +677,41 @@ export function buildSelfAwarenessSnapshot({ config, selfContext = null }) {
           workspace_grant_active: Boolean(ctx.workspaceGrant),
         }
       : null,
-    permissions: {
-      workspace_confinement: true,
-      workspace_writes_default_policy: 'approval_required_by_default_unless_active_chat_workspace_grant',
-      explicit_approval_overrides_workspace_grant: true,
-      file_delete_requires_approval: true,
-      file_restore_requires_approval: 'covered_by_workspace_grant_when_non_overwriting',
-      shell_run_requires_approval: true,
-      scratchpad_sandbox_auto_allowed: true,
-      mcp_stdio_confinement: process.platform === 'darwin' ? 'macos_seatbelt' : 'process_env_stripped',
-      remote_git_push_disabled: true,
-      silent_cloud_fallback_disabled: true,
-    },
+    permissions: (() => {
+      const chatOv = chat?.permission_mode_override;
+      const effMode =
+        chatOv === 'strict' || chatOv === 'standard' || chatOv === 'workspace_yolo' || chatOv === 'host_yolo'
+          ? chatOv
+          : settings.default_permission_mode || 'standard';
+      const autoVaultDelete =
+        effMode !== 'strict' &&
+        Boolean(ctx.workspaceGrant?.allow_vault_delete || effMode === 'workspace_yolo' || effMode === 'host_yolo');
+      const autoShell =
+        effMode === 'host_yolo' ||
+        (process.platform === 'darwin' &&
+          effMode !== 'strict' &&
+          Boolean(
+            ctx.workspaceGrant?.allowed_actions?.includes('shell_sandbox') ||
+              ctx.workspaceGrant?.mode === 'workspace_yolo' ||
+              effMode === 'workspace_yolo',
+          ));
+      return {
+        workspace_confinement: true,
+        workspace_writes_default_policy:
+          effMode === 'host_yolo' || effMode === 'workspace_yolo'
+            ? 'pre_authorized_in_active_yolo_mode_omit_require_approval_unless_user_asks'
+            : 'approval_required_by_default_unless_active_chat_workspace_grant',
+        explicit_approval_overrides_workspace_grant: true,
+        effective_permission_mode: effMode,
+        file_delete_requires_approval: !autoVaultDelete,
+        file_restore_requires_approval: 'covered_by_workspace_grant_when_non_overwriting',
+        shell_run_requires_approval: !autoShell,
+        scratchpad_sandbox_auto_allowed: true,
+        mcp_stdio_confinement: process.platform === 'darwin' ? 'macos_seatbelt' : 'process_env_stripped',
+        remote_git_push_disabled: true,
+        silent_cloud_fallback_disabled: true,
+      };
+    })(),
     locale_preferences: detectOsLocalePreferences(),
     post_quantum: detectPostQuantumCapabilities(),
     presentation_and_authoring_guide: {

@@ -1003,6 +1003,14 @@ export class ToolExecutor {
       ? 'Workspace: bound.'
       : 'Workspace: unselected (ask user to pick a workspace before file/shell ops).';
     const volatileLines = [`${wsState} Web access: ${webAllowed ? 'enabled' : 'disabled'}.`];
+    const effPermMode = this.authority?.resolveEffectivePermissionMode?.(chat?.id) || settings?.default_permission_mode || 'standard';
+    if (effPermMode === 'host_yolo' || effPermMode === 'workspace_yolo') {
+      volatileLines.push(
+        effPermMode === 'host_yolo'
+          ? 'Governance mode: FULL YOLO active for this chat — workspace file edits, recoverable vault deletes (fs_delete), restores, and shell_run are pre-authorized. Omit require_approval (leave undefined/false) unless the user explicitly asks to confirm before acting.'
+          : 'Governance mode: Workspace YOLO active for this chat — governed workspace file edits and recoverable vault deletes (fs_delete)/restores are pre-authorized. Omit require_approval (leave undefined/false) unless the user explicitly asks to confirm before acting.',
+      );
+    }
     if (
       chat.workspace_root &&
       this.config?.workspaceBase &&
@@ -5741,6 +5749,7 @@ export class ToolExecutor {
     chatId,
     planId,
     decision,
+    denySource = 'user',
     grantChatCommand = false,
     grantChatSandbox = false,
     grantWorkspaceEdits = false,
@@ -5811,6 +5820,7 @@ export class ToolExecutor {
           chatId,
           planId,
           decision: effectiveDecision,
+          denySource,
           grantChatCommand: Boolean(grantChatCommand),
           grantChatSandbox: effectiveGrantSandbox,
           grantWorkspaceEdits: Boolean(grantWorkspaceEdits),
@@ -5968,9 +5978,11 @@ export class ToolExecutor {
             : resolution.result?.ok === false
               ? 'failed'
               : 'ok';
+      const isPolicyAutoDeny = decision === 'deny' && (denySource === 'non_interactive_policy' || resolution.result?.auto_denied_non_interactive === true);
+      const denyCode = isPolicyAutoDeny ? 'denied_non_interactive_policy' : 'denied_by_user';
       const resolvedPermissionDecision =
         decision === 'deny'
-          ? 'denied_by_user'
+          ? denyCode
           : planPreconditionFailed
             ? plan.action === 'ext_mcp_call'
               ? 'denied_extension_policy'
@@ -5983,7 +5995,7 @@ export class ToolExecutor {
         observation_json: resolution.result,
         error_code:
           decision === 'deny'
-            ? 'denied_by_user'
+            ? denyCode
             : wasInterrupted
               ? 'interrupted_after_start'
               : resolution.result?.timed_out

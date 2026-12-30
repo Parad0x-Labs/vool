@@ -97,7 +97,7 @@ export async function executeStreamedCliTurn({ bridge, chat, userText, ui, stdin
       else ui.startSpinner(`Running ${tName}…`);
     } else if (evName === 'tool_call_result') {
       const tc = payload?.tool_call || {};
-      if (tc.status === 'denied' || tc.error_code === 'denied_by_user') anyDenied = true;
+      if (tc.status === 'denied' || tc.error_code === 'denied_by_user' || tc.error_code === 'denied_non_interactive_policy') anyDenied = true;
       const tName = tc.tool_name ? sanitizeTerminalText(tc.tool_name, { singleLine: true }) : null;
       const tStatus = tc.status ? sanitizeTerminalText(tc.status, { singleLine: true }) : null;
       if (ui.jsonMode) ui.emitJsonl({ type: 'tool_call_result', tool_name: tName, status: tStatus });
@@ -139,7 +139,7 @@ export async function executeStreamedCliTurn({ bridge, chat, userText, ui, stdin
 
   const unitsAfter = await maybeReadSparkUnits();
   const sparkUnitsSpent = typeof unitsBefore === 'number' && typeof unitsAfter === 'number' && unitsBefore >= unitsAfter ? unitsBefore - unitsAfter : null;
-  const receipt = buildSanitizedTurnReceipt(finalTurn, { chat, sparkUnitsSpent });
+  const receipt = buildSanitizedTurnReceipt(finalTurn, { chat, sparkUnitsSpent, anyDenied });
 
   if (ui.jsonMode) {
     ui.emitJsonl({ ...receipt, assistant_text: sanitizeTerminalText(finalTurn?.assistant_text || ''), ...(turnError ? { error: sanitizeTerminalText(turnError, { singleLine: true }) } : {}) });
@@ -154,8 +154,8 @@ export async function executeStreamedCliTurn({ bridge, chat, userText, ui, stdin
 }
 
 export async function runOneShotCli({ bridge, args, cwd, env, ui }) {
-  const piped = await readPipedStdinAll(ui.stdin);
   const rawPrompt = String(args.prompt || '').trim();
+  const piped = await readPipedStdinAll(ui.stdin, { firstByteTimeoutMs: rawPrompt ? 250 : 0 });
   const combinedText = piped.trim() && rawPrompt ? `<stdin_context>\n${piped.trimEnd()}\n</stdin_context>\n\n${rawPrompt}` : piped.trim() || rawPrompt;
   if (!combinedText) {
     ui.stderr.write(`${ui.errStyle.red('[ERROR]')} Prompt text or piped stdin is required for one-shot mode.\n`);
@@ -183,7 +183,7 @@ export async function runOneShotCli({ bridge, args, cwd, env, ui }) {
     const res = await executeStreamedCliTurn({
       bridge, chat, userText: combinedText, ui,
       stdinIsTty: Boolean(ui.stdin?.isTTY || env?.VOOL_CLI_FORCE_TTY === '1'),
-      yesWorkspace: Boolean(args.yesWorkspace || permissionMode === 'yolo'),
+      yesWorkspace: Boolean(args.yesWorkspace || permissionMode === 'yolo' || permissionMode === 'full-yolo'),
       abortSignal: turnAbort.signal,
       onTurnStarted: (tid) => { activeTurnId = tid; },
     });
@@ -257,7 +257,7 @@ export async function runInteractiveRepl({ bridge, args, cwd, env, ui }) {
         const sub = (cmd || '').toLowerCase(), argStr = rest.join(' ').trim();
         if (sub === 'exit' || sub === 'quit') break;
         if (sub === 'help') {
-          ui.stderr.write('Commands: /status · /mode <mind|hybrid|local|byok> · /model [tag] · /gear · /spark [status|buy|pair|otp|redeem] · /gift [VOOL-GIFT-...] · /perm <strict|standard|yolo> (or /yolo /standard /strict) · /resume [id] · /new · /exit\n');
+          ui.stderr.write('Commands: /status · /mode <mind|hybrid|local|byok> · /model [tag] · /gear · /spark [status|buy|pair|otp|redeem] · /gift [VOOL-GIFT-...] · /perm <strict|standard|yolo|full-yolo> (or /yolo /full-yolo /standard /strict) · /resume [id] · /new · /exit\n');
         } else if (sub === 'status') {
           await runVoolDoctorCommand({ bridge, args: { subcommand: 'status', json: false }, ui });
         } else if (sub === 'gear') {
@@ -288,9 +288,9 @@ export async function runInteractiveRepl({ bridge, args, cwd, env, ui }) {
             if (r.ok && r.json?.chat) session.chat = r.json.chat;
             ui.stderr.write(`${s.green('✓')} Model pinned to ${s.bold(sanitizeTerminalText(argStr, { singleLine: true }))}.\n`);
           }
-        } else if (sub === 'perm' || sub === 'yolo' || sub === 'standard' || sub === 'strict') {
-          const targetPerm = (sub === 'perm' ? argStr : sub).toLowerCase();
-          if (!['strict', 'standard', 'yolo'].includes(targetPerm)) ui.stderr.write(`Active permission: ${session.permissionMode} · Usage: /perm <strict|standard|yolo> (or /yolo · /standard · /strict)\n`);
+        } else if (['perm', 'yolo', 'full-yolo', 'full_yolo', 'standard', 'strict'].includes(sub)) {
+          const targetPerm = (sub === 'perm' ? argStr : sub).toLowerCase().replace('_', '-');
+          if (!['strict', 'standard', 'yolo', 'full-yolo'].includes(targetPerm)) ui.stderr.write(`Active permission: ${session.permissionMode} · Usage: /perm <strict|standard|yolo|full-yolo> (or /yolo · /full-yolo · /standard · /strict)\n`);
           else {
             if (session.governanceRestore) session.governanceRestore.needed = false;
             session.permissionMode = await applyChatPermissionMode({ bridge, chatId: session.chat.id, permMode: targetPerm, explicit: true, ui });
@@ -322,7 +322,7 @@ export async function runInteractiveRepl({ bridge, args, cwd, env, ui }) {
       const turnAbort = new AbortController();
       activeTurnState = { turnId: null, abortController: turnAbort, cancelling: false };
       try {
-        await executeStreamedCliTurn({ bridge, chat: session.chat, userText: text, ui, stdinIsTty: isTty, yesWorkspace: session.permissionMode === 'yolo', abortSignal: turnAbort.signal, onTurnStarted: (tid) => { if (activeTurnState) activeTurnState.turnId = tid; } });
+        await executeStreamedCliTurn({ bridge, chat: session.chat, userText: text, ui, stdinIsTty: isTty, yesWorkspace: session.permissionMode === 'yolo' || session.permissionMode === 'full-yolo', abortSignal: turnAbort.signal, onTurnStarted: (tid) => { if (activeTurnState) activeTurnState.turnId = tid; } });
       } catch (err) {
         if (!turnAbort.signal.aborted) ui.stderr.write(`${s.red('✗')} ${sanitizeTerminalText(err?.message || String(err), { singleLine: true })}\n`);
       } finally {

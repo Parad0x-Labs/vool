@@ -242,6 +242,7 @@ export function resolveZeroSpillLocalNumCtx({
   effPlatform = null,
   effSysRam = 0,
   safeRuntimeCap = 0,
+  toolsEnabled = false,
 } = {}) {
   const effectiveUsable = usableVramBytes > 0 ? usableVramBytes : memBudget > 0 ? Math.round(memBudget * 0.88) : 0;
   const hasBigMemory = usableVramBytes > 0 ? usableVramBytes >= 19.5 * GiB : memBudget >= 22 * GiB;
@@ -252,11 +253,12 @@ export function resolveZeroSpillLocalNumCtx({
 
   let practicalCap = canUnlockBig32k ? 32768 : paramsB !== null && paramsB > 12 ? 12288 : 24576;
   let vramClamped = false;
+  const minFitTier = toolsEnabled ? 8192 : 4096;
 
   if (modelBytes > 0 && memBudget > 0) {
     if (kvGeometry && usableVramBytes > 0) {
-      const tiers = [32768, 24576, 16384, 12288, 8192, 4096].filter((c) => c <= practicalCap);
-      let fitTier = 4096;
+      const tiers = [32768, 24576, 16384, 12288, 8192, 4096].filter((c) => c >= minFitTier && c <= practicalCap);
+      let fitTier = Math.min(minFitTier, practicalCap);
       for (const cand of tiers) {
         const totalNeed = modelBytes + estimateKvAndScratchBytes({ numCtx: cand, kvGeometry, modelBytes, goblinManagedOllama });
         if (totalNeed <= usableVramBytes) {

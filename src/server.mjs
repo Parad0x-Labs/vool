@@ -55,6 +55,7 @@ import { ExtensionError, ExtensionManager, normalizeExtensionId } from './extens
 import {
   buildHardwareSetupAdvice,
   detectActiveModelsDriveWarning,
+  detectInstalledLocalApps,
   discoverExistingApiKeys,
   ensureLocalOllamaRunning,
   isValidOllamaPullTag,
@@ -75,7 +76,7 @@ import {
   resolveEffectiveAppVersion,
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
-import { computeHardwareEnvelope, readFreeDiskBytesSafe } from './local/compute_envelope.mjs';
+import { computeHardwareEnvelope, invalidateCachedHostGpuProbe, readFreeDiskBytesSafe } from './local/compute_envelope.mjs';
 import { resolveLocalGear } from './local/gear_catalog.mjs';
 import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
 import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
@@ -295,7 +296,7 @@ export function createGoblinServer(overrides = {}) {
   const ollama = new OllamaClient(config.ollamaUrl);
   let _ollamaWakeInFlight = null;
   ollama.autoStartEngineFn = async ({ signal = null } = {}) => {
-    if ((isTestEphemeral && !overrides.allowScanAutoStart) || !/:11434(?:\/|$)/.test(String(config.ollamaUrl || ''))) return false;
+    if ((isTestEphemeral && !overrides.allowScanAutoStart) || (!(process.env.NODE_TEST_CONTEXT && overrides.allowScanAutoStart) && !/:11434(?:\/|$)/.test(String(config.ollamaUrl || '')))) return false;
     if (_ollamaWakeInFlight) return _ollamaWakeInFlight;
     _ollamaWakeInFlight = (async () => {
       try {
@@ -305,9 +306,9 @@ export function createGoblinServer(overrides = {}) {
         const prefDir = readPersistedPreferredModelsDir(config.profileDir);
         const started = startInstalledLocalEngine({ engine: 'ollama', installedApps: apps, extraEnv: prefDir ? { OLLAMA_MODELS: prefDir } : null, ollamaClient: ollama });
         if (!started.started) return false;
-        for (let i = 0; i < 40 && !signal?.aborted; i += 1) {
+        for (let i = 0, max = process.platform === 'win32' ? 90 : 45; i < max && !signal?.aborted; i += 1) {
           await new Promise((r) => setTimeout(r, 280));
-          if ((await ollama.checkHealth()).ok) { runtimeRef?.emitGlobalEvent?.('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl }); return true; }
+          if ((await ollama.checkHealth()).ok) { invalidateCachedHostGpuProbe(); ollama.clearRuntimeCtxCaps(); runtimeRef?.emitGlobalEvent?.('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl }); return true; }
         }
         return false;
       } catch { return false; } finally { _ollamaWakeInFlight = null; }
@@ -1508,6 +1509,7 @@ export function createGoblinServer(overrides = {}) {
         const hasLocalActiveRun = [...(runtime.activeRuns?.values?.() || [])].some((r) => !isCloudProvider((r?.turnId ? db.getTurn(r.turnId) : null)?.provider || 'ollama'));
         if (hasLocalActiveRun) return sendJson(res, 409, { ok: false, error_code: 'local_turn_active', error: 'Cannot unload local Ollama models while a local turn is actively streaming.' });
         const out = await ollama.unloadAllLoadedModels();
+        invalidateCachedHostGpuProbe(); ollama.clearRuntimeCtxCaps();
         runtime.emitGlobalEvent('local_models_unloaded', { unloaded: out.unloaded || [] });
         return sendJson(res, 200, { ok: true, unloaded: out.unloaded || [] });
       }
@@ -3145,8 +3147,8 @@ export function createGoblinServer(overrides = {}) {
             patch.archived = Boolean(body.archived);
           }
           if (body.permission_mode_override !== undefined) {
-            if (body.permission_mode_override !== null && body.permission_mode_override !== 'strict' && body.permission_mode_override !== 'standard') {
-              return sendJson(res, 400, { ok: false, error: 'permission_mode_override must be "strict", "standard", or null.' });
+            if (body.permission_mode_override !== null && !['strict', 'standard', 'workspace_yolo', 'host_yolo'].includes(body.permission_mode_override)) {
+              return sendJson(res, 400, { ok: false, error: 'permission_mode_override must be "strict", "standard", "workspace_yolo", "host_yolo", or null.' });
             }
             patch.permission_mode_override = body.permission_mode_override;
           }
@@ -3977,12 +3979,11 @@ export function createGoblinServer(overrides = {}) {
             return sendJson(res, pinGate.status, pinGate.payload);
           }
         }
+        const denySource = body.deny_source === 'non_interactive_policy' ? 'non_interactive_policy' : 'user';
         if (body.mode === 'async') {
           toolExecutor
             .resolveApprovalAndResume({
-              chatId,
-              planId,
-              decision,
+              chatId, planId, decision, denySource,
               grantChatCommand: Boolean(body.grant_chat_command),
               grantChatSandbox: Boolean(body.grant_chat_sandbox),
               grantWorkspaceEdits: Boolean(body.grant_workspace_edits),
@@ -4013,9 +4014,7 @@ export function createGoblinServer(overrides = {}) {
         }
         if (directPlanMatch && body.mode !== 'sse') {
           const out = await toolExecutor.resolveApprovalAndResume({
-            chatId,
-            planId,
-            decision,
+            chatId, planId, decision, denySource,
             grantChatCommand: Boolean(body.grant_chat_command),
             grantChatSandbox: Boolean(body.grant_chat_sandbox),
             grantWorkspaceEdits: Boolean(body.grant_workspace_edits),
@@ -4058,9 +4057,7 @@ export function createGoblinServer(overrides = {}) {
         };
         try {
           await toolExecutor.resolveApprovalAndResume({
-            chatId,
-            planId,
-            decision,
+            chatId, planId, decision, denySource,
             grantChatCommand: Boolean(body.grant_chat_command),
             grantChatSandbox: Boolean(body.grant_chat_sandbox),
             grantWorkspaceEdits: Boolean(body.grant_workspace_edits),

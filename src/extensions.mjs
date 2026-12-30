@@ -466,7 +466,11 @@ export function buildStrippedChildEnv(
 let _cachedWinPythonBin;
 export function resolveWindowsPythonBinary() {
   if (_cachedWinPythonBin !== undefined) return _cachedWinPythonBin;
-  for (const cand of ['python', 'py']) {
+  const pDirs = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean);
+  const roots = [path.win32.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python'), process.env.ProgramFiles || '', 'C:\\'];
+  const inst = roots.flatMap((r) => { try { return fs.readdirSync(r).filter((d) => /^Python3\d+$/i.test(d)).sort().reverse().map((d) => path.win32.join(r, d, 'python.exe')); } catch { return []; } });
+  for (const cand of [...pDirs.flatMap((d) => ['python.exe', 'python3.exe', 'py.exe'].map((b) => path.win32.join(d, b))), ...inst, 'C:\\Windows\\py.exe', 'python', 'py']) {
+    if (cand.includes('\\') && (!fs.existsSync(cand) || /\\WindowsApps\\/i.test(cand))) continue;
     try {
       const exe = execFileSync(cand, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2500, windowsHide: true }).trim();
       if (exe && fs.existsSync(exe) && fs.statSync(exe).size > 0) return (_cachedWinPythonBin = exe);
