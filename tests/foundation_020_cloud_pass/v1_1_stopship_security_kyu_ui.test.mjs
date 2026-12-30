@@ -143,7 +143,13 @@ test('STOPSHIP-SEC-2 (S2, S6, S7, CI-4): HTML preview Sec-Fetch-Dest + CSP meta,
     const wsDir = path.join(tmp, 'proj');
     fs.mkdirSync(wsDir, { recursive: true });
     fs.writeFileSync(path.join(wsDir, 'app.html'), '<!doctype html><html><body><h1>Hi</h1></body></html>', 'utf8');
-    fs.symlinkSync(outsideFile, path.join(wsDir, 'escape.png'));
+    let hasEscapePngLink = false;
+    try {
+      fs.symlinkSync(outsideFile, path.join(wsDir, 'escape.png'));
+      hasEscapePngLink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    }
 
     const cRes = await (await authed('/api/chats', { method: 'POST', body: JSON.stringify({ title: 'S2Test' }) })).json();
     const cid = cRes.chat.id;
@@ -159,9 +165,11 @@ test('STOPSHIP-SEC-2 (S2, S6, S7, CI-4): HTML preview Sec-Fetch-Dest + CSP meta,
     assert.match(bodyHtml, /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/i);
 
     // S7: Symlink escape blocked across workspace-image, workspace-download, and compileWorkspaceArchiveBuffer
-    assert.equal((await authed(`/api/chats/${cid}/workspace-image?path=escape.png`)).status, 403);
-    assert.equal((await authed(`/api/chats/${cid}/workspace-download?path=escape.png`)).status, 403);
-    assert.throws(() => compileWorkspaceArchiveBuffer(wsDir, 'bundle.zip', JSON.stringify({ files: ['escape.png'] })));
+    if (hasEscapePngLink) {
+      assert.equal((await authed(`/api/chats/${cid}/workspace-image?path=escape.png`)).status, 403);
+      assert.equal((await authed(`/api/chats/${cid}/workspace-download?path=escape.png`)).status, 403);
+      assert.throws(() => compileWorkspaceArchiveBuffer(wsDir, 'bundle.zip', JSON.stringify({ files: ['escape.png'] })));
+    }
 
     // S6: Register skill + wallet, then simulate locked OS keyring -> overwrite/ensure MUST fail closed 503 (never mint/overwrite without PIN)
     const createSkill = await authed('/api/extensions/skills-create', {

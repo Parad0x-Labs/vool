@@ -207,3 +207,32 @@ export function formatGlobalRulesBlock(settings, { isCloud = false, nowMs = Date
   if (rules.length === 0) return '';
   return `MANDATORY USER GLOBAL RULES (already active automatically in every chat — no memory_recall needed; strictly follow every rule in EVERY response and convert units, temperatures, measurements, and currencies from any tool/web output before answering):\n${rules.map((r) => `- ${r.text}`).join('\n')}`;
 }
+
+export function buildRestartLifecycleDispositionJson(rawDispJson, planRows = [], reason = 'interrupted_on_restart', allowedStatuses = ['committed', 'approved_once', 'approved_workspace', 'denied', 'cancelled']) {
+  const matched = (Array.isArray(planRows) ? planRows : []).filter((p) => allowedStatuses.includes(p.status));
+  if (matched.length === 0 && reason === 'server_restarted') return null;
+  const parts = matched.map((p) => {
+    let targetDesc = '(unspecified target)';
+    try {
+      if (p.action === 'shell_run') {
+        targetDesc = String((p.proposed_payload_json ? JSON.parse(p.proposed_payload_json) : {})?.command || '').slice(0, 120) || targetDesc;
+      } else {
+        const ops = p.operands_json ? JSON.parse(p.operands_json) : [];
+        const rels = Array.isArray(ops) ? ops.map((o) => o?.relative_path).filter(Boolean) : [];
+        if (rels.length > 0) targetDesc = rels.join(' -> ');
+      }
+    } catch {}
+    const normSt = p.status === 'executing' ? 'uncertain' : p.status;
+    return `Plan ${p.id} (${p.action} target="${targetDesc}") status=${normSt}${p.effect_id ? ` effect_id=${p.effect_id}` : ''}.`;
+  });
+  let disp = {};
+  try {
+    const parsed = rawDispJson ? JSON.parse(rawDispJson) : {};
+    if (parsed && typeof parsed === 'object') disp = parsed;
+  } catch {}
+  const lifecycleNote =
+    typeof disp.lifecycle_history_note === 'string' && disp.lifecycle_history_note.trim()
+      ? disp.lifecycle_history_note
+      : `[System lifecycle receipt: previous turn status=failed (${reason}). ${parts.join(' ')} Application restarted before post-approval synthesis completed — check workspace state and do not blindly repeat already-committed mutations.]`;
+  return JSON.stringify({ record_integrity: disp.record_integrity || 'intact', fulfillment: 'failed', reason, ...disp, lifecycle_history_note: lifecycleNote });
+}

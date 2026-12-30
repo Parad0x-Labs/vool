@@ -397,7 +397,12 @@ export function startInstalledLocalEngine({ engine = '', installedApps = [], pla
           }
         : {};
     const childEnv = { ...process.env, ...tunedDefaults, ...(app.ollama_models_dir ? { OLLAMA_MODELS: app.ollama_models_dir } : {}), ...(extraEnv || {}) };
-    const child = spawn(bin, args, { shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });
+    let child;
+    try {
+      child = spawn(bin, args, { shell: false, detached: platform !== 'win32', stdio: 'ignore', windowsHide: true, ...(spawnCwd && fs.existsSync(spawnCwd) ? { cwd: spawnCwd } : {}), env: childEnv });
+    } catch (err) {
+      return { started: false, engine: app.engine, name: app.name, command: bin, error: err?.message || 'spawn_failed' };
+    }
     child.on('error', () => {});
     child.unref();
     if (app.engine === 'ollama' && ollamaClient) ollamaClient._goblinManagedOllama = true;
@@ -765,7 +770,7 @@ export function pickBestWindowsStorageDrive({ systemDrive = process.env.SystemDr
   return { useAltDrive: true, drive: bestDrive, freeBytes: bestFree, mediaType: mediaMap[bestDrive] || null, installDir: path.win32.join(`${bestDrive}\\`, 'Ollama'), modelsDir: path.win32.join(`${bestDrive}\\`, 'Ollama', 'models') };
 }
 
-export async function ensureLocalOllamaRunning({ ollama, config = {}, platform = process.platform, arch = process.arch, fsRootsOverride = null, modelsDir: requestedModelsDir = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, downloadUrlsOverride = null, skipSignatureVerify = false } = {}) {
+export async function ensureLocalOllamaRunning({ ollama, config = {}, platform = process.platform, arch = process.arch, fsRootsOverride = null, modelsDir: requestedModelsDir = null, onProgress = null, signal = null, fetchImpl = globalThis.fetch, downloadUrlsOverride = null, skipSignatureVerify = false, installedStartupTimeoutMs = null } = {}) {
   const cleanModelsDir = typeof requestedModelsDir === 'string' && requestedModelsDir.trim() ? requestedModelsDir.trim() : null;
   const profileDir = config.profileDir || path.join(os.tmpdir(), 'vool-engines');
   if (cleanModelsDir) persistPreferredModelsDir(profileDir, cleanModelsDir);
@@ -793,8 +798,19 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
   if (installed.some((a) => a.engine === 'ollama')) {
     onProgress?.({ status: 'Step 1/2 · Starting local GPU engine…', completed: null, total: null, percent: 3 });
     startInstalledLocalEngine({ engine: 'ollama', installedApps: installed, platform, extraEnv: extraModelsEnv, ollamaClient: ollama });
-    const started = await pollUntilReachable(9000);
+    const installedWaitMs =
+      Number(installedStartupTimeoutMs) > 0
+        ? Number(installedStartupTimeoutMs)
+        : platform === 'win32'
+          ? 28_000
+          : 12_000;
+    const started = await pollUntilReachable(installedWaitMs);
     if (started) return { ok: true, url: started.url, action: 'started_installed', ...(cleanModelsDir ? { models_dir: cleanModelsDir } : {}) };
+    if (!downloadUrlsOverride) {
+      throw new Error(
+        `Local Ollama engine is already installed, but :11434 did not respond within ${Math.round(installedWaitMs / 1000)}s — click Scan & Connect Local Engine.`,
+      );
+    }
   }
   const lockKey = `${platform}:${profileDir}`;
   if (_engineBootstrapByProfile.has(lockKey)) return _engineBootstrapByProfile.get(lockKey);
@@ -922,9 +938,14 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
 
 function scanInstallerAndGgufFiles({ fsRootsOverride = null } = {}) {
   const home = os.homedir();
+  const oneDriveRoot = process.platform === 'win32' ? (process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || '') : '';
+  const desktopDir =
+    process.platform === 'win32' && !fs.existsSync(path.join(home, 'Desktop')) && oneDriveRoot && fs.existsSync(path.join(oneDriveRoot, 'Desktop'))
+      ? path.join(oneDriveRoot, 'Desktop')
+      : path.join(home, 'Desktop');
   const dirs = Array.isArray(fsRootsOverride?.downloadsDirs)
     ? fsRootsOverride.downloadsDirs
-    : [{ label: '~/Downloads', dir: path.join(home, 'Downloads') }, { label: '~/Desktop', dir: path.join(home, 'Desktop') }];
+    : [{ label: '~/Downloads', dir: path.join(home, 'Downloads') }, { label: '~/Desktop', dir: desktopDir }];
   const installers = [], ggufFiles = [];
   const installerRe = /^(?:ollama|lm[-_\s.]?studio)[^/\\]*\.(?:dmg|pkg|zip|appimage|deb|rpm|exe|msi)$/i;
   for (const item of dirs) {

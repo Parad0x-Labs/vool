@@ -15,7 +15,19 @@ test('fs_mkdir creates nested workspace directories safely and blocks traversal/
   const ws = resolveWorkspaceRoot(path.join(tmp, 'ws'), { createIfMissing: true });
   const outside = path.join(tmp, 'outside');
   fs.mkdirSync(outside);
-  fs.symlinkSync(outside, path.join(ws, 'escape_link'));
+  let hasEscapeLink = false;
+  try {
+    fs.symlinkSync(outside, path.join(ws, 'escape_link'));
+    hasEscapeLink = true;
+  } catch (err) {
+    if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    try {
+      fs.symlinkSync(outside, path.join(ws, 'escape_link'), 'junction');
+      hasEscapeLink = true;
+    } catch (e2) {
+      if (e2?.code !== 'EPERM') throw e2;
+    }
+  }
 
   try {
     const r1 = safeMkdir(ws, 'src/nested/deep');
@@ -27,7 +39,9 @@ test('fs_mkdir creates nested workspace directories safely and blocks traversal/
     assert.equal(r2.already_existed, true);
 
     assert.throws(() => safeMkdir(ws, '../escaped_dir'), (e) => e instanceof WorkspaceError && e.code === 'path_outside_workspace');
-    assert.throws(() => safeMkdir(ws, 'escape_link/sub'), (e) => e instanceof WorkspaceError);
+    if (hasEscapeLink) {
+      assert.throws(() => safeMkdir(ws, 'escape_link/sub'), (e) => e instanceof WorkspaceError);
+    }
     assert.equal(fs.existsSync(path.join(tmp, 'escaped_dir')), false);
     assert.equal(fs.existsSync(path.join(outside, 'sub')), false);
   } finally {

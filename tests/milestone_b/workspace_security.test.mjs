@@ -55,25 +55,53 @@ test('workspace confinement allows valid inside paths including Unicode and exac
 
     // 4. Negative control: symlink inside root pointing to outside file
     const linkFile = path.join(wsRoot, 'evil_link.txt');
-    fs.symlinkSync(outsideSecret, linkFile);
-    assert.throws(() => safeReadBytes(wsRoot, 'evil_link.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
-    assert.throws(() => safeStatPath(wsRoot, 'evil_link.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
-    assert.throws(() => safeWriteBytes(wsRoot, 'evil_link.txt', 'overwrite', { mode: 'overwrite', expectedSha256: 'abc' }), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+    let hasFileSymlink = false;
+    try {
+      fs.symlinkSync(outsideSecret, linkFile);
+      hasFileSymlink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    }
+    if (hasFileSymlink) {
+      assert.throws(() => safeReadBytes(wsRoot, 'evil_link.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+      assert.throws(() => safeStatPath(wsRoot, 'evil_link.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+      assert.throws(() => safeWriteBytes(wsRoot, 'evil_link.txt', 'overwrite', { mode: 'overwrite', expectedSha256: 'abc' }), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+    }
 
     // 5. Negative control: symlink ancestor directory pointing outside root
     const linkDir = path.join(wsRoot, 'evil_dir');
-    fs.symlinkSync(siblingPrefix, linkDir);
-    assert.throws(() => safeWriteBytes(wsRoot, 'evil_dir/escape.txt', 'pwn'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
-    assert.equal(fs.existsSync(path.join(siblingPrefix, 'escape.txt')), false);
+    let hasDirSymlink = false;
+    try {
+      fs.symlinkSync(siblingPrefix, linkDir);
+      hasDirSymlink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+      try {
+        fs.symlinkSync(siblingPrefix, linkDir, 'junction');
+        hasDirSymlink = true;
+      } catch (e2) {
+        if (e2?.code !== 'EPERM') throw e2;
+      }
+    }
+    if (hasDirSymlink) {
+      assert.throws(() => safeWriteBytes(wsRoot, 'evil_dir/escape.txt', 'pwn'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+      assert.equal(fs.existsSync(path.join(siblingPrefix, 'escape.txt')), false);
+    }
 
     // Listing marks symlinks blocked without following them
     const listed = safeListDirectory(wsRoot, '.');
-    assert.equal(listed.entries.find((e) => e.name === 'evil_link.txt')?.type, 'symlink_blocked');
+    if (hasFileSymlink) {
+      assert.equal(listed.entries.find((e) => e.name === 'evil_link.txt')?.type, 'symlink_blocked');
+    } else if (hasDirSymlink) {
+      assert.equal(listed.entries.find((e) => e.name === 'evil_dir')?.type, 'symlink_blocked');
+    }
 
     // 6. Negative controls: BOTH copy operands checked BEFORE any read
     assert.throws(() => safeCopyExact(wsRoot, 'raw.bin', path.join(siblingPrefix, 'escaped.bin')), (e) => e instanceof WorkspaceError && e.code === 'path_outside_workspace');
     assert.throws(() => safeCopyExact(wsRoot, outsideSecret, 'stolen.txt'), (e) => e instanceof WorkspaceError && e.code === 'path_outside_workspace');
-    assert.throws(() => safeCopyExact(wsRoot, 'evil_link.txt', 'stolen2.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+    if (hasFileSymlink) {
+      assert.throws(() => safeCopyExact(wsRoot, 'evil_link.txt', 'stolen2.txt'), (e) => e instanceof WorkspaceError && e.code === 'symlink_not_allowed');
+    }
     assert.equal(fs.existsSync(path.join(wsRoot, 'stolen.txt')), false);
     assert.equal(fs.existsSync(path.join(wsRoot, 'stolen2.txt')), false);
 

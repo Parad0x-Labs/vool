@@ -413,14 +413,22 @@ test('F016-3: Local skill discovery, malformed rejection, symlink escape defense
     fs.writeFileSync(outsideFile, '---\ndescription: escaped\n---\nSECRET', 'utf8');
     const escapeSkillDir = path.join(stack.tmpDir, 'escape-skill');
     fs.mkdirSync(escapeSkillDir, { recursive: true });
-    fs.symlinkSync(outsideFile, path.join(escapeSkillDir, 'SKILL.md'));
-    await reqJson(stack.baseUrl, '/api/extensions', {
-      method: 'POST',
-      body: JSON.stringify({ id: 'escape-skill', kind: 'skill', source_config: { path: escapeSkillDir } }),
-    });
-    const escDisc = await reqJson(stack.baseUrl, '/api/extensions/escape-skill/discover', { method: 'POST', body: '{}' });
-    assert.equal(escDisc.status, 400);
-    assert.equal(escDisc.data.error_code, 'extension_path_escape');
+    let hasEscapeSkillLink = false;
+    try {
+      fs.symlinkSync(outsideFile, path.join(escapeSkillDir, 'SKILL.md'));
+      hasEscapeSkillLink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    }
+    if (hasEscapeSkillLink) {
+      await reqJson(stack.baseUrl, '/api/extensions', {
+        method: 'POST',
+        body: JSON.stringify({ id: 'escape-skill', kind: 'skill', source_config: { path: escapeSkillDir } }),
+      });
+      const escDisc = await reqJson(stack.baseUrl, '/api/extensions/escape-skill/discover', { method: 'POST', body: '{}' });
+      assert.equal(escDisc.status, 400);
+      assert.equal(escDisc.data.error_code, 'extension_path_escape');
+    }
 
     // 3. Mutable copy of sample-skill to verify fresh disk reads + untrusted content tagging
     const liveSkillDir = path.join(stack.tmpDir, 'live-skill');

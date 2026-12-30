@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { computeBuildProvenance } from './config.mjs';
 import { resolveEffectiveContext } from './budget.mjs';
 import { buildOsSecretStoreCatalog } from './secrets.mjs';
+import { computeHardwareEnvelope } from './local/compute_envelope.mjs';
 import {
   collectMountedStorageInfo,
   parseMacOsStorageVolumes,
@@ -455,6 +456,71 @@ function readMacDefault(key) {
   } catch { return ''; }
 }
 
+const WINDOWS_TZ_KEY_TO_IANA = Object.freeze({
+  'British Columbia Standard Time': 'America/Vancouver',
+  'Pacific Standard Time': 'America/Los_Angeles',
+  'Yukon Standard Time': 'America/Whitehorse',
+  'Mountain Standard Time': 'America/Denver',
+  'US Mountain Standard Time': 'America/Phoenix',
+  'Canada Central Standard Time': 'America/Regina',
+  'Central Standard Time': 'America/Chicago',
+  'Eastern Standard Time': 'America/New_York',
+  'Atlantic Standard Time': 'America/Halifax',
+  'Newfoundland Standard Time': 'America/St_Johns',
+  UTC: 'UTC',
+});
+
+let cachedWindowsTzFallback = undefined;
+
+export function parseWindowsTimeZoneRegistryOutput(rawText) {
+  const txt = String(rawText || '');
+  if (!txt.trim()) return null;
+  let keyName = '';
+  let activeBiasMin = null;
+  for (const line of txt.split(/\r?\n/)) {
+    const km = line.match(/^\s*TimeZoneKeyName\s+REG_SZ\s+(.+)$/i);
+    if (km) {
+      keyName = km[1].trim();
+      continue;
+    }
+    const bm = line.match(/^\s*ActiveTimeBias\s+REG_DWORD\s+(0x[0-9a-fA-F]+|-?\d+)\s*$/i);
+    if (bm) {
+      const rawNum = bm[1].toLowerCase().startsWith('0x') ? Number.parseInt(bm[1], 16) : Number.parseInt(bm[1], 10);
+      if (Number.isFinite(rawNum)) {
+        // ActiveTimeBias is a 32-bit two's-complement minutes value where UTC = LocalTime + ActiveTimeBias
+        const signed32 = rawNum > 0x7fffffff ? rawNum - 0x100000000 : rawNum;
+        if (signed32 >= -900 && signed32 <= 900) activeBiasMin = signed32;
+      }
+    }
+  }
+  if (!keyName && activeBiasMin === null) return null;
+  const offsetMinutes = activeBiasMin !== null ? -activeBiasMin : null;
+  const iana = (keyName && WINDOWS_TZ_KEY_TO_IANA[keyName]) || keyName || null;
+  let shortOffset = null;
+  if (offsetMinutes !== null) {
+    const sign = offsetMinutes >= 0 ? '+' : '-';
+    const abs = Math.abs(offsetMinutes);
+    const hh = Math.floor(abs / 60);
+    const mm = abs % 60;
+    shortOffset = mm === 0 ? `UTC${sign}${hh}` : `UTC${sign}${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+  return {
+    windows_timezone_id: keyName || null,
+    timezone: iana || shortOffset || 'UTC',
+    offset_minutes: offsetMinutes,
+    timezone_short: shortOffset || 'UTC',
+  };
+}
+
+export function resolveWindowsTimezoneFallback({ forceRefresh = false, regOutputOverride = undefined } = {}) {
+  if (regOutputOverride !== undefined) return parseWindowsTimeZoneRegistryOutput(regOutputOverride);
+  if (process.platform !== 'win32') return null;
+  if (cachedWindowsTzFallback !== undefined && !forceRefresh) return cachedWindowsTzFallback;
+  const raw = safeExec('reg.exe', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation'], 800);
+  cachedWindowsTzFallback = parseWindowsTimeZoneRegistryOutput(raw);
+  return cachedWindowsTzFallback;
+}
+
 export function detectOsLocalePreferences({
   forceRefresh = false,
   appleLanguagesRawOverride = undefined,
@@ -465,7 +531,9 @@ export function detectOsLocalePreferences({
     envPreferredLangOverride !== undefined ||
     Boolean(process.env.GOBLIN_OS_PREFERRED_LANG);
   if (cachedOsLocalePrefs && !forceRefresh && !hasTestOverride) return cachedOsLocalePrefs;
-  const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const resolvedIntlTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const winTzFallback = !resolvedIntlTz && process.platform === 'win32' ? resolveWindowsTimezoneFallback({ forceRefresh }) : null;
+  const tzName = resolvedIntlTz || winTzFallback?.timezone || 'UTC';
   let rawLocale = '', clockFormat = null, measurementSystem = null, temperatureUnit = null, source = 'intl_fallback';
   let preferredLanguageRaw = '';
   if (process.platform === 'darwin') {
@@ -531,8 +599,15 @@ export function detectOsLocalePreferences({
   return result;
 }
 
-export function formatLocalIsoWithOffset(date = new Date()) {
+export function formatLocalIsoWithOffset(date = new Date(), { offsetMinutesOverride = null } = {}) {
   const pad = (n) => String(n).padStart(2, '0');
+  if (typeof offsetMinutesOverride === 'number' && Number.isFinite(offsetMinutesOverride)) {
+    const shifted = new Date(date.getTime() + Math.trunc(offsetMinutesOverride) * 60_000);
+    const tzMin = Math.trunc(offsetMinutesOverride);
+    const sign = tzMin >= 0 ? '+' : '-';
+    const abs = Math.abs(tzMin);
+    return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}T${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(shifted.getUTCSeconds())}${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+  }
   const tzMin = -date.getTimezoneOffset();
   const sign = tzMin >= 0 ? '+' : '-';
   const abs = Math.abs(tzMin);
@@ -735,16 +810,22 @@ export async function collectSystemInfo({
     const hours = Math.floor((uptimeS % 86400) / 3600);
     const mins = Math.floor((uptimeS % 3600) / 60);
     const secs = uptimeS % 60;
-    const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || 'unavailable';
-    const tzShort =
+    const resolvedIntlTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const winTzFallback = !resolvedIntlTz && process.platform === 'win32' ? resolveWindowsTimezoneFallback() : null;
+    const tzName = resolvedIntlTz || winTzFallback?.timezone || 'unavailable';
+    const intlTzShort =
       new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
         .formatToParts(now)
         .find((p) => p.type === 'timeZoneName')?.value || 'unavailable';
+    const tzShort = !resolvedIntlTz && winTzFallback?.timezone_short ? winTzFallback.timezone_short : intlTzShort;
     out.time = {
-      local_iso: formatLocalIsoWithOffset(now),
+      local_iso: formatLocalIsoWithOffset(now, {
+        offsetMinutesOverride: !resolvedIntlTz && typeof winTzFallback?.offset_minutes === 'number' ? winTzFallback.offset_minutes : null,
+      }),
       utc_iso: now.toISOString(),
       timezone: tzName,
       timezone_short: tzShort,
+      ...(winTzFallback?.windows_timezone_id ? { windows_timezone_id: winTzFallback.windows_timezone_id } : {}),
       locale_preferences: detectOsLocalePreferences(),
       uptime_seconds: uptimeS,
       uptime_human: `${days}d ${hours}h ${mins}m ${secs}s`,
@@ -764,6 +845,13 @@ export async function collectSystemInfo({
     const liveLoad = collectLiveLoadInfo(cpus.length || 1);
     const osProduct = collectOsProductInfo();
     const storage = collectMountedStorageInfo();
+    const hwEnv = computeHardwareEnvelope();
+    const gpuSummary = {
+      detected: Boolean(hwEnv.gpuProbe?.gpuModel || hwEnv.isAppleSilicon),
+      model: hwEnv.gpuProbe?.gpuModel || (hwEnv.isAppleSilicon ? `${cpus[0]?.model || 'Apple Silicon'} (Unified Metal)` : null),
+      vram_gib: hwEnv.gpuVramGib ?? null,
+      backend: hwEnv.gpuProbe?.backend || (hwEnv.isAppleSilicon ? 'metal' : null),
+    };
     let disk = { available: false, note: 'unavailable' };
     try {
       const targetForFs = fs.existsSync(config.profileDir) ? config.profileDir : config.repoRoot;
@@ -791,6 +879,8 @@ export async function collectSystemInfo({
       ? {
           platform: process.platform,
           os_product: osProduct.label,
+          os_version: osProduct.product_version,
+          os_build: osProduct.build_version,
           macos_version: osProduct.product_version,
           macos_build: osProduct.build_version,
           darwin_kernel_release: osProduct.darwin_kernel_release,
@@ -798,6 +888,7 @@ export async function collectSystemInfo({
           arch: process.arch,
           cpu_model: cpus[0]?.model || 'unavailable',
           cpu_cores: cpus.length || null,
+          gpu: gpuSummary,
           live_load: liveLoad,
           ...(memoryModules.length > 0 ? { memory_modules: memoryModules } : {}),
           total_ram_gib: memory.total_gib,
@@ -829,6 +920,8 @@ export async function collectSystemInfo({
       : {
           platform: process.platform,
           os_product: osProduct.label,
+          os_version: osProduct.product_version,
+          os_build: osProduct.build_version,
           macos_version: osProduct.product_version,
           macos_build: osProduct.build_version,
           darwin_kernel_release: osProduct.darwin_kernel_release,
@@ -836,6 +929,7 @@ export async function collectSystemInfo({
           arch: process.arch,
           cpu_model: cpus[0]?.model || 'unavailable',
           cpu_cores: cpus.length || null,
+          gpu: gpuSummary,
           live_load: liveLoad,
           ...(memoryModules.length > 0 ? { memory_modules: memoryModules } : {}),
           total_ram_bytes: memory.total_bytes,

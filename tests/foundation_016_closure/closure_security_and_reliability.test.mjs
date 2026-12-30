@@ -968,13 +968,21 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
     const outFile = path.join(stack.tmp, 'outside.md');
     fs.writeFileSync(outFile, '---\ndescription: bad\n---\nESCAPE', 'utf8');
     fs.unlinkSync(path.join(mutDir, 'SKILL.md'));
-    fs.symlinkSync(outFile, path.join(mutDir, 'SKILL.md'));
+    let hasMutSkillSymlink = false;
+    try {
+      fs.symlinkSync(outFile, path.join(mutDir, 'SKILL.md'));
+      hasMutSkillSymlink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    }
     const badRedisco = await reqJson(stack.baseUrl, '/api/extensions/mut-skill/discover', { method: 'POST', body: '{}' });
     assert.equal(badRedisco.status, 400);
-    const extNow = (await reqJson(stack.baseUrl, '/api/extensions/mut-skill')).data.extension;
-    assert.equal(extNow.enabled, false);
-    assert.equal(extNow.discovery_status, 'error');
-    assert.equal(stack.app.extensionManager.getActiveExtensionContext().enabledSkills.some((s) => s.id === 'mut-skill'), false);
+    if (hasMutSkillSymlink) {
+      const extNow = (await reqJson(stack.baseUrl, '/api/extensions/mut-skill')).data.extension;
+      assert.equal(extNow.enabled, false);
+      assert.equal(extNow.discovery_status, 'error');
+      assert.equal(stack.app.extensionManager.getActiveExtensionContext().enabledSkills.some((s) => s.id === 'mut-skill'), false);
+    }
 
     // P1-6: Strict enum + additionalProperties:false validation AND stripping VOOL-internal require_approval before upstream MCP call
     const strictMcp = path.join(stack.tmp, 'strict.mjs');

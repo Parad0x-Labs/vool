@@ -69,10 +69,21 @@ const IMAGE_EXTENSIONS = new Map([
   ['.gif', 'image/gif'],
 ]);
 
-function sanitizeFilename(rawName) {
+const WIN_RESERVED_STEM_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+export function sanitizeFilename(rawName) {
   const base = path.basename(String(rawName || 'attachment').replace(/\\/g, '/'));
-  const clean = base.replace(/[\x00-\x1f\x7f]/g, '').trim();
-  return (clean || 'attachment').slice(0, 140);
+  let clean = base
+    .replace(/[\x00-\x1f\x7f<>:"/\\|?*]+/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  if (!clean) clean = 'attachment';
+  const dotIdx = clean.indexOf('.');
+  const stem = dotIdx >= 0 ? clean.slice(0, dotIdx) : clean;
+  if (WIN_RESERVED_STEM_RE.test(stem)) {
+    clean = `_${clean}`;
+  }
+  return clean.slice(0, 140);
 }
 
 function hasValidImageMagic(buf, ext) {

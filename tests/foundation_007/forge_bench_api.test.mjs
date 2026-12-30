@@ -31,7 +31,13 @@ test('Forge Bench workspace tree, file preview confinement, symlink blocking, an
   fs.writeFileSync(path.join(wsDir, 'sub', 'nested.json'), '{"ok":true}\n', 'utf8');
   fs.writeFileSync(path.join(wsDir, 'bin.dat'), Buffer.from([0x00, 0x01, 0x02, 0xff]));
   fs.writeFileSync(outsideFile, 'OUTSIDE_SECRET_DO_NOT_LEAK', 'utf8');
-  fs.symlinkSync(outsideFile, path.join(wsDir, 'escape-link.txt'));
+  let hasEscapeLink = false;
+  try {
+    fs.symlinkSync(outsideFile, path.join(wsDir, 'escape-link.txt'));
+    hasEscapeLink = true;
+  } catch (err) {
+    if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+  }
 
   const app = createGoblinServer({
     port: 0,
@@ -85,8 +91,10 @@ test('Forge Bench workspace tree, file preview confinement, symlink blocking, an
     // 4. Traversal & symlink escape strictly blocked
     const travRes = await fetch(`${baseUrl}/api/chats/${chatId}/workspace/preview?path=../secret.txt`);
     assert.equal(travRes.status, 400);
-    const symRes = await fetch(`${baseUrl}/api/chats/${chatId}/workspace/preview?path=escape-link.txt`);
-    assert.equal(symRes.status, 400);
+    if (hasEscapeLink) {
+      const symRes = await fetch(`${baseUrl}/api/chats/${chatId}/workspace/preview?path=escape-link.txt`);
+      assert.equal(symRes.status, 400);
+    }
 
     // 5. Direct vault deletion + UI Named Restore + conflict preservation
     const delRec = app.vault.deleteFile({

@@ -20,6 +20,7 @@ import {
   VALID_PROVIDERS_DB,
   VALID_ROUTING_MODES_DB,
   VALID_UI_LANGUAGES_DB,
+  buildRestartLifecycleDispositionJson,
   consentBadRequest,
   formatGlobalRulesBlock,
   newId,
@@ -483,7 +484,7 @@ export class GoblinDB {
         }
       }
       const strandedStreaming = this.db
-        .prepare("SELECT id, chat_id, lifecycle_generation FROM turns WHERE status = 'streaming'")
+        .prepare("SELECT id, chat_id, lifecycle_generation, disposition_json FROM turns WHERE status = 'streaming'")
         .all();
       for (const st of strandedStreaming) {
         affectedChatIds.add(st.chat_id);
@@ -499,6 +500,11 @@ export class GoblinDB {
            WHERE status = 'streaming'`,
         )
         .run(ts);
+      for (const st of strandedStreaming) {
+        const stPlans = this.db.prepare('SELECT id, action, status, effect_id, operands_json, proposed_payload_json FROM operation_plans WHERE turn_id = ? ORDER BY rowid ASC').all(st.id);
+        const nextStJson = buildRestartLifecycleDispositionJson(st.disposition_json, stPlans, 'server_restarted', ['committed', 'approved_once', 'approved_workspace', 'executing', 'uncertain']);
+        if (nextStJson) this.db.prepare('UPDATE turns SET disposition_json = ? WHERE id = ?').run(nextStJson, st.id);
+      }
       for (const st of strandedStreaming) {
         this.db
           .prepare(
@@ -632,12 +638,9 @@ export class GoblinDB {
           .prepare(`UPDATE tool_calls SET status = 'failed', error_code = 'plan_expired', observation_json = ? WHERE id = ? AND status = 'waiting_approval'`)
           .run(expResJson, ep.call_id);
       }
-      this.db
+      const interruptedRows = this.db
         .prepare(
-          `UPDATE turns
-           SET status = 'failed', error_code = 'interrupted_on_restart',
-               error_message = COALESCE(error_message, 'Turn interrupted by application restart after approved operation completed. Check workspace state before retrying.'),
-               completed_at = COALESCE(completed_at, ?)
+          `SELECT id, disposition_json FROM turns
            WHERE status = 'waiting_approval'
              AND NOT EXISTS (
                SELECT 1 FROM operation_plans p WHERE p.turn_id = turns.id AND p.status IN ('pending', 'executing')
@@ -649,7 +652,19 @@ export class GoblinDB {
                SELECT 1 FROM operation_plans p WHERE p.turn_id = turns.id AND p.status = 'expired'
              )`,
         )
-        .run(ts);
+        .all();
+      for (const it of interruptedRows) {
+        const planRows = this.db.prepare('SELECT id, action, status, effect_id, operands_json, proposed_payload_json FROM operation_plans WHERE turn_id = ? ORDER BY rowid ASC').all(it.id);
+        const nextDispJson = buildRestartLifecycleDispositionJson(it.disposition_json, planRows, 'interrupted_on_restart');
+        this.db
+          .prepare(
+            `UPDATE turns SET status = 'failed', error_code = 'interrupted_on_restart',
+               error_message = COALESCE(error_message, 'Turn interrupted by application restart after approved operation completed. Check workspace state before retrying.'),
+               disposition_json = ?, completed_at = COALESCE(completed_at, ?)
+             WHERE id = ? AND status = 'waiting_approval'`,
+          )
+          .run(nextDispJson, ts, it.id);
+      }
       this.db
         .prepare(
           `UPDATE turns

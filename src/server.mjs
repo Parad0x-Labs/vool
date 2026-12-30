@@ -288,6 +288,10 @@ export function createGoblinServer(overrides = {}) {
   secretStore.warmKnownSecrets?.();
   if (!db.isActionPinEnrolled() && secretStore.hasSecret(ACTION_PIN_SECRET_KEY)) db.markActionPinEnrolled();
   const initSettings = db.getSettings();
+  const effectiveShell = String(overrides.env?.GOBLIN_DESKTOP_SHELL ?? process.env.GOBLIN_DESKTOP_SHELL ?? '').trim();
+  const isTauriDesktopShell = effectiveShell === 'tauri-v2';
+  const isTestEphemeral = Number(config.port) === 0 && !(isTauriDesktopShell && !process.env.NODE_TEST_CONTEXT && overrides.env?.GOBLIN_DESKTOP_SHELL === undefined);
+  let runtimeRef = null;
   const ollama = new OllamaClient(config.ollamaUrl);
   let _ollamaWakeInFlight = null;
   ollama.autoStartEngineFn = async ({ signal = null } = {}) => {
@@ -301,16 +305,12 @@ export function createGoblinServer(overrides = {}) {
         const prefDir = readPersistedPreferredModelsDir(config.profileDir);
         const started = startInstalledLocalEngine({ engine: 'ollama', installedApps: apps, extraEnv: prefDir ? { OLLAMA_MODELS: prefDir } : null, ollamaClient: ollama });
         if (!started.started) return false;
-        for (let i = 0; i < 30 && !signal?.aborted; i += 1) {
+        for (let i = 0; i < 40 && !signal?.aborted; i += 1) {
           await new Promise((r) => setTimeout(r, 280));
-          if ((await ollama.checkHealth()).ok) return true;
+          if ((await ollama.checkHealth()).ok) { runtimeRef?.emitGlobalEvent?.('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl }); return true; }
         }
         return false;
-      } catch {
-        return false;
-      } finally {
-        _ollamaWakeInFlight = null;
-      }
+      } catch { return false; } finally { _ollamaWakeInFlight = null; }
     })();
     return _ollamaWakeInFlight;
   };
@@ -378,7 +378,6 @@ export function createGoblinServer(overrides = {}) {
       allowKeylessLoopback: true,
       retryOptions: { maxRetries: 0 },
     });
-  const isTestEphemeral = Number(config.port) === 0;
   const vault = new RecoveryVault({ db, vaultDir: config.vaultDir });
   const extensionManager =
     overrides.extensionManager ||
@@ -518,7 +517,6 @@ export function createGoblinServer(overrides = {}) {
   const memory = new MemoryStore({ db });
   const labFlags = resolveLabFlags(overrides.labFlags || {});
   const continuity = labFlags.continuity ? new ContinuityO1Manager({ db, memoryStore: memory }) : null;
-  let runtimeRef = null;
   const toolExecutor =
     overrides.toolExecutor !== undefined
       ? overrides.toolExecutor
@@ -553,8 +551,6 @@ export function createGoblinServer(overrides = {}) {
   const sseClients = new Set();
   const provenance = isTestEphemeral && config.repoRoot === REPO_ROOT ? (_ephemeralRepoProvenance ||= computeBuildProvenance(config.repoRoot)) : computeBuildProvenance(config.repoRoot);
   const startedAt = new Date().toISOString();
-  const effectiveShell = String(overrides.env?.GOBLIN_DESKTOP_SHELL ?? process.env.GOBLIN_DESKTOP_SHELL ?? '').trim();
-  const isTauriDesktopShell = effectiveShell === 'tauri-v2';
   const launchInstanceId = String(
     overrides.launchInstanceId ||
       process.env.GOBLIN_LAUNCH_INSTANCE_ID ||
@@ -1151,6 +1147,9 @@ export function createGoblinServer(overrides = {}) {
             });
             if (latestScan.can_pull_ollama || latestScan.ready || latestScan.engines?.lmstudio?.reachable) break;
           }
+          if (latestScan.can_pull_ollama || latestScan.ready) {
+            runtime.emitGlobalEvent('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl });
+          }
         }
         return sendJson(res, 200, { ...latestScan, launch, ...(validatedModelsDir ? { models_dir: validatedModelsDir } : {}) });
       }
@@ -1505,6 +1504,14 @@ export function createGoblinServer(overrides = {}) {
         });
       }
 
+      if (method === 'POST' && pathname === '/api/ollama/unload') {
+        const hasLocalActiveRun = [...(runtime.activeRuns?.values?.() || [])].some((r) => !isCloudProvider((r?.turnId ? db.getTurn(r.turnId) : null)?.provider || 'ollama'));
+        if (hasLocalActiveRun) return sendJson(res, 409, { ok: false, error_code: 'local_turn_active', error: 'Cannot unload local Ollama models while a local turn is actively streaming.' });
+        const out = await ollama.unloadAllLoadedModels();
+        runtime.emitGlobalEvent('local_models_unloaded', { unloaded: out.unloaded || [] });
+        return sendJson(res, 200, { ok: true, unloaded: out.unloaded || [] });
+      }
+
       if (method === 'POST' && pathname === '/api/ollama/pull') {
         const body = await readJsonBody(req).catch(() => ({}));
         const rawModel = typeof body?.model === 'string' ? body.model.trim() : '';
@@ -1724,12 +1731,8 @@ export function createGoblinServer(overrides = {}) {
                 }
               }
             }
-            emitPull('done', {
-              ok: true,
-              model: rawModel,
-              ...(validatedModelsDir ? { models_dir: validatedModelsDir } : {}),
-              ...(updatedChat ? { updated_chat: updatedChat } : {}),
-            });
+            emitPull('done', { ok: true, model: rawModel, ...(validatedModelsDir ? { models_dir: validatedModelsDir } : {}), ...(updatedChat ? { updated_chat: updatedChat } : {}) });
+            runtime.emitGlobalEvent('local_engine_ready', { provider: 'ollama', url: config.ollamaUrl, model: rawModel });
           }
         } catch (err) {
           if (!clientClosed) {
@@ -4043,9 +4046,12 @@ export function createGoblinServer(overrides = {}) {
         });
         res.flushHeaders?.();
         let closed = false;
-        res.on('close', () => {
-          closed = true;
-        });
+        if (!res.writableEnded) res.write(': keepalive\n\n');
+        const decideKeepaliveTimer = setInterval(() => {
+          if (!closed && !res.writableEnded) { try { res.write(': keepalive\n\n'); } catch {} }
+        }, 15_000);
+        decideKeepaliveTimer.unref?.();
+        res.on('close', () => { closed = true; clearInterval(decideKeepaliveTimer); });
         const sendEvent = (eventName, payload) => {
           if (closed || res.writableEnded) return;
           res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
@@ -4070,6 +4076,7 @@ export function createGoblinServer(overrides = {}) {
             message: err?.message || String(err),
           });
         } finally {
+          clearInterval(decideKeepaliveTimer);
           if (!res.writableEnded) res.end();
         }
         return;
