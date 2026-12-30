@@ -19,6 +19,7 @@ import { GoblinDB } from '../../src/db.mjs';
 import { ExtensionManager } from '../../src/extensions.mjs';
 import { readLauncherState, writeLauncherState } from '../../src/launcher_ctl.mjs';
 import { probeWindowsRegistryDiscreteGpus } from '../../src/local/compute_envelope.mjs';
+import { OllamaClient } from '../../src/ollama.mjs';
 import { SecretStore } from '../../src/secrets.mjs';
 import { createGoblinServer } from '../../src/server.mjs';
 import { EventEmitter } from 'node:events';
@@ -35,7 +36,7 @@ import {
   isPureLocalGitChain,
 } from '../../src/tools/workspace_ntfs_guards.mjs';
 import { RecoveryVault } from '../../src/vault.mjs';
-import { resolveConfinedPath } from '../../src/workspace.mjs';
+import { resolveApprovedHostDirectory, resolveConfinedPath } from '../../src/workspace.mjs';
 
 function makeStreams({ isTty = false } = {}) {
   const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough();
@@ -474,6 +475,86 @@ test('STOPSHIP-B5-B9B-B10: ext_skill_save host_yolo explicit-approval guard, NSI
   } finally {
     await daemon.stop();
     await mock.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('STOPSHIP-V112-KAS-WIN11: relative folder access rejected, VOOL install dir blocked, post-approval restart never marks plan_expired & Ollama wakes on :11434 ECONNREFUSED', async () => {
+  // 1. Relative folder path rejected; VOOL runtime/install root blocked as sensitive
+  assert.throws(
+    () => resolveApprovedHostDirectory('my-website', { rejectRelative: true }),
+    (err) => err?.code === 'invalid_path' && /must be an absolute path/i.test(err.message),
+  );
+  assert.throws(
+    () => resolveApprovedHostDirectory(REPO_ROOT, { rejectRelative: true }),
+    (err) => err?.code === 'blocked_sensitive_path' && /installation directory/i.test(err.message),
+  );
+
+  // 2. Boot recovery marks waiting_approval turn with already-approved plan as interrupted_on_restart (never plan_expired)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v112-kas-'));
+  try {
+    const dbPath = path.join(tmp, 'goblin.sqlite');
+    const db1 = new GoblinDB(dbPath);
+    const chat = db1.createChat({ title: 'Restart Guard', provider: 'vool_cloud', model: 'vool/mind', workspacePath: tmp });
+    const turn = db1.createTurn({ chatId: chat.id, userText: 'Run approved cmd', provider: 'vool_cloud', requestedModel: 'vool/mind' });
+    db1.updateTurn(turn.id, { status: 'waiting_approval' });
+    const now = new Date().toISOString();
+    const expAt = new Date(Date.now() + 600_000).toISOString();
+    db1.db
+      .prepare(
+        `INSERT INTO tool_calls (id, turn_id, chat_id, call_index, tool_name, proposal_origin, args_digest, args_redacted_json, target_paths_json, permission_decision, status, observation_json, created_at)
+         VALUES ('tc_v112_1', ?, ?, 0, 'shell_run', 'native', 'd1', '{}', '[]', 'approved_once', 'succeeded', '{}', ?)`,
+      )
+      .run(turn.id, chat.id, now);
+    db1.db
+      .prepare(
+        `INSERT INTO operation_plans (id, owner_id, chat_id, turn_id, call_id, workspace_root, action, operands_json, expected_preimage_json, proposed_payload_json, preview_summary, supported_choices_json, plan_digest, status, decision_at, expires_at, created_at)
+         VALUES ('plan_v112_1', 'local', ?, ?, 'tc_v112_1', ?, 'shell_run', '{}', '{}', '{}', 'echo ok', '["allow_once","deny"]', 'pd1', 'approved_once', ?, ?, ?)`,
+      )
+      .run(chat.id, turn.id, tmp, now, expAt, now);
+    db1.close();
+
+    const db2 = new GoblinDB(dbPath);
+    const recoveredTurn = db2.getTurn(turn.id);
+    assert.equal(recoveredTurn.status, 'failed');
+    assert.equal(recoveredTurn.error_code, 'interrupted_on_restart');
+    db2.close();
+
+    // 3. OllamaClient.streamChat wakes installed local engine on initial loopback ECONNREFUSED and completes in-turn
+    const probeSrv = http.createServer();
+    await new Promise((r) => probeSrv.listen(0, '127.0.0.1', r));
+    const freePort = probeSrv.address().port;
+    await new Promise((r) => probeSrv.close(r));
+
+    let startedSrv = null;
+    let wakeCalls = 0;
+    const ollama = new OllamaClient(`http://127.0.0.1:${freePort}`);
+    ollama.autoStartEngineFn = async () => {
+      wakeCalls += 1;
+      startedSrv = http.createServer((req, res) => {
+        if (req.url === '/api/chat') {
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+          res.end(`${JSON.stringify({ model: 'qwen3.5:4b', message: { role: 'assistant', content: 'Woke cleanly!' }, done: true, prompt_eval_count: 12, eval_count: 4 })}\n`);
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ version: '0.6.2' }));
+      });
+      await new Promise((r) => startedSrv.listen(freePort, '127.0.0.1', r));
+      return true;
+    };
+    try {
+      const out = await ollama.streamChat({
+        model: 'qwen3.5:4b',
+        messages: [{ role: 'user', content: 'ping after restart' }],
+      });
+      assert.equal(wakeCalls, 1);
+      assert.match(out.contentText, /Woke cleanly!/);
+      assert.equal(out.usage?.eval_count, 4);
+    } finally {
+      if (startedSrv) await new Promise((r) => startedSrv.close(r));
+    }
+  } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

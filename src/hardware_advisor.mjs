@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -799,6 +799,19 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
   const lockKey = `${platform}:${profileDir}`;
   if (_engineBootstrapByProfile.has(lockKey)) return _engineBootstrapByProfile.get(lockKey);
 
+  const execFileAsync = (cmd, args, opts = {}) =>
+    new Promise((resolve, reject) => {
+      execFile(cmd, args, opts, (err, stdout, stderr) => {
+        if (err) {
+          err.stdout = stdout;
+          err.stderr = stderr;
+          reject(err);
+          return;
+        }
+        resolve({ stdout, stderr });
+      });
+    });
+
   const runBootstrap = (async () => {
     const enginesRoot = path.join(profileDir, 'engines'), engineDir = path.join(enginesRoot, 'ollama');
     fs.mkdirSync(engineDir, { recursive: true, mode: 0o700 });
@@ -808,13 +821,13 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       const partFile = path.join(enginesRoot, `.ollama-darwin-${process.pid}.tgz.part`);
       await streamDownloadToFile({ url: tgzUrl, destPath: partFile, label: 'Step 1/2 · Downloading local Metal GPU engine', fetchImpl, allowInsecureTestUrl: allowLoopback, signal, onProgress });
       onProgress?.({ status: 'Step 1/2 · Unpacking & verifying local Metal engine…', completed: null, total: null, percent: 97 });
-      try { execFileSync('/usr/bin/tar', ['-xzf', partFile, '-C', engineDir], { stdio: 'ignore', timeout: 120_000 }); }
+      try { await execFileAsync('/usr/bin/tar', ['-xzf', partFile, '-C', engineDir], { timeout: 120_000 }); }
       finally { try { fs.rmSync(partFile, { force: true }); } catch {} }
       const binPath = path.join(engineDir, 'ollama');
       if (!fs.existsSync(binPath)) throw new Error('Extracted local engine archive did not contain ollama binary.');
       fs.chmodSync(binPath, 0o755);
       if (!skipSignatureVerify) {
-        try { execFileSync('/usr/bin/codesign', ['-v', binPath], { stdio: 'ignore', timeout: 15_000 }); }
+        try { await execFileAsync('/usr/bin/codesign', ['-v', binPath], { timeout: 15_000 }); }
         catch { fs.rmSync(engineDir, { recursive: true, force: true }); throw new Error('macOS code-signature verification failed on downloaded Ollama binary.'); }
       }
       startInstalledLocalEngine({ engine: 'ollama', installedApps: [{ engine: 'ollama', name: 'VOOL Local Engine (Ollama)', path: binPath, cli_bin: binPath }], platform: 'darwin', extraEnv: extraModelsEnv, ollamaClient: ollama });
@@ -851,10 +864,10 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       const sysTar = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
       try {
         try {
-          execFileSync(fs.existsSync(sysTar) ? sysTar : 'tar', ['-xf', partZip, '-C', targetDir], { stdio: 'ignore', timeout: 240_000, windowsHide: true });
+          await execFileAsync(fs.existsSync(sysTar) ? sysTar : 'tar', ['-xf', partZip, '-C', targetDir], { timeout: 240_000, windowsHide: true });
         } catch {
           const psUnzip = 'Expand-Archive -LiteralPath $env:VOOL_ZIP -DestinationPath $env:VOOL_DEST -Force';
-          execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psUnzip, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 300_000, windowsHide: true, env: { ...process.env, VOOL_ZIP: partZip, VOOL_DEST: targetDir } });
+          await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psUnzip, 'utf16le').toString('base64')], { timeout: 300_000, windowsHide: true, env: { ...process.env, VOOL_ZIP: partZip, VOOL_DEST: targetDir } });
         }
       } finally { try { fs.rmSync(partZip, { force: true }); } catch {} }
       const binPath = fs.existsSync(path.join(targetDir, 'ollama.exe')) ? path.join(targetDir, 'ollama.exe') : path.join(targetDir, 'app', 'ollama.exe');
@@ -862,7 +875,7 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       if (!skipSignatureVerify && !shaVerified) {
         const psVerify = "$s = Get-AuthenticodeSignature -LiteralPath $env:VOOL_BIN_EXE; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '(^|,\\s*)O=(\"?Ollama Inc\\.\"?)(,|$)') { exit 1 }";
         try {
-          execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psVerify, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 90_000, windowsHide: true, env: { ...process.env, VOOL_BIN_EXE: binPath } });
+          await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(psVerify, 'utf16le').toString('base64')], { timeout: 90_000, windowsHide: true, env: { ...process.env, VOOL_BIN_EXE: binPath } });
         } catch {
           try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch {}
           throw new Error('Windows Authenticode signature verification failed on extracted ollama.exe.');
@@ -885,7 +898,7 @@ export async function ensureLocalOllamaRunning({ ollama, config = {}, platform =
       const partFile = path.join(enginesRoot, `.ollama-linux-${process.pid}${isTgz ? '.tgz' : '.tar.zst'}`);
       await streamDownloadToFile({ url: zstUrl, destPath: partFile, label: 'Step 1/2 · Downloading local Linux GPU engine', fetchImpl, allowInsecureTestUrl: allowLoopback, signal, onProgress });
       onProgress?.({ status: 'Step 1/2 · Unpacking local Linux GPU engine…', completed: null, total: null, percent: 98 });
-      try { execFileSync('tar', [isTgz ? '-xzf' : '-xf', partFile, '-C', engineDir], { stdio: 'ignore', timeout: 180_000 }); }
+      try { await execFileAsync('tar', [isTgz ? '-xzf' : '-xf', partFile, '-C', engineDir], { timeout: 180_000 }); }
       catch { throw new Error('Could not unpack Linux .tar.zst archive (install zstd: sudo apt install zstd, or run curl -fsSL https://ollama.com/install.sh | sh).'); }
       finally { try { fs.rmSync(partFile, { force: true }); } catch {} }
       const binPath = fs.existsSync(path.join(engineDir, 'bin', 'ollama')) ? path.join(engineDir, 'bin', 'ollama') : path.join(engineDir, 'ollama');

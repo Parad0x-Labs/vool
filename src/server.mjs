@@ -283,15 +283,36 @@ export function createGoblinServer(overrides = {}) {
       : !(process.env.GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK === '1' && process.env.GOBLIN_DESKTOP_SHELL !== 'tauri-v2' && process.env.GOBLIN_IPC_HANDSHAKE !== 'stdin');
   const db = new GoblinDB(config.dbPath);
   db.getSelfPort = () => Number(config.port) || 41866;
-  const secretStore =
-    overrides.secretStore ||
-    new SecretStore({
-      profileDir: config.profileDir,
-    });
+  const secretStore = overrides.secretStore || new SecretStore({ profileDir: config.profileDir });
   secretStore.warmKnownSecrets?.();
   if (!db.isActionPinEnrolled() && secretStore.hasSecret(ACTION_PIN_SECRET_KEY)) db.markActionPinEnrolled();
   const initSettings = db.getSettings();
   const ollama = new OllamaClient(config.ollamaUrl);
+  let _ollamaWakeInFlight = null;
+  ollama.autoStartEngineFn = async ({ signal = null } = {}) => {
+    if ((isTestEphemeral && !overrides.allowScanAutoStart) || !/:11434(?:\/|$)/.test(String(config.ollamaUrl || ''))) return false;
+    if (_ollamaWakeInFlight) return _ollamaWakeInFlight;
+    _ollamaWakeInFlight = (async () => {
+      try {
+        if ((await ollama.checkHealth()).ok) return true;
+        const apps = detectInstalledLocalApps({ profileDir: config.profileDir, fsRootsOverride: overrides.setupFsRootsOverride || null });
+        if (!apps.some((a) => a.engine === 'ollama')) return false;
+        const prefDir = readPersistedPreferredModelsDir(config.profileDir);
+        const started = startInstalledLocalEngine({ engine: 'ollama', installedApps: apps, extraEnv: prefDir ? { OLLAMA_MODELS: prefDir } : null, ollamaClient: ollama });
+        if (!started.started) return false;
+        for (let i = 0; i < 30 && !signal?.aborted; i += 1) {
+          await new Promise((r) => setTimeout(r, 280));
+          if ((await ollama.checkHealth()).ok) return true;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        _ollamaWakeInFlight = null;
+      }
+    })();
+    return _ollamaWakeInFlight;
+  };
   const openRouter =
     overrides.openRouter ||
     new OpenRouterClient({
@@ -3895,7 +3916,7 @@ export function createGoblinServer(overrides = {}) {
             db.db
               .prepare(`UPDATE tool_calls SET status = 'failed', error_code = 'plan_expired', observation_json = ? WHERE id = ? AND status = 'waiting_approval'`)
               .run(expPayload, existingPlan.call_id);
-            if (ownerTurn && ownerTurn.status === 'waiting_approval') {
+            if (ownerTurn && ownerTurn.status === 'waiting_approval' && existingPlan.status === 'pending') {
               const remPlans = db.db
                 .prepare(`SELECT COUNT(*) AS cnt FROM operation_plans WHERE turn_id = ? AND status IN ('pending', 'executing')`)
                 .get(ownerTurn.id)?.cnt;
@@ -4631,6 +4652,7 @@ export function createGoblinServer(overrides = {}) {
             extensionManager.syncManagedSkillsOnBoot?.();
           } catch {
           }
+          if (!isTestEphemeral) Promise.resolve().then(() => ollama.autoStartEngineFn?.()).catch(() => {});
           if (!isTestEphemeral || overrides.autoProvisionSavedKeys) {
             Promise.resolve()
               .then(async () => {

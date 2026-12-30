@@ -4652,6 +4652,7 @@ export class ToolExecutor {
         const target = resolveApprovedHostDirectory(args.path, {
           profileDir: this.config?.profileDir || null,
           allowCreateNewLeaf: Boolean(args.create_if_missing),
+          rejectRelative: true,
         });
         const liveChat = this.db.getChat(chat.id) || chat;
         let currentCanon = null;
@@ -6013,6 +6014,10 @@ export class ToolExecutor {
         });
       }
       emit('approval_resolved', { plan, tool_call: updatedCall, result: resolution.result });
+      if (turn.status === 'waiting_approval' && !runState.cancelled && !wasInterrupted) {
+        this.db.updateTurn(turn.id, { status: 'streaming' });
+        turn.status = 'streaming';
+      }
       const resumeState = turn.disposition?.resume_state;
       const prevT = resumeState?.timingState || {};
       const waitDelta =

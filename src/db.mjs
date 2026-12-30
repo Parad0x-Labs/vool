@@ -635,6 +635,24 @@ export class GoblinDB {
       this.db
         .prepare(
           `UPDATE turns
+           SET status = 'failed', error_code = 'interrupted_on_restart',
+               error_message = COALESCE(error_message, 'Turn interrupted by application restart after approved operation completed. Check workspace state before retrying.'),
+               completed_at = COALESCE(completed_at, ?)
+           WHERE status = 'waiting_approval'
+             AND NOT EXISTS (
+               SELECT 1 FROM operation_plans p WHERE p.turn_id = turns.id AND p.status IN ('pending', 'executing')
+             )
+             AND EXISTS (
+               SELECT 1 FROM operation_plans p WHERE p.turn_id = turns.id AND p.status IN ('approved_once', 'approved_workspace', 'committed')
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM operation_plans p WHERE p.turn_id = turns.id AND p.status = 'expired'
+             )`,
+        )
+        .run(ts);
+      this.db
+        .prepare(
+          `UPDATE turns
            SET status = 'failed', error_code = 'plan_expired',
                error_message = COALESCE(error_message, 'Pending approval plan expired before decision.'),
                completed_at = COALESCE(completed_at, ?)
