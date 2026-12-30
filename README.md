@@ -6,7 +6,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/vool-hero-title-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/vool-hero-title-light.png" />
-    <img src="docs/assets/vool-hero-title-light.png" alt="VOOL Goblin v1.1.3" height="62" />
+    <img src="docs/assets/vool-hero-title-light.png" alt="VOOL Goblin v1.1.4" height="62" />
   </picture>
 </p>
 
@@ -62,7 +62,7 @@
 
 ## What Makes VOOL Different
 
-**VOOL Goblin (`v1.1.3`) is a clean-sheet, local-first AI workstation. Not another wrapper around an agent framework.**
+**VOOL Goblin (`v1.1.4`) is a clean-sheet, local-first AI workstation. Not another wrapper around an agent framework.**
 
 Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundreds of megabytes of third-party packages, and send your saved personal context to cloud servers on every message. VOOL is built around a much tighter integration boundary — one self-contained runtime where the desktop app, terminal CLI, local memory, sandboxed tools, and wire-level prompt caching are designed together from scratch:
 
@@ -77,10 +77,10 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 ---
 
-## Inside the `v1.1.3` Workbench
+## Inside the `v1.1.4` Workbench
 
 <p align="center">
-  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.3 Workbench — VOOL Hybrid Smart Routing ($0 Local Gear + VOOL Mind Frontier with 1h KV Shield), VOOL Spark Pro 92% Fuel Pill, 94.2% KV Cache Hit, and Inline PNG Hot-Edit" width="100%" />
+  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.4 Workbench — VOOL Hybrid Smart Routing ($0 Local Gear + VOOL Mind Frontier with 1h KV Shield), VOOL Spark Pro 92% Fuel Pill, 94.2% KV Cache Hit, and Inline PNG Hot-Edit" width="100%" />
 </p>
 
 <table>
@@ -110,15 +110,15 @@ Most AI desktop apps and coding agents wrap Electron (`~1 GB` RAM), pull hundred
 
 Download, open, and run — no terminal setup or separate Node.js install required. Each **Tauri v2** bundle ships its own verified Node.js 22 runtime (`0` third-party dynamic libraries, hybrid Post-Quantum TLS enabled) and verifies 2-click updates via **Ed25519 + `SHA-256` + `SHA3-512`**, preserving all of your chats, local memories (`KYU`), skills, Vault backups, and OS Keychain secrets across upgrades.
 
-| Platform | Direct Release Asset (`v1.1.3` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
+| Platform | Direct Release Asset (`v1.1.4` · [All Releases](https://github.com/Parad0x-Labs/vool/releases/latest)) | Size | Integrity & Notes |
 | :--- | :--- | :---: | :--- |
-| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.1.3_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/VOOL_1.1.3_AppleSilicon_arm64.dmg) | `40.9 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
-| **macOS (Intel `x86_64`)** | [`VOOL_1.1.3_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/VOOL_1.1.3_Intel_x64.dmg) | `42.9 MiB` | Native `x86_64` (`macOS 13+`) |
-| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.3_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/VOOL_1.1.3_x64-setup.exe) | `23.6 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager + `vool` PATH) |
-| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.1.3-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/vool-goblin-1.1.3-windows-x64.zip) | `35.8 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
-| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.1.3-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/vool-goblin-1.1.3-linux-universal.tar.gz) | `933 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
-| **macOS Universal Portable** | [`vool-goblin-1.1.3-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/vool-goblin-1.1.3-macos-universal.tar.gz) | `931 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
-| **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.3/goblin-desktop-latest.json) |
+| **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.1.4_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/VOOL_1.1.4_AppleSilicon_arm64.dmg) | `40.9 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
+| **macOS (Intel `x86_64`)** | [`VOOL_1.1.4_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/VOOL_1.1.4_Intel_x64.dmg) | `42.9 MiB` | Native `x86_64` (`macOS 13+`) |
+| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.4_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/VOOL_1.1.4_x64-setup.exe) | `23.6 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager + `vool` PATH) |
+| **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.1.4-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/vool-goblin-1.1.4-windows-x64.zip) | `35.8 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
+| **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.1.4-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/vool-goblin-1.1.4-linux-universal.tar.gz) | `940 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
+| **macOS Universal Portable** | [`vool-goblin-1.1.4-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/vool-goblin-1.1.4-macos-universal.tar.gz) | `938 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
+| **Checksums & Signed Manifest** | [`SHA256SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/SHA256SUMS.txt) · [`SHA3-512SUMS.txt`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/SHA3-512SUMS.txt) | — | Ed25519-signed [`goblin-desktop-latest.json`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.4/goblin-desktop-latest.json) |
 
 > **macOS Gatekeeper Note (Unsigned Open-Source Build):** macOS `.dmg` releases are currently unsigned/non-notarized Apache-2.0 community builds. Verify the `SHA256SUMS.txt` checksum above (or run directly from source below), then clear Apple's download quarantine once after dragging `VOOL.app` to `/Applications`:
 > ```bash
