@@ -18,6 +18,8 @@ function redactExtraCredentials(text) {
   out = out.replace(/\bBearer\s+[A-Za-z0-9._\-+/=]{10,}/gi, 'Bearer [REDACTED_SECRET]');
   out = out.replace(/\bsk-or-v1-[A-Za-z0-9_\-]{10,}\b/g, '[REDACTED_SECRET]');
   out = out.replace(/\bsk-[A-Za-z0-9_\-]{16,}\b/g, '[REDACTED_SECRET]');
+  out = out.replace(/\bvool_c[ps]_[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_SECRET]');
+  out = out.replace(/\bVOOL-GIFT-[A-Za-z0-9-]{6,}\b/gi, '[REDACTED_SECRET]');
   out = out.replace(/\bghp_[A-Za-z0-9]{20,}\b/g, '[REDACTED_SECRET]');
   out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_SECRET]');
   out = out.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');

@@ -1,8 +1,11 @@
+import os from 'node:os';
 import {
   aggregateTurnUsageAndRetries,
   classifyCallReason,
   computeStablePrefixMetrics,
   fitConversationToBudget,
+  formatProviderCallBreakdown,
+  resolveDefaultLocalKeepAlive,
   resolveEffectiveContext,
   resolveOutputBudget,
   resolveThinkParam,
@@ -12,53 +15,34 @@ import { formatGlobalRulesBlock, nowIso } from './db.mjs';
 import { buildCompactLifecycleHistoryNote, buildExecutionSummary } from './tools.mjs';
 import {
   ResourceScheduler,
-  resolveEffectiveCloudBaseUrl,
-  resolveEffectiveLocalOpenAiBaseUrl,
+  resolveEffectiveProviderBaseUrl,
   resolveResourceKey,
 } from './scheduler.mjs';
+import { resolvePersistedTurnErrorCode } from './cloud/vool_cloud_protocol.mjs';
+import {
+  evaluateThreadKyuState,
+  resolveHybridTurnTarget,
+  scrubHostHomePathsForCloud,
+  shouldFallbackCloudToLocal,
+  shouldScrubCloudHistory,
+} from './cloud/hybrid_mind_router.mjs';
+import { buildHardwareSetupAdvice } from './hardware_advisor.mjs';
+import { normalizeOllamaModelTag } from './local/kv_slot_budget.mjs';
 import { isCloudProvider } from './config.mjs';
-
-/**
- * Instant deterministic chat title from opening user message.
- * Zero LLM inference; never overwrites a user-renamed title (provenance: derived < user).
- */
-export function isProvisionalGreetingTitle(title) {
-  const cleaned = String(title || '').trim();
-  if (!cleaned || cleaned === 'New chat') return true;
-  if (cleaned.length <= 4) return true;
-  return /^(?:hi+|hey+|hello+|yo+|gm(?:\s+gm)*|good\s+morning|test(?:ing)?|sup|hola|labas|sveiki)[!?.:,\s]*$/i.test(
-    cleaned,
-  );
-}
-export function deriveDeterministicTitle(userText, maxChars = 48) {
-  const cleaned = String(userText || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[`#>*_\[\]()]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return 'New chat';
-  if (cleaned.length <= maxChars) return cleaned;
-  const sliced = cleaned.slice(0, maxChars);
-  const lastSpace = sliced.lastIndexOf(' ');
-  return (lastSpace >= Math.floor(maxChars * 0.5) ? sliced.slice(0, lastSpace) : sliced).trim() + '…';
-}
-const NON_AUTHORITY_SNAPSHOT_KEYS = [
-  'temperature',
-  'max_output_tokens',
-  'context_cap_override',
-  'think_mode',
-  'keep_alive',
-  'system_prompt',
-  'max_tool_steps',
-  'openrouter_base_url',
-  'local_openai_base_url',
-];
+import {
+  NON_AUTHORITY_SNAPSHOT_KEYS,
+  applyLiveTurnBufferEvent,
+  deriveDeterministicTitle,
+  isProvisionalGreetingTitle,
+} from './tools/chat_live_buffer.mjs';
+export { deriveDeterministicTitle, isProvisionalGreetingTitle };
 
 export class ChatRuntime {
   constructor({
     db,
     ollama,
     openRouter = null,
+    voolCloud = null,
     localOpenAi = null,
     secretStore = null,
     config,
@@ -66,15 +50,20 @@ export class ChatRuntime {
     continuity = null,
     localMaxConcurrency = null,
     cloudMaxConcurrency = null,
+    hardwareAdviceOverride = null,
   }) {
     this.db = db;
     this.ollama = ollama;
     this.openRouter = openRouter;
+    this.voolCloud = voolCloud;
     this.localOpenAi = localOpenAi;
     this.secretStore = secretStore;
     this.config = config;
     this.toolExecutor = toolExecutor;
     this.continuity = continuity || toolExecutor?.continuity || null;
+    this.hardwareAdviceOverride = hardwareAdviceOverride;
+    this._cachedGear = null;
+    this._cachedGearAt = 0;
     this.activeRuns = new Map(); // chatId -> runState (one lifecycle owner per chat)
     this.liveTurnsByChat = new Map(); // chatId -> live streaming snapshot for instant nav/reload restore
     this.eventSubscribers = new Set(); // global multi-chat SSE listeners (/api/events)
@@ -108,9 +97,14 @@ export class ChatRuntime {
       this.eventSubscribers.delete(listener);
     };
   }
+  #nextEventOrderStamp() {
+    this._monotonicEventSeq = (this._monotonicEventSeq || 0) + 1;
+    return { event_seq: this._monotonicEventSeq, ts_ms: Date.now() };
+  }
   emitGlobalEvent(eventName, payload = {}) {
     const safePayload = payload && typeof payload === 'object' ? { ...payload } : {};
     if (!safePayload.ts) safePayload.ts = nowIso();
+    if (safePayload.event_seq === undefined) Object.assign(safePayload, this.#nextEventOrderStamp());
     for (const listener of this.eventSubscribers) {
       try {
         listener(eventName, safePayload);
@@ -120,165 +114,7 @@ export class ChatRuntime {
     }
   }
   #updateLiveTurnBuffer(chatId, eventName, payload) {
-    if (!chatId) return;
-    if (eventName === 'turn_queued') {
-      const existing = this.liveTurnsByChat.get(chatId);
-      const next = existing
-        ? {
-            ...existing,
-            status: 'queued',
-            phase: 'queued',
-            live_phase_label: payload.position ? `Queued (#${payload.position})` : 'Queued…',
-            queue_position: payload.position ?? null,
-            resource_key: payload.resource_key || existing.resource_key || null,
-          }
-        : {
-            id: payload.turn_id || 'queued',
-            chat_id: chatId,
-            seq: payload.seq || null,
-            lifecycle_generation: payload.lifecycle_generation ?? this.db.getChatLifecycleGeneration(chatId),
-            user_text: payload.user_text || '',
-            assistant_text: '',
-            thinking_text: '',
-            thinking_segments: [],
-            provider: payload.provider || 'ollama',
-            requested_model: payload.requested_model || null,
-            status: 'queued',
-            phase: 'queued',
-            live_phase_label: payload.position ? `Queued (#${payload.position})` : 'Queued…',
-            queue_position: payload.position ?? null,
-            resource_key: payload.resource_key || null,
-            live_shell_outputs: {},
-          };
-      this.liveTurnsByChat.set(chatId, next);
-      return;
-    }
-    if (eventName === 'turn_started') {
-      const prev = this.liveTurnsByChat.get(chatId);
-      const dbTurn = payload.turn_id ? this.db.getTurn(payload.turn_id) : null;
-      this.liveTurnsByChat.set(chatId, {
-        id: payload.turn_id,
-        chat_id: chatId,
-        seq: payload.seq ?? dbTurn?.seq ?? prev?.seq ?? null,
-        lifecycle_generation: payload.lifecycle_generation ?? dbTurn?.lifecycle_generation ?? this.db.getChatLifecycleGeneration(chatId),
-        user_text: dbTurn?.user_text ?? prev?.user_text ?? '',
-        assistant_text: payload.continuation_append ? dbTurn?.assistant_text || prev?.assistant_text || '' : '',
-        thinking_text: payload.continuation_append ? dbTurn?.thinking_text || prev?.thinking_text || '' : '',
-        thinking_segments: payload.continuation_append ? dbTurn?.disposition?.thinking_segments || prev?.thinking_segments || [] : [],
-        provider: payload.provider || dbTurn?.provider || 'ollama',
-        requested_model: payload.requested_model || dbTurn?.requested_model || null,
-        model_digest: payload.model_digest || dbTurn?.model_digest || null,
-        status: 'streaming',
-        phase: 'streaming',
-        live_phase_label: 'Prefilling…',
-        queue_position: null,
-        resource_key: payload.resource_key || prev?.resource_key || null,
-        live_shell_outputs: prev?.live_shell_outputs || {},
-      });
-      return;
-    }
-    let cur = this.liveTurnsByChat.get(chatId);
-    if (!cur && payload.turn_id) {
-      const dbTurn = this.db.getTurn(payload.turn_id);
-      if (dbTurn) {
-        cur = {
-          id: dbTurn.id,
-          chat_id: chatId,
-          seq: dbTurn.seq,
-          lifecycle_generation: dbTurn.lifecycle_generation,
-          user_text: dbTurn.user_text,
-          assistant_text: dbTurn.assistant_text || '',
-          thinking_text: dbTurn.thinking_text || '',
-          thinking_segments: Array.isArray(dbTurn.disposition?.thinking_segments)
-            ? dbTurn.disposition.thinking_segments.map((s) => ({ ...s }))
-            : [],
-          provider: dbTurn.provider || 'ollama',
-          requested_model: dbTurn.requested_model,
-          model_digest: dbTurn.model_digest,
-          status: dbTurn.status,
-          phase: 'streaming',
-          live_phase_label: 'Streaming…',
-          queue_position: null,
-          resource_key: null,
-          live_shell_outputs: {},
-        };
-        this.liveTurnsByChat.set(chatId, cur);
-      }
-    }
-    if (!cur) return;
-
-    if (eventName === 'phase_change') {
-      cur.phase = payload.phase || cur.phase;
-      cur.live_phase_label =
-        payload.phase === 'prefill'
-          ? 'Prefilling…'
-          : payload.phase === 'tool'
-            ? 'Running tool…'
-            : payload.phase === 'rate_limit_backoff'
-              ? `Rate-limited (429) — retry #${payload.attempt || 1}…`
-              : cur.live_phase_label;
-    } else if (eventName === 'tool_call_started') {
-      cur.phase = 'tool';
-      cur.live_phase_label = `Running ${payload.tool_name || 'tool'}…`;
-    } else if (eventName === 'thinking_segment_start') {
-      cur.thinking_segments.push({
-        segment_index: payload.segment_index || cur.thinking_segments.length + 1,
-        label: payload.label || 'Resumed reasoning',
-        after_plan_id: payload.after_plan_id || null,
-        text: '',
-      });
-    } else if (eventName === 'thinking_delta') {
-      const txt = payload.text || '';
-      cur.thinking_text = (cur.thinking_text || '') + txt;
-      cur.live_phase_label = 'Reasoning live…';
-      const segIdx = payload.segment_index || 1;
-      let seg = cur.thinking_segments.find((s) => s.segment_index === segIdx);
-      if (!seg) {
-        seg = {
-          segment_index: segIdx,
-          label: segIdx === 1 ? 'Initial reasoning' : 'Resumed reasoning',
-          after_plan_id: payload.after_plan_id || null,
-          text: '',
-        };
-        cur.thinking_segments.push(seg);
-      }
-      seg.text += txt;
-    } else if (eventName === 'progress_note') {
-      if (payload.text) {
-        cur.progress_notes = Array.isArray(cur.progress_notes) ? cur.progress_notes : [];
-        cur.progress_notes.push({
-          call_index: payload.call_index || cur.progress_notes.length + 1,
-          text: String(payload.text).slice(0, 600),
-        });
-        if (cur.progress_notes.length > 16) cur.progress_notes = cur.progress_notes.slice(-16);
-      }
-    } else if (eventName === 'assistant_reset') {
-      cur.assistant_text = '';
-    } else if (eventName === 'content_delta') {
-      cur.assistant_text = (cur.assistant_text || '') + (payload.text || '');
-      cur.live_phase_label = 'Streaming…';
-    } else if (eventName === 'shell_output') {
-      if (payload.plan_id && payload.text) {
-        const prevOut = cur.live_shell_outputs[payload.plan_id] || '';
-        cur.live_shell_outputs[payload.plan_id] = `${prevOut}${payload.text}`.slice(-4000);
-      }
-    } else if (eventName === 'approval_required') {
-      cur.status = 'waiting_approval';
-      cur.phase = 'waiting_approval';
-      cur.live_phase_label = null;
-      this.liveTurnsByChat.delete(chatId);
-    } else if (eventName === 'approval_resolved') {
-      cur.status = 'streaming';
-      cur.phase = 'streaming';
-      cur.live_phase_label = payload.plan?.status === 'denied' ? 'Denied — finishing response…' : 'Approved — continuing…';
-    } else if (
-      eventName === 'turn_done' ||
-      eventName === 'turn_cancelled' ||
-      eventName === 'turn_error' ||
-      eventName === 'turn_needs_continuation'
-    ) {
-      this.liveTurnsByChat.delete(chatId);
-    }
+    applyLiveTurnBufferEvent(this.liveTurnsByChat, this.db, chatId, eventName, payload);
   }
   createTurnEventDispatcher(chatId, localOnEvent = () => {}) {
     return (eventName, payload = {}) => {
@@ -293,11 +129,14 @@ export class ChatRuntime {
         payload?.plan?.turn_id ??
         this.activeRuns.get(chatId)?.turnId ??
         null;
+      const stamp = this.#nextEventOrderStamp();
       const enriched = {
         ...payload,
         chat_id: payload?.chat_id || chatId,
         ...(turnId ? { turn_id: turnId } : {}),
         lifecycle_generation: gen,
+        event_seq: payload?.event_seq ?? stamp.event_seq,
+        ts_ms: payload?.ts_ms ?? stamp.ts_ms,
       };
       this.#updateLiveTurnBuffer(chatId, eventName, enriched);
       try {
@@ -336,6 +175,10 @@ export class ChatRuntime {
   }
   getProviderClient(provider = 'ollama') {
     const p = String(provider || 'ollama').toLowerCase();
+    if (p === 'vool_cloud') {
+      if (!this.voolCloud) throw Object.assign(new Error('VOOL Spark provider is not initialized on this server.'), { statusCode: 400 });
+      return this.voolCloud;
+    }
     if (p === 'openrouter') {
       if (!this.openRouter) {
         const err = new Error('OpenRouter provider is not initialized on this server.');
@@ -356,6 +199,12 @@ export class ChatRuntime {
   }
   async getModels({ provider = 'ollama', refresh = false, allowStale = false } = {}) {
     const p = String(provider || 'ollama').toLowerCase();
+    if (p === 'vool_cloud') {
+      if (!this.voolCloud) return { ok: false, configured: false, models: [], error: 'VOOL Spark client unavailable.' };
+      const configured = this.voolCloud.isConfigured();
+      const models = await this.voolCloud.listModels({ refresh, allowStale });
+      return { ok: true, configured, models, error: null };
+    }
     if (p === 'openrouter') {
       if (!this.openRouter || !this.openRouter.isConfigured()) {
         return { ok: true, configured: false, models: [], error: null };
@@ -423,23 +272,34 @@ export class ChatRuntime {
       };
     }
   }
+  #getHardwareGear() {
+    if (!this._cachedGear || Date.now() - this._cachedGearAt > 60_000) {
+      this._cachedGear = buildHardwareSetupAdvice(this.hardwareAdviceOverride || {}).gear || null;
+      this._cachedGearAt = Date.now();
+    }
+    return this._cachedGear;
+  }
   getCachedModelInfoSync(modelName, provider = 'ollama') {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
-    if (p === 'openrouter') {
-      return this.openRouter?.getCachedModel?.(modelName) || null;
-    }
-    if (p === 'local_openai') {
-      return this.localOpenAi?.getCachedModel?.(modelName) || null;
-    }
+    if (p === 'vool_cloud') return this.voolCloud?.getCachedModel?.(modelName) || null;
+    if (p === 'openrouter') return this.openRouter?.getCachedModel?.(modelName) || null;
+    if (p === 'local_openai') return this.localOpenAi?.getCachedModel?.(modelName) || null;
     if (Array.isArray(this.modelsCache)) {
-      return this.modelsCache.find((m) => m.name === modelName) || null;
+      const norm = normalizeOllamaModelTag(modelName);
+      return this.modelsCache.find((m) => m.name === modelName || normalizeOllamaModelTag(m.name) === norm) || null;
     }
     return null;
   }
   async findModelInfo(modelName, provider = 'ollama', { allowStale = false } = {}) {
     if (!modelName) return null;
     const p = String(provider || 'ollama').toLowerCase();
+    if (p === 'vool_cloud') {
+      const cached = this.getCachedModelInfoSync(modelName, 'vool_cloud');
+      if (cached) return cached;
+      const res = await this.getModels({ provider: 'vool_cloud', allowStale });
+      return res.models.find((m) => m.name === modelName) || this.getCachedModelInfoSync(modelName, 'vool_cloud') || null;
+    }
     if (p === 'openrouter') {
       const cached = this.getCachedModelInfoSync(modelName, 'openrouter');
       if (cached) {
@@ -462,12 +322,14 @@ export class ChatRuntime {
       return res.models.find((m) => m.name === modelName) || null;
     }
     const res = await this.getModels({ provider: p });
-    let found = res.models.find((m) => m.name === modelName);
+    const norm = p === 'ollama' ? normalizeOllamaModelTag(modelName) : '';
+    const matchFn = (m) => m.name === modelName || (norm && normalizeOllamaModelTag(m.name) === norm);
+    let found = res.models.find(matchFn);
     if (!found && res.ok) {
       const fresh = await this.getModels({ provider: p, refresh: true });
-      found = fresh.models.find((m) => m.name === modelName) || null;
+      found = fresh.models.find(matchFn) || null;
     }
-    const safeCap = p === 'ollama' ? this.ollama?.getSafeNumCtxCap?.(modelName) : null;
+    const safeCap = p === 'ollama' ? this.ollama?.getSafeNumCtxCap?.(found?.name || modelName) : null;
     return found ? (safeCap ? { ...found, runtime_safe_ctx_cap: safeCap } : found) : null;
   }
   isRunning(chatId) {
@@ -511,125 +373,53 @@ export class ChatRuntime {
   getActiveLifecycleOwner(chatId) {
     const generation = this.db.getChatLifecycleGeneration(chatId);
     const active = this.activeRuns.get(chatId);
-    const allPendingOrExec = this.toolExecutor?.authority
-      ? this.toolExecutor.authority.listPendingPlansForChat(chatId)
-      : [];
+    const allPendingOrExec = this.toolExecutor?.authority ? this.toolExecutor.authority.listPendingPlansForChat(chatId) : [];
     const pendingPlans = allPendingOrExec.filter((p) => p.status === 'pending');
     const executingPlans = allPendingOrExec.filter((p) => p.status === 'executing');
-
+    const pendingIds = pendingPlans.map((p) => p.id), execIds = executingPlans.map((p) => p.id);
+    const mkOwner = (isAct, phase, turnId, turnStatus, pIds = [], eIds = [], eff = false, qPos = null, rKey = null) => ({
+      active: isAct, phase, turn_id: turnId, turn_status: turnStatus, pending_plan_ids: pIds,
+      executing_plan_ids: eIds, lifecycle_generation: generation, effect_in_flight: eff,
+      global_queue_position: qPos, resource_key: rKey,
+    });
     if (active) {
-      const phase =
-        active.effectInFlight || executingPlans.length > 0 ? 'executing_effect' : active.phase || 'streaming';
+      const phase = active.effectInFlight || executingPlans.length > 0 ? 'executing_effect' : active.phase || 'streaming';
       const waitInfo = phase === 'queued' ? this.scheduler.getWaitingPositionForChat(chatId) : null;
-      return {
-        active: true,
-        phase,
-        turn_id: active.turnId,
-        turn_status: phase === 'queued' ? 'queued' : 'streaming',
-        pending_plan_ids: pendingPlans.map((p) => p.id),
-        executing_plan_ids: executingPlans.map((p) => p.id),
-        lifecycle_generation: generation,
-        effect_in_flight: Boolean(active.effectInFlight || executingPlans.length > 0),
-        global_queue_position: waitInfo?.position ?? null,
-        resource_key: waitInfo?.resource_key ?? this.scheduler.getActiveLeaseForChat(chatId)?.resourceKey ?? null,
-      };
+      return mkOwner(true, phase, active.turnId, phase === 'queued' ? 'queued' : 'streaming', pendingIds, execIds,
+        Boolean(active.effectInFlight || executingPlans.length > 0), waitInfo?.position ?? null,
+        waitInfo?.resource_key ?? this.scheduler.getActiveLeaseForChat(chatId)?.resourceKey ?? null);
     }
     if (executingPlans.length > 0) {
       const ownerTurnId = executingPlans[executingPlans.length - 1].turn_id;
-      const turn = this.db.getTurn(ownerTurnId);
-      return {
-        active: true,
-        phase: 'executing_effect',
-        turn_id: ownerTurnId,
-        turn_status: turn?.status || 'streaming',
-        pending_plan_ids: pendingPlans.map((p) => p.id),
-        executing_plan_ids: executingPlans.map((p) => p.id),
-        lifecycle_generation: generation,
-        effect_in_flight: true,
-        global_queue_position: null,
-        resource_key: null,
-      };
+      return mkOwner(true, 'executing_effect', ownerTurnId, this.db.getTurn(ownerTurnId)?.status || 'streaming', pendingIds, execIds, true);
     }
     const turns = this.db.listTurns(chatId);
     const waitingApproval = [...turns].reverse().find((t) => t.status === 'waiting_approval');
     if (waitingApproval || pendingPlans.length > 0) {
       const ownerTurnId = waitingApproval?.id || pendingPlans[pendingPlans.length - 1]?.turn_id || null;
-      return {
-        active: true,
-        phase: 'waiting_approval',
-        turn_id: ownerTurnId,
-        turn_status: waitingApproval?.status || 'waiting_approval',
-        pending_plan_ids: pendingPlans.map((p) => p.id),
-        executing_plan_ids: [],
-        lifecycle_generation: generation,
-        effect_in_flight: false,
-        global_queue_position: null,
-        resource_key: null,
-      };
+      return mkOwner(true, 'waiting_approval', ownerTurnId, waitingApproval?.status || 'waiting_approval', pendingIds);
     }
     const pausedCont = [...turns].reverse().find((t) => t.status === 'needs_continuation');
-    if (pausedCont) {
-      return {
-        active: true,
-        phase: 'needs_continuation',
-        turn_id: pausedCont.id,
-        turn_status: 'needs_continuation',
-        pending_plan_ids: [],
-        executing_plan_ids: [],
-        lifecycle_generation: generation,
-        effect_in_flight: false,
-        global_queue_position: null,
-        resource_key: null,
-      };
-    }
-    return {
-      active: false,
-      phase: 'idle',
-      turn_id: null,
-      turn_status: null,
-      pending_plan_ids: [],
-      executing_plan_ids: [],
-      lifecycle_generation: generation,
-      effect_in_flight: false,
-      global_queue_position: null,
-      resource_key: null,
-    };
+    if (pausedCont) return mkOwner(true, 'needs_continuation', pausedCont.id, 'needs_continuation');
+    return mkOwner(false, 'idle', null, null);
   }
   getChatRuntimeState(chatId, chatObj = null) {
     const chat = chatObj || this.db.getChat(chatId);
     if (!chat) return null;
     const owner = this.getActiveLifecycleOwner(chatId);
-    const queuedItems = this.db.listQueueItems(chatId);
-    const autoQueued = queuedItems.filter((q) => q.auto_dispatch);
+    const queuedItems = this.db.listQueueItems(chatId), autoQueued = queuedItems.filter((q) => q.auto_dispatch);
     const waitInfo = this.scheduler.getWaitingPositionForChat(chatId);
     const activeLease = this.scheduler.getActiveLeaseForChat(chatId);
-    const turns = this.db.listTurns(chatId);
-    const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
-    const lastStatus =
-      lastTurn?.status === 'failed' && lastTurn?.error_code === 'server_restarted'
-        ? 'interrupted'
-        : lastTurn?.status || null;
-
-    let phase = owner.phase;
-    if (phase === 'idle' && autoQueued.length > 0 && !chat.queue_paused) {
-      phase = 'queued';
-    }
+    const turns = this.db.listTurns(chatId), lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+    const lastStatus = lastTurn?.status === 'failed' && lastTurn?.error_code === 'server_restarted' ? 'interrupted' : lastTurn?.status || null;
+    const phase = owner.phase === 'idle' && autoQueued.length > 0 && !chat.queue_paused ? 'queued' : owner.phase;
     return {
-      chat_id: chatId,
-      phase,
-      turn_id: owner.turn_id,
-      queued_count: queuedItems.length,
-      auto_queued_count: autoQueued.length,
-      queue_paused: Boolean(chat.queue_paused),
-      global_queue_position: waitInfo?.position ?? owner.global_queue_position ?? null,
+      chat_id: chatId, phase, turn_id: owner.turn_id, queued_count: queuedItems.length, auto_queued_count: autoQueued.length,
+      queue_paused: Boolean(chat.queue_paused), global_queue_position: waitInfo?.position ?? owner.global_queue_position ?? null,
       resource_key: activeLease?.resourceKey ?? waitInfo?.resource_key ?? owner.resource_key ?? null,
-      waiting_approval: owner.phase === 'waiting_approval',
-      pending_plan_count: owner.pending_plan_ids.length,
-      last_turn_id: lastTurn?.id || null,
-      last_turn_status: lastStatus,
-      last_turn_error_code: lastTurn?.error_code || null,
-      last_completed_at: lastTurn?.completed_at || null,
-      lifecycle_generation: chat.lifecycle_generation,
+      waiting_approval: owner.phase === 'waiting_approval', pending_plan_count: owner.pending_plan_ids.length,
+      last_turn_id: lastTurn?.id || null, last_turn_status: lastStatus, last_turn_error_code: lastTurn?.error_code || null,
+      last_completed_at: lastTurn?.completed_at || null, lifecycle_generation: chat.lifecycle_generation,
     };
   }
   getAllChatsRuntimeState() {
@@ -666,100 +456,97 @@ export class ChatRuntime {
     attachmentNames = [],
     clientRequestId = null,
     insertAtFront = false,
+    retryFromTurnId = null,
+    sterileCloudConsult = false,
+    confirmSterileDeictic = false,
   }) {
     const trimmed = String(userText || '').trim();
-    const attIds = Array.isArray(attachmentIds) ? attachmentIds.map(String) : [];
+    let attIds = Array.isArray(attachmentIds) ? attachmentIds.map(String) : [];
     const attNames = Array.isArray(attachmentNames) ? attachmentNames.map(String) : [];
+    if (retryFromTurnId && attIds.length === 0) {
+      attIds = this.db.listAttachmentsForTurn(retryFromTurnId).map((a) => a.id);
+    }
+    const prevRetryTurn = retryFromTurnId ? this.db.getTurn(retryFromTurnId) : null;
+    const effSterileConsult = Boolean(sterileCloudConsult || prevRetryTurn?.disposition?.sterile_cloud_consult);
     if (!trimmed && attIds.length === 0) {
-      const err = new Error('Message text or attachment is required.');
-      err.statusCode = 400;
-      throw err;
+      throw Object.assign(new Error('Message text or attachment is required.'), { statusCode: 400 });
     }
     const chat = this.db.getChat(chatId);
-    if (!chat) {
-      const err = new Error('Chat not found.');
-      err.statusCode = 404;
-      throw err;
-    }
-    // Idempotency guard for rapid double-click / multi-tab retry of same client_request_id
+    if (!chat) throw Object.assign(new Error('Chat not found.'), { statusCode: 404 });
     if (clientRequestId) {
       const existing = this.db.findQueuedByClientRequestId(chatId, clientRequestId);
       if (existing) {
         return {
-          accepted: true,
-          deduplicated: true,
-          action: existing.status === 'dispatched' ? 'dispatched' : 'queued',
-          chat_id: chatId,
-          queue_item: existing,
-          turn_id: existing.dispatched_turn_id || null,
-          active_owner: this.getActiveLifecycleOwner(chatId),
-          queue_items: this.db.listQueueItems(chatId),
-          chat_runtime: this.getChatRuntimeState(chatId),
-          scheduler: this.scheduler.getSnapshot(),
+          accepted: true, deduplicated: true, action: existing.status === 'dispatched' ? 'dispatched' : 'queued',
+          chat_id: chatId, queue_item: existing, turn_id: existing.dispatched_turn_id || null,
+          active_owner: this.getActiveLifecycleOwner(chatId), queue_items: this.db.listQueueItems(chatId),
+          chat_runtime: this.getChatRuntimeState(chatId), scheduler: this.scheduler.getSnapshot(),
         };
       }
     }
-    const liveSettings = this.db.getSettings();
-    const pinnedProvider = String(chat.provider || liveSettings.default_provider || 'ollama').toLowerCase();
-    const pinnedModel =
-      chat.selected_model ||
-      (!isCloudProvider(pinnedProvider) &&
-      (!liveSettings.default_provider || liveSettings.default_provider === pinnedProvider)
-        ? liveSettings.default_model
-        : null);
-    if (!pinnedModel) {
-      const err = new Error(
-        pinnedProvider === 'openrouter'
-          ? 'No OpenRouter model selected for this chat. Select a model first.'
-          : pinnedProvider === 'local_openai'
-            ? 'No Local OpenAI model selected for this chat. Start LM Studio / llama-server first.'
-            : 'No model selected for this chat. Select an installed Ollama model first.',
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-    const providerClient = this.getProviderClient(pinnedProvider);
-    if (pinnedProvider === 'openrouter' && !providerClient.isConfigured()) {
-      const err = new Error('OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.');
-      err.statusCode = 400;
-      throw err;
-    }
-    // Validate attachment ownership cleanly (ignore any cross-chat attachment IDs)
-    const validAttIds = [];
-    const validAttNames = [];
+    const validAttIds = [], validAttNames = [], validAttObjs = [];
     for (let i = 0; i < attIds.length; i++) {
       const att = this.db.getAttachment(attIds[i]);
-      if (att && att.chat_id === chatId && !att.turn_id) {
+      if (att && att.chat_id === chatId && (!att.turn_id || Boolean(retryFromTurnId))) {
         validAttIds.push(att.id);
         validAttNames.push(attNames[i] || att.filename);
+        validAttObjs.push(att);
       }
     }
     if (!trimmed && validAttIds.length === 0) {
-      const err = new Error('Message text or valid pending attachment for this chat is required.');
-      err.statusCode = 400;
-      throw err;
+      throw Object.assign(new Error('Message text or valid pending attachment for this chat is required.'), { statusCode: 400 });
+    }
+    const liveSettings = this.db.getSettings();
+    let pinnedProvider = String(chat.provider || liveSettings.default_provider || 'ollama').toLowerCase();
+    let pinnedModel =
+      chat.selected_model ||
+      (pinnedProvider === 'vool_cloud'
+        ? 'vool/mind'
+        : !isCloudProvider(pinnedProvider) && (!liveSettings.default_provider || liveSettings.default_provider === pinnedProvider)
+          ? liveSettings.default_model
+          : null);
+    if (chat.routing_mode === 'vool_hybrid') {
+      const localProv = isCloudProvider(pinnedProvider) ? 'ollama' : pinnedProvider;
+      const gear = this.#getHardwareGear();
+      const localMod = (!isCloudProvider(pinnedProvider) && pinnedModel) || gear?.champion?.tag || liveSettings.default_model || null;
+      const validAttIdSet = new Set(validAttIds);
+      const priorChatAtts = this.db.listAttachmentsForChat(chatId).filter((a) => !validAttIdSet.has(a.id) && a.turn_id);
+      const hTarget = resolveHybridTurnTarget({
+        chat, priorTurns: this.db.listTurns(chatId), allToolCalls: this.db.listToolCallsForChat(chatId),
+        userText: trimmed, boundAttachments: validAttObjs, priorChatAttachments: priorChatAtts,
+        localModelInfo: this.getCachedModelInfoSync(localMod, localProv), hardwareGear: gear,
+        cloudConfigured: Boolean(this.voolCloud?.isConfigured()), cloudUsable: Boolean(this.voolCloud?.isConfigured()),
+        settings: liveSettings, sterileCloudConsult: effSterileConsult, confirmSterileDeictic: Boolean(confirmSterileDeictic),
+      });
+      if (hTarget.needsSterileConfirm) {
+        throw Object.assign(new Error('This prompt references earlier chat or file context ("this file / above"), which is excluded in a prompt-only VOOL Mind consult. Confirm prompt-only send or run locally.'), { statusCode: 409, errorCode: 'sterile_deictic_confirm_required' });
+      }
+      pinnedProvider = hTarget.provider;
+      pinnedModel = hTarget.model;
+    }
+    if (!pinnedModel) {
+      throw Object.assign(new Error(
+        pinnedProvider === 'openrouter' ? 'No OpenRouter model selected for this chat. Select a model first.'
+          : pinnedProvider === 'local_openai' ? 'No Local OpenAI model selected for this chat. Start LM Studio / llama-server first.'
+          : 'No model selected for this chat. Select an installed Ollama model first.',
+      ), { statusCode: 400 });
+    }
+    const providerClient = this.getProviderClient(pinnedProvider);
+    if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+      throw Object.assign(new Error(
+        pinnedProvider === 'vool_cloud' ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch this chat to Local Ollama.'
+          : 'OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.',
+      ), { statusCode: 400 });
     }
     const ownerBefore = this.getActiveLifecycleOwner(chatId);
     const settingsSnapshot = this.buildSubmissionSettingsSnapshot(liveSettings);
-
-    // Explicit user send unpauses the chat's queue so FIFO resumes smoothly
-    if (chat.queue_paused) {
-      this.db.setChatQueuePaused(chatId, false);
-    }
+    if (chat.queue_paused) this.db.setChatQueuePaused(chatId, false);
     const item = this.db.enqueueQueueItem({
-      chatId,
-      text: trimmed,
-      attachmentIds: validAttIds,
-      attachmentNames: validAttNames,
-      ownerTurnId: ownerBefore.turn_id,
-      provider: pinnedProvider,
-      selectedModel: pinnedModel,
-      toolsEnabled: Boolean(chat.tools_enabled),
-      webEnabled: Boolean(chat.web_enabled),
-      settingsSnapshot,
-      autoDispatch: true,
-      clientRequestId,
-      insertAtFront,
+      chatId, text: trimmed, attachmentIds: validAttIds, attachmentNames: validAttNames,
+      ownerTurnId: ownerBefore.turn_id, provider: pinnedProvider, selectedModel: pinnedModel,
+      toolsEnabled: Boolean(chat.tools_enabled), webEnabled: Boolean(chat.web_enabled),
+      settingsSnapshot, autoDispatch: true, clientRequestId, insertAtFront,
+      sterileCloudConsult: effSterileConsult, confirmSterileDeictic: Boolean(confirmSterileDeictic),
     });
     // Pump global deterministic scheduler synchronously BEFORE broadcasting queue_updated
     // so idle chats transition directly to streaming with ZERO transient "Queued" flash!
@@ -944,7 +731,7 @@ export class ChatRuntime {
     const turns = this.db.listTurns(chatId);
     const waiting = turns.filter(
       (t) =>
-        (t.status === 'waiting_approval' || t.status === 'needs_continuation') &&
+        (t.status === 'waiting_approval' || t.status === 'needs_continuation' || (!this.activeRuns.has(chatId) && t.status === 'streaming')) &&
         (!targetTurnId || t.id === targetTurnId),
     );
     const finalized = [];
@@ -964,6 +751,7 @@ export class ChatRuntime {
         assistantText: wt.assistant_text || '',
       });
       const providerCalls = this.db.listProviderCallsForTurn(wt.id);
+      const agg = aggregateTurnUsageAndRetries(providerCalls);
       const prevDisp = wt.disposition && typeof wt.disposition === 'object' ? { ...wt.disposition } : {};
       const rsTiming = prevDisp.resume_state?.timingState || null;
       const sumField = (field, divisor = 1) => {
@@ -975,8 +763,6 @@ export class ChatRuntime {
       const providerLoadMs = sumField('load_duration_ns', 1e6);
       const providerPromptEvalMs = sumField('prompt_eval_duration_ns', 1e6);
       const providerEvalMs = sumField('eval_duration_ns', 1e6);
-      const promptEvalCount = sumField('prompt_eval_count', 1);
-      const evalCount = sumField('eval_count', 1);
       const activeWorkMs = rsTiming?.prior_active_work_ms ?? sumField('wall_ms', 1) ?? null;
       const waitDelta =
         rsTiming?.paused_at_epoch_ms != null
@@ -986,14 +772,17 @@ export class ChatRuntime {
       const queueWaitMs = rsTiming?.queue_wait_ms || 0;
       const toolDurs = toolCalls.map((t) => t.duration_ms).filter((v) => typeof v === 'number' && Number.isFinite(v));
       const toolExecMs = toolCalls.length === 0 ? 0 : toolDurs.length > 0 ? toolDurs.reduce((a, b) => a + b, 0) : null;
-      const metricsJson = wt.metrics || {
+      const baseMetrics = {
         provider: wt.provider || 'ollama',
         provider_calls: providerCalls.length,
         tool_calls: toolCalls.length,
         tool_calls_ok: toolCalls.filter((t) => t.status === 'ok').length,
         tool_calls_failed: toolCalls.filter((t) => t.status === 'failed').length,
         tool_calls_denied: toolCalls.filter((t) => t.status === 'denied').length,
-        retries: providerCalls.filter((c) => c.retry_reason).length,
+        retries: agg.transport_retries + agg.semantic_continuations,
+        transport_retries: agg.transport_retries,
+        tool_continuations: agg.tool_continuations,
+        semantic_continuations: agg.semantic_continuations,
         ttft_ms: rsTiming?.first_segment_ttft_ms ?? providerCalls[0]?.ttft_ms ?? null,
         first_segment_ttft_ms: rsTiming?.first_segment_ttft_ms ?? providerCalls[0]?.ttft_ms ?? null,
         wall_ms: activeWorkMs,
@@ -1012,9 +801,19 @@ export class ChatRuntime {
           activeWorkMs !== null && providerTotalMs !== null
             ? Math.max(0, activeWorkMs - providerTotalMs - (toolExecMs || 0))
             : null,
-        prompt_eval_count: promptEvalCount,
-        eval_count: evalCount,
+        prompt_eval_count: agg.prompt_eval_count,
+        prompt_eval_coverage: agg.prompt_eval_coverage,
+        prompt_eval_cached_count: agg.prompt_eval_cached_count,
+        prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
+        cache_write_tokens: agg.cache_write_tokens,
+        cache_usage_coverage: agg.cache_usage_coverage,
+        provider_cost_usd: agg.provider_cost_usd,
+        provider_cost_coverage: agg.provider_cost_coverage,
+        usage_anomalies: agg.usage_anomalies,
+        eval_count: agg.eval_count,
+        provider_call_breakdown: formatProviderCallBreakdown(providerCalls),
       };
+      const metricsJson = wt.metrics ? { ...wt.metrics, ...(providerCalls.length > 0 ? baseMetrics : {}) } : baseMetrics;
       delete prevDisp.resume_state;
       prevDisp.pending_plan_id = null;
       prevDisp.record_integrity = 'intact';
@@ -1124,8 +923,30 @@ export class ChatRuntime {
         settled: false,
       };
     }
+    const uncertainPlanIds = [];
+    if (Array.isArray(revoked.in_flight_plans) && revoked.in_flight_plans.length > 0 && this.db.db) {
+      const updPlan = this.db.db.prepare(
+        `UPDATE operation_plans SET status = 'uncertain', result_json = ? WHERE id = ? AND status = 'executing'`,
+      );
+      const updTc = this.db.db.prepare(
+        `UPDATE tool_calls SET status = 'cancelled', error_code = ? WHERE plan_id = ? AND status IN ('waiting_approval', 'executing', 'pending')`,
+      );
+      const uncPayload = JSON.stringify({
+        ok: false,
+        error_code: 'orphaned_executing_plan',
+        error: `Orphaned executing plan reconciled to uncertain during cancel (${reason}).`,
+      });
+      for (const p of revoked.in_flight_plans) {
+        const ch = updPlan.run(uncPayload, p.id);
+        if (!ch || ch.changes > 0) {
+          uncertainPlanIds.push(p.id);
+          try { updTc.run(reason, p.id); } catch {}
+        }
+      }
+    }
     const finalized = this.#finalizeWaitingTurnsCancelled(chatId, reason, turnId);
-    const didCancel = finalized.length > 0 || revoked.revoked_plan_ids.length > 0 || cancelledWaiters > 0;
+    const didCancel =
+      finalized.length > 0 || revoked.revoked_plan_ids.length > 0 || uncertainPlanIds.length > 0 || cancelledWaiters > 0;
     const lastTurn = finalized.length > 0 ? finalized[finalized.length - 1] : null;
     if (didCancel || pauseQueue) {
       this.emitGlobalEvent('queue_updated', {
@@ -1140,10 +961,16 @@ export class ChatRuntime {
       cancelled: didCancel,
       turn_id: lastTurn ? lastTurn.id : null,
       revoked_plan_ids: revoked.revoked_plan_ids,
-      in_flight_plan_ids: revoked.in_flight_plan_ids,
+      in_flight_plan_ids: uncertainPlanIds.length > 0 ? [] : revoked.in_flight_plan_ids,
       committed_plan_ids: [],
-      interrupted_plan_ids: [],
-      effect_outcome: revoked.revoked_plan_ids.length > 0 ? 'revoked_before_execution' : 'none',
+      interrupted_plan_ids: uncertainPlanIds,
+      uncertain_plan_ids: uncertainPlanIds,
+      effect_outcome:
+        uncertainPlanIds.length > 0
+          ? 'orphaned_marked_uncertain'
+          : revoked.revoked_plan_ids.length > 0
+            ? 'revoked_before_execution'
+            : 'none',
       lifecycle_generation: revoked.lifecycle_generation,
       settled: true,
       turn: lastTurn,
@@ -1209,6 +1036,20 @@ export class ChatRuntime {
   async continueTurn({ chatId, turnId, extraSteps = 8, onEvent = () => {} }) {
     const turn = this.db.getTurn(turnId);
     if (turn && turn.status === 'partial' && turn.error_code === 'output_token_limit') {
+      const chat = this.db.getChat(chatId);
+      if (
+        !turn.disposition?.sterile_cloud_consult &&
+        chat?.tools_enabled &&
+        this.toolExecutor &&
+        typeof this.toolExecutor.continueTruncatedToolTurn === 'function'
+      ) {
+        return this.toolExecutor.continueTruncatedToolTurn({
+          chatId,
+          turnId,
+          chatRuntime: this,
+          onEvent,
+        });
+      }
       return this.#continueTruncatedOutputTurn({ chatId, turn, onEvent });
     }
     if (!this.toolExecutor) {
@@ -1258,16 +1099,12 @@ export class ChatRuntime {
     let finalSlotStatus = 'completed';
     try {
       const preSettings = this.db.getSettings();
-      const pinnedCloudBaseUrl =
-        pinnedProvider === 'openrouter'
-          ? resolveEffectiveCloudBaseUrl({ config: this.config, settings: preSettings })
-          : pinnedProvider === 'local_openai'
-            ? resolveEffectiveLocalOpenAiBaseUrl({
-                config: this.config,
-                settings: preSettings,
-                pinnedBaseUrl: this.localOpenAi?.baseUrl || null,
-              })
-            : null;
+      const pinnedCloudBaseUrl = resolveEffectiveProviderBaseUrl({
+        provider: pinnedProvider,
+        config: this.config,
+        settings: preSettings,
+        localOpenAiBaseUrl: this.localOpenAi?.baseUrl || null,
+      });
       const resourceKey = resolveResourceKey({
         provider: pinnedProvider,
         config: this.config,
@@ -1320,6 +1157,14 @@ export class ChatRuntime {
       const modelInfo = await this.findModelInfo(pinnedModel, pinnedProvider);
       if (pinnedProvider === 'ollama' && typeof this.ollama?.unloadOtherLoadedModels === 'function') {
         await this.ollama.unloadOtherLoadedModels(pinnedModel);
+      } else if (
+        !process.env.NODE_TEST_CONTEXT &&
+        process.platform === 'win32' &&
+        os.totalmem() < 11.5 * 1024 ** 3 &&
+        isCloudProvider(pinnedProvider) &&
+        typeof this.ollama?.unloadOtherLoadedModels === 'function'
+      ) {
+        await this.ollama.unloadOtherLoadedModels('__cloud_turn__').catch(() => {});
       }
       const priorTurns = this.db.listTurns(chatId).filter((t) => t.seq < turn.seq);
       const priorPartial = String(turn.assistant_text || '');
@@ -1347,10 +1192,23 @@ export class ChatRuntime {
             'Your previous response stopped mid-way because it reached the output token limit. Continue seamlessly from exactly where you left off without repeating earlier sections and without calling tools.',
         },
       ];
-      const systemPrompt = this.#buildToolDisabledSystemPrompt(settings, pinnedProvider, turn.user_text);
+      const sanitizeContCloud = shouldScrubCloudHistory(pinnedProvider, settings, this.continuity);
+      const contHistoryTurns = isCloudProvider(pinnedProvider) && this.toolExecutor
+        ? this.toolExecutor.scrubPriorTurnsForCloud(priorTurns, { sanitizeCloudMemory: sanitizeContCloud, sanitizeCloudSensitiveOnly: !sanitizeContCloud })
+        : priorTurns;
+      const isSterileCont = Boolean(turn.disposition?.sterile_cloud_consult);
+      const isExpCloudCont = isCloudProvider(pinnedProvider) && (settings.provider_prompt_caching || 'auto') !== 'off';
+      const contEpochFloorSeq =
+        isSterileCont || !isExpCloudCont
+          ? 0
+          : this.#resolvePersistedEpochFloorSeq(priorTurns, pinnedProvider, ctxInfo.effective_context);
+      const systemPrompt = this.#buildToolDisabledSystemPrompt(settings, pinnedProvider, turn.user_text, {
+        suppressLocalAutoKyu: Boolean(!isCloudProvider(pinnedProvider) && chat.routing_mode === 'vool_hybrid' && turn.disposition?.kyu_clean),
+        skipGlobalRules: isSterileCont,
+      });
       const budget = fitConversationToBudget({
         systemPrompt,
-        historyTurns: priorTurns,
+        historyTurns: isSterileCont ? [] : contHistoryTurns,
         activeMessages,
         tools: null, // Strictly zero tools -> impossible to replay mutations!
         effectiveContext: ctxInfo.effective_context,
@@ -1358,7 +1216,9 @@ export class ChatRuntime {
         capacityVerified: ctxInfo.capacity_verified,
         ctxSource: ctxInfo.source,
         nativeContextLength: ctxInfo.native_context_length,
-        sanitizeCloud: isCloudProvider(pinnedProvider) && !(this.continuity ? (this.continuity.getPolicies(settings).memory_policy !== 'off' && this.continuity.getPolicies(settings).cloud_memory_policy === 'ordinary_only') : (settings.memory_policy !== 'off' && settings.cloud_memory_policy === 'ordinary_only')),
+        sanitizeCloud: sanitizeContCloud,
+        epochFloorTurnSeq: contEpochFloorSeq,
+        hysteresisRatio: isExpCloudCont ? 0.72 : 1.0,
       });
       const startedAt = performance.now();
       this.db.updateTurn(turn.id, { status: 'streaming', error_code: null, error_message: null });
@@ -1390,10 +1250,10 @@ export class ChatRuntime {
         cacheMode: isCloudProvider(pinnedProvider) ? settings.provider_prompt_caching || 'auto' : 'off',
         systemPrefixSplit: null,
         beforeAttempt:
-          pinnedProvider === 'openrouter'
+          pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud'
             ? ({ attempt }) => {
                 if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
-                  const err = new Error('OpenRouter API key was removed before retry.');
+                  const err = new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : 'OpenRouter API key was removed before retry.');
                   err.statusCode = 400;
                   err.errorCode = 'provider_not_configured';
                   throw err;
@@ -1409,12 +1269,14 @@ export class ChatRuntime {
           num_ctx: ctxInfo.effective_context,
           temperature: settings.temperature,
           num_predict: outBudget.tokens,
+          clientResumed: true,
+          resumeLane: turn.disposition?.routed_lane || null,
         },
         keepAlive:
           settings.keep_alive !== null && settings.keep_alive !== undefined && settings.keep_alive !== ''
             ? settings.keep_alive
             : pinnedProvider === 'ollama'
-              ? '15m'
+              ? resolveDefaultLocalKeepAlive()
               : null,
         think: thinkParam,
         signal: controller.signal,
@@ -1456,116 +1318,40 @@ export class ChatRuntime {
 
       const callIndex = this.db.listProviderCallsForTurn(turn.id).length + 1;
       this.db.recordProviderCall({
-        turn_id: turn.id,
-        chat_id: chatId,
-        call_index: callIndex,
-        role: 'output_continuation',
-        provider: pinnedProvider,
-        requested_model: pinnedModel,
-        reported_model: streamRes.reportedModel || turn.reported_model,
-        model_digest: turn.model_digest,
-        num_ctx: ctxInfo.effective_context,
-        ctx_source: ctxInfo.source,
-        tools_offered_count: 0,
-        schema_tokens_est: 0,
-        prompt_tokens_est: budget.total_input_tokens_est,
-        prompt_eval_count: streamRes.usage.prompt_eval_count,
-        prompt_eval_cached_count: streamRes.usage.prompt_eval_cached_count ?? null,
-        prompt_eval_uncached_count: streamRes.usage.prompt_eval_uncached_count ?? null,
-        cache_write_tokens: streamRes.usage.cache_write_tokens ?? null,
-        provider_cost_usd: streamRes.usage.provider_cost_usd ?? null,
-        cache_strategy: streamRes.cacheStrategy || null,
-        prefix_hash: contPrefixMetrics.prefix_hash,
-        estimated_reusable_prefix_tokens: contPrefixMetrics.estimated_reusable_prefix_tokens,
-        eval_count: streamRes.usage.eval_count,
-        load_duration_ns: streamRes.usage.load_duration_ns,
-        prompt_eval_duration_ns: streamRes.usage.prompt_eval_duration_ns,
-        eval_duration_ns: streamRes.usage.eval_duration_ns,
-        total_duration_ns: streamRes.usage.total_duration_ns,
-        ttft_ms: streamRes.ttftMs,
-        wall_ms: streamRes.wallMs,
-        finish_reason: streamRes.doneReason,
-        retry_reason: streamRes.lastRetryReason || null,
-        continuation_reason: 'output_token_limit_continuation',
-        transport_retry_count: Number(streamRes.retryCount || 0),
-        usage_anomaly_json: streamRes.usage.usage_anomaly ? JSON.stringify(streamRes.usage.usage_anomaly) : null,
-        status: nextStatus,
-        error_message: nextErrMsg,
+        turn_id: turn.id, chat_id: chatId, call_index: callIndex, role: 'output_continuation', provider: pinnedProvider,
+        requested_model: pinnedModel, reported_model: streamRes.reportedModel || turn.reported_model, model_digest: turn.model_digest,
+        num_ctx: ctxInfo.effective_context, ctx_source: ctxInfo.source, tools_offered_count: 0, schema_tokens_est: 0,
+        prompt_tokens_est: budget.total_input_tokens_est, prompt_eval_count: streamRes.usage.prompt_eval_count,
+        prompt_eval_cached_count: streamRes.usage.prompt_eval_cached_count ?? null, prompt_eval_uncached_count: streamRes.usage.prompt_eval_uncached_count ?? null,
+        cache_write_tokens: streamRes.usage.cache_write_tokens ?? null, provider_cost_usd: streamRes.usage.provider_cost_usd ?? null,
+        cache_strategy: streamRes.cacheStrategy || null, prefix_hash: contPrefixMetrics.prefix_hash,
+        estimated_reusable_prefix_tokens: contPrefixMetrics.estimated_reusable_prefix_tokens, eval_count: streamRes.usage.eval_count,
+        load_duration_ns: streamRes.usage.load_duration_ns, prompt_eval_duration_ns: streamRes.usage.prompt_eval_duration_ns,
+        eval_duration_ns: streamRes.usage.eval_duration_ns, total_duration_ns: streamRes.usage.total_duration_ns,
+        ttft_ms: streamRes.ttftMs, wall_ms: streamRes.wallMs, finish_reason: streamRes.doneReason,
+        retry_reason: streamRes.lastRetryReason || null, continuation_reason: 'output_token_limit_continuation',
+        transport_retry_count: Number(streamRes.retryCount || 0), usage_anomaly_json: streamRes.usage.usage_anomaly ? JSON.stringify(streamRes.usage.usage_anomaly) : null,
+        routed_lane: streamRes.voolTelemetry?.routedLane || null, cache_shield: streamRes.voolTelemetry?.cacheShield || null,
+        fuel_mode: streamRes.voolTelemetry?.fuelMode || null, route_reason: streamRes.voolTelemetry?.routeReason || null,
+        status: nextStatus, error_message: nextErrMsg,
       });
-      const allCalls = this.db.listProviderCallsForTurn(turn.id);
-      const agg = aggregateTurnUsageAndRetries(allCalls);
-      const prevMetrics = turn.metrics || {};
-      const segMs = Math.round(performance.now() - startedAt);
+      const allCalls = this.db.listProviderCallsForTurn(turn.id), agg = aggregateTurnUsageAndRetries(allCalls);
+      const prevMetrics = turn.metrics || {}, segMs = Math.round(performance.now() - startedAt);
       const nextQueueWait = (prevMetrics.queue_wait_ms || 0) + (slotLease ? slotLease.queueWaitMs : 0);
       const nextActiveWork = (prevMetrics.active_work_ms || prevMetrics.wall_ms || 0) + segMs;
       const nextMetrics = {
-        ...prevMetrics,
-        provider_calls: allCalls.length,
-        retries: agg.transport_retries + agg.semantic_continuations,
-        transport_retries: agg.transport_retries,
-        tool_continuations: agg.tool_continuations,
-        semantic_continuations: agg.semantic_continuations,
-        active_work_ms: nextActiveWork,
-        wall_ms: nextActiveWork,
-        queue_wait_ms: nextQueueWait,
+        ...prevMetrics, provider_calls: allCalls.length, retries: agg.transport_retries + agg.semantic_continuations,
+        transport_retries: agg.transport_retries, tool_continuations: agg.tool_continuations, semantic_continuations: agg.semantic_continuations,
+        active_work_ms: nextActiveWork, wall_ms: nextActiveWork, queue_wait_ms: nextQueueWait,
         end_to_end_wall_ms: nextActiveWork + (prevMetrics.approval_wait_ms || 0) + nextQueueWait,
-        prompt_eval_count: agg.prompt_eval_count,
-        prompt_eval_coverage: agg.prompt_eval_coverage,
-        prompt_eval_cached_count: agg.prompt_eval_cached_count,
-        prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
-        cache_write_tokens: agg.cache_write_tokens,
-        cache_usage_coverage: agg.cache_usage_coverage,
-        provider_cost_usd: agg.provider_cost_usd,
-        provider_cost_coverage: agg.provider_cost_coverage,
-        usage_anomalies: agg.usage_anomalies,
-        eval_count: agg.eval_count,
-        finish_reason: streamRes.doneReason,
-        provider_call_breakdown: allCalls.map((c) => {
-          const cr = classifyCallReason(c.retry_reason);
-          const tRetries =
-            typeof c.transport_retry_count === 'number' && Number.isFinite(c.transport_retry_count)
-              ? c.transport_retry_count
-              : cr.kind === 'transport_retry'
-                ? 1
-                : 0;
-          const contReason = c.continuation_reason || (cr.kind === 'semantic_continuation' ? cr.label : null);
-          return {
-            call_index: c.call_index,
-            role: c.role,
-            provider: c.provider,
-            tools_offered_count: c.tools_offered_count,
-            schema_tokens_est: c.schema_tokens_est,
-            prompt_tokens_est: c.prompt_tokens_est,
-            prompt_eval_count: c.prompt_eval_count,
-            prompt_eval_cached_count: c.prompt_eval_cached_count ?? null,
-            prompt_eval_uncached_count: c.prompt_eval_uncached_count ?? null,
-            cache_write_tokens: c.cache_write_tokens ?? null,
-            provider_cost_usd: c.provider_cost_usd ?? null,
-            usage_anomaly: c.usage_anomaly ?? null,
-            cache_strategy: c.cache_strategy ?? null,
-            prefix_hash: c.prefix_hash ?? null,
-            estimated_reusable_prefix_tokens: c.estimated_reusable_prefix_tokens ?? null,
-            eval_count: c.eval_count,
-            ttft_ms: c.ttft_ms,
-            wall_ms: c.wall_ms,
-            provider_total_ms: c.total_duration_ns != null ? Math.round(c.total_duration_ns / 1e6) : null,
-            load_ms: c.load_duration_ns != null ? Math.round(c.load_duration_ns / 1e6) : null,
-            prompt_eval_ms: c.prompt_eval_duration_ns != null ? Math.round(c.prompt_eval_duration_ns / 1e6) : null,
-            eval_ms: c.eval_duration_ns != null ? Math.round(c.eval_duration_ns / 1e6) : null,
-            retry_reason: c.retry_reason || null,
-            transport_retry_count: tRetries,
-            continuation_reason: contReason,
-            retry_kind:
-              tRetries > 0 && contReason
-                ? 'transport_and_continuation'
-                : tRetries > 0
-                  ? 'transport_retry'
-                  : contReason
-                    ? 'semantic_continuation'
-                    : null,
-          };
-        }),
+        prompt_eval_count: agg.prompt_eval_count, prompt_eval_coverage: agg.prompt_eval_coverage,
+        prompt_eval_cached_count: agg.prompt_eval_cached_count, prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
+        cache_write_tokens: agg.cache_write_tokens, cache_usage_coverage: agg.cache_usage_coverage,
+        provider_cost_usd: agg.provider_cost_usd, provider_cost_coverage: agg.provider_cost_coverage,
+        usage_anomalies: agg.usage_anomalies, eval_count: agg.eval_count, finish_reason: streamRes.doneReason,
+        provider_call_breakdown: formatProviderCallBreakdown(allCalls),
       };
+      const contRoutedLane = streamRes.voolTelemetry?.routedLane || turn.disposition?.routed_lane || null;
       const nextDisp = {
         ...(turn.disposition || {}),
         fulfillment: nextStatus,
@@ -1573,17 +1359,15 @@ export class ChatRuntime {
         finish_reason: streamRes.doneReason,
         truncated_output: stillTruncated,
         output_token_cap: outBudget.tokens,
+        ...(contRoutedLane ? { routed_lane: contRoutedLane } : {}),
+        ...(isExpCloudCont && budget.epoch_floor_seq > 0
+          ? { epoch_floor: { seq: budget.epoch_floor_seq, ctx: Number(budget.effective_context || 0) } }
+          : {}),
       };
       const saved = this.db.updateTurn(turn.id, {
-        assistant_text: combinedText,
-        thinking_text: combinedThinking,
-        status: nextStatus,
-        error_code: nextErrCode,
-        error_message: nextErrMsg,
-        truncated: Boolean(turn.truncated || stillTruncated),
-        metrics_json: nextMetrics,
-        disposition_json: nextDisp,
-        completed_at: nowIso(),
+        assistant_text: combinedText, thinking_text: combinedThinking, status: nextStatus, error_code: nextErrCode,
+        error_message: nextErrMsg, truncated: Boolean(turn.truncated || stillTruncated), metrics_json: nextMetrics,
+        disposition_json: nextDisp, completed_at: nowIso(),
       });
       if (nextStatus === 'cancelled') emit('turn_cancelled', { turn: saved });
       else if (nextStatus === 'failed') emit('turn_error', { turn: saved, error_code: nextErrCode, message: nextErrMsg });
@@ -1601,63 +1385,79 @@ export class ChatRuntime {
     queueItemId = null,
     pinnedSubmission = null,
     preacquiredLease = null,
+    retryFromTurnId = null,
+    sterileCloudConsult = false,
+    confirmSterileDeictic = false,
     onEvent = () => {},
   }) {
     const trimmed = String(userText || '').trim();
-    if (!trimmed && (!Array.isArray(attachmentIds) || attachmentIds.length === 0)) {
+    let effAttachmentIds = Array.isArray(attachmentIds) ? attachmentIds.map(String) : [];
+    if (retryFromTurnId && effAttachmentIds.length === 0) {
+      effAttachmentIds = this.db.listAttachmentsForTurn(retryFromTurnId).map((a) => a.id);
+    }
+    if (!trimmed && effAttachmentIds.length === 0) {
       preacquiredLease?.release('rejected');
-      const err = new Error('Message cannot be empty.');
-      err.statusCode = 400;
-      throw err;
+      throw Object.assign(new Error('Message cannot be empty.'), { statusCode: 400 });
     }
     const chatAtSubmit = this.db.getChat(chatId);
     if (!chatAtSubmit) {
       preacquiredLease?.release('skipped');
-      const err = new Error('Chat not found.');
-      err.statusCode = 404;
-      throw err;
+      throw Object.assign(new Error('Chat not found.'), { statusCode: 404 });
     }
     const activeOwner = this.getActiveLifecycleOwner(chatId);
     if (activeOwner.active) {
       preacquiredLease?.release('rejected');
-      const err = new Error(
-        activeOwner.phase === 'waiting_approval'
-          ? 'A pending approval turn owns this chat. Approve, deny, or explicitly cancel it before starting a new turn.'
-          : activeOwner.phase === 'executing_effect'
-            ? 'An approved operation is currently executing in this chat. Wait for it to finish or cancel it first.'
-            : 'A turn already owns this chat. Queue your message or stop the active turn first.',
-      );
-      err.statusCode = 409;
-      err.errorCode = 'chat_owner_active';
-      err.activeOwner = activeOwner;
-      throw err;
+      throw Object.assign(new Error(
+        activeOwner.phase === 'waiting_approval' ? 'A pending approval turn owns this chat. Approve, deny, or explicitly cancel it before starting a new turn.'
+          : activeOwner.phase === 'executing_effect' ? 'An approved operation is currently executing in this chat. Wait for it to finish or cancel it first.'
+          : 'A turn already owns this chat. Queue your message or stop the active turn first.',
+      ), { statusCode: 409, errorCode: 'chat_owner_active', activeOwner });
     }
     const initialSettings = this.db.getSettings();
-    const pinnedProvider = String(
-      pinnedSubmission?.provider || chatAtSubmit.provider || initialSettings.default_provider || 'ollama',
-    ).toLowerCase();
-    const pinnedModel =
+    const prevRetryTurn = retryFromTurnId ? this.db.getTurn(retryFromTurnId) : null;
+    const effSterileReq = Boolean(sterileCloudConsult || pinnedSubmission?.sterile_cloud_consult || prevRetryTurn?.disposition?.sterile_cloud_consult);
+    const effConfirmDeicticReq = Boolean(confirmSterileDeictic || pinnedSubmission?.confirm_sterile_deictic);
+    let pinnedProvider = String(pinnedSubmission?.provider || chatAtSubmit.provider || initialSettings.default_provider || 'ollama').toLowerCase();
+    let pinnedModel =
       pinnedSubmission?.selected_model ||
       chatAtSubmit.selected_model ||
-      (!isCloudProvider(pinnedProvider) &&
-      (!initialSettings.default_provider || initialSettings.default_provider === pinnedProvider)
-        ? initialSettings.default_model
-        : null);
+      (pinnedProvider === 'vool_cloud' ? 'vool/mind'
+        : !isCloudProvider(pinnedProvider) && (!initialSettings.default_provider || initialSettings.default_provider === pinnedProvider)
+          ? initialSettings.default_model : null);
+    if (chatAtSubmit.routing_mode === 'vool_hybrid' && !pinnedSubmission?.provider) {
+      const preAtts = effAttachmentIds.map((id) => this.db.getAttachment(id)).filter((a) => a && a.chat_id === chatId);
+      const preAttIdSet = new Set(preAtts.map((a) => a.id));
+      const prePriorAtts = this.db.listAttachmentsForChat(chatId).filter((a) => !preAttIdSet.has(a.id) && a.turn_id);
+      const gear = this.#getHardwareGear();
+      const baseLp = isCloudProvider(pinnedProvider) ? 'ollama' : pinnedProvider;
+      const baseLm = (!isCloudProvider(pinnedProvider) && pinnedModel) || gear?.champion?.tag || initialSettings.default_model || null;
+      const preH = resolveHybridTurnTarget({
+        chat: chatAtSubmit, priorTurns: this.db.listTurns(chatId), allToolCalls: this.db.listToolCallsForChat(chatId),
+        userText: trimmed, boundAttachments: preAtts, priorChatAttachments: prePriorAtts, localModelInfo: this.getCachedModelInfoSync(baseLm, baseLp),
+        hardwareGear: gear, cloudConfigured: Boolean(this.voolCloud?.isConfigured()), cloudUsable: Boolean(this.voolCloud?.isConfigured()),
+        settings: initialSettings, sterileCloudConsult: effSterileReq, confirmSterileDeictic: effConfirmDeicticReq,
+      });
+      if (preH.needsSterileConfirm) {
+        preacquiredLease?.release('rejected');
+        throw Object.assign(new Error('This prompt references earlier chat or file context ("this file / above"), which is excluded in a prompt-only VOOL Mind consult. Confirm prompt-only send or run locally.'), { statusCode: 409, errorCode: 'sterile_deictic_confirm_required' });
+      }
+      pinnedProvider = preH.provider;
+      pinnedModel = preH.model;
+    }
     if (!pinnedModel) {
       preacquiredLease?.release('rejected');
-      const err = new Error(
-        pinnedProvider === 'openrouter'
-          ? 'No OpenRouter model selected for this chat. Select a model first.'
-          : pinnedProvider === 'local_openai'
-            ? 'No Local OpenAI model selected for this chat. Start LM Studio / llama-server first.'
-            : 'No model selected for this chat. Select an installed Ollama model first.',
-      );
-      err.statusCode = 400;
-      throw err;
+      throw Object.assign(new Error(
+        pinnedProvider === 'openrouter' ? 'No OpenRouter model selected for this chat. Select a model first.'
+          : pinnedProvider === 'local_openai' ? 'No Local OpenAI model selected for this chat. Start LM Studio / llama-server first.'
+          : 'No model selected for this chat. Select an installed Ollama model first.',
+      ), { statusCode: 400 });
     }
-    // Strict provider isolation: never fall back silently to cloud or local!
-    const providerClient = this.getProviderClient(pinnedProvider);
-    if (pinnedProvider === 'openrouter' && !providerClient.isConfigured()) {
+    let providerClient = this.getProviderClient(pinnedProvider);
+    if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+      const notCfgMsg =
+        pinnedProvider === 'vool_cloud'
+          ? 'VOOL Spark is not configured yet. Click Get VOOL Spark or switch this chat to Local Ollama.'
+          : 'OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.';
       if (queueItemId) {
         const failedTurn = this.db.createTurn({
           chatId,
@@ -1670,7 +1470,7 @@ export class ChatRuntime {
         const savedFail = this.db.updateTurn(failedTurn.id, {
           status: 'failed',
           error_code: 'provider_not_configured',
-          error_message: 'OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.',
+          error_message: notCfgMsg,
           metrics_json: {
             provider: pinnedProvider,
             provider_calls: 0,
@@ -1682,7 +1482,12 @@ export class ChatRuntime {
             approval_wait_ms: 0,
             end_to_end_wall_ms: preacquiredLease ? preacquiredLease.queueWaitMs : 0,
           },
-          disposition_json: { record_integrity: 'intact', fulfillment: 'failed', reason: 'provider_not_configured' },
+          disposition_json: {
+            record_integrity: 'intact',
+            fulfillment: 'failed',
+            reason: 'provider_not_configured',
+            ...(effSterileReq ? { sterile_cloud_consult: true } : {}),
+          },
           completed_at: nowIso(),
         });
         this.emitGlobalEvent('queue_updated', { chat_id: chatId, queue_items: this.db.listQueueItems(chatId) });
@@ -1691,7 +1496,7 @@ export class ChatRuntime {
         return savedFail;
       }
       preacquiredLease?.release('rejected');
-      const err = new Error('OpenRouter API key is not configured. Configure it in Settings or switch this chat to Local Ollama.');
+      const err = new Error(notCfgMsg);
       err.statusCode = 400;
       throw err;
     }
@@ -1714,32 +1519,17 @@ export class ChatRuntime {
     let finalSlotStatus = 'completed';
 
     try {
-      // Acquire global resource slot deterministically BEFORE building history or calling provider!
-      const pinnedCloudBaseUrl =
-        pinnedProvider === 'openrouter'
-          ? resolveEffectiveCloudBaseUrl({
-              config: this.config,
-              settings: initialSettings,
-              pinnedBaseUrl: pinnedSubmission?.settings_snapshot?.openrouter_base_url || null,
-            })
-          : pinnedProvider === 'local_openai'
-            ? resolveEffectiveLocalOpenAiBaseUrl({
-                config: this.config,
-                settings: initialSettings,
-                pinnedBaseUrl:
-                  pinnedSubmission?.settings_snapshot?.local_openai_base_url ||
-                  this.localOpenAi?.baseUrl ||
-                  null,
-              })
-            : null;
-      const resourceKey =
-        slotLease?.resourceKey ||
-        resolveResourceKey({
-          provider: pinnedProvider,
-          config: this.config,
-          settings: initialSettings,
-          pinnedBaseUrl: pinnedCloudBaseUrl,
-        });
+      let pinnedCloudBaseUrl = resolveEffectiveProviderBaseUrl({
+        provider: pinnedProvider,
+        config: this.config,
+        settings: initialSettings,
+        pinnedBaseUrl:
+          pinnedProvider === 'openrouter' ? pinnedSubmission?.settings_snapshot?.openrouter_base_url || null
+            : pinnedProvider === 'vool_cloud' ? pinnedSubmission?.settings_snapshot?.vool_cloud_base_url || null
+            : pinnedProvider === 'local_openai' ? pinnedSubmission?.settings_snapshot?.local_openai_base_url || null : null,
+        localOpenAiBaseUrl: this.localOpenAi?.baseUrl || null,
+      });
+      let resourceKey = slotLease?.resourceKey || resolveResourceKey({ provider: pinnedProvider, config: this.config, settings: initialSettings, pinnedBaseUrl: pinnedCloudBaseUrl });
       if (!slotLease) {
         try {
           slotLease = await this.scheduler.acquireSlot({
@@ -1788,16 +1578,64 @@ export class ChatRuntime {
       }
       const liveSettings = this.db.getSettings();
       const settings = this.mergeSubmissionWithLiveSettings(liveSettings, pinnedSubmission?.settings_snapshot);
-      if (pinnedProvider === 'openrouter') {
-        if (!providerClient.isConfigured()) {
-          const err = new Error('OpenRouter API key was removed before dispatch. Configure it in Settings or switch to Local Ollama.');
-          err.statusCode = 400;
-          throw err;
+      const priorTurns = this.db.listTurns(chatId);
+      let hybridDecision = null, baseLocalProv = 'ollama', baseLocalModel = null, localModelInfoForHybrid = null;
+      if (chat.routing_mode === 'vool_hybrid') {
+        const gear = this.#getHardwareGear();
+        baseLocalProv = isCloudProvider(chat.provider) ? 'ollama' : String(chat.provider || 'ollama').toLowerCase();
+        baseLocalModel = (!isCloudProvider(chat.provider) && chat.selected_model) || gear?.champion?.tag || settings.default_model || null;
+        localModelInfoForHybrid = baseLocalModel
+          ? (this.getCachedModelInfoSync(baseLocalModel, baseLocalProv) || await this.findModelInfo(baseLocalModel, baseLocalProv, { allowStale: true }))
+          : null;
+        const dispAtts = effAttachmentIds.map((id) => this.db.getAttachment(id)).filter((a) => a && a.chat_id === chatId);
+        const dispAttIdSet = new Set(dispAtts.map((a) => a.id));
+        const dispPriorAtts = this.db.listAttachmentsForChat(chatId).filter((a) => !dispAttIdSet.has(a.id) && a.turn_id);
+        hybridDecision = resolveHybridTurnTarget({
+          chat, priorTurns, allToolCalls: this.db.listToolCallsForChat(chatId),
+          userText: trimmed, boundAttachments: dispAtts, priorChatAttachments: dispPriorAtts, localModelInfo: localModelInfoForHybrid,
+          hardwareGear: gear, cloudConfigured: Boolean(this.voolCloud?.isConfigured()), cloudUsable: Boolean(this.voolCloud?.isConfigured()),
+          settings, sterileCloudConsult: effSterileReq, confirmSterileDeictic: effConfirmDeicticReq,
+        });
+        if (hybridDecision.needsSterileConfirm) {
+          throw Object.assign(new Error('Prompt references earlier chat/file context excluded in prompt-only consult.'), { statusCode: 409, errorCode: 'sterile_deictic_confirm_required' });
+        }
+        if (hybridDecision.provider !== pinnedProvider || hybridDecision.model !== pinnedModel) {
+          pinnedProvider = hybridDecision.provider;
+          pinnedModel = hybridDecision.model;
+          providerClient = this.getProviderClient(pinnedProvider);
+          pinnedCloudBaseUrl = resolveEffectiveProviderBaseUrl({ provider: pinnedProvider, config: this.config, settings, localOpenAiBaseUrl: this.localOpenAi?.baseUrl || null });
+          const nextResKey = resolveResourceKey({ provider: pinnedProvider, config: this.config, settings, pinnedBaseUrl: pinnedCloudBaseUrl });
+          if (slotLease && nextResKey !== resourceKey) {
+            const prevLease = slotLease;
+            slotLease = null;
+            prevLease.release('retargeted_hybrid');
+            try {
+              slotLease = await this.scheduler.acquireSlot({
+                resourceKey: nextResKey, chatId, queueItemId, kind: 'turn', provider: pinnedProvider,
+                model: pinnedModel, sendSeq: pinnedSubmission?.global_seq ?? null, signal: controller.signal,
+              });
+            } catch (retargetErr) {
+              if (retargetErr?.name === 'AbortError' || runState.cancelled) {
+                finalSlotStatus = 'cancelled';
+                return null;
+              }
+              throw retargetErr;
+            }
+            queueWaitMs += slotLease.queueWaitMs;
+            resourceKey = nextResKey;
+          }
         }
       }
-
-      const toolsEnabled =
-        pinnedSubmission?.tools_enabled !== null && pinnedSubmission?.tools_enabled !== undefined
+      if ((pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud') && !providerClient.isConfigured()) {
+        throw Object.assign(new Error(
+          pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before dispatch. Configure it or switch to Local Ollama.'
+            : 'OpenRouter API key was removed before dispatch. Configure it in Settings or switch to Local Ollama.',
+        ), { statusCode: 400 });
+      }
+      const isSterileConsult = Boolean(hybridDecision?.sterileConsult);
+      const toolsEnabled = isSterileConsult
+        ? false
+        : pinnedSubmission?.tools_enabled !== null && pinnedSubmission?.tools_enabled !== undefined
           ? Boolean(pinnedSubmission.tools_enabled)
           : Boolean(chat.tools_enabled);
       const webEnabled =
@@ -1805,31 +1643,16 @@ export class ChatRuntime {
           ? Boolean(pinnedSubmission.web_enabled)
           : Boolean(chat.web_enabled);
       const effectiveChat = {
-        ...chat,
-        provider: pinnedProvider,
-        selected_model: pinnedModel,
-        tools_enabled: toolsEnabled,
-        web_enabled: webEnabled,
+        ...chat, provider: pinnedProvider, selected_model: pinnedModel, tools_enabled: toolsEnabled, web_enabled: webEnabled,
       };
-
       runState.phase = 'streaming';
       turnStartedAt = performance.now();
-
-      // Synchronous 0ms cache lookup FIRST so createTurn + markQueueItemDispatched + turn_started
-      // execute synchronously BEFORE any network await (eliminating idle "Queued" UI flash!).
       let modelInfo = this.getCachedModelInfoSync(pinnedModel, pinnedProvider);
       modelDigest = modelInfo?.digest || null;
-
       const effectiveUserText = trimmed || 'Please inspect the attached file(s).';
-
-      // Build history strictly at dispatch time AFTER earlier turns in this chat have finished!
-      const priorTurns = this.db.listTurns(chatId);
       const shouldDeriveTitle =
         chat.title_source === 'derived' &&
-        (priorTurns.length === 0 ||
-          (isProvisionalGreetingTitle(chat.title) &&
-            effectiveUserText.trim().length > 10 &&
-            !isProvisionalGreetingTitle(effectiveUserText)));
+        (priorTurns.length === 0 || (isProvisionalGreetingTitle(chat.title) && effectiveUserText.trim().length > 10 && !isProvisionalGreetingTitle(effectiveUserText)));
       if (shouldDeriveTitle) {
         const derived = deriveDeterministicTitle(effectiveUserText);
         this.db.updateChat(chatId, { title: derived, title_source: 'derived' });
@@ -1843,6 +1666,11 @@ export class ChatRuntime {
         requestedModel: pinnedModel,
         modelDigest,
       });
+      if (isSterileConsult || effSterileReq) {
+        turn = this.db.updateTurn(turn.id, {
+          disposition_json: { ...(turn.disposition || {}), sterile_cloud_consult: true },
+        });
+      }
       runState.turnId = turn.id;
       runState.lifecycleGeneration = turn.lifecycle_generation;
       slotLease.updateTurnId(turn.id);
@@ -1873,7 +1701,7 @@ export class ChatRuntime {
       });
 
       // Bind any pending attachments strictly belonging to THIS chat cleanly
-      const boundAttachments = this.db.bindAttachmentsToTurn(chatId, turn.id, attachmentIds);
+      const boundAttachments = this.db.bindAttachmentsToTurn(chatId, turn.id, effAttachmentIds);
 
       if (runState.cancelled) {
         finalSlotStatus = 'cancelled';
@@ -1904,6 +1732,7 @@ export class ChatRuntime {
             record_integrity: 'intact',
             fulfillment: 'cancelled',
             reason: 'cancelled_by_user',
+            ...(isSterileConsult || effSterileReq ? { sterile_cloud_consult: true } : {}),
             ...(lifecycleHistoryNote ? { lifecycle_history_note: lifecycleHistoryNote } : {}),
           },
           completed_at: nowIso(),
@@ -1937,6 +1766,14 @@ export class ChatRuntime {
       }
       if (pinnedProvider === 'ollama' && typeof this.ollama?.unloadOtherLoadedModels === 'function') {
         await this.ollama.unloadOtherLoadedModels(pinnedModel);
+      } else if (
+        !process.env.NODE_TEST_CONTEXT &&
+        process.platform === 'win32' &&
+        os.totalmem() < 11.5 * 1024 ** 3 &&
+        isCloudProvider(pinnedProvider) &&
+        typeof this.ollama?.unloadOtherLoadedModels === 'function'
+      ) {
+        await this.ollama.unloadOtherLoadedModels('__cloud_turn__').catch(() => {});
       }
 
       // Build attachment payload & enforce vision capability gate BEFORE inference
@@ -1968,6 +1805,7 @@ export class ChatRuntime {
             record_integrity: 'intact',
             fulfillment: 'failed',
             reason: attPayload.error_code,
+            ...(isSterileConsult || effSterileReq ? { sterile_cloud_consult: true } : {}),
           },
           completed_at: nowIso(),
         });
@@ -1976,28 +1814,128 @@ export class ChatRuntime {
       }
 
       const boundIdSet = new Set(boundAttachments.map((a) => a.id));
-      const priorChatAttachments = this.db
-        .listAttachmentsForChat(chatId)
-        .filter((a) => !boundIdSet.has(a.id) && a.turn_id && a.turn_id !== turn.id);
+      const allPriorChatAttachments = this.db.listAttachmentsForChat(chatId).filter((a) => !boundIdSet.has(a.id) && a.turn_id && a.turn_id !== turn.id);
+      const priorChatAttachments = isSterileConsult ? [] : allPriorChatAttachments;
       const priorAttIndex =
-        toolsEnabled && this.toolExecutor && priorChatAttachments.length > 0
+        !isSterileConsult && toolsEnabled && this.toolExecutor && priorChatAttachments.length > 0
           ? buildPriorAttachmentsInventoryNote(priorChatAttachments)
           : '';
 
-      const contentParts = [];
-      if (priorAttIndex) contentParts.push(priorAttIndex);
-      if (attPayload.textBlocks.length > 0) contentParts.push(attPayload.textBlocks.join('\n\n'));
-      if (attPayload.notices.length > 0) contentParts.push(`[Attachment notices:\n- ${attPayload.notices.join('\n- ')}]`);
-      contentParts.push(effectiveUserText);
+      const buildUserMsgForPayload = (ap) => {
+        const parts = [];
+        if (priorAttIndex) parts.push(priorAttIndex);
+        if (ap.textBlocks.length > 0) parts.push(ap.textBlocks.join('\n\n'));
+        if (ap.notices.length > 0) parts.push(`[Attachment notices:\n- ${ap.notices.join('\n- ')}]`);
+        parts.push(effectiveUserText);
+        return { role: 'user', content: parts.join('\n\n'), ...(ap.images.length > 0 ? { images: ap.images } : {}) };
+      };
+      const activeUserMessage = buildUserMsgForPayload(attPayload);
 
-      const activeUserMessage = {
-        role: 'user',
-        content: contentParts.join('\n\n'),
-        ...(attPayload.images.length > 0 ? { images: attPayload.images } : {}),
+      const swapLeaseToProvider = async (targetProv, targetMod) => {
+        const targetUrl = resolveEffectiveProviderBaseUrl({ provider: targetProv, config: this.config, settings: this.db.getSettings(), localOpenAiBaseUrl: this.localOpenAi?.baseUrl || null });
+        const targetKey = resolveResourceKey({ provider: targetProv, config: this.config, settings: this.db.getSettings(), pinnedBaseUrl: targetUrl });
+        if (slotLease && targetKey !== resourceKey) {
+          const oldLease = slotLease;
+          slotLease = null;
+          oldLease.release(targetProv === 'vool_cloud' ? 'handed_off_to_cloud' : 'fallback_to_local');
+          try {
+            slotLease = await this.scheduler.acquireSlot({
+              resourceKey: targetKey, chatId, turnId: turn.id, kind: 'turn', provider: targetProv,
+              model: targetMod, orderSeq: this.db.nextGlobalSendSeq(), signal: controller.signal,
+            });
+          } catch (swapErr) {
+            if (swapErr?.name === 'AbortError' || runState.cancelled) {
+              const abortErr = new Error('Cancelled by user while switching provider slot.');
+              abortErr.name = 'AbortError';
+              throw abortErr;
+            }
+            throw swapErr;
+          }
+          queueWaitMs += slotLease.queueWaitMs;
+          resourceKey = targetKey;
+        }
+        return targetUrl;
       };
 
       // Tool-enabled path: holds resource slot across normal tool continuations, releases when finished or parked!
       if (toolsEnabled && this.toolExecutor) {
+        const hybridContext = chat.routing_mode === 'vool_hybrid' && hybridDecision
+          ? {
+              routingMode: 'vool_hybrid',
+              routeReason: hybridDecision.reason,
+              suppressLocalAutoKyu: Boolean(hybridDecision.kyuState?.suppressLocalAutoKyu),
+              kyuCleanEligible: Boolean(hybridDecision.kyuCleanStamp),
+              kyuBlocked: Boolean(hybridDecision.kyuBlocked),
+              sterileConsult: false,
+              canEscalateRescue: Boolean(!isCloudProvider(pinnedProvider) && !hybridDecision.kyuBlocked && this.voolCloud?.isConfigured()),
+              executeCloudRescueHandoff: async (handoff) => {
+                const liveNow = this.db.getSettings();
+                const liveKyu = evaluateThreadKyuState({
+                  chat, priorTurns, allToolCalls: this.db.listToolCallsForChat(chatId),
+                  boundAttachments, priorChatAttachments: allPriorChatAttachments,
+                  currentUserText: effectiveUserText, settings: liveNow,
+                });
+                if (liveKyu.blockedForCloud || !this.voolCloud?.isConfigured() || runState.cancelled) return null;
+                const cloudUrl = await swapLeaseToProvider('vool_cloud', 'vool/mind');
+                pinnedProvider = 'vool_cloud'; pinnedModel = 'vool/mind'; providerClient = this.voolCloud; pinnedCloudBaseUrl = cloudUrl;
+                this.db.updateTurn(turn.id, { provider: 'vool_cloud', requested_model: 'vool/mind', reported_model: null });
+                const cloudModelInfo = await this.findModelInfo('vool/mind', 'vool_cloud', { allowStale: true });
+                emit('assistant_reset', { turn_id: turn.id, hybrid_rescue: true });
+                return this.toolExecutor.runToolEnabledTurn({
+                  chat: { ...effectiveChat, provider: 'vool_cloud', selected_model: 'vool/mind' },
+                  turn: this.db.getTurn(turn.id), priorTurns, pinnedProvider: 'vool_cloud', pinnedModel: 'vool/mind',
+                  pinnedCloudBaseUrl: cloudUrl, providerClient: this.voolCloud, modelInfo: cloudModelInfo,
+                  settings: liveNow, runState, turnStartedAt, queueWaitMs, onEvent: emit,
+                  hybridContext: {
+                    routingMode: 'vool_hybrid', routeReason: 'hybrid_tool_rescue',
+                    hybridRescuedFrom: handoff.localModel, kyuCleanEligible: true, canEscalateRescue: false,
+                  },
+                  resumeContext: {
+                    activeMessages: handoff.sanitizedActiveMessages,
+                    baseInitialUserMessage: handoff.sanitizedActiveMessages[0] || { role: 'user', content: effectiveUserText },
+                    pinnedCloudBaseUrl: cloudUrl, step: handoff.step, forwardProgressCount: handoff.forwardProgressCount,
+                    totalPromptTokens: handoff.totalPromptTokens, totalEvalTokens: handoff.totalEvalTokens,
+                    totalOllamaMs: handoff.totalOllamaMs, firstTtftMs: handoff.firstTtftMs, lastLoadMs: handoff.lastLoadMs,
+                    thinkingSegments: handoff.thinkingSegments, timingState: handoff.timingState,
+                    failedSignatureCounts: [], failedTargetStreakCounts: [], forceTextOnlyNext: false, dropToolsOnForcedFinal: false,
+                    seenWebSignatures: handoff.seenWebSignatures, webResultRegistry: handoff.webResultRegistry,
+                    webBudgetState: handoff.webBudgetState, pinnedWebAllowed: handoff.webAllowed,
+                    pinnedHasChatAttachments: true, hybridRescue: true, hybridRescuedFrom: handoff.localModel,
+                  },
+                });
+              },
+              onPreMutationCloudFailure: pinnedProvider === 'vool_cloud' && baseLocalModel
+                ? async (cloudErr) => {
+                    const fbModelInfo = localModelInfoForHybrid || await this.findModelInfo(baseLocalModel, baseLocalProv, { allowStale: true });
+                    const localAtt = fbModelInfo ? buildAttachmentPayloadForTurn({ attachments: boundAttachments, modelInfo: fbModelInfo, modelName: baseLocalModel, toolsEnabled: true }) : { ok: false };
+                    const localEffCtx = fbModelInfo ? resolveEffectiveContext({ modelInfo: fbModelInfo, userCtxOverride: settings.context_cap_override, provider: baseLocalProv }).effective_context : 8192;
+                    if (!shouldFallbackCloudToLocal({
+                      err: cloudErr, mutationsCount: 0, localReady: Boolean(fbModelInfo),
+                      hasUnsupportedLocalModality: !localAtt.ok, estFullTokens: hybridDecision.estFullTokens || 0, localEffectiveCtx: localEffCtx,
+                    })) return null;
+                    const localUrl = await swapLeaseToProvider(baseLocalProv, baseLocalModel);
+                    pinnedProvider = baseLocalProv; pinnedModel = baseLocalModel; providerClient = this.getProviderClient(baseLocalProv); pinnedCloudBaseUrl = localUrl;
+                    if (baseLocalProv === 'ollama' && typeof this.ollama?.unloadOtherLoadedModels === 'function') {
+                      await this.ollama.unloadOtherLoadedModels(baseLocalModel);
+                    }
+                    this.db.updateTurn(turn.id, { provider: baseLocalProv, requested_model: baseLocalModel, reported_model: null, model_digest: fbModelInfo?.digest || null });
+                    emit('assistant_reset', { turn_id: turn.id, hybrid_fallback_local: true });
+                    return this.toolExecutor.runToolEnabledTurn({
+                      chat: { ...effectiveChat, provider: baseLocalProv, selected_model: baseLocalModel },
+                      turn: this.db.getTurn(turn.id), priorTurns, pinnedProvider: baseLocalProv, pinnedModel: baseLocalModel,
+                      pinnedCloudBaseUrl: localUrl, providerClient, modelInfo: fbModelInfo,
+                      settings, runState, turnStartedAt, queueWaitMs,
+                      initialUserMessage: buildUserMsgForPayload(localAtt), onEvent: emit,
+                      hybridContext: {
+                        routingMode: 'vool_hybrid', routeReason: 'hybrid_cloud_fallback_local', fallbackFromCloud: true,
+                        suppressLocalAutoKyu: Boolean(hybridDecision.kyuState?.suppressLocalAutoKyu),
+                        kyuCleanEligible: Boolean(hybridDecision.kyuCleanStamp), canEscalateRescue: false,
+                      },
+                    });
+                  }
+                : null,
+            }
+          : null;
         const resTurn = await this.toolExecutor.runToolEnabledTurn({
           chat: effectiveChat,
           turn,
@@ -2013,41 +1951,53 @@ export class ChatRuntime {
           queueWaitMs,
           initialUserMessage: activeUserMessage,
           onEvent: emit,
+          hybridContext,
         });
         finalSlotStatus = resTurn?.status || 'completed';
         return resTurn;
       }
 
       // Ordinary chat path (tools disabled): strictly single-model, 1 provider call, 0 tool schemas.
-      const ctxInfo = resolveEffectiveContext({
-        modelInfo,
-        userCtxOverride: settings.context_cap_override,
-        provider: pinnedProvider,
-      });
-      const thinkParam = resolveThinkParam({ thinkMode: settings.think_mode, toolsEnabled: false, userText: effectiveUserText || turn.user_text, modelInfo, provider: pinnedProvider });
-      const outBudget = resolveOutputBudget({
-        modelInfo,
-        effectiveContext: ctxInfo.effective_context,
-        maxOutputOverride: settings.max_output_tokens,
-        thinkMode: settings.think_mode,
-        effectiveThink: thinkParam,
-        provider: pinnedProvider,
-      });
-      const outputReserve = outBudget.tokens;
-
-      const systemPrompt = this.#buildToolDisabledSystemPrompt(settings, pinnedProvider, turn.user_text);
-      const budget = fitConversationToBudget({
-        systemPrompt,
-        historyTurns: priorTurns,
-        activeMessages: [activeUserMessage],
-        tools: null, // Strictly zero tool schemas in tool-disabled chat
-        effectiveContext: ctxInfo.effective_context,
-        outputReserve,
-        capacityVerified: ctxInfo.capacity_verified,
-        ctxSource: ctxInfo.source,
-        nativeContextLength: ctxInfo.native_context_length,
-        sanitizeCloud: isCloudProvider(pinnedProvider) && !(this.continuity ? (this.continuity.getPolicies(settings).memory_policy !== 'off' && this.continuity.getPolicies(settings).cloud_memory_policy === 'ordinary_only') : (settings.memory_policy !== 'off' && settings.cloud_memory_policy === 'ordinary_only')),
-      });
+      let fallbackFromCloudOrd = false;
+      const buildOrdinaryTurnBundle = (prov, modInfo, uMsg) => {
+        const cInfo = resolveEffectiveContext({ modelInfo: modInfo, userCtxOverride: settings.context_cap_override, provider: prov });
+        const tParam = resolveThinkParam({ thinkMode: settings.think_mode, toolsEnabled: false, userText: effectiveUserText || turn.user_text, modelInfo: modInfo, provider: prov });
+        const oBud = resolveOutputBudget({ modelInfo: modInfo, effectiveContext: cInfo.effective_context, maxOutputOverride: settings.max_output_tokens, thinkMode: settings.think_mode, effectiveThink: tParam, provider: prov });
+        const sanitizeC = shouldScrubCloudHistory(prov, settings, this.continuity);
+        const rawHist = isSterileConsult ? [] : priorTurns;
+        const histTurns = isCloudProvider(prov) && this.toolExecutor && rawHist.length > 0
+          ? this.toolExecutor.scrubPriorTurnsForCloud(rawHist, { sanitizeCloudMemory: sanitizeC, sanitizeCloudSensitiveOnly: !sanitizeC })
+          : rawHist;
+        const injectedMemoryEntries = [];
+        const sysP = this.#buildToolDisabledSystemPrompt(settings, prov, turn.user_text, {
+          suppressLocalAutoKyu: Boolean(!isCloudProvider(prov) && hybridDecision?.kyuState?.suppressLocalAutoKyu),
+          skipGlobalRules: isSterileConsult,
+          outMemoryEntries: injectedMemoryEntries,
+        });
+        const isExpCloudOrd = isCloudProvider(prov) && (settings.provider_prompt_caching || 'auto') !== 'off';
+        const ordEpochFloor =
+          isSterileConsult || !isExpCloudOrd
+            ? 0
+            : this.#resolvePersistedEpochFloorSeq(priorTurns, prov, cInfo.effective_context);
+        const ordActiveMsg =
+          isCloudProvider(prov) && typeof uMsg?.content === 'string'
+            ? { ...uMsg, content: scrubHostHomePathsForCloud(uMsg.content, { workspaceBase: this.config?.workspaceBase }) }
+            : uMsg;
+        const bud = fitConversationToBudget({
+          systemPrompt: sysP, historyTurns: histTurns, activeMessages: [ordActiveMsg], tools: null,
+          effectiveContext: cInfo.effective_context, outputReserve: oBud.tokens,
+          capacityVerified: cInfo.capacity_verified, ctxSource: cInfo.source,
+          nativeContextLength: cInfo.native_context_length, sanitizeCloud: sanitizeC,
+          epochFloorTurnSeq: ordEpochFloor,
+          hysteresisRatio: isExpCloudOrd ? 0.72 : 1.0,
+        });
+        return {
+          ctxInfo: cInfo, thinkParam: tParam, outBudget: oBud, outputReserve: oBud.tokens,
+          budget: bud, systemPrompt: sysP, injectedMemoryEntries, isExpCloudOrd,
+        };
+      };
+      let ord = buildOrdinaryTurnBundle(pinnedProvider, modelInfo, activeUserMessage);
+      let { ctxInfo, thinkParam, outBudget, outputReserve, budget } = ord;
 
       const budgetSummary = {
         fit: budget.fit,
@@ -2066,6 +2016,7 @@ export class ChatRuntime {
         total_input_tokens_est: budget.total_input_tokens_est,
         attribution: budget.attribution,
         dropped_turns: budget.dropped_turns,
+        epoch_omitted_turns: budget.epoch_omitted_turns || 0,
         kept_turns: budget.kept_turns,
         truncated: budget.truncated,
       };
@@ -2095,6 +2046,7 @@ export class ChatRuntime {
             record_integrity: 'intact',
             fulfillment: 'failed',
             reason: 'context_exhausted',
+            ...(isSterileConsult || effSterileReq ? { sterile_cloud_consult: true } : {}),
           },
           completed_at: nowIso(),
         });
@@ -2122,46 +2074,85 @@ export class ChatRuntime {
         tools: null,
         staticSystemPrefix: '',
       });
-      const runPrimaryStream = (callIdx, thinkVal, msgs = budget.messages) => providerClient.streamChat({
-        chatId: chat.id,
-        model: pinnedModel,
-        modelInfo,
-        messages: msgs,
-        tools: null,
-        baseUrl: pinnedCloudBaseUrl,
-        cacheMode: isCloudProvider(pinnedProvider) ? settings.provider_prompt_caching || 'auto' : 'off',
-        systemPrefixSplit: null,
-        beforeAttempt:
-          pinnedProvider === 'openrouter'
-            ? ({ attempt }) => {
-                if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
-                  const err = new Error('OpenRouter API key was removed before retry.');
-                  err.statusCode = 400;
-                  err.errorCode = 'provider_not_configured';
-                  throw err;
+      const runPrimaryStream = async (callIdx, thinkVal, msgs = budget.messages) => {
+        let sawThinking = false;
+        let sawVisible = false;
+        const sr = await providerClient.streamChat({
+          chatId: chat.id,
+          model: pinnedModel,
+          modelInfo,
+          messages: msgs,
+          tools: null,
+          baseUrl: pinnedCloudBaseUrl,
+          cacheMode: isCloudProvider(pinnedProvider) ? settings.provider_prompt_caching || 'auto' : 'off',
+          systemPrefixSplit: null,
+          beforeAttempt:
+            pinnedProvider === 'openrouter' || pinnedProvider === 'vool_cloud'
+              ? ({ attempt }) => {
+                  if (attempt > 0 && typeof providerClient.isConfigured === 'function' && !providerClient.isConfigured()) {
+                    const err = new Error(pinnedProvider === 'vool_cloud' ? 'VOOL Spark token was removed before retry.' : 'OpenRouter API key was removed before retry.');
+                    err.statusCode = 400;
+                    err.errorCode = 'provider_not_configured';
+                    throw err;
+                  }
+                  const liveNow = this.db.getSettings();
+                  return { cacheMode: liveNow.provider_prompt_caching || 'auto', systemPrefixSplit: null };
                 }
-                const liveNow = this.db.getSettings();
-                return { cacheMode: liveNow.provider_prompt_caching || 'auto', systemPrefixSplit: null };
-              }
-            : null,
-        options: { num_ctx: ctxInfo.effective_context, temperature: settings.temperature, num_predict: outputReserve },
-        keepAlive:
-          settings.keep_alive !== null && settings.keep_alive !== undefined && settings.keep_alive !== ''
-            ? settings.keep_alive
-            : pinnedProvider === 'ollama' ? '15m' : null,
-        think: thinkVal,
-        signal: controller.signal,
-        onRetry: ({ attempt, status: httpStatus, waitMs }) => {
-          emit('phase_change', { turn_id: turn.id, phase: 'rate_limit_backoff', call_index: callIdx, attempt, status: httpStatus, wait_ms: waitMs });
-        },
-        onDelta: (delta) => {
-          if (delta.type === 'model' && delta.model && !turn.reported_model) { turn.reported_model = delta.model; this.db.updateTurn(turn.id, { reported_model: delta.model }); return; }
-          if (runState.cancelled) return;
-          if (delta.type === 'thinking') emit('thinking_delta', { turn_id: turn.id, text: delta.text });
-          else if (delta.type === 'content') emit('content_delta', { turn_id: turn.id, text: delta.text });
-        },
-      });
-      let streamRes = await runPrimaryStream(1, thinkParam);
+              : null,
+          options: { num_ctx: ctxInfo.effective_context, temperature: settings.temperature, num_predict: outputReserve },
+          keepAlive:
+            settings.keep_alive !== null && settings.keep_alive !== undefined && settings.keep_alive !== ''
+              ? settings.keep_alive
+              : pinnedProvider === 'ollama' ? resolveDefaultLocalKeepAlive() : null,
+          think: thinkVal,
+          signal: controller.signal,
+          onRetry: ({ attempt, status: httpStatus, waitMs }) => {
+            emit('phase_change', { turn_id: turn.id, phase: 'rate_limit_backoff', call_index: callIdx, attempt, status: httpStatus, wait_ms: waitMs });
+          },
+          onDelta: (delta) => {
+            if (delta.type === 'model' && delta.model && !turn.reported_model) { turn.reported_model = delta.model; this.db.updateTurn(turn.id, { reported_model: delta.model }); return; }
+            if (runState.cancelled) return;
+            if (delta.type === 'thinking') {
+              sawThinking = true;
+              emit('thinking_delta', { turn_id: turn.id, text: delta.text });
+            } else if (delta.type === 'content') {
+              let txt = delta.text;
+              if (!sawVisible && sawThinking && /^\r?\n/.test(txt)) txt = txt.replace(/^\r?\n/, '');
+              if (!txt) return;
+              sawVisible = true;
+              emit('content_delta', { turn_id: turn.id, text: txt });
+            }
+          },
+        });
+        if (sawThinking && typeof sr?.contentText === 'string' && /^\r?\n/.test(sr.contentText)) {
+          return { ...sr, contentText: sr.contentText.replace(/^\r?\n/, '') };
+        }
+        return sr;
+      };
+      let streamRes;
+      try {
+        streamRes = await runPrimaryStream(1, thinkParam);
+      } catch (cloudOrdErr) {
+        const fbInfo = !isSterileConsult && chat.routing_mode === 'vool_hybrid' && pinnedProvider === 'vool_cloud' && baseLocalModel
+          ? (localModelInfoForHybrid || await this.findModelInfo(baseLocalModel, baseLocalProv, { allowStale: true }))
+          : null;
+        const locAtt = fbInfo ? buildAttachmentPayloadForTurn({ attachments: boundAttachments, modelInfo: fbInfo, modelName: baseLocalModel, toolsEnabled: false }) : { ok: false };
+        const locEff = fbInfo ? resolveEffectiveContext({ modelInfo: fbInfo, userCtxOverride: settings.context_cap_override, provider: baseLocalProv }).effective_context : 8192;
+        if (!fbInfo || !shouldFallbackCloudToLocal({ err: cloudOrdErr, mutationsCount: 0, localReady: true, hasUnsupportedLocalModality: !locAtt.ok, estFullTokens: hybridDecision?.estFullTokens || 0, localEffectiveCtx: locEff })) throw cloudOrdErr;
+        const nextOrd = buildOrdinaryTurnBundle(baseLocalProv, fbInfo, buildUserMsgForPayload(locAtt));
+        if (!nextOrd.budget.fit) throw cloudOrdErr;
+        pinnedCloudBaseUrl = await swapLeaseToProvider(baseLocalProv, baseLocalModel);
+        pinnedProvider = baseLocalProv; pinnedModel = baseLocalModel; providerClient = this.getProviderClient(baseLocalProv); modelInfo = fbInfo; modelDigest = fbInfo.digest || null;
+        fallbackFromCloudOrd = true;
+        this.db.updateTurn(turn.id, { provider: baseLocalProv, requested_model: baseLocalModel, reported_model: null, model_digest: modelDigest });
+        ord = nextOrd;
+        ({ ctxInfo, thinkParam, outBudget, outputReserve, budget } = ord);
+        emit('assistant_reset', { turn_id: turn.id, hybrid_fallback_local: true });
+        streamRes = await runPrimaryStream(1, thinkParam, budget.messages);
+      }
+      if (pinnedProvider === 'ollama') {
+        this.ollama?.evaluateSpillAfterTurn?.(pinnedModel, { currentNumCtx: ctxInfo.effective_context, toolsEnabled: false })?.catch?.(() => {});
+      }
       let recoveredCall1 = null;
       if (!streamRes.aborted && !runState.cancelled && streamRes.completedCleanly && streamRes.contentText.trim().length === 0 && streamRes.thinkingText.trim().length > 0 && streamRes.doneReason === 'length') {
         recoveredCall1 = streamRes;
@@ -2186,7 +2177,7 @@ export class ChatRuntime {
       } else if (!streamRes.completedCleanly) {
         status = 'failed';
         errorCode = 'stream_disconnected';
-        errorMessage = 'Provider stream ended unexpectedly before completion.';
+        errorMessage = streamRes.streamErrorMessage || 'Provider stream ended unexpectedly before completion.';
       } else if (streamRes.contentText.trim().length === 0) {
         status = 'failed';
         if (streamRes.thinkingText.trim().length > 0) {
@@ -2222,7 +2213,10 @@ export class ChatRuntime {
         prefix_hash: primaryPrefixMetrics.prefix_hash, estimated_reusable_prefix_tokens: primaryPrefixMetrics.estimated_reusable_prefix_tokens, eval_count: c.sr.usage.eval_count,
         load_duration_ns: c.sr.usage.load_duration_ns, prompt_eval_duration_ns: c.sr.usage.prompt_eval_duration_ns, eval_duration_ns: c.sr.usage.eval_duration_ns, total_duration_ns: c.sr.usage.total_duration_ns,
         ttft_ms: c.sr.ttftMs, wall_ms: c.sr.wallMs, finish_reason: c.sr.doneReason, retry_reason: c.rr, continuation_reason: c.cr,
-        transport_retry_count: Number(c.sr.retryCount || 0), usage_anomaly_json: c.sr.usage.usage_anomaly ? JSON.stringify(c.sr.usage.usage_anomaly) : null, status: c.st, error_message: c.idx === callsToRecord.length ? errorMessage : null,
+        transport_retry_count: Number(c.sr.retryCount || 0), usage_anomaly_json: c.sr.usage.usage_anomaly ? JSON.stringify(c.sr.usage.usage_anomaly) : null,
+        routed_lane: c.sr.voolTelemetry?.routedLane || null, cache_shield: c.sr.voolTelemetry?.cacheShield || null,
+        fuel_mode: c.sr.voolTelemetry?.fuelMode || null, route_reason: c.sr.voolTelemetry?.routeReason || null,
+        status: c.st, error_message: c.idx === callsToRecord.length ? errorMessage : null,
       });
 
       const recordedCalls = this.db.listProviderCallsForTurn(turn.id);
@@ -2237,44 +2231,20 @@ export class ChatRuntime {
         usage.eval_duration_ns !== null ? Math.round(usage.eval_duration_ns / 1e6) : null;
 
       const metrics = {
-        provider: pinnedProvider,
-        provider_calls: recordedCalls.length,
-        tool_calls: 0,
-        tool_calls_ok: 0,
-        tool_calls_failed: 0,
-        retries: agg.transport_retries + agg.semantic_continuations,
-        transport_retries: agg.transport_retries,
-        tool_continuations: 0,
-        semantic_continuations: agg.semantic_continuations,
-        ttft_ms: streamRes.ttftMs,
-        first_segment_ttft_ms: streamRes.ttftMs,
-        wall_ms: wallMs,
-        active_work_ms: wallMs,
-        queue_wait_ms: queueWaitMs,
-        approval_wait_ms: 0,
-        end_to_end_wall_ms: wallMs + queueWaitMs,
-        tool_execution_ms: 0,
-        provider_total_ms: providerTotalMs,
-        provider_load_ms: providerLoadMs,
-        provider_prompt_eval_ms: providerPromptEvalMs,
-        provider_eval_ms: providerEvalMs,
-        ollama_total_ms: providerTotalMs,
-        ollama_load_ms: providerLoadMs,
-        orchestration_overhead_ms:
-          providerTotalMs !== null ? Math.max(0, wallMs - providerTotalMs) : null,
-        prompt_eval_count: agg.prompt_eval_count,
-        prompt_eval_coverage: agg.prompt_eval_coverage,
-        prompt_eval_cached_count: agg.prompt_eval_cached_count,
-        prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
-        cache_write_tokens: agg.cache_write_tokens,
-        cache_usage_coverage: agg.cache_usage_coverage,
-        provider_cost_usd: agg.provider_cost_usd,
-        provider_cost_coverage: agg.provider_cost_coverage,
-        usage_anomalies: agg.usage_anomalies,
-        estimated_reusable_prefix_tokens: primaryPrefixMetrics.estimated_reusable_prefix_tokens,
-        cache_strategy: streamRes.cacheStrategy || null,
-        eval_count: agg.eval_count,
-        finish_reason: streamRes.doneReason,
+        provider: pinnedProvider, provider_calls: recordedCalls.length, tool_calls: 0, tool_calls_ok: 0, tool_calls_failed: 0,
+        retries: agg.transport_retries + agg.semantic_continuations, transport_retries: agg.transport_retries,
+        tool_continuations: 0, semantic_continuations: agg.semantic_continuations,
+        ttft_ms: streamRes.ttftMs, first_segment_ttft_ms: streamRes.ttftMs, wall_ms: wallMs, active_work_ms: wallMs,
+        queue_wait_ms: queueWaitMs, approval_wait_ms: 0, end_to_end_wall_ms: wallMs + queueWaitMs, tool_execution_ms: 0,
+        provider_total_ms: providerTotalMs, provider_load_ms: providerLoadMs, provider_prompt_eval_ms: providerPromptEvalMs,
+        provider_eval_ms: providerEvalMs, ollama_total_ms: providerTotalMs, ollama_load_ms: providerLoadMs,
+        orchestration_overhead_ms: providerTotalMs !== null ? Math.max(0, wallMs - providerTotalMs) : null,
+        prompt_eval_count: agg.prompt_eval_count, prompt_eval_coverage: agg.prompt_eval_coverage,
+        prompt_eval_cached_count: agg.prompt_eval_cached_count, prompt_eval_uncached_count: agg.prompt_eval_uncached_count,
+        cache_write_tokens: agg.cache_write_tokens, cache_usage_coverage: agg.cache_usage_coverage,
+        provider_cost_usd: agg.provider_cost_usd, provider_cost_coverage: agg.provider_cost_coverage,
+        usage_anomalies: agg.usage_anomalies, estimated_reusable_prefix_tokens: primaryPrefixMetrics.estimated_reusable_prefix_tokens,
+        cache_strategy: streamRes.cacheStrategy || null, eval_count: agg.eval_count, finish_reason: streamRes.doneReason,
         provider_call_breakdown: callsToRecord.map((c) => ({
           call_index: c.idx, role: c.role, provider: pinnedProvider, tools_offered_count: 0, prompt_eval_count: c.sr.usage.prompt_eval_count,
           prompt_eval_cached_count: c.sr.usage.prompt_eval_cached_count ?? null, prompt_eval_uncached_count: c.sr.usage.prompt_eval_uncached_count ?? null,
@@ -2286,6 +2256,8 @@ export class ChatRuntime {
           prompt_eval_ms: c.sr.usage.prompt_eval_duration_ns !== null ? Math.round(c.sr.usage.prompt_eval_duration_ns / 1e6) : null,
           eval_ms: c.sr.usage.eval_duration_ns !== null ? Math.round(c.sr.usage.eval_duration_ns / 1e6) : null,
           retry_reason: c.rr, transport_retry_count: Number(c.sr.retryCount || 0), continuation_reason: c.cr,
+          routed_lane: c.sr.voolTelemetry?.routedLane || null, cache_shield: c.sr.voolTelemetry?.cacheShield || null,
+          fuel_mode: c.sr.voolTelemetry?.fuelMode || null, route_reason: c.sr.voolTelemetry?.routeReason || null,
           retry_kind: c.cr ? 'semantic_continuation' : Number(c.sr.retryCount || 0) > 0 ? 'transport_retry' : null,
         })),
       };
@@ -2298,6 +2270,8 @@ export class ChatRuntime {
         assistantText: streamRes.contentText,
       });
 
+      const ordInjectedMem = typeof ord?.systemPrompt === 'string' && ord.systemPrompt.includes('Active owner-stated personal preferences:');
+      const ordRoutedLane = streamRes.voolTelemetry?.routedLane || null;
       const saved = this.db.updateTurn(turn.id, {
         assistant_text: streamRes.contentText,
         thinking_text: streamRes.thinkingText,
@@ -2313,6 +2287,24 @@ export class ChatRuntime {
           record_integrity: 'intact',
           model_identity: (streamRes.reportedModel || turn.reported_model) ? 'provider_reported' : 'unavailable',
           fulfillment: status === 'completed' ? 'completed' : status,
+          ...(ordRoutedLane ? { routed_lane: ordRoutedLane } : {}),
+          ...(ord?.isExpCloudOrd && budget.epoch_floor_seq > 0
+            ? { epoch_floor: { seq: budget.epoch_floor_seq, ctx: Number(budget.effective_context || 0) } }
+            : {}),
+          ...(!isCloudProvider(pinnedProvider) && Array.isArray(ord?.injectedMemoryEntries) && ord.injectedMemoryEntries.length > 0
+            ? { system_memory_snapshot: ord.injectedMemoryEntries }
+            : {}),
+          ...(hybridDecision
+            ? {
+                routing_mode: 'vool_hybrid',
+                hybrid_route_reason: fallbackFromCloudOrd ? 'hybrid_cloud_fallback_local' : hybridDecision.reason,
+                ...(fallbackFromCloudOrd ? { hybrid_fallback_from_cloud: true } : {}),
+                ...(isSterileConsult ? { sterile_cloud_consult: true } : {}),
+                ...(hybridDecision.kyuBlocked ? { kyu_blocked: true } : {}),
+                ...(hybridDecision.kyuCleanStamp && !ordInjectedMem ? { kyu_clean: true } : {}),
+              }
+            : {}),
+          ...((isSterileConsult || effSterileReq) && !hybridDecision ? { sterile_cloud_consult: true } : {}),
           finish_reason: streamRes.doneReason,
           truncated_output: status === 'partial',
           output_token_cap: outputReserve,
@@ -2323,23 +2315,10 @@ export class ChatRuntime {
             ? [{ segment_index: 1, label: 'Initial reasoning', after_plan_id: null, text: streamRes.thinkingText }]
             : [],
           execution_summary: {
-            transport_status: status,
-            outcome: 'no_tools_used',
-            total_tool_calls: 0,
-            succeeded_count: 0,
-            failed_count: 0,
-            denied_count: 0,
-            cancelled_count: 0,
-            mutations_count: 0,
-            plans_count: 0,
-            file_mutations: [],
-            commands: [],
-            memory_changes: [],
-            config_changes: [],
-            reads_and_queries: [],
-            failures: [],
-            denials: [],
-            cancelled_calls: [],
+            transport_status: status, outcome: 'no_tools_used', total_tool_calls: 0, succeeded_count: 0,
+            failed_count: 0, denied_count: 0, cancelled_count: 0, mutations_count: 0, plans_count: 0,
+            file_mutations: [], commands: [], memory_changes: [], config_changes: [], reads_and_queries: [],
+            failures: [], denials: [], cancelled_calls: [],
             summary_line: 'No tools executed in this turn.',
             semantic_note: 'Derived strictly from runtime tool records; does not verify unexecuted claims in model prose.',
           },
@@ -2358,65 +2337,69 @@ export class ChatRuntime {
       if (status === 'cancelled') {
         emit('turn_cancelled', { turn: saved });
       } else if (status === 'failed') {
+        this.#pauseChatQueueOnFailedTurn(chatId);
         emit('turn_error', { turn: saved, error_code: errorCode, message: errorMessage });
       } else {
         emit('turn_done', { turn: saved });
       }
       return saved;
     } catch (err) {
+      if (err?.name === 'AbortError' || runState.cancelled) {
+        finalSlotStatus = 'cancelled';
+        if (!turn || !this.db.getChat(chatId)) return null;
+        const wallMs = Math.round(performance.now() - turnStartedAt);
+        const cancelledTurn = this.db.updateTurn(turn.id, {
+          status: 'cancelled',
+          error_code: 'cancelled_by_user',
+          error_message: 'Generation stopped by user.',
+          metrics_json: {
+            provider: pinnedProvider, provider_calls: 0, tool_calls: 0, retries: 0,
+            wall_ms: wallMs, active_work_ms: wallMs, queue_wait_ms: queueWaitMs, approval_wait_ms: 0, end_to_end_wall_ms: wallMs + queueWaitMs,
+          },
+          disposition_json: {
+            record_integrity: 'intact',
+            fulfillment: 'cancelled',
+            reason: 'cancelled_by_user',
+            ...(effSterileReq || turn?.disposition?.sterile_cloud_consult ? { sterile_cloud_consult: true } : {}),
+          },
+          completed_at: nowIso(),
+        });
+        emit('turn_cancelled', { turn: cancelledTurn });
+        return cancelledTurn;
+      }
       finalSlotStatus = 'failed';
       if (!turn) {
         emit('turn_error', {
           chat_id: chatId,
-          error_code: err?.errorCode || 'provider_error',
+          error_code: resolvePersistedTurnErrorCode(err),
           message: this.secretStore ? this.secretStore.redactText(err?.message || String(err)) : err?.message || String(err),
         });
         throw err;
       }
       if (!this.db.getChat(chatId)) return null;
+      this.#pauseChatQueueOnFailedTurn(chatId);
       const wallMs = Math.round(performance.now() - turnStartedAt);
       const rawErr = err?.message || String(err);
       const errMessage = this.secretStore ? this.secretStore.redactText(rawErr) : rawErr;
-      const errCode = err?.errorCode === 'rate_limited' ? 'rate_limited' : 'provider_error';
-      this.db.recordProviderCall({
-        turn_id: turn.id,
-        chat_id: chatId,
-        call_index: 1,
-        role: 'primary',
-        provider: pinnedProvider,
-        requested_model: pinnedModel,
-        reported_model: null,
-        model_digest: modelDigest,
-        num_ctx: null,
-        ctx_source: null,
-        tools_offered_count: 0,
-        schema_tokens_est: 0,
-        prompt_tokens_est: 0,
-        ttft_ms: null,
-        wall_ms: wallMs,
-        finish_reason: 'error',
-        retry_reason: err?.retryCount ? `rate_limit_429_exhausted_${err.retryCount}` : null,
-        transport_retry_count: Number(err?.retryCount || 0),
-        status: 'failed',
-        error_message: errMessage,
-      });
-
+      const errCode = resolvePersistedTurnErrorCode(err);
+      const existingCalls = this.db.listProviderCallsForTurn?.(turn.id) || [];
+      if (existingCalls.length === 0) {
+        try {
+          this.db.recordProviderCall({
+            turn_id: turn.id, chat_id: chatId, call_index: 1, role: 'primary', provider: pinnedProvider, requested_model: pinnedModel,
+            reported_model: null, model_digest: modelDigest, num_ctx: null, ctx_source: null, tools_offered_count: 0,
+            schema_tokens_est: 0, prompt_tokens_est: 0, ttft_ms: null, wall_ms: wallMs, finish_reason: 'error',
+            retry_reason: err?.retryCount ? `rate_limit_429_exhausted_${err.retryCount}` : null,
+            transport_retry_count: Number(err?.retryCount || 0), status: 'failed', error_message: errMessage,
+          });
+        } catch {}
+      }
       const failed = this.db.updateTurn(turn.id, {
-        status: 'failed',
-        error_code: errCode,
-        error_message: errMessage,
+        status: 'failed', error_code: errCode, error_message: errMessage,
         metrics_json: {
-          provider: pinnedProvider,
-          provider_calls: 1,
-          tool_calls: 0,
-          retries: err?.retryCount || 0,
-          transport_retries: err?.retryCount || 0,
-          tool_continuations: 0,
-          semantic_continuations: 0,
-          wall_ms: wallMs,
-          active_work_ms: wallMs,
-          queue_wait_ms: queueWaitMs,
-          approval_wait_ms: 0,
+          provider: pinnedProvider, provider_calls: Math.max(1, existingCalls.length), tool_calls: 0, retries: err?.retryCount || 0,
+          transport_retries: err?.retryCount || 0, tool_continuations: 0, semantic_continuations: 0,
+          wall_ms: wallMs, active_work_ms: wallMs, queue_wait_ms: queueWaitMs, approval_wait_ms: 0,
           end_to_end_wall_ms: wallMs + queueWaitMs,
         },
         disposition_json: {
@@ -2424,6 +2407,7 @@ export class ChatRuntime {
           model_identity: 'unavailable',
           fulfillment: 'failed',
           reason: errCode,
+          ...(effSterileReq || turn?.disposition?.sterile_cloud_consult ? { sterile_cloud_consult: true } : {}),
         },
         completed_at: nowIso(),
       });
@@ -2438,40 +2422,66 @@ export class ChatRuntime {
     }
   }
 
-  #buildToolDisabledSystemPrompt(settings, pinnedProvider, userText = '') {
-    const rawSysCont = typeof settings.system_prompt === 'string' ? settings.system_prompt.trim() : '';
-    const globalRulesCont = formatGlobalRulesBlock(settings);
+  #pauseChatQueueOnFailedTurn(chatId) {
+    try {
+      const q = this.db.listQueueItems?.(chatId) || [];
+      if (q.length > 0) {
+        this.db.setChatQueuePaused?.(chatId, true);
+        this.db.updateChat?.(chatId, { queue_paused: 1 });
+        this.emitGlobalEvent('queue_updated', { chat_id: chatId, queue_items: q, queue_paused: true });
+      }
+    } catch {}
+  }
+
+  #resolvePersistedEpochFloorSeq(priorTurns, prov, effectiveContext) {
+    if (!isCloudProvider(prov) || !Array.isArray(priorTurns) || priorTurns.length === 0) return 0;
+    for (let i = priorTurns.length - 1; i >= 0; i--) {
+      const pt = priorTurns[i];
+      if (!pt || !isCloudProvider(pt.provider)) break;
+      const rawEf = pt.disposition?.epoch_floor;
+      const prevEff = Number((typeof rawEf === 'object' ? rawEf?.ctx : 0) || pt.budget?.effective_context || 0);
+      if (prevEff > 0 && effectiveContext > prevEff) return 0;
+      const ef = Number((typeof rawEf === 'object' ? rawEf?.seq : rawEf) ?? pt.budget?.epoch_floor_seq ?? 0);
+      if (Number.isFinite(ef) && ef > 0) return ef;
+    }
+    return 0;
+  }
+
+  #buildToolDisabledSystemPrompt(settings, pinnedProvider, userText = '', { suppressLocalAutoKyu = false, skipGlobalRules = false, outMemoryEntries = null } = {}) {
+    const isCloud = isCloudProvider(pinnedProvider);
+    const scrubIfCloud = (s) => (isCloud ? scrubHostHomePathsForCloud(s, { workspaceBase: this.config?.workspaceBase }) : s);
+    const rawSysCont = skipGlobalRules ? '' : (typeof settings.system_prompt === 'string' ? settings.system_prompt.trim() : '');
+    const globalRulesCont = skipGlobalRules
+      ? ''
+      : formatGlobalRulesBlock(settings, { isCloud });
+    if (suppressLocalAutoKyu || skipGlobalRules) {
+      return scrubIfCloud([rawSysCont, globalRulesCont].filter(Boolean).join('\n\n'));
+    }
     const tier1Entries = this.continuity ? this.continuity.getTier1CorePrefix({ ownerId: this.config.ownerId, provider: pinnedProvider, settings }).entries || [] : [];
     const seenKeys = new Set(tier1Entries.map((e) => e.key));
     const tier2Entries = [];
     if (this.continuity) {
       const relevant = this.continuity.retrieveRelevantForTurn({
-        ownerId: this.config.ownerId,
-        userText: String(userText || ''),
-        provider: pinnedProvider,
-        settings,
-        alreadyInPrefixKeys: seenKeys,
+        ownerId: this.config.ownerId, userText: String(userText || ''), provider: pinnedProvider, settings, alreadyInPrefixKeys: seenKeys,
       }).entries || [];
       for (const e of relevant) {
-        if (!seenKeys.has(e.key)) {
-          seenKeys.add(e.key);
-          tier2Entries.push(e);
-        }
+        if (!seenKeys.has(e.key)) { seenKeys.add(e.key); tier2Entries.push(e); }
       }
       if (!isCloudProvider(pinnedProvider) && this.continuity.getPolicies(settings).memory_policy !== 'off') {
         let extraChars = 0;
         for (const e of this.continuity.listActiveRich(this.config.ownerId) || []) {
-          if (seenKeys.has(e.key) || e.confirmation_state !== 'explicit') continue;
+          if (seenKeys.has(e.key) || e.confirmation_state !== 'explicit' || (e.sensitivity !== undefined && e.sensitivity !== 'ordinary')) continue;
           const lineLen = e.key.length + e.value.length + 6;
           if (tier2Entries.length >= 6 || extraChars + lineLen > 480) break;
-          seenKeys.add(e.key);
-          tier2Entries.push({ key: e.key, value: e.value });
-          extraChars += lineLen;
+          seenKeys.add(e.key); tier2Entries.push({ key: e.key, value: e.value }); extraChars += lineLen;
         }
       }
     }
     const allMemEntries = [...tier1Entries, ...tier2Entries];
+    if (Array.isArray(outMemoryEntries) && allMemEntries.length > 0) {
+      for (const e of allMemEntries) outMemoryEntries.push({ key: e.key, value: e.value });
+    }
     const tier1Cont = allMemEntries.length > 0 ? `Active owner-stated personal preferences:\n${allMemEntries.map((e) => `- ${e.key}: ${e.value}`).join('\n')}` : '';
-    return [rawSysCont, globalRulesCont, tier1Cont].filter(Boolean).join('\n\n');
+    return scrubIfCloud([rawSysCont, globalRulesCont, tier1Cont].filter(Boolean).join('\n\n'));
   }
 }

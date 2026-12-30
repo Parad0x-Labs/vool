@@ -24,6 +24,9 @@ const PUBLIC_GIT_EMAIL = '240776969+Parad0x-Labs@users.noreply.github.com';
 const ALLOWED_ROOT_FILES = new Set([
   '.gitignore',
   '.gitleaks.toml',
+  'CHANGELOG.md',
+  'CONTRIBUTING.md',
+  'FOR-AI-AGENTS.md',
   'LICENSE',
   'README.md',
   'SECURITY.md',
@@ -35,6 +38,7 @@ const ALLOWED_ROOT_FILES = new Set([
 const ALLOWED_TOP_DIRS = new Set([
   '.github',
   'benchmarks',
+  'bin',
   'desktop',
   'docs',
   'packaging',
@@ -56,7 +60,33 @@ const EIGHT_FAMILY_BENCHMARK_SECTION = `
 function parseOutArg() {
   const idx = process.argv.indexOf('--out');
   if (idx !== -1 && process.argv[idx + 1]) return path.resolve(process.argv[idx + 1]);
-  return path.resolve(REPO_ROOT, '..', 'VOOL-PUBLIC-EXPORT-V1.0.0');
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  return path.resolve(REPO_ROOT, '..', `VOOL-PUBLIC-EXPORT-V${pkg.version || '1.1.0'}`);
+}
+
+export function pruneRemovedRemoteFiles(outDir, candidates = []) {
+  const candidateSet = new Set(candidates.map((p) => String(p).replace(/\\/g, '/')));
+  const remoteTracked = execFileSync('git', ['ls-files'], { cwd: outDir, encoding: 'utf8' })
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const removed = [];
+  for (const oldRel of remoteTracked) {
+    const normOld = oldRel.replace(/\\/g, '/');
+    if (!candidateSet.has(normOld)) {
+      const staleAbs = path.join(outDir, normOld);
+      fs.rmSync(staleAbs, { force: true });
+      removed.push(normOld);
+      let dir = path.dirname(staleAbs);
+      while (dir !== outDir && dir.startsWith(outDir)) {
+        try {
+          if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+          else break;
+        } catch { break; }
+        dir = path.dirname(dir);
+      }
+    }
+  }
+  return removed;
 }
 
 export function shouldExportPath(relPath) {
@@ -131,26 +161,41 @@ function main() {
   execFileSync('git', ['config', 'user.name', PUBLIC_GIT_NAME], { cwd: outDir, env: gitEnv, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.email', PUBLIC_GIT_EMAIL], { cwd: outDir, env: gitEnv, stdio: 'ignore' });
 
-  const remoteHeroReadme =
-    clonedFromRemote && fs.existsSync(path.join(outDir, 'README.md'))
-      ? fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')
-      : null;
   const remoteGitignore =
     clonedFromRemote && fs.existsSync(path.join(outDir, '.gitignore'))
       ? fs.readFileSync(path.join(outDir, '.gitignore'), 'utf8')
       : null;
-  const remoteSecurityMd =
-    clonedFromRemote && fs.existsSync(path.join(outDir, 'SECURITY.md'))
-      ? fs.readFileSync(path.join(outDir, 'SECURITY.md'), 'utf8')
-      : null;
 
-  const tracked = execFileSync('git', ['ls-files'], { cwd: REPO_ROOT, encoding: 'utf8' })
+  if (process.argv.includes('--require-clean')) {
+    const dirty = execFileSync(
+      'git',
+      ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'status', '--porcelain'],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    ).trim();
+    if (dirty) {
+      throw new Error('Refusing --require-clean public release export: git status --porcelain is not clean.');
+    }
+  }
+
+  const tracked = execFileSync(
+    'git',
+    ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'ls-files'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
     .split(/\r?\n/)
     .filter(Boolean);
-  const untrackedAllowed = ['.gitleaks.toml', '.github/workflows/ci.yml', 'scripts/export_public_release.mjs'].filter(
-    (p) => fs.existsSync(path.join(REPO_ROOT, p)),
-  );
-  const candidates = [...new Set([...tracked, ...untrackedAllowed])].filter(shouldExportPath).sort();
+  const untrackedNonIgnored = execFileSync(
+    'git',
+    ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', 'ls-files', '--others', '--exclude-standard'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
+    .split(/\r?\n/)
+    .filter(Boolean);
+  const candidates = [...new Set([...tracked, ...untrackedNonIgnored])].filter(shouldExportPath).sort();
+
+  if (clonedFromRemote) {
+    pruneRemovedRemoteFiles(outDir, candidates);
+  }
 
   for (const rel of candidates) {
     const srcAbs = path.join(REPO_ROOT, rel);
@@ -161,14 +206,8 @@ function main() {
     fs.chmodSync(dstAbs, fs.statSync(srcAbs).mode);
   }
 
-  // Preserve remote hero README.md (enriched with Apache-2.0 + 8-Family Benchmark), comprehensive SECURITY.md, and .gitignore
-  if (remoteHeroReadme) {
-    fs.writeFileSync(path.join(outDir, 'README.md'), enrichRemoteHeroReadme(remoteHeroReadme), 'utf8');
-  }
-  if (remoteSecurityMd) {
-    fs.writeFileSync(path.join(outDir, 'SECURITY.md'), remoteSecurityMd, 'utf8');
-  }
-  if (remoteGitignore) {
+  // Keep local repository README.md & SECURITY.md authoritative (never clobber v1.1+ docs with stale origin/main README)
+  if (!fs.existsSync(path.join(REPO_ROOT, ' .gitignore'.trim())) && remoteGitignore) {
     const mergedIgnore = remoteGitignore.includes('/evidence/')
       ? remoteGitignore
       : `${remoteGitignore.trimEnd()}\n/evidence/\n`;

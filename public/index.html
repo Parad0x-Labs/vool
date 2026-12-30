@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>VOOL</title>
     <link rel="icon" type="image/png" href="/vool-icon.png" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=1.1.0-s9" />
     <link rel="stylesheet" href="/designs.css" />
   </head>
   <body>
@@ -20,21 +20,21 @@
         <button id="rail-chat-btn" type="button" class="fb-rail-btn is-active" data-view="chat" aria-label="Chat buffer" data-i18n-title="rail.chat" title="Chat & Explorer"></button>
         <button id="rail-inspector-btn" type="button" class="fb-rail-btn" aria-label="Toggle live execution inspector" data-i18n-title="rail.inspector" title="Live Execution & Terminal Inspector"></button>
         <button id="rail-files-btn" type="button" class="fb-rail-btn" data-view="files" aria-label="Workspace files and deletion vault" data-i18n-title="rail.files" title="Workspace Files & Vault"></button>
-        <button id="rail-memory-btn" type="button" class="fb-rail-btn" data-view="memory" aria-label="Personal memory and global rules" data-i18n-title="rail.memory" title="Memory & Global Rules"></button>
+        <button id="rail-memory-btn" type="button" class="fb-rail-btn" data-view="memory" aria-label="Local Memory and global rules" data-i18n-title="rail.memory" title="Local Memory &amp; Global Rules"></button>
         <button id="rail-extensions-btn" type="button" class="fb-rail-btn" data-view="extensions" aria-label="Skills and plugins" data-i18n-title="rail.extensions" title="Skills & Plugins"></button>
         <div class="fb-rail-spacer"></div>
+        <button id="rail-spark-btn" type="button" class="fb-rail-btn fb-rail-spark-btn" aria-label="VOOL Spark subscription, credits and usage" title="VOOL Spark — Credits, Subscription &amp; Usage"><img src="/vool-spark-emblem.webp" class="vs-emblem vs-rail-ico" alt="" width="22" height="22" /><span id="rail-spark-dot" class="fb-rail-spark-dot hidden" aria-hidden="true"></span></button>
         <button id="rail-cmd-btn" type="button" class="fb-rail-btn" aria-label="Command palette" data-i18n-title="rail.cmd" title="Command palette (⌘K)"></button>
         <button id="rail-help-btn" type="button" class="fb-rail-btn" aria-label="Help, FAQ and report bug" data-i18n-title="rail.help" title="Help, FAQ &amp; Private Bug Report"></button>
         <button id="rail-settings-btn" type="button" class="fb-rail-btn" data-view="settings" aria-label="Settings" data-i18n-title="rail.settings" title="Settings (⌘,)"></button>
         <button id="rail-theme-btn" type="button" class="fb-rail-btn" aria-label="Toggle theme" data-i18n-title="rail.theme" title="Toggle dark/light theme"></button>
       </nav>
-
       <!-- 2. Collapsible 244px Left Explorer (Sessions + Workspace Files + Vault) -->
       <aside id="explorer-pane" class="fb-explorer" aria-label="Explorer">
         <div class="fb-pane-head">
           <div class="fb-pane-brand">
             <span>VOOL</span>
-            <span class="brand-tag">v1.0.9</span>
+            <button id="brand-version-pill" type="button" class="brand-version-pill" title="VOOL version"><span class="brand-tag">v1.1.0</span><span id="brand-update-target" class="brand-update-target hidden"></span></button>
           </div>
           <div class="fb-head-actions">
             <button id="explorer-close-mobile-btn" type="button" class="icon-btn fb-mobile-only" title="Close explorer" aria-label="Close explorer"></button>
@@ -52,7 +52,6 @@
             placeholder="Filter threads & files…"
             aria-label="Filter threads and files"
           />
-
           <section id="explorer-sessions-section" class="fb-exp-section fb-exp-sessions" aria-label="Chat history">
             <div class="fb-exp-sec-title">
               <span data-i18n="explorer.sessions">Sessions</span>
@@ -67,17 +66,18 @@
               <nav id="archived-chat-list" class="chat-list" aria-label="Archived chat sessions"></nav>
             </details>
           </section>
-
           <div
             id="resizer-sessions"
             class="fb-splitter-h"
             role="separator"
             aria-orientation="horizontal"
+            aria-valuemin="72"
+            aria-valuemax="480"
+            aria-valuenow="180"
             aria-label="Resize sessions and workspace sections"
             tabindex="0"
             title="Drag to resize Sessions / Workspace (double-click to reset)"
           ></div>
-
           <section id="explorer-ws-section" class="fb-exp-section fb-exp-workspace" aria-label="Workspace files">
             <details id="explorer-ws-details" class="fb-exp-collapse">
               <summary class="fb-exp-sec-title fb-exp-collapse-summary">
@@ -90,7 +90,6 @@
               <div id="explorer-files-list" class="fb-tree-list"></div>
             </details>
           </section>
-
           <section class="fb-exp-section" aria-label="Deletion vault">
             <details id="explorer-vault-details" class="fb-exp-collapse">
               <summary class="fb-exp-sec-title fb-exp-collapse-summary">
@@ -101,18 +100,26 @@
             </details>
           </section>
         </div>
+        <div class="fb-exp-foot">
+          <button id="vool-cloud-fuel-pill" type="button" class="vool-cloud-fuel-pill" aria-label="VOOL Spark subscription, credits and usage">
+            <img src="/vool-spark-emblem.webp" class="vs-emblem vs-foot-ico" alt="" width="28" height="28" />
+            <span class="vs-foot-copy"><strong id="vs-foot-title">Get VOOL Spark</strong><span id="vs-foot-sub" class="mono">Cloud AI · Zero Keys</span></span>
+            <span id="vs-foot-badge" class="vs-foot-badge mono">Open</span>
+          </button>
+        </div>
       </aside>
-
       <div
         id="resizer-explorer"
         class="fb-splitter-v"
         role="separator"
         aria-orientation="vertical"
+        aria-valuemin="180"
+        aria-valuemax="520"
+        aria-valuenow="244"
         aria-label="Resize left sidebar"
         tabindex="0"
         title="Drag to resize sidebar (double-click to reset)"
       ></div>
-
       <!-- 3. Center Main Buffer Column -->
       <main id="main-pane" class="fb-main">
         <header class="fb-tabbar">
@@ -122,6 +129,8 @@
             <select id="provider-select" class="ctl-select" aria-label="Model provider for this chat">
               <option value="ollama" data-i18n="topbar.provider.ollama">Local Ollama</option>
               <option value="local_openai" data-i18n="topbar.provider.local_openai">Local Server (LM Studio / llama.cpp)</option>
+              <option value="vool_hybrid">VOOL Hybrid (Local $0 + VOOL Mind)</option>
+              <option value="vool_cloud">VOOL Spark (Cloud — Zero Keys)</option>
               <option value="openrouter" data-i18n="topbar.provider.openrouter">OpenRouter (Cloud)</option>
             </select>
             <button
@@ -170,7 +179,6 @@
             </div>
             <span id="model-meta-pill" class="model-meta-chip mono" title="Reported model metadata"></span>
           </div>
-
           <div class="fb-tb-group">
             <div id="tools-controls" class="fb-tb-group hidden">
               <label class="toggle-chip" title="Enable local tools for this chat (system facts, files, terminal, memory)">
@@ -186,13 +194,11 @@
               <button id="workspace-pill" type="button" class="btn-sm mono hidden" title="Active workspace folder for this chat"></button>
               <span id="workspace-git-pill" class="ws-git-badge mono hidden"></span>
             </div>
-
             <div class="fb-disclosure-dial" role="group" aria-label="Detail disclosure level">
               <button type="button" class="fb-dial-btn" data-disclosure="everyday" aria-pressed="false" data-i18n="topbar.everyday">Everyday</button>
               <button type="button" class="fb-dial-btn is-active" data-disclosure="detailed" aria-pressed="true" data-i18n="topbar.detailed">Detailed</button>
               <button type="button" class="fb-dial-btn" data-disclosure="forensic" aria-pressed="false" data-i18n="topbar.forensic">Forensic</button>
             </div>
-
             <button id="update-pill" type="button" class="btn-sm update-pill hidden" title="Signed VOOL update available — click to download &amp; verify" aria-label="Signed update available"></button>
             <button id="copy-all-btn" type="button" class="btn-sm copy-all-btn" title="Copy full conversation transcript, reasoning, approvals, and runtime evidence as readable Markdown" aria-label="Copy entire conversation" data-i18n="topbar.copy_all">
               Copy All
@@ -233,7 +239,6 @@
             <button id="toggle-inspector-btn" type="button" class="btn-sm" title="Toggle Live Execution Inspector" aria-label="Toggle Live Execution Inspector" data-i18n="topbar.inspector">Inspector</button>
           </div>
         </header>
-
         <div id="lang-detect-banner" class="lang-detect-banner hidden" role="region" aria-label="Language suggestion">
           <div class="lang-detect-copy">
             <p id="lang-detect-native" class="lang-detect-native"></p>
@@ -244,7 +249,6 @@
             <button id="lang-detect-decline-btn" type="button" class="btn-sm"></button>
           </div>
         </div>
-
         <div id="cloud-banner" class="cloud-egress-banner hidden" role="status">
           <span class="cloud-banner-text"><strong>Cloud mode (OpenRouter):</strong> Messages in this chat are sent to OpenRouter. Your private local memory stays on this device.</span>
           <div class="cloud-banner-actions">
@@ -253,7 +257,6 @@
           </div>
         </div>
         <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
-
         <!-- VIEW A: Chat Conversation Buffer -->
         <div id="view-chat" class="fb-view-pane">
           <div class="messages-pane-wrap">
@@ -264,7 +267,6 @@
               ↓ Jump to latest
             </button>
           </div>
-
           <footer class="fb-composer-bar">
             <div id="slot-queue-notice" class="slot-queue-notice hidden" role="status" aria-live="polite"></div>
             <div id="dispatch-queue-bar" class="dispatch-queue-bar hidden" role="region" aria-label="Queued messages"></div>
@@ -298,7 +300,6 @@
             </div>
           </footer>
         </div>
-
         <!-- VIEW B: Workspace Files & Deletion Vault Workbench -->
         <section id="view-files" class="fb-view-pane fb-subview hidden" aria-label="Workspace files and deletion vault">
           <div class="fb-subview-inner">
@@ -313,18 +314,16 @@
             <div id="files-workbench-content" class="fb-files-grid"></div>
           </div>
         </section>
-
-        <!-- VIEW C: Memory & Global Rules Workbench -->
-        <section id="view-memory" class="fb-view-pane fb-subview hidden" aria-label="Memory and global rules">
+        <!-- VIEW C: Local Memory & Global Rules Workbench -->
+        <section id="view-memory" class="fb-view-pane fb-subview hidden" aria-label="Local Memory and global rules">
           <div class="fb-subview-inner">
             <div class="fb-subview-head">
-              <h1 class="fb-subview-title mono">MEMORY &amp; GLOBAL RULES</h1>
+              <h1 class="fb-subview-title mono">LOCAL MEMORY &amp; GLOBAL RULES</h1>
               <button id="memory-back-btn" type="button" class="btn-sm" data-i18n="nav.back_to_chat">Back to Chat</button>
             </div>
             <div id="memory-view-content" class="settings-body"></div>
           </div>
         </section>
-
         <!-- VIEW D: Settings Tabbed Workbench (Pinned Tabs + Scrollable Body) -->
         <section id="view-settings" class="fb-view-pane fb-settings-view hidden" aria-label="Settings workbench">
           <div class="fb-set-tabs" role="tablist" aria-label="Settings sections">
@@ -353,7 +352,6 @@
                   <button id="settings-back-btn" type="button" class="btn-sm" data-i18n="nav.back_to_chat">Back to Chat</button>
                 </div>
               </div>
-
               <form id="settings-form" class="settings-body">
                 <section class="settings-group" data-set-panel="model">
                   <div class="settings-card">
@@ -362,7 +360,7 @@
                         <h2 data-i18n="settings.default_model_title">Default AI Model</h2>
                         <span data-help-topic="default_provider"></span>
                       </div>
-                      <p class="field-help" id="setting-default-provider-hint">Choose whether new chats start privately on your computer or use OpenRouter cloud models.</p>
+                      <p class="field-help" id="setting-default-provider-hint">Choose whether new chats start privately on your computer or use VOOL Spark / OpenRouter cloud models.</p>
                     </div>
                     <div class="settings-grid">
                       <label class="field">
@@ -370,6 +368,7 @@
                         <select id="setting-default-provider" class="text-input">
                           <option value="ollama">Local Ollama (private, on your device)</option>
                           <option value="local_openai">Local Server — LM Studio / llama.cpp (private, on your device)</option>
+                          <option value="vool_cloud">VOOL Spark (Cloud — Zero Keys · 5 / 15 USDC)</option>
                           <option value="openrouter">OpenRouter (cloud models)</option>
                         </select>
                       </label>
@@ -378,13 +377,13 @@
                         <select id="setting-default-model" class="text-input"></select>
                       </label>
                     </div>
+                    <div id="settings-model-storage-box" class="setup-drive-picker-box settings-drive-picker-box hidden"></div>
                     <div id="settings-local-server-install-row" class="setup-actions-row settings-local-install-row hidden"></div>
                     <label class="checkbox-row">
                       <input id="setting-show-thinking" type="checkbox" />
                       <span>Show collapsible Thinking steps when a model reasons before answering</span>
                     </label>
                   </div>
-
                   <div class="settings-card" id="appearance-customization-box">
                     <div class="memory-entry-hdr">
                       <div>
@@ -415,47 +414,28 @@
                           <option value="dark">Dark</option>
                         </select>
                       </label>
-                      <label class="field">
-                        <span class="field-label" data-i18n="settings.accent_label">Accent color</span>
-                        <select id="setting-appearance-accent" class="text-input">
-                          <option value="amber">Warm Orange (default)</option>
-                          <option value="steel">Steel Blue</option>
-                          <option value="emerald">Emerald</option>
-                          <option value="violet">Violet</option>
-                        </select>
+                      <label class="field"><span class="field-label" data-i18n="settings.accent_label">Accent color</span>
+                        <select id="setting-appearance-accent" class="text-input"><option value="amber">Warm Orange (default)</option><option value="steel">Steel Blue</option><option value="emerald">Emerald</option><option value="violet">Violet</option></select>
                       </label>
-                      <label class="field">
-                        <span class="field-label" data-i18n="settings.spacing_label">Spacing</span>
-                        <select id="setting-appearance-density" class="text-input">
-                          <option value="compact">Compact</option>
-                          <option value="comfortable">Comfortable (default)</option>
-                          <option value="spacious">Spacious</option>
-                        </select>
+                      <label class="field"><span class="field-label" data-i18n="settings.spacing_label">Spacing</span>
+                        <select id="setting-appearance-density" class="text-input"><option value="compact">Compact</option><option value="comfortable">Comfortable (default)</option><option value="spacious">Spacious</option></select>
                       </label>
-                      <label class="field">
-                        <span class="field-label" data-i18n="settings.font_scale_label">Text size</span>
-                        <select id="setting-appearance-font-scale" class="text-input">
-                          <option value="95">95% (smaller)</option>
-                          <option value="100">100% (default)</option>
-                          <option value="110">110% (larger)</option>
-                        </select>
+                      <label class="field"><span class="field-label" data-i18n="settings.font_scale_label">Text size</span>
+                        <select id="setting-appearance-font-scale" class="text-input"><option value="95">95% (smaller)</option><option value="100">100% (default)</option><option value="110">110% (larger)</option></select>
                       </label>
                     </div>
                   </div>
-
                   <div class="settings-card" id="settings-api-keys-card">
                     <div class="settings-card-head">
                       <div class="settings-card-title-row">
                         <span class="vool-label-with-help"><h2>API Keys &amp; Blind Skill Vault</h2><span data-help-topic="api_keys_vault"></span></span>
-                        <span id="or-settings-status-pill" class="provider-status-pill is-pending">
-                          <span class="provider-status-dot" aria-hidden="true"></span>
-                          <span id="or-settings-status-label">Checking…</span>
-                        </span>
+                        <span id="or-settings-status-pill" class="provider-status-pill is-pending"><span class="provider-status-dot" aria-hidden="true"></span><span id="or-settings-status-label">Checking…</span></span>
                       </div>
                       <p class="field-help" id="openrouter-key-status">Select whose key you are pasting — VOOL only checks that exact provider and stores keys exclusively in your OS Keychain.</p>
                     </div>
                     <div class="secret-row secret-row-multi">
                       <select id="secret-provider-select" class="text-input secret-provider-select" aria-label="Select API key provider">
+                        <option value="vool_cloud_token">VOOL Spark Token (vool_cp_… · OS Keychain)</option>
                         <option value="openrouter_api_key">OpenRouter Cloud (300+ Models · PQ-TLS)</option>
                         <option value="exa_api_key">Exa AI Search (Neural Highlights · Low-Token Web)</option>
                         <option value="brave_search_api_key">Brave Search API (Fast Zero-CAPTCHA Web)</option>
@@ -469,42 +449,25 @@
                       <button id="verify-selected-key-btn" type="button" class="btn-sm">Test key</button>
                       <button id="save-openrouter-key-btn" type="button" class="btn-primary-sm">Save key</button>
                       <button id="clear-openrouter-key-btn" type="button" class="btn-sm">Clear</button>
+                      <button id="refresh-keychain-secrets-btn" type="button" class="btn-sm" title="Reload keys added externally in OS Keychain / Windows Credential Manager">↻ Refresh Keychain</button>
                     </div>
                     <p id="secret-verify-feedback" class="field-help mono" role="status" aria-live="polite"></p>
                     <div id="configured-keys-pills" class="configured-keys-pills"></div>
                     <div id="settings-key-assist-host" class="setup-key-assist-host"></div>
                   </div>
-
                   <div class="settings-card" id="notifications-phone-card">
                     <div class="memory-entry-hdr">
-                      <div>
-                        <h2>Notifications, Chimes &amp; Direct-to-Phone Push</h2>
-                        <p class="field-help">Proactive due-reminder alerts with gentle system chimes, app badge sync, and zero-server phone push via ntfy.sh or Telegram.</p>
-                      </div>
+                      <div><h2>Notifications, Chimes &amp; Direct-to-Phone Push</h2><p class="field-help">Proactive due-reminder alerts with gentle system chimes, app badge sync, and zero-server phone push via ntfy.sh or Telegram.</p></div>
                       <button id="test-phone-push-btn" type="button" class="btn-sm">Send Test to Phone</button>
                     </div>
-                    <label class="checkbox-row">
-                      <input id="setting-sound-alerts" type="checkbox" checked />
-                      <span>Sound alerts — gentle chime on due reminders and pending approvals</span>
-                    </label>
+                    <label class="checkbox-row"><input id="setting-sound-alerts" type="checkbox" checked /><span>Sound alerts — gentle chime on due reminders and pending approvals</span></label>
                     <div class="settings-grid">
-                      <label class="field">
-                        <span class="field-label">Phone push channel</span>
-                        <select id="setting-phone-push-mode" class="text-input">
-                          <option value="off">Off (Desktop only)</option>
-                          <option value="ntfy">ntfy.sh (topic push)</option>
-                          <option value="telegram">Telegram Bot</option>
-                        </select>
+                      <label class="field"><span class="field-label">Phone push channel</span>
+                        <select id="setting-phone-push-mode" class="text-input"><option value="off">Off (Desktop only)</option><option value="ntfy">ntfy.sh (topic push)</option><option value="telegram">Telegram Bot</option></select>
                       </label>
-                      <label class="field">
-                        <span class="field-label">ntfy server URL</span>
-                        <input id="setting-phone-ntfy-server" type="url" class="text-input" placeholder="https://ntfy.sh" />
-                      </label>
+                      <label class="field"><span class="field-label">ntfy server URL</span><input id="setting-phone-ntfy-server" type="url" class="text-input" placeholder="https://ntfy.sh" /></label>
                     </div>
-                    <label class="checkbox-row">
-                      <input id="setting-phone-push-approvals" type="checkbox" />
-                      <span>Also push to phone when an approval or PIN awaits action for &gt; 15s</span>
-                    </label>
+                    <label class="checkbox-row"><input id="setting-phone-push-approvals" type="checkbox" /><span>Also push to phone when an approval or PIN awaits action for &gt; 15s</span></label>
                     <div id="phone-ntfy-secret-row" class="secret-row">
                       <input id="phone-ntfy-topic-input" type="password" class="text-input" placeholder="ntfy secret topic (saved in OS Keychain)" autocomplete="off" />
                       <button id="save-phone-ntfy-topic-btn" type="button" class="btn-primary-sm">Save topic</button>
@@ -518,13 +481,9 @@
                     </div>
                     <div id="phone-push-status" class="field-help" role="status" aria-live="polite"></div>
                   </div>
-
                   <div class="settings-card" id="typing-shortcuts-card">
                     <div class="memory-entry-hdr">
-                      <div>
-                        <h2>Typing Shortcuts &amp; Personal Typo Fixes</h2>
-                        <p class="field-help">Expands inline in the composer on Space or Enter (press Backspace immediately to revert). Uses 0 LLM tokens.</p>
-                      </div>
+                      <div><h2>Typing Shortcuts &amp; Personal Typo Fixes</h2><p class="field-help">Expands inline in the composer on Space or Enter (press Backspace immediately to revert). Uses 0 LLM tokens.</p></div>
                       <button id="shortcut-import-macos-btn" type="button" class="btn-sm">Import macOS Text Replacements</button>
                     </div>
                     <div class="secret-row">
@@ -535,54 +494,47 @@
                     <div id="shortcut-status-msg" class="field-help" role="status" aria-live="polite"></div>
                     <div id="shortcut-list" class="shortcut-list"></div>
                   </div>
-
                   <details id="settings-advanced-model" class="settings-disclosure">
                     <summary class="settings-disclosure-summary">Advanced model &amp; provider options</summary>
                     <div class="settings-disclosure-body">
                       <div class="settings-grid">
-                        <label class="field">
-                          <span class="field-label">Thinking mode</span>
-                          <select id="setting-think-mode" class="text-input">
-                            <option value="auto">Model default</option>
-                            <option value="fast">Fast (instant casual chat, think on tools/code/math)</option>
-                            <option value="off">Off (faster direct answers)</option>
-                          </select>
+                        <label class="field"><span class="field-label">Thinking mode</span>
+                          <select id="setting-think-mode" class="text-input"><option value="auto">Model default</option><option value="fast">Fast (instant casual chat, think on tools/code/math)</option><option value="off">Off (faster direct answers)</option></select>
                         </label>
-                        <label class="field">
-                          <span class="field-label">Temperature</span>
-                          <input id="setting-temperature" type="number" class="text-input" min="0" max="2" step="0.05" />
-                        </label>
-                        <label class="field">
-                          <span class="field-label">Max output tokens (blank = auto)</span>
-                          <input id="setting-max-output" type="number" class="text-input" min="256" max="32768" step="128" placeholder="Auto" />
-                        </label>
+                        <label class="field"><span class="field-label">Temperature</span><input id="setting-temperature" type="number" class="text-input" min="0" max="2" step="0.05" /></label>
+                        <label class="field"><span class="field-label">Max output tokens (blank = auto)</span><input id="setting-max-output" type="number" class="text-input" min="256" max="32768" step="128" placeholder="Auto" /></label>
                       </div>
                       <div class="settings-grid">
-                        <label class="field">
-                          <span class="field-label">Local OpenAI server URL (LM Studio :1234 / llama.cpp :8080)</span>
-                          <input id="setting-local-openai-url" type="url" class="text-input" placeholder="http://127.0.0.1:1234/v1" />
-                        </label>
-                        <label class="field">
-                          <span class="field-label">OpenRouter-compatible base URL</span>
-                          <input id="setting-openrouter-url" type="url" class="text-input" placeholder="https://openrouter.ai/api/v1" />
-                        </label>
-                        <label class="field">
-                          <span class="field-label">Cloud prompt caching</span>
-                          <select id="setting-provider-prompt-caching" class="text-input">
-                            <option value="auto">Auto (recommended — saves cloud tokens)</option>
-                            <option value="conversation">Conversation (2-breakpoint rolling cache — max multi-turn savings)</option>
-                            <option value="off">Off</option>
-                          </select>
+                        <label class="field"><span class="field-label">Local OpenAI server URL (LM Studio :1234 / llama.cpp :8080)</span><input id="setting-local-openai-url" type="url" class="text-input" placeholder="http://127.0.0.1:1234/v1" /></label>
+                        <label class="field"><span class="field-label">OpenRouter / Cloud Gateway Base URL (supports keyless loopback :3425 / :4000)</span><input id="setting-openrouter-url" type="url" class="text-input" placeholder="https://openrouter.ai/api/v1" /></label>
+                        <label class="field"><span class="field-label">Cloud prompt caching</span>
+                          <select id="setting-provider-prompt-caching" class="text-input"><option value="auto">Auto (recommended — saves cloud tokens)</option><option value="conversation">Conversation (2-breakpoint rolling cache — max multi-turn savings)</option><option value="off">Off</option></select>
                         </label>
                       </div>
-                      <label class="field">
-                        <span class="field-label">Custom system prompt (optional)</span>
-                        <textarea id="setting-system-prompt" class="text-input" rows="2" placeholder="Leave empty for defaults (use Global Rules for everyday rules)"></textarea>
-                      </label>
+                      <label class="field"><span class="field-label">Custom system prompt (optional)</span><textarea id="setting-system-prompt" class="text-input" rows="2" placeholder="Leave empty for defaults (use Global Rules for everyday rules)"></textarea></label>
+                    </div>
+                  </details>
+                  <details id="settings-spark-power" class="settings-disclosure">
+                    <summary class="settings-disclosure-summary">VOOL Spark Power User (Pass Keys, CLI Wallet &amp; Usage Telemetry)</summary>
+                    <div class="settings-disclosure-body">
+                      <div class="cp-pay-row"><label for="cp-token-input" class="sr-only">VOOL Spark pass key</label><input id="cp-token-input" type="password" class="text-input mono" placeholder="Paste vool_cp_… pass key" autocomplete="off" /><button id="cp-save-token-btn" type="button" class="btn-sm">Restore Key</button><button id="cp-import-voolpass-btn" type="button" class="btn-sm">↑ Import .voolpass</button><button id="cp-rotate-key-btn" type="button" class="btn-sm" title="Invalidate current key &amp; sign out all other devices">↻ Rotate Key / Lock Devices</button><button id="cp-pair-web-btn" type="button" class="btn-sm">↗ Pair Web Portal</button><input id="cp-import-voolpass-file" type="file" accept=".voolpass,.json,application/json" class="hidden" /></div>
+                      <div class="cp-chain-seg" role="group" aria-label="VOOL Spark Plan Tier"><button type="button" class="cp-chain-btn" data-cp-power-tier="starter" aria-pressed="false">Starter · $5</button><button type="button" class="cp-chain-btn is-active" data-cp-power-tier="pro" aria-pressed="true">Pro · $15</button><button type="button" class="cp-chain-btn" data-cp-power-tier="burst" aria-pressed="false">Burst · $10</button><button type="button" class="cp-chain-btn" data-cp-power-tier="custom" aria-pressed="false">Custom ($5–$250)</button></div>
+                      <div id="cp-power-custom-row" class="cp-pay-row hidden"><label for="cp-power-custom-usdc" class="sr-only">Custom VOOL Spark USDC Amount</label><input id="cp-power-custom-usdc" type="number" class="text-input mono" min="5" max="250" step="1" value="25" placeholder="Custom USDC (5–250)" /></div>
+                      <div class="cp-chain-seg" role="group" aria-label="USDC Payment Network"><button type="button" class="cp-chain-btn is-active" data-cp-chain="solana" aria-pressed="true">Solana</button><button type="button" class="cp-chain-btn" data-cp-chain="base" aria-pressed="false">Base</button></div>
+                      <label class="cp-consent-row"><input id="cp-power-consent-check" type="checkbox" /><span>I agree to <a href="https://vool.dev/terms" target="_blank" rel="noopener noreferrer">Terms</a>, <a href="https://vool.dev/refunds" target="_blank" rel="noopener noreferrer">Refunds</a> &amp; <a href="https://vool.dev/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>, understand usage examples are illustrative only (no fixed token/turn quotas or guaranteed specific model versions), request immediate credit provisioning, and acknowledge any statutory 14-day withdrawal right ends once unlocked.</span></label>
+                      <div id="cp-intent-box" class="cp-intent-panel hidden"><div class="cp-qr-row"><div class="cp-qr-frame"><svg id="cp-qr-svg" class="cp-qr-svg" role="img" aria-label="VOOL Spark USDC payment QR"></svg></div><div class="cp-intent-meta"><strong id="cp-intent-amt">VOOL Spark Pro ($15) · 15.00 USDC on Solana</strong><div id="cp-intent-addr" class="mono wrap-anywhere cp-addr-txt"></div><div id="cp-intent-uri" class="hidden"></div><button id="cp-copy-addr-btn" type="button" class="btn-sm cp-full-btn">Copy Address</button></div></div><div class="cp-live-listen"><span class="cp-live-dot" aria-hidden="true"></span><span id="cp-listen-text"></span></div></div>
+                      <div id="cp-cli-wallet-box" class="cp-cli-box hidden"><span class="mono cp-cli-lbl">Funded Mainnet CLI Wallet Ready</span><div class="cp-pay-row"><label for="cp-cli-wallet-select" class="sr-only">Funded Desktop CLI Wallet</label><select id="cp-cli-wallet-select" class="text-input mono cp-chain-select"></select><button id="cp-pay-cli-btn" type="button" class="btn-sm">⌘ Pay via CLI Wallet</button></div></div>
+                      <div class="cp-pay-row"><input id="cp-tx-hash-input" type="text" class="text-input mono" placeholder="Optional: paste tx hash / Solana signature" autocomplete="off" aria-label="Optional transaction hash" /><button id="cp-claim-btn" type="button" class="btn-sm">Verify Tx</button><button id="cp-copy-cli-cmd-btn" type="button" class="btn-sm">⌘ Copy Mainnet CLI Cmd</button></div>
+                      <div class="cp-pay-row"><label for="cp-pin-input" class="sr-only">4 to 6 digit Action PIN</label><input id="cp-pin-input" type="password" class="text-input mono cp-pin-input" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" placeholder="PIN (4–6d)" autocomplete="off" /><button id="cp-pay-keychain-btn" type="button" class="btn-sm">Pay via Blind Wallet</button><button id="cp-gen-wallet-btn" type="button" class="btn-sm">Create Wallet</button></div>
+                      <p id="cp-wallet-summary" class="field-help mono"></p>
+                      <p id="cp-power-status" class="field-help mono" role="status" aria-live="polite"></p>
+                      <details id="cp-usage-details" class="cp-anon-details">
+                        <summary id="cp-usage-summary" class="mono">View 30-Day VOOL Spark Usage &amp; VOOL Mind Routing Breakdown (0 prompts stored)</summary>
+                        <table class="cp-usage-table mono"><thead><tr><th>UTC Day</th><th>Turns</th><th>Fast / Mid / Frontier</th><th>Units</th><th>KV Cache</th></tr></thead><tbody id="cp-usage-tbody"></tbody></table>
+                      </details>
                     </div>
                   </details>
                 </section>
-
                 <section class="settings-group hidden" data-set-panel="tools">
                   <div class="settings-card">
                     <div class="settings-card-head">
@@ -609,7 +561,6 @@
                       </select>
                     </label>
                   </div>
-
                   <details class="settings-disclosure">
                     <summary class="settings-disclosure-summary">Advanced search keys &amp; execution limits</summary>
                     <div class="settings-disclosure-body">
@@ -634,7 +585,6 @@
                     </div>
                   </details>
                 </section>
-
                 <section class="settings-group hidden" data-set-panel="extensions">
                   <div class="settings-card">
                     <div class="memory-entry-hdr">
@@ -648,7 +598,6 @@
                     <div id="ext-status-msg" class="field-help" role="status" aria-live="polite"></div>
                     <div id="ext-list" class="ext-list"></div>
                   </div>
-
                   <details id="ext-quick-create-details" class="ext-quick-create">
                     <summary class="field-label">+ Create a New Skill</summary>
                     <div class="ext-quick-create-body">
@@ -675,7 +624,6 @@
                       </div>
                     </div>
                   </details>
-
                   <div id="ext-skills-folder-box" class="settings-card">
                     <div class="memory-entry-hdr">
                       <div>
@@ -690,7 +638,6 @@
                     <div id="ext-skills-dir-path" class="field-help mono">Loading skills folder…</div>
                     <div id="ext-discovered-skills" class="ext-discovered-list"></div>
                   </div>
-
                   <details id="ext-manual-register-details" class="settings-disclosure">
                     <summary class="settings-disclosure-summary">Advanced: Add an external skill folder or local MCP plugin</summary>
                     <div class="settings-disclosure-body">
@@ -740,7 +687,6 @@
                       </fieldset>
                     </div>
                   </details>
-
                   <details id="ext-trust-notice" class="ext-trust-box">
                     <summary class="ext-trust-title">Security &amp; Trust Notes</summary>
                     <ul class="ext-trust-list">
@@ -750,7 +696,6 @@
                     </ul>
                   </details>
                 </section>
-
                 <section class="settings-group hidden" data-set-panel="privacy">
                   <div class="settings-card" id="global-permissions-box">
                     <div class="settings-card-head">
@@ -772,7 +717,6 @@
                     </div>
                     <p class="field-help">Tip: When VOOL asks to run a local app or CLI command, you can click <strong>Allow in this chat (15m)</strong> once instead of approving every step.</p>
                   </div>
-
                   <div class="settings-card" id="action-pin-card">
                     <div class="memory-entry-hdr">
                       <div>
@@ -789,7 +733,6 @@
                     </div>
                     <p id="action-pin-msg" class="field-help" role="status" aria-live="polite"></p>
                   </div>
-
                   <div class="settings-card">
                     <div class="settings-card-head">
                       <h2>Default Working Folder</h2>
@@ -805,7 +748,6 @@
                       <button id="restore-cloud-banner-btn" type="button" class="btn-sm hidden">Show Cloud mode banner again</button>
                     </div>
                   </div>
-
                   <details class="settings-disclosure">
                     <summary class="settings-disclosure-summary">Local data &amp; storage locations</summary>
                     <div class="settings-disclosure-body">
@@ -813,7 +755,6 @@
                     </div>
                   </details>
                 </section>
-
                 <section class="settings-group hidden" data-set-panel="diagnostics">
                   <div class="settings-card">
                     <div class="settings-card-head">
@@ -849,7 +790,6 @@
                     </details>
                   </div>
                 </section>
-
                 <div class="modal-actions settings-sticky-actions">
                   <button id="settings-cancel-btn" type="button" class="btn-sm" data-i18n="settings.cancel">Cancel</button>
                   <button id="settings-save-btn" type="submit" class="btn-primary-sm" data-i18n="settings.save">Save settings</button>
@@ -858,7 +798,6 @@
             </div>
           </div>
         </section>
-
         <!-- Bottom Forge Bench Telemetry Statusbar (strictly 1-line max with unfold button on overflow) -->
         <div id="forge-statusbar" class="fb-statusbar mono">
           <div id="forge-statusbar-content" class="fb-statusbar-content">
@@ -868,7 +807,7 @@
               <button id="status-perm-btn" type="button" class="fb-status-perm-btn" title="Global default permission mode — click to change in Settings">PERM: STANDARD</button>
               <button id="status-ext-btn" type="button" class="fb-status-ext-btn hidden" title="Active local extensions — click to inspect overhead and permissions"></button>
             </div>
-            <span id="status-runtime-text" class="fb-status-runtime-text">RUNTIME: OLLAMA · VOOL v1.0.9 · KV_IMMUTABLE=1</span>
+            <span id="status-runtime-text" class="fb-status-runtime-text">RUNTIME: OLLAMA · VOOL v1.1.0 · KV_IMMUTABLE=1</span>
           </div>
           <button
             id="status-unfold-btn"
@@ -881,17 +820,18 @@
           ></button>
         </div>
       </main>
-
       <div
         id="resizer-inspector"
         class="fb-splitter-v"
         role="separator"
         aria-orientation="vertical"
+        aria-valuemin="240"
+        aria-valuemax="560"
+        aria-valuenow="320"
         aria-label="Resize execution inspector"
         tabindex="0"
         title="Drag to resize Execution Inspector (double-click to reset)"
       ></div>
-
       <!-- 4. Docked Right Live Execution & Terminal Inspector -->
       <aside id="inspector-pane" class="fb-inspector" aria-label="Live Execution and Terminal Inspector">
         <div class="fb-pane-head">
@@ -905,9 +845,7 @@
         <div id="inspector-body" class="fb-insp-body"></div>
       </aside>
     </div>
-
     <div id="reminder-toast-host" class="reminder-toast-host" role="status" aria-live="polite"></div>
-
     <!-- Native Modal Dialogs (Modern Web Guidance compliant: no redundant role/aria-modal, h1 titles) -->
     <dialog id="delete-dialog" class="modal-dialog" aria-labelledby="delete-dialog-title">
       <h1 id="delete-dialog-title" class="modal-title">Delete conversation?</h1>
@@ -917,7 +855,6 @@
         <button value="confirm" class="btn-danger-sm">Delete</button>
       </form>
     </dialog>
-
     <dialog id="rename-dialog" class="modal-dialog" aria-labelledby="rename-dialog-title">
       <h1 id="rename-dialog-title" class="modal-title">Rename conversation</h1>
       <form id="rename-form" method="dialog" class="modal-form">
@@ -930,7 +867,6 @@
         </div>
       </form>
     </dialog>
-
     <dialog id="workspace-dialog" class="modal-dialog" aria-labelledby="workspace-dialog-title">
       <div class="modal-header">
         <h1 id="workspace-dialog-title" class="modal-title">Chat workspace</h1>
@@ -938,7 +874,6 @@
       </div>
       <div id="workspace-dialog-content" class="settings-body"></div>
     </dialog>
-
     <dialog id="onboarding-dialog" class="modal-dialog modal-onboarding" aria-labelledby="onboarding-dialog-title">
       <div class="modal-header">
         <h1 id="onboarding-dialog-title" class="modal-title">Welcome to VOOL</h1>
@@ -946,7 +881,6 @@
       </div>
       <div id="onboarding-dialog-content" class="settings-body"></div>
     </dialog>
-
     <dialog id="update-dialog" class="modal-dialog" aria-labelledby="update-dialog-title">
       <div class="modal-header">
         <h1 id="update-dialog-title" class="modal-title" data-i18n="update.dialog_title">Signed VOOL Update</h1>
@@ -954,7 +888,6 @@
       </div>
       <div id="update-dialog-content" class="settings-body"></div>
     </dialog>
-
     <dialog id="key-discovery-dialog" class="modal-dialog modal-onboarding" closedby="any" aria-labelledby="key-discovery-dialog-title">
       <div class="modal-header">
         <h1 id="key-discovery-dialog-title" class="modal-title">Find &amp; Connect Existing API Keys</h1>
@@ -962,7 +895,6 @@
       </div>
       <div id="key-discovery-dialog-content" class="settings-body"></div>
     </dialog>
-
     <dialog id="cmd-palette-dialog" class="modal-dialog modal-cmd" closedby="any" aria-labelledby="cmd-palette-title">
       <div class="modal-header">
         <h1 id="cmd-palette-title" class="modal-title mono">COMMAND PALETTE</h1>
@@ -971,7 +903,6 @@
       <input id="cmd-search-input" type="search" class="text-input" placeholder="Type a command (new chat, theme, forensic, files, settings, copy all)…" aria-label="Filter commands" autofocus />
       <div id="cmd-list" class="cmd-list"></div>
     </dialog>
-
     <dialog id="audit-export-dialog" class="modal-dialog" aria-labelledby="audit-export-title">
       <h1 id="audit-export-title" class="modal-title" data-i18n="audit.dialog_title">Download Full Chat Audit</h1>
       <div class="audit-warning-banner" role="note">
@@ -984,7 +915,6 @@
         <button id="audit-download-json-btn" type="button" class="btn-primary-sm" data-i18n="audit.download_json">Download JSON (.json)</button>
       </div>
     </dialog>
-
     <dialog id="tx-receipt-dialog" class="modal-dialog modal-tx-receipt" aria-labelledby="tx-receipt-title">
       <div class="modal-header">
         <h1 id="tx-receipt-title" class="modal-title mono">VERIFIED ON-CHAIN RECEIPT</h1>
@@ -1000,7 +930,6 @@
         <button id="tx-copy-share-btn" type="button" class="btn-sm">Copy Share Text</button>
       </div>
     </dialog>
-
     <dialog id="media-lightbox-dialog" class="modal-dialog modal-media-lightbox" aria-labelledby="media-lightbox-title">
       <div class="modal-header">
         <h1 id="media-lightbox-title" class="modal-title mono">Preview</h1>
@@ -1011,7 +940,6 @@
       </div>
       <div id="media-lightbox-actions" class="modal-actions"></div>
     </dialog>
-
     <dialog id="help-support-dialog" class="modal-dialog modal-onboarding modal-help-wide" closedby="any" aria-labelledby="help-support-title">
       <div class="modal-header">
         <h1 id="help-support-title" class="modal-title" data-i18n="help.dialog_title">Help, FAQ &amp; Private Support</h1>
@@ -1020,6 +948,7 @@
       <div class="help-tab-bar" role="tablist" aria-label="Help and bug reporting tabs">
         <button id="help-tab-faq-btn" type="button" class="btn-sm is-active" role="tab" aria-selected="true" data-i18n="help.tab_faq">FAQ &amp; Security Guide</button>
         <button id="help-tab-bug-btn" type="button" class="btn-sm" role="tab" aria-selected="false" data-i18n="help.tab_bug">Report a Bug (Private)</button>
+        <a href="https://github.com/Parad0x-Labs/vool" target="_blank" rel="noopener noreferrer" class="btn-sm" title="Star Parad0x-Labs/vool on GitHub">★ Star on GitHub ↗</a>
       </div>
       <div id="help-panel-faq" class="settings-body help-faq-panel">
         <div class="help-faq-toolbar">
@@ -1061,7 +990,7 @@
               <div class="help-faq-tldr" data-i18n="help.faq2.tldr">Local Ollama (qwen3.5:9b) for $0 private zero-lag AI; OpenRouter Cloud for 300+ frontier models.</div>
               <ul class="help-faq-list">
                 <li><strong>Local Ollama</strong> downloads in 1 click inside VOOL and runs 100% offline on your GPU.</li>
-                <li><strong>Local Server (:1234 / :8080)</strong> is optional for custom LM Studio MLX / <code>llama-server</code>; <strong>OpenRouter</strong> uses Post-Quantum TLS (<code>X25519MLKEM768</code>) + ~85% KV cache savings.</li>
+                <li><strong>Local Server (:1234 / :8080)</strong> is optional for custom LM Studio MLX / <code>llama-server</code>; <strong>VOOL Spark</strong> (zero-key prepaid cloud with <strong>VOOL Mind</strong>) and <strong>OpenRouter</strong> use Post-Quantum TLS (<code>X25519MLKEM768</code>) + ~85% KV cache savings.</li>
               </ul>
             </div>
           </details>
@@ -1107,32 +1036,16 @@
         </div>
       </div>
       <div id="help-panel-bug" class="settings-body hidden">
-        <div class="audit-warning-banner" role="note">
-          <strong>Private Team Triage by Default:</strong> VOOL automatically strips your name/surname, personal KYU memories, OS username, local file paths, emails, phone numbers, and all API keys locally. Review and edit the scrubbed report below before submitting — reports go privately to the VOOL team first.
-        </div>
+        <div class="audit-warning-banner" role="note"><strong>Private Team Triage by Default:</strong> VOOL automatically strips your name/surname, personal KYU memories, OS username, local file paths, emails, phone numbers, and all API keys locally. Review and edit the scrubbed report below before submitting — reports go privately to the VOOL team first.</div>
         <div class="settings-grid">
-          <label class="field">
-            <span class="field-label" data-i18n="help.bug_scope_label">What context to include</span>
-            <select id="bug-report-scope" class="text-input">
-              <option value="selected_turn" data-i18n="help.bug_scope_turn">Last / Selected Message Only (recommended)</option>
-              <option value="all_chat" data-i18n="help.bug_scope_all">All Messages in Current Chat (scrubbed)</option>
-              <option value="metadata_only" data-i18n="help.bug_scope_meta">No Chat Messages (App &amp; Hardware Info Only)</option>
-            </select>
+          <label class="field"><span class="field-label" data-i18n="help.bug_scope_label">What context to include</span>
+            <select id="bug-report-scope" class="text-input"><option value="selected_turn" data-i18n="help.bug_scope_turn">Last / Selected Message Only (recommended)</option><option value="all_chat" data-i18n="help.bug_scope_all">All Messages in Current Chat (scrubbed)</option><option value="metadata_only" data-i18n="help.bug_scope_meta">No Chat Messages (App &amp; Hardware Info Only)</option></select>
           </label>
-          <label class="field">
-            <span class="field-label" data-i18n="help.bug_title_label">Short bug title</span>
-            <input id="bug-report-title" type="text" class="text-input" maxlength="120" placeholder="e.g. Excel preview table clipped on wide sheet" />
-          </label>
+          <label class="field"><span class="field-label" data-i18n="help.bug_title_label">Short bug title</span><input id="bug-report-title" type="text" class="text-input" maxlength="120" placeholder="e.g. Excel preview table clipped on wide sheet" /></label>
         </div>
-        <label class="field">
-          <span class="field-label" data-i18n="help.bug_notes_label">Describe what happened (auto-scrubbed into preview below)</span>
-          <textarea id="bug-report-notes" class="text-input" rows="2" placeholder="Steps to reproduce or what felt broken…"></textarea>
-        </label>
+        <label class="field"><span class="field-label" data-i18n="help.bug_notes_label">Describe what happened (auto-scrubbed into preview below)</span><textarea id="bug-report-notes" class="text-input" rows="2" placeholder="Steps to reproduce or what felt broken…"></textarea></label>
         <div class="field">
-          <div class="settings-card-title-row">
-            <label for="bug-report-preview" class="field-label" data-i18n="help.bug_preview_label">Review &amp; edit scrubbed private report before sending</label>
-            <button id="bug-report-refresh-btn" type="button" class="btn-sm" data-i18n="help.bug_rescrub">↻ Re-scrub Preview</button>
-          </div>
+          <div class="settings-card-title-row"><label for="bug-report-preview" class="field-label" data-i18n="help.bug_preview_label">Review &amp; edit scrubbed private report before sending</label><button id="bug-report-refresh-btn" type="button" class="btn-sm" data-i18n="help.bug_rescrub">↻ Re-scrub Preview</button></div>
           <textarea id="bug-report-preview" class="text-input mono bug-report-preview" rows="9" spellcheck="false"></textarea>
         </div>
         <p id="bug-report-status" class="field-help mono" role="status" aria-live="polite"></p>
@@ -1143,7 +1056,96 @@
         </div>
       </div>
     </dialog>
-
-    <script type="module" src="/app.js"></script>
+    <dialog id="cloud-pass-dialog" class="modal-dialog modal-cloud-pass" aria-labelledby="cloud-pass-title">
+      <div class="modal-header cp-modal-head">
+        <div>
+          <h1 id="cloud-pass-title" class="modal-title cp-title-row"><img src="/vool-spark-emblem.webp" class="vs-emblem vs-emblem-lg" alt="" width="30" height="30" /><span>VOOL Spark</span></h1>
+          <p class="field-help">Let VOOL Mind choose the best brain for the job · No 5-hour or daily lockouts · One-time credits · No auto-renew</p>
+        </div>
+        <div class="cp-pay-row"><button id="cp-account-toggle-btn" type="button" class="btn-sm">Sign In</button><button id="cloud-pass-close-x" type="button" class="icon-btn" aria-label="Close VOOL Spark dialog">✕</button></div>
+      </div>
+      <div class="settings-body cp-dialog-body">
+        <div id="cp-live-status-box" class="cp-live-box hidden">
+          <div class="cp-row-between"><strong id="cp-live-tier-label">VOOL Spark Active</strong><div class="cp-pay-row"><span id="cp-live-meta" class="field-help mono"></span><a href="https://vool.dev/spark" target="_blank" rel="noopener noreferrer" class="btn-sm">Dashboard &amp; Receipts ↗</a><button id="cp-signout-btn" type="button" class="btn-sm">Sign Out</button></div></div>
+          <div id="cp-live-bars-wrap" class="cp-bars-grid">
+            <div class="field"><label for="cp-live-bar-a"><span id="cp-live-label-a">Credits Remaining</span><span id="cp-live-pct-a" class="mono">100%</span></label><progress id="cp-live-bar-a" class="cp-prog" max="100" value="100"></progress></div>
+            <div id="cp-live-col-b" class="field hidden"><label for="cp-live-bar-b"><span>Deep-Thinking Credits</span><span id="cp-live-pct-b" class="mono">100%</span></label><progress id="cp-live-bar-b" class="cp-prog cp-prog-green" max="100" value="100"></progress></div>
+          </div>
+          <div id="cp-live-usage-strip" class="cp-usage-strip hidden" aria-label="30-day VOOL Spark usage summary">
+            <div class="cp-stat-tile"><span class="cp-stat-k">30d Messages</span><strong id="cp-stat-turns" class="mono">0</strong></div>
+            <div class="cp-stat-tile"><span class="cp-stat-k">30d Units Used</span><strong id="cp-stat-units" class="mono">0</strong></div>
+            <div class="cp-stat-tile"><span class="cp-stat-k">VOOL Mind Mix (Q/B/D)</span><strong id="cp-stat-mix" class="mono">0 / 0 / 0</strong></div>
+            <div class="cp-stat-tile"><span class="cp-stat-k">Memory Saved</span><strong id="cp-stat-cache" class="mono">0%</strong></div>
+          </div>
+        </div>
+        <section id="cp-email-auth-box" class="cp-auth-box hidden" aria-labelledby="cp-auth-heading">
+          <div class="cp-row-between"><h2 id="cp-auth-heading">Sign in with email</h2><span class="field-help">No password needed — we send a 6-digit code</span></div>
+          <div class="cp-pay-row"><input id="cp-email-input" type="email" class="text-input" placeholder="you@example.com" autocomplete="email" aria-label="VOOL Spark Account Email" /><button id="cp-email-start-btn" type="button" class="btn-primary-sm">Send Code</button></div>
+          <div id="cp-otp-row" class="cp-pay-row hidden"><input id="cp-otp-input" type="text" class="text-input mono cp-pin-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" aria-label="6-digit verification code" /><button id="cp-otp-verify-btn" type="button" class="btn-primary-sm">Verify</button><button id="cp-email-change-btn" type="button" class="btn-sm">Change Email</button></div>
+          <p id="cp-email-status" class="field-help" role="status" aria-live="polite"></p>
+        </section>
+        <div class="cp-stage-grid">
+          <div class="cp-tier-grid">
+            <article id="cp-card-starter" class="cp-tier-card">
+              <span class="cp-badge">30 DAYS · 1-MO ROLLOVER</span>
+              <div class="cp-card-head-row"><h2>VOOL Spark Starter</h2><span class="cp-wk">~$1.15/wk</span></div><div class="cp-price">$5</div>
+              <p class="field-help"><span class="cp-unit-chip"><img src="/vool-spark-bolt.webp" class="vs-emblem vs-emblem-sm" alt="" width="15" height="15" />500 Units (+10% USDC = 550)</span> · ~1,600+ AI chats or ~80 coding sessions · No 5h/daily caps + 1-mo rollover.</p>
+              <button id="cp-select-starter" type="button" class="btn-sm">Select · $5</button>
+            </article>
+            <article id="cp-card-pro" class="cp-tier-card is-selected">
+              <span class="cp-badge cp-badge-best">MOST POPULAR · 30 DAYS</span>
+              <div class="cp-card-head-row"><h2>VOOL Spark Pro</h2><span class="cp-wk">~$3.45/wk</span></div><div class="cp-price">$15</div>
+              <p class="field-help"><span class="cp-unit-chip"><img src="/vool-spark-bolt.webp" class="vs-emblem vs-emblem-sm" alt="" width="15" height="15" />1,875 Units (+10% USDC = 2,063)</span> · ~6,000+ AI chats, ~300 coding sessions · No 5h/daily caps + 1-mo rollover.</p>
+              <button id="cp-select-pro" type="button" class="btn-primary-sm" autofocus>✓ Selected · $15</button>
+            </article>
+            <article id="cp-card-burst" class="cp-tier-card">
+              <span class="cp-badge">ADD-ON · NO EXPIRY</span>
+              <div class="cp-card-head-row"><h2>VOOL Spark Burst</h2><span class="cp-wk">One-time</span></div><div class="cp-price">$10</div>
+              <p class="field-help"><span class="cp-unit-chip"><img src="/vool-spark-bolt.webp" class="vs-emblem vs-emblem-sm" alt="" width="15" height="15" />+1,200 Units (+10% USDC = 1,320)</span> · Extra reserve with no expiry; spends last after 30-day credits.</p>
+              <button id="cp-select-burst" type="button" class="btn-sm">Select · $10</button>
+            </article>
+            <article id="cp-card-custom" class="cp-tier-card cp-custom-bar">
+              <span class="cp-badge">FLEXIBLE · $5 – $250</span>
+              <div class="cp-card-head-row"><h2>Custom Top-Up</h2><span class="cp-wk">Pro + Extra</span></div>
+              <div class="cp-custom-row"><label for="cp-custom-usdc-input" class="cp-usdc-lbl">$</label><input type="number" id="cp-custom-usdc-input" min="5" max="250" step="1" value="25" class="text-input cp-custom-input" aria-label="Custom VOOL Spark amount in USDC" /></div>
+              <p id="cp-custom-units-preview" class="field-help cp-custom-preview">$25 → 3,125 Units (VOOL Spark Pro + $10 extra reserve) · 3,438 w/ +10% USDC</p>
+              <button id="cp-select-custom-btn" type="button" class="btn-sm">Select · $25</button>
+            </article>
+          </div>
+          <section class="cp-checkout-box" aria-labelledby="cp-pay-heading">
+            <h2 id="cp-pay-heading">Checkout · VOOL Spark Pro ($15)</h2>
+            <div id="cp-checkout-account-linked" class="cp-linked-pill hidden">✓ Linked to your VOOL Spark account</div>
+            <ul class="cp-web-perks">
+              <li>Sign in or create your VOOL Spark account in your browser</li>
+              <li>Pay with <strong>USDC (+10% Bonus VOOL Spark · 0% fee)</strong> · Card &amp; Apple Pay coming soon</li>
+              <li>This VOOL app unlocks itself automatically &amp; saves your PDF receipt</li>
+            </ul>
+            <button id="cp-pay-card-btn" type="button" class="btn-primary-sm cp-full-btn cp-hero-pay-btn">Continue to Checkout ($15) ↗</button>
+            <p class="cp-web-note">Opens <strong>vool.dev/spark</strong> in your default browser — keep VOOL open and it activates automatically the moment you finish.</p>
+            <div id="cp-web-pair-live" class="cp-pair-live hidden" aria-live="polite">
+              <div class="cp-live-listen"><span class="cp-live-dot" aria-hidden="true"></span><span id="cp-web-pair-msg">Waiting for checkout in your browser…</span></div>
+              <span id="cp-pair-tag-badge" class="cp-badge cp-badge-best mono hidden"></span>
+            </div>
+            <p id="cp-checkout-status" class="field-help" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+        <footer class="cp-legal-foot">
+          <span><strong>Parad0x Labs LLC</strong> (New Mexico, USA) · By continuing you request immediate digital credit provisioning, acknowledge any statutory 14-day withdrawal right ends once unlocked (final sale except billing/delivery errors), and accept <a href="https://vool.dev/terms" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="https://vool.dev/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="https://vool.dev/refunds" target="_blank" rel="noopener noreferrer">Refunds</a>.</span>
+          <span>Usage examples are illustrative only (no fixed token/turn quotas or guaranteed specific model versions) — actual credit usage varies with prompt length, files, and reasoning depth.</span>
+        </footer>
+      </div>
+    </dialog>
+    <dialog id="cp-signout-confirm-dialog" class="modal-dialog" aria-labelledby="cp-signout-confirm-title">
+      <div class="modal-card">
+        <h2 id="cp-signout-confirm-title">Sign Out of Funded VOOL Spark Pass?</h2>
+        <p id="cp-signout-confirm-body" class="field-help">This anonymous VOOL Spark pass still has unused credits and is not linked to an email address yet. Link an email first so you can sign back in from any device.</p>
+        <div class="modal-actions">
+          <button id="cp-signout-link-email-btn" type="button" class="btn-primary-sm">Link Email First</button>
+          <button id="cp-signout-cancel-btn" type="button" class="btn-sm">Cancel</button>
+          <button id="cp-signout-confirm-btn" type="button" class="btn-danger-sm">Sign Out Anyway</button>
+        </div>
+      </div>
+    </dialog>
+    <script type="module" src="/app.js?v=1.1.0-s14"></script>
   </body>
 </html>

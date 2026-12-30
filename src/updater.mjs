@@ -144,6 +144,20 @@ export function formatShortUpdateVersion(rawVersion) {
   return p.patch > 0 ? `${p.major}.${p.minor}.${p.patch}` : `${p.major}.${p.minor}`;
 }
 
+export const MACOS_CODESIGN_VERIFY_ARGS = Object.freeze(['--verify', '--deep', '--strict']);
+
+export function resolveEffectiveAppVersion(
+  appVersion,
+  desktopBinaryVersion = process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+) {
+  const cleanApp = String(appVersion || '').trim().replace(/^v/i, '');
+  const cleanBin = String(desktopBinaryVersion || '').trim().replace(/^v/i, '');
+  if (!cleanBin || !parseSemverParts(cleanBin) || !parseSemverParts(cleanApp)) {
+    return cleanApp || String(appVersion || '').trim();
+  }
+  return compareUpdateSemver(cleanBin, cleanApp) < 0 ? cleanBin : cleanApp;
+}
+
 function isAllowedUpdateAssetUrl(rawUrl) {
   const s = String(rawUrl || '').trim();
   if (!s) return false;
@@ -183,19 +197,46 @@ function validatePlatformAsset(entry) {
   return { ok: true, asset: { url, sha256, ...(rawSha3 ? { sha3_512: rawSha3 } : {}), size_bytes: sizeBytes, filename } };
 }
 
-async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = false, publicKeyPem, platformKey = null, currentVersion = null, timeoutMs = 4500, fetchImpl = globalThis.fetch }) {
+async function fetchWithHttpsRedirectGuard(initialUrl, fetchOpts, fetchImpl = globalThis.fetch, maxHops = 5) {
+  let curUrl = String(initialUrl || '').trim();
+  const startedHttps = curUrl.toLowerCase().startsWith('https://');
+  for (let hop = 0; hop <= maxHops; hop += 1) {
+    const res = await fetchImpl(curUrl, { ...fetchOpts, redirect: 'manual' });
+    const status = Number(res?.status || 0);
+    const loc = status >= 300 && status < 400 && typeof res?.headers?.get === 'function' ? res.headers.get('location') : null;
+    if (loc) {
+      try { await res.body?.cancel?.(); } catch {}
+      let nextUrl;
+      try { nextUrl = new URL(loc, curUrl).toString(); } catch { return { insecureRedirect: true, res: null }; }
+      if ((startedHttps && !nextUrl.toLowerCase().startsWith('https://')) || !isAllowedUpdateAssetUrl(nextUrl)) {
+        return { insecureRedirect: true, res: null };
+      }
+      curUrl = nextUrl;
+      continue;
+    }
+    if (startedHttps && typeof res?.url === 'string' && res.url.length > 0 && !res.url.toLowerCase().startsWith('https://')) {
+      try { await res.body?.cancel?.(); } catch {}
+      return { insecureRedirect: true, res: null };
+    }
+    return { insecureRedirect: false, res };
+  }
+  throw new Error('Too many HTTP redirects while fetching update resource.');
+}
+
+async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = false, publicKeyPem, platformKey = null, currentVersion = null, timeoutMs = 8000, fetchImpl = globalThis.fetch }) {
   if (!isAllowedUpdateAssetUrl(manifestUrl)) return { ok: false, offline: false, error_code: 'insecure_manifest_url', error: 'Update manifest URL must use HTTPS (or loopback HTTP in local tests).' };
   let res;
   try {
-    res = await fetchImpl(manifestUrl, { method: 'GET', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+    const hopRes = await fetchWithHttpsRedirectGuard(manifestUrl, { method: 'GET', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) }, fetchImpl);
+    if (hopRes.insecureRedirect) {
+      return { ok: false, offline: false, error_code: 'insecure_redirect_blocked', error: 'Update manifest HTTPS request was redirected to a non-HTTPS URL.' };
+    }
+    res = hopRes.res;
   } catch (err) {
     if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
       return fetchAndVerifySignedManifest({ manifestUrl: FALLBACK_GITHUB_MANIFEST_URL, _triedFallback: true, publicKeyPem, platformKey, currentVersion, timeoutMs, fetchImpl });
     }
     return { ok: false, offline: true, error_code: 'update_manifest_unreachable', error: err?.message || 'Unable to reach update manifest URL.' };
-  }
-  if (String(manifestUrl || '').trim().toLowerCase().startsWith('https://') && typeof res?.url === 'string' && res.url.length > 0 && !res.url.toLowerCase().startsWith('https://')) {
-    return { ok: false, offline: false, error_code: 'insecure_redirect_blocked', error: 'Update manifest HTTPS request was redirected to a non-HTTPS URL.' };
   }
   if (!res.ok) {
     if (!_triedFallback && manifestUrl === PRIMARY_DEFAULT_MANIFEST_URL) {
@@ -222,9 +263,20 @@ async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = fals
   }
   const latestVersion = String(manifest.version || '').trim();
   if (!parseSemverParts(latestVersion)) return { ok: false, offline: false, error_code: 'invalid_manifest_version', error: 'Signed update manifest contains an invalid semver version.' };
-  const platforms = manifest.platforms && typeof manifest.platforms === 'object' ? manifest.platforms : {};
+  const platforms = Object.create(null);
+  if (manifest.platforms && typeof manifest.platforms === 'object' && !Array.isArray(manifest.platforms)) {
+    for (const k of Object.keys(manifest.platforms)) {
+      if (Object.hasOwn(manifest.platforms, k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') {
+        platforms[k] = manifest.platforms[k];
+      }
+    }
+  }
   const effectivePlatformKey = platformKey || `${process.platform}-${process.arch}`;
-  const rawEntry = platforms[effectivePlatformKey] || platforms[`${process.platform}-universal`] || null;
+  const winAlias = effectivePlatformKey === 'win32-x64' ? 'windows-x64' : effectivePlatformKey === 'windows-x64' ? 'win32-x64' : null;
+  const rawEntry =
+    (Object.hasOwn(platforms, effectivePlatformKey) ? platforms[effectivePlatformKey] : null) ||
+    (winAlias && Object.hasOwn(platforms, winAlias) ? platforms[winAlias] : null) ||
+    (Object.hasOwn(platforms, `${process.platform}-universal`) ? platforms[`${process.platform}-universal`] : null);
   let validatedAsset = null;
   if (rawEntry) {
     const assetCheck = validatePlatformAsset(rawEntry);
@@ -238,15 +290,25 @@ async function fetchAndVerifySignedManifest({ manifestUrl, _triedFallback = fals
   return { ok: true, manifest, latestVersion, platformKey: effectivePlatformKey, platformAsset: validatedAsset };
 }
 
-export async function checkForSignedUpdate({ manifestUrl, publicKeyPem = null, currentVersion, platformKey = null, silent = false, timeoutMs = 4500, fetchImpl = globalThis.fetch } = {}) {
-  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion, timeoutMs, fetchImpl });
+export async function checkForSignedUpdate({
+  manifestUrl,
+  publicKeyPem = null,
+  currentVersion,
+  desktopBinaryVersion = process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+  platformKey = null,
+  silent = false,
+  timeoutMs = 8000,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const effectiveVersion = resolveEffectiveAppVersion(currentVersion, desktopBinaryVersion);
+  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion: effectiveVersion, timeoutMs, fetchImpl });
   if (!verified.ok) {
-    if (silent && verified.offline) return { ok: true, checked: false, offline: true, update_available: false, current_version: currentVersion };
-    return { ok: false, checked: false, offline: Boolean(verified.offline), update_available: false, current_version: currentVersion, error_code: verified.error_code, error: verified.error };
+    if (silent && verified.offline) return { ok: true, checked: false, offline: true, update_available: false, current_version: effectiveVersion };
+    return { ok: false, checked: false, offline: Boolean(verified.offline), update_available: false, current_version: effectiveVersion, error_code: verified.error_code, error: verified.error };
   }
-  const isNewer = compareUpdateSemver(verified.latestVersion, currentVersion) > 0;
+  const isNewer = compareUpdateSemver(verified.latestVersion, effectiveVersion) > 0;
   return {
-    ok: true, checked: true, verified_manifest: true, signature_algorithm: 'Ed25519', current_version: currentVersion,
+    ok: true, checked: true, verified_manifest: true, signature_algorithm: 'Ed25519', current_version: effectiveVersion,
     latest_version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion),
     update_available: Boolean(isNewer && verified.platformAsset),
     published_at: typeof verified.manifest.published_at === 'string' ? verified.manifest.published_at : null,
@@ -255,9 +317,25 @@ export async function checkForSignedUpdate({ manifestUrl, publicKeyPem = null, c
   };
 }
 
-export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem = null, currentVersion, profileDir, platformKey = null, timeoutMs = 120_000, fetchImpl = globalThis.fetch } = {}) {
-  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion, timeoutMs: Math.min(10_000, timeoutMs), fetchImpl });
+export async function downloadAndVerifySignedUpdate({
+  manifestUrl,
+  publicKeyPem = null,
+  currentVersion,
+  desktopBinaryVersion = process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+  profileDir,
+  platformKey = null,
+  timeoutMs = 120_000,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const effectiveVersion = resolveEffectiveAppVersion(currentVersion, desktopBinaryVersion);
+  const verified = await fetchAndVerifySignedManifest({ manifestUrl, publicKeyPem: publicKeyPem || DEFAULT_UPDATE_PUBLIC_KEY_PEM, platformKey, currentVersion: effectiveVersion, timeoutMs: Math.min(10_000, timeoutMs), fetchImpl });
   if (!verified.ok) return { ok: false, verified: false, error_code: verified.error_code, error: verified.error };
+  if (effectiveVersion && compareUpdateSemver(verified.latestVersion, effectiveVersion) <= 0) {
+    return {
+      ok: false, verified: false, error_code: 'downgrade_blocked', current_version: effectiveVersion, latest_version: verified.latestVersion,
+      error: `Refusing to download older or equal version (${verified.latestVersion} <= ${effectiveVersion}).`,
+    };
+  }
   if (!verified.platformAsset) return { ok: false, verified: false, error_code: 'platform_not_supported', error: `No signed update package found for platform ${verified.platformKey}.` };
 
   const asset = verified.platformAsset;
@@ -276,7 +354,7 @@ export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem 
         const existingSha3 = crypto.createHash('sha3-512').update(cachedBuf).digest('hex');
         if (existingSha === asset.sha256 && (!asset.sha3_512 || existingSha3 === asset.sha3_512)) {
           fs.writeFileSync(receiptPath, `${JSON.stringify({ version: verified.latestVersion, filename: asset.filename, sha256: existingSha, sha3_512: existingSha3, size_bytes: st.size, verified_at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
-          return { ok: true, verified: true, cached: true, current_version: currentVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: existingSha, sha3_512: existingSha3, size_bytes: st.size, preservation_notice: UPDATE_PRESERVATION_NOTICE };
+          return { ok: true, verified: true, cached: true, current_version: effectiveVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: existingSha, sha3_512: existingSha3, size_bytes: st.size, preservation_notice: UPDATE_PRESERVATION_NOTICE };
         }
       }
     } catch {}
@@ -284,13 +362,13 @@ export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem 
 
   let res;
   try {
-    res = await fetchImpl(asset.url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+    const hopRes = await fetchWithHttpsRedirectGuard(asset.url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) }, fetchImpl);
+    if (hopRes.insecureRedirect) {
+      return { ok: false, verified: false, error_code: 'insecure_redirect_blocked', error: 'Update binary HTTPS download was redirected to a non-HTTPS URL.' };
+    }
+    res = hopRes.res;
   } catch (err) {
     return { ok: false, verified: false, error_code: 'download_unreachable', error: err?.message || 'Failed to download update package.' };
-  }
-  if (String(asset.url || '').trim().toLowerCase().startsWith('https://') && typeof res?.url === 'string' && res.url.length > 0 && !res.url.toLowerCase().startsWith('https://')) {
-    try { await res.body?.cancel?.(); } catch {}
-    return { ok: false, verified: false, error_code: 'insecure_redirect_blocked', error: 'Update binary HTTPS download was redirected to a non-HTTPS URL.' };
   }
   if (!res.ok || !res.body) return { ok: false, verified: false, error_code: 'download_http_error', status: res.status, error: `Update package download returned HTTP ${res.status}.` };
 
@@ -353,7 +431,7 @@ export async function downloadAndVerifySignedUpdate({ manifestUrl, publicKeyPem 
       }
     }
   } catch {}
-  return { ok: true, verified: true, cached: false, current_version: currentVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, preservation_notice: UPDATE_PRESERVATION_NOTICE };
+  return { ok: true, verified: true, cached: false, current_version: effectiveVersion, version: verified.latestVersion, short_version: formatShortUpdateVersion(verified.latestVersion), filename: asset.filename, file_path: finalPath, sha256: actualSha256, sha3_512: actualSha3, size_bytes: receivedBytes, preservation_notice: UPDATE_PRESERVATION_NOTICE };
 }
 
 export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = false, openInstaller = false } = {}) {
@@ -380,11 +458,14 @@ export function revealVerifiedUpdatePackage({ profileDir, filename, dryRun = fal
   if (!dryRun) {
     try {
       if (process.platform === 'win32' && openInstaller && cleanName.toLowerCase().endsWith('.exe')) {
-        spawn(targetPath, [], { detached: true, stdio: 'ignore' }).unref();
+        spawn(targetPath, [], { detached: true, windowsHide: false, stdio: 'ignore' }).unref();
+      } else if (process.platform === 'win32') {
+        const safeWinTarget = targetPath.replace(/"/g, '');
+        spawn('explorer.exe', [`/select,"${safeWinTarget}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).unref();
       } else {
-        const cmd = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open';
-        const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : process.platform === 'win32' ? [`/select,${targetPath}`] : [updatesDir];
-        spawn(cmd, args, { detached: process.platform !== 'win32', windowsHide: true, stdio: 'ignore' }).unref();
+        const cmd = process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open';
+        const args = process.platform === 'darwin' ? (openInstaller && cleanName.toLowerCase().endsWith('.dmg') ? [targetPath] : ['-R', targetPath]) : [updatesDir];
+        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
       }
     } catch {}
   }
@@ -405,31 +486,39 @@ export function installVerifiedMacOsUpdate({ profileDir, filename, targetAppPath
   } catch {
     return { ok: false, error_code: 'target_not_writable', error: `No write permission to ${path.dirname(destApp)} — use Open Verified Installer (.dmg) instead.` };
   }
+  let expectedSha = '';
+  try {
+    const receipt = JSON.parse(fs.readFileSync(path.resolve(profileDir, 'updates', `${String(filename || '').trim()}.verified.json`), 'utf8'));
+    expectedSha = String(receipt?.sha256 || '').trim().toLowerCase();
+  } catch {}
+  if (!SHA256_HEX_RE.test(expectedSha)) return { ok: false, error_code: 'invalid_verification_receipt', error: 'Missing verified SHA-256 receipt for macOS installer.' };
   if (!dryRun) {
     const helperJs = [
-      'const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), { execFileSync } = require("node:child_process");',
-      'const [, dmg, dest, ppidStr, pidStr] = process.argv;',
-      'const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "vool-upd-mnt-")), stg = `${dest}.new.${process.pid}`;',
+      'const crypto = require("node:crypto"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), { execFileSync } = require("node:child_process");',
+      'const [, dmg, dest, ppidStr, pidStr, expSha] = process.argv;',
+      'const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "vool-upd-mnt-")), stg = `${dest}.new.${process.pid}`, bak = `${dest}.bak.${process.pid}`;',
       'const detach = () => { try { execFileSync("/usr/bin/hdiutil", ["detach", mnt, "-force"], { stdio: "ignore" }); } catch {} try { fs.rmdirSync(mnt); } catch {} };',
       'try {',
+      '  if (crypto.createHash("sha256").update(fs.readFileSync(dmg)).digest("hex") !== expSha) throw new Error("dmg hash mismatch");',
       '  execFileSync("/usr/bin/hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-mountpoint", mnt], { stdio: "ignore" });',
       '  const srcApp = path.join(mnt, "VOOL.app");',
       '  if (!fs.existsSync(path.join(srcApp, "Contents", "Info.plist"))) throw new Error("missing bundle");',
       '  execFileSync("/usr/bin/ditto", [srcApp, stg], { stdio: "ignore" });',
       '  detach();',
+      '  execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", stg], { stdio: "ignore" });',
       '  try { execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stg], { stdio: "ignore" }); } catch {}',
       '  if (!fs.existsSync(path.join(stg, "Contents", "Info.plist"))) throw new Error("stage incomplete");',
       '  const ppid = Number(ppidStr) || 0, npid = Number(pidStr) || 0;',
       '  if (ppid > 1) { try { const c = execFileSync("/bin/ps", ["-p", String(ppid), "-o", "comm="], { encoding: "utf8" }); if (/vool/i.test(c)) process.kill(ppid, "SIGTERM"); } catch {} }',
-      '  if (npid > 1) { try { process.kill(npid, "SIGTERM"); } catch {} }',
+      '  if (npid > 1) { try { const nc = execFileSync("/bin/ps", ["-p", String(npid), "-o", "comm="], { encoding: "utf8" }); if (/(?:vool|node)/i.test(nc)) process.kill(npid, "SIGTERM"); } catch {} }',
       '  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));',
       '  for (let i = 0; i < 8 && ppid > 1; i++) { try { process.kill(ppid, 0); Atomics.wait(sleepBuf, 0, 0, 350); } catch { break; } }',
-      '  fs.rmSync(dest, { recursive: true, force: true });',
-      '  fs.renameSync(stg, dest);',
+      '  if (fs.existsSync(dest)) fs.renameSync(dest, bak);',
+      '  try { fs.renameSync(stg, dest); fs.rmSync(bak, { recursive: true, force: true }); } catch (e) { if (!fs.existsSync(dest) && fs.existsSync(bak)) { try { fs.renameSync(bak, dest); } catch {} } throw e; }',
       '  execFileSync("/usr/bin/open", [dest], { stdio: "ignore" });',
       '} catch { detach(); try { fs.rmSync(stg, { recursive: true, force: true }); } catch {} process.exit(1); }',
     ].join('\n');
-    spawn(process.execPath, ['-e', helperJs, verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid)], {
+    spawn(process.execPath, ['-e', helperJs, verifyRes.file_path, destApp, String(process.ppid || 0), String(process.pid), expectedSha], {
       detached: true, stdio: 'ignore',
     }).unref();
   }

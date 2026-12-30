@@ -1,5 +1,4 @@
 import { nowIso } from './db.mjs';
-
 /**
  * Deterministic Global Resource Scheduler for VOOL 1.0 GOBLIN (FOUNDATION-013).
  *
@@ -21,12 +20,10 @@ import { nowIso } from './db.mjs';
  * - Keeps a runnable turn together across normal tool continuations (KV-cache locality);
  *   releases the slot immediately on completion, failure, cancellation, or human pause.
  */
-
 export function normalizeResourceUrl(rawUrl, fallback = '') {
   const s = String(rawUrl || fallback || '').trim().replace(/\/+$/, '');
   return s.toLowerCase();
 }
-
 export function resolveEffectiveCloudBaseUrl({ config = {}, settings = {}, pinnedBaseUrl = null } = {}) {
   const raw =
     (config.openRouterBaseUrlOverride
@@ -35,7 +32,14 @@ export function resolveEffectiveCloudBaseUrl({ config = {}, settings = {}, pinne
     'https://openrouter.ai/api/v1';
   return String(raw).trim().replace(/\/+$/, '');
 }
-
+export function resolveEffectiveVoolCloudBaseUrl({ config = {}, settings = {}, pinnedBaseUrl = null } = {}) {
+  const raw =
+    (config.voolCloudBaseUrlOverride
+      ? config.voolCloudBaseUrl
+      : pinnedBaseUrl || settings.vool_cloud_base_url || config.voolCloudBaseUrl) ||
+    'https://cloud.vool.dev/v1';
+  return String(raw).trim().replace(/\/+$/, '');
+}
 export function resolveEffectiveLocalOpenAiBaseUrl({ config = {}, settings = {}, pinnedBaseUrl = null } = {}) {
   const raw =
     (config.localOpenAiBaseUrlOverride
@@ -44,7 +48,21 @@ export function resolveEffectiveLocalOpenAiBaseUrl({ config = {}, settings = {},
     'http://127.0.0.1:1234/v1';
   return String(raw).trim().replace(/\/+$/, '');
 }
-
+export function resolveEffectiveProviderBaseUrl({
+  provider = 'ollama',
+  config = {},
+  settings = {},
+  pinnedBaseUrl = null,
+  localOpenAiBaseUrl = null,
+} = {}) {
+  const p = String(provider || 'ollama').toLowerCase();
+  if (p === 'openrouter') return resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl });
+  if (p === 'vool_cloud') return resolveEffectiveVoolCloudBaseUrl({ config, settings, pinnedBaseUrl });
+  if (p === 'local_openai') {
+    return resolveEffectiveLocalOpenAiBaseUrl({ config, settings, pinnedBaseUrl: pinnedBaseUrl || localOpenAiBaseUrl });
+  }
+  return null;
+}
 export function resolveResourceKey({ provider = 'ollama', config = {}, settings = {}, pinnedBaseUrl = null } = {}) {
   const p = String(provider || 'ollama').toLowerCase();
   if (p === 'ollama') {
@@ -55,14 +73,16 @@ export function resolveResourceKey({ provider = 'ollama', config = {}, settings 
     const base = normalizeResourceUrl(resolveEffectiveLocalOpenAiBaseUrl({ config, settings, pinnedBaseUrl }));
     return `local:openai:${base}`;
   }
+  if (p === 'vool_cloud') {
+    const base = normalizeResourceUrl(resolveEffectiveVoolCloudBaseUrl({ config, settings, pinnedBaseUrl }));
+    return `cloud:vool_cloud:${base}`;
+  }
   const base = normalizeResourceUrl(resolveEffectiveCloudBaseUrl({ config, settings, pinnedBaseUrl }));
   return `cloud:${p}:${base}`;
 }
-
 export function isLocalResourceKey(resourceKey) {
   return String(resourceKey || '').startsWith('local:');
 }
-
 export class ResourceScheduler {
   constructor({ db, config, localMaxConcurrency = null, cloudMaxConcurrency = null, onStateChange = () => {} }) {
     this.db = db;
@@ -70,23 +90,16 @@ export class ResourceScheduler {
     this.overrideLocalCap = localMaxConcurrency;
     this.overrideCloudCap = cloudMaxConcurrency;
     this.onStateChange = onStateChange;
-
-    // resourceKey -> { active: Map<slotId, SlotLease>, peakConcurrency: number }
     this.pools = new Map();
-    // In-memory waiters for callers already awaiting a slot (sync SSE, approval resume, continuation)
-    // Array of WaiterEntry sorted deterministically by orderSeq
     this.waiters = [];
-    // Bounded ring buffer of completed & active dispatch records for telemetry / tests
     this.dispatchLedger = [];
     this.dispatchCounter = 0;
     this.slotCounter = 0;
-    // External callback registered by ChatRuntime to launch persisted auto_dispatch queue items
     this.dispatchQueuedItemHandler = null;
     this.isChatOwnerEligibleHandler = null;
     this._pumping = false;
     this._pumpQueued = false;
   }
-
   getResourceLimit(resourceKey) {
     const settings = this.db.getSettings();
     if (isLocalResourceKey(resourceKey)) {
@@ -98,7 +111,6 @@ export class ResourceScheduler {
     const n = Math.floor(Number(raw));
     return Number.isFinite(n) && n >= 1 ? Math.min(8, n) : 2;
   }
-
   #ensurePool(resourceKey) {
     let pool = this.pools.get(resourceKey);
     if (!pool) {
@@ -112,7 +124,6 @@ export class ResourceScheduler {
     }
     return pool;
   }
-
   #recordLedgerEntry(entry) {
     this.dispatchLedger.push(entry);
     if (this.dispatchLedger.length > 500) {
@@ -120,12 +131,10 @@ export class ResourceScheduler {
     }
     return entry;
   }
-
   setHandlers({ dispatchQueuedItem, isChatOwnerEligible }) {
     this.dispatchQueuedItemHandler = dispatchQueuedItem || null;
     this.isChatOwnerEligibleHandler = isChatOwnerEligible || null;
   }
-
   /**
    * Acquires a concurrency slot for `resourceKey`.
    * Resolves with `{ slotId, resourceKey, queueWaitMs, dispatchSeq, release }` when granted,
@@ -153,18 +162,14 @@ export class ResourceScheduler {
           : this.db.nextGlobalSendSeq();
     const waitStartMono = enqueuedMonoMs !== null && enqueuedMonoMs !== undefined ? enqueuedMonoMs : performance.now();
     const queuedAtIso = nowIso();
-
     if (signal?.aborted) {
       const err = new Error('Cancelled while waiting for scheduler slot.');
       err.name = 'AbortError';
       err.errorCode = 'cancelled_by_user';
       return Promise.reject(err);
     }
-
     const pool = this.#ensurePool(resourceKey);
     const limit = this.getResourceLimit(resourceKey);
-
-    // Fast path: if pool has capacity AND no earlier eligible candidate is ahead in this pool, grant immediately!
     const hasEarlierCandidate = this.#getEligibleCandidates(resourceKey).some(
       (c) => c.orderSeq < effectiveOrderSeq,
     );
@@ -184,8 +189,6 @@ export class ResourceScheduler {
       this.onStateChange({ reason: 'slot_acquired', resource_key: resourceKey, chat_id: chatId, turn_id: turnId });
       return Promise.resolve(lease);
     }
-
-    // Must wait in deterministic order
     return new Promise((resolve, reject) => {
       const waiter = {
         id: `wait_${++this.slotCounter}`,
@@ -207,7 +210,6 @@ export class ResourceScheduler {
         reject,
         onAbort: null,
       };
-
       if (signal) {
         waiter.onAbort = () => {
           if (waiter.granted || waiter.cancelled) return;
@@ -222,22 +224,17 @@ export class ResourceScheduler {
         };
         signal.addEventListener('abort', waiter.onAbort, { once: true });
       }
-
       this.waiters.push(waiter);
       this.waiters.sort((a, b) => a.orderSeq - b.orderSeq);
-
       const pos = this.getWaitingPositionForChat(chatId, resourceKey);
       try {
         onQueued?.({ resourceKey, position: pos, orderSeq: effectiveOrderSeq });
       } catch {
-        // ignore listener errors
       }
       this.onStateChange({ reason: 'waiter_queued', resource_key: resourceKey, chat_id: chatId, turn_id: turnId, position: pos });
-      // Schedule a microtask pump in case capacity freed concurrently
       queueMicrotask(() => this.pump(resourceKey));
     });
   }
-
   #grantSlot(pool, meta) {
     const slotId = `slot_${++this.slotCounter}`;
     const dispatchSeq = ++this.dispatchCounter;
@@ -267,12 +264,10 @@ export class ResourceScheduler {
         this.releaseSlot(lease, status);
       },
     };
-
     pool.active.set(slotId, lease);
     if (pool.active.size > pool.peakConcurrency) {
       pool.peakConcurrency = pool.active.size;
     }
-
     lease.ledgerEntry = this.#recordLedgerEntry({
       dispatch_seq: dispatchSeq,
       send_seq: meta.sendSeq,
@@ -292,10 +287,8 @@ export class ResourceScheduler {
       peak_in_pool_so_far: pool.peakConcurrency,
       status: 'running',
     });
-
     return lease;
   }
-
   releaseSlot(lease, status = 'completed') {
     if (!lease || lease.released) return;
     lease.released = true;
@@ -316,7 +309,6 @@ export class ResourceScheduler {
     });
     this.pump(lease.resourceKey);
   }
-
   /**
    * Cancels any in-memory slot waiters belonging to `chatId` (e.g., on chat stop or chat deletion).
    */
@@ -331,7 +323,6 @@ export class ResourceScheduler {
           try {
             w.signal.removeEventListener('abort', w.onAbort);
           } catch {
-            // ignore
           }
         }
         affectedPools.add(w.resourceKey);
@@ -342,7 +333,6 @@ export class ResourceScheduler {
         try {
           w.reject(err);
         } catch {
-          // ignore
         }
       } else if (!w.cancelled && !w.granted) {
         remaining.push(w);
@@ -355,7 +345,6 @@ export class ResourceScheduler {
     }
     return cancelledCount;
   }
-
   hasActiveOrWaitingForChat(chatId) {
     for (const pool of this.pools.values()) {
       for (const lease of pool.active.values()) {
@@ -364,7 +353,6 @@ export class ResourceScheduler {
     }
     return this.waiters.some((w) => !w.cancelled && !w.granted && w.chatId === chatId);
   }
-
   getActiveLeaseForChat(chatId) {
     for (const pool of this.pools.values()) {
       for (const lease of pool.active.values()) {
@@ -373,11 +361,9 @@ export class ResourceScheduler {
     }
     return null;
   }
-
   getWaiterForChat(chatId) {
     return this.waiters.find((w) => !w.cancelled && !w.granted && w.chatId === chatId) || null;
   }
-
   /**
    * Computes a unified ordered waiting list for a resourceKey (combining in-memory waiters
    * AND eligible head-of-chat persisted auto_dispatch queue items) so UI badges and
@@ -386,8 +372,6 @@ export class ResourceScheduler {
   #getEligibleCandidates(filterResourceKey = null) {
     const settings = this.db.getSettings();
     const candidates = [];
-
-    // 1. In-memory waiters (sync SSE calls, approval resumes, continuations)
     for (const w of this.waiters) {
       if (w.cancelled || w.granted) continue;
       if (filterResourceKey && w.resourceKey !== filterResourceKey) continue;
@@ -403,18 +387,18 @@ export class ResourceScheduler {
         waiter: w,
       });
     }
-
-    // 2. Persisted auto_dispatch head-of-chat queue items for chats that are currently eligible
     if (this.dispatchQueuedItemHandler) {
       const headItems = this.db.listHeadAutoDispatchQueueItems();
       for (const item of headItems) {
         if (item.chat_queue_paused) continue;
-        // Skip if chat already has an active owner, active lease, or in-memory waiter (prevents head-of-line blocking!)
         if (this.hasActiveOrWaitingForChat(item.chat_id)) continue;
         if (this.isChatOwnerEligibleHandler && !this.isChatOwnerEligibleHandler(item.chat_id)) continue;
-
         const provider = item.provider || item.chat_provider || settings.default_provider || 'ollama';
-        const pinnedBaseUrl = item.settings_snapshot?.openrouter_base_url || null;
+        const pinnedBaseUrl = resolveEffectiveProviderBaseUrl({
+          provider,
+          config: this.config,
+          settings: item.settings_snapshot || settings,
+        });
         const resourceKey = resolveResourceKey({ provider, config: this.config, settings, pinnedBaseUrl });
         if (filterResourceKey && resourceKey !== filterResourceKey) continue;
         candidates.push({
@@ -431,14 +415,12 @@ export class ResourceScheduler {
         });
       }
     }
-
     candidates.sort((a, b) => {
       if (a.orderSeq !== b.orderSeq) return a.orderSeq - b.orderSeq;
       return String(a.chatId).localeCompare(String(b.chatId));
     });
     return candidates;
   }
-
   getWaitingPositionForChat(chatId, filterResourceKey = null) {
     const cands = this.#getEligibleCandidates(filterResourceKey);
     const byPool = new Map();
@@ -451,7 +433,6 @@ export class ResourceScheduler {
     }
     return null;
   }
-
   /**
    * Pumps eligible tasks into available resource pool slots deterministically.
    * Safe to call re-entrantly; coalesces nested triggers synchronously.
@@ -471,7 +452,6 @@ export class ResourceScheduler {
           const pool = this.#ensurePool(cand.resourceKey);
           const limit = this.getResourceLimit(cand.resourceKey);
           if (pool.active.size >= limit) continue;
-
           if (cand.source === 'waiter') {
             const w = cand.waiter;
             if (w.cancelled || w.granted) continue;
@@ -485,7 +465,6 @@ export class ResourceScheduler {
               try {
                 w.signal.removeEventListener('abort', w.onAbort);
               } catch {
-                // ignore
               }
             }
             const lease = this.#grantSlot(pool, {
@@ -510,10 +489,8 @@ export class ResourceScheduler {
             progress = true;
             break;
           }
-
           if (cand.source === 'persisted_queue' && this.dispatchQueuedItemHandler) {
             const item = cand.item;
-            // Re-check chat eligibility right before launching
             if (this.hasActiveOrWaitingForChat(item.chat_id)) continue;
             if (this.isChatOwnerEligibleHandler && !this.isChatOwnerEligibleHandler(item.chat_id)) continue;
             const enqueuedMs = item.created_at ? Date.parse(item.created_at) : NaN;
@@ -530,7 +507,6 @@ export class ResourceScheduler {
               queuedAtIso: item.created_at || nowIso(),
               queueWaitMs,
             });
-            // Launch asynchronously; handler MUST claim chat owner synchronously and release `lease` in finally!
             try {
               const launched = this.dispatchQueuedItemHandler(item, lease);
               if (launched === false) {
@@ -560,7 +536,6 @@ export class ResourceScheduler {
       }
     }
   }
-
   cancelAll(reason = 'server_shutdown') {
     const allWaiters = this.waiters.slice();
     this.waiters = [];
@@ -571,7 +546,6 @@ export class ResourceScheduler {
         try {
           w.signal.removeEventListener('abort', w.onAbort);
         } catch {
-          // ignore
         }
       }
       const err = new Error(`Scheduler shutting down (${reason}).`);
@@ -580,18 +554,15 @@ export class ResourceScheduler {
       try {
         w.reject(err);
       } catch {
-        // ignore
       }
     }
   }
-
   getSnapshot() {
     const settings = this.db.getSettings();
     const localKey = resolveResourceKey({ provider: 'ollama', config: this.config, settings });
     const cloudKey = resolveResourceKey({ provider: 'openrouter', config: this.config, settings });
     this.#ensurePool(localKey);
     this.#ensurePool(cloudKey);
-
     const eligibleCands = this.#getEligibleCandidates(null);
     const waitingByPool = new Map();
     for (const c of eligibleCands) {
@@ -607,7 +578,6 @@ export class ResourceScheduler {
         send_seq: c.sendSeq,
       });
     }
-
     const pools = {};
     for (const [rk, pool] of this.pools.entries()) {
       const waitingList = waitingByPool.get(rk) || [];
@@ -634,7 +604,6 @@ export class ResourceScheduler {
         waiting: waitingList,
       };
     }
-
     return {
       policy: {
         local_max_concurrency: this.getResourceLimit(localKey),

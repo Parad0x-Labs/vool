@@ -2,28 +2,30 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { resolveConfinedPath, safeReadBytes } from './workspace.mjs';
+import {
+  compileSvgToPngBuffer,
+  compileSvgToPngBufferAsync,
+  crc32,
+  execFileAsync,
+  injectPngZtxtChunk,
+  inspectImageBuffer,
+} from './tools/doc_svg_and_image.mjs';
+import {
+  parseSpreadsheetInputToSheets as parseSpreadsheetInputToSheetsImpl,
+  recoverExtractedCellFormula,
+} from './tools/doc_ooxml_helpers.mjs';
+export {
+  compileSvgToPngBuffer,
+  compileSvgToPngBufferAsync,
+  crc32,
+  injectPngZtxtChunk,
+  inspectImageBuffer,
+};
 const MAX_ARCHIVE_ENTRIES = 128;
 const MAX_ARCHIVE_ENTRY_BYTES = 10 * 1024 * 1024;
 const MAX_ARCHIVE_TOTAL_BYTES = 16 * 1024 * 1024;
-const CRC32_TABLE = (() => {
-  const tbl = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    tbl[i] = c >>> 0;
-  }
-  return tbl;
-})();
-export function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
 export function readZipEntries(
   buf,
   {
@@ -80,9 +82,11 @@ export function readZipEntries(
     if (isDir) continue;
     let data = null;
     let extractError = null;
+    const remainingTotalBudget = Math.max(0, maxTotalBytes - totalUncompressed);
+    const dynamicMaxOutput = Math.min(maxEntryBytes, remainingTotalBudget);
     if (uncompSize > maxEntryBytes) {
       extractError = `Entry exceeds ${(maxEntryBytes / 1024 / 1024).toFixed(0)} MiB cap`;
-    } else if (totalUncompressed + uncompSize > maxTotalBytes) {
+    } else if (remainingTotalBudget <= 0 || totalUncompressed + uncompSize > maxTotalBytes) {
       extractError = `Archive exceeds ${(maxTotalBytes / 1024 / 1024).toFixed(0)} MiB uncompressed safety cap`;
     } else if (localHeaderOffset + 30 <= buf.length && buf.readUInt32LE(localHeaderOffset) === 0x04034b50) {
       const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
@@ -93,15 +97,29 @@ export function readZipEntries(
         const compSlice = buf.subarray(dataStart, dataEnd);
         try {
           if (method === 0) {
-            data = Buffer.from(compSlice);
+            if (compSlice.length > dynamicMaxOutput) {
+              extractError =
+                compSlice.length > maxEntryBytes
+                  ? `Entry exceeds ${(maxEntryBytes / 1024 / 1024).toFixed(0)} MiB cap`
+                  : `Archive exceeds ${(maxTotalBytes / 1024 / 1024).toFixed(0)} MiB uncompressed safety cap`;
+            } else {
+              data = Buffer.from(compSlice);
+            }
           } else if (method === 8) {
-            data = zlib.inflateRawSync(compSlice, { maxOutputLength: maxEntryBytes });
+            data = zlib.inflateRawSync(compSlice, { maxOutputLength: dynamicMaxOutput });
           } else {
             extractError = `Unsupported ZIP compression method ${method}`;
           }
           if (data) totalUncompressed += data.length;
         } catch (err) {
-          extractError = err?.message || 'inflate error';
+          if (err?.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|Cannot create a Buffer larger/i.test(String(err?.message || ''))) {
+            extractError =
+              dynamicMaxOutput < maxEntryBytes
+                ? `Archive exceeds ${(maxTotalBytes / 1024 / 1024).toFixed(0)} MiB uncompressed safety cap`
+                : `Entry exceeds ${(maxEntryBytes / 1024 / 1024).toFixed(0)} MiB cap`;
+          } else {
+            extractError = err?.message || 'inflate error';
+          }
         }
       }
     }
@@ -251,6 +269,9 @@ export function extractXlsxStructured(buf) {
   if (sheetSpecs.length === 0) {
     return { ok: false, error: 'XLSX archive contains no worksheets.' };
   }
+  const MAX_XLSX_COL_INDEX = 16_383;
+  const MAX_XLSX_MATERIALIZED_CELLS = 200_000;
+  let materializedCells = 0;
   const sheets = [];
   for (const spec of sheetSpecs) {
     const xml = zip.getText(spec.path);
@@ -266,6 +287,14 @@ export function extractXlsxStructured(buf) {
         const refM = attrs.match(/\br="([A-Za-z]+)\d+"/);
         const typeM = attrs.match(/\bt="([^"]+)"/);
         const colIdx = refM ? excelColToIndex(refM[1]) : nextCol;
+        if (colIdx > MAX_XLSX_COL_INDEX) {
+          return { ok: false, error: `XLSX column index (${colIdx}) exceeds Excel maximum (16,384 columns / XFD).` };
+        }
+        const deltaCells = Math.max(0, colIdx + 1 - rowCells.length);
+        if (materializedCells + deltaCells > MAX_XLSX_MATERIALIZED_CELLS) {
+          return { ok: false, error: `XLSX workbook exceeds maximum materialized cell limit (${MAX_XLSX_MATERIALIZED_CELLS}).` };
+        }
+        materializedCells += deltaCells;
         nextCol = colIdx + 1;
         const fM = inner.match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/);
         const vM = inner.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/);
@@ -373,122 +402,10 @@ export function parseCsvOrTsvRows(rawText) {
   return rows;
 }
 function parseSpreadsheetInputToSheets(rawContent, defaultSheetName = 'Sheet1') {
-  const trimmed = String(rawContent || '').trim();
-  if (!trimmed) {
-    return [{ name: defaultSheetName, rows: [['']] }];
-  }
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      const normalizeSheetRows = (rows) => {
-        if (!Array.isArray(rows) || rows.length === 0) return [['']];
-        if (Array.isArray(rows[0])) return rows.map((r) => (Array.isArray(r) ? r : [r]));
-        if (rows[0] && typeof rows[0] === 'object') {
-          const keys = Array.from(new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : []))));
-          return [keys, ...rows.map((r) => keys.map((k) => r?.[k] ?? ''))];
-        }
-        return rows.map((v) => [v]);
-      };
-      const sheetsArr = Array.isArray(parsed?.sheets)
-        ? parsed.sheets
-        : Array.isArray(parsed?.workbook?.sheets)
-          ? parsed.workbook.sheets
-          : Array.isArray(parsed?.xlsx?.sheets)
-            ? parsed.xlsx.sheets
-            : null;
-      if (sheetsArr && sheetsArr.length > 0) {
-        return sheetsArr.map((s, idx) => ({
-          name: String(s?.name || s?.title || `Sheet${idx + 1}`).slice(0, 31),
-          rows: normalizeSheetRows(s?.rows || s?.data || []),
-        }));
-      }
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const mapEntries = Object.entries(parsed).filter(([, v]) => Array.isArray(v));
-        if (mapEntries.length > 0) {
-          return mapEntries.map(([k, v]) => ({ name: String(k).slice(0, 31), rows: normalizeSheetRows(v) }));
-        }
-      }
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0] && typeof parsed[0] === 'object' && !Array.isArray(parsed[0]) && Array.isArray(parsed[0].rows)) {
-        return parsed.map((s, idx) => ({
-          name: String(s?.name || `Sheet${idx + 1}`).slice(0, 31),
-          rows: normalizeSheetRows(s.rows),
-        }));
-      }
-      if (Array.isArray(parsed)) {
-        return [{ name: defaultSheetName, rows: normalizeSheetRows(parsed) }];
-      }
-    } catch {
-    }
-  }
-  const lines = trimmed.replace(/\r\n/g, '\n').split('\n');
-  const hasMdTable = lines.some((l) => /^\s*\|.*\|\s*$/.test(l)) && lines.some((l) => /^\s*\|?\s*:?-{2,}:?\s*\|/.test(l));
-  if (hasMdTable) {
-    const mdSheets = [];
-    let currentName = defaultSheetName;
-    let currentRows = [];
-    const flushMd = () => {
-      if (currentRows.length > 0) {
-        mdSheets.push({ name: currentName.slice(0, 31) || `Sheet${mdSheets.length + 1}`, rows: currentRows });
-        currentRows = [];
-      }
-    };
-    for (const line of lines) {
-      const hMatch = line.match(/^\s*#{1,4}\s+(?:Sheet:\s*)?(.+?)(?:\s*\(\d+\s*rows?\))?\s*$/i);
-      if (hMatch) {
-        flushMd();
-        currentName = hMatch[1].trim();
-        continue;
-      }
-      if (!line.includes('|')) continue;
-      if (/^\s*\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$/.test(line)) continue;
-      let s = line.trim();
-      if (s.startsWith('|')) s = s.slice(1);
-      if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-      const cells = s.split(/(?<!\\)\|/).map((c) => {
-        const clean = c.replace(/\\\|/g, '|').trim();
-        const extractedFormulaMatch = clean.match(/^.*\(\s*(=[A-Za-z0-9_:$!+\-*/(),.\s]+)\s*\)$/);
-        return extractedFormulaMatch ? extractedFormulaMatch[1].trim() : clean;
-      });
-      currentRows.push(cells);
-    }
-    flushMd();
-    if (mdSheets.length > 0) return mdSheets;
-  }
-  if (/^\s*<(?:\?xml|!DOCTYPE|[A-Za-z][A-Za-z0-9_:-]*[\s>])/i.test(trimmed)) {
-    const xmlSheets = [];
-    const wsBlocks = [...trimmed.matchAll(/<Worksheet\b([^>]*)>([\s\S]*?)<\/Worksheet>/gi)];
-    const extractXmlRows = (chunk) => {
-      const outRows = [];
-      for (const rm of chunk.matchAll(/<(?:Row|tr|row)\b[^>]*>([\s\S]*?)<\/(?:Row|tr|row)>/gi)) {
-        const cells = [];
-        for (const cm of rm[1].matchAll(/<(?:Cell|td|th|c)\b[^>]*>([\s\S]*?)<\/(?:Cell|td|th|c)>/gi)) {
-          const fM = cm[0].match(/\bss:Formula="([^"]+)"/i) || cm[1].match(/<f\b[^>]*>([\s\S]*?)<\/f>/i);
-          if (fM) {
-            const fTxt = unescapeXml(fM[1]).trim().replace(/^=/, '');
-            cells.push(`=${fTxt}`);
-          } else {
-            cells.push(unescapeXml(cm[1].replace(/<[^>]+>/g, '')).trim());
-          }
-        }
-        if (cells.length > 0) outRows.push(cells);
-      }
-      return outRows;
-    };
-    if (wsBlocks.length > 0) {
-      wsBlocks.forEach((wb, idx) => {
-        const nm = wb[1].match(/\b(?:ss:Name|name)="([^"]+)"/i);
-        const rows = extractXmlRows(wb[2]);
-        if (rows.length > 0) xmlSheets.push({ name: (nm ? unescapeXml(nm[1]) : `Sheet${idx + 1}`).slice(0, 31), rows });
-      });
-    } else {
-      const rows = extractXmlRows(trimmed);
-      if (rows.length > 0) xmlSheets.push({ name: defaultSheetName, rows });
-    }
-    if (xmlSheets.length > 0) return xmlSheets;
-    throw new Error('Pass Markdown tables ("### Sheet: Name" + "| Col1 | Col2 |"), CSV, or JSON {"sheets":[{"name":"...","rows":[[...]]}]} to fs_write for .xlsx — do NOT pass raw XML.');
-  }
-  const csvRows = parseCsvOrTsvRows(trimmed);
-  return [{ name: defaultSheetName, rows: csvRows.length > 0 ? csvRows : [[trimmed]] }];
+  return parseSpreadsheetInputToSheetsImpl(rawContent, defaultSheetName, {
+    parseCsvOrTsvRowsFn: parseCsvOrTsvRows,
+    unescapeXmlFn: unescapeXml,
+  });
 }
 export function compileXlsxBuffer(rawContent) {
   const sheets = parseSpreadsheetInputToSheets(rawContent);
@@ -517,7 +434,7 @@ export function compileXlsxBuffer(rawContent) {
       safeName = `${safeName.slice(0, 27)}_${sheetNum}`;
     }
     usedSheetNames.add(safeName.toLowerCase());
-    const rows = Array.isArray(sheet.rows) && sheet.rows.length > 0 ? sheet.rows : [['']];
+    const rows = Array.isArray(sheet.rows) ? sheet.rows : [['']];
     const colWidths = [];
     const rowXmlParts = [];
     for (let r = 0; r < rows.length; r++) {
@@ -553,10 +470,11 @@ export function compileXlsxBuffer(rawContent) {
             .map((w, ci) => `<col min="${ci + 1}" max="${ci + 1}" width="${w || 12}" customWidth="1"/>`)
             .join('')}</cols>`
         : '';
+    const sheetDataXml = rowXmlParts.length > 0 ? `<sheetData>${rowXmlParts.join('')}</sheetData>` : '<sheetData/>';
     const sheetXml =
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-      `${colsXml}<sheetData>${rowXmlParts.join('')}</sheetData></worksheet>`;
+      `${colsXml}${sheetDataXml}</worksheet>`;
     zipEntries.push({ path: `xl/worksheets/sheet${sheetNum}.xml`, data: sheetXml });
     wbSheetTags.push(`<sheet name="${escapeXml(safeName)}" sheetId="${sheetNum}" r:id="rId${sheetNum}"/>`);
     wbRelsTags.push(
@@ -656,7 +574,7 @@ export function extractDocxText(buf) {
   const docXml = zip.getText('word/document.xml');
   if (!docXml) return { ok: false, error: 'DOCX missing word/document.xml.' };
   const blocks = [];
-  const tokenRe = /<w:tbl\b[\s\S]*?<\/w:tbl>|<w:p\b[\s\S]*?<\/w:p>/g;
+  const tokenRe = /<w:tbl\b[\s\S]*?<\/w:tbl>|<w:p\b(?![^>]*\/>)[^>]*>[\s\S]*?<\/w:p>/g;
   for (const m of docXml.matchAll(tokenRe)) {
     const chunk = m[0];
     if (chunk.startsWith('<w:tbl')) {
@@ -665,7 +583,7 @@ export function extractDocxText(buf) {
         const cells = [];
         for (const tc of tr[0].matchAll(/<w:tc\b[\s\S]*?<\/w:tc>/g)) {
           const cellParas = [];
-          for (const cp of tc[0].matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
+          for (const cp of tc[0].matchAll(/<w:p\b(?![^>]*\/>)[^>]*>[\s\S]*?<\/w:p>/g)) {
             const pt = extractParagraphTextFromWordXml(cp[0]).replace(/^#{1,3}\s+/, '').replace(/^-\s+/, '');
             if (pt) cellParas.push(pt);
           }
@@ -817,9 +735,9 @@ function parseMarkdownDocumentBlocks(markdownText) {
 function normalizeRichDocInputToMarkdown(rawContent) {
   const s = String(rawContent ?? '');
   const trimmed = s.trim();
-  if (trimmed.startsWith('<') && /<(?:w:document|w:body|w:p|w:tbl|w:table|html|body|table|h[1-6]|p)\b/i.test(trimmed)) {
+  if (/^(?:<\?xml\b|<w:(?:document|body)\b|<!doctype\s+html\b|<html\b|<body\b)/i.test(trimmed)) {
     const xmlBlocks = [];
-    const blockRe = /<w:(?:tbl|table)\b[\s\S]*?<\/w:(?:tbl|table)>|<table\b[\s\S]*?<\/table>|<w:p\b[\s\S]*?<\/w:p>|<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>|<(?:p|li)\b[^>]*>([\s\S]*?)<\/(?:p|li)>/gi;
+    const blockRe = /<w:(?:tbl|table)\b[\s\S]*?<\/w:(?:tbl|table)>|<table\b[\s\S]*?<\/table>|<w:p\b(?![^>]*\/>)[^>]*>[\s\S]*?<\/w:p>|<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>|<(?:p|li)\b[^>]*>([\s\S]*?)<\/(?:p|li)>/gi;
     for (const m of trimmed.matchAll(blockRe)) {
       const chunk = m[0];
       if (/^<(?:w:tbl|w:table|table)\b/i.test(chunk)) {
@@ -1431,7 +1349,7 @@ export function extractPdfTextCrossPlatformFallback(buf) {
   return { ok: true, page_count: pageCount, text: extracted.join('\n'), pages };
 }
 const PDF_PREVIEW_CACHE = new Map();
-export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '', scale = 1.6 } = {}) {
+export async function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '', scale = 1.6 } = {}) {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return { ok: false, error: 'Native PDF page preview is only available on macOS and Windows.' };
   const reqPage = Math.max(1, Math.floor(Number(pageNumber) || 1)), cacheKey = sha256 ? `${sha256}:${reqPage}` : '';
   if (cacheKey && PDF_PREVIEW_CACHE.has(cacheKey)) return PDF_PREVIEW_CACHE.get(cacheKey);
@@ -1460,8 +1378,8 @@ export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '',
     ].join('\n');
     try {
       const enc = Buffer.from(ps, 'utf16le').toString('base64');
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
-        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 12_000, maxBuffer: 24 * 1024 * 1024, windowsHide: true,
+      const out = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], {
+        encoding: 'utf8', timeout: 12_000, maxBuffer: 24 * 1024 * 1024, windowsHide: true,
         env: { ...process.env, VOOL_PDF_PATH: path.resolve(filePath), VOOL_PDF_PAGE: String(reqPage), VOOL_PDF_SCALE: String(scale) },
       });
       const line = out.trim().split(/\r?\n/).find((l) => l.trim().startsWith('{')) || '{}';
@@ -1485,8 +1403,8 @@ export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '',
     'print(json.dumps({"ok": True, "page": idx + 1, "page_count": count, "width": w, "height": h, "png_base64": base64.b64encode(png).decode("ascii")}))',
   ].join('\n');
   try {
-    const out = execFileSync('/usr/bin/python3', ['-c', pyCode, filePath, String(reqPage), String(scale)], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000, maxBuffer: 24 * 1024 * 1024,
+    const out = await execFileAsync('/usr/bin/python3', ['-c', pyCode, filePath, String(reqPage), String(scale)], {
+      encoding: 'utf8', timeout: 10_000, maxBuffer: 24 * 1024 * 1024,
     });
     const p = JSON.parse(out.trim());
     if (!p.ok || !p.png_base64) return { ok: false, error: p.error || 'PDF preview render failed.' };
@@ -1496,9 +1414,9 @@ export function renderPdfPagePreviewPng(filePath, { pageNumber = 1, sha256 = '',
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-sips-pdf-'));
       try {
         const outPng = path.join(tmpDir, 'p1.png');
-        execFileSync('/usr/bin/sips', ['-s', 'format', 'png', filePath, '--out', outPng], { stdio: 'pipe', timeout: 8000 });
-        const buf = fs.readFileSync(outPng);
-        const fb = extractPdfTextCrossPlatformFallback(fs.readFileSync(filePath));
+        await execFileAsync('/usr/bin/sips', ['-s', 'format', 'png', filePath, '--out', outPng], { timeout: 8000 });
+        const buf = await fs.promises.readFile(outPng);
+        const fb = extractPdfTextCrossPlatformFallback(await fs.promises.readFile(filePath));
         return storeCache({ ok: true, page: 1, page_count: fb.ok ? fb.page_count : 1, width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), buffer: buf });
       } catch {} finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
     }
@@ -1554,8 +1472,13 @@ export function readTarEntries(
     ) {
       const canRead = size <= MAX_ARCHIVE_ENTRY_BYTES && totalBytes + size <= maxTotalBytes;
       const slice = canRead ? Buffer.from(tarBuf.subarray(dataStart, dataEnd)) : null;
+      const entryError = canRead
+        ? null
+        : size > MAX_ARCHIVE_ENTRY_BYTES
+          ? `Entry exceeds ${(MAX_ARCHIVE_ENTRY_BYTES / 1024 / 1024).toFixed(0)} MiB cap`
+          : `Archive exceeds ${(maxTotalBytes / 1024 / 1024).toFixed(0)} MiB uncompressed safety cap`;
       if (slice) totalBytes += slice.length;
-      entries.push({ path: fullName, size_bytes: size, compressed_bytes: size, data: slice });
+      entries.push({ path: fullName, size_bytes: size, compressed_bytes: size, data: slice, error: entryError });
     }
     pos = dataStart + Math.ceil(size / 512) * 512;
   }
@@ -1631,24 +1554,48 @@ export function extractArchiveStructured(buf, filename = '') {
   return { ok: false, error: 'Unknown archive format.' };
 }
 function formatParsedArchive(format, entries, compressedBytes, uncompressedBytes) {
-  const summaryRows = [['File', 'Size (Bytes)']], previews = [];
+  const summaryRows = [['File', 'Size (Bytes)']], previews = [], entryErrors = [];
   let previewBudget = 24_000;
   for (const e of entries) {
-    summaryRows.push([e.path, String(e.size_bytes)]);
+    if (e.error) {
+      entryErrors.push(`${e.path}: ${e.error}`);
+      summaryRows.push([e.path, `${e.size_bytes} (skipped: ${e.error})`]);
+    } else {
+      summaryRows.push([e.path, String(e.size_bytes)]);
+    }
     if (e.data && previewBudget > 200 && (PREVIEWABLE_ARCHIVE_TEXT_RE.test(e.path) || path.basename(e.path).toLowerCase() === 'readme') && !e.data.includes(0)) {
       const snippet = e.data.toString('utf8').slice(0, Math.min(4000, previewBudget));
       previewBudget -= snippet.length;
       previews.push(`#### ${e.path}\n\`\`\`\n${snippet}\n\`\`\``);
     }
   }
-  const header = `### Archive (${format.toUpperCase()} · ${entries.length} file${entries.length === 1 ? '' : 's'} · ${compressedBytes} B compressed → ${uncompressedBytes} B uncompressed)\n${formatRowsAsMarkdownTable(summaryRows)}`;
-  return { ok: true, format, entry_count: entries.length, compressed_bytes: compressedBytes, uncompressed_bytes: uncompressedBytes, entries: entries.map((e) => ({ path: e.path, size_bytes: e.size_bytes, compressed_bytes: e.compressed_bytes })), text: previews.length > 0 ? `${header}\n\n${previews.join('\n\n')}` : header };
+  const warnBanner =
+    entryErrors.length > 0
+      ? `\n\n> Warning — ${entryErrors.length} archive entry/entries skipped due to safety limits: ${entryErrors.slice(0, 6).join('; ')}`
+      : '';
+  const header = `### Archive (${format.toUpperCase()} · ${entries.length} file${entries.length === 1 ? '' : 's'} · ${compressedBytes} B compressed → ${uncompressedBytes} B uncompressed)\n${formatRowsAsMarkdownTable(summaryRows)}${warnBanner}`;
+  return {
+    ok: true,
+    format,
+    entry_count: entries.length,
+    compressed_bytes: compressedBytes,
+    uncompressed_bytes: uncompressedBytes,
+    has_entry_errors: entryErrors.length > 0,
+    entry_errors: entryErrors,
+    entries: entries.map((e) => ({
+      path: e.path,
+      size_bytes: e.size_bytes,
+      compressed_bytes: e.compressed_bytes,
+      ...(e.error ? { error: e.error } : {}),
+    })),
+    text: previews.length > 0 ? `${header}\n\n${previews.join('\n\n')}` : header,
+  };
 }
 /**
  * Compiles a confined workspace archive (.zip, .tar.gz, .tgz, .tar, or .gz) from a JSON list/object
  * or newline-separated list of relative workspace paths passed to `fs_write`.
  */
-export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent) {
+export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent, { profileDir = null } = {}) {
   const fmt = detectArchiveFormat(targetRelPath);
   if (!fmt) return null;
   const wsCanonical = fs.realpathSync.native(path.resolve(wsRoot));
@@ -1656,15 +1603,25 @@ export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent)
   if (fmt === 'gz') {
     const singleTrim = String(rawContent || '').trim();
     if (singleTrim && !singleTrim.includes('\n') && singleTrim.length < 240) {
-      const cand = path.resolve(wsCanonical, singleTrim);
-      if (fs.existsSync(cand)) {
-        const realCand = fs.realpathSync.native(cand);
-        if (realCand.startsWith(`${wsCanonical}${path.sep}`) && fs.statSync(realCand).isFile()) {
-          return zlib.gzipSync(fs.readFileSync(realCand));
+      let confined = null;
+      try {
+        confined = resolveConfinedPath(wsCanonical, singleTrim, { allowMissingLeaf: true, profileDir });
+      } catch (confErr) {
+        if (singleTrim.includes('/') || singleTrim.includes('\\') || singleTrim.startsWith('..')) {
+          throw confErr;
         }
+        confined = null;
+      }
+      if (confined && confined.exists && confined.is_file) {
+        const read = safeReadBytes(wsCanonical, singleTrim, { maxBytes: MAX_ARCHIVE_ENTRY_BYTES, profileDir });
+        return zlib.gzipSync(read.buffer);
       }
     }
-    return zlib.gzipSync(Buffer.from(String(rawContent || ''), 'utf8'));
+    const rawBuf = Buffer.from(String(rawContent || ''), 'utf8');
+    if (rawBuf.length > MAX_ARCHIVE_ENTRY_BYTES) {
+      throw new Error(`GZIP source payload (${rawBuf.length} bytes) exceeds ${(MAX_ARCHIVE_ENTRY_BYTES / 1024 / 1024).toFixed(0)} MiB packing cap.`);
+    }
+    return zlib.gzipSync(rawBuf);
   }
   let requestedPaths = [];
   const trimmed = String(rawContent || '').trim();
@@ -1697,27 +1654,23 @@ export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent)
   }
   const collected = [];
   let totalBytes = 0;
-  const walkConfined = (absCandidate) => {
-    if (!fs.existsSync(absCandidate) || collected.length >= MAX_ARCHIVE_ENTRIES) return;
-    const realP = fs.realpathSync.native(absCandidate);
+  const walkConfined = (relCandidate) => {
+    if (collected.length >= MAX_ARCHIVE_ENTRIES) return;
+    const info = resolveConfinedPath(wsCanonical, relCandidate, { allowMissingLeaf: false, profileDir });
+    const realP = fs.realpathSync.native(info.canonical_path);
     if (realP === targetAbs) return; // never pack the archive into itself
-    if (realP !== wsCanonical && !realP.startsWith(`${wsCanonical}${path.sep}`)) {
-      throw new Error(`Archive member "${path.basename(absCandidate)}" escapes workspace confinement.`);
-    }
-    const st = fs.statSync(realP);
-    if (st.isDirectory()) {
+    if (info.is_dir) {
       for (const child of fs.readdirSync(realP).sort()) {
         if (child === '.git' || child === 'node_modules') continue;
-        walkConfined(path.join(realP, child));
+        walkConfined(info.relative_path === '.' ? child : `${info.relative_path}/${child}`);
       }
-    } else if (st.isFile()) {
-      if (st.size > MAX_ARCHIVE_ENTRY_BYTES || totalBytes + st.size > MAX_ARCHIVE_TOTAL_BYTES) {
+    } else if (info.is_file) {
+      if (info.size_bytes > MAX_ARCHIVE_ENTRY_BYTES || totalBytes + info.size_bytes > MAX_ARCHIVE_TOTAL_BYTES) {
         throw new Error(`Archive member exceeds ${(MAX_ARCHIVE_TOTAL_BYTES / 1024 / 1024).toFixed(0)} MiB packing cap.`);
       }
-      const relMember = path.relative(wsCanonical, realP).replace(/\\/g, '/');
       const fileBuf = fs.readFileSync(realP);
       totalBytes += fileBuf.length;
-      collected.push({ path: relMember, data: fileBuf });
+      collected.push({ path: info.relative_path, data: fileBuf });
     }
   };
   for (const reqRel of requestedPaths) {
@@ -1725,11 +1678,7 @@ export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent)
     if (!cleanRel || cleanRel.startsWith('/') || cleanRel.split('/').includes('..')) {
       throw new Error(`Invalid archive member path "${reqRel}". Pass relative workspace file paths.`);
     }
-    const candAbs = path.resolve(wsCanonical, ...cleanRel.split('/').filter(Boolean));
-    if (!fs.existsSync(candAbs)) {
-      throw new Error(`Archive source "${cleanRel}" does not exist in workspace.`);
-    }
-    walkConfined(candAbs);
+    walkConfined(cleanRel);
   }
   if (collected.length === 0) {
     throw new Error('No matching workspace files found to pack into archive. Pass a JSON array or newline list of workspace filenames.');
@@ -1738,127 +1687,11 @@ export function compileWorkspaceArchiveBuffer(wsRoot, targetRelPath, rawContent)
   const tarBuf = buildTarBuffer(collected);
   return fmt === 'tar.gz' ? zlib.gzipSync(tarBuf) : tarBuf;
 }
-/**
- * Checks if `fs_write` targets a rich binary document/archive format and compiles UTF-8 source
- * into valid binary bytes (unless `rawContent` already holds native binary headers).
- */
-export function injectPngZtxtChunk(pngBuf, keyword, text) {
-  if (!Buffer.isBuffer(pngBuf) || pngBuf.length < 24 || pngBuf.readUInt32BE(0) !== 0x89504e47) return pngBuf;
-  const iendPos = pngBuf.length - 12;
-  if (pngBuf.subarray(iendPos + 4, iendPos + 8).toString('ascii') !== 'IEND') return pngBuf;
-  const zData = Buffer.concat([Buffer.from(`${keyword}\0\0`, 'latin1'), zlib.deflateSync(Buffer.from(String(text), 'utf8'))]);
-  const typeBuf = Buffer.from('zTXt', 'ascii');
-  const lenBuf = Buffer.alloc(4);
-  lenBuf.writeUInt32BE(zData.length, 0);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, zData])), 0);
-  return Buffer.concat([pngBuf.subarray(0, iendPos), lenBuf, typeBuf, zData, crcBuf, pngBuf.subarray(iendPos)]);
-}
-export function inspectImageBuffer(buf, ext = '') {
-  if (!Buffer.isBuffer(buf) || buf.length < 12) return { ok: false };
-  if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) {
-    const width = buf.readUInt32BE(16);
-    const height = buf.readUInt32BE(20);
-    let svgSource = null;
-    let pos = 8;
-    while (pos + 12 <= buf.length) {
-      const cLen = buf.readUInt32BE(pos);
-      const cType = buf.subarray(pos + 4, pos + 8).toString('ascii');
-      if (pos + 12 + cLen > buf.length) break;
-      if (cType === 'zTXt') {
-        const chunk = buf.subarray(pos + 8, pos + 8 + cLen);
-        const nul = chunk.indexOf(0);
-        if (nul > 0 && chunk.subarray(0, nul).toString('latin1') === 'vool-svg' && chunk[nul + 1] === 0) {
-          try {
-            svgSource = zlib.inflateSync(chunk.subarray(nul + 2), { maxOutputLength: 2 * 1024 * 1024 }).toString('utf8');
-          } catch {}
-        }
-      }
-      if (cType === 'IEND') break;
-      pos += 12 + cLen;
-    }
-    return { ok: true, format: 'png', width, height, svg_source: svgSource };
-  }
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { ok: true, format: 'jpeg', width: null, height: null, svg_source: null };
-  if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return { ok: true, format: 'gif', width: buf.readUInt16LE(6), height: buf.readUInt16LE(8), svg_source: null };
-  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return { ok: true, format: 'webp', width: null, height: null, svg_source: null };
-  if (/^\.(?:png|jpe?g|gif|webp)$/i.test(ext)) return { ok: false, invalid_magic: true };
-  return { ok: false };
-}
-export function compileSvgToPngBuffer(rawContent) {
-  const str = String(rawContent || '').trim(), svgStart = str.indexOf('<svg'), svgEnd = str.lastIndexOf('</svg>');
-  if (svgStart === -1 || svgEnd === -1) return null;
-  if (process.platform !== 'darwin' && process.platform !== 'win32') {
-    throw new Error('SVG-to-PNG native rasterization requires macOS or Windows; write .svg directly on this host.');
-  }
-  const svgXml = str.slice(svgStart, svgEnd + 6);
-  const tagEnd = svgXml.indexOf('>');
-  const tag = svgXml.slice(0, Math.max(tagEnd, 256));
-  const vb = tag.match(/viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
-  const mw = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)/i), mh = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)/i);
-  const origW = Number(mw?.[1] || vb?.[1]) || 420, origH = Number(mh?.[1] || vb?.[2]) || 300;
-  const w = Math.max(64, Math.min(2400, Math.floor(origW * 2))), h = Math.max(64, Math.min(2400, Math.floor(origH * 2)));
-  if (process.platform === 'win32') {
-    let openTag = svgXml.slice(0, tagEnd + 1).replace(/\s(?:width|height)\s*=\s*["'][^"']*["']/gi, '');
-    if (!/\bviewBox\s*=/i.test(openTag)) openTag = openTag.slice(0, -1) + ` viewBox="0 0 ${origW} ${origH}">`;
-    openTag = openTag.slice(0, -1) + ` width="${w}" height="${h}">`;
-    const renderHtml = `<!doctype html><html><head><meta http-equiv="X-UA-Compatible" content="IE=11"><style>html,body{margin:0;padding:0;overflow:hidden;background:#fff}svg{display:block}</style></head><body>${openTag}${svgXml.slice(tagEnd + 1)}</body></html>`;
-    const ps = [
-      'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
-      '$html = [Console]::In.ReadToEnd(); $w = [int]$env:VOOL_SVG_W; $h = [int]$env:VOOL_SVG_H',
-      '$wb = New-Object System.Windows.Forms.WebBrowser; $wb.ScrollBarsEnabled = $false; $wb.ScriptErrorsSuppressed = $true; $wb.Width = $w; $wb.Height = $h',
-      '$wb.DocumentText = $html; $t0 = [Environment]::TickCount',
-      'while ($wb.ReadyState -ne [System.Windows.Forms.WebBrowserReadyState]::Complete -and ([Environment]::TickCount - $t0) -lt 5000) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }',
-      '[System.Windows.Forms.Application]::DoEvents(); $bmp = New-Object System.Drawing.Bitmap($w, $h)',
-      '$wb.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w, $h))); $ms = New-Object System.IO.MemoryStream',
-      '$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $wb.Dispose()',
-      '[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))',
-    ].join('\n');
-    const enc = Buffer.from(ps, 'utf16le').toString('base64');
-    const b64 = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', enc], {
-      input: Buffer.from(renderHtml, 'utf8'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
-      env: { ...process.env, VOOL_SVG_W: String(w), VOOL_SVG_H: String(h) },
-    }).trim();
-    const cleanB64 = b64.split(/\r?\n/).pop().trim();
-    return injectPngZtxtChunk(Buffer.from(cleanB64, 'base64'), 'vool-svg', svgXml);
-  }
-  const py = [
-    'import sys, base64, AppKit, Foundation',
-    'raw = sys.stdin.buffer.read(); img = AppKit.NSImage.alloc().initWithData_(Foundation.NSData.dataWithBytes_length_(raw, len(raw)))',
-    'if not img or img.size().width <= 0 or img.size().height <= 0: sys.exit(2)',
-    'w, h = max(64, min(3200, int(img.size().width * 2))), max(64, min(3200, int(img.size().height * 2)))',
-    'rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(None, w, h, 8, 4, True, False, AppKit.NSCalibratedRGBColorSpace, 0, 0)',
-    'AppKit.NSGraphicsContext.saveGraphicsState(); AppKit.NSGraphicsContext.setCurrentContext_(AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep))',
-    'img.drawInRect_(Foundation.NSMakeRect(0, 0, w, h)); AppKit.NSGraphicsContext.restoreGraphicsState()',
-    'sys.stdout.write(base64.b64encode(bytes(rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {}))).decode("ascii"))',
-  ].join('\n');
-  try {
-    const b64 = execFileSync('/usr/bin/python3', ['-c', py], {
-      input: Buffer.from(svgXml, 'utf8'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 8000, maxBuffer: 16 * 1024 * 1024,
-    }).trim();
-    return injectPngZtxtChunk(Buffer.from(b64, 'base64'), 'vool-svg', svgXml);
-  } catch (err) {
-    if (!fs.existsSync('/usr/bin/sips')) throw err;
-    const tag = svgXml.slice(0, Math.max(svgXml.indexOf('>'), 256));
-    const vb = tag.match(/viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
-    const mw = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)/i);
-    const mh = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)/i);
-    const w = Math.max(64, Math.min(3200, Math.floor((Number(mw?.[1] || vb?.[1]) || 400) * 2)));
-    const h = Math.max(64, Math.min(3200, Math.floor((Number(mh?.[1] || vb?.[2]) || 300) * 2)));
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-sips-svg-'));
-    try {
-      const inSvg = path.join(tmpDir, 'in.svg'), outPng = path.join(tmpDir, 'out.png');
-      fs.writeFileSync(inSvg, svgXml, 'utf8');
-      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-z', String(h), String(w), inSvg, '--out', outPng], { stdio: 'pipe', timeout: 8000 });
-      return injectPngZtxtChunk(fs.readFileSync(outPng), 'vool-svg', svgXml);
-    } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
-  }
-}
-export function maybeCompileStructuredDocumentForWrite({ wsRoot, relativePath, rawContent }) {
+export function maybeCompileStructuredDocumentForWrite({ wsRoot, relativePath, rawContent, profileDir = null }) {
   const lower = String(relativePath || '').toLowerCase();
   const archiveFmt = detectArchiveFormat(lower);
   if (archiveFmt) {
-    const buf = compileWorkspaceArchiveBuffer(wsRoot, relativePath, rawContent);
+    const buf = compileWorkspaceArchiveBuffer(wsRoot, relativePath, rawContent, { profileDir });
     return buf ? { compiled: true, format: archiveFmt, buffer: buf } : null;
   }
   const ext = path.extname(lower);
@@ -1875,8 +1708,17 @@ export function maybeCompileStructuredDocumentForWrite({ wsRoot, relativePath, r
   if (ext === '.docx' && !String(rawContent).startsWith('PK\x03\x04')) {
     return { compiled: true, format: 'docx', buffer: compileDocxBuffer(rawContent) };
   }
-  if (ext === '.rtf' && !String(rawContent).trimStart().startsWith('{\\rtf')) {
-    return { compiled: true, format: 'rtf', buffer: compileRtfBuffer(rawContent) };
-  }
+  if (ext === '.rtf' && !String(rawContent).trimStart().startsWith('{\\rtf')) return { compiled: true, format: 'rtf', buffer: compileRtfBuffer(rawContent) };
   return null;
 }
+
+export async function maybeCompileStructuredDocumentForWriteAsync({ wsRoot, relativePath, rawContent, profileDir = null }) {
+  const lower = String(relativePath || '').toLowerCase();
+  const ext = path.extname(lower);
+  if (ext === '.png' && /<svg\b[\s\S]*<\/svg>/i.test(String(rawContent))) {
+    const pngBuf = await compileSvgToPngBufferAsync(rawContent);
+    if (pngBuf) return { compiled: true, format: 'png', buffer: pngBuf };
+  }
+  return maybeCompileStructuredDocumentForWrite({ wsRoot, relativePath, rawContent, profileDir });
+}
+export { extractArchiveStructuredAsync, extractOoxmlOrArchiveAsync } from './archive_worker.mjs';

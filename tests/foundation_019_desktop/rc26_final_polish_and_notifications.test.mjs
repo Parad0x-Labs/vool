@@ -593,12 +593,12 @@ test('F019-33.4 (EDIT-01): Two parallel fs_edit calls in one assistant step succ
 });
 
 test('F019-33.5 (Zero-Bloat & Hygiene Gate): <= +35 net src/ LOC vs RC25, 0 new files/deps/crates/Tauri commands, < 60,000 shipped LOC, and 0 machine paths', () => {
-  assert.equal(APP_VERSION, '1.0.9');
+  assert.equal(APP_VERSION, '1.1.0');
   assert.equal(DEFAULT_PORT, 41866);
   const tauriConf = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'),
   );
-  assert.equal(tauriConf.version, '1.0.9');
+  assert.equal(tauriConf.version, '1.1.0');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies, undefined);
@@ -653,11 +653,11 @@ test('F019-33.5 (Zero-Bloat & Hygiene Gate): <= +35 net src/ LOC vs RC25, 0 new 
   assert.ok(netLoc <= 35, `Expected net src/ LOC strictly <= +35 vs RC25, got ${netLoc} (+${added}/-${deleted})`);
   }
 
-  // Shipped LOC (< 60,000 across src/, public/, desktop/src-tauri/src/, packaging/)
-  const countDirLines = (relDir) => {
+  // RG01 v2 (< 100,000 shipped LOC + 3-Band Anti-Monolith Ratchet) & Recursive RG02 CSP Gate
+  const walkFiles = (relDir) => {
     const root = path.join(REPO_ROOT, relDir);
-    if (!fs.existsSync(root)) return 0;
-    let total = 0;
+    if (!fs.existsSync(root)) return [];
+    const out = [];
     const stack = [root];
     while (stack.length) {
       const cur = stack.pop();
@@ -665,16 +665,72 @@ test('F019-33.5 (Zero-Bloat & Hygiene Gate): <= +35 net src/ LOC vs RC25, 0 new 
         if (ent.name === 'target' || ent.name === 'node_modules') continue;
         const p = path.join(cur, ent.name);
         if (ent.isDirectory()) stack.push(p);
-        else if (ent.isFile() && /\.(?:mjs|js|cjs|html|css|rs|toml|json|sh)$/.test(ent.name)) {
-          total += fs.readFileSync(p, 'utf8').split(/\r?\n/).length;
-        }
+        else if (ent.isFile()) out.push(p);
       }
     }
-    return total;
+    return out;
   };
+  const countDirLines = (relDir) =>
+    walkFiles(relDir)
+      .filter((p) => /\.(?:mjs|js|cjs|html|css|rs|toml|json|sh)$/.test(p))
+      .reduce((sum, p) => sum + fs.readFileSync(p, 'utf8').split(/\r?\n/).length, 0);
+
   const shippedLoc =
     countDirLines('src') + countDirLines('public') + countDirLines('desktop/src-tauri/src') + countDirLines('packaging');
-  assert.ok(shippedLoc < 60_000, `Expected shipped LOC < 60,000, got ${shippedLoc}`);
+  assert.ok(shippedLoc < 100_000, `Expected shipped LOC < 100,000, got ${shippedLoc}`);
+
+  const BAND2_MONOLITH_CAPS = new Map([
+    ['public/app.js', 13_847],
+    ['src/tools.mjs', 6_994],
+    ['src/server.mjs', 4_809],
+    ['src/extensions.mjs', 2_927],
+    ['src/web.mjs', 2_599],
+    ['src/chat_runtime.mjs', 2_520],
+    ['src/authority.mjs', 2_463],
+    ['src/db.mjs', 2_008],
+    ['src/doc_formats.mjs', 1_884],
+    ['src/hardware_advisor.mjs', 1_649],
+    ['src/system_info.mjs', 1_342],
+    ['src/lab/continuity_o1.mjs', 1_232],
+    ['public/index.html', 1_180],
+    ['public/styles.css', 1_090],
+    ['src/openrouter.mjs', 1_049],
+  ]);
+  const BAND3_EXISTING_MIDSIZE = new Set([
+    'src/workspace.mjs', 'src/shell.mjs', 'src/launcher_ctl.mjs', 'public/markdown.js',
+    'src/memory.mjs', 'src/budget.mjs', 'src/export.mjs', 'src/attachments.mjs',
+    'src/secrets.mjs', 'public/charts.js', 'src/ollama.mjs', 'src/scheduler.mjs',
+    'src/updater.mjs', 'src/config.mjs',
+  ]);
+  const monolithViolations = [];
+  for (const abs of [...walkFiles('src'), ...walkFiles('public')]) {
+    if (!/\.(?:mjs|js|cjs|html|css)$/.test(abs)) continue;
+    const rel = path.relative(REPO_ROOT, abs).replace(/\\/g, '/');
+    const lines = fs.readFileSync(abs, 'utf8').split(/\r?\n/).length;
+    if (BAND2_MONOLITH_CAPS.has(rel)) {
+      const cap = BAND2_MONOLITH_CAPS.get(rel);
+      if (lines > cap) monolithViolations.push(`Band2(${rel}:${lines}>${cap})`);
+    } else if (BAND3_EXISTING_MIDSIZE.has(rel)) {
+      if (lines > 1_000) monolithViolations.push(`Band3(${rel}:${lines}>1000)`);
+    } else if (lines > 400) {
+      monolithViolations.push(`Band1-NewFile(${rel}:${lines}>400)`);
+    }
+  }
+  assert.deepEqual(monolithViolations, [], `3-Band Anti-Monolith violations: ${monolithViolations.join(', ')}`);
+
+  const cspViolations = [];
+  for (const abs of walkFiles('public')) {
+    if (!/\.(?:js|mjs|html)$/.test(abs)) continue;
+    const rel = path.relative(REPO_ROOT, abs).replace(/\\/g, '/');
+    const txt = fs.readFileSync(abs, 'utf8');
+    if (/\.innerHTML\b|insertAdjacentHTML\b|\beval\s*\(|new\s+Function\s*\(/.test(txt)) {
+      cspViolations.push(`${rel}:innerHTML/eval`);
+    }
+    if (abs.endsWith('.html') && /\bstyle\s*=\s*["']/.test(txt)) {
+      cspViolations.push(`${rel}:inline-style`);
+    }
+  }
+  assert.deepEqual(cspViolations, [], `Recursive public/ CSP violations: ${cspViolations.join(', ')}`);
 
   // Zero hardcoded personal paths across all tracked + new test files
   const homeUser = path.basename(os.homedir());

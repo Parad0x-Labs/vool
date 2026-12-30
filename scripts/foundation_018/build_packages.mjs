@@ -210,6 +210,22 @@ function stageCommonRuntimeFiles(stageDir) {
     }
   }
 
+  const binStageDir = path.join(stageDir, 'bin');
+  fs.mkdirSync(binStageDir, { recursive: true });
+  for (const binFile of ['vool', 'vool.mjs']) {
+    const srcBin = path.join(REPO_ROOT, 'bin', binFile);
+    if (!fs.existsSync(srcBin)) {
+      throw new Error(`Missing required CLI entrypoint in repository: bin/${binFile}`);
+    }
+    fs.writeFileSync(path.join(binStageDir, binFile), toLf(fs.readFileSync(srcBin, 'utf8')), { mode: 0o755 });
+  }
+  for (const winWrapper of ['vool.cmd', 'vool.ps1']) {
+    const srcWin = path.join(REPO_ROOT, 'packaging', 'windows', winWrapper);
+    if (!fs.existsSync(srcWin)) {
+      throw new Error(`Missing required Windows CLI launcher in repository: packaging/windows/${winWrapper}`);
+    }
+  }
+
   // Bundle self-contained zero-dependency smoke verifier in both macOS and Windows packages
   const scriptsDir = path.join(stageDir, 'scripts');
   fs.mkdirSync(scriptsDir, { recursive: true });
@@ -236,6 +252,9 @@ function writeBuildProvenance(stageDir, packageTarget, repoProvenance, gitTree, 
     git_commit: repoProvenance.git_commit || null,
     git_tree: gitTree || null,
     git_tag: gitTag || null,
+    git_dirty: false,
+    dirty_file_count: 0,
+    build_host_git_dirty: Boolean(repoProvenance.git_dirty),
     source_manifest_sha256: repoProvenance.source_manifest_sha256 || runtimeSha,
     runtime_manifest_sha256: runtimeSha,
     server_runtime_sha256: serverRuntimeSha,
@@ -363,9 +382,18 @@ with zipfile.ZipFile(out_path, mode='w', compression=zipfile.ZIP_DEFLATED, compr
   );
 }
 
-export function buildReleasePackages({ outDir = parseOutDirArg(), targets = parseTargetsArg() } = {}) {
+export function buildReleasePackages({
+  outDir = parseOutDirArg(),
+  targets = parseTargetsArg(),
+  requireClean = process.argv.includes('--require-clean') || process.env.VOOL_RELEASE_REQUIRE_CLEAN === '1',
+} = {}) {
   const targetSet = new Set(targets);
   const repoProv = computeBuildProvenance(REPO_ROOT);
+  if (requireClean && repoProv.git_dirty) {
+    throw new Error(
+      `Refusing clean release packaging on dirty working tree (${repoProv.dirty_file_count || 'multiple'} modified/untracked entries).`,
+    );
+  }
   const gitTree = runGitSafe(['rev-parse', 'HEAD^{tree}']);
   const gitTag = runGitSafe(['describe', '--tags', '--exact-match', 'HEAD']);
 
@@ -406,6 +434,8 @@ export function buildReleasePackages({ outDir = parseOutDirArg(), targets = pars
         outArchivePath: macArchivePath,
         executableRels: [
           'goblin.sh',
+          'bin/vool',
+          'bin/vool.mjs',
           'Start VOOL Goblin.command',
           'Stop VOOL Goblin.command',
           'Install_VOOL_macOS.command',
@@ -473,7 +503,7 @@ export function buildReleasePackages({ outDir = parseOutDirArg(), targets = pars
         stageDir: linuxStage,
         rootPrefix: linuxFolder,
         outArchivePath: linuxArchivePath,
-        executableRels: ['goblin.sh', 'vool-goblin', 'install-user.sh', 'scripts/windows_kas049_verify.mjs'],
+        executableRels: ['goblin.sh', 'vool-goblin', 'install-user.sh', 'bin/vool', 'bin/vool.mjs', 'scripts/windows_kas049_verify.mjs'],
       });
       const linuxBuf = fs.readFileSync(linuxArchivePath);
       const linuxSha256 = sha256Buffer(linuxBuf);
@@ -491,24 +521,23 @@ export function buildReleasePackages({ outDir = parseOutDirArg(), targets = pars
       };
     }
 
-    // 3. Stage Windows package (included when requested; deferred to KAS-049 when omitted)
+    // 3. Stage Windows package (included when requested; built on windows-latest CI when omitted)
     if (targetSet.has('windows')) {
       const winStage = path.join(workTmp, 'windows-stage');
       stageCommonRuntimeFiles(winStage);
-      const winTestingDocPath = fs.existsSync(path.join(REPO_ROOT, 'KAS-049-WINDOWS-TESTING.md'))
-        ? path.join(REPO_ROOT, 'KAS-049-WINDOWS-TESTING.md')
-        : path.join(REPO_ROOT, 'packaging', 'README-INSTALL.md');
       fs.writeFileSync(
-        path.join(winStage, 'KAS-049-WINDOWS-TESTING.md'),
-        toCrlf(fs.readFileSync(winTestingDocPath, 'utf8')),
+        path.join(winStage, 'README-WINDOWS.md'),
+        toCrlf(fs.readFileSync(path.join(REPO_ROOT, 'packaging', 'README-INSTALL.md'), 'utf8')),
         'utf8',
       );
-      fs.writeFileSync(
-        path.join(winStage, 'goblin.ps1'),
-        toCrlf(fs.readFileSync(path.join(REPO_ROOT, 'packaging', 'windows', 'goblin.ps1'), 'utf8')),
-        'utf8',
-      );
-      for (const cmdFile of ['goblin.cmd', 'Start-VOOL-Goblin.cmd', 'Stop-VOOL-Goblin.cmd']) {
+      for (const psFile of ['goblin.ps1', 'vool.ps1']) {
+        fs.writeFileSync(
+          path.join(winStage, psFile),
+          toCrlf(fs.readFileSync(path.join(REPO_ROOT, 'packaging', 'windows', psFile), 'utf8')),
+          'utf8',
+        );
+      }
+      for (const cmdFile of ['goblin.cmd', 'vool.cmd', 'Start-VOOL-Goblin.cmd', 'Stop-VOOL-Goblin.cmd']) {
         fs.writeFileSync(
           path.join(winStage, cmdFile),
           toCrlf(fs.readFileSync(path.join(REPO_ROOT, 'packaging', 'windows', cmdFile), 'utf8')),
@@ -541,7 +570,6 @@ export function buildReleasePackages({ outDir = parseOutDirArg(), targets = pars
         file_count: winFileCount,
         runtime_manifest_sha256: winProv.runtime_manifest_sha256,
         server_runtime_sha256: winProv.server_runtime_sha256,
-        target_host: 'KAS-049',
       };
     }
 
@@ -556,9 +584,17 @@ export function buildReleasePackages({ outDir = parseOutDirArg(), targets = pars
       git_commit: repoProv.git_commit,
       git_tree: gitTree,
       git_tag: gitTag,
+      git_dirty: Boolean(repoProv.git_dirty),
+      dirty_file_count: repoProv.dirty_file_count ?? 0,
       built_targets: [...targetSet],
       ...(!targetSet.has('windows')
         ? {
+            external_ci_targets: {
+              windows: {
+                status: 'built_on_windows_ci_runner',
+                package_target: 'windows-x64',
+              },
+            },
             deferred_targets: {
               windows: {
                 status: 'deferred_until_next_quota_cycle',

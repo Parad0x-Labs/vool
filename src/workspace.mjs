@@ -2,6 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  FORBIDDEN_PATH_CONTROL_RE,
+  NTFS_SHORTNAME_TILDE_RE,
+  PROTECTED_SHELL_STARTUP_BASENAMES,
+  WIN32_RESERVED_DEVICE_RE,
+  assertNotInsideSensitiveBlockedDirs as assertNotInsideSensitiveDirsImpl,
+  isContainedForPlatform,
+  isProtectedGitOrShellConfigPath,
+} from './tools/workspace_ntfs_guards.mjs';
+export {
+  PROTECTED_SHELL_STARTUP_BASENAMES,
+  isContainedForPlatform,
+  isProtectedGitOrShellConfigPath,
+};
 
 export const MAX_READ_BYTES = 2 * 1024 * 1024; // 2 MiB safety bound for text reads
 
@@ -40,17 +54,8 @@ export function resolveWorkspaceRoot(workspaceRoot, { createIfMissing = false } 
   return fs.realpathSync.native(abs);
 }
 
-export function isContainedForPlatform(canonicalRoot, candidate, platform = process.platform) {
-  const pathMod = platform === 'win32' ? path.win32 : path.posix;
-  const rootCmp = platform === 'win32' ? pathMod.resolve(canonicalRoot).toLowerCase() : canonicalRoot;
-  const candCmp = platform === 'win32' ? pathMod.resolve(candidate).toLowerCase() : candidate;
-  const rel = pathMod.relative(rootCmp, candCmp);
-  if (rel === '') return true;
-  if (rel === '..' || rel.startsWith(`..${pathMod.sep}`) || rel.startsWith('../') || rel.startsWith('..\\')) {
-    return false;
-  }
-  if (pathMod.isAbsolute(rel)) return false;
-  return true;
+function assertNotInsideSensitiveBlockedDirs(targetPath, opts = {}) {
+  return assertNotInsideSensitiveDirsImpl(targetPath, opts, WorkspaceError);
 }
 
 function isContained(canonicalRoot, candidate) {
@@ -101,8 +106,14 @@ export function resolveApprovedHostDirectory(
     throw new WorkspaceError('invalid_path', 'Folder path must be a non-empty string.');
   }
   const trimmed = rawInput.trim();
-  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+  if (FORBIDDEN_PATH_CONTROL_RE.test(trimmed)) {
     throw new WorkspaceError('invalid_path', 'Folder path contains forbidden control characters.');
+  }
+  if (/^(?:\\\\|\/\/)/.test(trimmed)) {
+    throw new WorkspaceError(
+      'blocked_sensitive_path',
+      `UNC network share paths ("${trimmed}") are blocked by GOBLIN safety policy.`,
+    );
   }
   if (/^file:/i.test(trimmed)) {
     throw new WorkspaceError('invalid_path', 'file:// URIs are not allowed.');
@@ -175,70 +186,46 @@ export function resolveApprovedHostDirectory(
     );
   }
 
-  // Block OS system roots, kernel pseudo-filesystems, credential stores, and GOBLIN's own profile directory
-  const blockedDirs = [];
-  if (platform === 'win32') {
-    const sysRoot = env?.SystemRoot || env?.WINDIR || 'C:\\Windows';
-    blockedDirs.push(sysRoot, 'C:\\Program Files', 'C:\\Program Files (x86)');
-  } else {
-    blockedDirs.push('/System', '/etc', '/private/etc', '/var/db', '/proc', '/sys', '/dev');
-    if (platform === 'darwin') {
-      blockedDirs.push('/Library/Keychains');
-    }
-  }
-  if (canonicalHome) {
-    blockedDirs.push(
-      path.join(canonicalHome, '.ssh'),
-      path.join(canonicalHome, '.gnupg'),
-      path.join(canonicalHome, '.aws'),
-      path.join(canonicalHome, '.kube'),
-      path.join(canonicalHome, '.config', 'gcloud'),
-      path.join(canonicalHome, '.password-store'),
-    );
-    if (platform === 'darwin') {
-      blockedDirs.push(path.join(canonicalHome, 'Library', 'Keychains'));
-    } else if (platform === 'win32') {
-      blockedDirs.push(
-        path.join(canonicalHome, 'AppData', 'Roaming', 'Microsoft', 'Credentials'),
-        path.join(canonicalHome, 'AppData', 'Roaming', 'Microsoft', 'Protect'),
-        path.join(canonicalHome, 'AppData', 'Local', 'Microsoft', 'Credentials'),
-        path.join(canonicalHome, 'AppData', 'Local', 'Microsoft', 'Vault'),
-      );
-    }
-  }
-  if (profileDir) {
-    try {
-      blockedDirs.push(fs.existsSync(profileDir) ? fs.realpathSync.native(profileDir) : path.resolve(profileDir));
-    } catch {
-      blockedDirs.push(path.resolve(profileDir));
-    }
-  }
+  assertNotInsideSensitiveBlockedDirs(canonicalPath, { homeDir, profileDir, platform, env });
 
-  for (const rawBlocked of blockedDirs) {
-    let blockedCanon = rawBlocked;
-    try {
-      if (fs.existsSync(rawBlocked)) blockedCanon = fs.realpathSync.native(rawBlocked);
-    } catch {
-      // keep rawBlocked
-    }
-    if (isContainedForPlatform(blockedCanon, canonicalPath, platform)) {
-      throw new WorkspaceError(
-        'blocked_sensitive_path',
-        `Access to protected system or credential path "${canonicalPath}" is blocked by GOBLIN safety policy.`,
-      );
-    }
+  const ciCmp = (a, b) => (platform === 'win32' || platform === 'darwin' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
+  const pathModForRoots = platform === 'win32' ? path.win32 : path;
+  const voolAppDataContainers = [
+    ...(canonicalHome
+      ? [
+          pathModForRoots.join(canonicalHome, 'Library', 'Application Support', 'VOOL-Goblin'),
+          pathModForRoots.join(canonicalHome, '.local', 'share', 'vool-goblin'),
+          pathModForRoots.join(canonicalHome, 'AppData', 'Local', 'VOOL-Goblin'),
+          pathModForRoots.join(canonicalHome, 'AppData', 'Roaming', 'VOOL-Goblin'),
+        ]
+      : []),
+    ...(env?.LOCALAPPDATA ? [pathModForRoots.join(env.LOCALAPPDATA, 'VOOL-Goblin')] : []),
+    ...(env?.APPDATA ? [pathModForRoots.join(env.APPDATA, 'VOOL-Goblin')] : []),
+    ...(env?.XDG_DATA_HOME ? [pathModForRoots.join(env.XDG_DATA_HOME, 'vool-goblin')] : []),
+  ];
+  if (voolAppDataContainers.some((c) => c && ciCmp(canonicalPath, c))) {
+    throw new WorkspaceError(
+      'blocked_sensitive_path',
+      `Access to protected VOOL application data container "${canonicalPath}" is blocked by GOBLIN safety policy.`,
+    );
   }
 
   const isExternalVolume =
     (platform === 'darwin' && canonicalPath.startsWith('/Volumes/')) ||
     (platform === 'linux' && (canonicalPath.startsWith('/media/') || canonicalPath.startsWith('/mnt/') || canonicalPath.startsWith('/run/media/')));
-  const isHomeRoot = Boolean(canonicalHome && canonicalPath === canonicalHome);
+  const isHomeRoot = Boolean(canonicalHome && ciCmp(canonicalPath, canonicalHome));
+  const broadAncestors = [
+    '/private', '/private/var', '/var', '/Users', '/home', 'C:\\Users',
+    ...(canonicalHome ? [canonicalHome, path.dirname(canonicalHome), path.join(canonicalHome, 'Library'), path.join(canonicalHome, 'AppData'), path.join(canonicalHome, 'AppData', 'Local'), path.join(canonicalHome, 'AppData', 'Roaming')] : []),
+  ];
+  const isBroadAncestor = isHomeRoot || broadAncestors.some((anc) => anc && ciCmp(canonicalPath, anc));
 
   return {
     canonical_path: canonicalPath,
     display_path: trimmed,
     is_external_volume: isExternalVolume,
     is_home_root: isHomeRoot,
+    is_broad_ancestor: isBroadAncestor,
     will_create_directory: willCreateDirectory,
   };
 }
@@ -251,7 +238,11 @@ export function resolveApprovedHostDirectory(
  * - Parent traversal (..), sibling prefix collisions (<root>-other), outside absolute paths
  * - Any symlink component anywhere along the path (both existing ancestors and leaf)
  */
-export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf = true } = {}) {
+export function resolveConfinedPath(
+  workspaceRoot,
+  rawInput,
+  { allowMissingLeaf = true, profileDir = null, homeDir = os.homedir(), platform = process.platform } = {},
+) {
   const canonicalRoot = resolveWorkspaceRoot(workspaceRoot, { createIfMissing: false });
 
   if (typeof rawInput !== 'string') {
@@ -260,7 +251,7 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
   if (rawInput.length === 0) {
     throw new WorkspaceError('invalid_path', 'Path cannot be empty.');
   }
-  if (/[\x00-\x1f\x7f]/.test(rawInput)) {
+  if (FORBIDDEN_PATH_CONTROL_RE.test(rawInput)) {
     throw new WorkspaceError('invalid_path', 'Path contains forbidden control characters.');
   }
   if (/^file:/i.test(rawInput.trim())) {
@@ -269,15 +260,56 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
   if (/%2f|%5c/i.test(rawInput)) {
     throw new WorkspaceError('invalid_path', 'Encoded path separators are not allowed.');
   }
+  if (/^(?:\\\\|\/\/)/.test(rawInput) || /^\\\\[?.]\\/.test(rawInput)) {
+    throw new WorkspaceError(
+      'path_outside_workspace',
+      `UNC or Win32 device path "${rawInput}" is blocked inside a workspace.`,
+    );
+  }
+  const rootHasDrive = /^[A-Za-z]:/.test(canonicalRoot);
+  if (/^[A-Za-z]:/.test(rawInput)) {
+    if (!/^[A-Za-z]:(?:[\\/]|$)/.test(rawInput)) {
+      throw new WorkspaceError(
+        'invalid_path_segment',
+        `Drive-relative path "${rawInput}" is not allowed.`,
+      );
+    }
+    if (!rootHasDrive || rawInput[0].toLowerCase() !== canonicalRoot[0].toLowerCase()) {
+      throw new WorkspaceError(
+        'path_outside_workspace',
+        `Path "${rawInput}" resolves to a different drive root than workspace "${canonicalRoot}".`,
+      );
+    }
+  }
 
-  // Reject raw leading/trailing spaces on any segment (prevents accidental " Harbor010")
+  // Reject raw leading/trailing spaces, trailing dots, NTFS ADS colons, and Win32 reserved device names on relative segments
+  const isDriveAbs = rootHasDrive && /^[A-Za-z]:(?:[\\/]|$)/.test(rawInput);
   const rawSegments = rawInput.split(/[\\/]+/);
-  for (const seg of rawSegments) {
+  for (let si = 0; si < rawSegments.length; si++) {
+    const seg = rawSegments[si];
     if (seg === '') continue;
     if (seg !== seg.trim()) {
       throw new WorkspaceError(
         'invalid_path_segment',
         `Path segment "${seg}" has leading or trailing whitespace.`,
+      );
+    }
+    if (seg !== '.' && seg !== '..' && seg.endsWith('.')) {
+      throw new WorkspaceError(
+        'invalid_path_segment',
+        `Path segment "${seg}" has a trailing dot (ambiguous under Win32 path normalization).`,
+      );
+    }
+    if (!(si === 0 && isDriveAbs && /^[A-Za-z]:$/.test(seg)) && seg.includes(':')) {
+      throw new WorkspaceError(
+        'invalid_path_segment',
+        `Path segment "${seg}" contains forbidden ":" (NTFS Alternate Data Stream / drive syntax).`,
+      );
+    }
+    if (seg !== '.' && seg !== '..' && WIN32_RESERVED_DEVICE_RE.test(seg)) {
+      throw new WorkspaceError(
+        'invalid_path_segment',
+        `Path segment "${seg}" is a reserved Windows device name.`,
       );
     }
   }
@@ -303,6 +335,7 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
   }
 
   const rel = path.relative(canonicalRoot, candidate);
+  assertNotInsideSensitiveBlockedDirs(candidate, { homeDir, profileDir, platform });
   if (rel === '') {
     return {
       workspace_root: canonicalRoot,
@@ -316,6 +349,8 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
 
   const parts = rel.split(path.sep);
   let cur = canonicalRoot;
+  let lastRealCur = canonicalRoot;
+  const missingTail = [];
   let missingStarted = false;
   let finalStat = null;
 
@@ -324,8 +359,15 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
     if (!part || part === '.' || part === '..') {
       throw new WorkspaceError('path_outside_workspace', `Forbidden path component "${part}".`);
     }
+    if (NTFS_SHORTNAME_TILDE_RE.test(part)) {
+      throw new WorkspaceError(
+        'invalid_path_segment',
+        `Path segment "${part}" uses ambiguous NTFS 8.3 shortname tilde syntax; pass the full filename instead.`,
+      );
+    }
     cur = path.join(cur, part);
     if (missingStarted) {
+      missingTail.push(part);
       continue;
     }
     let st;
@@ -347,6 +389,7 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
             },
           );
         }
+        missingTail.push(part);
         continue;
       }
       throw new WorkspaceError('fs_error', `Cannot inspect path "${rel}": ${err.message}`);
@@ -358,7 +401,7 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
         `Symlinks are blocked inside the workspace boundary ("${path.relative(canonicalRoot, cur)}").`,
       );
     }
-    // Verify kernel realpath still stays strictly inside canonicalRoot
+    // Verify kernel realpath still stays strictly inside canonicalRoot and outside sensitive credential stores
     const realCur = fs.realpathSync.native(cur);
     if (!isContained(canonicalRoot, realCur)) {
       throw new WorkspaceError(
@@ -366,6 +409,8 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
         `Canonical path escaped workspace root at "${path.relative(canonicalRoot, cur)}".`,
       );
     }
+    assertNotInsideSensitiveBlockedDirs(realCur, { homeDir, profileDir, platform });
+    lastRealCur = realCur;
     if (i < parts.length - 1 && !st.isDirectory()) {
       throw new WorkspaceError(
         'not_a_directory',
@@ -377,10 +422,13 @@ export function resolveConfinedPath(workspaceRoot, rawInput, { allowMissingLeaf 
     }
   }
 
+  const resolvedCanonical = missingTail.length > 0 ? path.join(lastRealCur, ...missingTail) : lastRealCur;
+  const resolvedRel = path.relative(canonicalRoot, resolvedCanonical).split(path.sep).join('/') || '.';
+
   return {
     workspace_root: canonicalRoot,
-    canonical_path: candidate,
-    relative_path: rel.split(path.sep).join('/'),
+    canonical_path: resolvedCanonical,
+    relative_path: resolvedRel,
     exists: !missingStarted && finalStat !== null,
     is_dir: Boolean(finalStat?.isDirectory()),
     is_file: Boolean(finalStat?.isFile()),
@@ -424,8 +472,8 @@ function atomicReplaceFileSync(tmpPath, destPath) {
   }
 }
 
-export function safeReadBytes(workspaceRoot, rawPath, { maxBytes = MAX_READ_BYTES } = {}) {
-  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false });
+export function safeReadBytes(workspaceRoot, rawPath, { maxBytes = MAX_READ_BYTES, profileDir = null } = {}) {
+  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false, profileDir });
   if (!info.is_file) {
     throw new WorkspaceError('not_a_file', `"${info.relative_path}" is not a regular file.`);
   }
@@ -462,8 +510,8 @@ export function safeReadBytes(workspaceRoot, rawPath, { maxBytes = MAX_READ_BYTE
   }
 }
 
-export function safeStatPath(workspaceRoot, rawPath) {
-  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true });
+export function safeStatPath(workspaceRoot, rawPath, { profileDir = null } = {}) {
+  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true, profileDir });
   if (!info.exists) {
     return {
       exists: false,
@@ -478,7 +526,7 @@ export function safeStatPath(workspaceRoot, rawPath) {
     };
   }
   if (info.is_file) {
-    const read = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024 });
+    const read = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024, profileDir });
     return {
       exists: true,
       is_file: true,
@@ -506,7 +554,7 @@ export function safeStatPath(workspaceRoot, rawPath) {
 }
 
 export function safeListDirectory(workspaceRoot, rawPath = '.', opts = {}) {
-  const info = resolveConfinedPath(workspaceRoot, rawPath || '.', { allowMissingLeaf: false });
+  const info = resolveConfinedPath(workspaceRoot, rawPath || '.', { allowMissingLeaf: false, profileDir: opts?.profileDir || null });
   if (!info.is_dir) {
     throw new WorkspaceError('not_a_directory', `"${info.relative_path}" is not a directory.`);
   }
@@ -677,11 +725,11 @@ export function safeWriteBytes(
   workspaceRoot,
   rawPath,
   contentBuffer,
-  { mode = 'create_only', expectedSha256 = null } = {},
+  { mode = 'create_only', expectedSha256 = null, profileDir = null } = {},
 ) {
   const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
   const expectedNewSha = sha256Buffer(buf);
-  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true });
+  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true, profileDir });
   if (info.is_dir) {
     throw new WorkspaceError('is_a_directory', `Cannot write file over directory "${info.relative_path}".`);
   }
@@ -707,7 +755,7 @@ export function safeWriteBytes(
     if (!info.exists) {
       throw new WorkspaceError('not_found', `Expected existing file "${info.relative_path}" is missing.`);
     }
-    const current = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024 });
+    const current = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024, profileDir });
     if (!expectedSha256 || current.sha256 !== expectedSha256) {
       throw new WorkspaceError(
         'preimage_mismatch',
@@ -736,7 +784,7 @@ export function safeWriteBytes(
       fs.closeSync(fd);
     }
     // Re-check target right before atomic rename
-    const recheck = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false });
+    const recheck = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false, profileDir });
     if (!recheck.is_file) {
       fs.unlinkSync(tmpPath);
       throw new WorkspaceError('not_a_file', `Target "${info.relative_path}" is no longer a regular file.`);
@@ -747,7 +795,7 @@ export function safeWriteBytes(
   }
 
   // Independent post-write byte verification from disk
-  const verified = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024 });
+  const verified = safeReadBytes(workspaceRoot, rawPath, { maxBytes: 50 * 1024 * 1024, profileDir });
   if (verified.sha256 !== expectedNewSha || verified.size_bytes !== buf.length) {
     throw new WorkspaceError(
       'post_write_verification_failed',
@@ -771,10 +819,10 @@ export function safeCopyExact(
   workspaceRoot,
   sourceRaw,
   destRaw,
-  { allowOverwrite = false, expectedDestSha256 = null } = {},
+  { allowOverwrite = false, expectedDestSha256 = null, profileDir = null } = {},
 ) {
-  const srcInfo = resolveConfinedPath(workspaceRoot, sourceRaw, { allowMissingLeaf: false });
-  const dstInfo = resolveConfinedPath(workspaceRoot, destRaw, { allowMissingLeaf: true });
+  const srcInfo = resolveConfinedPath(workspaceRoot, sourceRaw, { allowMissingLeaf: false, profileDir });
+  const dstInfo = resolveConfinedPath(workspaceRoot, destRaw, { allowMissingLeaf: true, profileDir });
 
   if (!srcInfo.is_file) {
     throw new WorkspaceError('not_a_file', `Copy source "${srcInfo.relative_path}" is not a regular file.`);
@@ -786,10 +834,11 @@ export function safeCopyExact(
     throw new WorkspaceError('already_exists', `Copy destination "${dstInfo.relative_path}" already exists.`);
   }
 
-  const srcData = safeReadBytes(workspaceRoot, sourceRaw, { maxBytes: 50 * 1024 * 1024 });
+  const srcData = safeReadBytes(workspaceRoot, sourceRaw, { maxBytes: 50 * 1024 * 1024, profileDir });
   const written = safeWriteBytes(workspaceRoot, destRaw, srcData.buffer, {
     mode: allowOverwrite && dstInfo.exists ? 'overwrite' : 'create_only',
     expectedSha256: expectedDestSha256,
+    profileDir,
   });
 
   if (written.sha256 !== srcData.sha256 || written.size_bytes !== srcData.size_bytes) {
@@ -809,11 +858,11 @@ export function safeCopyExact(
  * Safe confined directory creation inside workspaceRoot.
  * Checks canonical confinement and rejects any symlink component along the path.
  */
-export function safeMkdir(workspaceRoot, rawPath) {
+export function safeMkdir(workspaceRoot, rawPath, { profileDir = null } = {}) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     throw new WorkspaceError('invalid_path', 'Directory path must be a non-empty string.');
   }
-  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true });
+  const info = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: true, profileDir });
   if (info.exists) {
     if (!info.is_dir) {
       throw new WorkspaceError(
@@ -845,7 +894,7 @@ export function safeMkdir(workspaceRoot, rawPath) {
     }
   }
 
-  const verified = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false });
+  const verified = resolveConfinedPath(workspaceRoot, rawPath, { allowMissingLeaf: false, profileDir });
   if (!verified.is_dir) {
     throw new WorkspaceError('mkdir_verification_failed', `Failed to verify created directory "${info.relative_path}".`);
   }

@@ -5,7 +5,10 @@
   "windows": ["main"],
   "local": true,
   "remote": {
-    "urls": ["http://127.0.0.1:*"]
+    "urls": [
+      "http://127.0.0.1:*/{}",
+      "http://127.0.0.1:*/index.html"
+    ]
   },
   "permissions": [
     "core:default",

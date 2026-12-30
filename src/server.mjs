@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -10,8 +10,9 @@ import { APP_VERSION, computeBuildProvenance, ensureProfileDir, isCloudProvider,
 import { GoblinDB, newId, normalizeGlobalRules, nowIso } from './db.mjs';
 import { OllamaClient } from './ollama.mjs';
 import { OpenRouterClient } from './openrouter.mjs';
-import { ACTION_PIN_SECRET_KEY, SecretStore, buildOsSecretStoreCommand, generateBlindBurnerWallet, hashActionPin, isAllowedSecretKey, isValidActionPin, parseExtensionSecretKey, verifyActionPin } from './secrets.mjs';
+import { ACTION_PIN_SECRET_KEY, SecretStore, buildOsSecretStoreCommand, decodeBase58, encodeBase58, generateBlindBurnerWallet, hashActionPin, isAllowedSecretKey, isValidActionPin, parseExtensionSecretKey, verifyActionPin } from './secrets.mjs';
 import { ChatRuntime, deriveDeterministicTitle, isProvisionalGreetingTitle } from './chat_runtime.mjs';
+import { resolveDefaultLocalKeepAlive, resolveEffectiveContext } from './budget.mjs';
 import { RecoveryVault } from './vault.mjs';
 import { AuthorityManager } from './authority.mjs';
 import { MemoryStore } from './memory.mjs';
@@ -20,15 +21,18 @@ import { isPrivateOrReservedIp } from './web.mjs';
 import {
   deleteAttachmentFile,
   extractDocViaTextutil,
+  extractDocViaTextutilAsync,
   extractPdfViaQuartz,
-  ingestAttachment,
-  readChatAttachment,
+  extractPdfViaQuartzAsync,
+  ingestAttachmentAsync,
+  readChatAttachmentAsync,
   serializeAttachmentSummary,
 } from './attachments.mjs';
 import {
   detectArchiveFormat,
-  extractArchiveStructured,
+  extractArchiveStructuredAsync,
   extractDocxText,
+  extractOoxmlOrArchiveAsync,
   extractPdfTextCrossPlatformFallback,
   extractPptxText,
   extractXlsxStructured,
@@ -50,22 +54,39 @@ import { ContinuityO1Manager } from './lab/continuity_o1.mjs';
 import { ExtensionError, ExtensionManager, normalizeExtensionId } from './extensions.mjs';
 import {
   buildHardwareSetupAdvice,
+  detectActiveModelsDriveWarning,
   discoverExistingApiKeys,
   ensureLocalOllamaRunning,
   isValidOllamaPullTag,
+  listAvailableModelStorageDrives,
   maskDiscoveredSecret,
+  persistPreferredModelsDir,
+  readPersistedPreferredModelsDir,
+  restartLocalOllamaWithModelsDir,
   scanLocalSetup,
   startInstalledLocalEngine,
+  validateRequestedModelsDir,
 } from './hardware_advisor.mjs';
 import {
   checkForSignedUpdate,
   downloadAndVerifySignedUpdate,
   installVerifiedMacOsUpdate,
+  resolveEffectiveAppVersion,
   revealVerifiedUpdatePackage,
 } from './updater.mjs';
-
+import { computeHardwareEnvelope, readFreeDiskBytesSafe } from './local/compute_envelope.mjs';
+import { resolveLocalGear } from './local/gear_catalog.mjs';
+import { estimateModelWeightBytesFromTag } from './local/kv_slot_budget.mjs';
+import { handleVoolCloudAuthRoutes, sanitizePassStatus } from './routes/vool_cloud_auth_routes.mjs';
+import { handleVoolCloudCheckoutRoutes } from './routes/vool_cloud_checkout_routes.mjs';
+import { handleVoolCloudGiftRoutes } from './routes/vool_cloud_gift_routes.mjs';
+import {
+  readStdinHandshake,
+  readWorkspaceGitStatus,
+  removeOwnTauriDesktopInstanceFile,
+  writeTauriDesktopInstanceFile,
+} from './routes/tauri_instance_helpers.mjs';
 const PUBLIC_DIR = path.join(REPO_ROOT, 'public');
-
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -73,11 +94,10 @@ const MIME_TYPES = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
-  '.png': 'image/png',
+  '.png': 'image/png', '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
-
 const BASE_SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -85,35 +105,16 @@ const BASE_SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
-
-function readWorkspaceGitStatus(wsRoot) {
-  if (!wsRoot || !fs.existsSync(wsRoot)) return null;
-  try {
-    const canonicalWs = resolveWorkspaceRoot(wsRoot, { createIfMissing: false });
-    if (!fs.existsSync(path.join(canonicalWs, '.git'))) return null;
-    const out = execFileSync('git', ['status', '--porcelain', '-b'], { cwd: canonicalWs, encoding: 'utf8', timeout: 400, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
-    const lines = out.split(/\r?\n/).filter(Boolean);
-    const head = (lines[0] || '').replace(/^##\s*/, '');
-    const noCommits = /^(?:No commits yet|Initial commit) on (.+)$/.exec(head);
-    const branch = noCommits ? noCommits[1].trim() : /^HEAD\b/.test(head) ? 'HEAD' : head.split('...')[0].split(/\s+/)[0] || 'HEAD';
-    return { branch, dirty_count: Math.max(0, lines.length - 1) };
-  } catch {
-    return null;
-  }
-}
-
 const TAURI_DESKTOP_SECURITY_HEADERS = {
   ...BASE_SECURITY_HEADERS,
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
-
 function getSecurityHeaders() {
   return process.env.GOBLIN_DESKTOP_SHELL === 'tauri-v2'
     ? TAURI_DESKTOP_SECURITY_HEADERS
     : BASE_SECURITY_HEADERS;
 }
-
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
@@ -123,7 +124,6 @@ function sendJson(res, statusCode, payload) {
   });
   res.end(body);
 }
-
 function isLoopbackHostHeader(hostHeader) {
   if (!hostHeader) return true;
   const raw = String(hostHeader).trim().toLowerCase();
@@ -133,7 +133,6 @@ function isLoopbackHostHeader(hostHeader) {
   const host = m[1];
   return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
 }
-
 function isAllowedLoopbackOrigin(originHeader, actualPort) {
   if (!originHeader) return true;
   const raw = String(originHeader).trim();
@@ -149,7 +148,6 @@ function isAllowedLoopbackOrigin(originHeader, actualPort) {
     return false;
   }
 }
-
 function validateMutatingLoopbackRequest(req, actualPort) {
   const hostHdr = req.headers.host;
   if (!isLoopbackHostHeader(hostHdr)) {
@@ -173,7 +171,6 @@ function validateMutatingLoopbackRequest(req, actualPort) {
     throw err;
   }
 }
-
 async function readJsonBody(req, maxBytes = 2 * 1024 * 1024, { requireJsonContentType = false } = {}) {
   const ct = String(req.headers['content-type'] || '').trim().toLowerCase();
   if (ct && !ct.startsWith('application/json')) {
@@ -215,7 +212,6 @@ async function readJsonBody(req, maxBytes = 2 * 1024 * 1024, { requireJsonConten
     throw err;
   }
 }
-
 function parseCookieHeader(raw) {
   const out = {};
   for (const part of String(raw || '').split(';')) {
@@ -232,7 +228,6 @@ function isValidSessionRequest(req, token) {
   const hdr = typeof req.headers['x-goblin-session'] === 'string' ? req.headers['x-goblin-session'].trim() : '';
   return timingSafeEqualStr(hdr, token) || timingSafeEqualStr(parseCookieHeader(req.headers.cookie).goblin_session, token);
 }
-
 function serveStatic(res, relPath, extraHeaders = {}) {
   const safePath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
   const abs = path.join(PUBLIC_DIR, safePath);
@@ -242,14 +237,13 @@ function serveStatic(res, relPath, extraHeaders = {}) {
   const ext = path.extname(abs).toLowerCase();
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
     ...getSecurityHeaders(),
     ...extraHeaders,
   });
   fs.createReadStream(abs).pipe(res);
   return true;
 }
-
 function sanitizeFolderName(name) {
   const clean = String(name || '')
     .trim()
@@ -260,9 +254,7 @@ function sanitizeFolderName(name) {
   if (!clean || clean === '.' || clean === '..') return null;
   return clean;
 }
-
 let _ephemeralRepoProvenance = null;
-
 export function createGoblinServer(overrides = {}) {
   const config = resolveRuntimeConfig(overrides);
   ensureProfileDir(config);
@@ -290,14 +282,14 @@ export function createGoblinServer(overrides = {}) {
       ? Boolean(overrides.requireSessionAuth)
       : !(process.env.GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK === '1' && process.env.GOBLIN_DESKTOP_SHELL !== 'tauri-v2' && process.env.GOBLIN_IPC_HANDSHAKE !== 'stdin');
   const db = new GoblinDB(config.dbPath);
+  db.getSelfPort = () => Number(config.port) || 41866;
   const secretStore =
     overrides.secretStore ||
     new SecretStore({
       profileDir: config.profileDir,
     });
-  // P1-1: Pre-warm persisted secrets on startup so secret-env blocking and output/argument
-  // redaction work immediately after restart without waiting for a provider lookup.
   secretStore.warmKnownSecrets?.();
+  if (!db.isActionPinEnrolled() && secretStore.hasSecret(ACTION_PIN_SECRET_KEY)) db.markActionPinEnrolled();
   const initSettings = db.getSettings();
   const ollama = new OllamaClient(config.ollamaUrl);
   const openRouter =
@@ -305,13 +297,61 @@ export function createGoblinServer(overrides = {}) {
     new OpenRouterClient({
       baseUrl: overrides.openRouterBaseUrl || initSettings.openrouter_base_url || config.openRouterBaseUrl,
       secretStore,
+      db,
+      allowKeylessLoopback: overrides.allowKeylessLoopback ?? !Boolean(overrides.openRouterBaseUrl),
+      fetchImpl: overrides.openRouterFetchImpl || null,
       retryOptions: overrides.openRouterRetryOptions || {},
     });
+  const voolCloud =
+    overrides.voolCloud ||
+    new OpenRouterClient({
+      baseUrl: overrides.voolCloudBaseUrl || initSettings.vool_cloud_base_url || config.voolCloudBaseUrl,
+      secretStore,
+      db,
+      providerId: 'vool_cloud',
+      fetchImpl: overrides.voolCloudFetchImpl || null,
+      retryOptions: overrides.voolCloudRetryOptions || {},
+    });
+  let activeCloudPairing = null;
+  const BUYER_SESSION_SECRET_KEY = 'vool_cloud_buyer_session';
+  const PENDING_INTENTS_SECRET_KEY = 'vool_cloud_pending_intents';
+  const getOrCreateBuyerSessionId = () => {
+    let cur = secretStore.getSecret(BUYER_SESSION_SECRET_KEY);
+    if (!cur || !/^bs_[0-9a-f]{48}$/i.test(cur)) {
+      cur = `bs_${crypto.randomBytes(24).toString('hex')}`;
+      try { secretStore.setSecret(BUYER_SESSION_SECRET_KEY, cur); } catch {}
+    }
+    return cur;
+  };
+  const readPendingIntentsMap = () => {
+    try {
+      const raw = secretStore.getSecret(PENDING_INTENTS_SECRET_KEY);
+      const j = raw ? JSON.parse(raw) : {};
+      return j && typeof j === 'object' ? j : {};
+    } catch { return {}; }
+  };
+  const writePendingIntent = (it) => {
+    if (!it?.intent_id || !it?.claim_secret) return;
+    const ch = String(it.chain || 'solana').toLowerCase(), map = readPendingIntentsMap();
+    map[ch] = it; map._latest = ch;
+    try { secretStore.setSecret(PENDING_INTENTS_SECRET_KEY, JSON.stringify(map)); } catch {}
+  };
+  const clearPendingIntents = (chain = null) => {
+    const map = readPendingIntentsMap();
+    if (!chain) { try { secretStore.deleteSecret(PENDING_INTENTS_SECRET_KEY); } catch {} return; }
+    delete map[String(chain).toLowerCase()];
+    try { secretStore.setSecret(PENDING_INTENTS_SECRET_KEY, JSON.stringify(map)); } catch {}
+  };
+  const getLatestPendingIntent = () => {
+    const map = readPendingIntentsMap();
+    return (map._latest && map[map._latest]) || map.solana || map.base || null;
+  };
   const localOpenAi =
     overrides.localOpenAi ||
     new OpenRouterClient({
       baseUrl: overrides.localOpenAiBaseUrl || initSettings.local_openai_base_url || config.localOpenAiBaseUrl,
       secretStore,
+      db,
       providerId: 'local_openai',
       allowKeylessLoopback: true,
       retryOptions: { maxRetries: 0 },
@@ -326,6 +366,126 @@ export function createGoblinServer(overrides = {}) {
       profileDir: config.profileDir,
       exposeVaultSecretHints: !isTestEphemeral || Boolean(overrides.secretStore) || Boolean(overrides.autoProvisionSavedKeys),
     });
+  try {
+    const declaredExtKeys = [];
+    for (const ext of extensionManager.listExtensions()) {
+      for (const envName of ext?.capabilities?.required_secrets || []) {
+        declaredExtKeys.push(`ext:${ext.id}:${envName}`);
+      }
+    }
+    if (declaredExtKeys.length > 0) {
+      secretStore.warmKnownSecrets?.(undefined, declaredExtKeys);
+    }
+  } catch {}
+  const evaluateActionPinGate = ({
+    suppliedPin = '',
+    allowInlineEnroll = false,
+    setActionPinFlag = false,
+    requirePinWhenUnenrolled = false,
+    unconfiguredCode = 'action_pin_not_configured',
+    unconfiguredMessage = 'Set a 4–6 digit Action PIN first.',
+    invalidCode = 'invalid_action_pin',
+    invalidMessage = 'Valid 4–6 digit Action PIN is required.',
+  } = {}) => {
+    const lockout = db.getActionPinLockoutState();
+    if (lockout.locked) {
+      return {
+        ok: false,
+        status: 429,
+        payload: {
+          ok: false,
+          error_code: 'action_pin_locked_out',
+          failures: lockout.failures,
+          retry_after_seconds: lockout.retry_after_seconds,
+          locked_until_ms: lockout.locked_until_ms,
+          error: `Action PIN entry is locked after ${lockout.failures} failed attempts. Try again in ${lockout.retry_after_seconds}s.`,
+        },
+      };
+    }
+    let pinVerifier = null;
+    let storeReadFailed = false;
+    try {
+      pinVerifier = secretStore.getSecret(ACTION_PIN_SECRET_KEY);
+      if (secretStore.hasStoreReadFailure?.()) storeReadFailed = true;
+    } catch {
+      storeReadFailed = true;
+      pinVerifier = null;
+    }
+    const validVerifier = typeof pinVerifier === 'string' && pinVerifier.startsWith('pbkdf2_sha256$');
+    if (validVerifier && !db.isActionPinEnrolled()) {
+      db.markActionPinEnrolled();
+    }
+    if (!validVerifier && (storeReadFailed || db.isActionPinEnrolled())) {
+      return {
+        ok: false,
+        status: 503,
+        payload: {
+          ok: false,
+          error_code: 'credential_store_locked_or_unavailable',
+          error:
+            'OS credential store is locked or unavailable while an Action PIN is enrolled. Unlock your OS Keychain / Credential Manager and retry.',
+        },
+      };
+    }
+    const cleanSupplied = String(suppliedPin ?? '').trim();
+    if (validVerifier) {
+      if (!verifyActionPin(cleanSupplied, pinVerifier)) {
+        const nextLock = db.recordActionPinFailure();
+        if (nextLock.locked) {
+          return {
+            ok: false,
+            status: 429,
+            payload: {
+              ok: false,
+              error_code: 'action_pin_locked_out',
+              failures: nextLock.failures,
+              retry_after_seconds: nextLock.retry_after_seconds,
+              locked_until_ms: nextLock.locked_until_ms,
+              error: `Too many invalid Action PIN attempts (${nextLock.failures}). Locked for ${nextLock.retry_after_seconds}s.`,
+            },
+          };
+        }
+        return {
+          ok: false,
+          status: 403,
+          payload: {
+            ok: false,
+            error_code: invalidCode,
+            failures: nextLock.failures,
+            remaining_attempts: Math.max(0, 5 - nextLock.failures),
+            error: invalidMessage,
+          },
+        };
+      }
+      db.resetActionPinFailures();
+      return { ok: true, enrolled: true, verified: true };
+    }
+    if (allowInlineEnroll && setActionPinFlag === true) {
+      if (!isValidActionPin(cleanSupplied)) {
+        return {
+          ok: false,
+          status: 400,
+          payload: {
+            ok: false,
+            error_code: 'invalid_action_pin_format',
+            error: 'Action PIN must be 4 to 6 numeric digits (0-9).',
+          },
+        };
+      }
+      secretStore.setSecret(ACTION_PIN_SECRET_KEY, hashActionPin(cleanSupplied));
+      db.markActionPinEnrolled();
+      db.resetActionPinFailures();
+      return { ok: true, enrolled: true, newly_enrolled: true };
+    }
+    if (requirePinWhenUnenrolled) {
+      return {
+        ok: false,
+        status: 403,
+        payload: { ok: false, error_code: unconfiguredCode, error: unconfiguredMessage },
+      };
+    }
+    return { ok: true, enrolled: false, verified: false };
+  };
   const authority = new AuthorityManager({
     db,
     vault,
@@ -354,29 +514,31 @@ export function createGoblinServer(overrides = {}) {
           labFlags,
           onSettingsUpdated: (s) => runtimeRef?.emitGlobalEvent('settings_updated', { settings: s }),
         });
-
   const runtime = new ChatRuntime({
     db,
     ollama,
     openRouter,
+    voolCloud,
     localOpenAi,
     secretStore,
     config,
     toolExecutor,
     localMaxConcurrency: overrides.localMaxConcurrency ?? null,
     cloudMaxConcurrency: overrides.cloudMaxConcurrency ?? null,
+    hardwareAdviceOverride: overrides.hardwareAdviceOverride || null,
   });
   runtimeRef = runtime;
   const sseClients = new Set();
-  const provenance =
-    isTestEphemeral && config.repoRoot === REPO_ROOT
-      ? (_ephemeralRepoProvenance ||= computeBuildProvenance(config.repoRoot))
-      : computeBuildProvenance(config.repoRoot);
+  const provenance = isTestEphemeral && config.repoRoot === REPO_ROOT ? (_ephemeralRepoProvenance ||= computeBuildProvenance(config.repoRoot)) : computeBuildProvenance(config.repoRoot);
   const startedAt = new Date().toISOString();
+  const effectiveShell = String(overrides.env?.GOBLIN_DESKTOP_SHELL ?? process.env.GOBLIN_DESKTOP_SHELL ?? '').trim();
+  const isTauriDesktopShell = effectiveShell === 'tauri-v2';
   const launchInstanceId = String(
-    overrides.launchInstanceId || process.env.GOBLIN_LAUNCH_INSTANCE_ID || crypto.randomUUID(),
+    overrides.launchInstanceId ||
+      process.env.GOBLIN_LAUNCH_INSTANCE_ID ||
+      (isTauriDesktopShell ? `inst_${crypto.randomUUID()}` : crypto.randomUUID()),
   ).trim();
-
+  const tauriInstanceFile = path.join(config.profileDir, 'goblin.instance.json');
   const getSecretsStatus = () => {
     const extKeys = secretStore
       .listConfiguredExtensionSecrets()
@@ -384,6 +546,7 @@ export function createGoblinServer(overrides = {}) {
     return {
       storage: secretStore.getStorageDescription(),
       openrouter_api_key: secretStore.hasSecret('openrouter_api_key'),
+      vool_cloud_token: secretStore.hasSecret('vool_cloud_token'),
       exa_api_key: secretStore.hasSecret('exa_api_key'),
       brave_search_api_key: secretStore.hasSecret('brave_search_api_key'),
       tavily_api_key: secretStore.hasSecret('tavily_api_key'),
@@ -394,13 +557,11 @@ export function createGoblinServer(overrides = {}) {
       phone_telegram_chat_id: secretStore.hasSecret('phone_telegram_chat_id'),
     };
   };
-
   const getManagedSkillsDirPath = () => {
     const dir = path.join(config.profileDir, 'skills');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     return fs.existsSync(dir) ? fs.realpathSync.native(dir) : dir;
   };
-
   const syncIntegrationsAfterSecretSave = async (key, { rawValue = null, isBootSync = false } = {}) => {
     const cleanKey = String(key || '').trim();
     if (!cleanKey) return;
@@ -424,7 +585,6 @@ export function createGoblinServer(overrides = {}) {
           runtimeRef?.emitGlobalEvent('extensions_updated', { action: 'auto_provisioned', extension_id: 'fal-media' });
         }
       } catch {
-        // Non-fatal if managed skill directory is unavailable
       }
       return;
     }
@@ -459,7 +619,6 @@ export function createGoblinServer(overrides = {}) {
           }
         }
       } catch {
-        // Non-fatal best-effort Telegram DM chat_id auto-link
       }
     }
   };
@@ -556,6 +715,7 @@ export function createGoblinServer(overrides = {}) {
         if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
           const addr = server.address();
           const actualPort = typeof addr === 'object' && addr ? addr.port : config.port;
+          db.getSelfPort = () => actualPort;
           validateMutatingLoopbackRequest(req, actualPort);
         }
       }
@@ -590,6 +750,9 @@ export function createGoblinServer(overrides = {}) {
 
       // ---- Health & Build Provenance (redacted when unauthenticated) ----
       if (method === 'GET' && pathname === '/healthz') {
+        if (!isLoopbackHostHeader(req.headers.host)) {
+          return sendJson(res, 403, { error: 'Forbidden Host header: only loopback requests are allowed.', error_code: 'forbidden_host' });
+        }
         let ollamaVersion = null;
         let ollamaReachable = false;
         try {
@@ -728,8 +891,9 @@ export function createGoblinServer(overrides = {}) {
         const localCaps = detectPostQuantumCapabilities();
         if (url.searchParams.get('probe_remote') !== '1') return sendJson(res, 200, { ok: true, local_capabilities: localCaps, remote_probe: null });
         const fetchFn = overrides.pqProbeFetchImpl || globalThis.fetch;
+        const endpointHost = url.searchParams.get('target') === 'vool_cloud' ? 'cloud.vool.dev' : 'openrouter.ai';
         try {
-          const traceRes = await fetchFn('https://openrouter.ai/cdn-cgi/trace', {
+          const traceRes = await fetchFn(`https://${endpointHost}/cdn-cgi/trace`, {
             method: 'GET',
             headers: { 'User-Agent': `VOOL/${String(APP_VERSION || '0.40.0').split('-')[0]} (+https://vool.dev)`, 'X-Client-Name': 'VOOL' },
             signal: AbortSignal.timeout(4000),
@@ -742,12 +906,12 @@ export function createGoblinServer(overrides = {}) {
           }
           return sendJson(res, 200, {
             ok: true, local_capabilities: localCaps,
-            remote_probe: { reachable: true, endpoint: 'openrouter.ai', tls_version: tlsVer, negotiated_kex: kex, is_post_quantum_kex: Boolean(kex && /MLKEM|Kyber/i.test(kex)) },
+            remote_probe: { reachable: true, endpoint: endpointHost, tls_version: tlsVer, negotiated_kex: kex, is_post_quantum_kex: Boolean(kex && /MLKEM|Kyber/i.test(kex)) },
           });
         } catch (err) {
           return sendJson(res, 200, {
             ok: true, local_capabilities: localCaps,
-            remote_probe: { reachable: false, endpoint: 'openrouter.ai', tls_version: null, negotiated_kex: null, is_post_quantum_kex: false, error: err?.message || 'Probe failed' },
+            remote_probe: { reachable: false, endpoint: endpointHost, tls_version: null, negotiated_kex: null, is_post_quantum_kex: false, error: err?.message || 'Probe failed' },
           });
         }
       }
@@ -799,6 +963,7 @@ export function createGoblinServer(overrides = {}) {
           provider,
           configured: result.configured ?? true,
           openrouter_configured: openRouter.isConfigured(),
+          vool_cloud_configured: voolCloud.isConfigured(),
           error: result.error,
           milestone_b_enabled: Boolean(toolExecutor),
           cloud_pricing_reference: {
@@ -815,6 +980,17 @@ export function createGoblinServer(overrides = {}) {
         });
       }
 
+      const buildModelStorageSnapshot = () => {
+        const targetPlatform = overrides.hardwareAdviceOverride?.platform || process.platform;
+        const persistedDir = readPersistedPreferredModelsDir(config.profileDir);
+        const rawDrives = Array.isArray(overrides.storageDrivesOverride)
+          ? overrides.storageDrivesOverride.map((d) => ({ ...d, ...(persistedDir ? { is_active: String(d.models_dir || '').toLowerCase() === String(persistedDir).toLowerCase() } : {}) }))
+          : listAvailableModelStorageDrives({ platform: targetPlatform, profileDir: config.profileDir, activeModelsDir: persistedDir || undefined, ...(overrides.setupFsRootsOverride?.storageDrivesOpts || {}) });
+        const activeDir = persistedDir || rawDrives.find((d) => d.is_active)?.models_dir || null;
+        if (!config._activeOllamaModelsDir && activeDir) config._activeOllamaModelsDir = activeDir;
+        return { storage_drives: rawDrives, active_models_dir: activeDir, active_models_drive_warning: detectActiveModelsDriveWarning({ storageDrives: rawDrives, activeModelsDir: activeDir, platform: targetPlatform }) };
+      };
+
       // ---- Part 2: Zero-LLM First-Boot Hardware Advisor, Multi-Engine Local Scan & In-App Ollama Pull ----
       if (method === 'GET' && pathname === '/api/setup/hardware-advice') {
         const advice = buildHardwareSetupAdvice(overrides.hardwareAdviceOverride || {});
@@ -828,8 +1004,10 @@ export function createGoblinServer(overrides = {}) {
           config,
           settings: db.getSettings(),
           includeDownloads: Boolean(body?.include_downloads),
+          explicitScan: Boolean(body?.include_downloads || body?.explicit_scan),
           hardwareOverride: overrides.hardwareAdviceOverride || null,
           fsRootsOverride: overrides.setupFsRootsOverride || null,
+          storageDrivesOverride: overrides.storageDrivesOverride || null,
         });
         const allowExplicitAutoStart =
           body?.auto_connect !== false &&
@@ -839,21 +1017,26 @@ export function createGoblinServer(overrides = {}) {
           scan.installed_apps?.some((a) => a.engine === 'ollama') &&
           (!isTestEphemeral || Boolean(overrides.allowScanAutoStart));
         if (allowExplicitAutoStart) {
+          const prefDir = readPersistedPreferredModelsDir(config.profileDir);
           const started = startInstalledLocalEngine({
             engine: 'ollama',
             installedApps: scan.installed_apps,
             platform: scan.advice?.hardware?.platform || process.platform,
+            extraEnv: prefDir ? { OLLAMA_MODELS: prefDir } : null,
+            ollamaClient: ollama,
           });
           if (started.started) {
-            for (let attempt = 0; attempt < 12; attempt += 1) {
-              await new Promise((r) => setTimeout(r, 280));
+            for (let attempt = 0; attempt < 25; attempt += 1) {
+              await new Promise((r) => setTimeout(r, 340));
               scan = await scanLocalSetup({
                 ollama,
                 config,
                 settings: db.getSettings(),
                 includeDownloads: Boolean(body?.include_downloads),
+                explicitScan: Boolean(body?.include_downloads || body?.explicit_scan),
                 hardwareOverride: overrides.hardwareAdviceOverride || null,
                 fsRootsOverride: overrides.setupFsRootsOverride || null,
+                storageDrivesOverride: overrides.storageDrivesOverride || null,
               });
               if (scan.can_pull_ollama || scan.ready) break;
             }
@@ -883,7 +1066,7 @@ export function createGoblinServer(overrides = {}) {
           }
           if (typeof body?.chat_id === 'string' && body.chat_id.trim()) {
             const targetChat = db.getChat(body.chat_id.trim());
-            if (targetChat && !targetChat.selected_model && !runtime.isRunning(targetChat.id)) {
+            if (targetChat && !targetChat.selected_model && (!targetChat.provider || targetChat.provider === scan.ready_provider) && !runtime.isRunning(targetChat.id)) {
               updatedChat = db.updateChat(targetChat.id, {
                 provider: scan.ready_provider,
                 selected_model: scan.ready_model,
@@ -906,20 +1089,35 @@ export function createGoblinServer(overrides = {}) {
           includeDownloads: false,
           hardwareOverride: overrides.hardwareAdviceOverride || null,
           fsRootsOverride: overrides.setupFsRootsOverride || null,
+          storageDrivesOverride: overrides.storageDrivesOverride || null,
         });
+        const targetPlatform = initialScan.advice?.hardware?.platform || process.platform;
+        let validatedModelsDir = null;
+        if (typeof body?.models_dir === 'string' && body.models_dir.trim()) {
+          const v = validateRequestedModelsDir(body.models_dir, {
+            storageDrives: initialScan.storage_drives,
+            platform: targetPlatform,
+            profileDir: config.profileDir,
+          });
+          if (!v.ok) return sendJson(res, 400, { ok: false, error_code: v.error_code, error: v.error });
+          validatedModelsDir = v.models_dir;
+          persistPreferredModelsDir(config.profileDir, validatedModelsDir);
+        }
         const launch = startInstalledLocalEngine({
           engine: typeof body?.engine === 'string' ? body.engine : '',
           installedApps: initialScan.installed_apps,
-          platform: initialScan.advice?.hardware?.platform || process.platform,
+          platform: targetPlatform,
           dryRun: Boolean(body?.dry_run === true || overrides.openUrlDryRun),
+          extraEnv: validatedModelsDir ? { OLLAMA_MODELS: validatedModelsDir } : null,
+          ollamaClient: ollama,
         });
         if (!launch.started) {
           return sendJson(res, 400, { ok: false, error: launch.error || 'Unable to start local engine.' });
         }
         let latestScan = initialScan;
         if (!launch.dry_run) {
-          for (let attempt = 0; attempt < 12; attempt += 1) {
-            await new Promise((r) => setTimeout(r, 250));
+          for (let attempt = 0; attempt < 25; attempt += 1) {
+            await new Promise((r) => setTimeout(r, 340));
             latestScan = await scanLocalSetup({
               ollama,
               config,
@@ -927,11 +1125,55 @@ export function createGoblinServer(overrides = {}) {
               includeDownloads: false,
               hardwareOverride: overrides.hardwareAdviceOverride || null,
               fsRootsOverride: overrides.setupFsRootsOverride || null,
+              storageDrivesOverride: overrides.storageDrivesOverride || null,
             });
             if (latestScan.can_pull_ollama || latestScan.ready || latestScan.engines?.lmstudio?.reachable) break;
           }
         }
-        return sendJson(res, 200, { ...latestScan, launch });
+        return sendJson(res, 200, { ...latestScan, launch, ...(validatedModelsDir ? { models_dir: validatedModelsDir } : {}) });
+      }
+
+      if (method === 'POST' && (pathname === '/api/setup/model-storage-drive' || pathname === '/api/setup/models-drive')) {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const targetPlatform = overrides.hardwareAdviceOverride?.platform || process.platform;
+        const snapBefore = buildModelStorageSnapshot();
+        const v = validateRequestedModelsDir(body?.models_dir, {
+          storageDrives: snapBefore.storage_drives,
+          platform: targetPlatform,
+          profileDir: config.profileDir,
+        });
+        if (!v.ok) return sendJson(res, 400, { ok: false, error_code: v.error_code, error: v.error });
+        persistPreferredModelsDir(config.profileDir, v.models_dir);
+        let restartRes = { restarted: false };
+        const hasLocalActiveRun = [...(runtime.activeRuns?.values?.() || [])].some((r) => {
+          const t = r?.turnId ? db.getTurn(r.turnId) : null;
+          return !isCloudProvider(t?.provider || 'ollama');
+        });
+        const targetHasManifests = targetPlatform === process.platform && (() => {
+          try { return fs.existsSync(path.join(v.models_dir, 'manifests')); } catch { return false; }
+        })();
+        const currentDaemonDir = config._activeOllamaModelsDir || snapBefore.active_models_dir || '';
+        const sameAsRunningDaemon =
+          body?.restart_engine !== true &&
+          Boolean(currentDaemonDir && currentDaemonDir.toLowerCase() === v.models_dir.toLowerCase()) &&
+          (await ollama.getVersion(600).then(() => true, () => false));
+        if (!sameAsRunningDaemon && !hasLocalActiveRun && (body?.restart_engine === true || targetHasManifests) && (!isTestEphemeral || Boolean(overrides.ollamaBootstrapOptions))) {
+          restartRes = await restartLocalOllamaWithModelsDir({
+            ollama,
+            config,
+            modelsDir: v.models_dir,
+            platform: targetPlatform,
+            fsRootsOverride: overrides.setupFsRootsOverride || null,
+            dryRun: Boolean(body?.dry_run === true || overrides.openUrlDryRun),
+          });
+          if (restartRes.restarted) await runtime.getModels({ provider: 'ollama', refresh: true }).catch(() => {});
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          models_dir: v.models_dir,
+          restarted: Boolean(restartRes.restarted),
+          ...buildModelStorageSnapshot(),
+        });
       }
 
       if (method === 'POST' && pathname === '/api/setup/discover-keys') {
@@ -981,6 +1223,24 @@ export function createGoblinServer(overrides = {}) {
         if (!cleanVal) return { valid: false, status_label: '✗ Paste a non-empty key first' };
         const testFetch = overrides.keyDiscoveryTestFetchImpl || fetch;
         try {
+          if (secretKey === 'vool_cloud_token') {
+            const vcOrigin = String(voolCloud.baseUrl || 'https://cloud.vool.dev/v1').replace(/\/v1\/?$/, '');
+            const vcFetch = overrides.voolCloudFetchImpl || testFetch;
+            const r = await vcFetch(`${vcOrigin}/v1/pass/status`, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${cleanVal}` },
+              signal: AbortSignal.timeout(5000),
+            });
+            if (!r.ok) return { valid: false, status_label: `✗ VOOL Spark token rejected (HTTP ${r.status})` };
+            const payload = await r.json().catch(() => ({}));
+            const p = payload?.pass;
+            return {
+              valid: Boolean(payload?.ok && p),
+              status_label: p
+                ? `✓ Active VOOL Spark (${String(p.tier || '').toUpperCase()} · ${p.overall_pct_remaining ?? 100}% fuel remaining)`
+                : '✗ VOOL Spark not found',
+            };
+          }
           if (secretKey === 'openrouter_api_key') {
             const base = String(openRouter.baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
             const orHeaders = { Authorization: `Bearer ${cleanVal}`, 'HTTP-Referer': 'https://vool.dev', 'X-OpenRouter-Title': 'VOOL' };
@@ -1190,26 +1450,18 @@ export function createGoblinServer(overrides = {}) {
             (db.getSettings()?.extension_public_addresses || {})[`${entry.secret_key}:pub`] ||
               /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(entry.secret_key),
           );
-          const pinVerifier = secretStore.getSecret(ACTION_PIN_SECRET_KEY);
-          const suppliedPin = String(body?.action_pin || '').trim();
-          if (pinVerifier) {
-            if (!verifyActionPin(suppliedPin, pinVerifier)) {
-              return sendJson(res, 403, {
-                ok: false,
-                error_code: 'action_pin_required',
-                error: 'Valid Action PIN required to overwrite an existing extension secret.',
-              });
-            }
-          } else if (isWalletKey) {
-            if (body?.set_action_pin === true && isValidActionPin(suppliedPin)) {
-              secretStore.setSecret(ACTION_PIN_SECRET_KEY, hashActionPin(suppliedPin));
-            } else {
-              return sendJson(res, 403, {
-                ok: false,
-                error_code: 'action_pin_setup_required',
-                error: 'Set an Action PIN first before overwriting an existing burner wallet key.',
-              });
-            }
+          const pinGate = evaluateActionPinGate({
+            suppliedPin: body?.action_pin || req.headers['x-action-pin'] || '',
+            allowInlineEnroll: isWalletKey,
+            setActionPinFlag: body?.set_action_pin === true,
+            requirePinWhenUnenrolled: isWalletKey,
+            unconfiguredCode: 'action_pin_setup_required',
+            unconfiguredMessage: 'Set an Action PIN first before overwriting an existing burner wallet key.',
+            invalidCode: 'action_pin_required',
+            invalidMessage: 'Valid Action PIN required to overwrite an existing extension secret.',
+          });
+          if (!pinGate.ok) {
+            return sendJson(res, pinGate.status, pinGate.payload);
           }
         }
         const saved = secretStore.setSecret(entry.secret_key, entry.raw_value);
@@ -1241,6 +1493,63 @@ export function createGoblinServer(overrides = {}) {
             error: 'Invalid Ollama model tag. Only alphanumeric, ., _, :, /, and - characters are allowed.',
           });
         }
+        let validatedModelsDir = null;
+        if (typeof body?.models_dir === 'string' && body.models_dir.trim()) {
+          const targetPlatform = overrides.ollamaBootstrapOptions?.platform || overrides.hardwareAdviceOverride?.platform || process.platform;
+          const v = validateRequestedModelsDir(body.models_dir, {
+            storageDrives: overrides.storageDrivesOverride || null,
+            platform: targetPlatform,
+            profileDir: config.profileDir,
+          });
+          if (!v.ok) return sendJson(res, 400, { ok: false, error_code: v.error_code, error: v.error });
+          validatedModelsDir = v.models_dir;
+          persistPreferredModelsDir(config.profileDir, validatedModelsDir);
+        }
+
+        const pullCheckDir = validatedModelsDir || readPersistedPreferredModelsDir(config.profileDir) || config.profileDir;
+        const estWeightBytes = estimateModelWeightBytesFromTag(rawModel);
+        const freeDiskBytes =
+          typeof overrides.freeDiskBytesOverride === 'number'
+            ? overrides.freeDiskBytesOverride
+            : readFreeDiskBytesSafe(pullCheckDir);
+        const requiredDiskBytes =
+          estWeightBytes > 0 ? Math.round(estWeightBytes * 1.2 + 1024 ** 3) : 2 * 1024 ** 3;
+        if (typeof freeDiskBytes === 'number' && freeDiskBytes >= 0 && freeDiskBytes < requiredDiskBytes) {
+          return sendJson(res, 507, {
+            ok: false,
+            error_code: 'insufficient_disk_space',
+            model: rawModel,
+            free_disk_bytes: freeDiskBytes,
+            required_disk_bytes: requiredDiskBytes,
+            error: `Insufficient free disk space to pull ${rawModel}: ${(freeDiskBytes / 1024 ** 3).toFixed(1)} GiB free, ~${(requiredDiskBytes / 1024 ** 3).toFixed(1)} GiB required.`,
+          });
+        }
+        const pullHwEnv = computeHardwareEnvelope(overrides.hardwareAdviceOverride || {});
+        const maxSafeWeightBytes =
+          !pullHwEnv.isCpuOnly && pullHwEnv.usableAcceleratorBytes > 0
+            ? pullHwEnv.asymmetricHostRamTight
+              ? pullHwEnv.usableAcceleratorBytes
+              : Math.round(pullHwEnv.usableAcceleratorBytes * 1.15)
+            : Math.round(pullHwEnv.ramBytes * 0.65);
+        if (
+          estWeightBytes > 0 &&
+          maxSafeWeightBytes > 0 &&
+          estWeightBytes > maxSafeWeightBytes &&
+          body?.confirm_oversized !== true &&
+          body?.force !== true
+        ) {
+          const recChampion = resolveLocalGear(pullHwEnv).champion.tag;
+          return sendJson(res, 409, {
+            ok: false,
+            error_code: 'oversized_model_for_hardware',
+            model: rawModel,
+            estimated_model_bytes: estWeightBytes,
+            safe_hardware_budget_bytes: maxSafeWeightBytes,
+            gear_id: pullHwEnv.gearId,
+            recommended_model: recChampion,
+            error: `Model ${rawModel} (~${(estWeightBytes / 1024 ** 3).toFixed(1)} GiB) exceeds safe local memory budget (~${(maxSafeWeightBytes / 1024 ** 3).toFixed(1)} GiB) for this machine. Recommended: ${recChampion} (or pass confirm_oversized: true).`,
+          });
+        }
 
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
@@ -1262,6 +1571,7 @@ export function createGoblinServer(overrides = {}) {
         };
 
         try {
+          const effectiveModelsDir = validatedModelsDir || readPersistedPreferredModelsDir(config.profileDir);
           let daemonUp = false;
           try {
             await ollama.getVersion(900);
@@ -1269,16 +1579,27 @@ export function createGoblinServer(overrides = {}) {
           } catch {
             daemonUp = false;
           }
-          if (!daemonUp && (!isTestEphemeral || Boolean(overrides.ollamaBootstrapOptions))) {
+          if (daemonUp && effectiveModelsDir && (!config._activeOllamaModelsDir || config._activeOllamaModelsDir.toLowerCase() !== effectiveModelsDir.toLowerCase()) && (!isTestEphemeral || Boolean(overrides.ollamaBootstrapOptions))) {
+            const rst = await restartLocalOllamaWithModelsDir({
+              ollama,
+              config,
+              modelsDir: effectiveModelsDir,
+              platform: overrides.ollamaBootstrapOptions?.platform || overrides.hardwareAdviceOverride?.platform || process.platform,
+              fsRootsOverride: overrides.setupFsRootsOverride || null,
+            });
+            if (rst.restarted) emitPull('progress', { model: rawModel, status: `Step 1/2 · Switched local Ollama storage to ${effectiveModelsDir}`, completed: null, total: null, percent: 5 });
+          } else if (!daemonUp && (!isTestEphemeral || Boolean(overrides.ollamaBootstrapOptions))) {
             const bootOpts = overrides.ollamaBootstrapOptions || {};
             const bootRes = await ensureLocalOllamaRunning({
               ollama,
               config,
+              modelsDir: effectiveModelsDir,
               signal: pullAbort.signal,
               onProgress: (p) => emitPull('progress', { model: rawModel, ...p }),
               ...bootOpts,
             });
             if (bootRes?.url) config.ollamaUrl = bootRes.url;
+            if (effectiveModelsDir) config._activeOllamaModelsDir = effectiveModelsDir;
           }
           emitPull('progress', {
             model: rawModel,
@@ -1354,6 +1675,17 @@ export function createGoblinServer(overrides = {}) {
 
           if (!pullError && !clientClosed) {
             await runtime.getModels({ provider: 'ollama', refresh: true }).catch(() => {});
+            const warmModelInfo = await runtime.findModelInfo(rawModel, 'ollama').catch(() => null);
+            const warmSettings = db.getSettings();
+            const warmCtx = resolveEffectiveContext({
+              modelInfo: warmModelInfo,
+              userCtxOverride: warmSettings.context_cap_override,
+              provider: 'ollama',
+            }).effective_context;
+            await ollama.warmModelSlot(rawModel, {
+              numCtx: warmCtx,
+              keepAlive: warmSettings.keep_alive || resolveDefaultLocalKeepAlive(),
+            }).catch(() => {});
             let updatedChat = null;
             if (body?.auto_select !== false) {
               const curSettings = db.getSettings();
@@ -1373,6 +1705,7 @@ export function createGoblinServer(overrides = {}) {
             emitPull('done', {
               ok: true,
               model: rawModel,
+              ...(validatedModelsDir ? { models_dir: validatedModelsDir } : {}),
               ...(updatedChat ? { updated_chat: updatedChat } : {}),
             });
           }
@@ -1391,6 +1724,10 @@ export function createGoblinServer(overrides = {}) {
       }
 
       // ---- Part 3: Non-Intrusive Signed Update Checker (Ed25519 + SHA-256, Zero Telemetry) ----
+      const effectiveCurrentVersion = resolveEffectiveAppVersion(
+        config.version,
+        overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
+      );
       if ((method === 'GET' || method === 'POST') && pathname === '/api/updates/check') {
         const body = method === 'POST' ? await readJsonBody(req).catch(() => ({})) : {};
         const silent = url.searchParams.get('silent') === '1' || Boolean(body?.silent);
@@ -1401,13 +1738,14 @@ export function createGoblinServer(overrides = {}) {
             checked: false,
             disabled: true,
             update_available: false,
-            current_version: config.version,
+            current_version: effectiveCurrentVersion,
           });
         }
         const checkRes = await checkForSignedUpdate({
           manifestUrl: config.updateManifestUrl,
           publicKeyPem: config.updatePublicKeyPem,
-          currentVersion: config.version,
+          currentVersion: effectiveCurrentVersion,
+          desktopBinaryVersion: overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
           platformKey: overrides.updatePlatformKey || null,
           silent,
           fetchImpl: overrides.updateFetchImpl || globalThis.fetch,
@@ -1425,7 +1763,8 @@ export function createGoblinServer(overrides = {}) {
         const dlRes = await downloadAndVerifySignedUpdate({
           manifestUrl: config.updateManifestUrl,
           publicKeyPem: config.updatePublicKeyPem,
-          currentVersion: config.version,
+          currentVersion: effectiveCurrentVersion,
+          desktopBinaryVersion: overrides.desktopBinaryVersion ?? process.env.GOBLIN_DESKTOP_BINARY_VERSION,
           profileDir: config.profileDir,
           platformKey: overrides.updatePlatformKey || null,
           fetchImpl: overrides.updateFetchImpl || globalThis.fetch,
@@ -1433,6 +1772,7 @@ export function createGoblinServer(overrides = {}) {
         const status = dlRes.ok
           ? 200
           : dlRes.error_code === 'signature_invalid' ||
+              dlRes.error_code === 'downgrade_blocked' ||
               dlRes.error_code === 'sha256_mismatch' ||
               dlRes.error_code === 'sha3_512_mismatch' ||
               dlRes.error_code === 'size_mismatch' ||
@@ -1466,12 +1806,16 @@ export function createGoblinServer(overrides = {}) {
 
       // ---- Settings & Secure Secrets (Keychain) ----
       if (method === 'GET' && pathname === '/api/settings') {
+        if (!db.isActionPinEnrolled() && secretStore.hasSecret(ACTION_PIN_SECRET_KEY)) db.markActionPinEnrolled();
         return sendJson(res, 200, {
           settings: db.getSettings(),
-          action_pin_configured: secretStore.hasSecret(ACTION_PIN_SECRET_KEY),
+          action_pin_configured: Boolean(db.isActionPinEnrolled() || secretStore.hasSecret(ACTION_PIN_SECRET_KEY)),
+          openrouter_configured: openRouter.isConfigured(),
+          vool_cloud_configured: voolCloud.isConfigured(),
           locale_preferences: overrides.localePreferencesOverride || detectOsLocalePreferences(),
           post_quantum: detectPostQuantumCapabilities(),
           secrets_status: getSecretsStatus(),
+          model_storage: buildModelStorageSnapshot(),
           milestone_b_enabled: Boolean(toolExecutor),
           lab_flags: labFlags,
           cloud_pricing_reference: {
@@ -1507,6 +1851,9 @@ export function createGoblinServer(overrides = {}) {
         if (!config.openRouterBaseUrlOverride && settings.openrouter_base_url) {
           openRouter.setBaseUrl(settings.openrouter_base_url);
         }
+        if (!config.voolCloudBaseUrlOverride && settings.vool_cloud_base_url) {
+          voolCloud.setBaseUrl(settings.vool_cloud_base_url);
+        }
         if (!config.localOpenAiBaseUrlOverride && settings.local_openai_base_url) {
           localOpenAi.setBaseUrl(settings.local_openai_base_url);
         }
@@ -1516,7 +1863,9 @@ export function createGoblinServer(overrides = {}) {
         runtime.emitGlobalEvent('settings_updated', { settings });
         return sendJson(res, 200, {
           settings,
-          action_pin_configured: secretStore.hasSecret(ACTION_PIN_SECRET_KEY),
+          action_pin_configured: Boolean(db.isActionPinEnrolled() || secretStore.hasSecret(ACTION_PIN_SECRET_KEY)),
+          openrouter_configured: openRouter.isConfigured(),
+          vool_cloud_configured: voolCloud.isConfigured(),
           secrets_status: getSecretsStatus(),
           scheduler: runtime.getSchedulerSnapshot(),
         });
@@ -1555,33 +1904,58 @@ export function createGoblinServer(overrides = {}) {
         return sendJson(res, 200, { ok: true, platform: process.platform, replacements, count: Object.keys(replacements).length });
       }
       if ((method === 'POST' || method === 'DELETE') && pathname === '/api/security/action-pin') {
-        const body = await readJsonBody(req).catch(() => ({})), existingVerifier = secretStore.getSecret(ACTION_PIN_SECRET_KEY);
+        const body = await readJsonBody(req).catch(() => ({}));
         const suppliedPin = String(body?.current_pin ?? body?.old_pin ?? body?.pin ?? req.headers['x-action-pin'] ?? '');
         if (method === 'DELETE' || body.clear === true || body.action === 'clear') {
-          if (existingVerifier && !verifyActionPin(suppliedPin, existingVerifier)) {
-            return sendJson(res, 403, { ok: false, error_code: 'invalid_action_pin', error: 'Current 4–6 digit Action PIN is required to change or clear the PIN.' });
-          }
+          const pinGate = evaluateActionPinGate({
+            suppliedPin,
+            requirePinWhenUnenrolled: false,
+            invalidCode: 'invalid_action_pin',
+            invalidMessage: 'Current 4–6 digit Action PIN is required to change or clear the PIN.',
+          });
+          if (!pinGate.ok) return sendJson(res, pinGate.status, pinGate.payload);
           secretStore.deleteSecret(ACTION_PIN_SECRET_KEY);
+          db.clearActionPinEnrolledAfterVerifiedDelete();
+          db.resetActionPinFailures();
           return sendJson(res, 200, { ok: true, action_pin_configured: false });
         }
-        if (existingVerifier && !verifyActionPin(String(body.current_pin ?? body.old_pin ?? req.headers['x-action-pin'] ?? ''), existingVerifier)) {
-          return sendJson(res, 403, { ok: false, error_code: 'invalid_action_pin', error: 'Current 4–6 digit Action PIN is required to change or clear the PIN.' });
-        }
+        const changeGate = evaluateActionPinGate({
+          suppliedPin: String(body.current_pin ?? body.old_pin ?? req.headers['x-action-pin'] ?? ''),
+          requirePinWhenUnenrolled: false,
+          invalidCode: 'invalid_action_pin',
+          invalidMessage: 'Current 4–6 digit Action PIN is required to change or clear the PIN.',
+        });
+        if (!changeGate.ok) return sendJson(res, changeGate.status, changeGate.payload);
         const nextPin = String(body.new_pin ?? body.pin ?? '').trim();
         if (!isValidActionPin(nextPin)) return sendJson(res, 400, { ok: false, error_code: 'invalid_action_pin_format', error: 'Action PIN must be 4 to 6 numeric digits (0-9).' });
         secretStore.setSecret(ACTION_PIN_SECRET_KEY, hashActionPin(nextPin));
+        db.markActionPinEnrolled();
+        db.resetActionPinFailures();
         return sendJson(res, 200, { ok: true, action_pin_configured: true });
       }
       const requirePinForExistingExtSecret = (key, body) => {
-        if (!parseExtensionSecretKey(key) || !secretStore.hasSecret(key)) return null;
-        const isWalletKey = Boolean((db.getSettings()?.extension_public_addresses || {})[`${key}:pub`] || /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(key));
-        const verifier = secretStore.getSecret(ACTION_PIN_SECRET_KEY), supplied = String(body?.action_pin || req.headers['x-goblin-action-pin'] || req.headers['x-action-pin'] || '').trim();
-        if (verifier) return verifyActionPin(supplied, verifier) ? null : { status: 403, payload: { ok: false, error_code: 'invalid_action_pin', error: 'Valid Action PIN is required to overwrite or delete an existing extension secret or burner wallet.' } };
-        if (isWalletKey) {
-          if (body?.set_action_pin === true && isValidActionPin(supplied)) { secretStore.setSecret(ACTION_PIN_SECRET_KEY, hashActionPin(supplied)); return null; }
-          return { status: 403, payload: { ok: false, error_code: 'action_pin_not_configured', error: 'Set an Action PIN first before overwriting or deleting an existing burner wallet key.' } };
+        if (!parseExtensionSecretKey(key)) return null;
+        const pubExists = Boolean((db.getSettings()?.extension_public_addresses || {})[`${key}:pub`]);
+        const secretExists = secretStore.hasSecret(key);
+        const storeFailed = Boolean(secretStore.hasStoreReadFailure?.());
+        const walletNamed = /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(key);
+        if (!secretExists && !pubExists && !(storeFailed && (db.isActionPinEnrolled() || walletNamed))) return null;
+        if (!secretExists && (pubExists || storeFailed)) {
+          return { status: 503, payload: { ok: false, error_code: 'credential_store_locked_or_unavailable', error: 'OS credential store is locked or unavailable while an extension secret or burner wallet is registered. Unlock your OS Keychain / Credential Manager and retry.' } };
         }
-        return null;
+        const isWalletKey = Boolean(pubExists || walletNamed);
+        const supplied = String(body?.action_pin || req.headers['x-goblin-action-pin'] || req.headers['x-action-pin'] || '').trim();
+        const pinGate = evaluateActionPinGate({
+          suppliedPin: supplied,
+          allowInlineEnroll: isWalletKey,
+          setActionPinFlag: body?.set_action_pin === true,
+          requirePinWhenUnenrolled: isWalletKey,
+          unconfiguredCode: 'action_pin_not_configured',
+          unconfiguredMessage: 'Set an Action PIN first before overwriting or deleting an existing burner wallet key.',
+          invalidCode: 'invalid_action_pin',
+          invalidMessage: 'Valid Action PIN is required to overwrite or delete an existing extension secret or burner wallet.',
+        });
+        return pinGate.ok ? null : { status: pinGate.status, payload: pinGate.payload };
       };
       if (method === 'POST' && pathname === '/api/secrets/refresh') {
         await readJsonBody(req).catch(() => ({}));
@@ -1602,7 +1976,11 @@ export function createGoblinServer(overrides = {}) {
         const body = await readJsonBody(req).catch(() => ({}));
         const key = String(body.key || '').trim();
         const providedVal = typeof body.value === 'string' ? body.value.trim() : '';
-        if (!isAllowedSecretKey(key) || key === ACTION_PIN_SECRET_KEY) {
+        const isInternalProtectedKey =
+          key === ACTION_PIN_SECRET_KEY ||
+          key === 'vool_cloud_token_backup_ring' ||
+          key === 'ext:vool-spark-backup:PREV_SPARK_TOKEN';
+        if (!isAllowedSecretKey(key) || isInternalProtectedKey) {
           return sendJson(res, 400, { ok: false, error: `Unsupported secret key: ${key}` });
         }
         const valToTest = providedVal || (body.use_saved ? secretStore.getSecret(key) || '' : '');
@@ -1616,16 +1994,18 @@ export function createGoblinServer(overrides = {}) {
         const body = await readJsonBody(req);
         const key = String(body.key || '').trim();
         const value = String(body.value || '').trim();
-        if (!isAllowedSecretKey(key) || key === ACTION_PIN_SECRET_KEY) {
+        const isInternalProtectedKey =
+          key === ACTION_PIN_SECRET_KEY ||
+          key === 'vool_cloud_token_backup_ring' ||
+          key === 'ext:vool-spark-backup:PREV_SPARK_TOKEN';
+        if (!isAllowedSecretKey(key) || isInternalProtectedKey) {
           return sendJson(res, 400, { error: `Unsupported secret key: ${key}` });
         }
         const pinErr = requirePinForExistingExtSecret(key, body);
         if (pinErr) return sendJson(res, pinErr.status, pinErr.payload);
         const saved = secretStore.setSecret(key, value);
-        if (key === 'openrouter_api_key') {
-          openRouter.modelsCache = null;
-          openRouter.modelsCacheAt = 0;
-        }
+        if (key === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
+        if (key === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
         if (value) {
           await syncIntegrationsAfterSecretSave(key, { rawValue: value });
         }
@@ -1638,16 +2018,18 @@ export function createGoblinServer(overrides = {}) {
       const secretDelMatch = pathname.match(/^\/api\/secrets\/([^/]+)$/);
       if (secretDelMatch && method === 'DELETE') {
         const key = decodeURIComponent(secretDelMatch[1]);
-        if (!isAllowedSecretKey(key) || key === ACTION_PIN_SECRET_KEY) {
+        const isInternalProtectedKey =
+          key === ACTION_PIN_SECRET_KEY ||
+          key === 'vool_cloud_token_backup_ring' ||
+          key === 'ext:vool-spark-backup:PREV_SPARK_TOKEN';
+        if (!isAllowedSecretKey(key) || isInternalProtectedKey) {
           return sendJson(res, 400, { error: `Unsupported secret key: ${key}` });
         }
         const delBody = await readJsonBody(req).catch(() => ({})), pinErr = requirePinForExistingExtSecret(key, delBody);
         if (pinErr) return sendJson(res, pinErr.status, pinErr.payload);
         const resDel = secretStore.deleteSecret(key);
-        if (key === 'openrouter_api_key') {
-          openRouter.modelsCache = null;
-          openRouter.modelsCacheAt = 0;
-        }
+        if (key === 'openrouter_api_key') { openRouter.modelsCache = null; openRouter.modelsCacheAt = 0; }
+        if (key === 'vool_cloud_token') { voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; }
         const searchKeyAdapterMap = { exa_api_key: 'exa', brave_search_api_key: 'brave', tavily_api_key: 'tavily' };
         if (searchKeyAdapterMap[key] && db.getSettings().web_search_adapter === searchKeyAdapterMap[key]) {
           const fallbackAdapter = secretStore.hasSecret('exa_api_key') ? 'exa' : secretStore.hasSecret('tavily_api_key') ? 'tavily' : secretStore.hasSecret('brave_search_api_key') ? 'brave' : 'public_default';
@@ -1667,6 +2049,65 @@ export function createGoblinServer(overrides = {}) {
         return sendJson(res, 200, { ...resDel, secrets_status: getSecretsStatus() });
       }
 
+      // ---- VOOL Spark Endpoints (STRICTLY user-triggered; 0 cold-boot WAN packets!) ----
+      if (pathname.startsWith('/api/vool-cloud/')) {
+        const vcOrigin = String(voolCloud.baseUrl || 'https://cloud.vool.dev/v1').replace(/\/v1\/?$/, '');
+        const vcFetch = overrides.voolCloudFetchImpl || globalThis.fetch;
+        const saveClaimedSparkToken = (newTok) => {
+          if (typeof newTok !== 'string' || !newTok.startsWith('vool_cp_')) return;
+          const prevTok = secretStore.getSecret('vool_cloud_token');
+          if (prevTok && prevTok !== newTok) {
+            try {
+              const rawRing = secretStore.getSecret('vool_cloud_token_backup_ring');
+              const parsedRing = rawRing ? JSON.parse(rawRing) : [];
+              const ring = Array.isArray(parsedRing) ? parsedRing.filter((e) => e && typeof e.token === 'string' && e.token !== prevTok && e.token !== newTok) : [];
+              ring.unshift({ token: prevTok, saved_at: nowIso() });
+              secretStore.setSecret('vool_cloud_token_backup_ring', JSON.stringify(ring.slice(0, 8)));
+            } catch {}
+            if (!prevTok.startsWith('vool_cp_s1')) {
+              try { secretStore.setSecret('ext:vool-spark-backup:PREV_SPARK_TOKEN', prevTok); } catch {}
+            }
+          }
+          secretStore.setSecret('vool_cloud_token', newTok);
+          voolCloud.modelsCache = null; voolCloud.modelsCacheAt = 0; clearPendingIntents();
+        };
+        const fetchLiveSanitizedPass = async (tok) => {
+          if (!tok) return null;
+          const r = await vcFetch(`${vcOrigin}/v1/pass/status`, { method: 'GET', headers: { Authorization: `Bearer ${tok}` }, signal: AbortSignal.timeout(6000) });
+          if (!r.ok) return null;
+          const j = await r.json().catch(() => ({}));
+          return sanitizePassStatus(j?.pass);
+        };
+        const findBlindKeychainWallets = () => {
+          const pubs = db.getSettings().extension_public_addresses || {};
+          const out = [];
+          for (const g of secretStore.listConfiguredExtensionSecrets()) {
+            for (const envName of g.envNames || []) {
+              const sk = `ext:${g.extensionId}:${envName}`;
+              const pub = pubs[`${sk}:pub`] || null;
+              if (pub || /(?:SOLANA_PRIVATE_KEY|BASE_PRIVATE_KEY|WALLET_PRIVATE_KEY)/i.test(envName)) {
+                out.push({ secret_key: sk, extension_id: g.extensionId, env_name: envName, chain: /BASE|EVM/i.test(envName) ? 'base' : 'solana', public_address: pub });
+              }
+            }
+          }
+          return out;
+        };
+        const vcCtx = {
+          method, pathname, req, res, db, config, overrides, secretStore, voolCloud,
+          vcOrigin, vcFetch, actionPinSecretKey: ACTION_PIN_SECRET_KEY,
+          readJsonBody, sendJson, getSecretsStatus,
+          getOrCreateBuyerSessionId, readPendingIntentsMap, writePendingIntent, clearPendingIntents, getLatestPendingIntent,
+          saveClaimedSparkToken, fetchLiveSanitizedPass, findBlindKeychainWallets,
+          getActiveCloudPairing: () => activeCloudPairing,
+          setActiveCloudPairing: (next) => { activeCloudPairing = next; },
+          requirePinForExistingExtSecret, evaluateActionPinGate, generateBlindBurnerWallet,
+          verifyActionPin, isValidActionPin, hashActionPin, encodeBase58, decodeBase58,
+        };
+        if ((await handleVoolCloudAuthRoutes(vcCtx)) !== false || res.writableEnded) return;
+        if ((await handleVoolCloudCheckoutRoutes(vcCtx)) !== false || res.writableEnded) return;
+        if ((await handleVoolCloudGiftRoutes(vcCtx)) !== false || res.writableEnded) return;
+      }
+
       // ---- Privacy-Scrubbed Private Bug Reporter (Team-Only Triage) ----
       const scrubTextForBugReport = (rawInput) => {
         let out = secretStore.redactText(String(rawInput ?? ''));
@@ -1679,7 +2120,8 @@ export function createGoblinServer(overrides = {}) {
           .replace(/\bgh[pousr]_[A-Za-z0-9]{16,}\b/g, '[REDACTED_GITHUB_TOKEN]')
           .replace(/\b\d{7,12}:[A-Za-z0-9_-]{24,}\b/g, '[REDACTED_TELEGRAM_TOKEN]')
           .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
-          .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, 'Bearer [REDACTED_TOKEN]');
+          .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*/gi, 'Bearer [REDACTED_TOKEN]')
+          .replace(/\bvool_c[ps]_[A-Za-z0-9]{16,}\b/g, '[REDACTED_CLOUD_PASS]').replace(/\bVOOL-GIFT-[A-Za-z0-9-]{20,45}\b/gi, '[REDACTED_GIFT_CODE]');
         const home = os.homedir();
         if (home && home.length > 2) out = out.split(home).join('~');
         try {
@@ -1701,7 +2143,6 @@ export function createGoblinServer(overrides = {}) {
           .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
           .replace(/(?:\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, '[REDACTED_PHONE]')
           .replace(/\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
-        // Scrub owner personal KYU facts (names, surnames, companies, locations, personal facts) stored in memory
         const GENERIC_WORDS = new Set(['dark', 'light', 'auto', 'fast', 'true', 'false', 'english', 'brief', 'short', 'concise', 'ollama', 'openrouter', 'standard', 'yolo']);
         const personalTokens = new Set();
         for (const entry of memory.listActive(config.ownerId) || []) {
@@ -1722,7 +2163,6 @@ export function createGoblinServer(overrides = {}) {
         }
         return out;
       };
-
       if (method === 'POST' && pathname === '/api/support/prepare-bug-report') {
         const body = await readJsonBody(req).catch(() => ({}));
         const scope = ['selected_turn', 'all_chat', 'metadata_only'].includes(body.scope) ? body.scope : 'selected_turn';
@@ -1733,7 +2173,6 @@ export function createGoblinServer(overrides = {}) {
         const curSettings = db.getSettings();
         const chat = chatId ? db.getChat(chatId) : null;
         const turns = chat ? db.listTurns(chat.id) : [];
-
         const lines = [
           `# VOOL Private Bug Report${userTitle ? `: ${userTitle}` : ''}`,
           '',
@@ -1749,7 +2188,6 @@ export function createGoblinServer(overrides = {}) {
           `- Permissions / Think Mode: \`${curSettings.default_permission_mode || 'standard'}\` / \`${curSettings.think_mode || 'auto'}\``,
           `- Report Scope: \`${scope}\``,
         ];
-
         if (scope !== 'metadata_only' && chat && turns.length > 0) {
           const pickedTurns =
             scope === 'selected_turn'
@@ -1772,7 +2210,6 @@ export function createGoblinServer(overrides = {}) {
         } else {
           lines.push('', '## 3. Chat Context', '_(No chat messages included — metadata-only report)_');
         }
-
         const reportMarkdown = lines.join('\n').slice(0, 18_000);
         return sendJson(res, 200, {
           ok: true,
@@ -1781,7 +2218,6 @@ export function createGoblinServer(overrides = {}) {
           report_markdown: reportMarkdown,
         });
       }
-
       if (method === 'POST' && pathname === '/api/support/submit-bug-report') {
         const body = await readJsonBody(req).catch(() => ({}));
         const cleanTitle = scrubTextForBugReport(String(body.title || 'VOOL Bug Report').trim()).slice(0, 140) || 'VOOL Bug Report';
@@ -1794,7 +2230,6 @@ export function createGoblinServer(overrides = {}) {
         fs.mkdirSync(reportsDir, { recursive: true, mode: 0o700 });
         const localFile = path.join(reportsDir, `${reportId}.md`);
         fs.writeFileSync(localFile, cleanBody + '\n', { encoding: 'utf8', mode: 0o600 });
-
         const ingestUrl = String(
           overrides.bugReportIngestUrl ?? process.env.VOOL_BUG_REPORT_INGEST_URL ?? 'https://vool.dev/api/v1/bug-reports',
         ).trim();
@@ -1824,7 +2259,6 @@ export function createGoblinServer(overrides = {}) {
             deliveredRemote = false;
           }
         }
-        // Private GitHub Security Advisory draft URL (visible ONLY to vool-dev core maintainers — NEVER public Issues!)
         const advParams = new URLSearchParams({
           title: `[Private Bug] ${cleanTitle}`.slice(0, 120),
           body: cleanBody.slice(0, 6500),
@@ -1840,8 +2274,6 @@ export function createGoblinServer(overrides = {}) {
           private_github_advisory_url: privateGithubAdvisoryUrl,
         });
       }
-
-      // ---- Personal Memory (Milestone B) ----
       if (pathname === '/api/memory') {
         if (method === 'GET') {
           return sendJson(res, 200, {
@@ -1864,7 +2296,6 @@ export function createGoblinServer(overrides = {}) {
           return sendJson(res, 200, { ...resForget, entries: memory.listActive(config.ownerId) });
         }
       }
-
       const memKeyMatch = pathname.match(/^\/api\/memory\/([^/]+)$/);
       if (memKeyMatch && method === 'DELETE') {
         const key = decodeURIComponent(memKeyMatch[1]);
@@ -1873,8 +2304,6 @@ export function createGoblinServer(overrides = {}) {
           : memory.forget({ ownerId: config.ownerId, key });
         return sendJson(res, 200, { ...resForget, entries: memory.listActive(config.ownerId) });
       }
-
-      // ---- LAB-002 Live Read-Only Self-Awareness API (Flag-Gated) ----
       if (method === 'GET' && pathname === '/api/self-awareness') {
         if (!labFlags.selfAwareness) {
           return sendJson(res, 404, { error: 'Self-Awareness lab flag is disabled.' });
@@ -1939,7 +2368,6 @@ export function createGoblinServer(overrides = {}) {
           }),
         });
       }
-
       const finalizeRevokedExtensionPlans = (revokedResult, reason) => {
         if (!revokedResult || !Array.isArray(revokedResult.revoked_plans) || revokedResult.revoked_plans.length === 0) {
           return;
@@ -1952,8 +2380,6 @@ export function createGoblinServer(overrides = {}) {
           runtime.finalizeWaitingTurnsCancelled(p.chat_id, reason, p.turn_id);
         }
       };
-
-      // ---- Global Rules API (Applies across all chats — Local & Cloud) ----
       if (pathname === '/api/rules') {
         if (method === 'GET') {
           const rules = normalizeGlobalRules(db.getSettings().global_rules);
@@ -1976,7 +2402,6 @@ export function createGoblinServer(overrides = {}) {
           return sendJson(res, 201, { ok: true, rules: normalizeGlobalRules(updatedSettings.global_rules) });
         }
       }
-
       const ruleItemMatch = pathname.match(/^\/api\/rules\/([^/]+)$/);
       if (ruleItemMatch) {
         const ruleId = decodeURIComponent(ruleItemMatch[1]);
@@ -2001,14 +2426,11 @@ export function createGoblinServer(overrides = {}) {
           return sendJson(res, 200, { ok: true, rules: normalizeGlobalRules(savedSettings.global_rules) });
         }
       }
-
-      // ---- Managed Skills Folder & One-Click Skill Creator (RC4 UX on top of F016 Extensions) ----
       const getManagedSkillsDir = () => {
         const dir = path.join(config.profileDir, 'skills');
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         return fs.existsSync(dir) ? fs.realpathSync.native(dir) : dir;
       };
-
       if (pathname === '/api/extensions/skills-folder' && method === 'GET') {
         const skillsDir = getManagedSkillsDir();
         const registered = extensionManager.listExtensions();
@@ -2035,7 +2457,6 @@ export function createGoblinServer(overrides = {}) {
             try {
               canonicalDir = fs.realpathSync.native(fullDir);
             } catch {
-              // keep fullDir
             }
             let rawText = '';
             try {
@@ -2064,6 +2485,27 @@ export function createGoblinServer(overrides = {}) {
       if (pathname === '/api/extensions/skills-create' && method === 'POST') {
         try {
           const body = await readJsonBody(req, 512 * 1024, { requireJsonContentType: true });
+          let existingExt = null;
+          try { if (body?.id) existingExt = extensionManager.listExtensions().find((e) => e.id === normalizeExtensionId(body.id)) || null; } catch {}
+          if (existingExt && body.overwrite !== false) {
+            const pubs = db.getSettings()?.extension_public_addresses || {};
+            const hasWalletPub = Object.keys(pubs).some((k) => k.startsWith(`ext:${existingExt.id}:`));
+            const reqSecs = Array.isArray(existingExt.capabilities?.required_secrets) ? existingExt.capabilities.required_secrets : [];
+            const hasWalletReq = reqSecs.some((s) => /(?:PRIVATE_KEY|SECRET_KEY|SEED|MNEMONIC|WALLET)/i.test(String(s)));
+            const hasConfSec = reqSecs.some((s) => secretStore.hasSecret(`ext:${existingExt.id}:${s}`));
+            const hasPinEp = Array.isArray(existingExt.capabilities?.pin_entrypoints) && existingExt.capabilities.pin_entrypoints.length > 0;
+            const strictWalletOrPin = hasPinEp || hasWalletPub || hasWalletReq;
+            if (strictWalletOrPin || (hasConfSec && (db.isActionPinEnrolled() || secretStore.hasSecret(ACTION_PIN_SECRET_KEY)))) {
+              const supplied = String(body?.action_pin || req.headers['x-goblin-action-pin'] || req.headers['x-action-pin'] || '').trim();
+              const pinGate = evaluateActionPinGate({
+                suppliedPin: supplied, allowInlineEnroll: strictWalletOrPin, setActionPinFlag: body?.set_action_pin === true,
+                requirePinWhenUnenrolled: strictWalletOrPin, unconfiguredCode: 'action_pin_not_configured',
+                unconfiguredMessage: 'Set a 4–6 digit Action PIN before overwriting a PIN-gated or wallet-bearing skill.',
+                invalidCode: 'invalid_action_pin', invalidMessage: 'Valid 4–6 digit Action PIN is required to overwrite a PIN-gated or wallet-bearing skill.',
+              });
+              if (!pinGate.ok) return sendJson(res, pinGate.status, pinGate.payload);
+            }
+          }
           const skillsDir = getManagedSkillsDir();
           const saved = await extensionManager.upsertManagedSkill({
             skillsDir,
@@ -2119,7 +2561,8 @@ export function createGoblinServer(overrides = {}) {
         if (!db.getExtension(extId) && !hasPendingSave) return sendJson(res, 404, { ok: false, error_code: 'extension_not_found', error: `Extension "${extId}" not found.` });
         const envName = String(body.env_name || 'SOLANA_PRIVATE_KEY').trim().toUpperCase(), secretKey = `ext:${extId}:${envName}`;
         if (!parseExtensionSecretKey(secretKey)) return sendJson(res, 400, { ok: false, error_code: 'invalid_env_name', error: `Invalid secret env_name "${envName}".` });
-        if (secretStore.hasSecret(secretKey) && body.overwrite !== true) {
+        const pubAlready = Boolean((db.getSettings()?.extension_public_addresses || {})[`${secretKey}:pub`]);
+        if ((secretStore.hasSecret(secretKey) || pubAlready) && body.overwrite !== true) {
           return sendJson(res, 409, { ok: false, error_code: 'secret_already_exists', error: `Secret "${envName}" already exists in Keychain for "${extId}". Pass overwrite: true to replace it.` });
         }
         const pinErr = requirePinForExistingExtSecret(secretKey, body);
@@ -2526,7 +2969,9 @@ export function createGoblinServer(overrides = {}) {
           (body.selected_model !== undefined ? body.selected_model : body.model) ??
           (!settings.default_provider || settings.default_provider === provider ? settings.default_model : null) ??
           null;
-        if (!selectedModel && (provider === 'ollama' || provider === 'local_openai')) {
+        if (!selectedModel && provider === 'vool_cloud') {
+          selectedModel = 'vool/mind';
+        } else if (!selectedModel && (provider === 'ollama' || provider === 'local_openai')) {
           const mRes = await runtime.getModels({ provider });
           const firstChatModel = mRes.models.find((m) => !m.is_embedding);
           if (firstChatModel) selectedModel = firstChatModel.name;
@@ -2545,6 +2990,7 @@ export function createGoblinServer(overrides = {}) {
           title: body.title ? String(body.title).trim() : 'New chat',
           titleSource: body.title ? 'user' : 'derived',
           provider,
+          routingMode: (body.routing_mode ?? settings.default_routing_mode) === 'vool_hybrid' ? 'vool_hybrid' : 'pinned',
           selectedModel,
           toolsEnabled,
           webEnabled,
@@ -2659,6 +3105,9 @@ export function createGoblinServer(overrides = {}) {
           if (body.provider !== undefined) {
             patch.provider = String(body.provider || 'ollama').toLowerCase();
           }
+          if (body.routing_mode !== undefined) {
+            patch.routing_mode = body.routing_mode === 'vool_hybrid' ? 'vool_hybrid' : 'pinned';
+          }
           const nextSelectedModel = body.selected_model !== undefined ? body.selected_model : body.model;
           if (nextSelectedModel !== undefined) {
             patch.selected_model = nextSelectedModel ? String(nextSelectedModel) : null;
@@ -2672,19 +3121,23 @@ export function createGoblinServer(overrides = {}) {
           if (body.archived !== undefined) {
             patch.archived = Boolean(body.archived);
           }
+          if (body.permission_mode_override !== undefined) {
+            if (body.permission_mode_override !== null && body.permission_mode_override !== 'strict' && body.permission_mode_override !== 'standard') {
+              return sendJson(res, 400, { ok: false, error: 'permission_mode_override must be "strict", "standard", or null.' });
+            }
+            patch.permission_mode_override = body.permission_mode_override;
+          }
           const prevChat = db.getChat(chatId);
           const chat = db.updateChat(chatId, patch);
           if (!chat) return sendJson(res, 404, { error: 'Chat not found.' });
-          // P1-3: Toggling tools OFF immediately revokes any parked pending approval plans for this chat!
+          // P1-3 & HIGH-29: Toggling tools OFF immediately revokes parked pending plans AND finalizes waiting_approval turns unconditionally!
           if (prevChat && prevChat.tools_enabled !== false && chat.tools_enabled === false) {
-            const rev = authority.revokePendingPlansForChat({
+            authority.revokePendingPlansForChat({
               chatId,
               reason: 'tools_disabled',
               bumpGeneration: true,
             });
-            if (rev.revoked_plan_ids.length > 0) {
-              runtime.finalizeWaitingTurnsCancelled(chatId, 'tools_disabled');
-            }
+            runtime.finalizeWaitingTurnsCancelled(chatId, 'tools_disabled');
           }
           runtime.emitGlobalEvent('chat_updated', { chat_id: chatId, action: 'updated', chat });
           return sendJson(res, 200, { chat });
@@ -2705,48 +3158,50 @@ export function createGoblinServer(overrides = {}) {
         }
       }
 
-      // ---- Governed Same-Origin Chat Workspace Raster Image Preview ----
-      const wsImgMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-image$/);
-      if (wsImgMatch && method === 'GET') {
-        const chatId = decodeURIComponent(wsImgMatch[1]);
+      // ---- Governed Same-Origin Workspace Deliverable Preview, Raster Image, PDF Page Render & Safe Download ----
+      const resolveConfinedChatDeliverable = (chatIdRaw, relQuery, { maxBytes = 25 * 1024 * 1024, minBytes = 0 } = {}) => {
+        const chatId = decodeURIComponent(chatIdRaw);
         const chat = db.getChat(chatId);
-        if (!chat || !chat.workspace_root) return sendJson(res, 404, { error: 'Chat workspace not found.' });
-        const rawRel = String(url.searchParams.get('path') || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+        if (!chat || !chat.workspace_root) return { error: 'Chat workspace not found.', status: 404 };
+        const rawRel = String(relQuery || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
         if (!rawRel || rawRel.includes('\0') || rawRel.startsWith('/') || rawRel.split('/').includes('..')) {
-          return sendJson(res, 400, { error: 'Invalid relative workspace image path.' });
+          return { error: 'Invalid relative workspace path.', status: 400 };
         }
         let wsCanonical;
         try {
           wsCanonical = resolveWorkspaceRoot(chat.workspace_root, { createIfMissing: false });
         } catch {
-          return sendJson(res, 404, { error: 'Workspace directory does not exist yet.' });
+          return { error: 'Workspace directory does not exist yet.', status: 404 };
         }
-        const candidateAbs = path.resolve(wsCanonical, ...rawRel.split('/').filter(Boolean));
-        if (!fs.existsSync(candidateAbs)) return sendJson(res, 404, { error: 'Image file not found in workspace.' });
-        let realImg;
+        let confined;
         try {
-          realImg = fs.realpathSync.native(candidateAbs);
-        } catch {
-          return sendJson(res, 404, { error: 'Image path unreadable.' });
+          confined = resolveConfinedPath(wsCanonical, rawRel, { allowMissingLeaf: false, profileDir: config.profileDir });
+        } catch (err) {
+          if (err instanceof WorkspaceError) {
+            const stCode = err.code === 'not_found' ? 404 : err.code === 'invalid_path' || err.code === 'empty_path' ? 400 : 403;
+            return { error: err.message || 'Workspace path access denied.', status: stCode };
+          }
+          return { error: 'Deliverable file unreadable.', status: 404 };
         }
-        if (realImg === wsCanonical || !realImg.startsWith(`${wsCanonical}${path.sep}`)) {
-          return sendJson(res, 403, { error: 'Workspace path escape blocked.' });
+        const realFile = confined.canonical_path;
+        if (realFile === wsCanonical) return { error: 'Workspace path escape blocked.', status: 403 };
+        let st;
+        try { st = fs.statSync(realFile); } catch { return { error: 'Deliverable file not found in workspace.', status: 404 }; }
+        if (!st.isFile() || st.size < minBytes || st.size > maxBytes) {
+          return { error: `Deliverable is not a regular file or outside size bounds (${maxBytes} B max).`, status: 413 };
         }
+        return { ok: true, chatId, wsCanonical, realFile, relCanonical: confined.relative_path, filename: path.basename(realFile), sizeBytes: st.size };
+      };
+
+      const wsImgMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-image$/);
+      if (wsImgMatch && method === 'GET') {
+        const resolved = resolveConfinedChatDeliverable(wsImgMatch[1], url.searchParams.get('path'), { maxBytes: 15 * 1024 * 1024, minBytes: 16 });
+        if (!resolved.ok) return sendJson(res, resolved.status, { error: resolved.error });
+        const realImg = resolved.realFile;
         const ext = path.extname(realImg).toLowerCase();
-        const RASTER_MIMES = {
-          '.png': 'image/png',
-          '.jpg': 'image/jpeg',
-          '.jpeg': 'image/jpeg',
-          '.webp': 'image/webp',
-          '.gif': 'image/gif',
-        };
-        const expectedMime = RASTER_MIMES[ext];
-        if (!expectedMime) {
+        const RASTER_MIMES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+        if (!RASTER_MIMES[ext]) {
           return sendJson(res, 415, { error: 'Only raster images (.png, .jpg, .jpeg, .webp, .gif) are served.' });
-        }
-        const st = fs.statSync(realImg);
-        if (!st.isFile() || st.size < 16 || st.size > 15 * 1024 * 1024) {
-          return sendJson(res, 413, { error: 'Invalid or oversized workspace image (> 15 MB).' });
         }
         const buf = fs.readFileSync(realImg);
         const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
@@ -2768,40 +3223,6 @@ export function createGoblinServer(overrides = {}) {
         return;
       }
 
-      // ---- Governed Same-Origin Workspace Deliverable Preview, PDF Page Render & Safe Attachment Download ----
-      const resolveConfinedChatDeliverable = (chatIdRaw, relQuery) => {
-        const chatId = decodeURIComponent(chatIdRaw);
-        const chat = db.getChat(chatId);
-        if (!chat || !chat.workspace_root) return { error: 'Chat workspace not found.', status: 404 };
-        const rawRel = String(relQuery || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
-        if (!rawRel || rawRel.includes('\0') || rawRel.startsWith('/') || rawRel.split('/').includes('..')) {
-          return { error: 'Invalid relative workspace path.', status: 400 };
-        }
-        let wsCanonical;
-        try {
-          wsCanonical = resolveWorkspaceRoot(chat.workspace_root, { createIfMissing: false });
-        } catch {
-          return { error: 'Workspace directory does not exist yet.', status: 404 };
-        }
-        const candAbs = path.resolve(wsCanonical, ...rawRel.split('/').filter(Boolean));
-        if (!fs.existsSync(candAbs)) return { error: 'Deliverable file not found in workspace.', status: 404 };
-        let realFile;
-        try {
-          realFile = fs.realpathSync.native(candAbs);
-        } catch {
-          return { error: 'Deliverable file unreadable.', status: 404 };
-        }
-        if (realFile === wsCanonical || !realFile.startsWith(`${wsCanonical}${path.sep}`)) {
-          return { error: 'Workspace path escape blocked.', status: 403 };
-        }
-        const st = fs.statSync(realFile);
-        if (!st.isFile() || st.size > 25 * 1024 * 1024) {
-          return { error: 'Deliverable is not a regular file or exceeds 25 MB.', status: 413 };
-        }
-        const relCanonical = path.relative(wsCanonical, realFile).replace(/\\/g, '/');
-        return { ok: true, chatId, wsCanonical, realFile, relCanonical, filename: path.basename(realFile), sizeBytes: st.size };
-      };
-
       const wsPdfPrevMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-pdf-preview$/);
       if (wsPdfPrevMatch && method === 'GET') {
         const resolved = resolveConfinedChatDeliverable(wsPdfPrevMatch[1], url.searchParams.get('path'));
@@ -2815,7 +3236,7 @@ export function createGoblinServer(overrides = {}) {
         }
         const sha = crypto.createHash('sha256').update(buf).digest('hex');
         const pageNum = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get('page')) || 1)));
-        const rendered = renderPdfPagePreviewPng(resolved.realFile, { pageNumber: pageNum, sha256: sha });
+        const rendered = await renderPdfPagePreviewPng(resolved.realFile, { pageNumber: pageNum, sha256: sha });
         if (!rendered.ok || !rendered.buffer) {
           return sendJson(res, 501, { error: rendered.error || 'PDF page preview unavailable on this host.' });
         }
@@ -2834,11 +3255,33 @@ export function createGoblinServer(overrides = {}) {
 
       const wsHtmlPrevMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-html-preview$/);
       if (wsHtmlPrevMatch && method === 'GET') {
+        const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
+        const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+        const explicitTok = String(req.headers['x-goblin-session'] || '').trim();
+        const hasExplicitHeaderAuth = Boolean(explicitTok && sessionToken && timingSafeEqualStr(explicitTok, sessionToken));
+        const allowUnauthTest = process.env.GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK === '1' && !requireSessionAuth;
+        const allowSrcdocFetch =
+          secFetchDest === 'empty' &&
+          (hasExplicitHeaderAuth ||
+            (req.headers['x-goblin-preview-srcdoc'] === '1' &&
+              secFetchSite === 'same-origin' &&
+              (isValidSessionRequest(req, sessionToken) || allowUnauthTest)));
+        const allowRawNodeFetch = !secFetchDest && (hasExplicitHeaderAuth || allowUnauthTest);
+        if (secFetchDest === 'document' || (secFetchDest !== 'iframe' && !allowSrcdocFetch && !allowRawNodeFetch)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error_code: 'iframe_preview_only',
+            error: 'Workspace HTML preview must be loaded inside a sandboxed iframe or authenticated preview loader.',
+          });
+        }
         const resolved = resolveConfinedChatDeliverable(wsHtmlPrevMatch[1], url.searchParams.get('path'));
         if (!resolved.ok) return sendJson(res, resolved.status, { error: resolved.error });
         const extH = path.extname(resolved.realFile).toLowerCase();
         if (extH !== '.html' && extH !== '.htm') return sendJson(res, 415, { error: 'Target file is not an HTML document.' });
-        const buf = fs.readFileSync(resolved.realFile);
+        const rawHtml = fs.readFileSync(resolved.realFile, 'utf8');
+        const inlineCspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\">";
+        const dtMatch = rawHtml.match(/^\uFEFF?\s*<!doctype[^>]*>/i);
+        const buf = Buffer.from(dtMatch ? `${rawHtml.slice(0, dtMatch[0].length)}${inlineCspMeta}${rawHtml.slice(dtMatch[0].length)}` : `${inlineCspMeta}${rawHtml}`, 'utf8');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': buf.length,
@@ -2847,7 +3290,7 @@ export function createGoblinServer(overrides = {}) {
           'Referrer-Policy': 'no-referrer',
           'Cross-Origin-Resource-Policy': 'same-origin',
           'Cache-Control': 'private, no-cache',
-          'Content-Security-Policy': "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'",
+          'Content-Security-Policy': "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'",
         });
         res.end(buf);
         return;
@@ -2857,7 +3300,7 @@ export function createGoblinServer(overrides = {}) {
       if (wsDelivPrevMatch && method === 'GET') {
         const resolved = resolveConfinedChatDeliverable(wsDelivPrevMatch[1], url.searchParams.get('path'));
         if (!resolved.ok) return sendJson(res, resolved.status, { error: resolved.error });
-        const buf = fs.readFileSync(resolved.realFile);
+        const buf = await fs.promises.readFile(resolved.realFile);
         const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
         const ext = path.extname(resolved.filename).toLowerCase();
         const archFmt = detectArchiveFormat(resolved.filename);
@@ -2869,7 +3312,7 @@ export function createGoblinServer(overrides = {}) {
           sha256,
         };
         if (ext === '.pdf') {
-          let pdf = extractPdfViaQuartz(resolved.realFile);
+          let pdf = await extractPdfViaQuartzAsync(resolved.realFile);
           if (!pdf.ok) pdf = extractPdfTextCrossPlatformFallback(buf);
           return sendJson(res, 200, {
             ...base,
@@ -2882,7 +3325,7 @@ export function createGoblinServer(overrides = {}) {
         }
         if (ext === '.xlsx' || ext === '.csv' || ext === '.tsv') {
           if (ext === '.xlsx') {
-            const parsed = extractXlsxStructured(buf);
+            const parsed = await extractOoxmlOrArchiveAsync(buf, resolved.filename, 'xlsx_structured');
             const sheets = parsed.ok
               ? parsed.sheets.map((sh) => ({
                   name: sh.name,
@@ -2904,12 +3347,15 @@ export function createGoblinServer(overrides = {}) {
           });
         }
         if (ext === '.docx' || ext === '.doc' || ext === '.rtf' || ext === '.odt' || ext === '.pptx') {
-          const docRes =
-            ext === '.pptx'
-              ? extractPptxText(buf)
-              : ext === '.docx'
-                ? (extractDocxText(buf).ok ? extractDocxText(buf) : extractDocViaTextutil(resolved.realFile))
-                : extractDocViaTextutil(resolved.realFile);
+          let docRes;
+          if (ext === '.pptx') {
+            docRes = await extractOoxmlOrArchiveAsync(buf, resolved.filename, 'pptx');
+          } else if (ext === '.docx') {
+            const dx = await extractOoxmlOrArchiveAsync(buf, resolved.filename, 'docx');
+            docRes = dx.ok ? dx : await extractDocViaTextutilAsync(resolved.realFile);
+          } else {
+            docRes = await extractDocViaTextutilAsync(resolved.realFile);
+          }
           return sendJson(res, 200, {
             ...base,
             kind: 'document',
@@ -2919,7 +3365,7 @@ export function createGoblinServer(overrides = {}) {
           });
         }
         if (archFmt) {
-          const archRes = extractArchiveStructured(buf, resolved.filename);
+          const archRes = await extractArchiveStructuredAsync(buf, resolved.filename);
           return sendJson(res, 200, {
             ...base,
             kind: 'archive',
@@ -2964,8 +3410,6 @@ export function createGoblinServer(overrides = {}) {
         res.end(buf);
         return;
       }
-
-      // ---- Structured Chronological Conversation Export (Copy All) ----
       const exportMatch = pathname.match(/^\/api\/chats\/([^/]+)\/export$/);
       if (exportMatch && method === 'GET') {
         const chatId = decodeURIComponent(exportMatch[1]);
@@ -3020,8 +3464,6 @@ export function createGoblinServer(overrides = {}) {
         }
         return sendJson(res, 200, { ok: true, ...exported });
       }
-
-      // ---- Attachments (Local Ingestion) ----
       const attListMatch = pathname.match(/^\/api\/chats\/([^/]+)\/attachments$/);
       if (attListMatch && method === 'POST') {
         const chatId = decodeURIComponent(attListMatch[1]);
@@ -3034,7 +3476,7 @@ export function createGoblinServer(overrides = {}) {
           return sendJson(res, 400, { error: 'Attachment content_base64 is required.' });
         }
         const buffer = Buffer.from(body.content_base64, 'base64');
-        const att = ingestAttachment({
+        const att = await ingestAttachmentAsync({
           db,
           config,
           chatId,
@@ -3044,7 +3486,6 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, 201, { attachment: serializeAttachmentSummary(att) });
       }
-
       const attReadMatch = pathname.match(/^\/api\/chats\/([^/]+)\/attachments\/([^/]+)\/read$/);
       if (attReadMatch && method === 'GET') {
         const chatId = decodeURIComponent(attReadMatch[1]);
@@ -3057,7 +3498,7 @@ export function createGoblinServer(overrides = {}) {
           const n = Number(raw);
           return Number.isInteger(n) ? n : null;
         };
-        const result = readChatAttachment({
+        const result = await readChatAttachmentAsync({
           db,
           config,
           chatId,
@@ -3071,7 +3512,6 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, result.ok ? 200 : result.error_code === 'attachment_not_found' ? 404 : 400, result);
       }
-
       const attDelMatch = pathname.match(/^\/api\/chats\/([^/]+)\/attachments\/([^/]+)$/);
       if (attDelMatch && method === 'DELETE') {
         const chatId = decodeURIComponent(attDelMatch[1]);
@@ -3081,8 +3521,6 @@ export function createGoblinServer(overrides = {}) {
         deleteAttachmentFile(deleted);
         return sendJson(res, 200, { deleted: true, id: attId });
       }
-
-      // ---- Explicit Stable Workspace Selection for a Chat ----
       const wsMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace$/);
       if (wsMatch && method === 'POST') {
         const chatId = decodeURIComponent(wsMatch[1]);
@@ -3094,26 +3532,29 @@ export function createGoblinServer(overrides = {}) {
         const body = await readJsonBody(req);
         let targetDir;
         if (body.path && typeof body.path === 'string' && body.path.trim()) {
-          targetDir = resolveWorkspaceRoot(body.path.trim(), { createIfMissing: Boolean(body.create) });
+          const approved = resolveApprovedHostDirectory(body.path.trim(), {
+            profileDir: config.profileDir,
+            allowCreateNewLeaf: Boolean(body.create),
+            allowCreateMissing: Boolean(body.create),
+          });
+          targetDir = resolveWorkspaceRoot(approved.canonical_path, {
+            createIfMissing: Boolean(body.create && approved.will_create_directory),
+          });
         } else {
           const folder = sanitizeFolderName(body.folder_name) || `chat-${chat.id.slice(-8)}`;
           fs.mkdirSync(config.workspaceBase, { recursive: true, mode: 0o700 });
           const candidate = path.join(config.workspaceBase, folder);
           targetDir = resolveWorkspaceRoot(candidate, { createIfMissing: true });
         }
-
-        // Changing root (INCLUDING null -> bound!) revokes old workspace grant and invalidates pending plans
         const prevWs = chat.workspace_root || null;
         if (prevWs !== targetDir) {
           if (prevWs) authority.revokeChatWorkspace(chatId);
-          const rev = authority.revokePendingPlansForChat({
+          authority.revokePendingPlansForChat({
             chatId,
             reason: 'workspace_root_changed',
             bumpGeneration: true,
           });
-          if (rev.revoked_plan_ids.length > 0) {
-            runtime.finalizeWaitingTurnsCancelled(chatId, 'workspace_root_changed');
-          }
+          runtime.finalizeWaitingTurnsCancelled(chatId, 'workspace_root_changed');
         }
         const updated = db.updateChat(chatId, { workspace_root: targetDir });
         return sendJson(res, 200, {
@@ -3125,7 +3566,6 @@ export function createGoblinServer(overrides = {}) {
           }),
         });
       }
-
       const grantMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace-grant$/);
       if (grantMatch && method === 'POST') {
         const chatId = decodeURIComponent(grantMatch[1]);
@@ -3176,7 +3616,6 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, 200, { revoked: true });
       }
-
       const wsTreeMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace\/tree$/);
       if (wsTreeMatch && method === 'GET') {
         const chatId = decodeURIComponent(wsTreeMatch[1]);
@@ -3253,7 +3692,6 @@ export function createGoblinServer(overrides = {}) {
             topCount += 1;
           }
         }
-        // Breadth-first 1-level peek into top-level directories so one huge subfolder never hides top-level files!
         for (const { full, subItems } of topDirsToExpand) {
           if (entries.length >= TOTAL_MAX) {
             truncated = true;
@@ -3292,7 +3730,6 @@ export function createGoblinServer(overrides = {}) {
           entries,
         });
       }
-
       const wsPreviewMatch = pathname.match(/^\/api\/chats\/([^/]+)\/workspace\/preview$/);
       if (wsPreviewMatch && method === 'GET') {
         const chatId = decodeURIComponent(wsPreviewMatch[1]);
@@ -3321,7 +3758,6 @@ export function createGoblinServer(overrides = {}) {
           content: isBinary ? null : slice.toString('utf8'),
         });
       }
-
       const delListMatch = pathname.match(/^\/api\/chats\/([^/]+)\/deletions$/);
       if (delListMatch && method === 'GET') {
         const chatId = decodeURIComponent(delListMatch[1]);
@@ -3332,7 +3768,6 @@ export function createGoblinServer(overrides = {}) {
           : [];
         return sendJson(res, 200, { deletions });
       }
-
       const delRestoreMatch = pathname.match(/^\/api\/chats\/([^/]+)\/deletions\/([^/]+)\/restore$/);
       if (delRestoreMatch && method === 'POST') {
         const chatId = decodeURIComponent(delRestoreMatch[1]);
@@ -3358,24 +3793,22 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, 200, { ok: true, restored });
       }
-
-      // ---- Resolve Pending Approval Plan (SSE continuation) ----
       const apprMatch = pathname.match(/^\/api\/chats\/([^/]+)\/approvals\/([^/]+)$/);
-      if (apprMatch && method === 'POST') {
-        const chatId = decodeURIComponent(apprMatch[1]);
-        const planId = decodeURIComponent(apprMatch[2]);
+      const directPlanMatch = !apprMatch ? pathname.match(/^\/api\/plans\/([^/]+)\/decide$/) : null;
+      if ((apprMatch || directPlanMatch) && method === 'POST') {
+        const planId = decodeURIComponent(apprMatch ? apprMatch[2] : directPlanMatch[1]);
         const body = await readJsonBody(req);
         const decision = String(body.decision || '');
-
         if (!toolExecutor) {
           return sendJson(res, 400, { error: 'Tools are not enabled on this server.' });
         }
-
-        // Pre-validate existence, active run lock, generation, and terminal status BEFORE upgrading to SSE
         const existingPlan = authority.getPlan(planId);
+        const chatId = apprMatch ? decodeURIComponent(apprMatch[1]) : (existingPlan?.chat_id || '');
         if (!existingPlan || existingPlan.chat_id !== chatId) {
           return sendJson(res, 404, { error_code: 'plan_not_found', error: 'Approval plan not found for this chat.' });
         }
+        const decidedAtMs = Date.now();
+        const decisionReceiptId = `rcpt_${planId}_${decision}_${decidedAtMs}`;
         if (runtime.isRunning(chatId)) {
           return sendJson(res, 409, {
             error_code: 'chat_already_running',
@@ -3456,6 +3889,7 @@ export function createGoblinServer(overrides = {}) {
             Number(ownerChat.lifecycle_generation || 1) !== Number(existingPlan.lifecycle_generation || 1);
           if (existingPlan.expires_at && Date.now() > Date.parse(existingPlan.expires_at)) {
             const expTs = new Date().toISOString();
+            const expPayload = JSON.stringify({ ok: false, error_code: 'plan_expired', file_modified: false });
             db.db
               .prepare(
                 `UPDATE operation_plans
@@ -3463,11 +3897,21 @@ export function createGoblinServer(overrides = {}) {
                      result_json = COALESCE(result_json, ?)
                  WHERE id = ? AND status = 'pending'`,
               )
-              .run(
-                expTs,
-                JSON.stringify({ ok: false, error_code: 'plan_expired', file_modified: false }),
-                existingPlan.id,
-              );
+              .run(expTs, expPayload, existingPlan.id);
+            db.db
+              .prepare(`UPDATE tool_calls SET status = 'failed', error_code = 'plan_expired', observation_json = ? WHERE id = ? AND status = 'waiting_approval'`)
+              .run(expPayload, existingPlan.call_id);
+            if (ownerTurn && ownerTurn.status === 'waiting_approval') {
+              const remPlans = db.db
+                .prepare(`SELECT COUNT(*) AS cnt FROM operation_plans WHERE turn_id = ? AND status IN ('pending', 'executing')`)
+                .get(ownerTurn.id)?.cnt;
+              if (Number(remPlans || 0) === 0) {
+                const failedTurn = db.updateTurn(ownerTurn.id, {
+                  status: 'failed', error_code: 'plan_expired', error_message: 'Pending approval plan expired before decision.', completed_at: expTs,
+                });
+                runtime.emitGlobalEvent('turn_error', { chat_id: chatId, turn: failedTurn, error_code: 'plan_expired', message: failedTurn.error_message });
+              }
+            }
             db.recordLifecycleEvent({
               chatId,
               turnId: existingPlan.turn_id,
@@ -3501,24 +3945,22 @@ export function createGoblinServer(overrides = {}) {
             });
           }
         }
-
         if (existingPlan.status === 'pending' && decision !== 'deny' && existingPlan.proposed_payload?.pin_required === true) {
-          const existingVerifier = secretStore.getSecret(ACTION_PIN_SECRET_KEY);
-          if (!existingVerifier && body.set_action_pin === true) {
-            const rawPin = String(body.action_pin || '').trim();
-            if (!isValidActionPin(rawPin)) {
-              return sendJson(res, 400, { ok: false, error_code: 'invalid_action_pin_format', error: 'Action PIN must be 4 to 6 numeric digits (0-9).' });
-            }
-            secretStore.setSecret(ACTION_PIN_SECRET_KEY, hashActionPin(rawPin));
-          } else if (!existingVerifier) {
-            return sendJson(res, 403, { ok: false, error_code: 'action_pin_not_configured', error: 'Set a 4–6 digit Action PIN first to approve this PIN-protected action.' });
-          } else if (existingVerifier && !verifyActionPin(String(body.action_pin || ''), existingVerifier)) {
-            return sendJson(res, 403, { ok: false, error_code: 'invalid_action_pin', error: 'Valid 4–6 digit Action PIN is required to approve this high-risk action.' });
+          const pinGate = evaluateActionPinGate({
+            suppliedPin: body.action_pin ?? req.headers['x-action-pin'] ?? '',
+            allowInlineEnroll: true,
+            setActionPinFlag: body.set_action_pin === true,
+            requirePinWhenUnenrolled: true,
+            unconfiguredCode: 'action_pin_not_configured',
+            unconfiguredMessage: 'Set a 4–6 digit Action PIN first to approve this PIN-protected action.',
+            invalidCode: 'invalid_action_pin',
+            invalidMessage: 'Valid 4–6 digit Action PIN is required to approve this high-risk action.',
+          });
+          if (!pinGate.ok) {
+            return sendJson(res, pinGate.status, pinGate.payload);
           }
         }
-
         if (body.mode === 'async') {
-          // Async mode: claim approval synchronously & run detached on server while streaming over /api/events!
           toolExecutor
             .resolveApprovalAndResume({
               chatId,
@@ -3547,10 +3989,38 @@ export function createGoblinServer(overrides = {}) {
             plan_id: planId,
             turn_id: existingPlan.turn_id,
             decision,
+            decision_receipt_id: decisionReceiptId,
+            decided_at_ms: decidedAtMs,
             active_owner: runtime.getActiveLifecycleOwner(chatId),
           });
         }
-
+        if (directPlanMatch && body.mode !== 'sse') {
+          const out = await toolExecutor.resolveApprovalAndResume({
+            chatId,
+            planId,
+            decision,
+            grantChatCommand: Boolean(body.grant_chat_command),
+            grantChatSandbox: Boolean(body.grant_chat_sandbox),
+            grantWorkspaceEdits: Boolean(body.grant_workspace_edits),
+            authorizeSkillRead: Boolean(body.authorize_skill_read),
+            grantChatSkillWrites: Boolean(body.grant_chat_skill_writes),
+            approveBatch: Boolean(body.approve_batch),
+            chatRuntime: runtime,
+            onEvent: () => {},
+          });
+          const updatedPlan = authority.getPlan(planId);
+          return sendJson(res, 200, {
+            ok: true,
+            chat_id: chatId,
+            plan_id: planId,
+            turn_id: existingPlan.turn_id,
+            decision,
+            decision_receipt_id: updatedPlan?.result?.decision_receipt_id || decisionReceiptId,
+            decided_at_ms: decidedAtMs,
+            plan: updatedPlan,
+            turn: out || null,
+          });
+        }
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -3558,17 +4028,14 @@ export function createGoblinServer(overrides = {}) {
           ...getSecurityHeaders(),
         });
         res.flushHeaders?.();
-
         let closed = false;
         res.on('close', () => {
           closed = true;
         });
-
         const sendEvent = (eventName, payload) => {
           if (closed || res.writableEnded) return;
           res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
         };
-
         try {
           await toolExecutor.resolveApprovalAndResume({
             chatId,
@@ -3593,7 +4060,6 @@ export function createGoblinServer(overrides = {}) {
         }
         return;
       }
-
       if (method === 'GET' && pathname === '/api/notifications') return sendJson(res, 200, { ok: true, ...getNotificationsSnapshot() });
       if (method === 'POST' && pathname === '/api/notifications/pump') return sendJson(res, 200, await pumpDueFollowups());
       if (method === 'POST' && pathname === '/api/notifications/ack') {
@@ -3646,7 +4112,6 @@ export function createGoblinServer(overrides = {}) {
         }
         return sendJson(res, 200, { ok: true, turn_id: turnId, feedback: updatedTurn.feedback, feedback_reason: updatedTurn.feedback_reason, style_pref_saved, style_pref_deleted });
       }
-      // ---- Continue paused needs_continuation turn (SSE) ----
       const contMatch = pathname.match(/^\/api\/chats\/([^/]+)\/turns\/([^/]+)\/continue$/);
       if (contMatch && method === 'POST') {
         const chatId = decodeURIComponent(contMatch[1]);
@@ -3661,7 +4126,6 @@ export function createGoblinServer(overrides = {}) {
         if (turn.status !== 'needs_continuation' && !isResumablePartial) {
           return sendJson(res, 409, { error: `Turn is not paused for continuation (status=${turn.status}).` });
         }
-
         if (body.mode === 'async') {
           if (runtime.isRunning(chatId)) {
             return sendJson(res, 409, { error_code: 'chat_already_running', error: 'A turn is already running in this chat.' });
@@ -3681,7 +4145,6 @@ export function createGoblinServer(overrides = {}) {
             active_owner: runtime.getActiveLifecycleOwner(chatId),
           });
         }
-
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -3689,7 +4152,6 @@ export function createGoblinServer(overrides = {}) {
           ...getSecurityHeaders(),
         });
         res.flushHeaders?.();
-
         let closed = false;
         res.on('close', () => {
           closed = true;
@@ -3710,15 +4172,12 @@ export function createGoblinServer(overrides = {}) {
         }
         return;
       }
-
-      // ---- Server-Persisted FIFO Dispatch Queue (never alters pending plan authority) ----
       const queueResumeMatch = pathname.match(/^\/api\/chats\/([^/]+)\/queue\/resume$/);
       if (queueResumeMatch && method === 'POST') {
         const chatId = decodeURIComponent(queueResumeMatch[1]);
         const result = runtime.resumeQueue(chatId);
         return sendJson(res, 200, result);
       }
-
       const stopAndSendMatch = pathname.match(/^\/api\/chats\/([^/]+)\/stop-and-send$/);
       if (stopAndSendMatch && method === 'POST') {
         const chatId = decodeURIComponent(stopAndSendMatch[1]);
@@ -3733,7 +4192,6 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, 202, result);
       }
-
       const queueMatch = pathname.match(/^\/api\/chats\/([^/]+)\/queue$/);
       if (queueMatch) {
         const chatId = decodeURIComponent(queueMatch[1]);
@@ -3805,7 +4263,6 @@ export function createGoblinServer(overrides = {}) {
           });
         }
       }
-
       const queueItemMatch = pathname.match(/^\/api\/chats\/([^/]+)\/queue\/([^/]+)$/);
       if (queueItemMatch) {
         const chatId = decodeURIComponent(queueItemMatch[1]);
@@ -3844,8 +4301,6 @@ export function createGoblinServer(overrides = {}) {
           return sendJson(res, 200, { deleted: true, item: deleted, queue_items: db.listQueueItems(chatId) });
         }
       }
-
-      // ---- Monotonic Chat Lifecycle Audit Ledger ----
       const lcMatch = pathname.match(/^\/api\/chats\/([^/]+)\/lifecycle-events$/);
       if (lcMatch && method === 'GET') {
         const chatId = decodeURIComponent(lcMatch[1]);
@@ -3859,14 +4314,17 @@ export function createGoblinServer(overrides = {}) {
           events: db.listLifecycleEvents(chatId, { limit }),
         });
       }
-
-      // ---- Stream or Enqueue a chat message (async multi-chat OR legacy SSE) ----
-      const msgMatch = pathname.match(/^\/api\/chats\/([^/]+)\/messages$/);
+      const msgMatch = pathname.match(/^\/api\/chats\/([^/]+)\/(?:messages|send)$/);
       if (msgMatch && method === 'POST') {
         const chatId = decodeURIComponent(msgMatch[1]);
         const body = await readJsonBody(req);
         const userText = typeof body.text === 'string' ? body.text : '';
-        const pendingForAuto = body.attachment_ids === undefined ? db.listAttachmentsForChat(chatId).filter((a) => !a.turn_id) : [];
+        const retryFromTurnId = typeof body.retry_from_turn_id === 'string' && body.retry_from_turn_id.trim() ? body.retry_from_turn_id.trim() : null;
+        const prevRetryTurn = retryFromTurnId ? db.getTurn(retryFromTurnId) : null;
+        const sterileCloudConsult = Boolean(body.sterile_cloud_consult || prevRetryTurn?.disposition?.sterile_cloud_consult);
+        const confirmSterileDeictic = Boolean(body.confirm_sterile_deictic);
+        const retryAtts = retryFromTurnId && body.attachment_ids === undefined ? db.listAttachmentsForTurn(retryFromTurnId) : [];
+        const pendingForAuto = body.attachment_ids === undefined && retryAtts.length === 0 ? db.listAttachmentsForChat(chatId).filter((a) => !a.turn_id) : retryAtts;
         const attachmentIds = Array.isArray(body.attachment_ids) ? body.attachment_ids.map(String) : pendingForAuto.map((a) => a.id);
         const attachmentNames = Array.isArray(body.attachment_names) ? body.attachment_names.map(String) : pendingForAuto.map((a) => a.filename);
         const queueItemId = typeof body.queue_item_id === 'string' && body.queue_item_id ? body.queue_item_id : null;
@@ -3875,18 +4333,16 @@ export function createGoblinServer(overrides = {}) {
         }
         const chat = db.getChat(chatId);
         if (!chat) return sendJson(res, 404, { error: 'Chat not found.' });
-
-        // Part 2.3 Zero-LLM Setup Chat Interceptor: when 0 models are configured on this chat and no cloud key
-        // is configured for a cloud chat, never fail with a raw LLM/model error — run deterministic local scan,
-        // auto-connect if LM Studio (:1234), llama-server (:8080), or Ollama (:11434) is now ready, and reply cleanly!
         const livePreSettings = db.getSettings();
         const effChatProvider = String(chat.provider || livePreSettings.default_provider || 'ollama').toLowerCase();
         const effChatModel =
           chat.selected_model ||
-          (!isCloudProvider(effChatProvider) &&
-          (!livePreSettings.default_provider || livePreSettings.default_provider === effChatProvider)
-            ? livePreSettings.default_model
-            : null);
+          (effChatProvider === 'vool_cloud'
+            ? 'vool/mind'
+            : !isCloudProvider(effChatProvider) &&
+                (!livePreSettings.default_provider || livePreSettings.default_provider === effChatProvider)
+              ? livePreSettings.default_model
+              : null);
         if (!effChatModel && !(effChatProvider === 'openrouter' && openRouter.isConfigured())) {
           const scan = await scanLocalSetup({
             ollama,
@@ -3904,7 +4360,6 @@ export function createGoblinServer(overrides = {}) {
                 try {
                   db.updateSettings({ local_openai_base_url: scan.ready_base_url });
                 } catch {
-                  // ignore
                 }
               }
             }
@@ -3977,11 +4432,9 @@ export function createGoblinServer(overrides = {}) {
             setup_scan: scan,
           });
           runtime.emitGlobalEvent('chats_changed', { chat_id: chatId });
-
           if (body.close_paused_continuation === true && !runtime.isRunning(chatId) && runtime.getActiveLifecycleOwner(chatId).phase === 'needs_continuation') {
           runtime.cancelChat(chatId, { reason: 'superseded_by_new_message' });
         }
-
         if (body.mode === 'async' || body.enqueue_if_busy === true) {
             return sendJson(res, 200, {
               action: 'setup_intercepted',
@@ -3995,7 +4448,6 @@ export function createGoblinServer(overrides = {}) {
               scheduler: runtime.getSchedulerSnapshot(),
             });
           }
-
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-cache, no-transform',
@@ -4029,11 +4481,9 @@ export function createGoblinServer(overrides = {}) {
           res.end();
           return;
         }
-
         if (body.close_paused_continuation === true && !runtime.isRunning(chatId) && runtime.getActiveLifecycleOwner(chatId).phase === 'needs_continuation') {
           runtime.cancelChat(chatId, { reason: 'superseded_by_new_message' });
         }
-
         if (body.mode === 'async' || body.enqueue_if_busy === true) {
           const result = runtime.submitMessageAsync({
             chatId,
@@ -4041,10 +4491,12 @@ export function createGoblinServer(overrides = {}) {
             attachmentIds,
             attachmentNames,
             clientRequestId: typeof body.client_request_id === 'string' ? body.client_request_id : null,
+            retryFromTurnId,
+            sterileCloudConsult,
+            confirmSterileDeictic,
           });
           return sendJson(res, 202, result);
         }
-
         const activeOwner = runtime.getActiveLifecycleOwner(chatId);
         if (activeOwner.active) {
           return sendJson(res, 409, {
@@ -4058,7 +4510,6 @@ export function createGoblinServer(overrides = {}) {
             active_owner: activeOwner,
           });
         }
-
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
@@ -4066,23 +4517,23 @@ export function createGoblinServer(overrides = {}) {
           ...getSecurityHeaders(),
         });
         res.flushHeaders?.();
-
         let closed = false;
         res.on('close', () => {
           closed = true;
         });
-
         const sendEvent = (eventName, payload) => {
           if (closed || res.writableEnded) return;
           res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
         };
-
         try {
           await runtime.runTurn({
             chatId,
             userText,
             attachmentIds,
             queueItemId,
+            retryFromTurnId,
+            sterileCloudConsult,
+            confirmSterileDeictic,
             onEvent: sendEvent,
           });
         } catch (err) {
@@ -4097,8 +4548,6 @@ export function createGoblinServer(overrides = {}) {
         }
         return;
       }
-
-      // ---- Cancel in-flight turn or waiting approval (targets ONLY named chat/turn; awaits clean quiescence) ----
       const cancelMatch = pathname.match(/^\/api\/chats\/([^/]+)\/(?:cancel|stop)$/);
       if (cancelMatch && method === 'POST') {
         const chatId = decodeURIComponent(cancelMatch[1]);
@@ -4110,8 +4559,6 @@ export function createGoblinServer(overrides = {}) {
         });
         return sendJson(res, 200, result);
       }
-
-      // ---- Turn details / lossless evidence ledger ----
       const turnMatch = pathname.match(/^\/api\/turns\/([^/]+)\/details$/);
       if (turnMatch && method === 'GET') {
         const turnId = decodeURIComponent(turnMatch[1]);
@@ -4122,7 +4569,6 @@ export function createGoblinServer(overrides = {}) {
         const plans = authority.listPlansForTurn(turnId);
         return sendJson(res, 200, { turn, provider_calls, tool_calls, plans });
       }
-
       return sendJson(res, 404, { error: 'Not found.' });
     } catch (err) {
       const code =
@@ -4153,7 +4599,6 @@ export function createGoblinServer(overrides = {}) {
       }
     }
   });
-
   return {
     server,
     config,
@@ -4161,6 +4606,7 @@ export function createGoblinServer(overrides = {}) {
     secretStore,
     ollama,
     openRouter,
+    voolCloud,
     localOpenAi,
     vault,
     authority,
@@ -4182,6 +4628,7 @@ export function createGoblinServer(overrides = {}) {
           server.off('error', reject);
           const addr = server.address();
           const actualPort = typeof addr === 'object' && addr ? addr.port : config.port;
+          db.getSelfPort = () => actualPort;
           if (typeof authority.setBlockedLoopbackPorts === 'function') {
             authority.setBlockedLoopbackPorts([actualPort]);
           }
@@ -4189,7 +4636,6 @@ export function createGoblinServer(overrides = {}) {
           try {
             extensionManager.syncManagedSkillsOnBoot?.();
           } catch {
-            // Non-fatal boot sync
           }
           if (!isTestEphemeral || overrides.autoProvisionSavedKeys) {
             Promise.resolve()
@@ -4208,8 +4654,17 @@ export function createGoblinServer(overrides = {}) {
               })
               .catch(() => {});
           }
-          // Safely recover clean never-started auto_dispatch queued requests after restart
           runtime.recoverQueuedOnStartup();
+          if (isTauriDesktopShell) {
+            writeTauriDesktopInstanceFile({
+              tauriInstanceFile,
+              launchInstanceId,
+              actualPort,
+              config,
+              sessionToken,
+              startedAt,
+            });
+          }
           resolve({
             host: config.host,
             port: actualPort,
@@ -4231,19 +4686,19 @@ export function createGoblinServer(overrides = {}) {
         client.close();
       }
       sseClients.clear();
-      await runtime.shutdown({ waitMs: 1500 });
+      await runtime.shutdown({ waitMs: 900 });
       try {
         extensionManager.shutdown();
       } catch {
-        // ignore
       }
+      if (isTauriDesktopShell) removeOwnTauriDesktopInstanceFile(tauriInstanceFile, launchInstanceId);
       await new Promise((resolve) => {
         server.closeAllConnections?.();
         server.close(() => {
           try {
+            db.db?.exec?.('PRAGMA wal_checkpoint(TRUNCATE);');
             db.close();
           } catch {
-            // ignore
           }
           resolve();
         });
@@ -4251,8 +4706,6 @@ export function createGoblinServer(overrides = {}) {
     },
   };
 }
-
-// Direct CLI execution entrypoint (resolves symlinks/junctions such as /tmp -> /private/tmp and Windows drive-letter casing)
 export function isDirectCliEntry(metaUrl = import.meta.url, argv1 = process.argv[1], platform = process.platform) {
   if (!argv1) return false;
   if (platform === 'win32' && process.platform !== 'win32') {
@@ -4269,25 +4722,6 @@ export function isDirectCliEntry(metaUrl = import.meta.url, argv1 = process.argv
     return platform === 'win32' ? metaUrl.toLowerCase() === fallbackHref.toLowerCase() : metaUrl === fallbackHref;
   }
 }
-
-function readStdinHandshake() {
-  if (process.env.GOBLIN_IPC_HANDSHAKE !== 'stdin') return Promise.resolve({});
-  return new Promise((resolve, reject) => {
-    let buf = '';
-    const cleanup = () => { clearTimeout(timer); process.stdin.off('data', onData); process.stdin.off('end', onEnd); process.stdin.pause(); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('Timed out waiting for GOBLIN_IPC_HANDSHAKE on stdin')); }, 3000);
-    const onEnd = () => { cleanup(); reject(new Error('stdin closed before GOBLIN_IPC_HANDSHAKE completed')); };
-    const onData = (chunk) => {
-      buf += chunk.toString('utf8');
-      const nl = buf.indexOf('\n');
-      if (nl !== -1) { cleanup(); try { resolve(JSON.parse(buf.slice(0, nl).trim() || '{}')); } catch (e) { reject(e); } }
-    };
-    process.stdin.on('data', onData);
-    process.stdin.once('end', onEnd);
-    process.stdin.resume();
-  });
-}
-
 const isMain = isDirectCliEntry();
 if (isMain) {
   Promise.all([readStdinHandshake(), verifyRuntimePrerequisites()])
@@ -4326,7 +4760,6 @@ if (isMain) {
       if (process.platform === 'win32') {
         process.once('SIGBREAK', shutdown);
       }
-      // Desktop sidecar lifecycle guarantee: exit cleanly if parent desktop shell dies (even on SIGTERM/SIGKILL)
       if (process.env.GOBLIN_DESKTOP_SHELL === 'tauri-v2') {
         process.stdin.resume();
         process.stdin.once('end', shutdown);

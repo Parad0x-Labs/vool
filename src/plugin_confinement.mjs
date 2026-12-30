@@ -5,10 +5,19 @@ import path from 'node:path';
 export const SEATBELT_BIN = '/usr/bin/sandbox-exec';
 export const EXTRA_POSIX_PATH_DIRS = Object.freeze(['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']);
 export const SENSITIVE_HOME_SUBPATHS = Object.freeze([
-  '.ssh', '.aws', '.gnupg', '.config/gcloud', '.kube', 'Library/Keychains',
+  '.ssh', '.aws', '.gnupg', '.config/gcloud', '.config/solana', '.foundry', '.kube',
+  '.npmrc', '.netrc', '.pypirc', '.git-credentials', '.docker', '.config/gh', '.password-store', 'Library/Keychains',
 ]);
 
-export const escapeSeatbeltString = (str) => String(str || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+export function escapeSeatbeltString(str) {
+  const raw = String(str ?? '');
+  if (/[\0\r\n]/.test(raw)) {
+    throw new Error('Invalid control character (NUL/CR/LF) in Seatbelt SBPL path.');
+  }
+  return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+export const escapeSbplPath = escapeSeatbeltString;
 
 export function resolvePosixExecutableInPath(rawCmd, envPath = process.env.PATH) {
   const cmd = String(rawCmd || '').trim();
@@ -30,7 +39,7 @@ export function resolvePosixExecutableInPath(rawCmd, envPath = process.env.PATH)
   return cmd;
 }
 
-function bothPaths(p) {
+export function bothPaths(p) {
   const out = new Set();
   if (!p) return out;
   const abs = path.resolve(p);
@@ -54,19 +63,21 @@ export function buildBlockedLoopbackPortRules(ports = []) {
 
 export function buildSensitiveReadDenyRules({ homeDir = os.homedir(), profileDir = null } = {}) {
   const lines = ['(deny file-read* file-write* (subpath "/Applications/VOOL.app/Contents/Resources/runtime"))'];
-  for (const h of bothPaths(homeDir)) {
+  for (const rawH of bothPaths(homeDir)) {
+    const h = String(rawH).replace(/\\/g, '/');
     for (const rel of SENSITIVE_HOME_SUBPATHS) {
-      lines.push(`(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.join(h, rel))}"))`);
+      lines.push(`(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.posix.join(h, rel))}"))`);
     }
   }
-  for (const p of bothPaths(profileDir)) {
+  for (const rawP of bothPaths(profileDir)) {
+    const p = String(rawP).replace(/\\/g, '/');
     for (const f of ['goblin.sqlite', 'goblin.sqlite-wal', 'goblin.sqlite-shm', '.secrets.json']) {
-      lines.push(`(deny file-read* file-write* (literal "${escapeSeatbeltString(path.join(p, f))}"))`);
+      lines.push(`(deny file-read* file-write* (literal "${escapeSeatbeltString(path.posix.join(p, f))}"))`);
     }
     const rxBase = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/"/g, '\\"');
     lines.push(
       `(deny file-read* file-write* (regex #"^${rxBase}/(goblin\\.sqlite.*|\\.secrets\\.json.*)$"))`,
-      ...['vault', 'skill-data', 'attachments', 'skills'].map((sub) => `(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.join(p, sub))}"))`),
+      ...['vault', 'skill-data', 'attachments', 'skills'].map((sub) => `(deny file-read* file-write* (subpath "${escapeSeatbeltString(path.posix.join(p, sub))}"))`),
     );
   }
   return lines;

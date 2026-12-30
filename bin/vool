@@ -1,0 +1,52 @@
+#!/usr/bin/env sh
+# VOOL CLI POSIX Launcher — prefers bundled VOOL.app sidecar Node when system node is missing or < 22.13
+set -eu
+
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  LINK_DIR="$(CDPATH= cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$LINK_DIR/$SOURCE" ;;
+  esac
+done
+BIN_DIR="$(CDPATH= cd -P "$(dirname "$SOURCE")" && pwd)"
+ENTRY="$BIN_DIR/vool.mjs"
+
+find_bundled_node() {
+  for cand in \
+    "$BIN_DIR/../../../../MacOS/vool-goblin-node" \
+    "$BIN_DIR/../../../../MacOS/vool-goblin-node-aarch64-apple-darwin" \
+    "$BIN_DIR/../../../../MacOS/vool-goblin-node-x86_64-apple-darwin" \
+    "$BIN_DIR/../../../../bin/vool-goblin-node" \
+    "$BIN_DIR/../../../MacOS/vool-goblin-node" \
+    "$BIN_DIR/../../../vool-goblin-node" \
+    "$BIN_DIR/../../vool-goblin-node" \
+    "/usr/lib/VOOL/vool-goblin-node" \
+    "/usr/lib/vool-goblin/vool-goblin-node" \
+    "/usr/bin/vool-goblin-node"
+  do
+    if [ -f "$cand" ] && [ -x "$cand" ]; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+sys_node_ok() {
+  command -v node >/dev/null 2>&1 || return 1
+  node -e "const p=process.versions.node.split('.').map(Number);process.exit(p[0]>22||(p[0]===22&&p[1]>=13)?0:1)" >/dev/null 2>&1
+}
+
+if sys_node_ok; then
+  exec node --no-warnings "$ENTRY" "$@"
+fi
+
+if BUNDLED_NODE="$(find_bundled_node)"; then
+  exec "$BUNDLED_NODE" --no-warnings "$ENTRY" "$@"
+fi
+
+echo "[ERROR] Node.js >= 22.13.0 (or bundled VOOL.app vool-goblin-node) is required to run vool." >&2
+exit 1

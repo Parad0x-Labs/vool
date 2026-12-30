@@ -37,13 +37,13 @@ import {
 } from '../../src/updater.mjs';
 
 test('V1.0-1: VOOL Goblin v1.0 release identity, Apache-2.0 + TRADEMARKS/SECURITY, and zero-LLM onboarding catalog safety', () => {
-  assert.equal(APP_VERSION, '1.0.9');
-  assert.equal(APP_NAME, 'VOOL Goblin v1.0');
+  assert.equal(APP_VERSION, '1.1.0');
+  assert.equal(APP_NAME, 'VOOL Goblin v1.1');
   assert.equal(DEFAULT_PORT, 41866);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'vool');
-  assert.equal(pkg.version, '1.0.9');
+  assert.equal(pkg.version, '1.1.0');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
@@ -2591,7 +2591,7 @@ test('V1.0-16 (v1.0.7 Zero-Friction Local LLM Bootstrap & Dynamic Cross-Drive Sc
       const pullTxt = await fetch(`${url}/api/ollama/pull`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'qwen3.5:9b', chat_id: chat.id, auto_select: true }),
+        body: JSON.stringify({ model: 'qwen3.5:9b', chat_id: chat.id, auto_select: true, confirm_oversized: true }),
       }).then((r) => r.text());
       assert.match(pullTxt, /Step 1\/2 · Downloading local Metal GPU engine/);
       assert.match(pullTxt, /"ok":true,"model":"qwen3\.5:9b"/);
@@ -2756,4 +2756,310 @@ test('V1.0-18 (v1.0.9 VRAM/RAM-Aware Local num_ctx Sizing & Pre-Stream HTTP 500 
   } finally {
     await new Promise((r) => mockSrv.close(r));
   }
+});
+
+test('V1.1-WIN-CUDA-1: SSD-over-HDD picker, WDDM free-VRAM tiering, Windows Commit Anti-Freeze Guard, instant 0xc0000409 OOM abort, DPAPI/Linux secret CLI & NTFS profile ACL lock', async () => {
+  const { pickBestWindowsStorageDrive } = await import('../../src/hardware_advisor.mjs');
+  const { OllamaClient } = await import('../../src/ollama.mjs');
+  const { ensureProfileDir } = await import('../../src/config.mjs');
+
+  // 1. SSD (D: 57 GB) beats larger spinning HDD (E: 282 GB)
+  const ssdFirst = pickBestWindowsStorageDrive({
+    systemDrive: 'C:',
+    listDrives: ['C:', 'D:', 'E:'],
+    driveMediaTypes: { 'C:': 'SSD', 'D:': 'SSD', 'E:': 'HDD' },
+    readFreeBytes: (r) => (r.startsWith('C:') ? 11 * 1024 ** 3 : r.startsWith('D:') ? 57 * 1024 ** 3 : 282 * 1024 ** 3),
+  });
+  assert.equal(ssdFirst.drive, 'D:');
+  assert.equal(ssdFirst.mediaType, 'SSD');
+  assert.equal(ssdFirst.modelsDir, 'D:\\Ollama\\models');
+
+  // 2. 3-column nvidia-smi (total + WDDM free < 7.3 GiB) keeps 16 GB RAM + 8 GB GTX 1080 Windows PC safe on qwen3.5:4b primary
+  const wddmAdvice = buildHardwareSetupAdvice({
+    platform: 'win32',
+    arch: 'x64',
+    totalRamBytes: 16 * 1024 ** 3,
+    nvidiaSmiOutput: 'NVIDIA GeForce GTX 1080, 8192, 7185',
+  });
+  assert.equal(wddmAdvice.tier_id, 'under_12gb');
+  assert.equal(wddmAdvice.recommendations.fast_everyday.tag, 'qwen3.5:4b');
+
+  // 3. Pre-load Windows Commit Anti-Freeze Guard + Instant 0xc0000409 host-OOM abort (0 freeze retries)
+  let chatCalls = 0;
+  const oomSrv = http.createServer((req, res) => {
+    if (req.url === '/api/ps') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ models: [] }));
+    }
+    if (req.url === '/api/chat') {
+      chatCalls += 1;
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'llama-server startup failed after projector CPU offload retry: exit status 0xc0000409: cpu_buffer_type_alloc_buffer' }));
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => oomSrv.listen(0, '127.0.0.1', r));
+  try {
+    const guarded = new OllamaClient(`http://127.0.0.1:${oomSrv.address().port}`, {
+      freeCommitProbe: () => Math.round(4.8 * 1024 ** 3),
+    });
+    await assert.rejects(
+      () => guarded.streamChat({ model: 'qwen3.5:9b', messages: [{ role: 'user', content: 'hi' }], options: { num_ctx: 24576 } }),
+      /Prevented Windows out-of-memory desktop freeze/,
+    );
+    assert.equal(chatCalls, 0, 'Must abort BEFORE touching Ollama when Windows commit is below 9B demand');
+
+    const unguarded = new OllamaClient(`http://127.0.0.1:${oomSrv.address().port}`, {
+      freeCommitProbe: () => Math.round(12 * 1024 ** 3),
+    });
+    await assert.rejects(
+      () => unguarded.streamChat({ model: 'qwen3.5:9b', messages: [{ role: 'user', content: 'hi' }], options: { num_ctx: 24576 } }),
+      /0xc0000409[\s\S]*System RAM \/ Windows commit exhausted/,
+    );
+    assert.equal(chatCalls, 1, 'Must NOT retry 8192 -> 4096 when weights/projector already exhausted Windows commit');
+  } finally {
+    await new Promise((r) => oomSrv.close(r));
+  }
+
+  // 4. Windows DPAPI Credential Manager CLI & Linux lowercase vool-goblin path
+  const winSecretCmd = buildOsSecretStoreCommand({ platform: 'win32', secretKey: 'exa_api_key' });
+  assert.equal(winSecretCmd.storage_backend, 'windows_dpapi_wincred');
+  assert.match(winSecretCmd.command, /VoolCredCli.*vool-desktop\/exa_api_key/);
+  assert.equal(winSecretCmd.command.includes('node -e'), false);
+  const linuxFileCmd = buildOsSecretStoreCommand({ platform: 'linux', secretKey: 'exa_api_key', hasSecretTool: false });
+  assert.match(linuxFileCmd.command, /\.local\/share\/vool-goblin\/profile\/\.secrets\.json/);
+
+  // 5. Windows NTFS profile inheritance lock uses universal SIDs (*S-1-5-18, *S-1-5-32-544) once
+  const tmpProf = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-ntfs-acl-'));
+  const aclCalls = [];
+  const prevUser = process.env.USERNAME;
+  process.env.USERNAME = 'alice_win_user';
+  try {
+    ensureProfileDir({ profileDir: tmpProf }, { platform: 'win32', execAcl: (bin, args) => aclCalls.push({ bin, args }) });
+    ensureProfileDir({ profileDir: tmpProf }, { platform: 'win32', execAcl: (bin, args) => aclCalls.push({ bin, args }) });
+    assert.equal(aclCalls.length, 1);
+    assert.ok(aclCalls[0].args.includes('/inheritance:r'));
+    assert.ok(aclCalls[0].args.includes('*S-1-5-18:(OI)(CI)F'));
+    assert.ok(aclCalls[0].args.includes('*S-1-5-32-544:(OI)(CI)F'));
+  } finally {
+    if (prevUser === undefined) delete process.env.USERNAME;
+    else process.env.USERNAME = prevUser;
+    fs.rmSync(tmpProf, { recursive: true, force: true });
+  }
+});
+
+test('V1.1-DRIVE-NSIS-1: Model Storage Drive Selector + Slow Spinning HDD Warning + Validated models_dir Pull + Branded Windows NSIS Installer & Win10 Fixes', async () => {
+  const {
+    listAvailableModelStorageDrives,
+    detectActiveModelsDriveWarning,
+    validateRequestedModelsDir,
+  } = await import('../../src/hardware_advisor.mjs');
+  const { OllamaClient } = await import('../../src/ollama.mjs');
+  const { findLocalChromiumBinary } = await import('../../src/web.mjs');
+  const { buildSanitizedEnv } = await import('../../src/shell.mjs');
+
+  // 1. Windows drive listing: D: SSD (57 GB) recommended over C: SSD (11 GB) and E: HDD (282 GB, is_slow_hdd: true + warning)
+  const winDrives = listAvailableModelStorageDrives({
+    platform: 'win32',
+    activeModelsDir: 'E:\\ollama\\models',
+    listDrives: ['C:', 'D:', 'E:'],
+    driveMediaTypes: { 'C:': 'SSD', 'D:': 'SSD', 'E:': 'HDD' },
+    readFreeBytes: (r) => (r.startsWith('C:') ? 11 * 1024 ** 3 : r.startsWith('D:') ? 57 * 1024 ** 3 : 282 * 1024 ** 3),
+  });
+  assert.equal(winDrives.length, 3);
+  const drvC = winDrives.find((d) => d.drive === 'C:');
+  const drvD = winDrives.find((d) => d.drive === 'D:');
+  const drvE = winDrives.find((d) => d.drive === 'E:');
+  assert.equal(drvC.recommended, false);
+  assert.equal(drvD.recommended, true);
+  assert.equal(drvD.media_type, 'SSD');
+  assert.equal(drvD.is_slow_hdd, false);
+  assert.equal(drvD.models_dir, 'D:\\Ollama\\models');
+  assert.match(drvD.label, /D:\\Ollama\\models · SSD · 57 GB free ★ Recommended/);
+  assert.equal(drvE.media_type, 'HDD');
+  assert.equal(drvE.is_slow_hdd, true);
+  assert.equal(drvE.is_active, true);
+  assert.equal(drvE.recommended, false);
+  assert.match(drvE.warning, /Spinning HDD selected — model cold loads take ~60–115s vs ~14s on SSD\. Switch to SSD for 5× faster startup\./);
+  assert.match(drvE.warning, /D: SSD/);
+
+  // NVMe beats SATA SSD when both have >= 10 GB free
+  const nvmeDrives = listAvailableModelStorageDrives({
+    platform: 'win32',
+    listDrives: ['C:', 'D:'],
+    driveMediaTypes: { 'C:': 'NVMe', 'D:': 'SSD' },
+    readFreeBytes: (r) => (r.startsWith('C:') ? 24 * 1024 ** 3 : 80 * 1024 ** 3),
+  });
+  assert.equal(nvmeDrives.find((d) => d.drive === 'C:').recommended, true);
+  assert.equal(nvmeDrives.find((d) => d.drive === 'C:').media_type, 'NVMe');
+
+  // POSIX mounts (/ + external SSD/HDD volumes)
+  const posixDrives = listAvailableModelStorageDrives({
+    platform: 'darwin',
+    env: { HOME: '/Users/alice' },
+    activeModelsDir: '/Volumes/BackupHDD/Ollama/models',
+    posixMounts: [
+      { drive: '/', root_path: '/', models_dir: '/Users/alice/.ollama/models', media_type: 'SSD', free_bytes: 42 * 1024 ** 3 },
+      { drive: '/Volumes/BackupHDD', root_path: '/Volumes/BackupHDD', models_dir: '/Volumes/BackupHDD/Ollama/models', media_type: 'HDD', free_bytes: 500 * 1024 ** 3 },
+    ],
+  });
+  assert.equal(posixDrives[0].recommended, true);
+  assert.equal(posixDrives[1].is_slow_hdd, true);
+  assert.equal(posixDrives[1].is_active, true);
+
+  // Active HDD warning reports faster available SSD drive (D: SSD)
+  const hddActiveWarn = detectActiveModelsDriveWarning({
+    storageDrives: winDrives,
+    activeModelsDir: 'E:\\ollama\\models',
+    platform: 'win32',
+  });
+  assert.ok(hddActiveWarn);
+  assert.match(hddActiveWarn, /D: SSD/);
+  assert.equal(
+    detectActiveModelsDriveWarning({ storageDrives: winDrives, activeModelsDir: 'D:\\Ollama\\models', platform: 'win32' }),
+    null,
+  );
+
+  // Models dir validation blocks unmounted drives & traversal while allowing mounted drive roots
+  assert.equal(validateRequestedModelsDir('D:\\Ollama\\models', { storageDrives: winDrives, platform: 'win32' }).ok, true);
+  assert.equal(validateRequestedModelsDir('Z:\\Ollama\\models', { storageDrives: winDrives, platform: 'win32' }).ok, false);
+  assert.equal(validateRequestedModelsDir('D:\\Ollama\\..\\Windows', { storageDrives: winDrives, platform: 'win32' }).ok, false);
+  assert.equal(validateRequestedModelsDir('\\\\evil\\share\\models', { storageDrives: winDrives, platform: 'win32' }).ok, false);
+
+  // 2. scanLocalSetup + POST /api/ollama/pull models_dir E2E validation & persistence
+  const mockOl = http.createServer(async (req, res) => {
+    if (req.url === '/api/version') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ version: '0.6.4' }));
+    }
+    if (req.url === '/api/tags' || req.url === '/api/ps') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ models: [{ name: 'qwen3.5:4b', size: 3_100_000_000 }] }));
+    }
+    if (req.url === '/api/pull') {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      res.write(JSON.stringify({ status: 'pulling manifest', completed: 50, total: 100 }) + '\n');
+      return res.end(JSON.stringify({ status: 'success', completed: 100, total: 100 }) + '\n');
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => mockOl.listen(0, '127.0.0.1', r));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vool-v11-drive-e2e-'));
+  const olUrl = `http://127.0.0.1:${mockOl.address().port}`;
+  const scanRes = await scanLocalSetup({
+    ollama: new OllamaClient(olUrl),
+    config: { ollamaUrl: olUrl, profileDir: path.join(tmp, 'prof') },
+    hardwareOverride: { platform: 'win32', arch: 'x64', totalRamBytes: 16 * 1024 ** 3 },
+    fsRootsOverride: {
+      applicationsDirs: [],
+      storageDrivesOpts: {
+        activeModelsDir: 'E:\\ollama\\models',
+        listDrives: ['C:', 'D:', 'E:'],
+        driveMediaTypes: { 'C:': 'SSD', 'D:': 'SSD', 'E:': 'HDD' },
+        readFreeBytes: (r) => (r.startsWith('C:') ? 11 * 1024 ** 3 : r.startsWith('D:') ? 57 * 1024 ** 3 : 282 * 1024 ** 3),
+      },
+    },
+  });
+  assert.equal(scanRes.storage_drives.length, 3);
+  assert.match(scanRes.active_models_drive_warning, /D: SSD/);
+
+  const srv = createGoblinServer({
+    port: 0,
+    profileDir: path.join(tmp, 'prof'),
+    workspaceBase: path.join(tmp, 'ws'),
+    ollamaUrl: olUrl,
+    secretStore: new SecretStore({ mode: 'memory' }),
+    hardwareAdviceOverride: { platform: 'win32', arch: 'x64', totalRamBytes: 16 * 1024 ** 3 },
+    storageDrivesOverride: winDrives,
+  });
+  const { url } = await srv.start();
+  try {
+    const badPull = await fetch(`${url}/api/ollama/pull`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'qwen3.5:4b', models_dir: 'Z:\\Unmounted\\models' }),
+    });
+    assert.equal(badPull.status, 400);
+    const badJson = await badPull.json();
+    assert.equal(badJson.error_code, 'invalid_models_dir');
+
+    const okPull = await fetch(`${url}/api/ollama/pull`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'qwen3.5:4b', models_dir: 'D:\\Ollama\\models' }),
+    });
+    assert.equal(okPull.status, 200);
+    const sseTxt = await okPull.text();
+    assert.match(sseTxt, /"models_dir":"D:\\\\Ollama\\\\models"/);
+    const locMeta = JSON.parse(fs.readFileSync(path.join(tmp, 'prof', 'engines', 'ollama-location.json'), 'utf8'));
+    assert.equal(locMeta.models_dir, 'D:\\Ollama\\models');
+  } finally {
+    await srv.stop();
+    await new Promise((r) => mockOl.close(r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 3. Windows 10 live fixes: PS 5.1 Get-PhysicalDisk DeviceId map, Windows Chromium finder, PATH case normalization & DPAPI vault fallback
+  const hwSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'hardware_advisor.mjs'), 'utf8');
+  assert.equal(hwSrc.includes('Get-PhysicalDisk -DiskNumber'), false, 'Get-PhysicalDisk -DiskNumber fails on Win10 PS 5.1');
+  assert.ok(hwSrc.includes('$m[[string]$_.DeviceId] = $_.MediaType'));
+
+  const winChrome = findLocalChromiumBinary({
+    platform: 'win32',
+    env: { 'ProgramFiles(x86)': 'C:\\Program Files (x86)' },
+    pathExists: (p) => p === 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  });
+  assert.equal(winChrome, 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe');
+
+  const sanEnv = buildSanitizedEnv(null);
+  assert.equal(typeof sanEnv.PATH, 'string');
+  assert.equal(Object.keys(sanEnv).filter((k) => k.toUpperCase() === 'PATH').length, 1);
+
+  const winCli = buildOsSecretStoreCommand({ platform: 'win32', secretKey: 'exa_api_key', serviceName: 'vool-qa-test' });
+  assert.match(winCli.command, /try\s*\{\s*\[VoolCredCli\]::Save/);
+  assert.match(winCli.command, /VOOL_PROFILE_DIR/);
+  assert.match(winCli.command, /"dpapi:"/);
+
+  // 4. Frontend DOM selector + HDD warning classes (0 innerHTML, 0 inline style="")
+  const appJs = fs.readFileSync(path.join(REPO_ROOT, 'public', 'app.js'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(REPO_ROOT, 'public', 'styles.css'), 'utf8');
+  assert.ok(appJs.includes('setup-model-drive-select') && appJs.includes('setup-hdd-warning-banner'));
+  assert.ok(stylesCss.includes('.setup-hdd-warning-banner'));
+
+  // 5. Branded Windows NSIS Installer config & 24-bit uncompressed BMP binary header validation
+  const tauriDir = path.join(REPO_ROOT, 'desktop', 'src-tauri');
+  const tauriConf = JSON.parse(fs.readFileSync(path.join(tauriDir, 'tauri.conf.json'), 'utf8'));
+  const nsisConf = tauriConf.bundle?.windows?.nsis;
+  assert.equal(nsisConf.sidebarImage, 'nsis/installer-sidebar.bmp');
+  assert.equal(nsisConf.headerImage, 'nsis/installer-header.bmp');
+  assert.equal(nsisConf.installerHooks, 'nsis/hooks.nsh');
+
+  const verify24BitUncompressedBmp = (relPath, expectedW, expectedH) => {
+    const buf = fs.readFileSync(path.join(tauriDir, relPath));
+    assert.equal(buf.toString('ascii', 0, 2), 'BM');
+    const rowStride = (expectedW * 3 + 3) & ~3;
+    const expectedSize = 54 + rowStride * expectedH;
+    assert.equal(buf.length, expectedSize);
+    assert.equal(buf.readUInt32LE(2), expectedSize);
+    assert.equal(buf.readUInt32LE(10), 54, 'bfOffBits must be 54');
+    assert.equal(buf.readUInt32LE(14), 40, 'BITMAPINFOHEADER biSize must be 40');
+    assert.equal(buf.readInt32LE(18), expectedW);
+    assert.equal(buf.readInt32LE(22), expectedH);
+    assert.equal(buf.readUInt16LE(26), 1, 'biPlanes must be 1');
+    assert.equal(buf.readUInt16LE(28), 24, 'biBitCount must be 24-bit');
+    assert.equal(buf.readUInt32LE(30), 0, 'biCompression must be 0 (BI_RGB uncompressed)');
+    assert.equal(buf.readUInt32LE(34), rowStride * expectedH);
+  };
+  verify24BitUncompressedBmp(nsisConf.sidebarImage, 164, 314);
+  verify24BitUncompressedBmp(nsisConf.headerImage, 150, 57);
+
+  const hooksRaw = fs.readFileSync(path.join(tauriDir, nsisConf.installerHooks), 'utf8');
+  assert.equal(hooksRaw.charCodeAt(0), 0xfeff, 'hooks.nsh must begin with UTF-8 BOM for makensis Unicode parsing');
+  assert.match(hooksRaw, /!macro NSIS_HOOK_PREINSTALL[\s\S]*!macroend/);
+  assert.match(hooksRaw, /!macro NSIS_HOOK_POSTINSTALL[\s\S]*!macroend/);
+  assert.ok(hooksRaw.includes('★ 0 npm deps (~41 MiB) · $$0.00 Local CUDA/Metal GPU or 300+ Cloud Models over Post-Quantum TLS'));
+  assert.ok(hooksRaw.includes('★ Blind Keychain + Deletion Vault — AI never sees your keys'));
+  assert.ok(hooksRaw.includes('★ Tip: Keep local AI models on an SSD drive for 5x faster 14s cold loads'));
 });

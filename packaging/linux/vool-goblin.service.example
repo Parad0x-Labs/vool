@@ -1,4 +1,4 @@
-# VOOL 1.0 GOBLIN — Example systemd user service (Linux)
+# VOOL Goblin — Example systemd user service (Linux)
 #
 # Optional: copy to ~/.config/systemd/user/vool-goblin.service, replace /opt/vool-goblin
 # with your unpacked release folder, then run:
@@ -9,7 +9,7 @@
 # (${XDG_DATA_HOME:-~/.local/share}/vool-goblin) are used by default below.
 
 [Unit]
-Description=VOOL 1.0 GOBLIN Local AI Workbench
+Description=VOOL Goblin Local AI Workbench
 After=network-online.target
 
 [Service]

@@ -4,26 +4,47 @@
  * Never mutates source bytes; preserves UTF-16 surrogate pairs and exact line counts.
  */
 
+import { buildSymbolOutlineSlice } from './code_outline.mjs';
+
+function stripBoundaryOrphanSurrogates(str) {
+  if (!str) return '';
+  let a = 0;
+  let b = str.length;
+  while (a < b) {
+    const c = str.charCodeAt(a);
+    if (c >= 0xdc00 && c <= 0xdfff) a += 1;
+    else break;
+  }
+  while (b > a) {
+    const c = str.charCodeAt(b - 1);
+    if (c >= 0xd800 && c <= 0xdbff) b -= 1;
+    else break;
+  }
+  return a === 0 && b === str.length ? str : str.slice(a, b);
+}
+
 export function safeSliceChars(text, maxChars) {
-  const s = String(text ?? '');
+  const s = stripBoundaryOrphanSurrogates(String(text ?? ''));
+  if (!(maxChars > 0)) return '';
   if (s.length <= maxChars) return s;
   let cut = maxChars;
   if (cut > 0) {
     const code = s.charCodeAt(cut - 1);
     if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
   }
-  return s.slice(0, cut);
+  return stripBoundaryOrphanSurrogates(s.slice(0, cut));
 }
 
 export function safeSliceTailChars(text, tailChars) {
-  const s = String(text ?? '');
+  const s = stripBoundaryOrphanSurrogates(String(text ?? ''));
+  if (!(tailChars > 0)) return '';
   if (s.length <= tailChars) return s;
   let start = s.length - tailChars;
   if (start > 0 && start < s.length) {
     const code = s.charCodeAt(start);
     if (code >= 0xdc00 && code <= 0xdfff) start += 1;
   }
-  return s.slice(start);
+  return stripBoundaryOrphanSurrogates(s.slice(start));
 }
 
 /**
@@ -57,7 +78,10 @@ export function splitTextLines(fullText) {
   };
 }
 
-export function sliceTextLines(fullText, { startLine = null, endLine = null, tailLines = null, maxChars = 48_000 } = {}) {
+export function sliceTextLines(
+  fullText,
+  { startLine = null, endLine = null, tailLines = null, maxChars = 48_000, includeSymbolOutline = false } = {},
+) {
   const s = String(fullText ?? '');
   const { lines, total_lines: totalLines, ends_with_newline: endsWithNewline, line_ending: lineEnding } = splitTextLines(s);
   const hasStart = Number.isInteger(startLine) && startLine >= 1;
@@ -163,6 +187,15 @@ export function sliceTextLines(fullText, { startLine = null, endLine = null, tai
   }
 
   if (s.length > maxChars) {
+    if (includeSymbolOutline) {
+      return buildSymbolOutlineSlice(s, {
+        lines,
+        totalLines,
+        endsWithNewline,
+        lineEnding,
+        maxChars,
+      });
+    }
     const headLen = Math.min(20_000, Math.floor(maxChars * 0.6));
     const tailLen = Math.min(8_000, Math.floor(maxChars * 0.25));
     const headPart = safeSliceChars(s, headLen);

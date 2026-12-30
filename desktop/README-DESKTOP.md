@@ -1,4 +1,4 @@
-# VOOL 1.0 GOBLIN — Native Desktop Shell (`desktop/`)
+# VOOL Goblin (`1.1.0`) — Native Desktop Shell (`desktop/`)
 
 Thin **Tauri v2** desktop shell wrapping the unchanged, zero-dependency GOBLIN Node.js runtime (`src/` + `public/`).
 
@@ -21,11 +21,11 @@ cd desktop && npx -y @tauri-apps/cli@2 build --target aarch64-apple-darwin --bun
 
 Outputs:
 - `desktop/src-tauri/target/<triple>/release/bundle/macos/VOOL.app`
-- `VOOL_1.0.9_AppleSilicon_arm64.dmg` / `VOOL_1.0.9_Intel_x64.dmg`
+- `VOOL_1.1.0_AppleSilicon_arm64.dmg` / `VOOL_1.1.0_Intel_x64.dmg`
 
 ### Windows 10/11 (`x86_64-pc-windows-msvc` — Shipped Live)
 
-Bundles official OpenJS Foundation Authenticode-signed Node.js `v22.24.0` (`OpenSSL 3.5.10`, `X25519MLKEM768` PQ-TLS, `node:sqlite`), `CREATE_NO_WINDOW` orphan-proof sidecar lifecycle, `explorer.exe /select,` file reveal, and NSIS installer packaging:
+Bundles official OpenJS Foundation Authenticode-signed Node.js `v22.24.0` (`OpenSSL 3.5.10`, `X25519MLKEM768` PQ-TLS, `node:sqlite`), `CREATE_NO_WINDOW` orphan-proof sidecar lifecycle, `explorer.exe /select,` file reveal, and branded NSIS installer packaging (`nsis/installer-sidebar.bmp`, `nsis/installer-header.bmp`, `nsis/hooks.nsh` registering `$INSTDIR\resources\runtime\bin` into User `Path` for `vool` CLI):
 
 ```powershell
 node desktop\scripts\stage_desktop_runtime.mjs --target-triple x86_64-pc-windows-msvc
@@ -34,8 +34,8 @@ npx -y @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 Outputs:
-- `VOOL_1.0.9_x64-setup.exe` (native Tauri v2 NSIS installer)
-- `vool-goblin-1.0.9-windows-x64.zip` (portable desktop + CLI archive)
+- `VOOL_1.1.0_x64-setup.exe` (native Tauri v2 NSIS installer)
+- `vool-goblin-1.1.0-windows-x64.zip` (portable desktop + CLI archive)
 
 ### Linux (Ubuntu / Debian `.deb` & Universal Portable)
 

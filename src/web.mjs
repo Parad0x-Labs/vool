@@ -5,273 +5,21 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { DEFAULT_PORT } from './config.mjs';
+import { safeSliceChars } from './text_slicing.mjs';
 
-const HEADLESS_BROWSER_TIMEOUT_MS = 15_000;
-const HEADLESS_BROWSER_CANDIDATES = Object.freeze([
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-]);
-
-export function findLocalChromiumBinary({ env = process.env, pathExists = fs.existsSync } = {}) {
-  const override = typeof env?.GOBLIN_HEADLESS_BROWSER_BIN === 'string' ? env.GOBLIN_HEADLESS_BROWSER_BIN.trim() : '';
-  if (override) {
-    if (override === 'none' || override === 'off' || override === 'disabled') return null;
-    return pathExists(override) ? override : null;
-  }
-  for (const cand of HEADLESS_BROWSER_CANDIDATES) {
-    if (pathExists(cand)) return cand;
-  }
-  return null;
-}
-/**
- * Ephemeral, read-only, cookie-free headless Chromium DOM fetcher for JS-rendered public pages.
- * Runs ONLY after `validatePublicUrl` SSRF checks succeed, forces ALL browser requests
- * (including redirects, JS navigations, subresources, and loopback via `--proxy-bypass-list=<-loopback>`)
- * through an in-process validating HTTP/CONNECT proxy that fails closed on any private/loopback IP.
- */
-async function startSsrfValidatingProxy({ allowedTestOrigins = new Set() } = {}) {
-  const state = { blockedTarget: null };
-  const sockets = new Set();
-  const validateTarget = async (rawHref) => {
-    const u = new URL(rawHref);
-    const allowOrigin = allowedTestOrigins.has(u.origin);
-    if (!allowOrigin) await validatePublicUrl(u.href, { allowLoopbackForTest: false });
-    const host = u.hostname.replace(/^\[|\]$/g, '');
-    const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-    let connectHost = host;
-    if (!net.isIP(host)) {
-      const resolved = await dns.lookup(host, { all: true, verbatim: true });
-      const first = resolved.find((r) => r?.address && (allowOrigin || !isPrivateOrReservedIp(r.address)));
-      if (!first) throw new WebAccessError('ssrf_blocked', `Private DNS target: ${host}`);
-      connectHost = first.address;
-    } else if (!allowOrigin && isPrivateOrReservedIp(host)) {
-      throw new WebAccessError('ssrf_blocked', `Private IP target: ${host}`);
-    }
-    return { url: u, connectHost, port };
-  };
-  const proxy = http.createServer(async (req, res) => {
-    try {
-      const href = /^https?:\/\//i.test(req.url || '') ? req.url : `http://${req.headers.host || ''}${req.url || '/'}`;
-      const target = await validateTarget(href);
-      const headers = { ...req.headers, host: target.url.host, connection: 'close' };
-      delete headers['proxy-connection'];
-      const up = http.request({ host: target.connectHost, port: target.port, method: req.method, path: `${target.url.pathname}${target.url.search}`, headers, timeout: 8000 }, (upRes) => {
-        const loc = upRes.headers?.location;
-        if (loc && upRes.statusCode >= 300 && upRes.statusCode < 400) {
-          try {
-            const next = new URL(loc, target.url);
-            const h = next.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-            if (!allowedTestOrigins.has(next.origin) && (BLOCKED_HOSTNAMES.has(h) || (net.isIP(h) && isPrivateOrReservedIp(h)))) {
-              state.blockedTarget = next.href;
-              upRes.resume();
-              res.writeHead(403, { Connection: 'close' });
-              res.end('SSRF redirect blocked');
-              return;
-            }
-          } catch {}
-        }
-        res.writeHead(upRes.statusCode || 502, upRes.headers);
-        upRes.pipe(res);
-      });
-      up.on('error', () => { if (!res.headersSent) res.writeHead(502, { Connection: 'close' }); res.end(); });
-      req.pipe(up);
-    } catch {
-      state.blockedTarget = state.blockedTarget || req.url || 'private_target';
-      res.writeHead(403, { Connection: 'close' });
-      res.end('SSRF blocked');
-    }
-  });
-  proxy.on('connect', async (req, sock, head) => {
-    sockets.add(sock);
-    sock.on('close', () => sockets.delete(sock));
-    try {
-      const m = String(req.url || '').match(/^(\[[^\]]+\]|[^:]+):(\d+)$/);
-      if (!m) throw new Error('bad connect');
-      const target = await validateTarget(`https://${m[1]}:${m[2]}/`);
-      const up = net.connect(target.port, target.connectHost, () => {
-        sock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        if (head?.length) up.write(head);
-        up.pipe(sock);
-        sock.pipe(up);
-      });
-      sockets.add(up);
-      up.on('close', () => sockets.delete(up));
-      up.on('error', () => sock.destroy());
-      sock.on('error', () => up.destroy());
-    } catch {
-      state.blockedTarget = state.blockedTarget || req.url || 'private_target';
-      try { sock.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); } catch {}
-      sock.destroy();
-    }
-  });
-  await new Promise((resolve, reject) => {
-    proxy.once('error', reject);
-    proxy.listen(0, '127.0.0.1', () => { proxy.off('error', reject); resolve(); });
-  });
-  return {
-    port: proxy.address().port,
-    state,
-    close: () => new Promise((r) => { for (const s of sockets) try { s.destroy(); } catch {} proxy.closeAllConnections?.(); proxy.close(() => r()); }),
-  };
-}
-export async function fetchUrlViaHeadlessBrowser(
-  validatedUrl,
-  {
-    timeoutMs = HEADLESS_BROWSER_TIMEOUT_MS,
-    maxBytes = DEFAULT_MAX_BYTES,
-    signal = null,
-    browserBin = null,
-    allowLoopbackForTest = false,
-  } = {},
-) {
-  const bin = browserBin || findLocalChromiumBinary();
-  if (!bin) {
-    return { ok: false, error_code: 'headless_browser_unavailable', message: 'No local Chrome/Chromium binary available for JS rendering.' };
-  }
-  const allowedTestOrigins = allowLoopbackForTest ? new Set([validatedUrl.origin]) : new Set();
-  const proxyHandle = await startSsrfValidatingProxy({ allowedTestOrigins });
-  const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-headless-'));
-  const boundedTimeout = Math.max(3000, Math.min(Number(timeoutMs) || HEADLESS_BROWSER_TIMEOUT_MS, 25_000));
-  const args = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-extensions',
-    '--disable-sync',
-    '--use-mock-keychain',
-    '--password-store=basic',
-    '--disable-crash-reporter',
-    '--disable-background-networking',
-    '--disable-component-update',
-    '--mute-audio',
-    `--proxy-server=http://127.0.0.1:${proxyHandle.port}`,
-    '--proxy-bypass-list=<-loopback>',
-    `--user-data-dir=${tmpProfile}`,
-    '--window-size=1280,900',
-    '--virtual-time-budget=4000',
-    '--dump-dom',
-    validatedUrl.href,
-  ];
-
-  return new Promise((resolve) => {
-    const child = spawn(bin, args, {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,
-      windowsHide: true,
-      env: {
-        PATH: process.env.PATH || '/usr/bin:/bin',
-        HOME: tmpProfile,
-        TMPDIR: tmpProfile,
-        LANG: process.env.LANG || 'en_US.UTF-8',
-      },
-    });
-    const chunks = [];
-    let bytesRead = 0;
-    let bytesTruncated = false;
-    let timedOut = false;
-    let cancelled = false;
-    let settled = false;
-
-    const cleanup = () => {
-      proxyHandle.close().catch(() => {});
-      try {
-        fs.rmSync(tmpProfile, { recursive: true, force: true });
-      } catch {
-        // ignore cleanup error
-      }
-    };
-    const killChild = () => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-      const hard = setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // ignore
-        }
-      }, 1000);
-      hard.unref?.();
-    };
-    const finish = (resObj) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onAbort);
-      cleanup();
-      resolve(resObj);
-    };
-    const onAbort = () => {
-      cancelled = true;
-      killChild();
-    };
-    if (signal) {
-      if (signal.aborted) {
-        cancelled = true;
-        killChild();
-      } else {
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
-    }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killChild();
-    }, boundedTimeout);
-    timer.unref?.();
-
-    child.stdout.on('data', (chunk) => {
-      const rem = maxBytes - bytesRead;
-      if (chunk.byteLength <= rem) {
-        chunks.push(Buffer.from(chunk));
-        bytesRead += chunk.byteLength;
-      } else {
-        if (rem > 0) {
-          chunks.push(Buffer.from(chunk.subarray(0, rem)));
-          bytesRead += rem;
-        }
-        bytesTruncated = true;
-      }
-    });
-    child.stderr.resume();
-    child.on('error', (err) => {
-      finish({ ok: false, error_code: 'headless_browser_error', message: err?.message || String(err) });
-    });
-    child.on('close', (code) => {
-      if (cancelled) {
-        return finish({ ok: false, error_code: 'cancelled', message: 'Headless browser fetch cancelled.' });
-      }
-      if (proxyHandle.state.blockedTarget) {
-        return finish({
-          ok: false,
-          error_code: 'ssrf_blocked',
-          message: `Headless browser navigation to private/loopback address (${proxyHandle.state.blockedTarget}) was blocked by SSRF guard.`,
-        });
-      }
-      const html = Buffer.concat(chunks).toString('utf8');
-      if (html.trim().length > 0 && (code === 0 || (timedOut && html.length > 500))) {
-        return finish({
-          ok: true,
-          html,
-          bytesRead,
-          bytesTruncated,
-          browserBin: path.basename(bin),
-        });
-      }
-      return finish({
-        ok: false,
-        error_code: timedOut ? 'headless_timeout' : 'headless_browser_error',
-        message: timedOut ? `Headless render timed out after ${boundedTimeout}ms.` : `Headless browser exited with code ${code}.`,
-      });
-    });
+import {
+  HEADLESS_BROWSER_TIMEOUT_MS,
+  findLocalChromiumBinary,
+  runUrlViaHeadlessBrowser,
+} from './tools/web_headless_chromium.mjs';
+export { findLocalChromiumBinary };
+export function fetchUrlViaHeadlessBrowser(validatedUrl, opts = {}) {
+  return runUrlViaHeadlessBrowser(validatedUrl, {
+    maxBytes: DEFAULT_MAX_BYTES,
+    ...opts,
+    validatePublicUrlFn: validatePublicUrl,
+    isPrivateOrReservedIpFn: isPrivateOrReservedIp,
   });
 }
 const USER_AGENT = 'VOOL-GOBLIN/0.14 (local-first assistant)';
@@ -339,30 +87,62 @@ function isPrivateIpv4(ip) {
   if (a >= 224) return true; // multicast & reserved
   return false;
 }
+const RESERVED_IPV6_BLOCKLIST = (() => {
+  const bl = new net.BlockList();
+  bl.addAddress('::', 'ipv6');
+  bl.addAddress('::1', 'ipv6');
+  bl.addSubnet('::', 96, 'ipv6'); // IPv4-compatible ::a.b.c.d
+  bl.addSubnet('::ffff:0:0', 96, 'ipv6'); // IPv4-mapped ::ffff:0:0/96 fallback
+  bl.addSubnet('::ffff:0:0:0', 96, 'ipv6'); // SIIT IPv4-translated
+  bl.addSubnet('64:ff9b::', 96, 'ipv6'); // RFC 6052 NAT64 well-known
+  bl.addSubnet('64:ff9b:1::', 48, 'ipv6'); // RFC 8215 NAT64 local-use
+  bl.addSubnet('100::', 64, 'ipv6'); // RFC 6666 discard-only
+  bl.addSubnet('2001::', 32, 'ipv6'); // RFC 4380 Teredo tunneling
+  bl.addSubnet('2001:2::', 48, 'ipv6'); // RFC 5180 benchmarking
+  bl.addSubnet('2001:db8::', 32, 'ipv6'); // RFC 3849 documentation
+  bl.addSubnet('2002::', 16, 'ipv6'); // RFC 3056 6to4 tunneling
+  bl.addSubnet('fc00::', 7, 'ipv6'); // RFC 4193 Unique Local (ULA)
+  bl.addSubnet('fe80::', 10, 'ipv6'); // Link-local
+  bl.addSubnet('fec0::', 10, 'ipv6'); // Deprecated site-local
+  bl.addSubnet('ff00::', 8, 'ipv6'); // Multicast
+  return bl;
+})();
+
 export function isPrivateOrReservedIp(ip) {
-  const raw = String(ip || '').trim().toLowerCase();
+  const raw = String(ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
   if (!raw) return true;
   const kind = net.isIP(raw);
   if (kind === 4) return isPrivateIpv4(raw);
   if (kind !== 6) return true;
 
-  if (raw === '::' || raw === '::1') return true;
+  let canon = raw;
+  try {
+    canon = new URL(`http://[${raw}]/`).hostname.slice(1, -1).toLowerCase();
+  } catch {
+    return true;
+  }
+  if (!canon || net.isIP(canon) !== 6) return true;
+
   // IPv4-mapped IPv6 addresses (e.g., ::ffff:127.0.0.1 or ::ffff:7f00:1)
-  const v4Mapped = raw.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  const v4Mapped = canon.match(/^::ffff:(?:0:)?(\d+\.\d+\.\d+\.\d+)$/);
   if (v4Mapped) return isPrivateIpv4(v4Mapped[1]);
-  const v4MappedHex = raw.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const v4MappedHex = canon.match(/^::ffff:(?:0:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (v4MappedHex) {
     const hi = parseInt(v4MappedHex[1], 16);
     const lo = parseInt(v4MappedHex[2], 16);
     return isPrivateIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
   }
-  const firstHex = raw.split(':')[0];
-  const firstVal = parseInt(firstHex || '0', 16);
-  if ((firstVal & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
-  if ((firstVal & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((firstVal & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-  return false;
+  const isatapV4 = canon.match(/:5efe:(\d+\.\d+\.\d+\.\d+)$/);
+  if (isatapV4 && isPrivateIpv4(isatapV4[1])) return true;
+  const isatapHex = canon.match(/:5efe:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (isatapHex) {
+    const hi = parseInt(isatapHex[1], 16);
+    const lo = parseInt(isatapHex[2], 16);
+    if (isPrivateIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`)) return true;
+  }
+  return RESERVED_IPV6_BLOCKLIST.check(canon, 'ipv6');
 }
+
 export class WebAccessError extends Error {
   constructor(code, message, details = null) {
     super(message);
@@ -371,7 +151,61 @@ export class WebAccessError extends Error {
     this.details = details;
   }
 }
-export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false } = {}) {
+
+let cachedUndiciAgentCtor = undefined;
+async function getUndiciAgentConstructor() {
+  if (cachedUndiciAgentCtor !== undefined) return cachedUndiciAgentCtor;
+  try {
+    const findDispatcher = () => {
+      const sym = Object.getOwnPropertySymbols(globalThis).find((s) =>
+        String(s).startsWith('Symbol(undici.globalDispatcher.'),
+      );
+      return sym ? globalThis[sym] : null;
+    };
+    let disp = findDispatcher();
+    if (!disp && typeof globalThis.fetch === 'function') {
+      await globalThis.fetch('http://127.0.0.1:1/', { signal: AbortSignal.abort() }).catch(() => {});
+      disp = findDispatcher();
+    }
+    cachedUndiciAgentCtor = typeof disp?.constructor === 'function' ? disp.constructor : null;
+  } catch {
+    cachedUndiciAgentCtor = null;
+  }
+  return cachedUndiciAgentCtor;
+}
+
+async function createPinnedUndiciDispatcher(expectedHost, pinnedRecords) {
+  if (!Array.isArray(pinnedRecords) || pinnedRecords.length === 0) return null;
+  const AgentCtor = await getUndiciAgentConstructor();
+  if (!AgentCtor) return null;
+  const cleanExpected = String(expectedHost || '').toLowerCase().replace(/^\[|\]$/g, '');
+  try {
+    return new AgentCtor({
+      connect: {
+        lookup(hostname, options, callback) {
+          const cleanHost = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+          if (cleanHost !== cleanExpected) {
+            return callback(
+              new WebAccessError('ssrf_blocked', `Pinned DNS mismatch for "${cleanHost}" (expected "${cleanExpected}").`),
+            );
+          }
+          if (options && options.all) {
+            return callback(
+              null,
+              pinnedRecords.map((r) => ({ address: r.address, family: r.family })),
+            );
+          }
+          const first = pinnedRecords[0];
+          return callback(null, first.address, first.family);
+        },
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveValidatedPublicTarget(rawUrl, { allowLoopbackForTest = false } = {}) {
   let parsed;
   try {
     parsed = new URL(String(rawUrl || '').trim());
@@ -388,15 +222,16 @@ export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false }
   if (!host) {
     throw new WebAccessError('invalid_url', 'URL hostname is empty.');
   }
+  const ipKind = net.isIP(host);
   if (!allowLoopbackForTest) {
     if (BLOCKED_HOSTNAMES.has(host) || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) {
       throw new WebAccessError('ssrf_blocked', `Access to private/local hostname "${host}" is blocked.`);
     }
-    if (net.isIP(host)) {
+    if (ipKind) {
       if (isPrivateOrReservedIp(host)) {
         throw new WebAccessError('ssrf_blocked', `Access to private/reserved IP "${host}" is blocked.`);
       }
-      return parsed;
+      return { url: parsed, host, pinnedRecords: [{ address: host, family: ipKind }] };
     }
     let resolved;
     try {
@@ -407,6 +242,7 @@ export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false }
     if (!Array.isArray(resolved) || resolved.length === 0) {
       throw new WebAccessError('dns_failed', `No DNS records returned for "${host}".`);
     }
+    const pinnedRecords = [];
     for (const entry of resolved) {
       if (isPrivateOrReservedIp(entry.address)) {
         throw new WebAccessError(
@@ -414,9 +250,28 @@ export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false }
           `Hostname "${host}" resolved to private/reserved address (${entry.address}); blocked by SSRF guard.`,
         );
       }
+      pinnedRecords.push({ address: entry.address, family: entry.family || net.isIP(entry.address) || 4 });
     }
+    return { url: parsed, host, pinnedRecords };
   }
-  return parsed;
+  if (ipKind) {
+    return { url: parsed, host, pinnedRecords: [{ address: host, family: ipKind }] };
+  }
+  try {
+    const resolved = await dns.lookup(host, { all: true, verbatim: true });
+    const pinnedRecords = (resolved || []).map((r) => ({
+      address: r.address,
+      family: r.family || net.isIP(r.address) || 4,
+    }));
+    return { url: parsed, host, pinnedRecords };
+  } catch {
+    return { url: parsed, host, pinnedRecords: [] };
+  }
+}
+
+export async function validatePublicUrl(rawUrl, { allowLoopbackForTest = false } = {}) {
+  const target = await resolveValidatedPublicTarget(rawUrl, { allowLoopbackForTest });
+  return target.url;
 }
 function decodeHtmlEntities(str) {
   return String(str || '')
@@ -1541,11 +1396,11 @@ export function selectRelevantExcerpt(text, focusQuery = '', maxChars = 2400) {
   if (!clean || clean.length <= maxChars) return { text: clean, excerpted: false, toc_skipped: false, first_match_offset: 0 };
   const qTokens = extractSearchTokens(focusQuery);
   if (qTokens.length === 0) {
-    return { text: clean.slice(0, maxChars), excerpted: true, toc_skipped: false, first_match_offset: 0 };
+    return { text: safeSliceChars(clean, maxChars), excerpted: true, toc_skipped: false, first_match_offset: 0 };
   }
   const paragraphs = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   if (paragraphs.length <= 2) {
-    return { text: clean.slice(0, maxChars), excerpted: true, toc_skipped: false, first_match_offset: 0 };
+    return { text: safeSliceChars(clean, maxChars), excerpted: true, toc_skipped: false, first_match_offset: 0 };
   }
   let tocSkipped = false;
   const scored = paragraphs.map((p, idx) => {
@@ -1624,7 +1479,9 @@ export async function fetchPublicUrl(
     };
   }
   let currentUrl = null;
+  let currentPinnedTarget = null;
   const redirects = [];
+  const activeDispatchers = [];
 
   const controller = new AbortController();
   const onParentAbort = () => controller.abort();
@@ -1636,7 +1493,8 @@ export async function fetchPublicUrl(
   timer.unref?.();
 
   try {
-    currentUrl = await validatePublicUrl(rawUrl, { allowLoopbackForTest });
+    currentPinnedTarget = await resolveValidatedPublicTarget(rawUrl, { allowLoopbackForTest });
+    currentUrl = currentPinnedTarget.url;
     const requestedHash = currentUrl.hash ? decodeURIComponent(currentUrl.hash.replace(/^#/, '')) : '';
     const canonicalNoHash = `${currentUrl.origin}${currentUrl.pathname}${currentUrl.search}`;
 
@@ -1705,10 +1563,16 @@ export async function fetchPublicUrl(
     }
     let res = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const dispatcher = await createPinnedUndiciDispatcher(
+        currentPinnedTarget.host,
+        currentPinnedTarget.pinnedRecords,
+      );
+      if (dispatcher) activeDispatchers.push(dispatcher);
       res = await fetch(currentUrl.href, {
         method: 'GET',
         redirect: 'manual',
         signal: controller.signal,
+        ...(dispatcher ? { dispatcher } : {}),
         headers: {
           'User-Agent': USER_AGENT,
           Accept: 'text/html, text/plain, text/markdown, application/json, application/xml;q=0.8, */*;q=0.1',
@@ -1724,7 +1588,8 @@ export async function fetchPublicUrl(
           throw new WebAccessError('too_many_redirects', `Exceeded maximum ${MAX_REDIRECTS} HTTP redirects.`);
         }
         const nextUrl = new URL(loc, currentUrl.href);
-        currentUrl = await validatePublicUrl(nextUrl.href, { allowLoopbackForTest });
+        currentPinnedTarget = await resolveValidatedPublicTarget(nextUrl.href, { allowLoopbackForTest });
+        currentUrl = currentPinnedTarget.url;
         redirects.push(currentUrl.href);
         continue;
       }
@@ -2042,9 +1907,29 @@ export async function fetchPublicUrl(
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onParentAbort);
+    for (const d of activeDispatchers) {
+      d.close?.().catch?.(() => {});
+    }
   }
 }
-async function fetchJsonSafe(url, { headers = {}, method = 'GET', body = undefined, timeoutMs = 8000, signal = null, fetchImpl = globalThis.fetch } = {}) {
+export async function fetchJsonSafe(
+  url,
+  {
+    headers = {},
+    method = 'GET',
+    body = undefined,
+    timeoutMs = 8000,
+    maxBytes = DEFAULT_MAX_BYTES,
+    allowLoopbackForTest = false,
+    signal = null,
+    fetchImpl = globalThis.fetch,
+  } = {},
+) {
+  const validatedTarget = await resolveValidatedPublicTarget(url, { allowLoopbackForTest });
+  const dispatcher =
+    fetchImpl === globalThis.fetch
+      ? await createPinnedUndiciDispatcher(validatedTarget.host, validatedTarget.pinnedRecords)
+      : null;
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   if (signal) {
@@ -2054,19 +1939,29 @@ async function fetchJsonSafe(url, { headers = {}, method = 'GET', body = undefin
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   timer.unref?.();
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetchImpl(validatedTarget.url.href, {
       method,
+      redirect: 'error',
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...headers },
       body,
       signal: controller.signal,
+      ...(dispatcher ? { dispatcher } : {}),
     });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
+    }
+    if (typeof res.body?.getReader === 'function' || typeof res.text === 'function') {
+      const { text, bytesTruncated } = await readBoundedText(res, maxBytes);
+      if (bytesTruncated) {
+        throw new WebAccessError('response_too_large', `JSON response exceeded ${maxBytes} byte safety limit.`);
+      }
+      return JSON.parse(text);
     }
     return await res.json();
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);
+    dispatcher?.close?.().catch?.(() => {});
   }
 }
 async function fetchTextSafe(url, { headers = {}, timeoutMs = 8000, signal = null, maxBytes = 256 * 1024 } = {}) {
@@ -2128,13 +2023,34 @@ function countWholeTokenMatches(item, tokens) {
   }
   return hits;
 }
-function extractMentionedDomains(query) {
+const MENTIONED_DOMAIN_TLDS = new Set([
+  'org', 'gov', 'edu', 'eu', 'uk', 'io', 'dev', 'net', 'com', 'ch', 'de', 'fr',
+]);
+
+export function extractMentionedDomains(query) {
+  const src = String(query || '').slice(0, 4096);
   const domains = new Set();
-  const re = /\b(?:site:)?((?:[a-z0-9-]+\.)+(?:org|gov|edu|eu|uk|io|dev|net|com|ch|de|fr))\b/gi;
-  let m;
-  while ((m = re.exec(String(query || ''))) !== null) {
-    const dom = m[1].toLowerCase().replace(/^www\./, '');
-    if (dom.length >= 4 && !dom.startsWith('.')) domains.add(dom);
+  const tokens = src.split(/[^A-Za-z0-9.:-]+/);
+  for (const rawTok of tokens) {
+    if (!rawTok) continue;
+    let tok = rawTok.toLowerCase();
+    if (tok.startsWith('site:')) tok = tok.slice(5);
+    if (tok.includes(':')) tok = tok.split(':')[0];
+    tok = tok.replace(/^[.-]+|[.-]+$/g, '');
+    if (tok.startsWith('www.')) tok = tok.slice(4);
+    if (tok.length < 4 || tok.length > 253 || !tok.includes('.')) continue;
+    const labels = tok.split('.');
+    if (labels.length < 2 || labels.length > 16) continue;
+    const tld = labels[labels.length - 1];
+    if (!MENTIONED_DOMAIN_TLDS.has(tld)) continue;
+    let valid = true;
+    for (const lbl of labels) {
+      if (!lbl || lbl.length > 63 || lbl.startsWith('-') || lbl.endsWith('-') || !/^[a-z0-9-]+$/.test(lbl)) {
+        valid = false;
+        break;
+      }
+    }
+    if (valid) domains.add(tok);
   }
   return [...domains];
 }
@@ -2426,6 +2342,8 @@ async function searchPublicDefault(query, maxResults, { timeoutMs, signal, fetch
   };
 }
 
+export const MAX_WEB_SEARCH_QUERY_CHARS = 1000;
+
 /**
  * Replaceable web search entrypoint supporting `public_default`, `exa`, `brave`, `tavily`, `searxng`, `custom_json`.
  */
@@ -2438,11 +2356,16 @@ export async function webSearch({
   timeoutMs = 10_000,
   signal = null,
   fetchImpl = globalThis.fetch,
+  blockedLoopbackPort = DEFAULT_PORT,
 }) {
-  const cleanQuery = String(query || '').trim();
-  if (!cleanQuery) {
+  const rawQuery = String(query || '').trim();
+  if (!rawQuery) {
     return { ok: false, error_code: 'empty_query', message: 'Search query cannot be empty.', results: [] };
   }
+  const cleanQuery =
+    rawQuery.length > MAX_WEB_SEARCH_QUERY_CHARS
+      ? safeSliceChars(rawQuery, MAX_WEB_SEARCH_QUERY_CHARS).trim()
+      : rawQuery;
   const limit = Math.max(1, Math.min(8, Math.floor(Number(maxResults) || 5)));
   const selected = String(adapter || 'public_default').toLowerCase();
 
@@ -2536,15 +2459,29 @@ export async function webSearch({
       if (selected === 'searxng' && !target.searchParams.has('format')) {
         target.searchParams.set('format', 'json');
       }
-      const data = await fetchJsonSafe(target.href, { timeoutMs, signal });
+      const epHost = target.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const isStrictLoopback = epHost === '127.0.0.1' || epHost === 'localhost' || epHost === '::1';
+      const epPort = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
+      const selfPort = Number(blockedLoopbackPort) || DEFAULT_PORT;
+      if (isStrictLoopback && epPort === selfPort) {
+        throw new WebAccessError('ssrf_blocked', `Search endpoint cannot target VOOL control port (${selfPort}).`);
+      }
+      const allowLoopbackSearch =
+        isStrictLoopback && (selected === 'searxng' || selected === 'custom_json');
+      const data = await fetchJsonSafe(target.href, {
+        timeoutMs,
+        signal,
+        fetchImpl,
+        allowLoopbackForTest: allowLoopbackSearch,
+      });
       const rawList = Array.isArray(data?.results) ? data.results : Array.isArray(data) ? data : [];
       const results = rawList
         .filter((r) => r && r.url)
         .slice(0, limit)
         .map((r) => ({
-          title: String(r.title || r.url).slice(0, 160),
+          title: safeSliceChars(String(r.title || r.url), 160),
           url: String(r.url),
-          snippet: String(r.snippet || r.content || r.description || '').slice(0, 360),
+          snippet: safeSliceChars(String(r.snippet || r.content || r.description || ''), 360),
           source: selected,
         }));
       return { ok: true, adapter: selected, query: cleanQuery, results, retrieved_at: new Date().toISOString(), untrusted_web_content: true };

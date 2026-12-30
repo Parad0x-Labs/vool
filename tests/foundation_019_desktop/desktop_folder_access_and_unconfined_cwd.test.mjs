@@ -556,7 +556,7 @@ test('F019-2: shell_run(host_unconfined) allows explicit outside cwd via distinc
 });
 
 test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, desktop_shell healthz field, and strict CSP hygiene', async () => {
-  assert.equal(APP_VERSION, '1.0.9');
+  assert.equal(APP_VERSION, '1.1.0');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-f019-onboarding-'));
   const defaultFolder = path.join(tmp, 'my-default-projects');
   fs.mkdirSync(defaultFolder, { recursive: true });
@@ -575,7 +575,7 @@ test('F019-3: Native onboarding settings, default_workspace_dir auto-binding, de
   try {
     const h = await reqJson(url, '/healthz');
     assert.equal(h.status, 200);
-    assert.equal(h.data.provenance.version, '1.0.9');
+    assert.equal(h.data.provenance.version, '1.1.0');
     assert.equal(h.data.host_summary.desktop_shell, 'tauri-v2');
     assert.equal(h.data.paths, undefined, 'Unauthenticated /healthz in tauri-v2 desktop mode must redact paths');
 
@@ -650,7 +650,11 @@ test('F019-4: Tauri v2 desktop shell config, loopback-only capabilities, strict 
   const cap = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'desktop', 'src-tauri', 'capabilities', 'default.json'), 'utf8'),
   );
-  assert.deepEqual(cap.remote.urls, ['http://127.0.0.1:*'], 'Tauri IPC remote capability MUST stay strictly loopback-only');
+  assert.deepEqual(
+    cap.remote.urls,
+    ['http://127.0.0.1:*/{}', 'http://127.0.0.1:*/index.html'],
+    'Tauri IPC remote capability MUST stay strictly root-only loopback (S2)',
+  );
   assert.ok(cap.permissions.includes('dialog:allow-open'));
   assert.ok(cap.permissions.includes('allow-pick-folder'), 'Remote loopback capability MUST allow pick_folder command');
   assert.ok(cap.permissions.includes('allow-get-desktop-runtime-info'));
@@ -1304,7 +1308,7 @@ test('F019-8: RC4 UX — Chat archiving, Global Rules (local+cloud + chat auto-s
 
 test('F019-9: RC5 — Scoped 15m chat command grant, shell retry spiral cap, runtime skills_hub self-awareness, favorite_models persistence, and stealth/trial free model detection', async () => {
   // 1. Strict executable extraction rules: allowlisted single commands only; NEVER interpreters or shell chaining
-  assert.equal(extractScopedGrantExecutable('osascript -e \'tell application "Reminders" to get name of every list\''), 'osascript');
+  assert.equal(extractScopedGrantExecutable('osascript -e \'tell application "Reminders" to get name of every list\''), null);
   assert.equal(extractScopedGrantExecutable('/usr/bin/date +%s'), 'date');
   assert.equal(extractScopedGrantExecutable('bash -c "echo hi"'), null);
   assert.equal(extractScopedGrantExecutable('rm -rf /tmp/foo'), null);

@@ -10,9 +10,10 @@ import {
 } from './workspace.mjs';
 
 export class RecoveryVault {
-  constructor({ db, vaultDir }) {
+  constructor({ db, vaultDir, unlinkImpl = null }) {
     this.db = db;
     this.vaultDir = path.resolve(vaultDir);
+    this.unlinkImpl = typeof unlinkImpl === 'function' ? unlinkImpl : fs.unlinkSync;
   }
 
   #ensureVaultDir() {
@@ -62,13 +63,14 @@ export class RecoveryVault {
     }
 
     const deletedAt = nowIso();
+    // Write-ahead pending_unlink row BEFORE unlinkImpl so crash mid-unlink reconciles deterministically on boot
     this.db.db
       .prepare(
         `INSERT INTO deleted_files (
           id, owner_id, chat_id, turn_id, plan_id,
           workspace_root, canonical_path, relative_path,
-          size_bytes, sha256, file_mode, vault_file, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          size_bytes, sha256, file_mode, vault_file, status, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_unlink', ?)`,
       )
       .run(
         deletionId,
@@ -86,11 +88,41 @@ export class RecoveryVault {
         deletedAt,
       );
 
-    // Unlink original file and verify absence
-    fs.unlinkSync(read.canonical_path);
+    try {
+      this.unlinkImpl(read.canonical_path);
+    } catch (unlinkErr) {
+      try { this.db.db.prepare('DELETE FROM deleted_files WHERE id = ?').run(deletionId); } catch {}
+      try { fs.rmSync(vaultFile, { force: true }); } catch {}
+      const errCode = typeof unlinkErr?.code === 'string' && unlinkErr.code ? unlinkErr.code : 'delete_failed';
+      const isLockErr = errCode === 'EBUSY' || errCode === 'EPERM' || errCode === 'EACCES';
+      const safeMsg = isLockErr
+        ? `Cannot delete "${read.relative_path}" (${errCode}): file is currently open or locked by another process.`
+        : `Cannot delete "${read.relative_path}" (${errCode}).`;
+      throw new WorkspaceError(errCode, safeMsg, {
+        relative_path: read.relative_path,
+        os_error_code: errCode,
+      });
+    }
+
     const after = resolveConfinedPath(workspaceRoot, read.relative_path, { allowMissingLeaf: true });
     if (after.exists) {
+      try { this.db.db.prepare('DELETE FROM deleted_files WHERE id = ?').run(deletionId); } catch {}
+      try { fs.rmSync(vaultFile, { force: true }); } catch {}
       throw new WorkspaceError('delete_verification_failed', `Target "${read.relative_path}" still exists after unlink.`);
+    }
+
+    try {
+      this.db.db
+        .prepare("UPDATE deleted_files SET status = 'deleted' WHERE id = ?")
+        .run(deletionId);
+    } catch (dbErr) {
+      try {
+        fs.copyFileSync(vaultFile, read.canonical_path);
+        if (read.mode != null) fs.chmodSync(read.canonical_path, read.mode);
+        this.db.db.prepare('DELETE FROM deleted_files WHERE id = ?').run(deletionId);
+        fs.rmSync(vaultFile, { force: true });
+      } catch {}
+      throw dbErr;
     }
 
     return {
@@ -129,7 +161,8 @@ export class RecoveryVault {
       rows = this.db.db
         .prepare(
           `SELECT * FROM deleted_files
-           WHERE id = ? AND owner_id = ? AND workspace_root = ? AND canonical_path = ? AND restored_at IS NULL`,
+           WHERE id = ? AND owner_id = ? AND workspace_root = ? AND canonical_path = ? AND restored_at IS NULL
+             AND COALESCE(status, 'deleted') = 'deleted'`,
         )
         .all(deletionId, ownerId, info.workspace_root, info.canonical_path);
     } else {
@@ -137,6 +170,7 @@ export class RecoveryVault {
         .prepare(
           `SELECT * FROM deleted_files
            WHERE owner_id = ? AND workspace_root = ? AND canonical_path = ? AND restored_at IS NULL
+             AND COALESCE(status, 'deleted') = 'deleted'
            ORDER BY deleted_at DESC`,
         )
         .all(ownerId, info.workspace_root, info.canonical_path);
@@ -242,7 +276,7 @@ export class RecoveryVault {
       .prepare(
         `SELECT id, relative_path, size_bytes, sha256, deleted_at, restored_at
          FROM deleted_files
-         WHERE owner_id = ? AND workspace_root = ?
+         WHERE owner_id = ? AND workspace_root = ? AND COALESCE(status, 'deleted') = 'deleted'
          ORDER BY deleted_at DESC`,
       )
       .all(ownerId, workspaceRoot);

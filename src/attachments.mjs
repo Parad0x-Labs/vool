@@ -1,13 +1,22 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { newId } from './db.mjs';
 import {
-  detectArchiveFormat, extractArchiveStructured, extractDocxText, extractEmbeddedVoolPdfSource,
-  extractPdfTextCrossPlatformFallback, extractPptxText, extractXlsxText, readZipEntries,
+  detectArchiveFormat, extractArchiveStructured, extractArchiveStructuredAsync, extractDocxText, extractEmbeddedVoolPdfSource,
+  extractOoxmlOrArchiveAsync, extractPdfTextCrossPlatformFallback, extractPptxText, extractXlsxText, readZipEntries,
 } from './doc_formats.mjs';
 import { safeSliceChars, searchTextLines, sliceTextLines, splitTextLines } from './text_slicing.mjs';
+
+function execFileUtf8Async(bin, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { encoding: 'utf8', ...opts }, (err, stdout) => {
+      if (err) return reject(err);
+      resolve(stdout);
+    });
+  });
+}
 
 export const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_DOC_FILE_BYTES = 15 * 1024 * 1024;
@@ -178,6 +187,99 @@ export function extractDocViaTextutil(filePath) {
   } catch (err) { return { ok: false, error: `Document extraction failed: ${err?.message || 'textutil error'}` }; }
 }
 
+const QUARTZ_PDF_ALL_PY = `
+import json, sys
+import Quartz, Foundation
+url = Foundation.NSURL.fileURLWithPath_(sys.argv[1])
+doc = Quartz.PDFDocument.alloc().initWithURL_(url)
+if doc is None:
+    print(json.dumps({"ok": False, "error": "Unable to open PDF document."}))
+    sys.exit(0)
+pages = int(doc.pageCount())
+parts, page_texts = [], []
+for i in range(pages):
+    page = doc.pageAtIndex_(i)
+    txt = str(page.string()) if (page is not None and page.string()) else ""
+    page_texts.append(txt)
+    if txt: parts.append(txt)
+print(json.dumps({"ok": True, "page_count": pages, "text": "\\n\\n".join(parts), "pages": page_texts}))
+`;
+
+const QUARTZ_PDF_PAGE_PY = `
+import json, sys
+import Quartz, Foundation
+url = Foundation.NSURL.fileURLWithPath_(sys.argv[1])
+req_page = int(sys.argv[2])
+doc = Quartz.PDFDocument.alloc().initWithURL_(url)
+if doc is None:
+    print(json.dumps({"ok": False, "error": "Unable to open PDF document."}))
+    sys.exit(0)
+pages = int(doc.pageCount())
+if req_page < 1 or req_page > pages:
+    print(json.dumps({"ok": False, "error_code": "page_out_of_range", "page_count": pages, "error": f"Requested page {req_page} is outside 1..{pages}."}))
+    sys.exit(0)
+page = doc.pageAtIndex_(req_page - 1)
+txt = str(page.string()) if (page is not None and page.string()) else ""
+print(json.dumps({"ok": True, "page": req_page, "page_count": pages, "text": txt}))
+`;
+
+export async function extractPdfViaQuartzAsync(filePath) {
+  try {
+    const emb = extractEmbeddedVoolPdfSource(await fs.promises.readFile(filePath));
+    if (emb) return emb;
+  } catch {}
+  if (process.platform !== 'darwin') {
+    return { ok: false, error: 'Local PDF extraction requires macOS Quartz.PDFKit on this host.' };
+  }
+  try {
+    const out = await execFileUtf8Async('/usr/bin/python3', ['-c', QUARTZ_PDF_ALL_PY, filePath], {
+      timeout: 12_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return JSON.parse(out.trim());
+  } catch (err) {
+    return { ok: false, error: `PDF text extraction failed: ${err?.message || 'Quartz PDFKit error'}` };
+  }
+}
+
+export async function extractPdfPageViaQuartzAsync(filePath, pageNumber) {
+  try {
+    const emb = extractEmbeddedVoolPdfSource(await fs.promises.readFile(filePath));
+    if (emb && emb.pages.length === emb.page_count) {
+      return pageNumber < 1 || pageNumber > emb.page_count
+        ? { ok: false, error_code: 'page_out_of_range', page_count: emb.page_count, error: `Requested page ${pageNumber} is outside 1..${emb.page_count}.` }
+        : { ok: true, page: pageNumber, page_count: emb.page_count, text: emb.pages[pageNumber - 1] || '' };
+    }
+  } catch {}
+  if (process.platform !== 'darwin') {
+    return { ok: false, error: 'Local PDF extraction requires macOS Quartz.PDFKit on this host.' };
+  }
+  try {
+    const out = await execFileUtf8Async('/usr/bin/python3', ['-c', QUARTZ_PDF_PAGE_PY, filePath, String(pageNumber)], {
+      timeout: 12_000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    return JSON.parse(out.trim());
+  } catch (err) {
+    return { ok: false, error: `PDF page extraction failed: ${err?.message || 'Quartz PDFKit error'}` };
+  }
+}
+
+export async function extractDocViaTextutilAsync(filePath) {
+  if (process.platform !== 'darwin' || !fs.existsSync('/usr/bin/textutil')) {
+    return { ok: false, error: 'Local document extraction requires macOS textutil on this host.' };
+  }
+  try {
+    const text = await execFileUtf8Async('/usr/bin/textutil', ['-convert', 'txt', '-stdout', filePath], {
+      timeout: 12_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return { ok: true, text };
+  } catch (err) {
+    return { ok: false, error: `Document extraction failed: ${err?.message || 'textutil error'}` };
+  }
+}
+
 function extractLegacyDocCrossPlatform(buf, ext) {
   if (!Buffer.isBuffer(buf) || buf.length === 0) return { ok: false, error: 'Empty document.' };
   if (buf.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
@@ -239,7 +341,17 @@ function extractLegacyDocCrossPlatform(buf, ext) {
   return { ok: false, error: `Unable to parse ${ext || 'document'} binary format; save as .docx or .pdf.` };
 }
 
-export function ingestAttachment({ db, config, chatId, filename, mimeType = '', buffer }) {
+export function ingestAttachment({
+  db,
+  config,
+  chatId,
+  filename,
+  mimeType = '',
+  buffer,
+  _preparsedArchive = null,
+  _preparsedDoc = null,
+  _preparsedPdf = null,
+}) {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || '');
   const cleanName = sanitizeFilename(filename);
   const ext = path.extname(cleanName).toLowerCase();
@@ -302,7 +414,7 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
       status = 'unsupported';
       errorMessage = `File "${cleanName}" does not have a valid %PDF- header.`;
     } else {
-      let pdfRes = extractPdfViaQuartz(storagePath);
+      let pdfRes = _preparsedPdf || extractPdfViaQuartz(storagePath);
       if (!pdfRes.ok) {
         pdfRes = extractPdfTextCrossPlatformFallback(buf);
       }
@@ -335,7 +447,7 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
       status = 'error';
       errorMessage = `Spreadsheet exceeds ${(MAX_DOC_FILE_BYTES / 1024 / 1024).toFixed(0)} MiB limit.`;
     } else {
-      const xRes = extractXlsxText(buf);
+      const xRes = _preparsedDoc || extractXlsxText(buf);
       if (!xRes.ok) {
         kind = 'unsupported';
         status = 'unsupported';
@@ -358,7 +470,7 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
       status = 'error';
       errorMessage = `Presentation exceeds ${(MAX_DOC_FILE_BYTES / 1024 / 1024).toFixed(0)} MiB limit.`;
     } else {
-      const pRes = extractPptxText(buf);
+      const pRes = _preparsedDoc || extractPptxText(buf);
       if (!pRes.ok) {
         kind = 'unsupported';
         status = 'unsupported';
@@ -382,9 +494,11 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
       status = 'error';
       errorMessage = `Document exceeds ${(MAX_DOC_FILE_BYTES / 1024 / 1024).toFixed(0)} MiB limit.`;
     } else {
-      const docRes = ext === '.docx'
-        ? (extractDocxText(buf).ok ? extractDocxText(buf) : extractDocViaTextutil(storagePath))
-        : (extractDocViaTextutil(storagePath).ok ? extractDocViaTextutil(storagePath) : extractLegacyDocCrossPlatform(buf, ext));
+      const docRes = _preparsedDoc
+        ? _preparsedDoc
+        : ext === '.docx'
+          ? (extractDocxText(buf).ok ? extractDocxText(buf) : extractDocViaTextutil(storagePath))
+          : (extractDocViaTextutil(storagePath).ok ? extractDocViaTextutil(storagePath) : extractLegacyDocCrossPlatform(buf, ext));
       if (!docRes.ok) {
         status = 'error';
         errorMessage = docRes.error;
@@ -404,11 +518,17 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
       status = 'error';
       errorMessage = `Archive exceeds ${(MAX_DOC_FILE_BYTES / 1024 / 1024).toFixed(0)} MiB limit.`;
     } else {
-      const archRes = extractArchiveStructured(buf, cleanName);
+      const archRes = _preparsedArchive || extractArchiveStructured(buf, cleanName);
       if (!archRes.ok) {
-        kind = 'unsupported';
-        status = 'unsupported';
-        errorMessage = archRes.error || `File "${cleanName}" is not a valid archive.`;
+        if (archRes.invalid_magic) {
+          kind = 'unsupported';
+          status = 'unsupported';
+          errorMessage = archRes.error || `File "${cleanName}" is not a valid archive.`;
+        } else {
+          kind = 'archive';
+          status = 'error';
+          errorMessage = archRes.error || `Archive "${cleanName}" exceeded safety decompression limits.`;
+        }
       } else {
         kind = 'archive';
         const rawText = String(archRes.text || '').trim();
@@ -417,7 +537,12 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
         truncated = rawText.length > MAX_EXTRACTED_CHARS;
         extractedText = truncated ? safeSliceChars(rawText, MAX_EXTRACTED_CHARS) : rawText;
         extractedChars = extractedText.length;
-        status = 'ready';
+        if (archRes.has_entry_errors && Array.isArray(archRes.entry_errors) && archRes.entry_errors.length > 0) {
+          status = 'warning';
+          errorMessage = `Skipped ${archRes.entry_errors.length} archive entry/entries exceeding safety limits (${archRes.entry_errors[0]}).`;
+        } else {
+          status = 'ready';
+        }
       }
     }
   } else if (
@@ -459,6 +584,62 @@ export function ingestAttachment({ db, config, chatId, filename, mimeType = '', 
   });
 }
 
+export async function ingestAttachmentAsync(opts = {}) {
+  const buf = Buffer.isBuffer(opts.buffer) ? opts.buffer : Buffer.from(opts.buffer || '');
+  const cleanName = sanitizeFilename(opts.filename);
+  const ext = path.extname(cleanName).toLowerCase();
+  const resolvedMime = String(opts.mimeType || '').split(';')[0].trim().toLowerCase();
+  let preparsedArchive = null;
+  let preparsedDoc = null;
+  let preparsedPdf = null;
+  if (buf.length <= MAX_DOC_FILE_BYTES) {
+    if (detectArchiveFormat(cleanName)) {
+      preparsedArchive = await extractArchiveStructuredAsync(buf, cleanName);
+    } else if (ext === '.xlsx') {
+      preparsedDoc = await extractOoxmlOrArchiveAsync(buf, cleanName, 'xlsx');
+    } else if (ext === '.pptx') {
+      preparsedDoc = await extractOoxmlOrArchiveAsync(buf, cleanName, 'pptx');
+    } else if (ext === '.docx') {
+      const dx = await extractOoxmlOrArchiveAsync(buf, cleanName, 'docx');
+      if (dx.ok) preparsedDoc = dx;
+    } else if ((ext === '.pdf' || resolvedMime === 'application/pdf') && buf.subarray(0, 5).toString('ascii') === '%PDF-') {
+      const emb = extractEmbeddedVoolPdfSource(buf);
+      if (emb) {
+        preparsedPdf = emb;
+      } else if (process.platform === 'darwin') {
+        const tmpDir = path.join(opts.config.attachmentsDir, opts.chatId);
+        await fs.promises.mkdir(tmpDir, { recursive: true, mode: 0o700 });
+        const tmpPdf = path.join(tmpDir, `.pre_${newId('pdf')}.pdf`);
+        try {
+          await fs.promises.writeFile(tmpPdf, buf, { mode: 0o600 });
+          preparsedPdf = await extractPdfViaQuartzAsync(tmpPdf);
+        } finally {
+          await fs.promises.rm(tmpPdf, { force: true }).catch(() => {});
+        }
+      }
+    }
+    if (!preparsedDoc && DOC_TEXTUTIL_EXTENSIONS.has(ext) && process.platform === 'darwin') {
+      const tmpDir = path.join(opts.config.attachmentsDir, opts.chatId);
+      await fs.promises.mkdir(tmpDir, { recursive: true, mode: 0o700 });
+      const tmpDoc = path.join(tmpDir, `.pre_${newId('doc')}${ext}`);
+      try {
+        await fs.promises.writeFile(tmpDoc, buf, { mode: 0o600 });
+        const tu = await extractDocViaTextutilAsync(tmpDoc);
+        if (tu.ok) preparsedDoc = tu;
+      } finally {
+        await fs.promises.rm(tmpDoc, { force: true }).catch(() => {});
+      }
+    }
+  }
+  return ingestAttachment({
+    ...opts,
+    buffer: buf,
+    _preparsedArchive: preparsedArchive,
+    _preparsedDoc: preparsedDoc,
+    _preparsedPdf: preparsedPdf,
+  });
+}
+
 export function deleteAttachmentFile(att) {
   if (!att?.storage_path) return;
   try { if (fs.existsSync(att.storage_path)) fs.unlinkSync(att.storage_path); } catch {}
@@ -477,6 +658,7 @@ export function serializeAttachmentSummary(att) {
 
 export function readChatAttachment({
   db, config, chatId, attachmentId, startLine = null, endLine = null, tailLines = null, page = null, find = null, maxChars = 12_000,
+  _preparsedArchive = null, _preparsedDoc = null, _preparsedPdf = null, _preparsedPdfPage = null,
 }) {
   const cleanId = String(attachmentId || '').trim();
   if (!cleanId) return { ok: false, error_code: 'invalid_arguments', error: 'attachment_id is required.' };
@@ -527,7 +709,7 @@ export function readChatAttachment({
   }
 
   if (att.kind === 'pdf' && Number.isInteger(page)) {
-    let pageRes = extractPdfPageViaQuartz(canonicalFile, page);
+    let pageRes = _preparsedPdfPage || extractPdfPageViaQuartz(canonicalFile, page);
     if (!pageRes.ok && pageRes.error_code !== 'page_out_of_range') {
       const fb = extractPdfTextCrossPlatformFallback(rawBuf);
       if (fb.ok && Array.isArray(fb.pages)) {
@@ -555,26 +737,28 @@ export function readChatAttachment({
     if (att.kind === 'text') {
       fullText = rawBuf.toString('utf8');
     } else if (att.kind === 'pdf') {
-      let pdfRes = extractPdfViaQuartz(canonicalFile);
+      let pdfRes = _preparsedPdf || extractPdfViaQuartz(canonicalFile);
       if (!pdfRes.ok) pdfRes = extractPdfTextCrossPlatformFallback(rawBuf);
       if (!pdfRes.ok) return { ok: false, error_code: 'pdf_extraction_failed', attachment_id: att.id, filename: att.filename, error: pdfRes.error || 'PDF text extraction failed.' };
       fullText = String(pdfRes.text || '');
       baseMeta.page_count = pdfRes.page_count ?? baseMeta.page_count;
     } else if (att.kind === 'spreadsheet') {
-      const xRes = extractXlsxText(rawBuf);
+      const xRes = _preparsedDoc || extractXlsxText(rawBuf);
       if (!xRes.ok) return { ok: false, error_code: 'spreadsheet_extraction_failed', attachment_id: att.id, filename: att.filename, error: xRes.error || 'Spreadsheet extraction failed.' };
       fullText = String(xRes.text || '');
     } else if (att.kind === 'archive') {
-      const aRes = extractArchiveStructured(rawBuf, att.filename);
+      const aRes = _preparsedArchive || extractArchiveStructured(rawBuf, att.filename);
       if (!aRes.ok) return { ok: false, error_code: 'archive_extraction_failed', attachment_id: att.id, filename: att.filename, error: aRes.error || 'Archive inspection failed.' };
       fullText = String(aRes.text || '');
     } else if (att.kind === 'document') {
       const lowerExt = path.extname(att.filename || '').toLowerCase();
-      const docRes = lowerExt === '.pptx'
-        ? extractPptxText(rawBuf)
-        : lowerExt === '.docx'
-          ? (extractDocxText(rawBuf).ok ? extractDocxText(rawBuf) : extractDocViaTextutil(canonicalFile))
-          : (extractDocViaTextutil(canonicalFile).ok ? extractDocViaTextutil(canonicalFile) : extractLegacyDocCrossPlatform(rawBuf, lowerExt));
+      const docRes = _preparsedDoc
+        ? _preparsedDoc
+        : lowerExt === '.pptx'
+          ? extractPptxText(rawBuf)
+          : lowerExt === '.docx'
+            ? (extractDocxText(rawBuf).ok ? extractDocxText(rawBuf) : extractDocViaTextutil(canonicalFile))
+            : (extractDocViaTextutil(canonicalFile).ok ? extractDocViaTextutil(canonicalFile) : extractLegacyDocCrossPlatform(rawBuf, lowerExt));
       if (!docRes.ok) return { ok: false, error_code: 'doc_extraction_failed', attachment_id: att.id, filename: att.filename, error: docRes.error || 'Document text extraction failed.' };
       fullText = String(docRes.text || '');
     } else {
@@ -585,6 +769,52 @@ export function readChatAttachment({
 
   if (typeof find === 'string' && find.trim()) return { ...baseMeta, ...searchTextLines(fullText, find, { maxChars: boundedMaxChars }) };
   return { ...baseMeta, ...sliceTextLines(fullText, { startLine, endLine, tailLines, maxChars: boundedMaxChars }) };
+}
+
+export async function readChatAttachmentAsync(opts = {}) {
+  const cleanId = String(opts.attachmentId || '').trim();
+  const att = cleanId && opts.db ? opts.db.getAttachment(cleanId) : null;
+  let preparsedArchive = null;
+  let preparsedDoc = null;
+  let preparsedPdf = null;
+  let preparsedPdfPage = null;
+  if (att && att.chat_id === opts.chatId && att.storage_path && fs.existsSync(att.storage_path)) {
+    if (att.kind === 'pdf' && Number.isInteger(opts.page)) {
+      preparsedPdfPage = await extractPdfPageViaQuartzAsync(att.storage_path, opts.page).catch(() => null);
+    } else {
+      const hit = att.sha256 ? getCachedFullText(`${att.id}:${att.sha256}`) : null;
+      if (hit === null) {
+        try {
+          const rawBuf = await fs.promises.readFile(att.storage_path);
+          if (att.kind === 'archive') {
+            preparsedArchive = await extractArchiveStructuredAsync(rawBuf, att.filename);
+          } else if (att.kind === 'spreadsheet') {
+            preparsedDoc = await extractOoxmlOrArchiveAsync(rawBuf, att.filename, 'xlsx');
+          } else if (att.kind === 'pdf') {
+            preparsedPdf = await extractPdfViaQuartzAsync(att.storage_path);
+          } else if (att.kind === 'document') {
+            const lowerExt = path.extname(att.filename || '').toLowerCase();
+            if (lowerExt === '.pptx') {
+              preparsedDoc = await extractOoxmlOrArchiveAsync(rawBuf, att.filename, 'pptx');
+            } else if (lowerExt === '.docx') {
+              const dx = await extractOoxmlOrArchiveAsync(rawBuf, att.filename, 'docx');
+              preparsedDoc = dx.ok ? dx : await extractDocViaTextutilAsync(att.storage_path);
+            } else {
+              const tu = await extractDocViaTextutilAsync(att.storage_path);
+              if (tu.ok) preparsedDoc = tu;
+            }
+          }
+        } catch {}
+      }
+    }
+  }
+  return readChatAttachment({
+    ...opts,
+    _preparsedArchive: preparsedArchive,
+    _preparsedDoc: preparsedDoc,
+    _preparsedPdf: preparsedPdf,
+    _preparsedPdfPage: preparsedPdfPage,
+  });
 }
 
 /**

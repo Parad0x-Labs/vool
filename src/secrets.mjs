@@ -14,6 +14,10 @@ export const LEGACY_FALLBACK_SERVICE_NAMES = Object.freeze([
 ]);
 export const ALLOWED_SECRET_KEYS = Object.freeze([
   'openrouter_api_key',
+  'vool_cloud_token',
+  'vool_cloud_token_backup_ring',
+  'vool_cloud_buyer_session',
+  'vool_cloud_pending_intents',
   'exa_api_key',
   'brave_search_api_key',
   'tavily_api_key',
@@ -33,6 +37,21 @@ export function encodeBase58(buf) {
   for (const b of bytes) num = (num << 8n) + BigInt(b);
   while (num > 0n) { out = BASE58_ALPHABET[Number(num % 58n)] + out; num /= 58n; }
   return '1'.repeat(zeros) + out;
+}
+
+export function decodeBase58(str) {
+  const s = String(str || '').trim();
+  if (!s) return Buffer.alloc(0);
+  let zeros = 0, num = 0n;
+  while (zeros < s.length && s[zeros] === '1') zeros++;
+  for (const ch of s) {
+    const idx = BASE58_ALPHABET.indexOf(ch);
+    if (idx < 0) throw new Error(`Invalid Base58 character "${ch}".`);
+    num = num * 58n + BigInt(idx);
+  }
+  const hex = num === 0n ? '' : num.toString(16);
+  const body = hex ? Buffer.from(hex.length % 2 ? `0${hex}` : hex, 'hex') : Buffer.alloc(0);
+  return Buffer.concat([Buffer.alloc(zeros, 0), body]);
 }
 
 export function generateBlindBurnerWallet({ chain = 'solana' } = {}) {
@@ -91,6 +110,7 @@ export function detectLinuxSecretToolPath(candidates = ['/usr/bin/secret-tool', 
 
 const SECRET_KEY_LABELS = Object.freeze({
   openrouter_api_key: 'OpenRouter API Key',
+  vool_cloud_token: 'VOOL Spark Token',
   exa_api_key: 'Exa AI Search API Key',
   brave_search_api_key: 'Brave Search API Key',
   tavily_api_key: 'Tavily Search API Key',
@@ -141,7 +161,7 @@ export function buildOsSecretStoreCommand({
       secret_key: cleanKey,
       os_label: 'Linux 0600 Secret Vault',
       storage_backend: 'linux_0600_file',
-      command: `printf "${humanLabel} (hidden): " && stty -echo 2>/dev/null; IFS= read -r VOOL_K; stty echo 2>/dev/null; echo && VOOL_K="$VOOL_K" node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.HOME,".local/share/VOOL-Goblin/profile/.secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true,mode:0o700});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2),{mode:0o600});' && unset VOOL_K && echo "Saved to 0600 Linux Secret Vault (${cleanKey})"`,
+      command: `printf "${humanLabel} (hidden): " && stty -echo 2>/dev/null; IFS= read -r VOOL_K; stty echo 2>/dev/null; echo && VOOL_K="$VOOL_K" python3 -c 'import json,os,pathlib;f=pathlib.Path.home()/".local/share/vool-goblin/profile/.secrets.json";f.parent.mkdir(parents=True,exist_ok=True,mode=0o700);d=json.loads(f.read_text()) if f.exists() else {};d[${JSON.stringify(cleanKey)}]=os.environ["VOOL_K"].strip();f.write_text(json.dumps(d,indent=2));os.chmod(f,0o600)' && unset VOOL_K && echo "Saved to 0600 Linux Secret Vault (${cleanKey})"`,
       verify_hint: 'Prompts with hidden input and writes a 0600 owner-only vault file (install libsecret-tools / secret-tool for native GNOME/KDE Keyring integration).',
     };
   }
@@ -149,10 +169,10 @@ export function buildOsSecretStoreCommand({
   return {
     platform: 'win32',
     secret_key: cleanKey,
-    os_label: 'Windows NTFS-ACL Secret Vault',
-    storage_backend: 'windows_ntfs_acl',
-    command: `$s = Read-Host "${humanLabel} (hidden)" -AsSecureString; $k = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); $env:VOOL_K = $k; node -e 'const fs=require("fs"),p=require("path"),f=p.join(process.env.APPDATA,"VOOL-Goblin","profile",".secrets.json");fs.mkdirSync(p.dirname(f),{recursive:true});let d={};try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{};d[${JSON.stringify(cleanKey)}]=process.env.VOOL_K.trim();fs.writeFileSync(f,JSON.stringify(d,null,2));'; Remove-Item Env:VOOL_K`,
-    verify_hint: 'Prompts silently via PowerShell SecureString and stores in your per-user Windows AppData vault.',
+    os_label: 'Windows Credential Manager (DPAPI)',
+    storage_backend: 'windows_dpapi_wincred',
+    command: `$s = Read-Host "${humanLabel} (hidden)" -AsSecureString; $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); try { $k = [Runtime.InteropServices.Marshal]::PtrToStringAuto($ptr).Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }; if ($k) { Add-Type -AssemblyName System.Security; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class VoolCredCli { [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct CRED { public uint Flags; public uint Type; public string TargetName; public string Comment; public long LastWritten; public uint BlobSize; public IntPtr Blob; public uint Persist; public uint AttrCount; public IntPtr Attrs; public string Alias; public string UserName; } [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool CredWriteW(ref CRED c, uint f); public static void Save(string t, string u, byte[] b) { IntPtr p = Marshal.AllocHGlobal(b.Length); try { Marshal.Copy(b, 0, p, b.Length); var c = new CRED { Type=1, TargetName=t, BlobSize=(uint)b.Length, Blob=p, Persist=2, UserName=u }; if (!CredWriteW(ref c, 0)) throw new Exception("CredWriteW " + Marshal.GetLastWin32Error()); } finally { Marshal.FreeHGlobal(p); } } }'; $ent = [Text.Encoding]::UTF8.GetBytes("VOOL-Goblin-v1-DPAPI-Entropy"); $enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($k), $ent, [Security.Cryptography.DataProtectionScope]::CurrentUser); try { [VoolCredCli]::Save("${cleanSvc}/${cleanKey}", $env:USERNAME, $enc); Write-Host "Saved to Windows Credential Manager + DPAPI (${cleanSvc}/${cleanKey})" } catch { try { $vf = if ($env:VOOL_PROFILE_DIR) { Join-Path $env:VOOL_PROFILE_DIR ".secrets.json" } else { Join-Path $env:LOCALAPPDATA "VOOL-Goblin\\profile\\.secrets.json" }; $vd = Split-Path -Parent $vf; if (-not (Test-Path -LiteralPath $vd)) { New-Item -ItemType Directory -Path $vd -Force | Out-Null }; $m = @{}; if (Test-Path -LiteralPath $vf) { try { $j = Get-Content -LiteralPath $vf -Raw | ConvertFrom-Json; foreach ($p in $j.PSObject.Properties) { $m[$p.Name] = $p.Value } } catch {} }; $m["${cleanKey}"] = "dpapi:" + [Convert]::ToBase64String($enc); [IO.File]::WriteAllText($vf, ($m | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))); icacls $vf /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null; Write-Host "Saved to Windows DPAPI Vault (${cleanSvc}/${cleanKey})" } catch { Write-Error $_; exit 1 } } } else { Write-Error "Empty secret value - nothing saved."; exit 1 }`,
+    verify_hint: 'Prompts silently via PowerShell SecureString (zero Node CLI needed) and stores DPAPI-encrypted directly in Windows Credential Manager (or DPAPI vault in headless/SSH sessions). Click Scan & Connect or Refresh in VOOL after running.',
   };
 }
 
@@ -165,6 +185,7 @@ export function buildOsSecretStoreCatalog({
     platform,
     service_name: serviceName,
     openrouter_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'openrouter_api_key', serviceName, hasSecretTool }),
+    vool_cloud_token: buildOsSecretStoreCommand({ platform, secretKey: 'vool_cloud_token', serviceName, hasSecretTool }),
     exa_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'exa_api_key', serviceName, hasSecretTool }),
     brave_search_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'brave_search_api_key', serviceName, hasSecretTool }),
     tavily_api_key: buildOsSecretStoreCommand({ platform, secretKey: 'tavily_api_key', serviceName, hasSecretTool }),
@@ -231,17 +252,25 @@ export class SecretStore {
     this.knownValues = new Set();
     this._warmed = false;
     this._winCredLoaded = false;
+    this._winCredLoadFailed = false;
+    this._fileMapReadFailed = false;
+    this._osKeyringReadFailed = false;
+  }
+
+  hasStoreReadFailure() {
+    return Boolean(this._winCredLoadFailed || this._fileMapReadFailed || this._osKeyringReadFailed);
   }
 
   #preloadWinCred() {
     if (this._winCredLoaded || this.mode !== 'wincred' || process.platform !== 'win32') return;
-    this._winCredLoaded = true;
     this._knownConfiguredKeys = this._knownConfiguredKeys || new Set();
     try {
-      const script = `${WINCRED_CSHARP_HELPER}\n$ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT);$pfx=$env:VOOL_SVC_NAME+"/";$out=@{};foreach($kv in [VoolWinCred]::ListPrefix($pfx+"*").GetEnumerator()){$b=$kv.Value;if(-not $b -or $b.Length -eq 0){continue};$v=$null;try{$p=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser);$v=[Text.Encoding]::UTF8.GetString($p);[Array]::Clear($p,0,$p.Length)}catch{try{$v=[Text.Encoding]::UTF8.GetString($b)}catch{}};if($v){$out[$kv.Key.Substring($pfx.Length)]=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))}};[Console]::Out.Write(($out|ConvertTo-Json -Compress))`;
+      const script = `${WINCRED_CSHARP_HELPER}\n$ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT);$pfx=$env:VOOL_SVC_NAME+"/";$out=@{};$errCount=0;foreach($kv in [VoolWinCred]::ListPrefix($pfx+"*").GetEnumerator()){$b=$kv.Value;if(-not $b -or $b.Length -eq 0){continue};try{$p=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser);$v=[Text.Encoding]::UTF8.GetString($p);[Array]::Clear($p,0,$p.Length);if($v){$out[$kv.Key.Substring($pfx.Length)]=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))}}catch{$errCount++}};[Console]::Out.Write((@{items=$out;errors=$errCount}|ConvertTo-Json -Compress))`;
       const stdout = runWindowsPowerShellScript(script, { VOOL_SVC_NAME: this.serviceName, VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG }).trim();
       if (stdout) {
-        for (const [k, b64] of Object.entries(JSON.parse(stdout))) {
+        const parsed = JSON.parse(stdout);
+        const items = parsed?.items && typeof parsed.items === 'object' ? parsed.items : {};
+        for (const [k, b64] of Object.entries(items)) {
           if (typeof b64 !== 'string' || !b64) continue;
           const val = Buffer.from(b64, 'base64').toString('utf8').trim();
           if (!val || (k === ACTION_PIN_SECRET_KEY && !val.startsWith('pbkdf2_sha256$'))) continue;
@@ -249,8 +278,15 @@ export class SecretStore {
           this.knownValues.add(val);
           this._knownConfiguredKeys.add(k);
         }
+        this._winCredLoadFailed = Number(parsed?.errors || 0) > 0;
+      } else {
+        this._winCredLoadFailed = false;
       }
-    } catch {}
+      this._winCredLoaded = !this._winCredLoadFailed;
+    } catch {
+      this._winCredLoaded = false;
+      this._winCredLoadFailed = true;
+    }
   }
 
   #filePath() {
@@ -258,30 +294,124 @@ export class SecretStore {
     return path.join(this.profileDir, '.secrets.json');
   }
 
+  #readRawFileMapForWrite() {
+    const p = this.#filePath();
+    if (!fs.existsSync(p)) {
+      this._fileMapReadFailed = false;
+      return {};
+    }
+    try {
+      const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        this._fileMapReadFailed = true;
+        throw Object.assign(new Error('Corrupt .secrets.json root structure.'), { code: 'secret_vault_read_failed', statusCode: 503 });
+      }
+      return raw;
+    } catch (err) {
+      this._fileMapReadFailed = true;
+      throw Object.assign(
+        new Error(`Refusing to modify .secrets.json because reading existing vault failed: ${err?.message || 'parse error'}`),
+        { code: 'secret_vault_read_failed', statusCode: 503 },
+      );
+    }
+  }
+
   #readFileMap() {
     const p = this.#filePath();
-    if (!fs.existsSync(p)) return {};
+    if (!fs.existsSync(p)) {
+      this._fileMapReadFailed = false;
+      return {};
+    }
     try {
-      return JSON.parse(fs.readFileSync(p, 'utf8'));
+      const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        this._fileMapReadFailed = true;
+        return {};
+      }
+      let hadDpapiFailure = false;
+      if (process.platform === 'win32') {
+        this._dpapiCache = this._dpapiCache || new Map();
+        const toDecrypt = {};
+        let needPs = false;
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof v === 'string' && v.startsWith('dpapi:')) {
+            if (this._dpapiCache.has(v)) raw[k] = this._dpapiCache.get(v);
+            else { toDecrypt[k] = v.slice(6); needPs = true; }
+          }
+        }
+        if (needPs) {
+          const ps = 'Add-Type -AssemblyName System.Security; $ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT); $in=($env:VOOL_DPAPI_IN|ConvertFrom-Json); $out=@{}; foreach($p in $in.PSObject.Properties){ try { $b=[Convert]::FromBase64String([string]$p.Value); $u=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser); $out[$p.Name]=[Convert]::ToBase64String($u); [Array]::Clear($u,0,$u.Length) } catch {} }; [Console]::Out.Write(($out|ConvertTo-Json -Compress))';
+          const out = runWindowsPowerShellScript(ps, { VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG, VOOL_DPAPI_IN: JSON.stringify(toDecrypt) }).trim();
+          const decryptedMap = out ? JSON.parse(out) : {};
+          for (const k of Object.keys(toDecrypt)) {
+            const b64 = decryptedMap?.[k];
+            if (typeof b64 === 'string' && b64) {
+              const plain = Buffer.from(b64, 'base64').toString('utf8');
+              this._dpapiCache.set(`dpapi:${toDecrypt[k]}`, plain);
+              raw[k] = plain;
+            } else {
+              delete raw[k];
+              hadDpapiFailure = true;
+            }
+          }
+        }
+      }
+      this._fileMapReadFailed = hadDpapiFailure;
+      return raw;
     } catch {
+      this._fileMapReadFailed = true;
       return {};
     }
   }
 
   #writeFileMap(obj) {
     const p = this.#filePath();
-    fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(p, JSON.stringify(obj, null, 2), { mode: 0o600 });
-    try {
-      fs.chmodSync(p, 0o600);
-    } catch {
-      // ignore on non-POSIX
+    if (fs.existsSync(p) && this._fileMapReadFailed) {
+      throw Object.assign(
+        new Error('Refusing to overwrite existing .secrets.json because reading or decrypting it failed.'),
+        { code: 'secret_vault_read_failed', statusCode: 503 },
+      );
     }
+    fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+    const tmp = `${p}.${process.pid}.${Date.now()}.tmp`;
+    const payload = JSON.stringify(obj, null, 2);
+    try {
+      const fd = fs.openSync(tmp, 'w', 0o600);
+      try {
+        fs.writeFileSync(fd, payload, 'utf8');
+        try { fs.fsyncSync(fd); } catch {}
+      } finally {
+        fs.closeSync(fd);
+      }
+      try { fs.chmodSync(tmp, 0o600); } catch {}
+      fs.renameSync(tmp, p);
+    } catch (err) {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+      throw err;
+    }
+    try { fs.chmodSync(p, 0o600); } catch {}
     if (process.platform === 'win32') {
       const winUser = String(process.env.USERNAME || '').trim();
       if (winUser && !/[\r\n\0":]/.test(winUser)) {
         try { execFileSync('icacls.exe', [p, '/inheritance:r', '/grant:r', `${winUser}:(R,W)`], { stdio: 'ignore', timeout: 2500, windowsHide: true }); } catch {}
       }
+    }
+  }
+
+  #upsertMacKeychainViaStdin(svc, acct, val) {
+    const q = (s) => `"${String(s || '').replace(/[\r\n]/g, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    const createCmd = `add-generic-password -U -s ${q(svc)} -a ${q(acct)} -w ${q(val)} -T "/usr/bin/security"\n`;
+    const updateCmd = `add-generic-password -U -s ${q(svc)} -a ${q(acct)} -w ${q(val)}\n`;
+    let exists = false;
+    try {
+      execFileSync('/usr/bin/security', ['find-generic-password', '-s', svc, '-a', acct], { stdio: 'ignore', timeout: 1500 });
+      exists = true;
+    } catch {}
+    try {
+      execFileSync('/usr/bin/security', ['-i'], { input: exists ? updateCmd : createCmd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 2500 });
+    } catch {
+      try { execFileSync('/usr/bin/security', ['delete-generic-password', '-s', svc, '-a', acct], { stdio: 'ignore', timeout: 2000 }); } catch {}
+      execFileSync('/usr/bin/security', ['-i'], { input: createCmd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 3500 });
     }
   }
 
@@ -314,12 +444,7 @@ export class SecretStore {
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
       try {
-        try { execFileSync('/usr/bin/security', ['delete-generic-password', '-s', this.serviceName, '-a', cleanKey], { stdio: 'ignore', timeout: 2500 }); } catch {}
-        execFileSync(
-          '/usr/bin/security',
-          ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', cleanVal, '-T', '/usr/bin/security'],
-          { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 },
-        );
+        this.#upsertMacKeychainViaStdin(this.serviceName, cleanKey, cleanVal);
         return { ok: true, storage: this.getStorageDescription() };
       } catch (err) {
         this.sessionCache.delete(cleanKey);
@@ -356,8 +481,45 @@ export class SecretStore {
       }
     }
 
-    const map = this.#readFileMap();
-    map[cleanKey] = cleanVal;
+    let map;
+    try {
+      this.#readFileMap();
+      if (this._fileMapReadFailed) {
+        throw Object.assign(
+          new Error('Refusing to overwrite existing .secrets.json because reading or decrypting it failed.'),
+          { code: 'secret_vault_read_failed', statusCode: 503 },
+        );
+      }
+      map = this.#readRawFileMapForWrite();
+    } catch (readErr) {
+      this.sessionCache.delete(cleanKey);
+      throw readErr;
+    }
+    if (process.platform === 'win32') {
+      let b64 = '';
+      try {
+        const ps = 'Add-Type -AssemblyName System.Security; $ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT); $raw=[Text.Encoding]::UTF8.GetBytes($env:VOOL_SECRET_VAL); $enc=[Security.Cryptography.ProtectedData]::Protect($raw,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Array]::Clear($raw,0,$raw.Length); [Console]::Out.Write([Convert]::ToBase64String($enc))';
+        b64 = runWindowsPowerShellScript(ps, { VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG, VOOL_SECRET_VAL: cleanVal }).trim();
+      } catch (dpapiErr) {
+        this.sessionCache.delete(cleanKey);
+        throw Object.assign(
+          new Error(`Refusing plaintext secret fallback: Windows DPAPI encryption failed (${dpapiErr?.message || 'DPAPI unavailable'}).`),
+          { code: 'dpapi_encryption_failed', statusCode: 503 },
+        );
+      }
+      if (!b64) {
+        this.sessionCache.delete(cleanKey);
+        throw Object.assign(
+          new Error('Refusing plaintext secret fallback: Windows DPAPI returned empty ciphertext.'),
+          { code: 'dpapi_encryption_failed', statusCode: 503 },
+        );
+      }
+      map[cleanKey] = `dpapi:${b64}`;
+      this._dpapiCache = this._dpapiCache || new Map();
+      this._dpapiCache.set(`dpapi:${b64}`, cleanVal);
+    } else {
+      map[cleanKey] = cleanVal;
+    }
     this.#writeFileMap(map);
     return { ok: true, storage: this.getStorageDescription() };
   }
@@ -368,6 +530,9 @@ export class SecretStore {
     this._configuredExtCache = null;
     this._configuredExtCacheAt = 0;
     this._winCredLoaded = false;
+    this._winCredLoadFailed = false;
+    this._fileMapReadFailed = false;
+    this._osKeyringReadFailed = false;
   }
 
   getSecret(key) {
@@ -405,6 +570,7 @@ export class SecretStore {
     }
 
     if (this.mode === 'keychain' && process.platform === 'darwin') {
+      let callHadReadError = false;
       const readKeychainService = (svc, acct = cleanKey) => {
         try {
           const val = execFileSync(
@@ -413,12 +579,17 @@ export class SecretStore {
             { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
           ).trim();
           return val || null;
-        } catch {
+        } catch (err) {
+          if (err?.status !== 44) {
+            callHadReadError = true;
+            this._osKeyringReadFailed = true;
+          }
           return null;
         }
       };
       const primary = readKeychainService(this.serviceName, cleanKey);
       if (primary) {
+        if (!callHadReadError) this._osKeyringReadFailed = false;
         this.knownValues.add(primary);
         this.sessionCache.set(cleanKey, primary);
         this.missCacheAt.delete(cleanKey);
@@ -428,11 +599,12 @@ export class SecretStore {
       if (parsedExt) {
         const bareEnvVal = readKeychainService(this.serviceName, parsedExt.envName);
         if (bareEnvVal) {
+          if (!callHadReadError) this._osKeyringReadFailed = false;
           this.knownValues.add(bareEnvVal);
           this.sessionCache.set(cleanKey, bareEnvVal);
           this.missCacheAt.delete(cleanKey);
           try {
-            execFileSync('/usr/bin/security', ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', bareEnvVal, '-T', '/usr/bin/security'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
+            this.#upsertMacKeychainViaStdin(this.serviceName, cleanKey, bareEnvVal);
           } catch {}
           return bareEnvVal;
         }
@@ -441,37 +613,48 @@ export class SecretStore {
         if (!legacySvc || legacySvc === this.serviceName) continue;
         const migrated = readKeychainService(legacySvc, cleanKey);
         if (migrated) {
+          if (!callHadReadError) this._osKeyringReadFailed = false;
           this.knownValues.add(migrated);
           this.sessionCache.set(cleanKey, migrated);
           this.missCacheAt.delete(cleanKey);
           try {
-            execFileSync('/usr/bin/security', ['add-generic-password', '-U', '-s', this.serviceName, '-a', cleanKey, '-w', migrated, '-T', '/usr/bin/security'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
+            this.#upsertMacKeychainViaStdin(this.serviceName, cleanKey, migrated);
           } catch {}
           return migrated;
         }
       }
-      this.missCacheAt.set(cleanKey, Date.now());
+      if (!callHadReadError) {
+        this._osKeyringReadFailed = false;
+        this.missCacheAt.set(cleanKey, Date.now());
+      }
       return null;
     }
 
     if (this.mode === 'secret-tool' && this.secretToolBin) {
+      let callHadReadError = false;
       const readLinuxService = (svc) => {
         try {
           const val = execFileSync(
             this.secretToolBin,
             ['lookup', 'service', svc, 'account', cleanKey],
-            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 3000 },
           ).trim();
           return val || null;
-        } catch {
+        } catch (err) {
+          if (err?.status !== 1 || String(err?.stderr || '').trim().length > 0) {
+            callHadReadError = true;
+            this._osKeyringReadFailed = true;
+          }
           return null;
         }
       };
       const primary = readLinuxService(this.serviceName);
       if (primary) {
+        if (!callHadReadError) this._osKeyringReadFailed = false;
         this.knownValues.add(primary);
         return primary;
       }
+      if (!callHadReadError) this._osKeyringReadFailed = false;
       if (!this.profileDir) return null;
     }
 
@@ -530,7 +713,7 @@ export class SecretStore {
     const bySkill = new Map();
     for (const k of rawKeys) {
       const parsed = parseExtensionSecretKey(k);
-      if (!parsed) continue;
+      if (!parsed || parsed.extensionId.startsWith('vool-spark-')) continue;
       if (!bySkill.has(parsed.extensionId)) bySkill.set(parsed.extensionId, new Set());
       bySkill.get(parsed.extensionId).add(parsed.envName);
     }
@@ -550,17 +733,69 @@ export class SecretStore {
    * and output/argument redaction work immediately after a server restart even before
    * any secret key is explicitly queried by a provider or search adapter.
    */
-  warmKnownSecrets(keys = ALLOWED_SECRET_KEYS) {
+  warmKnownSecrets(keys = ALLOWED_SECRET_KEYS, extraExtensionKeys = []) {
     this._warmed = true;
-    if (this.mode === 'file' && this.profileDir) {
-      const map = this.#readFileMap();
-      for (const val of Object.values(map)) {
-        if (typeof val === 'string' && val.trim()) {
+    const targetKeys = new Set(
+      [
+        ...(Array.isArray(keys) ? keys : ALLOWED_SECRET_KEYS),
+        ...(Array.isArray(extraExtensionKeys) ? extraExtensionKeys : []),
+      ].filter((k) => typeof k === 'string' && isAllowedSecretKey(k)),
+    );
+    if (this.mode === 'memory') {
+      for (const [k, val] of this.memoryMap.entries()) {
+        if (isAllowedSecretKey(k) && typeof val === 'string' && val.trim()) {
           this.knownValues.add(val.trim());
         }
       }
     }
-    for (const key of keys) {
+    if (this.profileDir) {
+      const map = this.#readFileMap();
+      for (const [k, val] of Object.entries(map)) {
+        if (typeof val === 'string' && val.trim() && !val.startsWith('dpapi:')) {
+          this.knownValues.add(val.trim());
+        }
+        if (isAllowedSecretKey(k)) targetKeys.add(k);
+      }
+    }
+    if (this.mode === 'wincred' && process.platform === 'win32' && !this._winCredLoaded) {
+      this.#preloadWinCred();
+    }
+    if (this._knownConfiguredKeys) {
+      for (const acct of this._knownConfiguredKeys) {
+        if (isAllowedSecretKey(acct)) targetKeys.add(acct);
+      }
+    }
+    let keychainAccts = null;
+    if (this.mode === 'keychain' && process.platform === 'darwin') {
+      try {
+        const dump = execFileSync('/usr/bin/security', ['dump-keychain'], {
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3500, maxBuffer: 8 * 1024 * 1024,
+        });
+        const watchedSvcs = new Set([this.serviceName, ...this.legacyFallbackServices].filter(Boolean));
+        keychainAccts = new Set();
+        for (const block of dump.split(/^class:/m)) {
+          const svcM = block.match(/"svce"<blob>="([^"\r\n]+)"/);
+          if (!svcM || !watchedSvcs.has(svcM[1])) continue;
+          const acctM = block.match(/"acct"<blob>="([^"\r\n]+)"/);
+          if (acctM?.[1]) {
+            keychainAccts.add(acctM[1]);
+            if (isAllowedSecretKey(acctM[1])) targetKeys.add(acctM[1]);
+          }
+        }
+      } catch {
+        keychainAccts = null;
+      }
+    }
+    const now = Date.now();
+    this.missCacheAt = this.missCacheAt || new Map();
+    for (const key of targetKeys) {
+      if (keychainAccts && !keychainAccts.has(key)) {
+        const parsedExt = parseExtensionSecretKey(key);
+        if (!parsedExt || !keychainAccts.has(parsedExt.envName)) {
+          this.missCacheAt.set(key, now);
+          continue;
+        }
+      }
       try {
         this.getSecret(key);
       } catch {
@@ -625,7 +860,14 @@ export class SecretStore {
       if (!this.profileDir) return { ok: true, deleted: deletedRing };
     }
 
-    const map = this.#readFileMap();
+    this.#readFileMap();
+    if (this._fileMapReadFailed) {
+      throw Object.assign(
+        new Error('Refusing to overwrite existing .secrets.json because reading or decrypting it failed.'),
+        { code: 'secret_vault_read_failed', statusCode: 503 },
+      );
+    }
+    const map = this.#readRawFileMapForWrite();
     const existed = Object.prototype.hasOwnProperty.call(map, cleanKey);
     if (existed) {
       delete map[cleanKey];
@@ -649,6 +891,8 @@ export class SecretStore {
     out = out.replace(/Bearer\s+[A-Za-z0-9._\-]{12,}/gi, 'Bearer [REDACTED_SECRET]');
     out = out.replace(/\bsk-or-v1-[A-Za-z0-9]{12,}\b/g, '[REDACTED_SECRET]');
     out = out.replace(/\bsk-[A-Za-z0-9_\-]{16,}\b/g, '[REDACTED_SECRET]');
+    out = out.replace(/\bvool_c[ps]_[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_SECRET]');
+    out = out.replace(/\bVOOL-GIFT-[A-Za-z0-9-]{6,}\b/gi, '[REDACTED_SECRET]');
     return out;
   }
 }
