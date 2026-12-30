@@ -96,7 +96,7 @@ export function createUpdateNotifierController({
   syncDockAndBellBadge,
 }) {
   let bootDelayTimer = null, offlineRetryTimer = null, liveIntervalTimer = null;
-  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.2').trim().replace(/^v/i, '');
+  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.3').trim().replace(/^v/i, '');
 
   function renderUpdatePillUi() {
     const info = state.updateInfo, curVer = getCurrentVersion();
@@ -218,13 +218,14 @@ export function createUpdateNotifierController({
     } else {
       box.appendChild(makeEl('span', { className: 'update-verify-badge' }, `Verified SHA-256: ${String(state.updateDownloaded.sha256 || '').slice(0, 16)}… (${state.updateDownloaded.filename})`));
       const dlName = String(state.updateDownloaded.filename || '').toLowerCase();
-      if (dlName.endsWith('.dmg')) {
+      if (dlName.endsWith('.dmg') || dlName.endsWith('.exe')) {
         const applyBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Install & Relaunch VOOL');
         applyBtn.addEventListener('click', async () => {
           applyBtn.disabled = true;
           applyBtn.textContent = 'Installing & Relaunching…';
           try {
-            await api('/api/updates/apply', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename }) });
+            const r = await api('/api/updates/apply', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename }) });
+            if (!r?.ok) throw new Error(r?.error || 'apply_failed');
           } catch {
             applyBtn.disabled = false;
             applyBtn.textContent = 'Install & Relaunch VOOL';
@@ -232,13 +233,11 @@ export function createUpdateNotifierController({
           }
         });
         actions.appendChild(applyBtn);
-        const mountBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, dmgMountLabel);
-        mountBtn.addEventListener('click', () => api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()));
-        actions.appendChild(mountBtn);
-      } else if (dlName.endsWith('.exe')) {
-        const exeBtn = makeEl('button', { className: 'btn-primary-sm', attrs: { type: 'button' } }, 'Run Verified Installer (.exe)');
-        exeBtn.addEventListener('click', () => api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()));
-        actions.appendChild(exeBtn);
+        if (dlName.endsWith('.dmg')) {
+          const mountBtn = makeEl('button', { className: 'btn-sm', attrs: { type: 'button' } }, dmgMountLabel);
+          mountBtn.addEventListener('click', () => api('/api/updates/reveal', { method: 'POST', body: JSON.stringify({ filename: state.updateDownloaded.filename, open_installer: true }) }).catch(() => revealDownloadedUpdate()));
+          actions.appendChild(mountBtn);
+        }
       }
       const revBtn = makeEl('button', { className: dlName.endsWith('.dmg') || dlName.endsWith('.exe') ? 'btn-sm' : 'btn-primary-sm', attrs: { type: 'button' } }, t('update.open_reveal'));
       revBtn.addEventListener('click', () => revealDownloadedUpdate());
@@ -309,6 +308,7 @@ export function createUpdateNotifierController({
       }
       if (data?.ok && data.checked && !data.update_available) {
         clearCachedUpdateInfo({ storage });
+        writeStorageItem(storage, 'vool_goblin_up_to_date_ver', String(data.current_version || getCurrentVersion()).trim().replace(/^v/i, ''));
         if (state.updateInfo) { state.updateInfo = null; syncSurfaces({ allowToast: false }); }
       }
       if (!silent && els.updateCheckStatus) {
@@ -328,7 +328,9 @@ export function createUpdateNotifierController({
     const lastRaw = Number(readStorageItem(storage, STORAGE_LAST_UPDATE_CHECK_KEY) || '0');
     if (!bypassThrottle && Number.isFinite(lastRaw) && lastRaw > 0 && Date.now() - lastRaw < UPDATE_CHECK_INTERVAL_MS) {
       if (!state.updateInfo) hydrateFromCacheOnBoot(getCurrentVersion());
-      return { skipped: 'throttled_24h', updateInfo: state.updateInfo };
+      if (state.updateInfo || readStorageItem(storage, 'vool_goblin_up_to_date_ver') === getCurrentVersion()) {
+        return { skipped: 'throttled_24h', updateInfo: state.updateInfo };
+      }
     }
     const res = await runUpdateCheck({ silent: true });
     if (allowOfflineRetry && (!res || res.checked === false) && !res?.disabled) {
