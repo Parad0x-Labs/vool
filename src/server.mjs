@@ -3742,13 +3742,7 @@ export function createGoblinServer(overrides = {}) {
         const MAX_PREVIEW = 64 * 1024;
         const read = safeReadBytes(chat.workspace_root, relPath, { maxBytes: 2 * 1024 * 1024 });
         const slice = read.buffer.subarray(0, MAX_PREVIEW);
-        let isBinary = false;
-        for (let i = 0; i < Math.min(slice.length, 4096); i++) {
-          if (slice[i] === 0) {
-            isBinary = true;
-            break;
-          }
-        }
+        const isBinary = slice.includes(0);
         return sendJson(res, 200, {
           relative_path: read.relative_path,
           size_bytes: read.size_bytes,

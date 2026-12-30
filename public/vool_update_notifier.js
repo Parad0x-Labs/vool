@@ -96,7 +96,7 @@ export function createUpdateNotifierController({
   syncDockAndBellBadge,
 }) {
   let bootDelayTimer = null, offlineRetryTimer = null, liveIntervalTimer = null;
-  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.0').trim().replace(/^v/i, '');
+  const getCurrentVersion = () => String(state.provenance?.version || state.updateInfo?.current_version || '1.1.1').trim().replace(/^v/i, '');
 
   function renderUpdatePillUi() {
     const info = state.updateInfo, curVer = getCurrentVersion();

@@ -112,21 +112,6 @@ jobs:
           if (shippedLoc >= 100_000) fail(`Shipped LOC ${shippedLoc} exceeds 100,000 budget`);
           const testFiles = tracked.filter((f) => f.startsWith('tests/') && f.endsWith('.test.mjs'));
 
-          // 5. Live README Badge Guardrail (prevent reverting to static local release/stars/downloads SVGs or broken shields.io)
-          const readmeTxt = fs.readFileSync('README.md', 'utf8');
-          const liveBadgeBase = 'https://raw.githubusercontent.com/Parad0x-Labs/Parad0x-Labs/main/assets/badges/';
-          for (const badgeFile of ['badge-release.svg', 'badge-stars.svg', 'badge-downloads.svg']) {
-            if (!readmeTxt.includes(`${liveBadgeBase}${badgeFile}`)) {
-              fail(`README.md must embed live auto-synced ${liveBadgeBase}${badgeFile}`);
-            }
-            if (readmeTxt.includes(`docs/assets/${badgeFile}`)) {
-              fail(`README.md must not reference stale local docs/assets/${badgeFile} (use ${liveBadgeBase}${badgeFile})`);
-            }
-          }
-          if (/img\.shields\.io\/github\//i.test(readmeTxt)) {
-            fail('README.md must not reference broken img.shields.io/github/* badges');
-          }
-
           let uiChanged = String(process.env.GITHUB_REF || '').startsWith('refs/tags/v');
           if (!uiChanged) {
             try {

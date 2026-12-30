@@ -56,6 +56,9 @@ export function findLocalChromiumBinary({ env = process.env, platform = process.
 }
 
 async function startSsrfValidatingProxy({ allowedTestOrigins = new Set(), validatePublicUrlFn, isPrivateOrReservedIpFn } = {}) {
+  if (typeof validatePublicUrlFn !== 'function' || typeof isPrivateOrReservedIpFn !== 'function') {
+    throw new Error('SSRF validators (validatePublicUrlFn, isPrivateOrReservedIpFn) are required for headless browser proxy.');
+  }
   const state = { blockedTarget: null };
   const sockets = new Set();
   const validateTarget = async (rawHref) => {
@@ -153,6 +156,9 @@ export async function runUrlViaHeadlessBrowser(
     isPrivateOrReservedIpFn,
   } = {},
 ) {
+  if (typeof validatePublicUrlFn !== 'function' || typeof isPrivateOrReservedIpFn !== 'function') {
+    throw new Error('SSRF validators (validatePublicUrlFn, isPrivateOrReservedIpFn) are required for runUrlViaHeadlessBrowser.');
+  }
   const bin = browserBin || findLocalChromiumBinary();
   if (!bin) {
     return { ok: false, error_code: 'headless_browser_unavailable', message: 'No local Chrome/Chromium binary available for JS rendering.' };
