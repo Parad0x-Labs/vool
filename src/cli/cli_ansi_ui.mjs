@@ -314,7 +314,7 @@ export function createAnsiUi({ stdout = process.stdout, stderr = process.stderr,
  * Builds a strictly public, leak-free turn receipt (`0` internal VOOL Mind model slugs,
  * `0` lane-split percentages, `0` route-reason regexes, `0` wholesale USD COGS).
  */
-export function buildSanitizedTurnReceipt(turn, { chat = null, sparkUnitsSpent = null } = {}) {
+export function buildSanitizedTurnReceipt(turn, { chat = null, sparkUnitsSpent = null, anyDenied = false } = {}) {
   const asObj = (v) => (typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch { return {}; } })() : v || {});
   const m = asObj(turn?.metrics ?? turn?.metrics_json);
   const disp = asObj(turn?.disposition ?? turn?.disposition_json);
@@ -366,6 +366,7 @@ export function buildSanitizedTurnReceipt(turn, { chat = null, sparkUnitsSpent =
     wall_ms: wallMs,
     tok_per_sec: tokPerSec,
     tool_calls: Number(m.tool_calls ?? 0) || 0,
+    ...(anyDenied ? { governance_denied: true } : {}),
     local_free: isLocalFree,
     spark_units_spent: isLocalFree ? 0 : typeof sparkUnitsSpent === 'number' ? sparkUnitsSpent : null,
     cost_display: costDisplay,

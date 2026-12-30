@@ -127,7 +127,7 @@ export class AuthorityManager {
   resolveEffectivePermissionMode(chatId = null) {
     if (chatId) {
       const ov = this.db.getChat?.(chatId)?.permission_mode_override;
-      if (ov === 'strict' || ov === 'standard') return ov;
+      if (ov === 'strict' || ov === 'standard' || ov === 'workspace_yolo' || ov === 'host_yolo') return ov;
     }
     return this.db.getSettings?.()?.default_permission_mode || 'standard';
   }
@@ -873,7 +873,7 @@ export class AuthorityManager {
    * - Enforces exact (planId, chatId, ownerId, workspaceRoot, turn status, lifecycle_generation, digest, TTL).
    * - Transitions 'pending' -> 'denied' (on deny) or 'pending' -> 'executing' (on allow_*).
    */
-  #claimPlanAtomically({ ownerId, chatId, planId, decision }) {
+  #claimPlanAtomically({ ownerId, chatId, planId, decision, denySource = 'user' }) {
     if (!['allow_once', 'allow_unconfined_once', 'allow_workspace', 'allow_keep_both', 'deny'].includes(decision)) {
       throw new WorkspaceError('invalid_decision', `Unsupported decision: ${decision}`);
     }
@@ -985,6 +985,12 @@ export class AuthorityManager {
         throw new WorkspaceError('turn_cancelled', 'Turn was cancelled or superseded; pending operation cannot resume.');
       }
       if (decision === 'deny') {
+        const isPolicyAutoDeny = denySource === 'non_interactive_policy';
+        const permDec = isPolicyAutoDeny ? 'denied_non_interactive_policy' : 'denied_by_user';
+        const denyBase = isPolicyAutoDeny
+          ? { ok: false, denied_by_user: false, auto_denied_non_interactive: true, denial_terminal: true, permission_decision: permDec }
+          : { ok: false, denied_by_user: true, denial_terminal: true, permission_decision: permDec };
+        const policyTail = 'Auto-denied by non-interactive CLI policy (!stdin.isTTY) — no interactive user prompt was shown and nothing was executed. This denial is final for this plan — state clearly that non-interactive CLI governance blocked execution without user confirmation (suggest interactive TTY mode, --yolo for workspace edits, or --full-yolo when unconfined host execution is intended).';
         const isRestore = hydrated.action === 'fs_restore';
         const isShell = hydrated.action === 'shell_run';
         const isExtMcp = hydrated.action === 'ext_mcp_call';
@@ -992,10 +998,7 @@ export class AuthorityManager {
         const isSkillSave = hydrated.action === 'skill_save';
         const denyResult = isExtMcp
           ? {
-              ok: false,
-              denied_by_user: true,
-              denial_terminal: true,
-              permission_decision: 'denied_by_user',
+              ...denyBase,
               extension_executed: false,
               file_modified: false,
               extension_id: hydrated.proposed_payload?.extension_id || null,
@@ -1004,49 +1007,41 @@ export class AuthorityManager {
               tool_digest: hydrated.proposed_payload?.tool_digest || null,
               canonical_tool_name: hydrated.proposed_payload?.canonical_tool_name || null,
               server_tool_name: hydrated.proposed_payload?.server_tool_name || null,
-              message:
-                'Extension tool call denied by user. Nothing was executed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+              message: isPolicyAutoDeny
+                ? policyTail
+                : 'Extension tool call denied by user. Nothing was executed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
             }
           : isSkillSave
             ? {
-                ok: false,
-                denied_by_user: true,
-                denial_terminal: true,
-                permission_decision: 'denied_by_user',
+                ...denyBase,
                 skill_saved: false,
                 file_modified: false,
                 extension_id: hydrated.proposed_payload?.id || null,
-                message:
-                  'Skill save denied by user. No skill files or registry entries were changed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+                message: isPolicyAutoDeny
+                  ? policyTail
+                  : 'Skill save denied by user. No skill files or registry entries were changed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
               }
           : isWorkspaceBind
             ? {
-                ok: false,
-                denied_by_user: true,
-                denial_terminal: true,
-                permission_decision: 'denied_by_user',
+                ...denyBase,
                 workspace_bound: false,
                 file_modified: false,
                 target_path: hydrated.proposed_payload?.target_path || null,
-                message:
-                  'Folder access denied by user. No files were read or modified and the chat workspace was not changed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+                message: isPolicyAutoDeny
+                  ? policyTail
+                  : 'Folder access denied by user. No files were read or modified and the chat workspace was not changed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
               }
           : isShell
             ? {
-                ok: false,
-                denied_by_user: true,
-                denial_terminal: true,
-                permission_decision: 'denied_by_user',
+                ...denyBase,
                 command_executed: false,
                 file_modified: false,
-                message:
-                  'Command denied by user. Nothing was executed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+                message: isPolicyAutoDeny
+                  ? policyTail
+                  : 'Command denied by user. Nothing was executed. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
               }
             : {
-                ok: false,
-                denied_by_user: true,
-                denial_terminal: true,
-                permission_decision: 'denied_by_user',
+                ...denyBase,
                 file_modified: false,
                 ...(isRestore
                   ? {
@@ -1054,12 +1049,14 @@ export class AuthorityManager {
                       permanently_deleted: false,
                       deletion_id: hydrated.proposed_payload?.deletion_id || null,
                       relative_path: hydrated.proposed_payload?.relative_path || null,
-                      message:
-                        'Restore denied by user. No files were modified; the archived deletion record remains preserved in the recovery vault. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+                      message: isPolicyAutoDeny
+                        ? policyTail
+                        : 'Restore denied by user. No files were modified; the archived deletion record remains preserved in the recovery vault. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
                     }
                   : {
-                      message:
-                        'Operation denied by user. No files were modified. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
+                      message: isPolicyAutoDeny
+                        ? policyTail
+                        : 'Operation denied by user. No files were modified. This denial is final for this plan — acknowledge the denial clearly and do not ask the user to approve it again.',
                     }),
               };
         const upd = this.db.db
@@ -1081,7 +1078,7 @@ export class AuthorityManager {
           planId: denied.id,
           eventType: 'approval_denied',
           lifecycleGeneration: denied.lifecycle_generation,
-          details: { action: denied.action, file_modified: false },
+          details: { action: denied.action, file_modified: false, deny_source: isPolicyAutoDeny ? 'non_interactive_policy' : 'user' },
         });
         return { kind: 'denied', plan: denied };
       }
@@ -1217,8 +1214,8 @@ export class AuthorityManager {
    * - Replaying an already-committed plan returns its existing terminal result idempotently.
    * - Denied, cancelled, expired, uncertain, interrupted, executing, or drifted plans refuse cleanly without side effects.
    */
-  resolveAndExecutePlan({ ownerId, chatId, planId, decision, signal = null }) {
-    const claim = this.#claimPlanAtomically({ ownerId, chatId, planId, decision });
+  resolveAndExecutePlan({ ownerId, chatId, planId, decision, denySource = 'user', signal = null }) {
+    const claim = this.#claimPlanAtomically({ ownerId, chatId, planId, decision, denySource });
     if (claim.kind === 'idempotent_replay') {
       return {
         plan: claim.plan,
@@ -1605,6 +1602,7 @@ export class AuthorityManager {
     chatId,
     planId,
     decision,
+    denySource = 'user',
     grantChatCommand = false,
     grantChatSandbox = false,
     grantWorkspaceEdits = false,
@@ -1619,7 +1617,7 @@ export class AuthorityManager {
     if (typeof beforeCommitHook === 'function') {
       await beforeCommitHook({ stage: 'before_claim', planId, chatId, decision });
     }
-    const claim = this.#claimPlanAtomically({ ownerId, chatId, planId, decision });
+    const claim = this.#claimPlanAtomically({ ownerId, chatId, planId, decision, denySource });
     if (claim.kind === 'idempotent_replay') return { plan: claim.plan, idempotent_replay: true, executed: false, result: claim.plan.result };
     if (claim.kind === 'denied') return { plan: claim.plan, idempotent_replay: false, executed: false, result: claim.plan.result };
     const hydrated = claim.plan;

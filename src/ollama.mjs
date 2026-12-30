@@ -196,6 +196,20 @@ export class OllamaClient {
     return this.safeNumCtxByModel.get(normalizeOllamaModelTag(modelName)) || null;
   }
 
+  clearRuntimeCtxCaps() {
+    this.safeNumCtxByModel.clear();
+    this.steppedDownModels.clear();
+  }
+
+  async checkHealth(timeoutMs = 1500) {
+    try {
+      const version = await this.getVersion(timeoutMs);
+      return { ok: true, version };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  }
+
   async getVersion(timeoutMs = 3000) {
     const res = await fetch(`${this.baseUrl}/api/version`, {
       headers: OLLAMA_UA_HEADERS,
@@ -601,7 +615,8 @@ export class OllamaClient {
         if (typeof freeCommit === 'number' && freeCommit > 0 && freeCommit < effectiveReqBytes) {
           if (isSmall4bClass && freeCommit > 1.5 * 1024 ** 3) {
             const stepFloorGib = !this.freeCommitProbe && process.platform === 'win32' ? 2.2 : 3.4;
-            cleanOptions.num_ctx = Math.min(curCtx, freeCommit < stepFloorGib * 1024 ** 3 ? 4096 : 8192);
+            const minPreCallCtx = Array.isArray(tools) && tools.length > 0 ? 8192 : 4096;
+            cleanOptions.num_ctx = Math.min(curCtx, freeCommit < stepFloorGib * 1024 ** 3 ? minPreCallCtx : 8192);
             body.options = cleanOptions;
           } else if (reqCommitBytes >= 4.2 * 1024 ** 3 || (isSmall4bClass && freeCommit <= 1.5 * 1024 ** 3)) {
             const reqGib = (reqCommitBytes / 1024 ** 3).toFixed(1);

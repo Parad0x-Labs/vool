@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,9 +23,59 @@ function ensurePosixCliSymlink(targetBin, linkPath) {
   } catch {}
 }
 
+function normalizeWinPathEntry(entry, env = process.env) {
+  return String(entry || '')
+    .trim()
+    .replace(/^"+|"+$/g, '')
+    .replace(/%([^%]+)%/g, (m, k) => env[k] || env[k.toUpperCase()] || m)
+    .replace(/[\\/]+$/, '')
+    .toLowerCase();
+}
+
+export function computeWin32UserPathUpdate(rawUserPath, binDir, env = process.env) {
+  const cleanBin = String(binDir || '').trim().replace(/^"+|"+$/g, '').replace(/[\\/]+$/, '');
+  if (!cleanBin) return { changed: false, nextPath: String(rawUserPath || '') };
+  const targetNorm = normalizeWinPathEntry(cleanBin, env);
+  const parts = String(rawUserPath || '').split(';').map((s) => s.trim()).filter(Boolean);
+  if (parts.some((p) => normalizeWinPathEntry(p, env) === targetNorm)) {
+    return { changed: false, nextPath: parts.join(';') };
+  }
+  return { changed: true, nextPath: [...parts, cleanBin].join(';') };
+}
+
+function ensureWin32CliOnUserPathAsync(binDir) {
+  try {
+    execFile('reg.exe', ['query', 'HKCU\\Environment', '/v', 'Path'], { encoding: 'utf8', timeout: 2500, windowsHide: true }, (err, stdout) => {
+      const m = !err && stdout ? String(stdout).match(/^\s*Path\s+REG_(?:EXPAND_)?SZ\s*(.*)$/im) : null;
+      const cur = m ? m[1].trim() : '';
+      if (!computeWin32UserPathUpdate(cur, binDir).changed) return;
+      const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+      const ps = path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const psCmd =
+        "$b = ($env:VOOL_ADD_BIN_DIR -replace '[\\\\/]+$',''); if (-not $b) { exit 0 }; " +
+        "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true); if (-not $k) { exit 0 }; " +
+        "$p = [string]$k.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); " +
+        "$arr = @(if ($p) { $p -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' } }); " +
+        "$ hit = $arr | Where-Object { ([Environment]::ExpandEnvironmentVariables($_).Trim('\"').TrimEnd('\\','/')).ToLowerInvariant() -eq $b.ToLowerInvariant() }; " +
+        "if (-not $hit) { $k.SetValue('Path', (($arr + $b) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString) }; $k.Close()".replace('$ hit', '$hit');
+      execFile(
+        fs.existsSync(ps) ? ps : 'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', psCmd],
+        { timeout: 5000, windowsHide: true, env: { ...process.env, VOOL_ADD_BIN_DIR: binDir } },
+        () => {},
+      );
+    });
+  } catch {}
+}
+
 function maybeEnsureDesktopCliOnUserPath(repoRoot) {
-  if (!repoRoot || process.platform === 'win32' || process.env.NODE_TEST_CONTEXT) return;
+  if (!repoRoot || process.env.NODE_TEST_CONTEXT) return;
   if (process.env.GOBLIN_DESKTOP_SHELL !== 'tauri-v2') return;
+  if (process.platform === 'win32') {
+    const winBinDir = path.join(repoRoot, 'bin');
+    if (fs.existsSync(path.join(winBinDir, 'vool.cmd'))) ensureWin32CliOnUserPathAsync(winBinDir);
+    return;
+  }
   const targetBin = path.join(repoRoot, 'bin', 'vool');
   if (!fs.existsSync(targetBin)) return;
   const home = os.homedir();

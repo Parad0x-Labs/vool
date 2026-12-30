@@ -251,6 +251,11 @@ export function probeDiscreteGpuVram({
   return emptyCpu;
 }
 
+export function invalidateCachedHostGpuProbe() {
+  _cachedHostGpuProbe = null;
+  _cachedHostGpuProbeAt = 0;
+}
+
 export function getCachedHostGpuProbe({ platform = process.platform, arch = process.arch, totalRamBytes = os.totalmem() } = {}) {
   const now = Date.now();
   if (_cachedHostGpuProbe) {
@@ -328,11 +333,7 @@ export function computeHardwareEnvelope({
       : Math.min(1.25 * GiB, Math.max(0.75 * GiB, Math.round(vramTotal * 0.11)));
     asymmetricHostRamTight = ramBytes < 11.5 * GiB;
     const hostCommitCap = platform === 'win32' && asymmetricHostRamTight ? Math.max(2.5 * GiB, Math.floor(ramBytes * 0.62)) : Infinity;
-    const freeVramCap =
-      isWin8GbWddm && typeof gpuProbe.vramFreeBytes === 'number' && gpuProbe.vramFreeBytes > 0
-        ? gpuProbe.vramFreeBytes
-        : Infinity;
-    usableAcceleratorBytes = Math.max(0, Math.min(vramTotal - gpuReserve, hostCommitCap, freeVramCap));
+    usableAcceleratorBytes = Math.max(0, Math.min(vramTotal - gpuReserve, hostCommitCap));
     memoryBandwidthClass = gpuProbe.backend === 'rocm_unified_gtt' ? 'mid' : vramTotal >= 19.5 * GiB ? 'high' : 'mid';
   }
 

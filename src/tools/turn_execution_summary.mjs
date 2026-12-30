@@ -238,7 +238,10 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
   if (outcome === 'no_tools_used') {
     summaryLine = 'No tools executed in this turn.';
   } else if (outcome === 'action_denied') {
-    summaryLine = `Action denied by user (${denials.map((d) => `${d.tool_name}${fmtTargets(d.target_paths)}`).join(', ')}); 0 files modified.`;
+    const allNonInteractivePolicy = denials.length > 0 && denials.every((d) => d.permission_decision === 'denied_non_interactive_policy');
+    summaryLine = allNonInteractivePolicy
+      ? `Action auto-denied by non-interactive CLI policy (${denials.map((d) => `${d.tool_name}${fmtTargets(d.target_paths)}`).join(', ')}); 0 files modified.`
+      : `Action denied by user (${denials.map((d) => `${d.tool_name}${fmtTargets(d.target_paths)}`).join(', ')}); 0 files modified.`;
   } else if (outcome === 'action_cancelled') {
     const cDesc = cancelledCalls.map((c) => `${c.tool_name}${fmtTargets(c.target_paths)}`).join(', ');
     summaryLine = cancelledCalls.some((c) => c.started_before_cancel)
@@ -259,7 +262,7 @@ export function buildExecutionSummary({ status = 'completed', toolCalls = [], pl
   } else if (outcome === 'partial_with_failures') {
     const errItems = [
       ...failures.map((f) => `${f.tool_name}${fmtTargets(f.target_paths)}: ${f.error_code}`),
-      ...denials.map((d) => `${d.tool_name}${fmtTargets(d.target_paths)}: denied_by_user`),
+      ...denials.map((d) => `${d.tool_name}${fmtTargets(d.target_paths)}: ${d.error_code || 'denied_by_user'}`),
       ...cancelledCalls.map((c) => `${c.tool_name}${fmtTargets(c.target_paths)}: cancelled`),
     ];
     const okParts = [];

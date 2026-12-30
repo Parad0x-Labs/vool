@@ -54,6 +54,25 @@ function sha256File(filePath) {
 
 function resolvePython3Binary() {
   if (process.env.PYTHON) return process.env.PYTHON;
+  if (process.platform === 'win32') {
+    const pDirs = String(process.env.PATH || process.env.Path || '').split(';').filter(Boolean);
+    const roots = [path.win32.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python'), process.env.ProgramFiles || '', 'C:\\'];
+    const inst = roots.flatMap((r) => {
+      try { return fs.readdirSync(r).filter((d) => /^Python3\d+$/i.test(d)).sort().reverse().map((d) => path.win32.join(r, d, 'python.exe')); } catch { return []; }
+    });
+    for (const cand of [...pDirs.flatMap((d) => ['python.exe', 'python3.exe', 'py.exe'].map((b) => path.win32.join(d, b))), ...inst, 'C:\\Windows\\py.exe', 'python', 'py']) {
+      if (cand.includes('\\') && (!fs.existsSync(cand) || /\\WindowsApps\\/i.test(cand))) continue;
+      try {
+        const exe = execFileSync(cand, ['-c', 'import sys; print(sys.executable)'], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          timeout: 3000,
+          windowsHide: true,
+        }).trim();
+        if (exe && fs.existsSync(exe) && fs.statSync(exe).size > 0) return exe;
+      } catch {}
+    }
+  }
   return fs.existsSync('/usr/bin/python3') ? '/usr/bin/python3' : 'python3';
 }
 
@@ -61,7 +80,7 @@ export function detectTargetTriple() {
   const explicit = getArg('--target-triple') || process.env.TAURI_ENV_TARGET_TRIPLE;
   if (explicit) return explicit.trim();
   try {
-    const out = execFileSync('rustc', ['-vV'], { encoding: 'utf8', timeout: 5000 });
+    const out = execFileSync('rustc', ['-vV'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
     const m = out.match(/^host:\s*(\S+)/m);
     if (m) return m[1].trim();
   } catch {
@@ -106,6 +125,7 @@ function runGitSafe(args) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 3000,
+      windowsHide: true,
     }).trim();
   } catch {
     return null;
