@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const VOOL_RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import {
   FORBIDDEN_PATH_CONTROL_RE,
   NTFS_SHORTNAME_TILDE_RE,
@@ -100,7 +103,14 @@ export function isManagedScratchWorkspace(workspaceRoot, workspaceBase, platform
 
 export function resolveApprovedHostDirectory(
   rawInput,
-  { profileDir = null, platform = process.platform, env = process.env, allowCreateNewLeaf = false, allowCreateMissing = false } = {},
+  {
+    profileDir = null,
+    platform = process.platform,
+    env = process.env,
+    allowCreateNewLeaf = false,
+    allowCreateMissing = false,
+    rejectRelative = false,
+  } = {},
 ) {
   if (typeof rawInput !== 'string' || !rawInput.trim()) {
     throw new WorkspaceError('invalid_path', 'Folder path must be a non-empty string.');
@@ -137,6 +147,15 @@ export function resolveApprovedHostDirectory(
     expanded = path.join(homeDir, expanded.slice(2));
   } else if (platform === 'win32' && /^%USERPROFILE%(?:[\\/]|$)/i.test(expanded)) {
     expanded = path.join(homeDir, expanded.replace(/^%USERPROFILE%[\\/]?/i, ''));
+  }
+
+  const pathModForInput = platform === 'win32' ? path.win32 : path.posix;
+  if (rejectRelative && !pathModForInput.isAbsolute(expanded)) {
+    const cleanRel = trimmed.replace(/^[.\\/]+/, '') || 'project';
+    throw new WorkspaceError(
+      'invalid_path',
+      `Folder path "${trimmed}" must be an absolute path or start with "~/" (for example "~/Desktop/${cleanRel}"), not a relative path.`,
+    );
   }
 
   const abs = path.resolve(expanded);
@@ -207,6 +226,29 @@ export function resolveApprovedHostDirectory(
     throw new WorkspaceError(
       'blocked_sensitive_path',
       `Access to protected VOOL application data container "${canonicalPath}" is blocked by GOBLIN safety policy.`,
+    );
+  }
+
+  const voolInstallDirs = [
+    ...(platform === process.platform ? [VOOL_RUNTIME_ROOT] : []),
+    ...(platform === 'win32' && env?.LOCALAPPDATA ? [pathModForRoots.join(env.LOCALAPPDATA, 'VOOL')] : []),
+    ...(platform === 'darwin' ? ['/Applications/VOOL.app'] : []),
+    ...(platform === process.platform && /^vool[-_]goblin/i.test(path.basename(process.execPath || ''))
+      ? [path.dirname(process.execPath)]
+      : []),
+  ].filter(Boolean);
+  if (
+    voolInstallDirs.some((instDir) => {
+      let canonInst = instDir;
+      if (platform === process.platform && fs.existsSync(instDir)) {
+        try { canonInst = fs.realpathSync.native(instDir); } catch {}
+      }
+      return isContainedForPlatform(canonInst, canonicalPath, platform);
+    })
+  ) {
+    throw new WorkspaceError(
+      'blocked_sensitive_path',
+      `Access to VOOL's application installation directory ("${canonicalPath}") is blocked by GOBLIN safety policy. Choose a user project folder such as "~/Desktop/<project-name>" instead.`,
     );
   }
 

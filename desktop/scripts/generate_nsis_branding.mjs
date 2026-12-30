@@ -23,6 +23,10 @@ const FONT_5X7 = {
   I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
   N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
   '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['10010', '10010', '10010', '11111', '00010', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
   '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
   '0': ['01110', '10011', '10101', '10101', '11001', '10001', '01110'],
 };
@@ -119,7 +123,7 @@ export function buildSidebarBmpBuffer() {
   c.drawText('VOOL', 36, 178, 4, cream);
   c.drawText('GOBLIN', 46, 216, 2, gold);
   c.fillRect(36, 240, 92, 2, orange);
-  c.drawText('1.1.1', 54, 254, 2, cream);
+  c.drawText('1.1.2', 54, 254, 2, cream);
   return c.buf;
 }
 
@@ -136,10 +140,10 @@ export function buildHeaderBmpBuffer() {
 
 export function buildHooksNshContent() {
   const lines = [
-    '\uFEFF; VOOL Goblin v1.1.1 — Windows NSIS Installer Lifecycle Hooks (UTF-8 with BOM for makensis Unicode)',
+    '\uFEFF; VOOL Goblin v1.1.2 — Windows NSIS Installer Lifecycle Hooks (UTF-8 with BOM for makensis Unicode)',
     '; Tips & Wows cards ($0.00 literal escaped as $$0.00 so NSIS does not expand register $0)',
     '!macro NSIS_HOOK_PREINSTALL',
-    '  DetailPrint "★ VOOL Goblin v1.1.1 — Preparing zero-dependency local-first AI workstation..."',
+    '  DetailPrint "★ VOOL Goblin v1.1.2 — Preparing zero-dependency local-first AI workstation..."',
     '  DetailPrint "★ 0 npm deps (~41 MiB) · $$0.00 Local CUDA/Metal GPU or 300+ Cloud Models over Post-Quantum TLS"',
     '  DetailPrint "★ Blind Keychain + Deletion Vault — AI never sees your keys"',
     '!macroend',

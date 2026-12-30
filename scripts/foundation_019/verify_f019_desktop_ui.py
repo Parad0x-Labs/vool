@@ -263,7 +263,7 @@ def make_mock_ollama(outside_dir: str, shell_outside_dir: str):
                                         "arguments": {
                                             "id": "fast-web-ui",
                                             "display_name": "Fast Web UI",
-                                            "version": "1.1.1",
+                                            "version": "1.1.2",
                                             "description": "Fast web browsing and internet search method with bundled runner.",
                                             "domain": "web_browsing",
                                             "replaces": ["legacy-web-search"],
@@ -1221,7 +1221,7 @@ def main():
         result = {
             "ok": True,
             "foundation": "FOUNDATION-019-DESKTOP-RC23",
-            "version": "1.1.1",
+            "version": "1.1.2",
             "paid_inference_usd": 0,
             "checks_passed": len(checks),
             "checks_total": len(checks),

@@ -521,9 +521,15 @@ function activeProvider() {
   const raw = state.activeChat?.provider || els.providerSelect.value || 'ollama';
   return raw === 'vool_hybrid' ? 'ollama' : raw;
 }
+function isHybridWithUsableSpark() {
+  const rawProv = state.activeChat?.provider || els.providerSelect?.value || 'ollama';
+  const isHyb = rawProv === 'vool_hybrid' || state.activeChat?.routing_mode === 'vool_hybrid';
+  return isHyb && typeof isVoolSparkUsable === 'function' && isVoolSparkUsable();
+}
 function isZeroModelSetupState() {
   const prov = activeProvider();
   if (prov === 'vool_cloud') return false;
+  if (isHybridWithUsableSpark()) return false;
   if (prov === 'openrouter') return !state.openRouterConfigured;
   if (prov === 'local_openai') {
     const localOpenAiCount = (state.providerModels.local_openai || []).filter((m) => !m.is_embedding).length;
@@ -1826,6 +1832,8 @@ function renderModelSelector() {
       opt.textContent = state.localOpenAiOk
         ? 'No models loaded in LM Studio / llama-server'
         : 'LM Studio / llama-server unreachable (:1234 / :8080)';
+    } else if (isHybridWithUsableSpark() && !state.ollamaOk) {
+      opt.textContent = 'VOOL Mind (Local GPU Idle)';
     } else {
       opt.textContent = state.ollamaOk ? 'No Ollama chat models installed' : 'Ollama unreachable';
     }
@@ -8513,6 +8521,7 @@ function updateProviderStatusPill() {
   } else {
     const ver = state.ollamaVersion ? ` v${state.ollamaVersion}` : '';
     if (state.ollamaOk) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', t('topbar.status.ready'), `100% Local Loopback (127.0.0.1) — Zero internet egress; immune to network Harvest-Now-Decrypt-Later capture · Local Ollama${ver} · ${ollamaCount} chat model${ollamaCount === 1 ? '' : 's'}`);
+    else if (isHybridWithUsableSpark()) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-ok', 'VOOL Mind Ready', 'VOOL Hybrid · VOOL Spark cloud active (Local Ollama engine idle — click to wake)');
     else if (state.ollamaError) applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-err', t('topbar.status.offline'), `Local Ollama unreachable: ${state.ollamaError} · Click to retry`);
     else applyPill(els.providerStatusPill, els.providerStatusLabel, 'is-pending', t('topbar.status.checking'), 'Checking local Ollama connection…');
   }
@@ -12774,7 +12783,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.1';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.2';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -12782,7 +12791,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.restore();
 }
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.1';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.2';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }

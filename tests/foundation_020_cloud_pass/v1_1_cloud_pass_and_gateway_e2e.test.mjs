@@ -415,8 +415,8 @@ async function createCloudVoolSimulator({ onUpstreamRequest, requireCustomTier =
   };
 }
 
-test('F020-1: VOOL Goblin v1.1.1 + VOOL Spark & VOOL Mind E2E (0 cold-boot WAN packets, vool/mind default + vool/auto alias, 5 & 15 USDC Keychain claim, 0%-100% gauges, 0% Local Memory KYU leak & keyless :3425/:4000 Cloud Gateway scrubbing)', async () => {
-  assert.equal(APP_VERSION, '1.1.1');
+test('F020-1: VOOL Goblin v1.1.2 + VOOL Spark & VOOL Mind E2E (0 cold-boot WAN packets, vool/mind default + vool/auto alias, 5 & 15 USDC Keychain claim, 0%-100% gauges, 0% Local Memory KYU leak & keyless :3425/:4000 Cloud Gateway scrubbing)', async () => {
+  assert.equal(APP_VERSION, '1.1.2');
   assert.equal(APP_NAME, 'VOOL Goblin v1.1');
   assert.equal(isCloudProvider('vool_cloud'), true);
   assert.equal(isCloudProvider('openrouter'), true);

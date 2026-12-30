@@ -439,17 +439,17 @@ test('COLD-NEON-C/D & ERMIT WIN11 (REV-03/04/05/07/09, GUI-08/09, Legal 2026-12-
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
     const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
     const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-    const pkgBytes = Buffer.from('VOOL-WIN-1.1.1-PACKAGE');
+    const pkgBytes = Buffer.from('VOOL-WIN-1.1.2-PACKAGE');
     const pkgSha = crypto.createHash('sha256').update(pkgBytes).digest('hex');
     const signed111 = signUpdateManifest(
       {
-        version: '1.1.1',
+        version: '1.1.2',
         platforms: {
           'windows-x64': {
-            url: 'https://vool.dev/downloads/VOOL_1.1.1_x64-setup.exe',
+            url: 'https://vool.dev/downloads/VOOL_1.1.2_x64-setup.exe',
             sha256: pkgSha,
             size_bytes: pkgBytes.length,
-            filename: 'VOOL_1.1.1_x64-setup.exe',
+            filename: 'VOOL_1.1.2_x64-setup.exe',
           },
         },
       },

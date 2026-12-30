@@ -596,7 +596,22 @@ export class OllamaClient {
       if (err?.name === 'AbortError' || signal?.aborted) {
         return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), usage: emptyUsage() };
       }
-      throw new Error(`Cannot reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
+      if (typeof this.autoStartEngineFn === 'function') {
+        const woke = await this.autoStartEngineFn({ signal }).catch(() => false);
+        if (woke && !signal?.aborted) {
+          res = await fetch(`${this.baseUrl}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+            body: JSON.stringify(body),
+            signal,
+          }).catch((retryErr) => {
+            throw new Error(`Cannot reach Ollama at ${this.baseUrl}: ${retryErr?.message || String(retryErr)}`);
+          });
+        }
+      }
+      if (!res) {
+        throw new Error(`Cannot reach Ollama at ${this.baseUrl}: ${err?.message || String(err)}`);
+      }
     }
 
     if (!res.ok) {

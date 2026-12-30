@@ -1,6 +1,6 @@
-# VOOL Goblin (`v1.1.1`) — Architecture & Module Map
+# VOOL Goblin (`v1.1.2`) — Architecture & Module Map
 
-VOOL Goblin Edition (`1.1.1`) is split into three compact, auditable layers totaling **`68.2K` net executable product SLOC** (`0` runtime `npm` dependencies; excluding `49.0K` lines across `87` offline `node:test` suites and `32.0K` lines of build/benchmark harnesses):
+VOOL Goblin Edition (`1.1.2`) is split into three compact, auditable layers totaling **`68.2K` net executable product SLOC** (`0` runtime `npm` dependencies; excluding `49.0K` lines across `87` offline `node:test` suites and `32.0K` lines of build/benchmark harnesses):
 
 1. **Zero-Dependency Node.js 22 Core Engine & CLI (`src/` + `bin/` — `48.2K` net SLOC across `70` files)** — `47,977` executable SLOC across `68` modular ESM files (`<= 400` LOC cap on modular sub-packages `src/cloud/*`, `src/local/*`, `src/cli/*`, `src/routes/*`, `src/tools/*`) plus `185` SLOC in `bin/vool` & `bin/vool.mjs`, running loopback-only on `127.0.0.1:41866` with `stdin` session-token IPC (`0` tokens in `ps eww`).
 2. **Zero-Build Vanilla Workbench Frontend (`public/` — `19.2K` net SLOC across `14` files)** — Zero-framework, zero-bundler DOM UI (`11` ES modules + `3` HTML/CSS files) served under strict `script-src 'self'; style-src 'self'` (`0` `.innerHTML` sinks, `0` inline `style=""` attributes, 8-language `i18n.js`).
@@ -29,7 +29,7 @@ flowchart TD
 | Module | Responsibility |
 | :--- | :--- |
 | `src/server.mjs` | Loopback `node:http` server, `stdin` session-token auth, strict CSP headers, null-origin sandboxed `.html` preview, REST & SSE streaming, user-triggered `VOOL Spark` (`/api/vool-cloud/*`) checkout & sanitized fuel proxy, single-provider secret verifier, Action PIN gates, `/healthz`. |
-| `src/config.mjs` | Release provenance (`1.1.1`), default port `41866`, and storage-mode resolution (`portable` vs `OS AppData`). |
+| `src/config.mjs` | Release provenance (`1.1.2`), default port `41866`, and storage-mode resolution (`portable` vs `OS AppData`). |
 | `src/db.mjs` | Built-in `node:sqlite` (`DatabaseSync`) schema, chats, turns, tool receipts, settings (`standard` / `workspace_yolo` / `host_yolo`), Global Rules, and scoped grants. |
 | `src/chat_runtime.mjs` | Single-model agent loop, byte-identical static prefix builder (`F018-10`), `tools_enabled: false` `KYU` continuity, live turn queueing, and telemetry. |
 | `src/authority.mjs` | Cryptographic preimage-bound approval pause/resume cards, `PERM: YOLO` read-only host diagnostic auto-allowance, 15-minute scoped single-command grants, and replay prevention (`409`). |

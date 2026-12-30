@@ -394,8 +394,8 @@ def main():
             assert "boot=" not in page.url, f"Expected ?boot= stripped from URL bar, got {page.url}"
             brand = (page.locator(".brand-tag").text_content() or "").strip()
             status_rt = (page.locator("#status-runtime-text").text_content() or "").strip()
-            assert brand == "v1.1.1", f"Expected v1.1.1, got {brand}"
-            assert "1.1.1" in status_rt, f"Expected 1.1.1 in {status_rt}"
+            assert brand == "v1.1.2", f"Expected v1.1.2, got {brand}"
+            assert "1.1.2" in status_rt, f"Expected 1.1.2 in {status_rt}"
             checks.append({"id": "identity_f019d3", "pass": True, "brand": brand, "status_runtime": status_rt})
 
             # 2. Selected-chat persistence across ACTUAL browser reloads (`page.reload()`)
@@ -599,7 +599,7 @@ def main():
         result = {
             "ok": True,
             "foundation": "FOUNDATION-019-DESKTOP-RC23",
-            "version": "1.1.1",
+            "version": "1.1.2",
             "paid_inference_usd": 0,
             "checks_passed": len(checks),
             "checks_total": len(checks),
