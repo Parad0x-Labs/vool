@@ -3366,20 +3366,23 @@ if (mediaLightboxDialogEl) {
 function makeWorkspaceImageResolver(chatId, turnStamp = '') {
   if (!chatId) return null;
   const chatObj = state.chats.find((c) => c.id === chatId) || (state.activeChat?.id === chatId ? state.activeChat : null);
-  const wsRoot = String(chatObj?.workspace_root || '').replace(/\/+$/, '');
+  const rawWsRoot = String(chatObj?.workspace_root || '').trim(), isWinWs = /^[A-Za-z]:[\\/]/.test(rawWsRoot) || rawWsRoot.includes('\\');
+  const wsRoot = rawWsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
   return (rawHref) => {
-    let clean = String(rawHref || '').trim().replace(/^file:\/\//i, '');
+    let clean = String(rawHref || '').trim();
     if (!clean || /^https?:\/\//i.test(clean) || /^data:/i.test(clean)) return null;
-    if (wsRoot && clean.startsWith(`${wsRoot}/`)) {
+    if (/^file:\/\//i.test(clean)) clean = clean.replace(/^file:\/\/\/?(?=[A-Za-z]:[\\/])/i, '').replace(/^file:\/\//i, '');
+    clean = clean.replace(/\\/g, '/');
+    if (wsRoot && (clean.startsWith(`${wsRoot}/`) || (isWinWs && clean.toLowerCase().startsWith(`${wsRoot.toLowerCase()}/`)))) {
       clean = clean.slice(wsRoot.length + 1);
     }
-    clean = clean.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
-    if (!clean || clean.includes('..') || !/\.(?:png|jpe?g|webp|gif)$/i.test(clean)) return null;
+    clean = clean.replace(/^\.\//, '').replace(/^\/+/, '');
+    if (!clean || clean.includes('..') || /^[A-Za-z]:\//.test(clean) || !/\.(?:png|jpe?g|webp|gif)$/i.test(clean)) return null;
     const vParam = turnStamp ? `&v=${encodeURIComponent(turnStamp)}` : '';
     const srcUrl = `/api/chats/${encodeURIComponent(chatId)}/workspace-image?path=${encodeURIComponent(clean)}${vParam}`;
     const downloadUrl = `/api/chats/${encodeURIComponent(chatId)}/workspace-download?path=${encodeURIComponent(clean)}`;
     const filename = clean.split('/').pop() || clean;
-    const fullTarget = wsRoot ? `${wsRoot}/${clean}` : null;
+    const fullTarget = wsRoot ? (isWinWs ? `${rawWsRoot.replace(/[\\/]+$/, '')}\\${clean.replace(/\//g, '\\')}` : `${wsRoot}/${clean}`) : null;
     const desktopReveal = isDesktopApp() && Boolean(fullTarget);
     const onReveal = desktopReveal
       ? () => {
@@ -7498,7 +7501,7 @@ async function refreshModels(forceRefresh = false, providerOverride = null) {
       state.openRouterError = data.error || null;
       state.providerModels.openrouter = Array.isArray(data.models) ? data.models : [];
       if (!state.openRouterConfigured) {
-        setBanner('OpenRouter API key not configured. Add it in Settings (stored in macOS Keychain) or switch to Local Ollama.', {
+        setBanner(`OpenRouter API key not configured. Add it in Settings (stored in ${state.secretsStatus?.storage || 'OS Keychain'}) or switch to Local Ollama.`, {
           actionLabel: 'Open Settings',
           onAction: () => setActiveView('settings'),
         });
@@ -10320,6 +10323,8 @@ function handleServerEvent(eventName, payload) {
     syncDockAndBellBadge();
     return;
   }
+  if (eventName === 'local_engine_ready') { refreshModels(true, 'ollama').catch(() => {}); return; }
+  if (eventName === 'local_models_unloaded') { state.runningModels = []; updateProviderStatusPill(); return; }
   const chatId = payload.chat_id || null;
   if (!chatId) return;
   if (eventName === 'queue_updated') {
@@ -10622,6 +10627,8 @@ function connectEventStream() {
     'settings_updated',
     'notification_fired',
     'notifications_updated',
+    'local_engine_ready',
+    'local_models_unloaded',
     'turn_done',
     'turn_cancelled',
     'turn_error',
@@ -11356,6 +11363,19 @@ els.providerSelect.addEventListener('change', async () => {
   }
   if (nextProv === 'vool_cloud' && !isVoolSparkUsable()) {
     openCloudPassDialog();
+  } else if ((nextProv === 'openrouter' || nextProv === 'vool_cloud') && Array.isArray(state.runningModels) && state.runningModels.length > 0) {
+    const label = state.runningModels.map((m) => m?.name || m?.model).filter(Boolean).slice(0, 2).join(', ') || 'local model';
+    setBanner(`Local model (${label}) is still resident in memory/VRAM while using cloud.`, {
+      tone: 'info', actionLabel: 'Free Local GPU VRAM',
+      onAction: async () => {
+        try {
+          const r = await api('/api/ollama/unload', { method: 'POST', body: '{}' });
+          state.runningModels = []; updateProviderStatusPill();
+          const cnt = Array.isArray(r?.unloaded) ? r.unloaded.length : 1;
+          setBanner(`Unloaded ${cnt} local model${cnt === 1 ? '' : 's'} from GPU/RAM.`, { tone: 'info', autoClearMs: 4000 });
+        } catch (err) { setBanner(`Could not unload local model: ${err?.message || 'error'}`); }
+      },
+    });
   }
 });
 els.modelSelect.addEventListener('change', async () => {
@@ -11424,10 +11444,10 @@ els.verifySelectedKeyBtn?.addEventListener('click', async () => {
     if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✗ ${err?.message || 'Verification failed'}`;
   }
 });
-els.saveOpenRouterKeyBtn.addEventListener('click', async () => {
+async function savePendingSettingsApiKeyInput() {
   const key = getSelectedSettingsSecretKey();
-  const val = els.openRouterKeyInput.value.trim();
-  if (!val || !key) return;
+  const val = els.openRouterKeyInput?.value.trim() || '';
+  if (!val || !key) return false;
   if (key === 'vool_cloud_token') {
     const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: 'vool_cloud_token', value: val }) });
     state.secretsStatus = res.secrets_status;
@@ -11438,7 +11458,7 @@ els.saveOpenRouterKeyBtn.addEventListener('click', async () => {
     await refreshVoolCloudFuelStatus().catch(() => {});
     renderModelSelector();
     updateComposerState();
-    return;
+    return true;
   }
   if (key === 'openrouter_api_key') {
     const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: 'openrouter_api_key', value: val }) });
@@ -11447,15 +11467,15 @@ els.saveOpenRouterKeyBtn.addEventListener('click', async () => {
     updateSecretsStatusUi();
     if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✓ Saved OpenRouter key in ${res.storage || 'OS Keychain'}`;
     await refreshModels(true, 'openrouter');
-    return;
+    return true;
   }
-  const ok = await verifyAndSaveExplicitSecret({
-    secretKey: key,
-    rawValue: val,
-    statusNode: els.secretVerifyFeedback,
-  });
+  const ok = await verifyAndSaveExplicitSecret({ secretKey: key, rawValue: val, statusNode: els.secretVerifyFeedback });
   if (ok) els.openRouterKeyInput.value = '';
-});
+  return Boolean(ok);
+}
+const reportApiKeySaveErr = (err) => { if (els.secretVerifyFeedback) els.secretVerifyFeedback.textContent = `✗ ${err?.message || 'Failed to save key'}`; };
+els.saveOpenRouterKeyBtn.addEventListener('click', () => { savePendingSettingsApiKeyInput().catch(reportApiKeySaveErr); });
+els.openRouterKeyInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); savePendingSettingsApiKeyInput().catch(reportApiKeySaveErr); } });
 els.clearOpenRouterKeyBtn.addEventListener('click', async () => {
   const key = getSelectedSettingsSecretKey();
   if (!key) return;
@@ -11630,16 +11650,19 @@ els.bugReportSubmitBtn?.addEventListener('click', async () => {
     els.bugReportSubmitBtn.disabled = false;
   }
 });
-els.saveSearchKeyBtn.addEventListener('click', async () => {
-  const val = els.searchKeyInput.value.trim();
-  if (!val) return;
+async function savePendingSettingsSearchKeyInput() {
+  const val = els.searchKeyInput?.value.trim() || '';
+  if (!val) return false;
   const selAdp = els.settingSearchAdapter.value;
   const keyName = selAdp === 'exa' ? 'exa_api_key' : selAdp === 'tavily' ? 'tavily_api_key' : 'brave_search_api_key';
   const res = await api('/api/secrets', { method: 'POST', body: JSON.stringify({ key: keyName, value: val }) });
   state.secretsStatus = res.secrets_status;
   els.searchKeyInput.value = '';
   setBanner(`Saved ${keyName} securely (${res.storage}).`);
-});
+  return true;
+}
+els.saveSearchKeyBtn.addEventListener('click', () => { savePendingSettingsSearchKeyInput().catch((err) => setBanner(err?.message || 'Failed to save search key.')); });
+els.searchKeyInput?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); savePendingSettingsSearchKeyInput().catch((err) => setBanner(err?.message || 'Failed to save search key.')); } });
 els.exportDiagBtn.addEventListener('click', async () => {
   try {
     const bundle = await api('/api/diagnostics/bundle');
@@ -11716,6 +11739,8 @@ els.settingsForm.addEventListener('submit', async (e) => {
     keep_alive: els.settingKeepAlive.value.trim() || null,
   };
   try {
+    if (els.openRouterKeyInput?.value.trim()) await savePendingSettingsApiKeyInput();
+    if (els.searchKeyInput?.value.trim()) await savePendingSettingsSearchKeyInput();
     const data = await api('/api/settings', { method: 'PATCH', body: JSON.stringify(patch) });
     state.settings = data.settings;
     state.actionPinConfigured = Boolean(data.action_pin_configured);
@@ -13442,6 +13467,8 @@ async function activateClaimedVoolCloudPass(resData) {
   if (state.activeChatId && !isChatRunning(state.activeChatId) && !preserveChat) {
     await api(`/api/chats/${encodeURIComponent(state.activeChatId)}`, { method: 'PATCH', body: JSON.stringify({ provider: 'vool_cloud', selected_model: 'vool/mind' }) });
     await syncActiveChat();
+  } else {
+    syncVoolSparkStateBanner(); renderModelSelector(); updateProviderStatusPill(); updateComposerState();
   }
   renderVoolCloudFuelPill(); syncCloudPassLiveDialogStatus();
 }

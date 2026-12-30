@@ -398,7 +398,7 @@ test('RELEASE-PREP-3: Linux /proc/<pid>/cmdline ownership verification (immune t
   }
 });
 
-test('RELEASE-PREP-4: Linux install-user.sh symlink & .desktop lifecycle (including spaces in install path) preserves user data on uninstall', () => {
+test('RELEASE-PREP-4: Linux install-user.sh symlink & .desktop lifecycle (including spaces in install path) preserves user data on uninstall', (t) => {
   const pkgOut = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-relprep-inst-pkg-'));
   const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'goblin-relprep-inst-work-'));
   const spacedParent = path.join(workRoot, 'My Linux Apps');
@@ -426,6 +426,14 @@ test('RELEASE-PREP-4: Linux install-user.sh symlink & .desktop lifecycle (includ
       cwd: linuxRoot,
       env: { HOME: fakeHome },
     });
+    if (
+      process.platform === 'win32' &&
+      inst.status !== 0 &&
+      /failed to create symbolic link|Operation not permitted|EPERM/i.test(inst.combined || '')
+    ) {
+      t.skip('Skipping Linux install-user.sh native symlink check on Windows without SeCreateSymbolicLinkPrivilege');
+      return;
+    }
     assert.equal(inst.status, 0, inst.combined);
 
     const symlinkPath = path.join(binDir, 'vool-goblin');

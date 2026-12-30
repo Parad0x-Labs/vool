@@ -437,13 +437,13 @@ function tryResolveCanonicalWithinWorkspace(rawTarget, canonicalWsRoot, env = pr
 }
 
 function commandReferencesPathOutsideWorkspace(command, canonicalWsRoot, env = process.env) {
-  if (/(?:^|[\s"'=(])(?:\/etc(?:\/|\b)|\/System(?:\/|\b)|\/Library(?:\/|\b)|~(?=\s|["';|&)]|$)|~\/\.ssh(?:\/|\b)|\.\.[\\/]|\\\\[^\s"'`;|&)]+|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%|\$env:(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)\b|\$\{?HOME\}?(?:\/|\b|$))/i.test(command)) {
+  if (/(?:^|[\s"'=(])(?:\/etc(?:\/|\b)|\/System(?:\/|\b)|\/Library(?:\/|\b)|~(?=\s|["';|&)]|$)|~[\\/]\.ssh(?:[\\/]|\b)|\.\.[\\/]|\\\\[^\s"'`;|&)]+|%(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)%|\$env:(?:USERPROFILE|APPDATA|LOCALAPPDATA|WINDIR|SYSTEMROOT)\b|\$\{?HOME\}?(?:[\\/]|\b|$))/i.test(command)) {
     return true;
   }
   if (/(?:^|[;&|(\s])(?:osascript\b|open\s+(?:-[a-zA-Z]+\s+)*(?:['"]?(?:https?|file|mailto|ssh|smb|afp|vnc):\/\/))/i.test(command)) {
     return true;
   }
-  const re = /"(~\/[^"`$;&|\r\n]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^"`$;&|\r\n]+|[A-Za-z]:(?:[\\/][^"`$;&|\r\n]*)?)"|'(~\/[^';&|\r\n]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^';&|\r\n]+|[A-Za-z]:(?:[\\/][^';&|\r\n]*)?)'|(?:^|[\s=(])(~\/[^\s"'`;|&)]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^\s"'`;|&)]+|[A-Za-z]:(?:[\\/][^\s"'`;|&)]*)?)/g;
+  const re = /"(~[\\/][^"`$;&|\r\n]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^"`$;&|\r\n]+|[A-Za-z]:(?:[\\/][^"`$;&|\r\n]*)?)"|'(~[\\/][^';&|\r\n]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^';&|\r\n]+|[A-Za-z]:(?:[\\/][^';&|\r\n]*)?)'|(?:^|[\s=(])(~[\\/][^\s"'`;|&)]+|\/(?:Users|home|Volumes|root|private|var|Library)\/[^\s"'`;|&)]+|[A-Za-z]:(?:[\\/][^\s"'`;|&)]*)?)/g;
   let m;
   while ((m = re.exec(command)) !== null) {
     let token = m[1] ?? m[2] ?? m[3];

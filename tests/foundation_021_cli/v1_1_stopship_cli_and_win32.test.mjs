@@ -123,9 +123,18 @@ test('STOPSHIP-CLI-2 (C1, C2, C3, C4, C5, C9): Per-chat permission override, set
   // C4: Symlinked launcher state file is refused on write & ignored on read
   const symDir = path.join(tmp, 'sym'); fs.mkdirSync(symDir, { recursive: true });
   const targetVictim = path.join(symDir, 'victim.txt'); fs.writeFileSync(targetVictim, 'keep', 'utf8');
-  const symInst = path.join(symDir, 'goblin.instance.json'); fs.symlinkSync(targetVictim, symInst);
-  assert.throws(() => writeLauncherState({ pidFile: path.join(symDir, 'goblin.pid'), instanceFile: symInst }, { pid: 123 }));
-  assert.equal(readLauncherState({ pidFile: path.join(symDir, 'goblin.pid'), instanceFile: symInst }).instance, null);
+  const symInst = path.join(symDir, 'goblin.instance.json');
+  let hasSymInst = false;
+  try {
+    fs.symlinkSync(targetVictim, symInst);
+    hasSymInst = true;
+  } catch (err) {
+    if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+  }
+  if (hasSymInst) {
+    assert.throws(() => writeLauncherState({ pidFile: path.join(symDir, 'goblin.pid'), instanceFile: symInst }, { pid: 123 }));
+    assert.equal(readLauncherState({ pidFile: path.join(symDir, 'goblin.pid'), instanceFile: symInst }).instance, null);
+  }
 
   const secretStore = new SecretStore({ mode: 'memory' });
   const daemon = createGoblinServer({

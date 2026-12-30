@@ -141,12 +141,27 @@ export function resolveApprovedHostDirectory(
   const homeDir =
     (platform === 'win32' ? env?.USERPROFILE || env?.HOME : env?.HOME || env?.USERPROFILE) || os.homedir();
   let expanded = trimmed;
+  let homeSubRel = null;
   if (expanded === '~') {
     expanded = homeDir;
   } else if (expanded.startsWith('~/') || expanded.startsWith('~\\')) {
-    expanded = path.join(homeDir, expanded.slice(2));
+    homeSubRel = expanded.slice(2);
+    expanded = path.join(homeDir, homeSubRel);
   } else if (platform === 'win32' && /^%USERPROFILE%(?:[\\/]|$)/i.test(expanded)) {
-    expanded = path.join(homeDir, expanded.replace(/^%USERPROFILE%[\\/]?/i, ''));
+    homeSubRel = expanded.replace(/^%USERPROFILE%[\\/]?/i, '');
+    expanded = path.join(homeDir, homeSubRel);
+  }
+  if (platform === 'win32' && homeSubRel && !fs.existsSync(expanded)) {
+    const mKnown = homeSubRel.match(/^(Desktop|Documents|Pictures)(?:[\\/](.*))?$/i);
+    if (mKnown) {
+      const oneDriveRoot = env?.OneDrive || env?.OneDriveConsumer || env?.OneDriveCommercial || '';
+      if (oneDriveRoot) {
+        const odKnownBase = path.join(oneDriveRoot, mKnown[1]);
+        if (fs.existsSync(odKnownBase)) {
+          expanded = mKnown[2] ? path.join(odKnownBase, mKnown[2]) : odKnownBase;
+        }
+      }
+    }
   }
 
   const pathModForInput = platform === 'win32' ? path.win32 : path.posix;

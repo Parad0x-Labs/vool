@@ -24,7 +24,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+if (Test-Path -LiteralPath (Join-Path $ScriptDir 'src\launcher_ctl.mjs')) {
+  $RootDir = $ScriptDir
+} elseif (Test-Path -LiteralPath (Join-Path $ScriptDir '..\..\src\launcher_ctl.mjs')) {
+  $RootDir = (Resolve-Path -LiteralPath (Join-Path $ScriptDir '..\..')).Path
+} else {
+  $RootDir = $ScriptDir
+}
 
 function Assert-SupportedNode {
   $nodeCmd = Get-Command node -ErrorAction SilentlyContinue

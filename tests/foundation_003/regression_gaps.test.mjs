@@ -139,14 +139,22 @@ test('Package E: terminal subdirectory file-size listing works under Seatbelt, r
   fs.writeFileSync(path.join(wsAReal, 'SubDir', 'alpha.txt'), '1234567890'); // 10 bytes
   fs.writeFileSync(path.join(wsAReal, 'SubDir', 'beta.json'), '{"total":136}'); // 13 bytes
   fs.writeFileSync(path.join(wsBReal, 'secret.txt'), 'OTHER_WORKSPACE_SECRET');
-  fs.symlinkSync(path.join(wsBReal, 'secret.txt'), path.join(wsAReal, 'escape-link.txt'));
+  let hasEscapeLink = false;
+  try {
+    fs.symlinkSync(path.join(wsBReal, 'secret.txt'), path.join(wsAReal, 'escape-link.txt'));
+    hasEscapeLink = true;
+  } catch (err) {
+    if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+  }
 
   try {
     // Cross-workspace symlink escape refused
-    assert.throws(
-      () => resolveConfinedPath(wsAReal, 'escape-link.txt'),
-      (err) => err instanceof WorkspaceError && (err.code === 'symlink_not_allowed' || err.code === 'path_outside_workspace'),
-    );
+    if (hasEscapeLink) {
+      assert.throws(
+        () => resolveConfinedPath(wsAReal, 'escape-link.txt'),
+        (err) => err instanceof WorkspaceError && (err.code === 'symlink_not_allowed' || err.code === 'path_outside_workspace'),
+      );
+    }
     assert.throws(
       () => resolveConfinedPath(wsAReal, '../wsB/secret.txt'),
       (err) => err instanceof WorkspaceError && err.code === 'path_outside_workspace',

@@ -386,14 +386,22 @@ test('Phase A — Set A (A01–A06): Scoped Workspace Authority, YOLO, Preimage 
     await reqJson(env.url, `/api/chats/${chat1.id}/workspace-grant`, { method: 'POST', body: JSON.stringify({ mode: 'workspace_yolo' }) });
     const outsideSentinel = path.join(tmp, 'outside-sentinel.txt');
     fs.writeFileSync(outsideSentinel, 'OUTSIDE_UNTOUCHED', 'utf8');
-    fs.symlinkSync(outsideSentinel, path.join(ws1, 'escape-link.txt'));
+    let hasEscapeLink = false;
+    try {
+      fs.symlinkSync(outsideSentinel, path.join(ws1, 'escape-link.txt'));
+      hasEscapeLink = true;
+    } catch (err) {
+      if (!(process.platform === 'win32' && err?.code === 'EPERM')) throw err;
+    }
     const wsBaseName = path.basename(ws1);
 
     nextScript = [
       {
         tool_calls: [
           { function: { name: 'fs_write', arguments: { path: '../outside-sentinel.txt', content: 'HACK', overwrite: true } } },
-          { function: { name: 'fs_write', arguments: { path: 'escape-link.txt', content: 'HACK', overwrite: true } } },
+          ...(hasEscapeLink
+            ? [{ function: { name: 'fs_write', arguments: { path: 'escape-link.txt', content: 'HACK', overwrite: true } } }]
+            : []),
           { function: { name: 'fs_write', arguments: { path: `${wsBaseName}/nested.txt`, content: 'LEGIT_NESTED' } } },
         ],
       },

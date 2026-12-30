@@ -377,6 +377,35 @@ export class OllamaClient {
     return { unloaded };
   }
 
+  async unloadAllLoadedModels(timeoutMs = 2500) {
+    let running = [];
+    try {
+      running = await this.listRunning(1500);
+    } catch {
+      return { ok: true, unloaded: [] };
+    }
+    const unloaded = [];
+    for (const m of running) {
+      const name = String(m?.name || '').trim();
+      if (!name) continue;
+      try {
+        const res = await fetch(`${this.baseUrl}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...OLLAMA_UA_HEADERS },
+          body: JSON.stringify({ model: name, prompt: '', keep_alive: 0 }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          await res.text().catch(() => '');
+          unloaded.push(name);
+        }
+      } catch {
+        // Non-fatal if engine stopped mid-unload
+      }
+    }
+    return { ok: true, unloaded };
+  }
+
   async showModel(name, digest = null, { refresh = false } = {}) {
     const cacheKey = `${name}::${digest || ''}`;
     if (!refresh && this.showCache.has(cacheKey)) {
@@ -398,7 +427,20 @@ export class OllamaClient {
     const boundMs = Math.max(400, Math.min(15000, Number(timeoutMs) || 12000));
     const fetchTags = () => fetch(`${this.baseUrl}/api/tags`, { headers: OLLAMA_UA_HEADERS, signal: AbortSignal.timeout(boundMs) });
     let res;
-    try { res = await fetchTags(); } catch (err) { if (boundMs < 5000 || (err?.name !== 'TimeoutError' && err?.name !== 'AbortError')) throw err; res = await fetchTags(); }
+    try {
+      res = await fetchTags();
+    } catch (err) {
+      if (typeof this.autoStartEngineFn === 'function') {
+        const woke = await this.autoStartEngineFn().catch(() => false);
+        if (woke) {
+          res = await fetchTags();
+        }
+      }
+      if (!res) {
+        if (boundMs < 5000 || (err?.name !== 'TimeoutError' && err?.name !== 'AbortError')) throw err;
+        res = await fetchTags();
+      }
+    }
     if (!res.ok) {
       throw new Error(`Ollama /api/tags returned HTTP ${res.status}`);
     }
@@ -625,7 +667,9 @@ export class OllamaClient {
         (!detail || /llama-server|projector|out of memory|\boom\b|alloc|cuda|vram|memory|ggml|terminated|startup failed/i.test(detail));
       if (isOomOrLoad500) {
         for (const nextCtx of [8192, 4096].filter((c) => c < initialCtx)) {
-          if (signal?.aborted) break;
+          if (signal?.aborted) {
+            return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: emptyUsage() };
+          }
           body.options = { ...body.options, num_ctx: nextCtx };
           try {
             const retryRes = await fetch(`${this.baseUrl}/api/chat`, {
@@ -642,8 +686,16 @@ export class OllamaClient {
             res = retryRes;
             detail = await readErrDetail(retryRes);
             if (retryRes.status < 500 || /CUDA_Host|cpu_buffer_type_alloc_buffer|after projector CPU offload retry|0xc0000409|context_buffer/i.test(detail || '')) break;
-          } catch { break; }
+          } catch (retryErr) {
+            if (retryErr?.name === 'AbortError' || signal?.aborted) {
+              return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: emptyUsage() };
+            }
+            break;
+          }
         }
+      }
+      if (signal?.aborted) {
+        return { aborted: true, contentText, thinkingText, toolCalls, reportedModel, doneReason: 'cancelled', ttftMs, wallMs: Math.round(performance.now() - startedAt), effectiveNumCtx: body.options?.num_ctx ?? null, usage: emptyUsage() };
       }
       if (!res.ok) {
         const hint = isUnrecoverableCommitOrHostOom
