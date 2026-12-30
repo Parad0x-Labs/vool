@@ -1,18 +1,26 @@
 ## Summary
 
-<!-- 1–3 sentences: what problem does this PR solve or what capability does it add? -->
+<!-- 1–3 sentences: exact root cause fixed or capability added, and owning module(s) touched. -->
 
 ## Area Touched
 
-- [ ] **Docs / Skills** (`README.md`, `docs/**`, Skills recipes — runs ~15s Docs Fast-Lane)
-- [ ] **Frontend UI** (`public/**` — strict CSP: `0` `.innerHTML`, `0` inline `style=""`)
-- [ ] **Node Runtime** (`src/**`, `goblin.sh`, `packaging/**` — `0` runtime npm dependencies)
+- [ ] **Docs / Skills** (`README.md`, `docs/**`, Skills recipes)
+- [ ] **Frontend UI** (`public/**` — strict CSP: `0` `.innerHTML`, `0` `eval`, `0` inline `style=""`)
+- [ ] **Node Runtime / CLI** (`bin/**`, `src/**`, `goblin.sh`, `packaging/**` — `0` npm deps, modular files `<= 400` LOC)
 - [ ] **Tauri v2 Desktop Shell** (`desktop/src-tauri/**`)
-- [ ] **Security / Authority / Prompt Prefix** *(requires prior Issue/RFC discussion)*
+- [ ] **Security / Authority / KV Prompt Prefix** *(high-blast-radius — document exact invariants preserved below)*
 
-## Verification
+## Blast-Radius Audit
 
-- [ ] Ran `npm test` locally (`GOBLIN_SECRET_STORE=memory npm test`) — all suites pass
-- [ ] Zero runtime `npm` dependencies added to `package.json`
-- [ ] No secrets, API keys, personal filesystem paths, or runtime `profile/` files included
-- [ ] Updated relevant docs if user-facing behavior changed
+<!-- Briefly note how each affected boundary was verified (or mark N/A if untouched): -->
+- **KV Cache & Wire Format (`F018-10` / `CACHE-01..04`):**
+- **Authority, Seatbelt & NTFS Confinement (`STANDARD` / `STRICT` / `FULL YOLO`):**
+- **Cross-OS Parity (`macOS` / `Linux` / `Windows 10–11` `windowsHide: true`, CRLF, NTFS paths):**
+- **SQLite Migration & Server Restart Recovery:**
+
+## Real-Behavior Verification (Zero Fake Tests)
+
+- [ ] Added/updated real behavioral `node:test` assertions (`tests/**/*.test.mjs`) exercising real runtime/HTTP/SQLite/process execution (**`0` Python test scripts, `0` `readFileSync` source-grep fake tests, `0` hollowed-out mocks**) covering both happy + edge/refusal cases
+- [ ] Verified live end-to-end user flow in the running app/CLI (unit tests alone are not sufficient)
+- [ ] Ran `GOBLIN_SECRET_STORE=memory npm test` (plus `env -u GOBLIN_TEST_ALLOW_UNAUTH_LOOPBACK npm run test:f021` if touching auth/CLI) — `100%` green
+- [ ] Zero runtime `npm` dependencies, modular helpers `<= 400` LOC, and zero PII / developer paths / secrets / `profile/` files
