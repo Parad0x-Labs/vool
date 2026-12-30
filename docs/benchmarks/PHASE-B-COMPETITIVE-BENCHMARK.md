@@ -27,7 +27,7 @@
 
 ---
 
-## 2. Three Architectural Takeaways (Honest Denominators)
+## 2. Three Architectural Takeaways (Full-16, Common-14 & Paired Intersection)
 
 1. **Governance & Recoverability (`H08` + `H11` — Why We Report Both Full-16 and Common-14):**
    - VOOL Goblin passed **`H08` (native per-action file-write denial with `0` disk mutation)** and **`H11` (recoverable vault deletion + exact restoration)** **`6/6` (`100%`)** across all three models.

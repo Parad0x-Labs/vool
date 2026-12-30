@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <strong>Local-First AI Personal Assistant &amp; Coding Workstation — Pure Node.js 22 Stdlib + Native Tauri v2 (<code>&lt;43 MiB</code>).</strong><br />
-  Free &amp; Apache-2.0 licensed · <code>0</code> runtime npm dependencies · <code>~115 MiB</code> RAM · Hybrid Post-Quantum TLS (<code>X25519MLKEM768</code>) · Self-Forged Seatbelt Skills &amp; MCP · <code>83.4%–97.2%</code> KV Prompt Caching · Local Ollama / Apple MLX / CUDA / ROCm (<code>$0.00</code>), zero-key <strong>VOOL Spark</strong> + <strong>VOOL Mind</strong>, or 300+ OpenRouter Cloud Models.
+  <strong>Local-First AI Personal Assistant, Terminal CLI &amp; Coding Workstation — Pure Node.js 22 Stdlib + Native Tauri v2 (<code>&lt;43 MiB</code>).</strong><br />
+  Free &amp; Apache-2.0 licensed · <code>0</code> runtime npm dependencies · <code>48.0K</code> core engine SLOC (<code>68</code> ESM modules) · <code>~115 MiB</code> RAM · <strong>VOOL Hybrid</strong> (<code>$0</code> Local + <strong>VOOL Mind</strong> Smart Routing) · <strong>VOOL Spark</strong> &amp; <strong>VOOL Gift</strong> · Zero-Dep <code>vool</code> CLI · Hybrid Post-Quantum TLS (<code>X25519MLKEM768</code>) · Self-Forged Seatbelt Skills · <code>83.4%–97.2%</code> KV Prompt Caching.
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@
   <a href="https://vool.dev/openrouter-desktop">OpenRouter Desktop</a> ·
   <a href="https://vool.dev/free-ai-apis">Free AI APIs</a> ·
   <a href="https://vool.dev/compare">Compare Agents</a> ·
-  <a href="https://vool.dev/cloud-pass">Cloud Pass</a> ·
+  <a href="https://vool.dev/spark">VOOL Spark &amp; Gift</a> ·
   <a href="https://vool.dev/news">VOOL News</a></sub>
 </p>
 
@@ -57,25 +57,31 @@
   <sub>⭐ <strong>100% Independent &amp; Open Source (<code>Apache-2.0</code>, <code>0</code> telemetry, <code>0</code> VC lock-in):</strong> If VOOL saves you RAM, cloud tokens, or subscription fees, please <a href="https://github.com/Parad0x-Labs/vool"><strong>click ★ Star at the top-right of this repo</strong></a> so more builders can discover it.</sub>
 </p>
 
-> **What is VOOL Goblin (`v1.1.0`)?** **VOOL Desktop & CLI** (`1.1.0`) is a clean-sheet local-first AI agent and coding workstation engineered without Electron bloat (`0` `node_modules`, `<45K` core engine LOC across focused ESM modules + `vool` terminal/SSH CLI + a `<700` LOC native **Tauri v2** Rust shell). Run **100% offline at `$0.00`** on hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` with automatic Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` 3-Gear VRAM sizing & SSD-first storage picker), pair `$0` local execution with cloud escalations in **VOOL Hybrid**, unlock zero-key cloud compute via **VOOL Spark** (`5 / 15 / 10 USDC`, custom `5–250 USDC`, or **`VOOL-GIFT-*`** Gift Cards powering **VOOL Mind** `vool/mind` dual-lane intelligence), or connect your own OpenRouter key over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with byte-exact KV prompt caching and zero **Local Memory** (`KYU`) leakage. Looking for the legacy Python `0.8.x` beta? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
+> **What is VOOL Goblin (`v1.1.0`)?** **VOOL Desktop & CLI** (`1.1.0`) is a clean-sheet local-first AI personal assistant, terminal/SSH workstation (`vool`), and coding powerhouse built without Electron or npm supply-chain bloat (`0` `node_modules`, **`48.0K` net executable core engine SLOC across `68` modular ESM files** + `185` CLI SLOC + `19.2K` zero-build UI SLOC + an `863`-SLOC native **Tauri v2** Rust shell = **`68.2K` total shipped product SLOC**). Run **100% offline at `$0.00`** on 3-Gear hardware-matched local models (Ollama, Apple MLX, LM Studio, `llama.cpp` across Apple Metal, NVIDIA `CUDA`, and AMD `ROCm` with SSD-first drive selection), combine **`$0` local execution with automatic sterile cloud escalations in `VOOL Hybrid`**, unlock zero-key cloud power via **`VOOL Spark`** (`$5` Starter · `$15` Pro · `$10` Burst · `$5–$250` Custom USDC + never-expiring **`VOOL-GIFT-*`** Gift Cards driving **`VOOL Mind`** smart routing with `0` 5-hour/daily lockouts), or connect 300+ OpenRouter models over **hybrid Post-Quantum TLS (`X25519MLKEM768`)** with **`83.4%–97.2%` KV prompt-cache hits** and **`0%` private `Local Memory` (`KYU`) leakage**. Looking for the archived Python `0.8.x` codebase? See [`Parad0x-Labs/vool-legacy`](https://github.com/Parad0x-Labs/vool-legacy).
 
 ---
 
 ## Inside the `v1.1.0` Workbench
 
 <p align="center">
-  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.0 workbench — Post-Quantum TLS Ready, parallel fs_edit verification, inline compiled PNG chart with 1-click Hot-Edit, and 93% KV cache hit ($0.0029)" width="100%" />
+  <img src="docs/assets/ui-workbench-hero.png" alt="VOOL Goblin v1.1.0 Workbench — VOOL Hybrid Smart Routing ($0 Local Gear + VOOL Mind Frontier with 1h KV Shield), VOOL Spark Pro 92% Fuel Pill, 94.2% KV Cache Hit, and Inline PNG Hot-Edit" width="100%" />
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/ui-model-picker.png" alt="Folded OpenRouter model picker with Free & Trial models, Favorites, and live per-1M pricing" width="100%" />
-      <p align="center"><sub><strong>Instant Local ↔ Cloud Switch:</strong> Folded OpenRouter picker pins <em>Free &amp; Trial</em> → <em>★ Favorites</em> → alphabetical families (filtering non-chat audio/embedding endpoints automatically) alongside live <code>$in / $out</code> per-1M pricing and real-time KV cache/USD meters.</sub></p>
+      <img src="docs/assets/ui-spark-and-gift.png" alt="VOOL Spark & VOOL Gift Modal — Zero-key VOOL Mind cloud credits, 92% fuel bar, 91% KV memory saved, USDC +10% bonus tiers, and VOOL-GIFT-* card redemption" width="100%" />
+      <p align="center"><sub><strong>VOOL Spark &amp; VOOL Gift (<code>VOOL-GIFT-*</code>):</strong> Zero-key prepaid cloud compute powered by <strong>VOOL Mind</strong> — no 5-hour lockouts, no auto-renew traps, <code>+10%</code> USDC bonus, never-expiring <strong>Burst</strong> &amp; <strong>Gift Cards</strong> (redeemable in Desktop or via <code>vool gift</code>), and 6-digit Email OTP sync.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/ui-skills-hub.png" alt="VOOL Self-Forged Skills & Blind Keychain Vault — SHA-256 hash-pinned skills inside OS Seatbelt" width="100%" />
-      <p align="center"><sub><strong>Self-Forged Skills &amp; Blind Keychain Vault:</strong> Zero reliance on hijacked 3rd-party skill registries. VOOL writes &amp; SHA-256 hash-pins its own zero-dep Skills/MCP tools inside OS Seatbelt with scoped OS Keychain secrets and Action PIN protection.</sub></p>
+      <img src="docs/assets/ui-model-picker.png" alt="Folded 300+ OpenRouter & $0 Free/Trial Model Picker alongside VOOL Spark Pro fuel gauge and live per-1M pricing" width="100%" />
+      <p align="center"><sub><strong>VOOL Hybrid, <code>$0</code> Local 3-Gear &amp; 300+ OpenRouter Models:</strong> Switch seamlessly between <strong>VOOL Hybrid</strong>, <strong>VOOL Spark</strong>, <strong><code>$0</code> Local GPU</strong>, and 300+ OpenRouter models — pinning <em>Free &amp; Trial</em> → <em>★ Favorites</em> → families with live <code>$in / $out</code> per-1M pricing and multi-lane KV cache meters.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/assets/ui-skills-hub.png" alt="VOOL Self-Forged Seatbelt Skills & Blind Keychain Vault — SHA-256 hash-pinned skills inside OS Seatbelt with 0 disabled token overhead" width="100%" />
+      <p align="center"><sub><strong>Self-Forged Seatbelt Skills &amp; Blind Keychain Vault (<code>0</code> Registry Poisoning):</strong> Never downloads unvetted code from 3rd-party skill registries. VOOL writes &amp; SHA-256 hash-pins its own zero-dep Skills &amp; stdio MCP tools inside macOS Apple Seatbelt with scoped OS Keychain / Windows DPAPI secrets, fail-closed Action PIN protection, and <code>0</code> prompt-token overhead when disabled.</sub></p>
     </td>
   </tr>
 </table>
@@ -92,7 +98,7 @@ Every native **Tauri v2** desktop bundle ships its own verified Node.js 22 sidec
 | :--- | :--- | :---: | :--- |
 | **macOS (Apple Silicon, M1–M4)** | [`VOOL_1.1.0_AppleSilicon_arm64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/VOOL_1.1.0_AppleSilicon_arm64.dmg) | `40.9 MiB` | Native `arm64` (`macOS 13+`) · Metal / MLX ready |
 | **macOS (Intel `x86_64`)** | [`VOOL_1.1.0_Intel_x64.dmg`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/VOOL_1.1.0_Intel_x64.dmg) | `42.9 MiB` | Native `x86_64` (`macOS 13+`) |
-| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.0_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/VOOL_1.1.0_x64-setup.exe) | `23.7 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager) |
+| **Windows 10/11 (`x64` Installer)** | [`VOOL_1.1.0_x64-setup.exe`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/VOOL_1.1.0_x64-setup.exe) | `23.6 MiB` | Native Tauri v2 NSIS Installer (`CUDA` `nvidia-smi` + Credential Manager + `vool` PATH) |
 | **Windows 10/11 (`x64` Portable)** | [`vool-goblin-1.1.0-windows-x64.zip`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/vool-goblin-1.1.0-windows-x64.zip) | `35.8 MiB` | Self-contained portable desktop + CLI archive (Node `22.24.0` PQ-TLS) |
 | **Linux (`x86_64` & `aarch64`)** | [`vool-goblin-1.1.0-linux-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/vool-goblin-1.1.0-linux-universal.tar.gz) | `931 KiB` | Portable + desktop launcher (`CUDA` & `ROCm` VRAM-aware) |
 | **macOS Universal Portable** | [`vool-goblin-1.1.0-macos-universal.tar.gz`](https://github.com/Parad0x-Labs/vool/releases/download/v1.1.0/vool-goblin-1.1.0-macos-universal.tar.gz) | `928 KiB` | Deterministic portable archive (`node >= 22.13.0`) |
@@ -142,7 +148,7 @@ Or manage the background daemon via `./goblin.sh` on macOS/Linux or `.\goblin.cm
   <tr>
     <td width="33%" valign="top">
       <strong>1 · <code>0</code> Runtime npm Dependencies</strong><br /><br />
-      Zero supply-chain rot, zero 800 MB <code>node_modules</code>, zero Electron Chromium tax. Idles around <code>~90–120 MiB</code> RSS across <code>&lt;40K</code> core engine LOC — <strong>5×–10× lighter</strong> than competing local AI agents.
+      Zero supply-chain rot, zero 800 MB <code>node_modules</code>, zero Electron Chromium tax. Idles around <code>~90–120 MiB</code> RSS across <code>48.0K</code> net core engine SLOC (<code>68</code> modular ESM files) — <strong>5×–10× lighter</strong> than competing AI agents.
     </td>
     <td width="33%" valign="top">
       <strong>2 · Post-Quantum TLS &amp; <code>0</code>-Packet Boot</strong><br /><br />
@@ -169,8 +175,8 @@ Or manage the background daemon via `./goblin.sh` on macOS/Linux or `.\goblin.cm
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <strong>7 · Metal / MLX / CUDA / ROCm Hardware Advisor</strong><br /><br />
-      Probes Apple Unified Memory, Linux/Windows NVIDIA <code>CUDA</code> (<code>nvidia-smi</code>), and AMD <code>ROCm</code> (<code>/sys/class/drm</code>) discrete GPU VRAM in <code>&lt;80 ms</code> to pick zero-lag local models (<code>qwen3.5:4b/9b</code>, <code>gemma4:12b</code>, <code>qwen3.8:27b</code>, <code>qwen4:35b-a3b</code>).
+      <strong>7 · 3-Gear Metal / MLX / CUDA / ROCm Engine</strong><br /><br />
+      Probes Apple Unified Memory, NVIDIA <code>CUDA</code> (<code>nvidia-smi</code> + multi-head WDDM dedup &amp; <code>8 GB</code> RAM safe-commit step-down), AMD <code>ROCm</code>, and NVMe/SSD vs HDD volumes in <code>&lt;80 ms</code> to auto-tier <code>Low / Average / Big Gear</code> local champions at <code>$0.00</code>.
     </td>
     <td width="33%" valign="top">
       <strong>8 · True <code>PERM: FULL YOLO</code> + Deletion Recovery Vault</strong><br /><br />
@@ -236,11 +242,11 @@ Outside developers can understand the entire codebase in 5 minutes and get CI fe
 
 - **Zero unvetted 3rd-party skill downloads:** Community `SKILL.md` recipes are proposed via audited GitHub Issue/PR templates ([Propose a Skill Recipe →](.github/ISSUE_TEMPLATE/skill_submission.yml)) and signed **VOOL Armory** packs (`vool.dev/armory`), never pulled blindly from public npm/community registries.
 - **Full cross-OS runtime, Seatbelt, CSP & headless browser PR checks finish in `< 90 seconds`** with zero `npm install` or external test runners.
-- **30 small, readable ESM modules in `src/` (`< 40K` core engine LOC)**, **8 vanilla DOM/CSS files in `public/`**, and a **`< 700` LOC Rust Tauri v2 shell** — easy to audit or extend without the million-LOC blast radius of sprawling agent frameworks.
+- **68 focused ESM modules in `src/` (`48.0K` net executable SLOC, `<= 400` LOC modular sub-packages)**, **`bin/vool` CLI (`185` SLOC)**, **14 zero-build vanilla DOM/CSS files in `public/` (`19.2K` SLOC)**, and an **`863`-SLOC Rust Tauri v2 shell** (`68.2K` total shipped product SLOC) — easy to audit end-to-end without the million-LOC blast radius of sprawling agent frameworks.
 
 | Want to... | Start here |
 | :--- | :--- |
-| **Understand the 30-module layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
+| **Understand the 68-module engine layout & security boundaries** | [Architecture & Module Map (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) |
 | **Verify every PQ-TLS, Seatbelt, cache & privacy claim offline** | [Facts with Proof (`FOR-AI-AGENTS.md`)](FOR-AI-AGENTS.md) |
 | **Inspect our 21-family KV prompt-caching wire rules** | [OpenRouter Engineering Rules (`docs/OPENROUTER-ENGINEERING-RULES.md`)](docs/OPENROUTER-ENGINEERING-RULES.md) |
 | **Submit a bug fix, UI polish, or `SKILL.md` recipe PR** | [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) |

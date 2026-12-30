@@ -60,9 +60,9 @@ Zero silent migration occurs between modes; inspect resolved paths at any time w
 3. **Explicit Overrides (Highest Precedence):**
    - `GOBLIN_PROFILE_DIR` and `GOBLIN_WORKSPACE_BASE` override both defaults.
 
-## 5. Linux Platform Security & Honest Limitations
+## 5. Linux Platform Security & Explicit Host-Scope Governance
 
-- **Shell Execution (`host_unconfined` — platform limitation, not equivalent to macOS Seatbelt):** Linux does not ship macOS `sandbox-exec`. When `workspace_sandbox` isolation is unavailable, GOBLIN refuses generic `allow_once` approval (`409 unconfined_approval_required`) and requires a distinct affirmative per-action approval (`allow_unconfined_once` / `Run unconfined`) with explicit `UNCONFINED HOST SCOPE` disclosure. Standing workspace file grants never authorize unconfined shell execution. Set `GOBLIN_UNCONFINED_SHELL_POLICY=block` to hard-block shell commands whenever workspace write isolation is unavailable.
+- **Shell Execution (`host_unconfined` — explicit host-scope approval gate):** When macOS `sandbox-exec` Seatbelt is not present on the host OS, GOBLIN refuses generic `allow_once` approval (`409 unconfined_approval_required`) and requires a distinct affirmative per-action approval (`allow_unconfined_once` / `Run unconfined`) with explicit `UNCONFINED HOST SCOPE` disclosure. Standing workspace file grants never authorize unconfined shell execution. Set `GOBLIN_UNCONFINED_SHELL_POLICY=block` to hard-block shell commands whenever OS kernel write sandboxing is unavailable.
 - **API Key Storage:** On Linux, configured API keys are stored via `secret-tool` (`libsecret`) when a desktop keyring is unlocked, or locally in `<profile_dir>/.secrets.json` with POSIX `0600` permissions inside a `0700` profile directory (never transmitted except to the explicitly selected provider).
 - **Trusted-Local Stdio MCP:** User-registered local stdio MCP servers run as unconfined user subprocesses with stripped environments (no implicit host API keys) and require explicit discovery, enablement, per-tool authorization, and per-call approval.
 - **Zero-Dep Documents & Attachments:** Plain text, code, CSV, JSON, Markdown, HTML, `.pdf`, `.xlsx`, `.docx`, `.odt`, `.rtf`, `.doc`, `.zip`, and `.tar.gz` work natively via pure Node.js stdlib extractors with zero external packages.

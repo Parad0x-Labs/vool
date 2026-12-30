@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="332" viewBox="0 0 1080 332" role="img" aria-label="VOOL 1.0 Goblin Edition vs Hermes v1.0.0 and OpenClaw 2026.12.6 — Phase B Sealed Benchmark">
-  <title>VOOL 1.0 Goblin Edition — Phase B Sealed Competitive Benchmark Summary</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="332" viewBox="0 0 1080 332" role="img" aria-label="VOOL Goblin Edition vs Hermes v1.0.0 and OpenClaw 2026.12.6 — Phase B Sealed Benchmark">
+  <title>VOOL Goblin Edition — Phase B Sealed Competitive Benchmark Summary</title>
   <style>
     .bg         { fill: #faf8f5; stroke: #e5ded3; stroke-width: 1.5; }
     .card       { fill: #ffffff; stroke: #e7e0d6; stroke-width: 1.25; }
@@ -30,7 +30,7 @@
   </style>
 
   <rect class="bg" x="1" y="1" width="1078" height="330" rx="16" />
-  <text class="title" x="28" y="36">VOOL 1.0 (Goblin Edition) vs. Hermes v1.0.0 &amp; OpenClaw 2026.12.6 — Sealed Phase B Holdout</text>
+  <text class="title" x="28" y="36">VOOL Goblin Edition vs. Hermes v1.0.0 &amp; OpenClaw 2026.12.6 — Sealed Phase B Holdout</text>
   <text class="sub" x="28" y="57">Matched models · 16 sealed scenarios (28 turns/lane) · Reconciled OpenRouter billing &amp; 0.5s continuous macOS M4 RAM sampling</text>
 
   <!-- Panel 1: Strict Pass Rate (x=24..356, w=332, inner x=44..336, inner w=292) -->
