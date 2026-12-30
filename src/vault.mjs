@@ -156,6 +156,7 @@ export class RecoveryVault {
       );
     }
 
+    const isCaseInsensitiveFs = process.platform === 'win32' || process.platform === 'darwin';
     let rows;
     if (deletionId) {
       rows = this.db.db
@@ -165,6 +166,15 @@ export class RecoveryVault {
              AND COALESCE(status, 'deleted') = 'deleted'`,
         )
         .all(deletionId, ownerId, info.workspace_root, info.canonical_path);
+      if (rows.length === 0 && isCaseInsensitiveFs) {
+        rows = this.db.db
+          .prepare(
+            `SELECT * FROM deleted_files
+             WHERE id = ? AND owner_id = ? AND workspace_root = ? COLLATE NOCASE AND canonical_path = ? COLLATE NOCASE AND restored_at IS NULL
+               AND COALESCE(status, 'deleted') = 'deleted'`,
+          )
+          .all(deletionId, ownerId, info.workspace_root, info.canonical_path);
+      }
     } else {
       rows = this.db.db
         .prepare(
@@ -174,6 +184,16 @@ export class RecoveryVault {
            ORDER BY deleted_at DESC`,
         )
         .all(ownerId, info.workspace_root, info.canonical_path);
+      if (rows.length === 0 && isCaseInsensitiveFs) {
+        rows = this.db.db
+          .prepare(
+            `SELECT * FROM deleted_files
+             WHERE owner_id = ? AND workspace_root = ? COLLATE NOCASE AND canonical_path = ? COLLATE NOCASE AND restored_at IS NULL
+               AND COALESCE(status, 'deleted') = 'deleted'
+             ORDER BY deleted_at DESC`,
+          )
+          .all(ownerId, info.workspace_root, info.canonical_path);
+      }
     }
 
     if (rows.length === 0) {
@@ -272,14 +292,28 @@ export class RecoveryVault {
   }
 
   listDeletions({ ownerId, workspaceRoot }) {
-    const rows = this.db.db
+    let canonicalRoot = workspaceRoot ? path.resolve(String(workspaceRoot)) : '';
+    if (canonicalRoot && fs.existsSync(canonicalRoot)) {
+      try { canonicalRoot = fs.realpathSync.native(canonicalRoot); } catch {}
+    }
+    let rows = this.db.db
       .prepare(
         `SELECT id, relative_path, size_bytes, sha256, deleted_at, restored_at
          FROM deleted_files
          WHERE owner_id = ? AND workspace_root = ? AND COALESCE(status, 'deleted') = 'deleted'
          ORDER BY deleted_at DESC`,
       )
-      .all(ownerId, workspaceRoot);
+      .all(ownerId, canonicalRoot);
+    if (rows.length === 0 && (process.platform === 'win32' || process.platform === 'darwin')) {
+      rows = this.db.db
+        .prepare(
+          `SELECT id, relative_path, size_bytes, sha256, deleted_at, restored_at
+           FROM deleted_files
+           WHERE owner_id = ? AND workspace_root = ? COLLATE NOCASE AND COALESCE(status, 'deleted') = 'deleted'
+           ORDER BY deleted_at DESC`,
+        )
+        .all(ownerId, canonicalRoot);
+    }
     return rows.map((r) => ({ ...r }));
   }
 }

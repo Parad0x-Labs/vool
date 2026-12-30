@@ -155,7 +155,7 @@ test('F019-31.1 (CACHE-01, CACHE-02, CACHE-03): Turn-1 Call-1 2-BP floor clearan
   const client = new OpenRouterClient({ baseUrl: verifiedUrl, secretStore: new SecretStore({ mode: 'memory' }) });
   const staticPrefix = 'VOOL STATIC SYSTEM PREFIX';
   const cleanTail =
-    'Workspace path note: scratchpad.\n\nActive local skills: git-pilot v1.1.0\n\nUser machine locale: en-US (Europe/Vilnius · 24h clock).';
+    'Workspace path note: scratchpad.\n\nActive local skills: git-pilot v1.1.1\n\nUser machine locale: en-US (Europe/Vilnius · 24h clock).';
 
   // 1. CACHE-02: Turn-1 Call-1 ([system, user], out.length === 2) emits BOTH BP1 (msg 0) and BP2 (msg 1)
   //    while personal memory or attachments still suppress BP2 (markers.length === 1)
@@ -220,12 +220,21 @@ test('F019-31.1 (CACHE-01, CACHE-02, CACHE-03): Turn-1 Call-1 2-BP floor clearan
     systemPrefixSplit: { staticPrefix, volatileTail: cleanTail },
     cacheMode: 'auto',
   });
-  for (const m of fmtParallel.filter((x) => x.role === 'tool')) {
-    assert.equal(typeof m.content, 'string', 'Parallel role=tool messages MUST remain flat strings');
+  for (const m of fmtParallel.slice(0, -1).filter((x) => x.role === 'tool')) {
+    assert.equal(typeof m.content, 'string', 'Earlier parallel role=tool messages MUST remain flat strings');
   }
   const parMarkers = extractExplicitCacheMarkers(fmtParallel);
   assert.equal(parMarkers.length, 2);
-  assert.equal(parMarkers[1].msgIndex, 1, 'BP2 must land on user message when assistant tool-call message has null content');
+  assert.equal(parMarkers[1].msgIndex, fmtParallel.length - 1, 'Anthropic BYOK BP2 must mark only the last tool message of a parallel batch');
+  const nonAnthropicParallel = client.formatMessagesForTest(parallelToolLoop, {
+    strategy: { mode: 'gemini_ephemeral_breakpoints', explicit_breakpoints: true },
+    systemPrefixSplit: { staticPrefix, volatileTail: cleanTail },
+    cacheMode: 'auto',
+  });
+  for (const m of nonAnthropicParallel.filter((x) => x.role === 'tool')) {
+    assert.equal(typeof m.content, 'string', 'Non-Anthropic parallel role=tool messages MUST remain flat strings');
+  }
+  assert.equal(extractExplicitCacheMarkers(nonAnthropicParallel)[1].msgIndex, 1);
 
   const step3Loop = [
     { role: 'system', content: `${staticPrefix}\n\n${cleanTail}` },
@@ -242,12 +251,22 @@ test('F019-31.1 (CACHE-01, CACHE-02, CACHE-03): Turn-1 Call-1 2-BP floor clearan
     systemPrefixSplit: { staticPrefix, volatileTail: cleanTail },
     cacheMode: 'auto',
   });
-  for (const m of fmtStep3.filter((x) => x.role === 'tool')) {
-    assert.equal(typeof m.content, 'string', 'Step 3+ role=tool messages MUST NEVER be array-wrapped');
+  for (const m of fmtStep3.slice(0, -1).filter((x) => x.role === 'tool')) {
+    assert.equal(typeof m.content, 'string', 'Earlier step role=tool messages MUST remain flat strings');
   }
   const step3Markers = extractExplicitCacheMarkers(fmtStep3);
   assert.equal(step3Markers.length, 2);
-  assert.equal(step3Markers[1].msgIndex, 4, 'BP2 must skip tool messages and null-content assistant to land on text-bearing assistant');
+  assert.equal(step3Markers[1].msgIndex, 7, 'Anthropic BYOK BP2 must roll onto the latest single role=tool message');
+  // Non-Anthropic explicit breakpoint mode MUST still keep all role=tool messages flat strings
+  const nonAnthropicStep3 = client.formatMessagesForTest(step3Loop, {
+    strategy: { mode: 'gemini_ephemeral_breakpoints', explicit_breakpoints: true },
+    systemPrefixSplit: { staticPrefix, volatileTail: cleanTail },
+    cacheMode: 'auto',
+  });
+  for (const m of nonAnthropicStep3.filter((x) => x.role === 'tool')) {
+    assert.equal(typeof m.content, 'string', 'Non-Anthropic role=tool messages MUST NEVER be array-wrapped');
+  }
+  assert.equal(extractExplicitCacheMarkers(nonAnthropicStep3)[1].msgIndex, 4);
 
   // 3. CACHE-03: Expanded implicit prefix families resolve to implicit_prefix_stable_order with 0 cache_control markers
   for (const model of [
@@ -1021,7 +1040,7 @@ test('F019-31.7 (P1-7 & P2-1): Vault preimage_mismatch approval resumes cleanly 
 });
 
 test('F019-31.8 (P1-8): Public release hygiene (README.md, untracked evidence/, 0 author paths, strict CSP) and <= +130 net src/ LOC zero-bloat gate', () => {
-  assert.equal(APP_VERSION, '1.1.0');
+  assert.equal(APP_VERSION, '1.1.1');
   assert.equal(DEFAULT_PORT, 41866);
 
   const readmePath = path.join(REPO_ROOT, 'README.md');
@@ -1031,7 +1050,7 @@ test('F019-31.8 (P1-8): Public release hygiene (README.md, untracked evidence/, 
   assert.match(readme, /X25519MLKEM768/);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.1.0');
+  assert.equal(pkg.version, '1.1.1');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.description.includes('RC19'), false, 'package.json description must not reference stale RC19');

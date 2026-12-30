@@ -311,7 +311,7 @@ test('MAYHEM-WIRE-KV-2: HIGH-15..19, MED-08..09, MED-11..12, MED-16, MED-19, LOW
     });
     assert.equal(r1.contentText, 'Clean reply');
     assert.equal(deltas.join(''), 'Clean reply');
-    assert.equal(Array.isArray(ssePayloads[0].messages[3].content) && Boolean(ssePayloads[0].messages[3].content[0]?.cache_control), true);
+    assert.equal(Array.isArray(ssePayloads[0].messages[5].content) && Boolean(ssePayloads[0].messages[5].content[0]?.cache_control), true);
 
     sseMode = 'no_done_tool';
     const r2 = await vc.streamChat({ chatId: 'chat_zdr_1', model: 'vool/mind', messages: [{ role: 'user', content: 'hi' }] });

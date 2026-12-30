@@ -4970,6 +4970,13 @@ export class ToolExecutor {
             });
           }
         }
+        if (res.buffer.includes(0)) {
+          throw new WorkspaceError(
+            'binary_file_not_readable_as_text',
+            `Cannot read binary file "${res.relative_path}" (${res.size_bytes} bytes) as UTF-8 text via fs_read. Use fs_stat or inspect binary contents via a script.`,
+            { relative_path: res.relative_path, size_bytes: res.size_bytes, sha256: res.sha256, is_binary: true },
+          );
+        }
         const fullText = res.buffer.toString('utf8');
         const rawFind = typeof args.find === 'string' ? args.find.trim() : '';
         if (rawFind) {

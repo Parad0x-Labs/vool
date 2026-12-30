@@ -307,7 +307,7 @@ export class OpenRouterClient {
           role: 'assistant',
           content: m.content || null,
           tool_calls: m.tool_calls.map((tc, idx) => ({
-            id: tc.id || `call_${idx + 1}`,
+            id: tc.id || tc.function?.id || `call_${idx + 1}`,
             type: 'function',
             function: {
               name: tc.function?.name || tc.name,
@@ -332,17 +332,24 @@ export class OpenRouterClient {
     const allowAutoBp2 =
       Boolean(zdrSessionIsolated) ||
       (!hasPersonalMemoryInTail && !hasPrivateMemoryInPayload && !hasAttachmentInPayload);
-    const allowToolBp2 = Boolean(zdrSessionIsolated && strategy?.mode === 'anthropic_ephemeral_breakpoints');
+    const allowToolBp2 = strategy?.mode === 'anthropic_ephemeral_breakpoints';
     const isParallelToolAt = (arr, i) =>
       arr[i]?.role === 'tool' &&
       (arr[i - 1]?.role === 'tool' ||
         arr[i + 1]?.role === 'tool' ||
         (Array.isArray(arr[i - 1]?.tool_calls) && arr[i - 1].tool_calls.length > 1));
+    const isPrivateOrAttachmentToolMsg = (m) =>
+      m?.name === 'attachment_read' ||
+      (typeof m?.content === 'string' &&
+        /\[(?:Relevant (?:local profile notes|personal memory)|Opted-in due follow-up|(?:Chat|Turn) attachment(?::|\s+id=))/i.test(m.content));
     if (useExplicitBreakpoints && hasSafeBreakpoint1 && out.length >= 2 && (normCacheMode === 'conversation' || (normCacheMode === 'auto' && allowAutoBp2))) {
-      const startIdx = out.length === 2 ? 1 : out.length - 2;
+      const lastIdx = out.length - 1;
+      const canMarkLastTool = allowToolBp2 && out[lastIdx]?.role === 'tool' && !isPrivateOrAttachmentToolMsg(out[lastIdx]);
+      const startIdx = out.length === 2 || canMarkLastTool ? lastIdx : out.length - 2;
       for (let idx = startIdx; idx >= 1; idx -= 1) {
         const msg = out[idx];
-        if (msg.role === 'tool' && (!allowToolBp2 || isParallelToolAt(out, idx))) continue;
+        const isAllowedLastParallelTool = allowToolBp2 && idx === lastIdx && msg.role === 'tool';
+        if (msg.role === 'tool' && (!allowToolBp2 || (!isAllowedLastParallelTool && isParallelToolAt(out, idx)) || isPrivateOrAttachmentToolMsg(msg))) continue;
         if (typeof msg.content === 'string' && msg.content.trim().length > 0) { msg.content = [{ type: 'text', text: msg.content, cache_control: { type: 'ephemeral' } }]; break; }
         const tb = Array.isArray(msg.content) ? [...msg.content].reverse().find((p) => p?.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0) : null;
         if (tb) { tb.cache_control = { type: 'ephemeral' }; break; }

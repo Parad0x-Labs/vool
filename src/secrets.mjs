@@ -340,7 +340,7 @@ export class SecretStore {
           }
         }
         if (needPs) {
-          const ps = 'Add-Type -AssemblyName System.Security; $ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT); $in=($env:VOOL_DPAPI_IN|ConvertFrom-Json); $out=@{}; foreach($p in $in.PSObject.Properties){ try { $b=[Convert]::FromBase64String([string]$p.Value); $u=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser); $out[$p.Name]=[Convert]::ToBase64String($u); [Array]::Clear($u,0,$u.Length) } catch {} }; [Console]::Out.Write(($out|ConvertTo-Json -Compress))';
+          const ps = 'Add-Type -AssemblyName System.Security; $ent=[Text.Encoding]::UTF8.GetBytes($env:VOOL_DPAPI_ENT); $in=($env:VOOL_DPAPI_IN|ConvertFrom-Json); $out=@{}; foreach($p in $in.PSObject.Properties){ try { $b=[Convert]::FromBase64String([string]$p.Value); try { $u=[Security.Cryptography.ProtectedData]::Unprotect($b,$ent,[Security.Cryptography.DataProtectionScope]::CurrentUser) } catch { $u=[Security.Cryptography.ProtectedData]::Unprotect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser) }; $out[$p.Name]=[Convert]::ToBase64String($u); [Array]::Clear($u,0,$u.Length) } catch {} }; [Console]::Out.Write(($out|ConvertTo-Json -Compress))';
           const out = runWindowsPowerShellScript(ps, { VOOL_DPAPI_ENT: WIN_DPAPI_DOMAIN_TAG, VOOL_DPAPI_IN: JSON.stringify(toDecrypt) }).trim();
           const decryptedMap = out ? JSON.parse(out) : {};
           for (const k of Object.keys(toDecrypt)) {
@@ -621,6 +621,16 @@ export class SecretStore {
             this.#upsertMacKeychainViaStdin(this.serviceName, cleanKey, migrated);
           } catch {}
           return migrated;
+        }
+      }
+      if (this.profileDir) {
+        const legacyMap = this.#readFileMap();
+        const legacyVal = typeof legacyMap[cleanKey] === 'string' && legacyMap[cleanKey].trim() ? legacyMap[cleanKey].trim() : null;
+        if (legacyVal) {
+          this.knownValues.add(legacyVal);
+          this.sessionCache.set(cleanKey, legacyVal);
+          this.missCacheAt.delete(cleanKey);
+          return legacyVal;
         }
       }
       if (!callHadReadError) {

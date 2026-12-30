@@ -67,15 +67,13 @@ export function scanBinaryForPiiPaths(binaryPath, { extraNeedles = [] } = {}) {
     throw new Error(`Compiled binary not found for Zero-PII verification: ${binaryPath}`);
   }
   const buf = fs.readFileSync(binaryPath);
-  const latin = buf.toString('latin1');
-  const utf16 = buf.toString('utf16le');
+  const hay8 = buf.toString('latin1').toLowerCase();
+  const hay16 = buf.toString('utf16le').toLowerCase();
   const needles = ['/Users/', '/home/', 'C:\\Users\\', ...extraNeedles].filter(Boolean);
   const hits = [];
   for (const needle of needles) {
-    const isWinNeedle = needle.includes('\\');
-    const hay8 = isWinNeedle ? latin.toLowerCase() : latin;
-    const hay16 = isWinNeedle ? utf16.toLowerCase() : utf16;
-    const target = isWinNeedle ? needle.toLowerCase() : needle;
+    const target = String(needle).toLowerCase();
+    if (!target) continue;
     let count = 0;
     let idx = 0;
     while ((idx = hay8.indexOf(target, idx)) !== -1) {
@@ -168,7 +166,7 @@ export function buildZeroPiiDesktopBinary({
   const binPath = resolveReleaseDesktopBinaryPath({ tauriDir: TAURI_DIR, targetTriple });
   const homeUser = path.basename(process.env.HOME || process.env.USERPROFILE || os.homedir() || '');
   const extraNeedles =
-    homeUser && homeUser.length >= 5 && !/^(?:runner|ubuntu|admin|default|public|users|vool)$/i.test(homeUser)
+    homeUser && homeUser.length >= 3 && !/^(?:runner|ubuntu|admin|default|public|users|vool|root|app)$/i.test(homeUser)
       ? [homeUser]
       : [];
   const scan = scanBinaryForPiiPaths(binPath, { extraNeedles });
@@ -199,7 +197,7 @@ if (isMain) {
   if (verifyOnlyPath) {
     const homeUser = path.basename(process.env.HOME || process.env.USERPROFILE || os.homedir() || '');
     const extraNeedles =
-      homeUser && homeUser.length >= 5 && !/^(?:runner|ubuntu|admin|default|public|users|vool)$/i.test(homeUser)
+      homeUser && homeUser.length >= 3 && !/^(?:runner|ubuntu|admin|default|public|users|vool|root|app)$/i.test(homeUser)
         ? [homeUser]
         : [];
     const scan = scanBinaryForPiiPaths(path.resolve(verifyOnlyPath), { extraNeedles });

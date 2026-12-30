@@ -19,11 +19,15 @@ export const PROTECTED_SHELL_STARTUP_BASENAMES = new Set([
   '.bash_logout',
   '.gitconfig',
   '.gitmodules',
+  '.gitattributes',
+  '.npmrc',
+  '.envrc',
   'Microsoft.PowerShell_profile.ps1',
   'microsoft.powershell_profile.ps1',
   'profile.ps1',
   'config.fish',
   '.vscode/tasks.json',
+  '.vscode/extensions.json',
 ]);
 
 const PROTECTED_SHELL_STARTUP_BASENAMES_LOWER = new Set(
@@ -31,7 +35,7 @@ const PROTECTED_SHELL_STARTUP_BASENAMES_LOWER = new Set(
 );
 
 const PROTECTED_SHORTNAME_LEAF_RE =
-  /^(?:gitcon|gitmod|bashrc|zshrc|profil|zprofi|bash_p|bash_l|zshenv|zlogou|config|micros)~[0-9]+(?:\.[a-z0-9]+)?$/i;
+  /^(?:gitcon|gitmod|gitatt|npmrc|envrc|bashrc|zshrc|profil|zprofi|bash_p|bash_l|zshenv|zlogou|config|micros)~[0-9]+(?:\.[a-z0-9]+)?$/i;
 
 export function isContainedForPlatform(canonicalRoot, candidate, platform = process.platform) {
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
@@ -68,7 +72,8 @@ export function isProtectedGitOrShellConfigPath(relativePath = '') {
       PROTECTED_SHELL_STARTUP_BASENAMES_LOWER.has(tailTwo) ||
       tailTwo === '.vscode/settings.json' ||
       tailTwo === '.vscode/launch.json' ||
-      (normParent === '.vscode' && /^(?:tasks|settin|launch)~[0-9]+\.jso[n]?$/i.test(leafLower))
+      tailTwo === '.vscode/extensions.json' ||
+      (normParent === '.vscode' && /^(?:tasks|settin|launch|extens)~[0-9]+\.jso[n]?$/i.test(leafLower))
     ) {
       return true;
     }

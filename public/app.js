@@ -4990,8 +4990,12 @@ function buildTurnElement(turn) {
       retryBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (state.submitInFlight || retryBtn.disabled) return;
+        retryBtn.disabled = true;
         const turnAttIds = (state.attachmentsByTurn?.[turn.id] || turn.attachments || []).map((a) => a?.id).filter(Boolean);
-        sendMessage(turn.user_text, { attachmentIds: turnAttIds, retryFromTurnId: turn.id });
+        Promise.resolve(sendMessage(turn.user_text, { attachmentIds: turnAttIds, retryFromTurnId: turn.id })).finally(() => {
+          retryBtn.disabled = false;
+        });
       });
       sum.appendChild(retryBtn);
     }
@@ -5531,7 +5535,7 @@ function appendEverydayPostMessageControls({
     retryItem.append(createIcon('rotate', 14), makeEl('span', {}, 'Retry'));
     retryItem.addEventListener('click', () => {
       state.everydayOpenMenuTurnId = null;
-      if (!isChatRunning(state.activeChatId) && turn.user_text) {
+      if (!state.submitInFlight && !isChatRunning(state.activeChatId) && turn.user_text) {
         els.composerInput.value = turn.user_text;
         autoResizeComposer();
         updateComposerState();
@@ -10635,7 +10639,7 @@ async function sendMessage(textOverride = null, { attachmentIds = null, retryFro
     openCloudPassDialog();
     return;
   }
-  if (state.submitInFlight && textOverride === null) return;
+  if (state.submitInFlight) return;
   const unqueuedAtts = getUnqueuedPendingAttachments(chatId);
   const draftRevAtSubmit = state.draftRevision;
   const text = (textOverride ?? els.composerInput.value).trim();
@@ -12770,7 +12774,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.fillStyle = '#fbbf24';
   ctx.fillText(`⛓ ${tx.footerDomain}`, 30, 269);
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.0';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.1';
   const rightFoot = `VOOL v${curVer} · BLIND KEYCHAIN`;
   const rfW = ctx.measureText(rightFoot).width;
   ctx.fillStyle = '#8e8578';
@@ -12778,7 +12782,7 @@ function drawTxReceiptCard(canvas, tx) {
   ctx.restore();
 }
 function buildTxShareSnippet(tx) {
-  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.0';
+  const curVer = typeof state !== 'undefined' && state.provenance?.version ? state.provenance.version : '1.1.1';
   const headline = tx.amount ? `${tx.amount} settled on ${tx.networkLabel}` : `ON-CHAIN TX VERIFIED on ${tx.networkLabel}`;
   return `⛓ ${headline} via VOOL Goblin (v${curVer} · Blind Keychain · PQ-TLS · 0 npm deps)\nTx: ${tx.shortId}\n${tx.explorerUrl}`;
 }
