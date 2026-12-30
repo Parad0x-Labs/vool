@@ -83,10 +83,10 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
   const verifiedUrl = 'https://openrouter.ai/api/v1';
   const unverifiedUrl = 'https://unverified-proxy.example/v1';
 
-  // 1. Explicit-breakpoint families
+  // 1. Explicit-breakpoint families (legacy Gemini 2.5/3.x with cache_control; Gemini 4 / Helium moved to implicit prefix below)
   for (const [model, expectedMode] of [
     ['anthropic/claude-haiku-5.5', 'anthropic_ephemeral_breakpoints'],
-    ['google/gemini-4-neon', 'gemini_ephemeral_breakpoints'],
+    ['google/gemini-3.5-pro', 'gemini_ephemeral_breakpoints'],
     ['tencent/hy4-flash', 'tencent_ephemeral_breakpoints'],
   ]) {
     const s = resolveOpenRouterCacheStrategy({ model, cacheMode: 'auto', baseUrl: verifiedUrl });
@@ -100,6 +100,10 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
   // 2. All 12 Top-20 implicit prefix families -> implicit_prefix_stable_order (0 cache_control markers)
   const implicitModels = [
     'openai/gpt-6-luna',
+    'google/gemini-helium',
+    'google/gemini-4-hydrogen',
+    'google/gemini-4-neon',
+    'google/gemini-nano-banana-3',
     'deepseek/deepseek-v4.1-flash-1214',
     'qwen/qwen3-coder',
     'z-ai/glm-5.3-flash',
@@ -138,7 +142,7 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
     { role: 'user', content: 'Turn 2 follow-up' },
   ];
 
-  for (const model of ['anthropic/claude-haiku-5.5', 'google/gemini-4-neon', 'tencent/hy4-flash']) {
+  for (const model of ['anthropic/claude-haiku-5.5', 'google/gemini-3.5-pro', 'tencent/hy4-flash']) {
     const strategy = resolveOpenRouterCacheStrategy({ model, cacheMode: 'auto', baseUrl: verifiedUrl });
     const cleanFormatted = client.formatMessagesForTest(baseMsgs, {
       strategy,
@@ -183,6 +187,8 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
       return res.end(
         JSON.stringify({
           data: [
+            { id: 'google/gemini-helium', name: 'Gemini Helium', context_length: 1048576, supported_parameters: ['tools', 'reasoning'], pricing: { prompt: '0.0000015', completion: '0.0000075', input_cache_read: '0.000000075', input_cache_write: null } },
+            { id: 'google/gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', context_length: 1048576, supported_parameters: ['tools', 'reasoning'], pricing: { prompt: '0.000002', completion: '0.000012', input_cache_read: '0.0000002', input_cache_write: null } },
             { id: 'deepseek/deepseek-v4.1-flash-1214', name: 'DeepSeek Flash', context_length: 128000, supported_parameters: ['tools', 'cache_control'] },
             { id: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash', context_length: 128000, supported_parameters: ['tools', 'cache_control'] },
             { id: 'moonshotai/kimi-k3.1-pro', name: 'Kimi K3.1 Pro', context_length: 128000, supported_parameters: ['tools', 'cache_control'] },
@@ -214,7 +220,7 @@ test('F019-28.1: Top-20 OpenRouter auto-cache routing (Claude, Gemini, Tencent 2
   const { url } = await app.start();
   try {
     await app.openRouter.listModels({ refresh: true });
-    for (const model of ['z-ai/glm-5.3-flash', 'moonshotai/kimi-k3.1-pro', 'deepseek/deepseek-v4.1-flash-1214']) {
+    for (const model of ['google/gemini-helium', 'google/gemini-4-hydrogen', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k3.1-pro', 'deepseek/deepseek-v4.1-flash-1214']) {
       wirePayloads.length = 0;
       const chatId = (await reqJson(url, '/api/chats', { method: 'POST', body: { provider: 'openrouter', selected_model: model, tools_enabled: true } })).data.chat.id;
       await sendMessageAndFetchTurn(url, chatId, 'First message');
